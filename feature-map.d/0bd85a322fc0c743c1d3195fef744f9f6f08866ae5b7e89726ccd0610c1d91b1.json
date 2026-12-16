@@ -1,0 +1,22 @@
+{
+  "id": "swarm-fix-fresh-session-proof",
+  "origin": "inventory",
+  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its agentihooks source moved to the running revision, whose revision holds the fix's squash merge, runs the check registered in code and records the result. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass.",
+  "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart",
+  "tests": [
+    "tests/swarm/test_fresh_proof.py::test_every_registered_check_passes_on_the_code_that_registers_it",
+    "tests/swarm/test_fresh_proof.py::test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check",
+    "tests/swarm/test_fresh_proof.py::test_closing_a_fix_without_a_receipt_registers_it_pending",
+    "tests/swarm/test_fresh_proof.py::test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live",
+    "tests/swarm/test_fresh_proof.py::test_a_session_started_before_or_when_the_release_went_live_writes_no_receipt",
+    "tests/swarm/test_fresh_proof.py::test_a_resumed_or_compacted_session_writes_no_receipt",
+    "tests/swarm/test_fresh_proof.py::test_a_fresh_session_on_a_release_holding_the_fix_writes_a_passing_receipt",
+    "tests/swarm/test_fresh_proof.py::test_a_release_without_the_merge_proves_nothing",
+    "tests/swarm/test_fresh_proof.py::test_a_failing_check_records_a_failed_receipt_and_stays_pending",
+    "tests/swarm/test_fresh_proof.py::test_a_receipt_for_another_check_pull_request_or_a_forged_time_does_not_pass",
+    "tests/swarm/test_fresh_proof.py::test_the_ledger_refuses_done_on_a_fix_until_its_receipt_passes",
+    "tests/swarm/test_fresh_proof.py::test_a_fix_waiting_on_its_receipt_is_held_from_claims",
+    "tests/swarm/test_fresh_proof.py::test_the_session_start_hook_records_receipts_and_never_breaks_the_start",
+    "tests/swarm/test_fresh_proof.py::test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes"
+  ]
+}

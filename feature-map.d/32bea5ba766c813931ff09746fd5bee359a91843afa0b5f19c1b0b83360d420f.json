@@ -1,0 +1,19 @@
+{
+  "id": "swarm-feature-freeze-throughput",
+  "origin": "inventory",
+  "behaviour": "Only a master, slave, planner, dispatcher or the operator sets a task's class (fix, feature or diagnostic) or its repaired cause, and a fix must name the proven cause or failing behaviour it repairs. An unclassed task whose territory or intended files reach the swarm, tick, hive, gates or ledger code counts as a feature. Until the latest week is complete with more than 300 merged pull requests, such features are held from new claims and refused when handed to an agent; fixes, diagnostics, existing claims and completion are unaffected, and an unreadable verdict holds them.",
+  "seam": "scripts.swarm.change_class.classify, held, recovered, write_refusal and assignment_refusal; scripts.swarm.claim_hold.hold and holds; scripts.swarm_ledger.ledger_tasks.class_refusal",
+  "tests": [
+    "tests/swarm/test_change_class.py::test_an_unclassed_task_in_any_of_the_five_areas_is_a_feature",
+    "tests/swarm/test_change_class.py::test_a_task_outside_the_areas_or_with_a_recorded_class_keeps_it",
+    "tests/swarm/test_change_class.py::test_features_are_held_until_a_complete_week_exceeds_three_hundred",
+    "tests/swarm/test_change_class.py::test_fixes_diagnostics_existing_claims_and_outside_work_are_never_held",
+    "tests/swarm/test_change_class.py::test_an_unreadable_verdict_fails_closed_and_is_cached",
+    "tests/swarm/test_change_class.py::test_a_held_feature_names_the_restriction_as_its_claim_hold",
+    "tests/swarm/test_change_class.py::test_planning_seats_class_tasks",
+    "tests/swarm/test_change_class.py::test_workers_cannot_class_a_task_or_name_its_cause",
+    "tests/swarm/test_change_class.py::test_a_fix_must_name_what_it_repairs",
+    "tests/swarm/test_change_class.py::test_a_malformed_class_is_refused",
+    "tests/swarm/test_change_class.py::test_the_ledger_refuses_handing_a_held_feature_to_an_agent"
+  ]
+}

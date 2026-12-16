@@ -1,0 +1,218 @@
+"""A fix is done only when a session started after its release shows its registered check, recorded by code."""
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import fakeredis
+import pytest
+
+from scripts.swarm import fresh_proof
+from scripts.swarm_ledger import ledger_tasks
+
+FEATURE = "swarm-fix-fresh-session-proof"
+PR = "https://github.com/o/r/pull/12"
+
+
+def git(root: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
+    root = tmp_path / "src"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "dev")
+    git(root, "config", "user.email", "t@example.com")
+    git(root, "config", "user.name", "t")
+    git(root, "remote", "add", "origin", "https://github.com/O/r.git")
+    (root / "f").write_text("x")
+    git(root, "add", "f")
+    git(root, "commit", "-q", "-m", "Repair the receipt rule (#12)")
+    return root
+
+
+def redis() -> Any:
+    return fakeredis.FakeRedis(decode_responses=True)
+
+
+def fix(**fields: Any) -> dict[str, Any]:
+    return {"id": "t1", "change": "fix", "repairs": "x", "fresh_check": "fresh-receipt-rule", "pr_url": PR, **fields}
+
+
+def published(root: Path) -> int:
+    found = fresh_proof.runtime(root)
+    assert found is not None
+    return found.published_ms
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
+    assert fresh_proof.CHECKS
+    assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> None:
+    store = redis()
+    assert fresh_proof.require(store, "s", {"id": "t1", "change": "feature", "territory": ["scripts/tick"]}) == ""
+    assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
+    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_closing_a_fix_without_a_receipt_registers_it_pending() -> None:
+    store = redis()
+    refusal = fresh_proof.require(store, "s", fix())
+    assert (
+        refusal == "tasks/t1 it waits for a session started after its release to show its fix check fresh-receipt-rule"
+    )
+    entry = json.loads(store.hget(fresh_proof.PENDING, "s/t1"))
+    assert entry == {"slug": "s", "task": "t1", "check": "fresh-receipt-rule", "pr_url": PR}
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live(source: Path) -> None:
+    found = fresh_proof.runtime(source)
+    assert found is not None
+    assert (found.repo, found.revision) == ("o/r", git(source, "rev-parse", "HEAD"))
+    assert fresh_proof.contains(source, found, PR)
+    assert not fresh_proof.contains(source, found, "https://github.com/o/r/pull/13")
+    assert not fresh_proof.contains(source, found, "https://github.com/o/other/pull/12")
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("offset", [-1000, 0])
+def test_a_session_started_before_or_when_the_release_went_live_writes_no_receipt(source: Path, offset: int) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix())
+    assert fresh_proof.record(store, "sess", "startup", published(source) + offset, source) == []
+    assert not fresh_proof.passed(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("kind", ["resume", "compact", "clear", ""])
+def test_a_resumed_or_compacted_session_writes_no_receipt(source: Path, kind: str) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix())
+    assert fresh_proof.record(store, "sess", kind, published(source) + 1000, source) == []
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_fresh_session_on_a_release_holding_the_fix_writes_a_passing_receipt(source: Path) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix())
+    started = published(source) + 1000
+    [receipt] = fresh_proof.record(store, "sess", "startup", started, source)
+    assert (receipt["passed"], receipt["session"], receipt["started_ms"]) == (True, "sess", started)
+    assert receipt["revision"] == git(source, "rev-parse", "HEAD")
+    assert store.hlen(fresh_proof.PENDING) == 0
+    assert fresh_proof.passed(store, "s", fix())
+    assert fresh_proof.require(store, "s", fix()) == ""
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_release_without_the_merge_proves_nothing(source: Path) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix(pr_url="https://github.com/o/r/pull/99"))
+    assert fresh_proof.record(store, "sess", "startup", published(source) + 1000, source) == []
+    assert store.hlen(fresh_proof.PENDING) == 1
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_failing_check_records_a_failed_receipt_and_stays_pending(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = redis()
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    fresh_proof.require(store, "s", fix())
+    [receipt] = fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert receipt["passed"] is False
+    assert store.hlen(fresh_proof.PENDING) == 1
+    assert "waits for a session" in fresh_proof.require(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_receipt_for_another_check_pull_request_or_a_forged_time_does_not_pass() -> None:
+    store = redis()
+    good = {"passed": True, "check": "fresh-receipt-rule", "pr_url": PR, "started_ms": 2, "published_ms": 1}
+    for forged in ({"check": "feature-restriction"}, {"pr_url": PR + "0"}, {"started_ms": 1}, {"passed": False}):
+        store.hset(fresh_proof.RECEIPTS, "s/t1", json.dumps({**good, **forged}))
+        assert not fresh_proof.passed(store, "s", fix())
+    store.hset(fresh_proof.RECEIPTS, "s/t1", json.dumps(good))
+    assert fresh_proof.passed(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ledger_refuses_done_on_a_fix_until_its_receipt_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import store as swarm_store
+
+    store = redis()
+    monkeypatch.setattr(swarm_store, "connect", lambda environ=None: swarm_store.RedisStore(store))
+    assert "waits for a session started after its release" in ledger_tasks.fresh_refusal("s", fix())
+    assert ledger_tasks.fresh_refusal("s", {"id": "t2", "change": "diagnostic"}) == ""
+    good = {"passed": True, "check": "fresh-receipt-rule", "pr_url": PR, "started_ms": 2, "published_ms": 1}
+    store.hset(fresh_proof.RECEIPTS, "s/t1", json.dumps(good))
+    assert ledger_tasks.fresh_refusal("s", fix()) == ""
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_fix_waiting_on_its_receipt_is_held_from_claims() -> None:
+    from scripts.swarm import claim_hold
+
+    task = {**fix(), "awaiting": fresh_proof.FRESH, "state": "open", "phase": ""}
+    assert claim_hold.hold(task, {"t1": task}, {"phases": [], "tasks": [task]}, {}, "").startswith(
+        "it waits for a session started after its release"
+    )
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_session_start_hook_records_receipts_and_never_breaks_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr("hooks.context.fresh_receipt.run", lambda payload: seen.append(payload) or [])
+    hook_manager._fresh_receipt({"session_id": "x", "source": "startup"})
+    assert seen == [{"session_id": "x", "source": "startup"}]
+
+    def broken(payload: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr("hooks.context.fresh_receipt.run", broken)
+    hook_manager._fresh_receipt({"session_id": "x", "source": "startup"})
+
+
+class Ledger:
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+
+    def update_task(self, slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> dict[str, Any]:
+        self.writes.append((task_id, fields, guards))
+        return {"state": fields.get("state", "open")}
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import linked_issues, ready
+    from scripts.swarm.store import RedisStore
+
+    monkeypatch.setattr(linked_issues, "settle", lambda url, finished, rows: [])
+    store = RedisStore(redis())
+    ledger = Ledger()
+    run = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    row = {**fix(), "state": "open", "awaiting": fresh_proof.FRESH, "group_members": ["t2"]}
+    rows = {"t1": row, "t2": {"id": "t2", "state": "pr"}}
+    assert ready._close_fresh(run, rows, row, set()) == []
+    assert ledger.writes == []
+    good = {"passed": True, "check": "fresh-receipt-rule", "pr_url": PR, "started_ms": 2, "published_ms": 1}
+    store.redis.hset(fresh_proof.RECEIPTS, "s/t1", json.dumps(good))
+    closed: set[str] = set()
+    assert ready._close_fresh(run, rows, row, closed) == ["task t1 done, a fresh session showed its fix"]
+    assert closed == {"t1", "t2"}
+    task_id, fields, guards = ledger.writes[0]
+    assert (task_id, fields["state"], guards["if_match"]) == ("t1", "done", {"awaiting": fresh_proof.FRESH})

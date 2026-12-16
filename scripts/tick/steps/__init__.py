@@ -323,6 +323,7 @@ MODULES = (
     "scripts.tick.steps.pending_scope",
     "scripts.tick.steps.freeze_expiry",
     "scripts.tick.steps.instruction_expiry",
+    "scripts.tick.steps.delivery",
 )
 
 for _module in MODULES:

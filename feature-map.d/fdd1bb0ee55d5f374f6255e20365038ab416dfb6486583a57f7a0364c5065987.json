@@ -1,0 +1,23 @@
+{
+  "id": "swarm-weekly-delivery-metrics",
+  "origin": "inventory",
+  "behaviour": "Code computes, for each ended Monday to Monday UTC week, the pull requests merged into dev, the median hours each stayed open and the median number of distinct Tests pull_request run ids per merged pull request across every head from creation to merge, failures and cancellations included, attempts shown apart, merge queue and push runs excluded, and states that convention in the report. A failed or capped read keeps the week incomplete and retried; only a complete week counts toward recovery. The slow tick lane starts the detached computation once per hour while the last ended week lacks a complete report.",
+  "seam": "scripts.swarm.delivery_week.compute, finalize, recovered and main; scripts.tick.steps.delivery._delivery_week registered as tick step delivery week; scripts.tick.adapters.host local_host job delivery week",
+  "tests": [
+    "tests/swarm/test_delivery_week.py::test_the_median_counts_runs_per_pull_request_not_the_window_ratio",
+    "tests/swarm/test_delivery_week.py::test_a_week_is_half_open_from_monday_to_monday",
+    "tests/swarm/test_delivery_week.py::test_runs_on_earlier_and_force_pushed_heads_count_and_queue_and_push_runs_do_not",
+    "tests/swarm/test_delivery_week.py::test_an_empty_week_reports_zero_merges_and_no_medians",
+    "tests/swarm/test_delivery_week.py::test_zero_run_pull_requests_are_kept_and_capped_heads_make_the_week_incomplete",
+    "tests/swarm/test_delivery_week.py::test_recovery_needs_a_complete_week_above_three_hundred",
+    "tests/swarm/test_delivery_week.py::test_an_older_week_never_moves_the_latest_pointer_back",
+    "tests/swarm/test_delivery_week.py::test_finalize_computes_the_last_ended_week_once_and_keeps_it",
+    "tests/swarm/test_delivery_week.py::test_a_failed_read_keeps_an_incomplete_week_that_is_retried",
+    "tests/swarm/test_delivery_week.py::test_a_capped_run_listing_is_halved_until_it_fits",
+    "tests/swarm/test_delivery_week.py::test_the_start_spawns_the_computation_once_per_window_when_due",
+    "tests/swarm/test_delivery_week.py::test_render_names_the_three_numbers_and_completeness",
+    "tests/tick/steps/test_delivery_week.py::test_delivery_week",
+    "tests/tick/steps/test_delivery_week.py::test_a_due_week_starts_the_report_and_a_kept_one_starts_nothing",
+    "tests/tick/steps/test_delivery_week.py::test_the_host_job_starts_the_detached_computation_once"
+  ]
+}

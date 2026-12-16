@@ -213,3 +213,15 @@ class Swarm(ports.Swarm):
         from scripts.swarm import delivery_scope
 
         return delivery_scope
+
+    @property
+    def change_class(self) -> ModuleType:
+        from scripts.swarm import change_class
+
+        return change_class
+
+    @property
+    def fresh_proof(self) -> ModuleType:
+        from scripts.swarm import fresh_proof
+
+        return fresh_proof

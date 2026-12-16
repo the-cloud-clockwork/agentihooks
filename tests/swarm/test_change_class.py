@@ -1,0 +1,120 @@
+"""Planning seats class tasks; features in the swarm, tick, hive, gates and ledger wait until weekly merges recover."""
+
+from typing import Any
+
+import fakeredis
+import pytest
+
+from scripts.swarm import change_class, claim_hold, delivery_week
+from scripts.swarm.naming import lane_of
+from scripts.swarm_ledger import ledger_tasks
+
+FEATURE = "swarm-feature-freeze-throughput"
+AREAS = ["scripts/swarm/x.py", "scripts/tick/steps", "scripts/hive/", "./scripts/gates/a.py", "scripts/swarm_ledger"]
+
+
+@pytest.fixture(autouse=True)
+def fresh_verdict() -> None:
+    change_class._cached.clear()
+
+
+def verdict(merged: int | None, complete: bool = True) -> Any:
+    store = fakeredis.FakeRedis(decode_responses=True)
+    if merged is not None:
+        delivery_week.save(store, {"week": "2026-12-07", "merged": merged, "complete": complete})
+    return lambda: delivery_week.recovered(store)
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize("path", AREAS)
+def test_an_unclassed_task_in_any_of_the_five_areas_is_a_feature(path: str) -> None:
+    assert change_class.classify({"territory": [path]}) == change_class.FEATURE
+    assert change_class.classify({"intended_files": [path]}) == change_class.FEATURE
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_task_outside_the_areas_or_with_a_recorded_class_keeps_it() -> None:
+    assert change_class.classify({"territory": ["scripts/install.py", "scripts/swarming.py"]}) == ""
+    assert change_class.classify({"territory": AREAS[:1], "change": "fix"}) == change_class.FIX
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize(
+    ("merged", "complete", "held"),
+    [(299, True, True), (300, True, True), (301, True, False), (5000, False, True), (None, True, True)],
+)
+def test_features_are_held_until_a_complete_week_exceeds_three_hundred(
+    merged: int | None, complete: bool, held: bool
+) -> None:
+    recovered = change_class.recovered(verdict(merged, complete), now=0.0)
+    assert change_class.held({"territory": AREAS[1:2], "claimed_by": ""}, recovered) is held
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_fixes_diagnostics_existing_claims_and_outside_work_are_never_held() -> None:
+    task = {"territory": AREAS[:1], "claimed_by": ""}
+    assert not change_class.held({**task, "change": "fix"}, False)
+    assert not change_class.held({**task, "change": "diagnostic"}, False)
+    assert not change_class.held({**task, "claimed_by": "engineer@abcdef-0001"}, False)
+    assert not change_class.held({"territory": ["docs/x.md"], "claimed_by": ""}, False)
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_an_unreadable_verdict_fails_closed_and_is_cached() -> None:
+    def broken() -> bool:
+        raise RuntimeError("redis down")
+
+    assert change_class.recovered(broken, now=0.0) is False
+    assert change_class.recovered(verdict(400), now=10.0) is False
+    assert change_class.recovered(verdict(400), now=float(change_class.VERDICT_TTL_S)) is True
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_held_feature_names_the_restriction_as_its_claim_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
+    task = {"id": "t1", "state": "open", "lane": "eng", "phase": "", "territory": AREAS[2:3], "claimed_by": ""}
+    doc = {"phases": [], "tasks": [task]}
+    assert "held until a complete week shows more than 300" in claim_hold.hold(task, {"t1": task}, doc, {}, "")
+    assert claim_hold.holds(task, {"t1": task}, doc, {}, "")
+    fixed = {**task, "change": "fix"}
+    assert not claim_hold.holds(fixed, {"t1": fixed}, {**doc, "tasks": [fixed]}, {}, "")
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize("by", ["master@abcdef-0001", "slave@abcdef-0001", "planner@abcdef-0001", "operator"])
+def test_planning_seats_class_tasks(by: str) -> None:
+    assert change_class.write_refusal({}, {"change": "feature"}, by, lane_of) == ""
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize("by", ["engineer@abcdef-0001", "ci@abcdef-0001", "reviewer@abcdef-0001"])
+def test_workers_cannot_class_a_task_or_name_its_cause(by: str) -> None:
+    assert "only a master, planner or dispatcher" in change_class.write_refusal({}, {"change": "fix"}, by, lane_of)
+    assert "only a master, planner or dispatcher" in change_class.write_refusal({}, {"repairs": "x"}, by, lane_of)
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_fix_must_name_what_it_repairs() -> None:
+    by = "master@abcdef-0001"
+    assert "must name the proven cause" in change_class.write_refusal({}, {"change": "fix"}, by, lane_of)
+    assert change_class.write_refusal({}, {"change": "fix", "repairs": "lab hold starves"}, by, lane_of) == ""
+    assert change_class.write_refusal({"change": "fix", "repairs": "x"}, {"repairs": " "}, by, lane_of)
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_malformed_class_is_refused() -> None:
+    with pytest.raises(ValueError, match="change must be one of"):
+        change_class.check({"change": "chore"})
+    with pytest.raises(ValueError, match="repairs must name"):
+        change_class.check({"repairs": 3})
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_the_ledger_refuses_handing_a_held_feature_to_an_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
+    task = {"id": "t1", "territory": AREAS[4:], "claimed_by": ""}
+    refusal = ledger_tasks.class_refusal(task, {"claimed_by": "engineer@abcdef-0001"}, "engineer@abcdef-0001")
+    assert refusal.startswith("tasks/t1 cannot be claimed")
+    claimed = {**task, "claimed_by": "engineer@abcdef-0001"}
+    assert ledger_tasks.class_refusal(claimed, {"state": "pr"}, "engineer@abcdef-0001") == ""
+    assert ledger_tasks.class_refusal({**task, "change": "fix"}, {"claimed_by": "e"}, "e") == ""
