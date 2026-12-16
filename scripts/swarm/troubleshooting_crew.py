@@ -177,8 +177,14 @@ def ledger_get(slug: str, item: str) -> list[str]:
     return ["agentihooks", "ledger", "--slug", slug, "get", item]
 
 
+def held(stage: Stage) -> Stage:
+    """The stage with an effort above xhigh, such as max from the operator's order or a saved crew, held at xhigh."""
+    return stage if stage.effort in EFFORT_RANK else Stage(stage.count, stage.model, EFFORT_RANK[-1])
+
+
 def lane_commands(slug: str, stage: Stage) -> list[list[str]]:
     """Set the eng lane to the stage's model and effort, raising the swarm effort ceiling for a stage above high."""
+    stage = held(stage)
     above = EFFORT_RANK.index(stage.effort) > EFFORT_RANK.index(CEILING)
     ceiling = [f"effort-max={stage.effort}"] if above else []
     return [swarm(slug, "set", f"eng-model={stage.model}", f"eng-effort={stage.effort}", *ceiling)]
@@ -244,7 +250,7 @@ def critic_agents(crew: Crew, state: State) -> list[dict[str, Any]]:
     """The critic sub agents the master launches; each reviews every fixer pull request and edits nothing."""
     causes, fixers = "; ".join(state.causes), ", ".join(state.fixer_tasks)
     brief = CRITIC_TEXT.format(problem=state.problem, causes=causes, fixers=fixers)
-    stage = crew.critics
+    stage = held(crew.critics)
     return [
         {"name": f"critic-{n}", "model": stage.model, "effort": stage.effort, "prompt": brief}
         for n in range(1, stage.count + 1)
@@ -532,7 +538,9 @@ def crew_from(args: argparse.Namespace, saved: dict[str, Any] | None) -> Crew:
     stages: dict[str, Stage] = {}
     for role in ROLES:
         given = (getattr(args, role), getattr(args, f"{role}_model"), getattr(args, f"{role}_effort"))
-        stages[role] = Stage(*(old if new is None else new for new, old in zip(given, astuple(getattr(base, role)))))
+        stages[role] = held(
+            Stage(*(old if new is None else new for new, old in zip(given, astuple(getattr(base, role)))))
+        )
     if min(stage.count for stage in stages.values()) < 1:
         sys.exit(NO_AGENTS)
     words = args.effort_words or base.effort_words

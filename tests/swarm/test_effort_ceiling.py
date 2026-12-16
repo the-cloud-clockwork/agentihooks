@@ -65,3 +65,18 @@ def test_no_effort_ladder_offers_max_and_a_recorded_max_resumes_at_xhigh() -> No
     assert all("max" not in levels for levels in effort_range.EFFORTS.values())
     assert effort_range.LEVELS == ("low", "medium", "high", "xhigh")
     assert (effort_range.named("claude", "max"), effort_range.named("codex", "max")) == ("xhigh", "xhigh")
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_every_crew_launch_is_held_at_xhigh_while_the_order_stays_verbatim() -> None:
+    crew = troubleshooting_crew
+    saved = {role: {"count": 1, "model": "opus", "effort": "max"} for role in crew.ROLES}
+    args = crew.parser().parse_args(["plan", "sw", "--effort-words", "go"])
+    loaded = crew.crew_from(args, {**saved, "harden": True, "effort_words": "go"})
+    assert {loaded.scouts.effort, loaded.fixers.effort, loaded.critics.effort} == {"xhigh"}
+    assert crew.lane_commands("sw", crew.Stage(5, "opus", "max")) == [
+        ["agentihooks", "swarm", "sw", "set", "eng-model=opus", "eng-effort=xhigh", "effort-max=xhigh"]
+    ]
+    critics = crew.critic_agents(crew.Crew(critics=crew.Stage(2, "fable", "max")), crew.State("c", "p", {}))
+    assert [agent["effort"] for agent in critics] == ["xhigh", "xhigh"]
+    assert "5 scouts agents running opus effort max each" in crew.ORDER
