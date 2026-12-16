@@ -154,7 +154,7 @@ def test_spawn_and_resume_take_the_swarm_range_not_the_default(tmp_path):
             {"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "low:xhigh"},
             "xhigh",
         ),
-        ("claude", ["--effort", "max"], {}, "max"),
+        ("claude", ["--effort", "max"], {}, "xhigh"),
     ],
 )
 def test_init_agent_clamps_a_swarm_lane_launch_into_the_range(
@@ -368,7 +368,7 @@ def test_a_lane_without_an_effort_passes_the_range():
     [
         (
             "claude",
-            ["--effort", "max", "--model", "opus", "--resume", "c0"],
+            ["--effort", "xhigh", "--model", "opus", "--resume", "c0"],
             ["--model", "opus", "--resume", "c0", "--effort", "high"],
         ),
         ("claude", ["--name", "x", "--effort=low"], ["--name", "x", "--effort", "medium"]),

@@ -1,6 +1,7 @@
 """The effort range a swarm holds every lane agent's launch effort inside, never above xhigh; both harnesses' levels
 share one rank."""
 
+import sys
 from typing import Any
 
 from scripts.swarm import expert_launch
@@ -10,6 +11,7 @@ DEFAULT = ("medium", "high")
 CEILING = "xhigh"
 LEVELS = EFFORTS["claude"]
 REFUSED = "max"
+HELD = "agentihooks: effort max runs at xhigh; nobody runs at max"
 MASTER_FLOOR = "xhigh"
 OTHER_MASTER = "high"
 SLAVE = ("medium", "high")
@@ -124,11 +126,18 @@ def _without_effort(args):
     return kept
 
 
-def launch_args(agent, args, environ):
-    """A swarm lane launch's agent args carrying one effort flag, clamped into the swarm range; others unchanged."""
-    if not environ.get("AGENTIHOOKS_SWARM_LANE"):
-        return args
-    from scripts.init_agent import model_effort, model_flags
+def launch_args(agent: str, args: list[str], environ: dict[str, str]) -> list[str]:
+    """A launch's agent args: a swarm lane's carry one effort flag clamped into the swarm range, any launch asking for
+    max carries xhigh, others unchanged."""
+    from scripts.init_agent import asked_effort, model_effort, model_flags
 
-    effort = clamp(agent, model_effort(agent, args, environ)[1], parse(environ.get(VARIABLE, "")))
+    refused = (asked_effort(agent, args) or environ.get(f"AGENTIHOOKS_{agent.upper()}_EFFORT")) == REFUSED
+    if refused:
+        print(HELD, file=sys.stderr)
+    if environ.get("AGENTIHOOKS_SWARM_LANE"):
+        effort = clamp(agent, model_effort(agent, args, environ)[1], parse(environ.get(VARIABLE, "")))
+    elif refused:
+        effort = CEILING
+    else:
+        return args
     return [*_without_effort(args), *model_flags(agent, effort=effort)]
