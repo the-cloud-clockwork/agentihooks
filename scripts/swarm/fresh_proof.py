@@ -119,12 +119,15 @@ def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | No
 
 
 def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:
-    """Whether the runtime revision holds the pull request's squash merge into dev."""
+    """Whether the runtime revision holds the pull request's squash merge into dev, a commit whose subject ends with
+    the pull request number and is not a revert."""
     pull = PULL_RE.match(pr_url or "")
     if pull is None or pull.group(1).lower() != found.repo:
         return False
-    args = ["log", "-n", str(HISTORY), "--fixed-strings", f"--grep=(#{pull.group(2)})", "--format=%H", found.revision]
-    return bool(_git(source, args, run))
+    mark = f"(#{pull.group(2)})"
+    args = ["log", "-n", str(HISTORY), "--fixed-strings", f"--grep={mark}", "--format=%s", found.revision]
+    subjects = _git(source, args, run).splitlines()
+    return any(subject.endswith(mark) and not subject.startswith("Revert") for subject in subjects)
 
 
 def _load(raw: Any) -> dict[str, Any]:

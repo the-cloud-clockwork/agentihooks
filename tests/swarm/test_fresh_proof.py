@@ -123,6 +123,20 @@ def test_a_release_without_the_merge_proves_nothing(source: Path) -> None:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_revert_quoting_the_pull_request_does_not_count_as_its_merge(tmp_path: Path) -> None:
+    root = tmp_path / "rev"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "dev")
+    git(root, "config", "user.email", "t@example.com")
+    git(root, "config", "user.name", "t")
+    git(root, "remote", "add", "origin", "git@github.com:o/r.git")
+    git(root, "commit", "-q", "--allow-empty", "-m", 'Revert "Repair the receipt rule (#12)"')
+    found = fresh_proof.runtime(root)
+    assert found is not None and found.repo == "o/r"
+    assert not fresh_proof.contains(root, found, PR)
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_failing_check_records_a_failed_receipt_and_stays_pending(
     source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

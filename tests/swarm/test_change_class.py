@@ -118,3 +118,27 @@ def test_the_ledger_refuses_handing_a_held_feature_to_an_agent(monkeypatch: pyte
     claimed = {**task, "claimed_by": "engineer@abcdef-0001"}
     assert ledger_tasks.class_refusal(claimed, {"state": "pr"}, "engineer@abcdef-0001") == ""
     assert ledger_tasks.class_refusal({**task, "change": "fix"}, {"claimed_by": "e"}, "e") == ""
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_recorded_feature_naming_no_files_is_held_and_one_outside_the_areas_is_not() -> None:
+    assert change_class.held({"change": "feature", "claimed_by": ""}, False)
+    assert not change_class.held({"change": "feature", "territory": ["scripts/install.py"], "claimed_by": ""}, False)
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_a_fix_with_a_pull_request_keeps_its_class_and_check() -> None:
+    by = "master@abcdef-0001"
+    pending = {"change": "fix", "repairs": "x", "fresh_check": "feature-restriction", "pr_url": "u"}
+    assert "keeps its class" in change_class.write_refusal(pending, {"change": "diagnostic"}, by, lane_of)
+    assert "keeps its class" in change_class.write_refusal(pending, {"fresh_check": "fresh-receipt-rule"}, by, lane_of)
+    waiting = {**pending, "pr_url": "", "awaiting": "fresh"}
+    assert "keeps its class" in change_class.write_refusal(waiting, {"change": "feature"}, by, lane_of)
+    assert change_class.write_refusal({**pending, "pr_url": ""}, {"change": "diagnostic"}, by, lane_of) == ""
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+def test_only_a_planning_seat_names_the_fresh_check() -> None:
+    refusal = change_class.write_refusal({}, {"fresh_check": "fresh-receipt-rule"}, "engineer@abcdef-0001", lane_of)
+    assert "only a master, planner or dispatcher" in refusal
+    assert change_class.write_refusal({}, {"fresh_check": "fresh-receipt-rule"}, "planner@abcdef-0001", lane_of) == ""

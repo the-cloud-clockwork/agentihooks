@@ -34,6 +34,7 @@ START_EVERY_S = 3600
 WEEK = timedelta(days=7)
 SEARCH_CAP = 1000
 MIN_SPLIT = timedelta(hours=1)
+CAPPED = "shorten the window"
 LINKS = 100
 PULLS = (
     "query($q: String!, $endCursor: String) { search(query: $q, type: ISSUE, first: 50, after: $endCursor) {"
@@ -140,8 +141,8 @@ def _runs_in(repo_dir: str, since: float, until: float, run: Runner) -> list[dic
     """Every pull_request Tests run created in [since, until), the window halved while a listing caps its answer."""
     try:
         return merge_path.read_runs(repo_dir, "pull_request", (since, until), run)
-    except SwarmError:
-        if until - since <= MIN_SPLIT.total_seconds():
+    except SwarmError as exc:
+        if CAPPED not in str(exc) or until - since <= MIN_SPLIT.total_seconds():
             raise
     middle = since + (until - since) / 2
     return _runs_in(repo_dir, since, middle, run) + _runs_in(repo_dir, middle, until, run)
@@ -169,13 +170,14 @@ def measure(repo_dir: str, since: datetime, until: datetime, run: Runner = subpr
     return None if found["unlinked_pulls"] else found
 
 
-def collect(repo_dir: str, week: datetime, run: Runner = subprocess.run) -> dict[str, Any]:
-    """Read the week from GitHub and compute its report; a failed read yields an incomplete report naming it."""
+def collect(repo_dir: str, week: datetime, run: Runner = subprocess.run, now: datetime | None = None) -> dict[str, Any]:
+    """Read the week from GitHub and compute its report; a failed read or a week not yet ended is incomplete."""
+    ended = week + WEEK <= (now or datetime.now(UTC))
     try:
         repo, pulls, runs = read_window(repo_dir, week, week + WEEK, run)
     except SwarmError as exc:
         return {**compute([], [], week, complete=False), "merged": None, "error": str(exc)}
-    return {**compute(pulls, runs, week), "repo": repo}
+    return {**compute(pulls, runs, week, complete=ended), "repo": repo}
 
 
 def save(redis: Any, report: dict[str, Any]) -> None:
@@ -207,7 +209,7 @@ def finalize(redis: Any, repo_dir: str, now: datetime, run: Runner = subprocess.
     if not redis.set(LOCK, now.isoformat(), nx=True, ex=LOCK_S):
         return None
     try:
-        report = collect(repo_dir, week, run)
+        report = collect(repo_dir, week, run, now)
         save(redis, report)
         return report
     finally:

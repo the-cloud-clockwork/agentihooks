@@ -12,6 +12,7 @@
     "tests/swarm/test_fresh_proof.py::test_a_resumed_or_compacted_session_writes_no_receipt",
     "tests/swarm/test_fresh_proof.py::test_a_fresh_session_on_a_release_holding_the_fix_writes_a_passing_receipt",
     "tests/swarm/test_fresh_proof.py::test_a_release_without_the_merge_proves_nothing",
+    "tests/swarm/test_fresh_proof.py::test_a_revert_quoting_the_pull_request_does_not_count_as_its_merge",
     "tests/swarm/test_fresh_proof.py::test_a_failing_check_records_a_failed_receipt_and_stays_pending",
     "tests/swarm/test_fresh_proof.py::test_a_receipt_for_another_check_pull_request_or_a_forged_time_does_not_pass",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_refuses_done_on_a_fix_until_its_receipt_passes",

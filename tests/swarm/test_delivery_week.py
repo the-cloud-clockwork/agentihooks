@@ -177,6 +177,28 @@ def test_a_capped_run_listing_is_halved_until_it_fits(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_failed_listing_is_not_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        calls.append(args[1])
+        raise SwarmError("HTTP 403 rate limit")
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    with pytest.raises(SwarmError, match="403"):
+        delivery_week._runs_in(".", WEEK.timestamp(), WEEK.timestamp() + 86400, lambda: None)
+    assert len(calls) == 1
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_week_that_has_not_ended_is_never_complete(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([pull(1)], [run(1, "s1")]))
+    partial = delivery_week.collect(".", WEEK, now=datetime(2026, 12, 9, tzinfo=UTC))
+    assert partial["merged"] == 1 and partial["complete"] is False
+    assert delivery_week.collect(".", WEEK, now=datetime(2026, 12, 14, tzinfo=UTC))["complete"] is True
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_start_spawns_the_computation_once_per_window_when_due() -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)

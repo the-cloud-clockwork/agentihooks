@@ -11,6 +11,8 @@ from typing import Any
 
 FIELD = "change"
 REPAIRS = "repairs"
+CHECK = "fresh_check"
+GUARDED = (FIELD, REPAIRS, CHECK)
 FIX = "fix"
 FEATURE = "feature"
 DIAGNOSTIC = "diagnostic"
@@ -41,11 +43,14 @@ def planning_seat(by: str, lane_of: Callable[[str], str]) -> bool:
 
 
 def write_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, lane_of: Callable[[str], str]) -> str:
-    """Why a write that sets the class or the repaired cause is refused, empty when it may land."""
-    touched = {FIELD, REPAIRS} & fields.keys()
+    """Why a write that sets the class, the repaired cause or the fresh check is refused, empty when it may land."""
+    touched = set(GUARDED) & fields.keys()
     if touched and not planning_seat(by, lane_of):
         return f"{by} cannot set {' or '.join(sorted(touched))}: only a master, planner or dispatcher classes a task"
     after = {**task, **fields}
+    if touched and task.get(FIELD) == FIX and (task.get("pr_url") or task.get("awaiting") == "fresh"):
+        if after.get(FIELD) != FIX or after.get(CHECK) != task.get(CHECK):
+            return "a fix with a pull request keeps its class and fresh check until a fresh session proves it"
     if touched and after.get(FIELD) == FIX and not str(after.get(REPAIRS, "")).strip():
         return "a fix must name the proven cause or failing behaviour it repairs: set repairs=<cause>"
     return ""
@@ -66,10 +71,11 @@ def classify(task: dict[str, Any]) -> str:
 
 
 def held(task: dict[str, Any], recovered: bool) -> bool:
-    """Whether the restriction holds the task from a new claim: an unclaimed feature in the areas before recovery."""
-    if recovered or task.get("claimed_by"):
+    """Whether the restriction holds the task from a new claim before recovery: an unclaimed feature in the areas, or
+    a recorded feature that names no files to place it outside them."""
+    if recovered or task.get("claimed_by") or classify(task) != FEATURE:
         return False
-    return classify(task) == FEATURE and in_areas(task)
+    return in_areas(task) or not any(task.get(name) for name in AREA_FIELDS)
 
 
 def recovered(read: Callable[[], bool] | None = None, now: float | None = None) -> bool:

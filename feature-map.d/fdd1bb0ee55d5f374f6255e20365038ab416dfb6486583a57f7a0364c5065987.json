@@ -14,6 +14,8 @@
     "tests/swarm/test_delivery_week.py::test_finalize_computes_the_last_ended_week_once_and_keeps_it",
     "tests/swarm/test_delivery_week.py::test_a_failed_read_keeps_an_incomplete_week_that_is_retried",
     "tests/swarm/test_delivery_week.py::test_a_capped_run_listing_is_halved_until_it_fits",
+    "tests/swarm/test_delivery_week.py::test_a_failed_listing_is_not_split",
+    "tests/swarm/test_delivery_week.py::test_a_week_that_has_not_ended_is_never_complete",
     "tests/swarm/test_delivery_week.py::test_the_start_spawns_the_computation_once_per_window_when_due",
     "tests/swarm/test_delivery_week.py::test_render_names_the_three_numbers_and_completeness",
     "tests/tick/steps/test_delivery_week.py::test_delivery_week",
