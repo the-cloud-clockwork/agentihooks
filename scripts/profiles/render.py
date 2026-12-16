@@ -511,13 +511,37 @@ def _drop_login_links(key: str) -> None:
             link.unlink()
 
 
+def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
+    if doctrine.KEY not in stamp:
+        return stamp
+    root = out / doctrine.DIR
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            value = f"link:{path.readlink()}"
+        elif path.is_file():
+            value = _file_digest(path)
+        else:
+            continue
+        digest.update(f"{path.relative_to(root)}\0{value}\0".encode())
+    return {**stamp, "doctrine_digest": digest.hexdigest()}
+
+
+def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
+    link = out / doctrine.DIR
+    if doctrine.KEY not in stamp:
+        return not link.is_symlink() and not link.exists()
+    return link.is_symlink() and link.readlink() == out.parent / "claude" / doctrine.DIR
+
+
 def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master: bool) -> bool:
     out = root / "claude"
     mounts = connectors.path(root.name, "claude", root.parent)
     claude_json = _read_json(out / ".claude.json") or {}
     return (
-        _read_json(out / STAMP) == stamp
+        not (out / doctrine.DIR).is_symlink()
         and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
+        and _read_json(out / STAMP) == _home_stamp(out, stamp)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
         and not (out / "rules").exists()
@@ -577,7 +601,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     # Claude Code refuses plan file writes that resolve through a symlink.
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
-        _i.save_json(out / STAMP, current)
+        _i.save_json(out / STAMP, _home_stamp(out, current))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
     binding.write(out, name, "claude", tuple(bound))
     homes.promote(rendered_root(), key, root)
@@ -725,7 +749,7 @@ def render_codex(
         and (out / binding.FILE).is_file()
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
-        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
+        and _target_doctrine_fresh(out, stamp)
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):
@@ -789,7 +813,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
         and claude_fresh
         and _read_json(out / "mcp-config.json") == config
         and _read_json(out / STAMP) == current
-        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in current)
+        and _target_doctrine_fresh(out, current)
     ):
         return None
     if out.exists():
