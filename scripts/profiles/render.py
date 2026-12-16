@@ -21,7 +21,18 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
-from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, shipped, sources
+from scripts.profiles import (
+    binding,
+    browser,
+    bundle_copy,
+    connectors,
+    doctrine,
+    homes,
+    manifestos,
+    plugins,
+    shipped,
+    sources,
+)
 from scripts.swarm import brain_binding
 from scripts.targets._common import _atomic_write, _install_module, agents_skills_home, build_persona
 from scripts.targets.claude_target import settings_document
@@ -189,8 +200,10 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
+    disclosure = doctrine.declared(dirs)
     return {
         "bundle_commit": commit,
+        **({doctrine.KEY: list(disclosure.skills)} if disclosure is not None else {}),
         **({"shared_bundle_commit": _commit(shared)} if shared is not None else {}),
         **({"user_bundle_commit": _commit(user)} if user is not None else {}),
         "base": _base_digest(),
@@ -384,12 +397,31 @@ def _link_commands(skills: Path, commands: Path) -> None:
         (skill / "SKILL.md").hardlink_to(command.resolve())
 
 
+def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path]:
+    return _features("skills", lambda path: (path / "SKILL.md").is_file(), bundle, dirs)
+
+
 def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str, Path]], chain: list[str]) -> str:
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
     sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
-    rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     later = {"shared bundle": shared, "user bundle": user}
+    rules: list[tuple[str, str, str]] | doctrine.Plan
+    disclosure = doctrine.declared(dirs)
+    if disclosure is None:
+        rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
+    else:
+        layers = doctrine.Layers(
+            {"bundle": bundle, **later},
+            dirs,
+            {
+                name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
+                for name, path in items.items()
+            },
+            manifestos.paths(bundle, dirs, user, shared),
+            _skills(bundle, dirs),
+        )
+        rules = doctrine.plan(disclosure, layers, root / target)
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
@@ -467,6 +499,7 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
     claude_json = _read_json(out / ".claude.json") or {}
     return (
         _read_json(out / STAMP) == stamp
+        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
         and not (out / "rules").exists()
@@ -510,7 +543,10 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
     for subdir, keep in FEATURES:
-        _relink(out / subdir, _features(subdir, keep, bundle, dirs))
+        items = _features(subdir, keep, bundle, dirs)
+        if subdir == "skills" and doctrine.KEY in current:
+            items = {name: path for name, path in items.items() if name in current[doctrine.KEY]}
+        _relink(out / subdir, items)
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, current["chain"]))
     _claude_json(out, servers)
     shared = claude_home(_global_env())
@@ -522,7 +558,8 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
         _i.save_json(out / STAMP, current)
-    binding.write(out, name, "claude", tuple(_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs)))
+    bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
+    binding.write(out, name, "claude", tuple(bound))
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)

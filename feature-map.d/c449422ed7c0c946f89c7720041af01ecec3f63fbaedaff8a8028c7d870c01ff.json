@@ -2,7 +2,7 @@
   "id": "profile-disclosure-skills",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
-  "behaviour": "With disclosure only the declared front door skills are linked into the home skills folder and recorded in the binding; every other skill is linked whole with its scripts under doctrine/skills and reads as skill/<name>.",
+  "behaviour": "With disclosure only the declared front door skills are linked into the home skills folder and recorded in the binding; every other skill is copied whole with its scripts under doctrine/skills and reads as skill/<name>.",
   "seam": "scripts.profiles.render.render_claude skills folder, binding record and scripts.profiles.doctrine.read",
   "tests": [
     "tests/profiles/test_disclosure.py::test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts"

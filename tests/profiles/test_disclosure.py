@@ -30,7 +30,7 @@ ON_DEMAND = (
     "TWO MARKER",
     "TWO ONE MARKER",
     "PACKAGE RULE MARKER",
-    "BUNDLE RULE MARKER",
+    "\nBUNDLE RULE MARKER",
 )
 TWO_ONE = "## 2.1 Fast Lane\n\nTWO ONE MARKER\n\n### Sub\n\nSUB MARKER\n\n"
 
@@ -73,6 +73,7 @@ def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(disclosed: Path
 
     assert doctrine.read(disclosed, "shared") == SHARED
     assert doctrine.read(disclosed, "shared/baseline") == "## Baseline\n\nBASELINE MARKER\n\n"
+    assert doctrine.read(disclosed, "rule/bundle-rule") == "BUNDLE RULE MARKER\n"
     assert doctrine.read(disclosed, "ANTON-CORE-CI-MANIFESTO") == MANIFESTO.split("---\n", 2)[2].lstrip("\n")
     assert "## not a heading" in doctrine.read(disclosed, "profile/dc-base/fleet")
     for doc_id in demand:
