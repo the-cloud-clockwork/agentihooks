@@ -64,3 +64,19 @@ def test_the_slave_of_a_fable_master_takes_the_worker_model() -> None:
     master = AgentRecord("sw-master-1", "master", "master", harness="claude", model="fable", account="acc-1")
     assigned = _launch_assignment(master, CONFIG)
     assert (assigned["harness"], assigned["model"], assigned["account"]) == ("claude", "opus", "acc-1")
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_master_model_the_claude_catalog_does_not_list_is_refused() -> None:
+    catalog = {"claude": [{"model": "fable"}], "codex": [{"model": "gpt-6.1-sol"}]}
+    assert default_models.lane_refusal({"master": "gpt-6.1-sol"}, catalog) == (
+        "master-model must be auto or a model listed in the claude catalog, not gpt-6.1-sol: masters run Claude"
+    )
+    assert default_models.lane_refusal({"master": "fable", "eng": "gpt-6.1-sol"}, catalog) == ""
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_stored_codex_master_model_never_reaches_a_claude_master() -> None:
+    config = replace(CONFIG, lanes={"master": {**AUTO, "model": "gpt-6.1-sol"}})
+    assert model_pick.master(config, "claude").model == "fable"
+    assert model_pick.on_master_model("master", ModelPick("opus", "high"), "claude", config).model == "fable"

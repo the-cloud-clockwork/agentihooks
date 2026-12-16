@@ -40,9 +40,13 @@ def lane_models(lanes: Mapping[str, Mapping[str, str]], previous: Mapping[str, M
 
 
 def lane_refusal(models: Mapping[str, str], catalog: Mapping[str, list[dict[str, Any]]]) -> str:
-    """Why the first lane model that no harness catalog lists is refused, or empty when the catalogs list them all."""
+    """Why the first lane model is refused, or empty: a master model the Claude catalog must list, any other lane model
+    a harness catalog."""
     listed = {entry["model"] for entries in catalog.values() for entry in entries}
+    masters = {entry["model"] for entry in catalog.get("claude", [])}
     for lane, model in models.items():
+        if lane == MASTER_LANE and model not in masters:
+            return f"{lane}-model must be auto or a model listed in the claude catalog, not {model}: masters run Claude"
         if model not in listed:
             return f"{lane}-model must be auto or a model listed in a harness catalog, not {model}"
     return ""

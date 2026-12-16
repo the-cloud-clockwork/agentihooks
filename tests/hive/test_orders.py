@@ -926,6 +926,7 @@ def test_a_hive_order_keeps_a_lane_model_its_harness_runs(setup: SimpleNamespace
         ("claude", "opus", "auto", "fable"),
         ("claude", "", "sonnet", "sonnet"),
         ("codex", "", "sonnet", "gpt-6.1-sol"),
+        ("claude", "", "gpt-6.1-sol", "fable"),
     ],
 )
 def test_a_hive_master_launch_falls_back_to_the_master_model_never_the_worker_model(
