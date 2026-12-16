@@ -12,7 +12,7 @@ If no profile in the chain declares the key, the renderer keeps the existing per
 disclosure:
   start:
     - shared/security
-    - ANTON-CORE-CI-MANIFESTO#5
+    - CI-MANIFESTO#5
     - rule/credential-files
   skills: [swarm-engineer]
 ```
@@ -41,14 +41,14 @@ agentihooks doctrine read rule/credential-files --home "$CLAUDE_CONFIG_DIR"
 ```
 
 `index` prints the full descriptions and a read command for each document on demand. `read` accepts a single ID
-or a group such as `profile/anton-base` for the whole file. An unknown ID returns nearby matches.
+or a group such as `profile/team-base` for the whole file. An unknown ID returns nearby matches.
 
 | Source | ID |
 |---|---|
 | Shared directives, split at `##` headings | `shared/<heading-slug>`; additional bundle layers use `shared-bundle/` or `user-bundle/` |
 | Profile instructions | `profile/<profile-slug>/<heading-slug>` |
 | Rule | `rule/<file-stem>` |
-| Numbered manifesto section | `<manifesto-stem>#<number>`, such as `ANTON-CORE-CI-MANIFESTO#2.1` |
+| Numbered manifesto section | `<manifesto-stem>#<number>`, such as `CI-MANIFESTO#2.1` |
 | Skill instructions | `skill/<name>` |
 
 An introduction before the first section has the suffix `/preamble` or `#preamble`. Headings inside code fences
