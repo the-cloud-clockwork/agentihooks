@@ -2,7 +2,8 @@
 share one rank."""
 
 import sys
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
 
 from scripts.swarm import expert_launch
 
@@ -19,7 +20,7 @@ VARIABLE = "AGENTIHOOKS_SWARM_EFFORT_RANGE"
 CODEX_EFFORT = "model_reasoning_effort="
 
 
-def rank(effort):
+def rank(effort: str | None) -> int | None:
     if effort == REFUSED:
         return len(LEVELS)
     for levels in EFFORTS.values():
@@ -28,7 +29,7 @@ def rank(effort):
     return None
 
 
-def level(effort):
+def level(effort: str | None) -> str | None:
     found = rank(effort)
     return None if found is None or effort == REFUSED else LEVELS[found]
 
@@ -76,23 +77,24 @@ def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
     return held, held
 
 
-def clamp(harness, effort, bounds):
+def clamp(harness: str, effort: str, bounds: tuple[str, ...]) -> str:
     found = rank(effort)
     if found is None:
         return effort
-    low, high = (rank(edge) for edge in bounds)
+    low, high = (cast(int, rank(edge)) for edge in bounds)
     return _at(harness, min(max(found, low), high, LEVELS.index(CEILING)))
 
 
-def refusal(bounds, lanes):
+def refusal(bounds: tuple[str, str], lanes: Mapping[str, Mapping[str, Any]]) -> str | None:
     low, high = bounds
     if level(low) not in LEVELS or level(high) not in LEVELS:
         return f"effort-min and effort-max are one of {', '.join(LEVELS)}; nobody runs at max"
-    if rank(low) > rank(high):
+    bottom, top = cast(int, rank(low)), cast(int, rank(high))
+    if bottom > top:
         return f"effort-min {low} is above effort-max {high}"
     for name, lane in sorted(lanes.items()):
         found = rank(lane.get("effort"))
-        if found is not None and not rank(low) <= found <= rank(high):
+        if found is not None and not bottom <= found <= top:
             return f"lane {name} effort {lane['effort']} is outside the swarm effort range {low} to {high}"
     return None
 
@@ -109,7 +111,7 @@ def lowered(bounds: tuple[str, str], lanes: dict[str, dict[str, Any]]) -> dict[s
     }
 
 
-def parse(text):
+def parse(text: str) -> tuple[str, str]:
     low, _, high = (CEILING if edge == REFUSED else edge for edge in text.partition(":"))
     return (low, high) if refusal((low, high), {}) is None else DEFAULT
 
