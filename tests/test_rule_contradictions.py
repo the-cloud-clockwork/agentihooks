@@ -35,7 +35,7 @@ def _text(relative: str) -> str:
 def test_no_text_bans_local_tests_without_the_troubleshooting_exception() -> None:
     assert _hits(r"tests run only in CI\.|tests run only in CI;|tests and mutation never run on this machine") == []
     assert "touched tests may run locally" in _text("CLAUDE.md")
-    assert "tests may run locally while troubleshooting" in _text("scripts/swarm/prompt.py")
+    assert "a master's troubleshooting mode opens them" in _text("hooks/context/local_test_guard.py")
 
 
 @pytest.mark.feature("pr-into-main-without-signal")

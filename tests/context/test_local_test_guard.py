@@ -744,6 +744,9 @@ def test_touched_tests_run_locally_while_troubleshooting(monkeypatch, tmp_path):
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     payload = {"tool_name": "Bash", "tool_input": {"command": "pytest -q tests/test_a.py"}, "session_id": "trouble"}
+    assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == ""
+    with pytest.raises(BlockAction, match="draft pull request"):
+        check_local_tests(payload)
     master_coding.record_seat("trouble", "swarm", "master")
     with pytest.raises(BlockAction, match="While troubleshooting, touched tests may run locally"):
         check_local_tests(payload)

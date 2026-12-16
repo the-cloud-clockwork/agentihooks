@@ -655,8 +655,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "3. Red test, least code to green.",
         f'4. Gates green in CI. Publish each change with {me} publish --message "<commit message>" -- <explicit touched files>. '
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
-        "pushes and records the branch; fix failures and repeat the same command. Tests run in CI; touched "
-        "tests may run locally while troubleshooting. "
+        "pushes and records the branch; fix failures and repeat the same command. Tests run in CI. "
         "Then review per the "
         "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
         "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "

@@ -108,7 +108,7 @@ _READ_NODES = (
 _DENY = (
     "BLOCKED: Local test and mutation runs are disabled. Push and open a draft pull request so CI runs the tests. "
     "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs. "
-    "While troubleshooting, touched tests may run locally: troubleshooting mode opens them."
+    "While troubleshooting, touched tests may run locally: a master's troubleshooting mode opens them."
 )
 
 

@@ -1,0 +1,1 @@
+Agents open a pull request into `main`, `master` or `v1` with no operator phrase and no counter; merging into them stays with CI. The local test guard opens local runs while a master's troubleshooting mode is open. Rule texts no longer split deliveries above 20 files, send an oversize delivery to the operator, or hold the swarm tick to a one minute cadence.

@@ -108,8 +108,7 @@ tick-step skill first and follows it for the step's artefacts and checks.
    pull request. Then commit the least code to green, push and read it green
    in CI; the pull request's own mutation checks gate the merge. Lint,
    format and size may run locally; tests and mutation run on this machine
-   only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`, or touched
-   tests while troubleshooting.
+   only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
 3. Record the pull request with `agentihooks swarm <slug> pr <url>` and mark
    it ready once its checks are green.
 4. Record landed work in plain words:

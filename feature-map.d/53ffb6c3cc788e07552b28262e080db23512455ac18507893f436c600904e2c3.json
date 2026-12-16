@@ -2,7 +2,7 @@
   "id": "local-tests-while-troubleshooting",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
-  "behaviour": "Touched tests may run locally while troubleshooting: the local test guard passes every command while the session's troubleshooting mode or master coding window is open, refuses again once it closes, and its refusal names that exception; no rule text bans local tests without it.",
+  "behaviour": "Touched tests may run locally while troubleshooting: the local test guard opens local runs while a master seat's troubleshooting mode or master coding window is open, refuses again once it closes, and its refusal names that exception; no rule text bans local tests without it.",
   "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload; the rule texts under README, CLAUDE.md, docs, profiles/package, scripts and hooks",
   "tests": [
     "tests/context/test_local_test_guard.py::test_touched_tests_run_locally_while_troubleshooting",
