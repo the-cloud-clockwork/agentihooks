@@ -373,7 +373,7 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     if layers.commands:
         index[0] += "\n\nCommands: " + ", ".join(f"/{name}" for name in layers.commands)
-    load = dict(zip(CLASSES, map(_measure, (start, role, path, index))))
+    load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
     return Plan([*start, *role, *path, *index], docs, placed, aliases, load)
 
 
