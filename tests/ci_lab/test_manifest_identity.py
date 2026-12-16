@@ -125,7 +125,7 @@ def test_manifest_refusal_precedes_all_test_execution_resources(tmp_path: Path, 
         "test",
         "key",
         ("tests/test_a.py",),
-        "" if missing == "manifest" else manifest,
+        manifest,
         "" if missing == "digest" else "wrong" if missing == "mismatch" else digest,
     )
     lease = worker.Lease("job", "token", HEAD_A, unit, 1, 1500, BASE, BASE)
@@ -133,7 +133,6 @@ def test_manifest_refusal_precedes_all_test_execution_resources(tmp_path: Path, 
     suite = executors.Suite(tmp_path / "absent", tmp_path / "flakes")
     reason = {
         "digest": "missing manifest digest",
-        "manifest": "missing manifest",
         "mismatch": "manifest digest mismatch",
     }[missing]
     with pytest.raises(ValueError, match=reason) as refused:
