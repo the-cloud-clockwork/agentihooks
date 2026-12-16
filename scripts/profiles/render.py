@@ -407,7 +407,12 @@ def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp:
 
 
 def _persona(
-    root: Path, target: str, bundle: Path | None, dirs: list[tuple[str, Path]], skills: dict[str, Path] | None
+    root: Path,
+    target: str,
+    bundle: Path | None,
+    dirs: list[tuple[str, Path]],
+    skills: dict[str, Path] | None,
+    preview_home: Path | None = None,
 ) -> str:
     chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
@@ -430,7 +435,9 @@ def _persona(
             skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
             [Path(name).stem for name in _features("commands", _is_doc, bundle, dirs)],
         )
-        rules = doctrine.plan(disclosure, layers, root / target)
+        rules = doctrine.plan(disclosure, layers, preview_home or root / target)
+        if preview_home is None:
+            doctrine.write(root / target, rules)
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
@@ -447,7 +454,8 @@ def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
     bundle, dirs = _bundle(), _chain(name, overlays)
     root = scratch / home_key(name, overlays) / "persona"
     root.mkdir(parents=True, exist_ok=True)
-    return _persona(root, "claude", bundle, dirs, None)
+    home = profile_dir(name, overlays) or rendered_root() / home_key(name, overlays)
+    return _persona(root, "claude", bundle, dirs, None, home / "claude")
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

@@ -81,10 +81,13 @@ def test_persona_only_writes_sources_and_preserves_scratch_doctrine(disclosed: P
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
-def test_deferred_profiles_keep_their_source_markers(doctrine_world: dict[str, Path], tmp_path: Path) -> None:
+def test_deferred_profiles_keep_their_source_markers(
+    doctrine_world: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts import ci_persona_room
     from scripts.profiles import render
 
+    monkeypatch.setenv(ci_persona_room.BRAIN, json.dumps(ci_persona_room.BINDING))
     profiles = doctrine_world["profiles"]
     for name in ("brain", "swarm-brain"):
         _write(profiles / name / "profile.yml", f"name: {name}\n")

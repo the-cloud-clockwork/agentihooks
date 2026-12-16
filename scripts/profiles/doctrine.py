@@ -26,7 +26,7 @@ LABELS = {"bundle": "shared", "shared bundle": "shared-bundle", "user bundle": "
 HEADING = re.compile(r"## (.+)")
 NUMBERED = re.compile(r"## (\d+(?:\.\d+)*)\.?\s")
 FENCE = re.compile(r"(```|~~~)")
-FRONT = re.compile(r"---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", re.S)
+FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
 CITATION = re.compile(r"(?P<title>.+?)\s*§\s*(?P<number>\d+(?:\.\d+)*)")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
@@ -46,6 +46,10 @@ class Disclosure:
 @dataclass(frozen=True)
 class Plan:
     parts: list[str]
+    docs: list[Doc]
+    placed: dict[str, str]
+    aliases: dict[str, str]
+    load: dict[str, list[int]]
 
 
 @dataclass(frozen=True)
@@ -71,27 +75,28 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-")
 
 
-def _front(text: str) -> dict[str, Any]:
+def _front(text: str) -> tuple[dict[str, Any], str]:
     import yaml
 
     match = FRONT.match(text)
     try:
         loaded: object = yaml.safe_load(match.group(1)) if match else None
     except yaml.YAMLError:
-        return {}
-    return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
+        return {}, text
+    if match and isinstance(loaded, dict):
+        return cast(dict[str, Any], loaded), text[match.end() :].lstrip("\r\n")
+    return {}, text
 
 
 def path_rule(text: str) -> bool:
-    return "paths" in _front(text)
+    return "paths" in _front(text)[0]
 
 
 def describe(text: str) -> str:
-    described = _front(text).get("description")
+    metadata, body = _front(text)
+    described = metadata.get("description")
     if isinstance(described, str) and described.strip():
         return " ".join(described.split())
-    front = FRONT.match(text)
-    body = text[front.end() :] if front else text
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     heading = next((line for line in lines if line.startswith("#")), "")
     return heading.lstrip("#").strip()
@@ -195,8 +200,6 @@ def _aliases(stem: str, body: str) -> list[str]:
 
 def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
     """Every doc a chain carries, split into ids, and the manifesto aliases a citation resolves through."""
-    from hooks.config import manifesto_body
-
     docs: list[Doc] = []
     for label, root in layers.bundles.items():
         path = profile_chain.doctrine(root) if root is not None else None
@@ -209,7 +212,7 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
     aliases: dict[str, str] = {}
     for path in layers.manifestos:
-        body = manifesto_body(path)
+        _, body = _front(path.read_bytes().decode())
         docs += _documents(path.stem, "#", _numbered(body))
         aliases.update({alias: path.stem for alias in _aliases(path.stem, body) if alias not in aliases})
     for name, path in layers.skills.items():
@@ -315,42 +318,45 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     for doc in docs:
         if placed[doc.id] == "role" and doc.group.startswith("profile/"):
             roles.setdefault(doc.group, []).append(doc.text)
-    role = [f"<!-- role: {group} -->\n{''.join(texts).strip()}" for group, texts in roles.items()]
+    profiles = {f"profile/{_slug(name)}": name for name, _ in layers.dirs}
+    role = [f"<!-- profile: {profiles[group]} -->\n{''.join(texts).strip()}" for group, texts in roles.items()]
     rules = [f"<!-- rule: {d.id} -->\n{d.text.strip()}" for d in docs if placed[d.id] == "role" and d.group == d.id]
     role += ["# Role rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
     paths = [f"<!-- rule: {doc.id} -->\n{doc.text.strip()}" for doc in docs if placed[doc.id] == "path"]
     path = ["# Rules for matching paths\n\n" + "\n\n---\n\n".join(paths)] if paths else []
     index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
+    groups = {doc.group for doc in docs if doc.text.strip()}
+    for group, name in profiles.items():
+        if group in groups and group not in roles:
+            index[0] += f"\n<!-- profile: {name} -->"
     if disclosure.skills:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     if layers.commands:
         index[0] += "\n\nCommands: " + ", ".join(f"/{name}" for name in layers.commands)
     load = dict(zip(CLASSES, map(_measure, (start, role, path, index))))
-    write(home, docs, placed, {"aliases": aliases, "load": load})
-    return Plan([*start, *role, *path, *index])
+    return Plan([*start, *role, *path, *index], docs, placed, aliases, load)
 
 
 def _file(position: int) -> str:
     return f"{DIR}/docs/{position:03d}.md"
 
 
-def write(home: Path, docs: Sequence[Doc], placed: Mapping[str, str], extra: Mapping[str, object]) -> None:
+def write(home: Path, compiled: Plan) -> None:
     from hooks.context import quarantine
 
     root = home / DIR
-    if root.is_dir():
-        shutil.rmtree(root)
     (root / "docs").mkdir(parents=True)
     (root / "skills").mkdir()
     rows: list[dict[str, str]] = []
-    for position, doc in enumerate(docs):
+    for position, doc in enumerate(compiled.docs):
         file = _file(position)
-        if doc.skill is not None and placed[doc.id] != "front":
+        placement = compiled.placed[doc.id]
+        if doc.skill is not None and placement != "front":
             shutil.copytree(doc.skill, root / "skills" / doc.skill.name)
         (home / file).write_text(doc.text if doc.id.startswith("rule/") else quarantine.passages(doc.text))
-        rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placed[doc.id]})
+        rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placement})
         rows[-1]["file"] = file
-    record = {"home": str(home), **extra, "docs": rows}
+    record = {"home": str(home), "aliases": compiled.aliases, "load": compiled.load, "docs": rows}
     (root / INDEX).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
 
 
