@@ -38,7 +38,8 @@ def test_static_load_measures_the_disclosed_home_without_launching_a_harness(
     ]
     for column in (-4, -2):
         assert sum(int(line.split()[column]) for line in lines[2:7]) == int(lines[1].split()[column])
-    assert lines[-1].split()[-2:] == ["2", "skills"]
+    assert lines[-2].split()[-3:] == ["lines", "10", "docs"]
+    assert lines[-1].split()[-4:] == ["2", "lines", "2", "skills"]
 
 
 @pytest.mark.feature("profile-disclosure-static")
@@ -47,7 +48,43 @@ def test_static_load_identifies_an_inline_profile(doctrine_world: dict[str, Path
     assert home is not None
     lines = measure.static(home)
     assert "no disclosure key" in lines[1]
+    assert [line.split("bytes")[0].strip().rsplit(maxsplit=1)[0] for line in lines[2:-2]] == [
+        "shared",
+        "profiles",
+        "rules",
+        "path rules",
+        "manifestos",
+        "other",
+        "index",
+    ]
+    for column in (-4, -2):
+        assert sum(int(line.split()[column]) for line in lines[2:-2]) == int(lines[0].split()[column])
+    assert lines[-2].split()[-6:] == ["0", "bytes", "0", "lines", "0", "docs"]
     assert lines[-1].split()[-2:] == ["4", "skills"]
+
+
+@pytest.mark.feature("profile-disclosure-static")
+@pytest.mark.parametrize("name", ["", ".", "..", "../engineer", "nested/engineer", "/absolute", "engineer/"])
+def test_static_load_rejects_non_names_before_rendering(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = Mock()
+    monkeypatch.setattr(measure.subprocess, "run", run)
+    with pytest.raises(measure.MeasureError, match="profile name"):
+        measure._render_scratch(name, tmp_path)
+    run.assert_not_called()
+
+
+@pytest.mark.feature("profile-disclosure-static")
+def test_static_load_refuses_redirected_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = Mock()
+    monkeypatch.setattr(measure.subprocess, "run", run)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "profiles").symlink_to(tmp_path)
+    with pytest.raises(measure.MeasureError, match="scratch"):
+        measure._render_scratch("engineer", scratch)
+    run.assert_not_called()
 
 
 @pytest.mark.feature("profile-disclosure-static")

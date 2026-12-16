@@ -82,6 +82,10 @@ def _front(text: str) -> dict[str, Any]:
     return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
 
 
+def path_rule(text: str) -> bool:
+    return "paths" in _front(text)
+
+
 def describe(text: str) -> str:
     described = _front(text).get("description")
     if isinstance(described, str) and described.strip():
@@ -263,7 +267,7 @@ def place(plan: Disclosure, docs: Sequence[Doc], layers: Layers, aliases: Mappin
         rule = f"rule/{Path(name).stem}"
         if any(path.resolve().is_relative_to(root.resolve()) for _, root in roles):
             owned.add(rule)
-        elif "paths" in _front(text):
+        elif path_rule(text):
             placed.setdefault(rule, "path")
     for doc in docs:
         front = doc.skill is not None and doc.id.removeprefix("skill/") in plan.skills

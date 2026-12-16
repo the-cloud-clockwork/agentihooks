@@ -61,6 +61,6 @@ pass the caller's home explicitly. The server cannot infer it from its own envir
 ## Measuring the start load
 
 `agentihooks profile measure --static engineer` renders a scratch Claude home without starting a harness. It reports
-the persona's bytes and lines, the number and description bytes of listed skills, and, for disclosed profiles,
-the contribution of each source class and the count and bytes of documents on demand. These are file sizes,
-not first-turn token counts.
+bytes and lines by source class, including the number of documents on demand. Each listed skill contributes
+one line and its description bytes. Without a disclosure key, the report breaks down the inline shared directives,
+profiles, rules, path rules and manifestos instead. These are file sizes, not first-turn token counts.
