@@ -1,0 +1,11 @@
+{
+  "id": "profile-render-without-disclosure-bytes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "A profile chain where no profile.yml declares disclosure renders the same Claude CLAUDE.md bytes, home entries and skills, and the same Codex AGENTS.md, home entries, skills and project_doc_max_bytes, as before progressive disclosure existed.",
+  "seam": "scripts.profiles.render.render_claude and render_codex on a fixture chain without the disclosure key",
+  "tests": [
+    "tests/profiles/test_render_bytes.py::test_a_chain_without_disclosure_renders_the_same_claude_home",
+    "tests/profiles/test_render_bytes.py::test_a_chain_without_disclosure_renders_the_same_codex_home"
+  ]
+}
