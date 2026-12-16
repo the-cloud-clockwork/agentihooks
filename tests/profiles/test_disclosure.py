@@ -1,14 +1,15 @@
 """A chain that declares disclosure starts with its floors and role, and keeps every other doc whole on demand."""
 
 import json
+import shutil
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from tests.profiles.doctrine_world import MANIFESTO, SHARED, disclose
+from tests.profiles.doctrine_world import MANIFESTO, PYTHON_RULE, SHARED, disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
-from tests.test_profile_render import _commit
+from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
 INLINE = (
@@ -47,6 +48,7 @@ def disclosed(doctrine_world: dict[str, Path]) -> Path:
 
 @pytest.mark.feature("profile-disclosure-start-persona")
 def test_the_start_persona_holds_the_floors_the_role_and_the_index_only(disclosed: Path) -> None:
+    from scripts import ci_persona_room
     from scripts.profiles import doctrine, render
 
     persona = (disclosed / "CLAUDE.md").read_text()
@@ -61,7 +63,42 @@ def test_the_start_persona_holds_the_floors_the_role_and_the_index_only(disclose
     assert render.binding.inspect(disclosed, "engineer", "claude")["canary"]
     assert persona.startswith(render.HEADER) and persona.endswith(f"\n\n{render.FOOTER}\n")
     assert len(persona) < 20_000
+    assert ci_persona_room.verdict(persona, ["dc-base", "package:engineer", "engineer"])[0] == 0
     assert doctrine.index(disclosed).startswith("# Doctrine on demand")
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_persona_only_writes_sources_and_preserves_scratch_doctrine(disclosed: Path, tmp_path: Path) -> None:
+    from scripts.profiles import render
+
+    scratch = tmp_path / "only"
+    root = scratch / "engineer" / "persona"
+    sentinel = root / "claude" / "doctrine" / "keep"
+    _write(sentinel, "keep")
+    assert render.persona("engineer", scratch) == (disclosed / "CLAUDE.md").read_text()
+    assert sentinel.read_text() == "keep"
+    assert {path for path in scratch.rglob("*") if path.is_file()} == {sentinel, root / "claude.sources.json"}
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_deferred_profiles_keep_their_source_markers(doctrine_world: dict[str, Path], tmp_path: Path) -> None:
+    from scripts import ci_persona_room
+    from scripts.profiles import render
+
+    profiles = doctrine_world["profiles"]
+    for name in ("brain", "swarm-brain"):
+        _write(profiles / name / "profile.yml", f"name: {name}\n")
+        _write(profiles / name / "CLAUDE.md", f"## Notes\n\n{name} deferred body\n")
+    _write(
+        profiles / "engineer" / "profile.yml",
+        "name: engineer\nextends: [dc-base, package:engineer, brain, swarm-brain]\n",
+    )
+    disclose(profiles)
+    scratch = tmp_path / "preview"
+    text = render.persona("engineer", scratch)
+    assert ci_persona_room.verdict(text, ["brain", "swarm-brain"])[0] == 0
+    assert "deferred body" not in text
+    assert [path.name for path in scratch.rglob("*") if path.is_file()] == ["claude.sources.json"]
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
@@ -78,7 +115,9 @@ def test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
-def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(disclosed: Path) -> None:
+def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(
+    disclosed: Path, doctrine_world: dict[str, Path]
+) -> None:
     from scripts.profiles import doctrine
 
     rows = doctrine.record(disclosed)["docs"]
@@ -88,11 +127,37 @@ def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(disclosed: Path
     assert doctrine.read(disclosed, "shared/baseline") == "## Baseline\n\nBASELINE MARKER\n\n"
     assert doctrine.read(disclosed, "rule/bundle-rule") == "BUNDLE RULE MARKER\n"
     assert doctrine.read(disclosed, "ANTON-CORE-CI-MANIFESTO") == MANIFESTO.split("---\n", 2)[2].lstrip("\n")
-    assert "## not a heading" in doctrine.read(disclosed, "profile/dc-base/fleet")
-    for doc_id in demand:
-        group = next(row["group"] for row in rows if row["id"] == doc_id)
-        assert doctrine.read(disclosed, doc_id) in doctrine.read(disclosed, group)
-    assert "rule/pkg-rule" in demand and "skill/bundle-skill" in demand
+    package = doctrine_world["package"]
+    bundle = doctrine_world["bundle"] / ".claude"
+    expected = {
+        "shared/baseline": b"## Baseline\n\nBASELINE MARKER\n\n",
+        "shared/iconography": b"## Iconography\n\nICON MARKER\n",
+        "profile/dc-base/fleet": b"## Fleet\n\n```\n## not a heading\n```\n\nFLEET MARKER\n",
+        "rule/pkg-rule": (package / "rules" / "pkg-rule.md").read_bytes(),
+        "rule/bundle-rule": (bundle / "rules" / "bundle-rule.md").read_bytes(),
+        "ANTON-CORE-CI-MANIFESTO#preamble": "# Anton Core — CI Manifesto\n\nINTRO MARKER\n\n".encode(),
+        "ANTON-CORE-CI-MANIFESTO#2": b"## 2. Code Only\n\nTWO MARKER\n\n",
+        "ANTON-CORE-CI-MANIFESTO#2.1": TWO_ONE.encode(),
+        "skill/pkg-skill": (package / "skills" / "pkg-skill" / "SKILL.md").read_bytes(),
+        "skill/bundle-skill": (bundle / "skills" / "bundle-skill" / "SKILL.md").read_bytes(),
+    }
+    assert {doc_id: doctrine.read(disclosed, doc_id).encode() for doc_id in demand} == expected
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_crlf_rules_stay_inline_and_sections_keep_source_bytes(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine, render
+
+    bundle = doctrine_world["bundle"]
+    rule = PYTHON_RULE.replace("\n", "\r\n").encode()
+    (bundle / ".claude" / "rules" / "python-files.md").write_bytes(rule)
+    (bundle / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md").write_bytes(MANIFESTO.replace("\n", "\r\n").encode())
+    disclose(doctrine_world["profiles"])
+    home = render.render_claude("engineer")
+    assert home is not None
+    assert b"PYTHON RULE MARKER" in (home / "CLAUDE.md").read_bytes()
+    assert doctrine.read(home, "rule/python-files").encode() == rule
+    assert doctrine.read(home, "ci#2.1") == TWO_ONE.replace("\n", "\r\n")
 
 
 @pytest.mark.feature("profile-disclosure-manifesto-sections")
@@ -128,13 +193,81 @@ def test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts(discl
 
 @pytest.mark.feature("profile-disclosure-start-persona")
 def test_a_disclosed_home_stays_fresh_until_its_doctrine_is_gone(disclosed: Path) -> None:
-    import shutil
-
     from scripts.profiles import render
 
     assert render.render_claude("engineer") is None
     shutil.rmtree(disclosed / "doctrine")
     assert render.render_claude("engineer") is not None
+
+
+@pytest.mark.feature("profile-disclosure-skills")
+@pytest.mark.parametrize("target", ["../outside", "missing", "link", ".", "../pkg-skill/scripts/run.sh"])
+def test_deferred_skills_refuse_unsafe_links(doctrine_world: dict[str, Path], target: str) -> None:
+    from scripts.profiles import doctrine, render
+
+    skill = doctrine_world["package"] / "skills" / "pkg-skill"
+    _write(skill.parent / "outside", "fixture")
+    (skill / "link").symlink_to(target)
+    disclose(doctrine_world["profiles"])
+    with pytest.raises(doctrine.DoctrineError, match="pkg-skill"):
+        render.render_claude("engineer")
+
+
+@pytest.mark.feature("profile-disclosure-skills")
+def test_deferred_skills_preserve_relative_internal_links(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import render
+
+    skill = doctrine_world["package"] / "skills" / "pkg-skill"
+    (skill / "run").symlink_to("scripts/run.sh")
+    disclose(doctrine_world["profiles"])
+    home = render.render_claude("engineer")
+    assert home is not None
+    copied = home / "doctrine" / "skills" / "pkg-skill"
+    assert (copied / "run").is_symlink()
+    assert (copied / "run").resolve() == copied / "scripts/run.sh"
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+@pytest.mark.parametrize("entry", ["doc", "script"])
+@pytest.mark.parametrize("remove", [True, False])
+def test_doctrine_damage_invalidates_the_home(disclosed: Path, entry: str, remove: bool) -> None:
+    from scripts.profiles import doctrine, render
+
+    root = disclosed / "doctrine"
+    path = root / "skills" / "pkg-skill" / "scripts" / "run.sh"
+    if entry == "doc":
+        path = disclosed / next(
+            row["file"] for row in doctrine.record(disclosed)["docs"] if row["id"] == "shared/baseline"
+        )
+    original = path.read_bytes()
+    if remove:
+        path.unlink()
+    else:
+        path.write_bytes(b"!" * len(original))
+    repaired = render.render_claude("engineer")
+    assert repaired is not None
+    assert (repaired / path.relative_to(disclosed)).read_bytes() == original
+    assert render.render_claude("engineer") is None
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+def test_targets_share_one_home_and_repair_a_redirected_index(disclosed: Path, target: str, tmp_path: Path) -> None:
+    from scripts.profiles import render
+
+    codex = render.render_codex("engineer")
+    copilot = render.render_copilot("engineer")
+    assert codex and copilot and codex.parent == disclosed.parent == copilot.parent
+    assert render.render_codex("engineer") is None and render.render_copilot("engineer") is None
+    other = tmp_path / "other"
+    shutil.copytree(disclosed / "doctrine", other)
+    link = disclosed.parent / target / "doctrine"
+    link.unlink()
+    link.symlink_to(other)
+    renderer = render.render_codex if target == "codex" else render.render_copilot
+    repaired = renderer("engineer")
+    assert repaired is not None
+    assert (repaired / "doctrine").resolve() == repaired.parent / "claude" / "doctrine"
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
@@ -180,11 +313,10 @@ def test_codex_raises_the_ceiling_for_a_large_utf8_persona(doctrine_world: dict[
 
 
 @pytest.mark.feature("profile-disclosure-skills")
-def test_codex_does_not_restore_deferred_skills_or_commands(
+def test_codex_keeps_command_aliases_but_not_deferred_skills(
     doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.profiles import doctrine, render
-    from tests.test_profile_render import _write
 
     bundle = doctrine_world["bundle"]
     native = bundle / ".codex" / "skills" / "native"
@@ -196,11 +328,43 @@ def test_codex_does_not_restore_deferred_skills_or_commands(
     disclose(doctrine_world["profiles"])
     out = render.render_codex("engineer")
     assert out is not None
-    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
+    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "extra", "swarm-engineer"]
+    assert (out / "skills" / "extra" / "SKILL.md").samefile(out.parent / "claude" / "commands" / "extra.md")
     assert json.loads((out / render.binding.FILE).read_text())["skills"] == ["eng-skill", "swarm-engineer"]
     assert doctrine.read(out, "skill/native") == "# Native\n"
     assert doctrine.read(out, "skill/replacement") == "# Replacement\n"
     assert "/extra" in (out / "AGENTS.md").read_text()
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+@pytest.mark.parametrize("push", [True, False])
+def test_disclosed_codex_master_keeps_its_wait_protocol(doctrine_world: dict[str, Path], push: bool) -> None:
+    from scripts.profiles import codex_master, render
+
+    profiles = doctrine_world["profiles"]
+    _write(profiles / "master" / "profile.yml", "name: master\nextends: [engineer]\n")
+    disclose(profiles)
+    out = render.render_codex("master", push=push)
+    assert out is not None
+    claude = (out.parent / "claude" / "CLAUDE.md").read_text()
+    assert (out / "AGENTS.md").read_text() == codex_master.persona(claude, push)
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+@pytest.mark.parametrize("size", [32_768, 32_769])
+def test_codex_cap_uses_the_final_master_bytes(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    from scripts.profiles import codex_master, render
+
+    profiles = doctrine_world["profiles"]
+    _write(profiles / "master" / "profile.yml", "name: master\nextends: [engineer]\n")
+    disclose(profiles)
+    monkeypatch.setattr(codex_master, "persona", lambda *_: "界" + "x" * (size - 3))
+    out = render.render_codex("master")
+    assert out is not None
+    assert (out / "AGENTS.md").stat().st_size == size
+    assert ("project_doc_max_bytes" in tomllib.loads((out / "config.toml").read_text())) is (size > 32_768)
 
 
 @pytest.mark.feature("profile-disclosure-validation")

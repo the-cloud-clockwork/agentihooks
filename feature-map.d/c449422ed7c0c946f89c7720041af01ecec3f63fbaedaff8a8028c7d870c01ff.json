@@ -6,6 +6,8 @@
   "seam": "scripts.profiles.render.render_claude skills folder, binding record and scripts.profiles.doctrine.read",
   "tests": [
     "tests/profiles/test_disclosure.py::test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts",
-    "tests/profiles/test_disclosure.py::test_codex_does_not_restore_deferred_skills_or_commands"
+    "tests/profiles/test_disclosure.py::test_codex_keeps_command_aliases_but_not_deferred_skills",
+    "tests/profiles/test_disclosure.py::test_deferred_skills_refuse_unsafe_links",
+    "tests/profiles/test_disclosure.py::test_deferred_skills_preserve_relative_internal_links"
   ]
 }
