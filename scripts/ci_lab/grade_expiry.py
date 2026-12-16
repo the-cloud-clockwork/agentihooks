@@ -4,8 +4,9 @@
 closed runs, since the lab's Redis user may not scan, and `DONE` records that the backfill finished.
 """
 
+import json
 import re
-from collections.abc import Callable, Sequence, Set
+from collections.abc import Callable, Iterable, Sequence, Set
 from typing import Any, TypeVar
 
 from scripts.ci_lab.evidence import HEADS
@@ -50,15 +51,18 @@ def answer(
     live: Set[str],
     read: Callable[[str], Graded | None],
     summarize: Callable[[Graded], dict[str, Any]],
+    waiting: Iterable[str],
 ) -> list[dict[str, Any]]:
     """Return a commit's grades by run: the summary of each live or marked run that still has a state, and for a run
-    only an evidence marker names, a closed grade whose state expired, its run and head marked expired."""
+    only an evidence marker names, a closed grade whose state expired, its run and head marked expired, unless a held
+    request in waiting is about to grade the head again."""
+    held = any(json.loads(raw)["request"]["head"] == head for raw in waiting)
     found: list[dict[str, Any]] = []
     for run in sorted(marked | live):
         state = read(run)
         if state is not None:
             found.append(summarize(state))
-        elif run in marked:
+        elif run in marked and not held:
             found.append({"run": run, "head": head, "expired": True})
     return found
 

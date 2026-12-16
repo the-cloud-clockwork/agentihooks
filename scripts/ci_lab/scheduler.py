@@ -1070,7 +1070,7 @@ class Scheduler:
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
         live = {state.run for state in self._live() if state.head == head}
-        return grade_expiry.answer(head, marked, live, self.grade, summary)
+        return grade_expiry.answer(head, marked, live, self.grade, summary, self.client.hvals(WAITING))
 
     def _live(self) -> Generator[State]:
         """Yield the state of every live grade that still has one, reading one grade at a time."""
