@@ -4,6 +4,7 @@
 closed runs, since the lab's Redis user may not scan, and `DONE` records that the backfill finished.
 """
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -17,11 +18,15 @@ __all__ = ["CLOSED_S", "DONE", "PER_PASS", "Backfill", "closed_runs", "expire"]
 CLOSED_S = 2 * FRESH_MS // 1000
 PER_PASS = 500
 DONE = f"{PREFIX}grade-expiry:backfilled"
+SUFFIXED = re.compile(r"(.+)-[0-9]+")
 
 
 def closed_runs(objects: Objects) -> list[str]:
-    """Return every run an evidence head marker, lab/heads/<head>/<run>, names."""
-    return sorted({path.rsplit("/", 1)[-1] for path in objects.keys(HEADS)})
+    """Return every run an evidence head marker, lab/heads/<head>/<run>, names, and for a run named <run>-<digits>
+    also <run>, the grade a frame replacement superseded and dropped without recording evidence."""
+    named = {path.rsplit("/", 1)[-1] for path in objects.keys(HEADS)}
+    replaced = {match[1] for run in named if (match := SUFFIXED.fullmatch(run))}
+    return sorted(named | replaced)
 
 
 def expire(client: Any, keys: Sequence[str]) -> int:
