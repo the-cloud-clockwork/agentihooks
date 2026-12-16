@@ -130,10 +130,12 @@ def test_a_revert_quoting_the_pull_request_does_not_count_as_its_merge(tmp_path:
     git(root, "config", "user.email", "t@example.com")
     git(root, "config", "user.name", "t")
     git(root, "remote", "add", "origin", "git@github.com:o/r.git")
+    git(root, "commit", "-q", "--allow-empty", "-m", "Repair the receipt rule (#12)")
+    found = fresh_proof.runtime(root)
+    assert found is not None and found.repo == "o/r" and fresh_proof.contains(root, found, PR)
     git(root, "commit", "-q", "--allow-empty", "-m", 'Revert "Repair the receipt rule (#12)"')
     found = fresh_proof.runtime(root)
-    assert found is not None and found.repo == "o/r"
-    assert not fresh_proof.contains(root, found, PR)
+    assert found is not None and not fresh_proof.contains(root, found, PR)
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
