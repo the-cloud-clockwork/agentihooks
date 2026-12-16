@@ -67,7 +67,8 @@ def test_a_unit_missing_its_manifest_fails_its_gate_names_it_and_stores_no_verdi
     assert grade.units[f"{unit.kind}:{unit.key}"].outcome == outcomes.MISSING_MANIFEST
     assert run.lab.poster.moves(HEAD_A, "unit")[-1] == ("completed", "failure")
     summary = next(post[4].summary for post in reversed(run.lab.poster.posts) if post[1] == "unit")
-    assert "missing their stored dependency manifest" in summary
+    assert "stored dependency manifest expired before their lease" in summary
+    assert "a requeue or a new push regrades them" in summary
     assert unit.key in summary
     assert run.store.get(unit.kind, unit.key) is None
 
