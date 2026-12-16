@@ -10,7 +10,7 @@ import yaml
 from tests.ledger_load import gate, shard
 
 ROOT = Path(__file__).resolve().parents[2]
-BOUNDS = {"write_p95_s": 1.61, "cores": 8.22}
+BOUNDS = {"write_p95_s": 1.39, "cores": 6.45}
 
 
 def measure(
@@ -42,7 +42,7 @@ def test_base_in_budget_and_head_regressed_is_red() -> None:
     )
     assert "head: write p95 2.500s exceeds 2.0s" in problems
     assert (
-        "head write p95 is 27.78x base on this runner, beyond the 1.61x bound of the recorded green pairs" in problems
+        "head write p95 is 27.78x base on this runner, beyond the 1.39x bound of the recorded green pairs" in problems
     )
     assert notes[-1].startswith("base held the absolute budget on this runner")
 
@@ -52,7 +52,7 @@ def test_base_over_budget_and_head_within_ratio_is_green_and_says_it_was_graded_
     repeat = measure(0.337, 0.219)
     problems, notes = shard.grade(log(CONTENDED_BASE, repeat), log(DEV_HEAD_UNDER_CONTENTION), BOUNDS)
     assert problems == []
-    assert notes[0] == "write p95: base 4.982, head 2.253, head over base 0.45x, bound 1.61x"
+    assert notes[0] == "write p95: base 4.982, head 2.253, head over base 0.45x, bound 1.39x"
     assert notes[-1].startswith(
         "base broke the absolute budget on this runner (write p95 4.982s exceeds 2.0s), so this shard is graded by the"
         " head over base ratio alone; head's own budget breaches (write p95 2.253s exceeds 2.0s;"
@@ -63,8 +63,8 @@ def test_base_over_budget_and_head_within_ratio_is_green_and_says_it_was_graded_
 @pytest.mark.parametrize(
     ("head", "problem"),
     [
-        (measure(8.5, 0.06, 1.1), "head write p95 is 1.71x base on this runner, beyond the 1.61x bound"),
-        (measure(3.0, 0.06, 2.3), "head server CPU is 8.94x base on this runner, beyond the 8.22x bound"),
+        (measure(8.5, 0.06, 1.1), "head write p95 is 1.71x base on this runner, beyond the 1.39x bound"),
+        (measure(3.0, 0.06, 2.3), "head server CPU is 8.94x base on this runner, beyond the 6.45x bound"),
     ],
 )
 def test_base_over_budget_and_head_beyond_ratio_is_red(head: dict, problem: str) -> None:
@@ -84,7 +84,7 @@ def test_the_ratio_compares_the_side_by_side_measures_and_the_budget_grades_head
     first = measure(2.4, 0.03, 0.45, breaches=("write p95 2.400s exceeds 2.0s",))
     problems, notes = shard.grade(log(measure(1.9, 0.12)), log(first, measure(0.1, 0.03, 0.45)), BOUNDS)
     assert problems == []
-    assert notes[0] == "write p95: base 1.900, head 2.400, head over base 1.26x, bound 1.61x"
+    assert notes[0] == "write p95: base 1.900, head 2.400, head over base 1.26x, bound 1.39x"
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -111,18 +111,32 @@ def test_the_bounds_derive_from_the_recorded_green_pairs_and_every_recorded_pair
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 @pytest.mark.parametrize(
-    ("problems", "errors", "expected"),
+    ("problems", "expected"),
     [
-        (["write p95 3.0s exceeds 2.0s", "read server CPU held 1.66 cores over 10s, budget 1.0"], [], [0, 1]),
-        (["80 writes completed of 87 expected", "a ledger server background thread died"], [], [0]),
-        (["1 requests failed, first: r: TimeoutError: timed out"], ["r: TimeoutError: timed out"], [0]),
-        (["2 requests failed, first: r: HTTPError: 500"], ["r: HTTPError: 500", "r: TimeoutError: timed out"], []),
+        (["write p95 3.0s exceeds 2.0s", "read server CPU held 1.66 cores over 10s, budget 1.0"], [0, 1]),
+        (["server CPU held 1.10 cores over 10s, budget 1.0", "80 writes completed of 87 expected"], [0]),
+        (["1 requests failed, first: r: TimeoutError: timed out", "a ledger server background thread died"], []),
     ],
 )
-def test_the_gate_names_which_problems_are_absolute_budget_breaches(
-    problems: list[str], errors: list[str], expected: list[int]
+def test_the_gate_names_only_write_p95_and_server_cpu_as_absolute_budget_breaches(
+    problems: list[str], expected: list[int]
 ) -> None:
-    assert gate.breaches(problems, errors) == [problems[index] for index in expected]
+    assert gate.breaches(problems) == [problems[index] for index in expected]
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_a_gate_that_exited_non_zero_without_a_problem_in_its_measure_is_red() -> None:
+    base, head = log(CONTENDED_BASE), log(measure(0.1, 0.03, 0.4))
+    assert shard.grade(base, head, BOUNDS, ("base",))[0] == []
+    assert shard.grade(base, head, BOUNDS, ("base", "head"))[0] == [
+        "the head load gate exited non-zero though its graded measure names no problem"
+    ]
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_a_base_that_measured_zero_names_the_missing_ratio() -> None:
+    problems, _ = shard.grade(log(measure(0.0, 0.1)), log(measure(0.1, 0.1)), BOUNDS)
+    assert problems == ["base measured write p95 0.0, so no head over base ratio exists"]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -134,7 +148,7 @@ def test_the_command_prints_its_grading_and_fails_only_on_problems(
     head.write_text(log(DEV_HEAD_UNDER_CONTENTION))
     assert shard.main(["--base", str(base), "--head", str(head)]) == 0
     out = capsys.readouterr().out
-    assert '"bounds": {"write_p95_s": 1.61, "cores": 8.22}' in out
+    assert '"bounds": {"write_p95_s": 1.39, "cores": 6.45}' in out
     assert "::notice::base broke the absolute budget on this runner" in out
     assert out.rstrip().endswith("shard grade: green")
     head.write_text(log(measure(9.0, 0.06, 1.1)))
@@ -189,5 +203,5 @@ def test_the_load_step_grades_the_pair_with_the_shard_grade_whatever_each_gate_e
         timeout=30,
     )
     assert result.returncode == status, result.stdout + result.stderr
-    assert "the load gate reported problems on" in result.stdout
+    assert "the load gate exited non-zero on base head" in result.stdout or "on head base" in result.stdout
     assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout

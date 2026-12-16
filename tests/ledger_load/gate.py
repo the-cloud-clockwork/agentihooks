@@ -263,24 +263,10 @@ def verdict(
     return problems
 
 
-def timeouts(errors: list[str]) -> int:
-    """How many failed requests ran out of their TIMEOUT_S budget."""
-    return sum("timed out" in error for error in errors)
-
-
-def breaches(problems: list[str], errors: list[str]) -> list[str]:
-    """The problems an absolute budget names: write p95, server CPU, the writes and reads completed, and the failed
-    requests when every failure is a timeout; every other problem is a fault of the code under load."""
-    failed = f"{len(errors)} requests failed"
-    only_timeouts = bool(errors) and timeouts(errors) == len(errors)
-    return [
-        problem
-        for problem in problems
-        if problem.startswith(WRITE_BREACH)
-        or " CPU held " in problem
-        or " completed of " in problem
-        or (only_timeouts and problem.startswith(failed))
-    ]
+def breaches(problems: list[str]) -> list[str]:
+    """The problems an absolute budget names, write p95 and server CPU; every other problem is a fault of the code
+    under load."""
+    return [problem for problem in problems if problem.startswith(WRITE_BREACH) or " CPU held " in problem]
 
 
 def unexpired(folder: Path, at: int) -> list[str]:
@@ -575,9 +561,8 @@ def run(folder: Path) -> tuple[list[str], float | None]:
                 "item_read_p95_s": round(p95(item_reads), 3) if item_reads else None,
                 **paired_cores(results["server_cpu"], len(servers)),
                 "errors": len(results["errors"]),
-                "timeouts": timeouts(results["errors"]),
                 "problems": problems,
-                "breaches": breaches(problems, results["errors"]),
+                "breaches": breaches(problems),
                 "resources": results["resources"],
                 "budget": {
                     "write_p95_s": WRITE_P95_S,

@@ -44,13 +44,23 @@ def unlabelled(name: str, runs: list[dict]) -> list[str]:
     return []
 
 
+def unexplained(name: str, runs: list[dict], exited: bool) -> list[str]:
+    """A gate that exited non-zero must name why in its graded measure; an exit no problem explains is red."""
+    if exited and runs and not runs[-1].get("problems"):
+        return [f"the {name} load gate exited non-zero though its graded measure names no problem"]
+    return []
+
+
 def ratios(base: dict, head: dict, bounds: dict[str, float]) -> tuple[list[str], list[str]]:
     """The head over base ratio of each graded measure taken side by side, red past its bound."""
     problems, notes = [], []
     for key, label in GRADED:
         before, after = side(base)[key], side(head)[key]
-        if not before or after is None:
+        if before is None or after is None:
             problems.append(f"{label} was not measured side by side on both base and head")
+            continue
+        if before <= 0:
+            problems.append(f"base measured {label} {before}, so no head over base ratio exists")
             continue
         ratio = after / before
         notes.append(f"{label}: base {before:.3f}, head {after:.3f}, head over base {ratio:.2f}x, bound {bounds[key]}x")
@@ -62,7 +72,9 @@ def ratios(base: dict, head: dict, bounds: dict[str, float]) -> tuple[list[str],
     return problems, notes
 
 
-def grade(base_log: str, head_log: str, bounds: dict[str, float]) -> tuple[list[str], list[str]]:
+def grade(
+    base_log: str, head_log: str, bounds: dict[str, float], exited: tuple[str, ...] = ()
+) -> tuple[list[str], list[str]]:
     """The problems that turn the shard red and the notes that say how it was graded. The ratio compares the side by
     side measures; faults of head's graded measure are always red; head's absolute budget breaches are red only when
     base's side by side measure held the budget on this runner."""
@@ -71,6 +83,11 @@ def grade(base_log: str, head_log: str, bounds: dict[str, float]) -> tuple[list[
         return missing, []
     base, head, graded = base_runs[0], head_runs[0], head_runs[-1]
     problems, notes = ratios(base, head, bounds)
+    problems = [
+        *unexplained("base", base_runs, "base" in exited),
+        *unexplained("head", head_runs, "head" in exited),
+        *problems,
+    ]
     problems += [f"head: {problem}" for problem in graded["problems"] if problem not in graded["breaches"]]
     if base["breaches"]:
         notes.append(
@@ -95,10 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--head", type=Path, required=True)
     parser.add_argument("--history", type=Path, default=HISTORY)
+    parser.add_argument("--exited", nargs="*", choices=SIDES, default=[], help="sides whose load gate exited non-zero")
     args = parser.parse_args(argv)
     bounds = ratio_bounds(json.loads(args.history.read_text()))
     base_log, head_log = (path.read_text() if path.exists() else "" for path in (args.base, args.head))
-    problems, notes = grade(base_log, head_log, bounds)
+    problems, notes = grade(base_log, head_log, bounds, tuple(args.exited))
     print(json.dumps({"bounds": bounds, "history": str(args.history)}))
     for note in notes:
         print(f"::notice::{note}")

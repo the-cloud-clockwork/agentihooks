@@ -203,18 +203,18 @@ jobs:
             pids+=("$!")
             database=$((database + 1))
           done
-          exited=""
+          exited=()
           for index in "${!order[@]}"; do
-            wait "${pids[$index]}" || exited="$exited ${order[$index]}"
+            wait "${pids[$index]}" || exited+=("${order[$index]}")
           done
           missing=""
           for side in "${order[@]}"; do
             [[ -s "$GITHUB_WORKSPACE/load-evidence/$side.log" ]] || missing="$missing $side"
           done
           [[ -z "$missing" ]] || { echo "::error::load gate failed on$missing"; exit 1; }
-          [[ -z "$exited" ]] || echo "the load gate reported problems on$exited; the shard grade below decides the pair"
+          [[ ${#exited[@]} -eq 0 ]] || echo "the load gate exited non-zero on ${exited[*]}; the shard grade below decides the pair"
           cd head
-          python -m tests.ledger_load.shard \
+          python -m tests.ledger_load.shard --exited "${exited[@]}" \
             --base "$GITHUB_WORKSPACE/load-evidence/base.log" --head "$GITHUB_WORKSPACE/load-evidence/head.log"
       - name: Stop Redis
         if: always()
