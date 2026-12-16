@@ -214,7 +214,7 @@ def test_set_refuses_an_unordered_or_unknown_range(env, pairs):  # noqa: F811
     [
         ("codex", "max", "xhigh"),
         ("claude", "xhigh", "xhigh"),
-        ("claude", "max", "max"),
+        ("claude", "max", "xhigh"),
         ("codex", "xhigh", "xhigh"),
         ("codex", "medium", "medium"),
         ("codex", "turbo", "turbo"),

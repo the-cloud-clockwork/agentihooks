@@ -593,7 +593,7 @@ class SwarmPanel(unittest.TestCase):
         meet = {"effort_min": "high", "effort_max": "high"}
         out = self.run_js(["capStep"], f"[capStep({json.dumps(meet)}, 'effort_min', true, LIMITS)]")
         self.assertEqual(out, [{"effort_min": "xhigh"}])
-        edges = {"effort_min": "low", "effort_max": "max"}
+        edges = {"effort_min": "low", "effort_max": "xhigh"}
         out = self.run_js(["capBounds"], f"capBounds({json.dumps(edges)}, LIMITS)")
         self.assertEqual(
             {k: v for k, v in out.items() if k.startswith("effort")},
@@ -603,7 +603,7 @@ class SwarmPanel(unittest.TestCase):
     def test_apply_sends_a_changed_effort_range_and_refuses_a_bad_one(self):
         values = {"max_eng": 2, "effort_min": "medium", "effort_max": "high"}
         drafts = [
-            {"effort_min": "low", "effort_max": " max "},
+            {"effort_min": "low", "effort_max": " xhigh "},
             {"effort_min": "huge"},
             {"effort_min": "max"},
             {"effort_max": "high"},
@@ -614,9 +614,9 @@ class SwarmPanel(unittest.TestCase):
         self.assertEqual(
             out,
             [
-                {"body": {"action": "set", "effort_min": "low", "effort_max": "max"}, "bad": []},
-                {"body": {"action": "set"}, "bad": ["effort floor must be one of low, medium, high, xhigh, max"]},
-                {"body": {"action": "set", "effort_min": "max"}, "bad": []},
+                {"body": {"action": "set", "effort_min": "low", "effort_max": "xhigh"}, "bad": []},
+                {"body": {"action": "set"}, "bad": ["effort floor must be one of low, medium, high, xhigh"]},
+                {"body": {"action": "set"}, "bad": ["effort floor must be one of low, medium, high, xhigh"]},
                 {"body": {"action": "set"}, "bad": []},
             ],
         )
@@ -628,14 +628,11 @@ class SwarmPanel(unittest.TestCase):
             [run.call_args_list[0].args[2], SLUG, *run.call_args_list[0].args[3]],
             ["swarm", SLUG, "set", "effort-min=low", "effort-max=xhigh"],
         )
-        code, text, run = self.control({"action": "set", "effort_max": "max"})
-        self.assertEqual(code, 400)
-        self.assertIn("nobody runs at max", text)
-        run.assert_not_called()
-        for level in ("huge", "", 3, None):
+        for level in ("max", "huge", "", 3, None):
             code, text, run = self.control({"action": "set", "effort_max": level})
             self.assertEqual(code, 400, level)
-            self.assertIn("effort_max must be one of low, medium, high, xhigh, max", text)
+            self.assertIn("effort_max must be one of low, medium, high, xhigh", text)
+            self.assertNotIn("xhigh, max", text)
             run.assert_not_called()
         code, _, run = self.control({"action": "set", "effort_max": "xhigh"})
         self.assertEqual(code, 200)

@@ -5,10 +5,11 @@ from typing import Any
 
 from scripts.swarm import expert_launch
 
-EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("low", "medium", "high", "xhigh")}
+EFFORTS = {"claude": ("low", "medium", "high", "xhigh"), "codex": ("low", "medium", "high", "xhigh")}
 DEFAULT = ("medium", "high")
 CEILING = "xhigh"
-LEVELS = EFFORTS["claude"][: EFFORTS["claude"].index(CEILING) + 1]
+LEVELS = EFFORTS["claude"]
+REFUSED = "max"
 MASTER_FLOOR = "xhigh"
 OTHER_MASTER = "high"
 SLAVE = ("medium", "high")
@@ -17,6 +18,8 @@ CODEX_EFFORT = "model_reasoning_effort="
 
 
 def rank(effort):
+    if effort == REFUSED:
+        return len(LEVELS)
     for levels in EFFORTS.values():
         if effort in levels:
             return levels.index(effort)
@@ -25,7 +28,7 @@ def rank(effort):
 
 def level(effort):
     found = rank(effort)
-    return None if found is None else EFFORTS["claude"][found]
+    return None if found is None or effort == REFUSED else LEVELS[found]
 
 
 def named(harness, effort):

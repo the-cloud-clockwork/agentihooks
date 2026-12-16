@@ -666,7 +666,7 @@ agentihooks select-profile engineer --home="$HOME/.agentihooks/profiles/.homes/e
 |---|---|
 | `name` | Profile to select |
 | `--agent claude\|codex\|copilot` | Harness (default `claude`); per-run profiles support `claude` and `codex` |
-| `--model`, `--effort minimal\|low\|medium\|high\|xhigh\|max` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults |
+| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh` |
 | `--overlay <name>` | Wear this overlay; repeat for up to three |
 | `--bundle-revision <commit>` | Render only from this bundle commit; `<root commit>:<shared commit>:<user commit>` when a shared bundle is linked (`-` for a shared bundle with no commit), `<root commit>:<user commit>` when only a user bundle is |
 | `--home <dir>` | Mount this rendered home instead of rendering; refused unless its binding matches the profile and harness and its persona and sources are unchanged |

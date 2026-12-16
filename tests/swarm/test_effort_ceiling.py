@@ -58,3 +58,10 @@ def test_a_crew_stage_at_max_is_refused_before_any_write() -> None:
         troubleshooting_crew.parser().parse_args(["plan", "sw", "--scouts-effort", "max"])
     args = troubleshooting_crew.parser().parse_args(["plan", "sw", "--scouts-effort", "xhigh", "--effort-words", "go"])
     assert troubleshooting_crew.crew_from(args, None).scouts.effort == "xhigh"
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_no_effort_ladder_offers_max_and_a_recorded_max_resumes_at_xhigh() -> None:
+    assert all("max" not in levels for levels in effort_range.EFFORTS.values())
+    assert effort_range.LEVELS == ("low", "medium", "high", "xhigh")
+    assert (effort_range.named("claude", "max"), effort_range.named("codex", "max")) == ("xhigh", "xhigh")
