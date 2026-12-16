@@ -25,12 +25,13 @@ choosing a start set. Remove the key throughout the chain to return to the inlin
 
 The persona includes the identity, the documents named in `start`, the package and bundle role instructions and
 rules, rules with `paths:` in their front matter, an index of the other documents, and the binding canary.
-The index lists each ID with a short description from its front matter or first heading. It also names the home
-and lists the available slash commands.
+The index states the read command and home once at the top. Each row gives the ID and a short description from
+the front matter or first heading. The persona also lists the available slash commands.
 
-Only the skills named in `skills` appear in the native `skills/` folder. The renderer copies the remaining skill
-folders, including their scripts, to `doctrine/skills/`. Codex and Copilot link to the Claude home's `doctrine/`
-folder. Codex loads the same persona in `AGENTS.md` and raises `project_doc_max_bytes` only above 32 KiB.
+The renderer links the skills named in `skills` and copies the remaining skill folders, including their scripts,
+to `doctrine/skills/`. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
+`doctrine/` folder. Codex retains its master wait instructions and raises `project_doc_max_bytes` only when
+the final `AGENTS.md` exceeds 32 KiB.
 
 ## Reading instructions
 
