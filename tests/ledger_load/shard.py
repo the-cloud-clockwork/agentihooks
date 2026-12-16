@@ -97,8 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--history", type=Path, default=HISTORY)
     args = parser.parse_args(argv)
     bounds = ratio_bounds(json.loads(args.history.read_text()))
-    logs = [path.read_text() if path.exists() else "" for path in (args.base, args.head)]
-    problems, notes = grade(*logs, bounds)
+    base_log, head_log = (path.read_text() if path.exists() else "" for path in (args.base, args.head))
+    problems, notes = grade(base_log, head_log, bounds)
     print(json.dumps({"bounds": bounds, "history": str(args.history)}))
     for note in notes:
         print(f"::notice::{note}")
