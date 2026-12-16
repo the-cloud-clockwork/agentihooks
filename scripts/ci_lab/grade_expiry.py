@@ -5,20 +5,21 @@ closed runs, since the lab's Redis user may not scan, and `DONE` records that th
 """
 
 import re
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence, Set
+from typing import Any, TypeVar
 
 from scripts.ci_lab.evidence import HEADS
 from scripts.ci_lab.objects import Objects
 from scripts.ci_lab.reconciliation import FRESH_MS
 from scripts.ci_lab.store import PREFIX
 
-__all__ = ["CLOSED_S", "DONE", "PER_PASS", "Backfill", "closed_runs", "expire"]
+__all__ = ["CLOSED_S", "DONE", "PER_PASS", "Backfill", "answer", "closed_runs", "expire"]
 
 CLOSED_S = 2 * FRESH_MS // 1000
 PER_PASS = 500
 DONE = f"{PREFIX}grade-expiry:backfilled"
 SUFFIXED = re.compile(r"(.+)-[0-9]+")
+Graded = TypeVar("Graded")
 
 
 def closed_runs(objects: Objects) -> list[str]:
@@ -41,6 +42,25 @@ def expire(client: Any, keys: Sequence[str]) -> int:
         if ttl == -1:
             pipe.expire(key, CLOSED_S)
     return sum(pipe.execute())
+
+
+def answer(
+    head: str,
+    marked: Set[str],
+    live: Set[str],
+    read: Callable[[str], Graded | None],
+    summarize: Callable[[Graded], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return a commit's grades by run: the summary of each live or marked run that still has a state, and for a run
+    only an evidence marker names, a closed grade whose state expired, its run and head marked expired."""
+    found: list[dict[str, Any]] = []
+    for run in sorted(marked | live):
+        state = read(run)
+        if state is not None:
+            found.append(summarize(state))
+        elif run in marked:
+            found.append({"run": run, "head": head, "expired": True})
+    return found
 
 
 class Backfill:

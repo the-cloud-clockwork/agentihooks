@@ -1066,11 +1066,11 @@ class Scheduler:
         return recorded, parsed
 
     def grades_of(self, head: str) -> list[dict[str, Any]]:
-        """Return every grade of a commit by run: its live grades and the closed ones its evidence markers name."""
+        """Return every grade of a commit by run: its live grades, the closed ones and those whose state expired."""
         prefix = evidence.head_prefix(head)
-        runs = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
-        runs.update(state.run for state in self._live() if state.head == head)
-        return [summary(state) for run in sorted(runs) if (state := self.grade(run)) is not None]
+        marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
+        live = {state.run for state in self._live() if state.head == head}
+        return grade_expiry.answer(head, marked, live, self.grade, summary)
 
     def _live(self) -> Generator[State]:
         """Yield the state of every live grade that still has one, reading one grade at a time."""
