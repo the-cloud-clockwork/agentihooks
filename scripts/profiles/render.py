@@ -179,11 +179,18 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
-def _profiles_digest(dirs: list[tuple[str, Path]]) -> str:
+def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
     digest = hashlib.sha256()
     for root in [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *(d for _, d in dirs)]:
-        for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        for path in sorted(p for p in root.rglob("*") if "__pycache__" not in p.parts):
+            if disclosed and "skills" in path.parts and path.is_symlink():
+                digest.update(f"{bundle_copy.identity(path)}\0link:{path.readlink()}\0".encode())
+                continue
+            if not path.is_file():
+                continue
             digest.update(f"{bundle_copy.identity(path)}\0".encode())
+            if disclosed and "skills" in path.parts:
+                digest.update(bytes([path.stat().st_mode & 0o111]))
             digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -207,7 +214,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         **({"shared_bundle_commit": _commit(shared)} if shared is not None else {}),
         **({"user_bundle_commit": _commit(user)} if user is not None else {}),
         "base": _base_digest(),
-        "profiles": _profiles_digest(dirs),
+        "profiles": _profiles_digest(dirs, disclosure is not None),
         "chain": chain,
         "overlays": _overlays(dirs),
         "mcp_urls": json.loads(os.environ.get("AGENTIHOOKS_MCP_URLS", "{}")),
@@ -520,7 +527,7 @@ def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
         if path.is_symlink():
             value = f"link:{path.readlink()}"
         elif path.is_file():
-            value = _file_digest(path)
+            value = f"{path.stat().st_mode & 0o111}:{_file_digest(path)}"
         else:
             continue
         digest.update(f"{path.relative_to(root)}\0{value}\0".encode())
