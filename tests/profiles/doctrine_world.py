@@ -14,6 +14,8 @@ MANIFESTO = (
 )
 PYTHON_RULE = '---\ndescription: Rules for Python files\npaths:\n  - "**/*.py"\n---\n\nPYTHON RULE MARKER\n'
 CREDENTIAL_RULE = "---\ndescription: Credential files stay closed\n---\n\n# Credential Files\n\nCREDENTIAL MARKER\n"
+START = "disclosure:\n  start: [shared/security, profile/dc-base/response-style, ANTON-CORE-CI-MANIFESTO#5, rule/credentials]\n"
+SKILLS = "disclosure:\n  skills: [swarm-engineer, eng-skill]\n"
 
 
 @pytest.fixture
@@ -48,3 +50,11 @@ def doctrine_world(world, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> di
     _write(profiles / "engineer" / ".claude" / "skills" / "eng-skill" / "SKILL.md", "---\nname: eng-skill\n---\n")
     _commit(bundle, "doctrine world")
     return {"bundle": bundle, "profiles": profiles, "roles": roles, "package": package}
+
+
+def disclose(profiles: Path) -> None:
+    """Declare the start set on the base profile and the front door skills on the role."""
+    for name, key in (("dc-base", START), ("engineer", SKILLS)):
+        manifest = profiles / name / "profile.yml"
+        manifest.write_text(manifest.read_text() + key)
+    _commit(profiles.parent, "disclose")
