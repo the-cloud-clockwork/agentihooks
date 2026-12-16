@@ -17,6 +17,6 @@
     "tests/ci_lab/test_grade_expiry.py::test_the_grades_of_a_head_name_a_closed_grade_whose_state_expired",
     "tests/swarm/test_lab_wait.py::test_a_lab_grade_whose_state_the_lab_expired_ends_the_wait_as_closed",
     "tests/swarm/test_lab_wait.py::test_an_expired_grade_beside_a_newer_grade_of_its_head_leaves_the_newer_one_to_decide",
-    "tests/swarm/test_publish.py::test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired"
+    "tests/swarm/test_lab_wait.py::test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired"
   ]
 }

@@ -2997,16 +2997,3 @@ def test_the_notice_names_the_repository_as_github_deliveries_do(origin: str) ->
     from scripts.swarm import publish
 
     assert publish.lab_repository(origin) == "https://github.com/the-cloud-clockwork/agentihooks"
-
-
-@pytest.mark.feature("lab-grade-expiry")
-def test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from scripts.swarm import publish
-
-    url = f"http://lab.ci:8800/grades/{'a' * 40}"
-    answer = {"grades": [{"run": "r1", "conclusion": "success"}, {"run": "r2", "head": "a" * 40, "expired": True}]}
-    monkeypatch.setattr(publish, "read_grade", lambda _: answer)
-    assert publish.lab_grades(url) == [{"run": "r1", "conclusion": "success"}]
-    assert publish.lab_conclusion(url) == "success"

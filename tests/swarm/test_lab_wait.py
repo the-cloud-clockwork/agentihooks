@@ -317,6 +317,18 @@ def test_an_expired_grade_beside_a_newer_grade_of_its_head_leaves_the_newer_one_
     assert lab_wait.grade_resolution(GRADE) == outcome
 
 
+@pytest.mark.feature("lab-grade-expiry")
+def test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import publish
+
+    answer = {"grades": [{"run": "r1", "conclusion": "success"}, EXPIRED]}
+    monkeypatch.setattr(publish, "read_grade", lambda _: answer)
+    assert publish.lab_grades(GRADE) == [{"run": "r1", "conclusion": "success"}]
+    assert publish.lab_conclusion(GRADE) == "success"
+
+
 class Reply:
     def __init__(self, body: bytes) -> None:
         self.body = body
