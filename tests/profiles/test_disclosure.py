@@ -65,6 +65,19 @@ def test_the_start_persona_holds_the_floors_the_role_and_the_index_only(disclose
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
+def test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable(tmp_path: Path) -> None:
+    from scripts.profiles import doctrine
+
+    description = "Read the task and inspect its sources before assigning it to the next available engineer."
+    rows = [(f"skill/engineering-tool-{number}", description) for number in range(140)]
+    inline = doctrine.index_text(rows, tmp_path)
+    detailed = doctrine.index_text(rows, tmp_path, commands=True)
+    assert len(inline) < 7200
+    assert all(f"- {doc_id} — Read the task" in inline for doc_id, _ in rows)
+    assert all(f"{doc_id} — {description} — read: agentihooks doctrine read {doc_id}" in detailed for doc_id, _ in rows)
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
 def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(disclosed: Path) -> None:
     from scripts.profiles import doctrine
 

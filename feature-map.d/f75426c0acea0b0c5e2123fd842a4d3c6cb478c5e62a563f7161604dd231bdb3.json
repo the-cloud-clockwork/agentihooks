@@ -6,6 +6,7 @@
   "seam": "scripts.profiles.render.render_claude and render_codex, scripts.profiles.doctrine.read, index and record on the rendered home",
   "tests": [
     "tests/profiles/test_disclosure.py::test_the_start_persona_holds_the_floors_the_role_and_the_index_only",
+    "tests/profiles/test_disclosure.py::test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable",
     "tests/profiles/test_disclosure.py::test_every_on_demand_doc_reads_back_byte_equal_to_its_source",
     "tests/profiles/test_disclosure.py::test_a_disclosed_home_stays_fresh_until_its_doctrine_is_gone",
     "tests/profiles/test_disclosure.py::test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling",

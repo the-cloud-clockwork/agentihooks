@@ -29,7 +29,7 @@ FENCE = re.compile(r"(```|~~~)")
 FRONT = re.compile(r"---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", re.S)
 CITATION = re.compile(r"(?P<title>.+?)\s*§\s*(?P<number>\d+(?:\.\d+)*)")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
-SUMMARY = 100
+SUMMARY = 16
 CLASSES = ("start", "role", "path", "index")
 
 
@@ -277,7 +277,7 @@ def _near(name: str, names: Collection[str]) -> str:
 
 def _summary(text: str) -> str:
     line = " ".join(text.split())
-    return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + " ...")
+    return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + "…")
 
 
 def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = False) -> str:
@@ -285,13 +285,13 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
     lines = [
         "# Doctrine on demand",
         "",
-        "Every rule, manifesto section, profile section and skill not loaded above is kept whole in this home. "
-        f"Read one when your work needs it: `agentihooks doctrine read <id> --home {shlex.quote(str(home))}`, or the agentihooks MCP "
-        "tool `doctrine_read` with that home. A citation such as `CI Manifesto §2.1` reads as its section.",
+        f"Read: `agentihooks doctrine read <id> --home {shlex.quote(str(home))}` or MCP `doctrine_read(id, home)`. "
+        "Use `agentihooks doctrine index` for full descriptions. Citations such as `CI Manifesto §2.1` also work.",
         "",
     ]
     for doc_id, description in rows:
-        line = f"- {doc_id} — {_summary(description) or doc_id}"
+        label = description if commands else _summary(description)
+        line = f"- {doc_id} — {label or doc_id}"
         if commands:
             line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
         lines.append(line)
