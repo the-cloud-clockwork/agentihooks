@@ -136,6 +136,58 @@ def test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling(doct
     assert doctrine.read(out, "ci#2.1") == TWO_ONE
     assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
     assert "project_doc_max_bytes" not in tomllib.loads((out / "config.toml").read_text())
+    assert render.render_codex("engineer") is None
+    (out / "doctrine").unlink()
+    assert render.render_codex("engineer") is not None
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_copilot_keeps_the_same_doctrine_and_repairs_its_link(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine, render
+
+    disclose(doctrine_world["profiles"])
+    out = render.render_copilot("engineer")
+    assert out is not None
+    assert doctrine.read(out, "ci#2.1") == TWO_ONE
+    assert render.render_copilot("engineer") is None
+    (out / "doctrine").unlink()
+    assert render.render_copilot("engineer") is not None
+
+
+@pytest.mark.feature("profile-disclosure-start-persona")
+def test_codex_raises_the_ceiling_for_a_large_utf8_persona(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import render
+
+    (doctrine_world["profiles"] / "engineer" / "CLAUDE.md").write_text("界" * 12_000)
+    disclose(doctrine_world["profiles"])
+    out = render.render_codex("engineer")
+    assert out is not None
+    size = len((out / "AGENTS.md").read_bytes())
+    assert 32_768 < size <= tomllib.loads((out / "config.toml").read_text())["project_doc_max_bytes"]
+
+
+@pytest.mark.feature("profile-disclosure-skills")
+def test_codex_does_not_restore_deferred_skills_or_commands(
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import doctrine, render
+    from tests.test_profile_render import _write
+
+    bundle = doctrine_world["bundle"]
+    native = bundle / ".codex" / "skills" / "native"
+    replacement = bundle / "plugin" / "replacement"
+    _write(native / "SKILL.md", "# Native\n")
+    _write(replacement / "SKILL.md", "# Replacement\n")
+    _write(bundle / ".claude" / "commands" / "extra.md", "---\ndescription: Extra\n---\n")
+    monkeypatch.setattr(render.plugins, "plugin_skills", lambda *_: {"replacement": replacement})
+    disclose(doctrine_world["profiles"])
+    out = render.render_codex("engineer")
+    assert out is not None
+    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
+    assert json.loads((out / render.binding.FILE).read_text())["skills"] == ["eng-skill", "swarm-engineer"]
+    assert doctrine.read(out, "skill/native") == "# Native\n"
+    assert doctrine.read(out, "skill/replacement") == "# Replacement\n"
+    assert "/extra" in (out / "AGENTS.md").read_text()
 
 
 @pytest.mark.feature("profile-disclosure-validation")

@@ -401,7 +401,15 @@ def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path
     return _features("skills", lambda path: (path / "SKILL.md").is_file(), bundle, dirs)
 
 
-def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str, Path]], chain: list[str]) -> str:
+def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp: dict[str, Any]) -> dict[str, Path]:
+    below, above = _codex_skills(bundle, dirs, stamp)
+    return {**below, **_skills(bundle, dirs), **above}
+
+
+def _persona(
+    root: Path, target: str, bundle: Path | None, dirs: list[tuple[str, Path]], skills: dict[str, Path] | None
+) -> str:
+    chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
     sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
@@ -419,7 +427,8 @@ def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str,
                 for name, path in items.items()
             },
             manifestos.paths(bundle, dirs, user, shared),
-            _skills(bundle, dirs),
+            skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
+            [Path(name).stem for name in _features("commands", _is_doc, bundle, dirs)],
         )
         rules = doctrine.plan(disclosure, layers, root / target)
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
@@ -438,7 +447,7 @@ def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
     bundle, dirs = _bundle(), _chain(name, overlays)
     root = scratch / home_key(name, overlays) / "persona"
     root.mkdir(parents=True, exist_ok=True)
-    return _persona(root, "claude", bundle, dirs, [chained for chained, _ in dirs])
+    return _persona(root, "claude", bundle, dirs, None)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -542,12 +551,14 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
         permissions["deny"] = [*permissions.get("deny", []), *deny]
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
+    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
-        items = _features(subdir, keep, bundle, dirs)
-        if subdir == "skills" and doctrine.KEY in current:
-            items = {name: path for name, path in items.items() if name in current[doctrine.KEY]}
+        if subdir == "skills" and skills is not None:
+            items = {name: path for name, path in skills.items() if name in current[doctrine.KEY]}
+        else:
+            items = _features(subdir, keep, bundle, dirs)
         _relink(out / subdir, items)
-    _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, current["chain"]))
+    _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)
     shared = claude_home(_global_env())
     for item in SHARED_DIRS:
@@ -649,12 +660,34 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
             _atomic_write(out / f"{src.stem}.toml", tomlkit.dumps(doc))
 
 
+def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+    if master:
+        from scripts.profiles import codex_master
+
+        text = (claude / "CLAUDE.md").read_text()
+        if not (claude / doctrine.DIR).is_dir():
+            text = codex_master.persona(text, push)
+        _atomic_write(out / "AGENTS.md", text)
+    else:
+        _link(out / "AGENTS.md", claude / "CLAUDE.md")
+
+
+def _target_skills(
+    out: Path, claude: Path, below: dict[str, Path], above: dict[str, Path], stamp: dict[str, Any]
+) -> None:
+    linked = {path.name: path for path in sorted((claude / "skills").iterdir())}
+    if doctrine.KEY in stamp:
+        _link(out / doctrine.DIR, claude / doctrine.DIR)
+        _relink(out / "skills", linked)
+    else:
+        _relink(out / "skills", {**below, **linked, **above})
+        _link_commands(out / "skills", claude / "commands")
+
+
 def render_codex(
     name: str, force: bool = False, overlays: Sequence[str] = (), isolate: bool = False, push: bool = False
 ) -> Path | None:
     import tomlkit
-
-    from scripts.profiles import codex_master
 
     _i = cast("ModuleType", _install_module())
     # render_claude binds the recorded bundle copy inside the home; resolve the chain only after it.
@@ -685,6 +718,7 @@ def render_codex(
         and (out / binding.FILE).is_file()
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
+        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):
@@ -698,15 +732,8 @@ def render_codex(
     manifest = sources.path(root.name, "codex", root.parent)
     claude = root / "claude"
     out.mkdir()
-    if master:
-        agents = out / "AGENTS.md"
-        if agents.is_symlink():
-            agents.unlink()
-        _atomic_write(agents, codex_master.persona((claude / "CLAUDE.md").read_text(), push))
-    else:
-        _link(out / "AGENTS.md", claude / "CLAUDE.md")
-    _relink(out / "skills", {**below, **{p.name: p for p in sorted((claude / "skills").iterdir())}, **above})
-    _link_commands(out / "skills", claude / "commands")
+    _codex_persona(out, claude, master, push)
+    _target_skills(out, claude, below, above, stamp)
     _codex_agents(claude / "agents", out / "agents")
     _link_codex_state(
         out, operator, current["login"], homes.rollouts(rendered_root(), home_key(name, overlays)) if isolate else None
@@ -715,7 +742,9 @@ def render_codex(
     doc = _codex_config(installed, operator, out, _settings("codex", bundle, dirs))
     if isolate:
         doc["sqlite_home"] = str(out)
-    doc["project_doc_max_bytes"] = max(65536, int(len((claude / "CLAUDE.md").read_bytes()) * 1.25))
+    size = (claude / "CLAUDE.md").stat().st_size
+    if doctrine.KEY not in stamp or size > 32_768:
+        doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
     servers, mounts = connectors.codex(_mcp_servers("codex", bundle, dirs))
     connectors.write(connectors.path(root.name, "codex", root.parent), mounts, name, "codex")
     if servers:
@@ -726,12 +755,8 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    binding.write(
-        out,
-        name,
-        "codex",
-        tuple({**below, **_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs), **above}),
-    )
+    bound = stamp[doctrine.KEY] if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
+    binding.write(out, name, "codex", tuple(bound))
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()
@@ -756,6 +781,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
         and claude_fresh
         and _read_json(out / "mcp-config.json") == config
         and _read_json(out / STAMP) == current
+        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in current)
     ):
         return None
     if out.exists():
@@ -769,6 +795,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
         }
     out.mkdir()
     _link(out / "copilot-instructions.md", root / "claude" / "CLAUDE.md")
+    if doctrine.KEY in current:
+        _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
+        _link(out / "skills", root / "claude" / "skills")
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)

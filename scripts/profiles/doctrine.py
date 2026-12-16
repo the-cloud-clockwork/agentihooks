@@ -61,6 +61,7 @@ class Layers:
     rules: Mapping[str, tuple[Path, str]]
     manifestos: Sequence[Path]
     skills: Mapping[str, Path]
+    commands: Sequence[str]
 
 
 def _slug(text: str) -> str:
@@ -315,6 +316,8 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
     if disclosure.skills:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
+    if layers.commands:
+        index[0] += "\n\nCommands: " + ", ".join(f"/{name}" for name in layers.commands)
     load = dict(zip(CLASSES, map(_measure, (start, role, path, index))))
     write(home, docs, placed, {"aliases": aliases, "load": load})
     return Plan([*start, *role, *path, *index])
