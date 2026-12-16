@@ -49,6 +49,7 @@ from scripts.ci_lab import (
     evidence,
     expand_tests,
     git_auth,
+    grade_expiry,
     interaction,
     lease_api,
     memory_sink,
@@ -659,8 +660,8 @@ def _document(client: Any, run: str) -> StoredGrade | None:
 def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
     grade_fields, writing only those that differ from the fields the key holds, and, while the grade is live, its next
-    revision and the demand record of that revision, or for a closed grade the removal of both, and return the
-    revision it stores, None for a closed grade."""
+    revision and the demand record of that revision, or for a closed grade the removal of both and the closed grade
+    expiry, and return the revision it stores, None for a closed grade."""
     run = document["run"]
     stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
@@ -669,6 +670,7 @@ def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     if revision is None:
         pipe.hdel(REVISIONS, run)
         pipe.hdel(RECORDS, run)
+        pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
         return
     jobs = [slot["job"] for slot in document["units"].values() if slot.get("job")]
     hits = len(document["units"]) - len(jobs)
@@ -946,13 +948,14 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._undrained: list[str] = []
         self._drained = False
+        self._expiry = grade_expiry.Backfill(client, objects, GRADES, LIVE)
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
         merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
-        of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
+        of the old global done set, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
@@ -965,6 +968,7 @@ class Scheduler:
             *merged_retirement.retire(retirement),
             *self._reap(now_ms),
             *self._drain(),
+            *self._expiry.step(),
         ]
         self._survey()
         actions.extend(self._admit(now_ms))
@@ -1088,11 +1092,13 @@ class Scheduler:
             self._quiets[state.run] = _quiet(state, revision)
 
     def _drop(self, run: str) -> None:
-        """Take a grade out of the live set and remove its revision and demand record in one transaction."""
+        """Take a grade out of the live set, remove its revision and demand record and start its closed grade expiry in
+        one transaction."""
         with self.client.pipeline() as pipe:
             pipe.srem(LIVE, run)
             pipe.hdel(REVISIONS, run)
             pipe.hdel(RECORDS, run)
+            pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
             pipe.execute()
 
     def _survey(self) -> None:

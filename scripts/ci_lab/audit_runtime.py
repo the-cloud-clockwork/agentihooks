@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from types import MappingProxyType
 
-from scripts.ci_lab import evidence
+from scripts.ci_lab import evidence, grade_expiry
 from scripts.ci_lab.audit import Cached, Regrade
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path, upload_path
 from scripts.ci_lab.queue import Job, Queue, charged
@@ -194,5 +194,7 @@ class Lab:
             ],
         }
         self.execution.objects.write_once(path, json.dumps(document).encode())
-        self.execution.queue.client.set(GRADES + self.execution.run, json.dumps(asdict(self.result)))
+        self.execution.queue.client.set(
+            GRADES + self.execution.run, json.dumps(asdict(self.result)), ex=grade_expiry.CLOSED_S
+        )
         return path
