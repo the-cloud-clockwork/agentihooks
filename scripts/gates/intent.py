@@ -887,7 +887,7 @@ class Check:
 
     def run(self, doc: dict[str, Any]) -> list[str]:
         """Judge the watched tasks of ``doc``: every unchanged or draft pull, and at most ``limit`` changed ones in a
-        turn that moves each minute, leaving the other changed ones to a later pass; with ``judging`` a changed pull
+        turn that moves each pass, leaving the other changed ones to a later pass; with ``judging`` a changed pull
         is judged off the pass and settled by the first pass that finds its judgment finished."""
         if self.mode == "off":
             return []

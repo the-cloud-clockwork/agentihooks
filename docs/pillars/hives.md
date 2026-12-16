@@ -3867,7 +3867,7 @@ reconnect line to the journal.
 | Live window | 90 seconds | A hive past it is stale and gets no new launches. |
 | Redis read timeouts | 5 seconds per command, 15 seconds per wait | A Redis connection that stops answering raises within one beat interval and reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
 | Redis reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its Redis connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
-| Minute tick | 60 seconds (`AGENTIHOOKS_CONTROLLER_TICK_SECONDS`) | Each tick checks the master's hive. |
+| Tick | 60 seconds (`AGENTIHOOKS_CONTROLLER_TICK_SECONDS`) | Each tick checks the master's hive. |
 | `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
 | Controller lease | three ticks, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
 | Worker execution lease | 240 seconds | A Swarm v2 Pod worker keeps its task through a controller handover; see [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout). |
@@ -3883,7 +3883,7 @@ The steps of the move are in [Automatic failover](#automatic-failover).
 
 ## Master failover and master move
 
-The master seat changes hive in two ways: the minute tick moves it off a hive that went quiet, and the operator
+The master seat changes hive in two ways: the tick moves it off a hive that went quiet, and the operator
 moves it to a hive he names. In both, the successor starts through hive launch in the same master seat. The
 operator move pins it to the named hive; the automatic move pins it when a live hive qualifies.
 
@@ -6209,7 +6209,7 @@ curl -X PATCH http://127.0.0.1:8765/api/v1/hives/pod-a \
 
 - [Deployment modes](../reference/deployment-modes.md): where the controller, ledger and Redis run, and the
   regulated-site recipe.
-- [Swarm](swarm.md): the master, seats, the minute tick and the swarm commands.
+- [Swarm](swarm.md): the master, seats, the tick and the swarm commands.
 - [Claude account load balancing](load-balancing.md): subscription and api slots.
 - [Hosted ledger auth](../reference/hosted-ledger-auth.md): hive tokens and edge mode.
 - [Hive enablement record](../reference/hive-enablement-record.md): the first Anton worker hive join, where its

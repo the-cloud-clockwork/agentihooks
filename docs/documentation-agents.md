@@ -113,8 +113,8 @@ collection, the classifier or the ledger raises an error. Each request carries
 its own retry schedule, so it is retried even when no other session of its swarm
 ever ends.
 
-Every pass of the host swarm tick, which the scheduler runs every 60 seconds,
-starts a detached `documentation-retry` worker when the
+Every pass of the host swarm tick, which starts once the previous pass
+finishes, starts a detached `documentation-retry` worker when the
 `~/.agentihooks/documentation/` folder exists. The worker takes the
 non-blocking `retry.lock` in that folder; a pass that finds the lock held skips
 its turn. It processes every pending request whose `retry_at` time had passed

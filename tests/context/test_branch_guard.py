@@ -190,7 +190,7 @@ class TestOnlyTheCommandsOwnOperands:
 
 
 class TestPRBaseGuard:
-    """PR creation needs an explicit base; only dev is open without the operator's PR phrase."""
+    """PR creation needs an explicit base; dev, main, master and v1 are open without the operator's PR phrase."""
 
     def _check(self, command: str):
         from hooks.context.branch_guard import check_branch_guard
@@ -226,7 +226,7 @@ class TestPRBaseGuard:
     def test_pr_base_dev_allowed(self):
         self._assert_allowed_with_signal("gh pr create --base dev --head feat --fill")
 
-    @pytest.mark.parametrize("base", ["main", "master", "v1", "feat-x"])
+    @pytest.mark.parametrize("base", ["feat-x"])
     def test_pr_no_signal_blocked(self, base):
         from unittest.mock import patch
 
@@ -262,7 +262,7 @@ class TestPRBaseGuard:
 
 
 class TestProtectedPrBase:
-    """A PR into main, master or v1 needs the operator's PR phrase, even under bypass."""
+    """A PR into main, master or v1 needs no signal and no counter; merging into them stays with CI."""
 
     _SID = "test-protected-pr"
 
@@ -278,54 +278,14 @@ class TestProtectedPrBase:
 
         check_branch_guard({"tool_input": {"command": command}, "session_id": self._SID})
 
-    def _blocked(self, command: str) -> str:
-        from hooks.hook_manager import BlockAction
-
-        with pytest.raises(BlockAction) as blocked:
-            self._check(command)
-        return str(blocked.value)
-
-    @staticmethod
-    def _needs_phrase(base: str) -> str:
-        return (
-            f"BLOCKED: a PR into '{base}' needs the operator's PR phrase in this session.\n"
-            "The operator includes 'open a pr', 'create a pr', 'make a pr' or 'pr please' in a message; "
-            "bypass mode does not replace it.\n"
-            f"Merging into '{base}' stays with the operator or CI."
-        )
-
+    @pytest.mark.feature("pr-into-main-without-signal")
     @pytest.mark.parametrize("base", ["main", "master", "v1"])
-    def test_signal_allows_and_counts(self, base):
+    def test_no_signal_allowed_and_leaves_the_counter(self, base):
         from hooks.context import branch_guard
 
-        branch_guard.set_pr_signal(self._SID)
-        self._check(f"gh pr create --base {base} --fill")
-        assert branch_guard._get_pr_counter(self._SID) == 1
-
-    @pytest.mark.parametrize("base", ["main", "master", "v1"])
-    def test_no_signal_blocked(self, base):
-        assert self._blocked(f"gh pr create --base {base} --fill") == self._needs_phrase(base)
-
-    @pytest.mark.parametrize("base", ["main", "master", "v1"])
-    def test_bypass_without_signal_blocked(self, base):
-        from hooks.context.controls_toggle import set_controls_disabled
-
-        set_controls_disabled(self._SID)
-        assert self._blocked(f"gh pr create --base {base} --fill") == self._needs_phrase(base)
-
-    @pytest.mark.parametrize("base", ["main", "master", "v1"])
-    def test_counter_limit_holds_under_bypass(self, base):
-        from hooks.context import branch_guard
-        from hooks.context.controls_toggle import set_controls_disabled
-
-        branch_guard.set_pr_signal(self._SID)
-        set_controls_disabled(self._SID)
-        for _ in range(branch_guard._PR_SIGNAL_MAX_COUNT):
+        for _ in range(branch_guard._PR_SIGNAL_MAX_COUNT + 1):
             self._check(f"gh pr create --base {base} --fill")
-        assert self._blocked(f"gh pr create --base {base} --fill") == (
-            f"BLOCKED: PR creation limit reached ({branch_guard._PR_SIGNAL_MAX_COUNT} PRs this session).\n"
-            "Include a PR phrase in your next message to re-authorize and reset the counter."
-        )
+        assert branch_guard._get_pr_counter(self._SID) == 0
 
     def test_dev_needs_no_signal_and_leaves_the_counter(self):
         from hooks.context import branch_guard
