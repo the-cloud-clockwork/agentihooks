@@ -2,7 +2,7 @@
   "id": "lab-grade-expiry",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-ttl",
-  "behaviour": "A lab grade hash in Redis carries no expiry while its grade is live and expires two days after the grade closes or leaves the live set, refreshed on every later write of the closed grade; an audit regrade is stored with the same expiry. Once per scheduler process, until a done flag is recorded, the scheduler pass lists the evidence head markers, since the lab's Redis user may not scan, and gives every named grade hash that is not live and has no expiry the closed grade expiry, a batch a pass, and for a run named <run>-<digits> also the bare <run> a frame replacement superseded without evidence, never a live run. GET /grades/<sha> names a closed grade whose state expired by its run with expired true, so a lab grade wait on it ends as closed while a grade not created yet still holds the wait, and a publish waits on the newest grade that still has a state.",
+  "behaviour": "A lab grade hash in Redis carries no expiry while its grade is live and expires two days after the grade closes or leaves the live set, refreshed on every later write of the closed grade; an audit regrade is stored with the same expiry. Once per scheduler process, until a done flag is recorded, the scheduler pass lists the evidence head markers, since the lab's Redis user may not scan, and gives every named grade hash that is not live and has no expiry the closed grade expiry, a batch a pass, and for a run named <run>-<digits> also the bare <run> a frame replacement superseded without evidence, never a live run. GET /grades/<sha> names a closed grade whose state expired by its run with expired true, so a lab grade wait on it ends as closed while a grade not created yet still holds the wait, and a publish waits on the newest grade that still has a state, and the expired run is left out while a held request waits to grade its head again.",
   "seam": "scripts.ci_lab.scheduler.stage_grade, Scheduler._drop and Scheduler.tick, scripts.ci_lab.grade_expiry.Backfill, scripts.ci_lab.audit_runtime.Lab.publish",
   "tests": [
     "tests/ci_lab/test_grade_expiry.py::test_a_closed_grade_outlives_reconciliation_freshness_by_a_day",
@@ -17,6 +17,7 @@
     "tests/ci_lab/test_grade_expiry.py::test_the_grades_of_a_head_name_a_closed_grade_whose_state_expired",
     "tests/swarm/test_lab_wait.py::test_a_lab_grade_whose_state_the_lab_expired_ends_the_wait_as_closed",
     "tests/swarm/test_lab_wait.py::test_an_expired_grade_beside_a_newer_grade_of_its_head_leaves_the_newer_one_to_decide",
-    "tests/swarm/test_lab_wait.py::test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired"
+    "tests/swarm/test_lab_wait.py::test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired",
+    "tests/ci_lab/test_grade_expiry.py::test_an_expired_grade_is_left_out_while_its_head_waits_to_be_graded_again"
   ]
 }

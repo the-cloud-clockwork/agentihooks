@@ -200,6 +200,27 @@ def test_the_grades_of_a_head_name_a_closed_grade_whose_state_expired(lab: Calla
 
 
 @pytest.mark.feature("lab-grade-expiry")
+def test_an_expired_grade_is_left_out_while_its_head_waits_to_be_graded_again(lab: Callable[..., Run]) -> None:
+    cached = unit(1)
+    run = lab({HEAD_A: plan({"lint": (cached,)})}, quiet_ms=500)
+    run.cache(cached)
+    run.push(HEAD_A)
+    run.tick(1000)
+    run.tick(1500)
+    closed = run.grade(HEAD_A)
+    assert closed.conclusion == "success"
+    run.lab.client.delete(scheduler.GRADES + closed.run)
+    assert run.engine.grades_of(HEAD_A) == [{"run": closed.run, "head": HEAD_A, "expired": True}]
+    run.push(HEAD_A)
+    run.tick(3000)
+    assert run.lab.client.hlen(scheduler.WAITING) == 1
+    assert run.engine.grades_of(HEAD_A) == []
+    run.tick(3500)
+    (regraded,) = run.engine.grades_of(HEAD_A)
+    assert regraded["run"] == closed.run and "expired" not in regraded
+
+
+@pytest.mark.feature("lab-grade-expiry")
 def test_an_audit_regrade_is_stored_with_the_closed_grade_expiry(harness: Harness) -> None:
     lab = harness.lab()
     lab.snapshot()
