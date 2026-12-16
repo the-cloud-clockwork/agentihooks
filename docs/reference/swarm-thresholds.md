@@ -71,7 +71,7 @@ AGENTIHOOKS_CONTROLLER_TICK_SECONDS=180 agentihooks controller run
 ```
 
 Use this setting on the controller only. The host-scheduled `swarm tick`
-command refuses it because that scheduler runs every minute. Controller lease
+command refuses it because that scheduler fires every minute. Controller lease
 duration also follows the controller interval; these elapsed observation
 windows do not change that separate lease behavior.
 

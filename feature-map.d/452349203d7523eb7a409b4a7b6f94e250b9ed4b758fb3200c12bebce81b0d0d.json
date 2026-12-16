@@ -1,0 +1,13 @@
+{
+  "id": "pr-into-main-without-signal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "Agents open a pull request into main, master or v1 whenever needed with no operator phrase and no counter; merging into them stays with CI, and no rule text says otherwise.",
+  "seam": "hooks.context.branch_guard.check_branch_guard and hooks.context.prod_lockdown.check_prod_lockdown on gh pr create and gh pr merge; the rule texts",
+  "tests": [
+    "tests/context/test_branch_guard.py::TestProtectedPrBase::test_no_signal_allowed_and_leaves_the_counter",
+    "tests/context/test_release_dance_signal.py::test_protected_creation_needs_no_pr_phrase",
+    "tests/context/test_release_dance_signal.py::test_protected_merges_stay_closed",
+    "tests/test_rule_contradictions.py::test_no_text_makes_a_pr_into_main_wait_for_the_operator_phrase"
+  ]
+}

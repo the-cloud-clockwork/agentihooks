@@ -1,4 +1,4 @@
-"""Agent writes on a swarm ledger as inbox items, sent by the minute tick so the master hears of them asleep or awake.
+"""Agent writes on a swarm ledger as inbox items, sent by the tick so the master hears of them asleep or awake.
 
 New ledger events past the swarm's cursor go to the master owning their phase, else the lead. Time rules raise a
 follow-up nobody decided, watch each task's pull request on GitHub and pass every new health finding on for a verdict.

@@ -245,9 +245,9 @@ Done when `status` no longer lists you.
 ## Part C — Run a swarm over a ledger
 
 A swarm is a herdr workspace `<repo>-<code>` of Claude and Codex agents working the ledger's tasks, one task
-per agent life. Redis holds claims and the agent registry; an agentihooks scheduler cron runs `agentihooks swarm tick`
-every minute, which retires finished agents, frees the tasks of dead ones and spawns up to the caps. No
-process runs between ticks.
+per agent life. Redis holds claims and the agent registry; an agentihooks scheduler cron runs `agentihooks swarm tick`,
+each pass retiring finished agents, freeing the tasks of dead ones and spawning up to the caps. No
+process runs between passes.
 
 1. `agentihooks swarm init <name> --plan <plan-file> --content <content.json> --repo <dir>` creates the swarm
    and its ledger under the name, paused; `agentihooks swarm names check <name>` checks a name first.

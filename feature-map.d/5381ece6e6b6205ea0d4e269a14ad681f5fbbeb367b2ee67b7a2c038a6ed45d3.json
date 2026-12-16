@@ -1,0 +1,10 @@
+{
+  "id": "oversize-delivery-to-master",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "A delivery the mutation budget cannot grade is never split and goes to the master, never to the operator.",
+  "seam": "scripts.ci_mutation.measured budget overrun text; the rule texts",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_an_oversize_delivery_goes_to_the_master_not_the_operator"
+  ]
+}

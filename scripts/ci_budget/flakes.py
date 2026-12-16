@@ -1,6 +1,6 @@
 """Tests the newest dev flake budget names as flaky in two dev runs within seven days, each added once as a ledger follow up.
 
-The minute tick calls it; CI runners cannot reach the ledger, so the follow up is filed from the machine that can.
+The tick calls it each pass; CI runners cannot reach the ledger, so the follow up is filed from the machine that can.
 """
 
 from __future__ import annotations

@@ -149,7 +149,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
   plans with the operator and configures with him through the agentihooks
   commands and tools; it never edits code or config files in a repository,
   commits, merges or claims a task. Its card sits first in the swarm panel.
-- The minute tick tells the master what agents do, through inbox items on the
+- The tick tells the master what agents do, through inbox items on the
   wake ladder: each agent follow-up, question, blocked task and done task; a
   follow-up still undecided after 15 minutes (the operator's Priorities at 30);
   each new health finding; each phase it ticks because all its tasks are done,

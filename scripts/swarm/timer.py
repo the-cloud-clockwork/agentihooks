@@ -1,4 +1,4 @@
-"""The swarm user services and the scheduler cron that runs `agentihooks swarm tick` every minute."""
+"""The swarm user services and the scheduler cron that fires `agentihooks swarm tick`."""
 
 import contextlib
 import os
@@ -120,7 +120,7 @@ def tick_units() -> dict[str, str]:
         f"TimeoutStartSec={UNIT_TIMEOUT_S}\nKillMode=process\n"
     )
     timer = (
-        "[Unit]\nDescription=agentihooks swarm tick every minute\n\n"
+        "[Unit]\nDescription=agentihooks swarm tick\n\n"
         "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=60s\nAccuracySec=5s\n\n"
         "[Install]\nWantedBy=timers.target\n"
     )

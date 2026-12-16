@@ -312,17 +312,16 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
             raise BlockAction(
                 "BLOCKED: gh pr create needs an explicit --base.\n"
                 "A bare `gh pr create` targets the default branch implicitly.\n"
-                "Use --base dev for a worktree PR. CI alone opens promotion PRs."
+                "Use --base dev for a worktree PR or --base main for a PR into main; merging into main stays with CI."
             )
         base = bases[-1]
-        if base == "dev":
-            log("branch_guard: PR into dev allowed", {"session_id": session_id})
+        if base == "dev" or base in PROTECTED_PR_BASES:
+            log(f"branch_guard: PR into {base} allowed", {"session_id": session_id})
             return
-        protected = base in PROTECTED_PR_BASES
         try:
             from hooks.context.controls_toggle import is_controls_disabled as _ctl_off
 
-            _bypass_active = not protected and _ctl_off(session_id)
+            _bypass_active = _ctl_off(session_id)
         except Exception:
             _bypass_active = False
         if not _bypass_active and not _has_pr_signal(session_id):
@@ -330,16 +329,9 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
                 "branch_guard: PR creation blocked (no signal)",
                 {"command": command[:200], "base": base, "session_id": session_id},
             )
-            if protected:
-                raise BlockAction(
-                    f"BLOCKED: a PR into '{base}' needs the operator's PR phrase in this session.\n"
-                    "The operator includes 'open a pr', 'create a pr', 'make a pr' or 'pr please' in a message; "
-                    "bypass mode does not replace it.\n"
-                    f"Merging into '{base}' stays with the operator or CI."
-                )
             raise BlockAction(
                 f"BLOCKED: agent PR creation into '{base}' is disabled (CI Manifesto §15).\n"
-                "PRs into dev need no signal; CI alone promotes into main, master and v1.\n"
+                "PRs into dev, main, master and v1 need no signal; merging into main, master and v1 stays with CI.\n"
                 "To unlock for this session, the operator includes a PR phrase in a message\n"
                 "(e.g. 'open a PR', 'create a PR', 'make a PR', 'pr please')."
             )

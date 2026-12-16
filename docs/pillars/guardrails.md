@@ -21,7 +21,7 @@ Guardrails apply to Claude Code and Codex. Both harnesses can run powerful tools
 
 - **Controls toggle (bypass mode)** — operator phrase `disable controls` flips a session-wide bypass that lifts every CI-manifesto signal gate at once: branch creation, PR creation, and force-push to non-main branches. Spawned subagents inherit it. HARD FLOOR (push-to-main, commit-on-main, secrets-in-files) stays enforced. Restored by `enable controls` or SessionEnd. See [Guardrail 9](#guardrail-9-controls-toggle-bypass-mode).
 - **Two-tier secrets** — code-file writes still hard-block; inline Bash args (no file redirect) scan + log + note only. Lets agents pass a token to `curl -H` without breaking the workflow, while keeping durable storage locked.
-- **Session-scoped PR signals** — a PR into `dev` needs no signal. Any other base needs one signal phrase from the operator, which unlocks PR creation for the full session, with a 3-per-session counter. `main`, `master` and `v1` are protected: bypass mode does not open PRs or merges into them.
+- **Session-scoped PR signals** — a PR into `dev`, `main`, `master` or `v1` needs no signal. Any other base needs one signal phrase from the operator, which unlocks PR creation for the full session, with a 3-per-session counter. Merges into `main`, `master` and `v1` stay with CI; bypass mode does not open them.
 - **Subagent signal isolation** — subagents cannot self-arm PR signals. Only top-level operator sessions can.
 - **`gh pr create --base main` required** — PRs to branches other than main are now blocked. Dev work pushes directly, no PR needed.
 - **Dependency banner** — every `pip/npm/cargo/...` install emits a visible banner. Never blocks — surfaces supply chain additions for operator audit.
@@ -196,7 +196,7 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 
 The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: the installed gh predates merge queues and lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
-All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agent pull requests target `dev`. An agent creates a pull request into `main`, `master` or `v1` only with the operator's PR phrase in its session; bypass mode does not replace the phrase, and merging into those branches stays with the operator or CI.
+All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agent pull requests target `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
 
 ### What is allowed
 
@@ -373,7 +373,7 @@ These remain blocked even with controls disabled — no toggle reaches them:
 - Direct `git push` to main/master (also blocked at OS layer + GitHub ruleset)
 - Force push to main/master (caught by the main-push pattern that runs first)
 - `git commit` while HEAD is on main/master
-- Pull request creation into `main`, `master` or `v1` without the operator's PR phrase, or past the per-session PR limit
+- Pull request creation into a base other than `dev`, `main`, `master` or `v1` without the operator's PR phrase, or past the per-session PR limit
 - Agent merges of pull requests into `main`, `master` or `v1`; merging stays with the operator or CI
 - Manual release workflow dispatch by agents; CI alone creates releases
 - PyPI publication without the operator's `release dance` request
@@ -412,7 +412,7 @@ Agents must NOT volunteer the toggle ("want me to disable controls?"). The opera
 
 ### Release publication
 
-`release dance` authorizes `gh workflow run publish-pypi.yml --ref main` only. The workflow publishes the latest stable release after verifying its tag tree matches `main`. Verify the successful workflow, the package index version and a clean install. CI promotion owns the preceding release, tag and images; release and hotfix signals never authorize agents to open a pull request into `main`; only the operator's PR phrase does, and no signal authorizes an agent merge into it.
+`release dance` authorizes `gh workflow run publish-pypi.yml --ref main` only. The workflow publishes the latest stable release after verifying its tag tree matches `main`. Verify the successful workflow, the package index version and a clean install. CI promotion owns the preceding release, tag and images; agents may open a pull request into `main` with no signal, and no signal authorizes an agent merge into it.
 
 ---
 

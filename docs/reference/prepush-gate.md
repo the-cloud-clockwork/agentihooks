@@ -69,7 +69,7 @@ gate grades the same way inside a GitHub Actions job. With
 branch, the changelog fragment stage alone runs with
 `GITHUB_EVENT_NAME=pull_request`, which turns on the check's required rule.
 Local tests run only when
-`AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
+`AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` or while troubleshooting; see
 [Local test guard](local-test-guard.md).
 
 The strict types stage runs `python -m scripts.type_env`, which hands the type

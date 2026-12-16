@@ -1,6 +1,6 @@
 """Pull request Tests runs over fifteen minutes from push to Gate Required, each counted once on the standing ci overrun finding.
 
-The minute tick calls it; CI runners cannot reach the swarm, so the overrun is recorded from the machine that can.
+The tick calls it each pass; CI runners cannot reach the swarm, so the overrun is recorded from the machine that can.
 """
 
 from __future__ import annotations

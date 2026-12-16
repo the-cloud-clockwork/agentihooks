@@ -488,10 +488,10 @@ def test_a_plan_past_the_maximum_wave_count_still_refuses_without_telling_anyone
     assert overrun == (
         "The slowest mutation shard needs 4050 worker seconds, 1350 seconds on 3 workers, against the 1080"
         " second shard budget less 180 seconds of setup. The change needs 135000 worker seconds and 48 shards"
-        " in 4 waves of 12 runners hold at most 129600. Never split the delivery: the master brings it to the"
-        " operator."
+        " in 4 waves of 12 runners hold at most 129600. Never split the delivery: send it to the"
+        " master."
     )
-    assert "split" not in overrun.replace("Never split the delivery: the master brings it to the operator.", "")
+    assert "split" not in overrun.replace("Never split the delivery: send it to the master.", "")
 
 
 @pytest.mark.feature("mutation-planner-batch-runner-pool")
@@ -831,7 +831,7 @@ def test_measured_cli_fails_at_plan_time_when_the_shard_ceiling_cannot_fit_the_b
         "::error title=Mutation plan over budget::The slowest mutation shard needs 31000 worker seconds,"
         " 10333 seconds on 3 workers, against the 1080 second shard budget less 180 seconds of setup. The change"
         " needs 310000 worker seconds and 48 shards in 4 waves of 12 runners hold at most 129600. Never split the"
-        " delivery: the master brings it to the operator." in text
+        " delivery: send it to the master." in text
     )
 
 
@@ -889,7 +889,7 @@ def test_a_split_mutant_overruns_alone_only_when_one_of_its_units_outgrows_a_sha
     }
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("hold at most 129600. Never split the delivery: the master brings it to the operator.")
+    assert split.endswith("hold at most 129600. Never split the delivery: send it to the master.")
     fits = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2700.0, 300.0]}}, 1080)
     assert fits.startswith("The slowest mutation shard needs 2800 worker seconds")
     whole = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2701.0, 299.0]}}, 1080)
@@ -923,7 +923,7 @@ def test_a_refusal_names_the_functions_no_test_calls_in_process_with_their_mutan
     assert alone.endswith("shorten the tests that cover it." + named)
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("Never split the delivery: the master brings it to the operator." + named)
+    assert split.endswith("Never split the delivery: send it to the master." + named)
     assert budget_overrun({**planned, "untested": []}, 1080).endswith("shorten the tests that cover it.")
     assert budget_overrun({**planned, "shard_worker_seconds": [2700.0, 480.4]}, 1080) == ""
 
@@ -961,7 +961,7 @@ def test_measured_cli_gates_a_shard_against_its_budget_less_setup(
     text = capsys.readouterr().out
     assert result == status
     assert output.exists() is (status == 0)
-    assert ("Never split the delivery: the master brings it to the operator" in text) is bool(status)
+    assert ("Never split the delivery: send it to the master" in text) is bool(status)
 
 
 @pytest.mark.parametrize("identity_only", [False, True])
