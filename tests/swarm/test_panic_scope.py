@@ -296,9 +296,11 @@ def test_the_panic_messages_name_the_held_swarm() -> None:
         "level."
     )
     assert blocker_window.NOTICE.format(slug=HELD, categories="panic for 0 minutes") == (
-        "BLOCKER QUEUE on swarm held: panic for 0 minutes sustained for an hour or more. Fix this now: the master "
-        "coding window is open; troubleshoot and fix before any other work, and clear each category with "
-        "agentihooks swarm held blockers clear <category>. Stop everything unnecessary for the fix: agentihooks "
+        "BLOCKER QUEUE on swarm held: panic for 0 minutes sustained for an hour or more. Launch an expert at xhigh "
+        "to fix it before any other work: write its mission from agentihooks swarm held expert template and start "
+        "it with agentihooks swarm held expert start <mission file>. You code the fix yourself only while the "
+        "operator's allow-master-coding window is open. Clear each category with agentihooks swarm held blockers "
+        "clear <category> once it is fixed. Stop everything unnecessary for the fix: agentihooks "
         "swarm held panic on --fix <pr url> pauses the swarm's agent starts, cancels every CI run of its agents "
         "but the fix and the merge queue, and pauses the lab's pull request grading but the fix, printing what it "
         "cancelled and paused."
