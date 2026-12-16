@@ -142,16 +142,76 @@ def _breakdown(name: str, agent: str) -> list[str]:
     return lines
 
 
+LABELS = {"start": "start floors", "role": "role", "path": "path rules", "index": "index"}
+
+
+def _load_row(label: str, size: int, lines: int, unit: str = "lines") -> str:
+    return f"{label:<14}{size:>8} bytes {lines:>6} {unit}"
+
+
+def _render_scratch(name: str, scratch: Path) -> Path:
+    argv = [
+        sys.executable,
+        "-m",
+        "scripts.profiles.render",
+        "render",
+        name,
+        "--target",
+        "claude",
+        "--out",
+        str(scratch),
+    ]
+    result = subprocess.run(argv, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
+    if result.returncode:
+        raise MeasureError(f"render failed: {result.stderr.strip()[-500:]}")
+    return scratch / "profiles" / name / "claude"
+
+
+def static(home: Path) -> list[str]:
+    from scripts.profiles import doctrine
+
+    persona = (home / "CLAUDE.md").read_bytes()
+    size, count = len(persona), len(persona.splitlines())
+    lines = [_load_row("persona", size, count)]
+    if (home / doctrine.DIR / doctrine.INDEX).is_file():
+        found = doctrine.record(home)
+        load = cast(dict[str, list[int]], found["load"])
+        lines += [_load_row(f"  {LABELS[part]}", *load[part]) for part in doctrine.CLASSES]
+        used = [sum(load[part][column] for part in doctrine.CLASSES) for column in (0, 1)]
+        lines.append(_load_row("  other", size - used[0], count - used[1]))
+        demand = [row for row in cast(list[dict[str, str]], found["docs"]) if row["place"] == "demand"]
+        held = sum(len((home / row["file"]).read_bytes()) for row in demand)
+        lines.append(_load_row("on demand", held, len(demand), "docs"))
+    else:
+        lines.append("  inline: no disclosure key, every doc rides in the persona")
+    skills = sorted((home / "skills").glob("*/SKILL.md"))
+    described = sum(len(doctrine.describe(path.read_text()).encode()) for path in skills)
+    lines.append(_load_row("skills listed", described, len(skills), "skills"))
+    return lines
+
+
+def static_load(name: str) -> list[str]:
+    with tempfile.TemporaryDirectory() as scratch:
+        return [f"{name} (claude) static start load", *static(_render_scratch(name, Path(scratch)))]
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("name")
     parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
     parser.add_argument("--without", action="append", choices=LAYERS, default=[])
     parser.add_argument("--breakdown", action="store_true")
+    parser.add_argument(
+        "--static", action="store_true", help="Measure rendered Claude files without starting a harness"
+    )
 
 
 def main(args: argparse.Namespace) -> int:
     try:
-        if args.breakdown:
+        if args.static:
+            if args.breakdown or args.without or args.agent != "claude":
+                raise MeasureError("--static requires Claude and cannot be combined with --breakdown or --without")
+            lines = static_load(args.name)
+        elif args.breakdown:
             lines = _breakdown(args.name, args.agent)
         else:
             reading = measure(args.name, args.agent, frozenset(args.without))

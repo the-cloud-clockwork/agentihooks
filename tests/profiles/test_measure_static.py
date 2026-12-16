@@ -47,4 +47,13 @@ def test_static_load_identifies_an_inline_profile(doctrine_world: dict[str, Path
     assert home is not None
     lines = measure.static(home)
     assert "no disclosure key" in lines[1]
-    assert lines[-1].split()[-2:] == ["3", "skills"]
+    assert lines[-1].split()[-2:] == ["4", "skills"]
+
+
+@pytest.mark.feature("profile-disclosure-static")
+@pytest.mark.parametrize("extra", [["--without", "plugins"], ["--breakdown"], ["--agent", "codex"]])
+def test_static_load_rejects_live_options(extra: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    parser = argparse.ArgumentParser()
+    measure.add_arguments(parser)
+    assert measure.main(parser.parse_args(["--static", "engineer", *extra])) == 1
+    assert "--static requires Claude" in capsys.readouterr().err

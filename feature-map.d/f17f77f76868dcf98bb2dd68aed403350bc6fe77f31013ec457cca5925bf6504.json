@@ -6,6 +6,7 @@
   "seam": "agentihooks profile measure --static",
   "tests": [
     "tests/profiles/test_measure_static.py::test_static_load_measures_the_disclosed_home_without_launching_a_harness",
-    "tests/profiles/test_measure_static.py::test_static_load_identifies_an_inline_profile"
+    "tests/profiles/test_measure_static.py::test_static_load_identifies_an_inline_profile",
+    "tests/profiles/test_measure_static.py::test_static_load_rejects_live_options"
   ]
 }
