@@ -918,6 +918,44 @@ def test_a_hive_order_keeps_a_lane_model_its_harness_runs(setup: SimpleNamespace
     assert setup.runtime.spawn.call_args.args[0].task["launch_assignment"]["model"] == "fable"
 
 
+@pytest.mark.feature("master-model-setting")
+@pytest.mark.parametrize(
+    ("harness", "recorded", "master_model", "launched"),
+    [
+        ("claude", "", "auto", "fable"),
+        ("claude", "opus", "auto", "fable"),
+        ("claude", "", "sonnet", "sonnet"),
+        ("codex", "", "sonnet", "gpt-6.1-sol"),
+    ],
+)
+def test_a_hive_master_launch_falls_back_to_the_master_model_never_the_worker_model(
+    setup: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    harness: str,
+    recorded: str,
+    master_model: str,
+    launched: str,
+) -> None:
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
+    agent = replace(
+        setup.agent,
+        lane="master",
+        profile="master",
+        harness=harness,
+        model=recorded,
+        effort="",
+        seat="master-2@fixture",
+    )
+    config = setup.store.config("fixture")
+    with patch("scripts.swarm.model_catalog.catalog", return_value={"claude": [{"model": master_model}], "codex": []}):
+        setup.store.update("fixture", lanes={**config.lanes, "master": {"model": master_model}})
+    order = replace(setup.order, lane="master", profile="master", harness=harness, task="master")
+    setup.consumer.launch(order, agent, {"id": order.task})
+    assert setup.runtime.spawn.call_args.args[0].task["launch_assignment"]["model"] == launched
+
+
 @pytest.mark.feature("hosted-overlay-on-hive")
 def test_the_member_resolves_the_overlays_on_its_own_bundle_into_the_launch_assignment(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
