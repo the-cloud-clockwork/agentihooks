@@ -198,6 +198,45 @@ def _aliases(stem: str, body: str) -> list[str]:
     return [alias for alias in dict.fromkeys(found) if alias]
 
 
+def _skill_link(link: Path, root: Path) -> Path:
+    target = link.readlink()
+    depth = len(link.parent.relative_to(root).parts)
+    for part in target.parts:
+        depth += -1 if part == ".." else 1
+        if depth < 0:
+            raise DoctrineError(f"skill link escapes {root.name}: {link}")
+    try:
+        resolved = link.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise DoctrineError(f"broken skill link in {root.name}: {link}") from exc
+    if target.is_absolute() or not resolved.is_relative_to(root):
+        raise DoctrineError(f"unsafe skill link in {root.name}: {link}")
+    return resolved
+
+
+def _check_skill(skill: Path) -> None:
+    if skill.is_symlink():
+        raise DoctrineError(f"skill directory is a link: {skill}")
+    root = skill.resolve()
+    checked: set[Path] = set()
+    visiting: set[Path] = set()
+
+    def visit(directory: Path) -> None:
+        if directory in visiting:
+            raise DoctrineError(f"cyclic skill link in {root.name}: {directory}")
+        if directory in checked:
+            return
+        visiting.add(directory)
+        for entry in directory.iterdir():
+            target = _skill_link(entry, root) if entry.is_symlink() else entry
+            if target.is_dir():
+                visit(target)
+        visiting.remove(directory)
+        checked.add(directory)
+
+    visit(root)
+
+
 def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
     """Every doc a chain carries, split into ids, and the manifesto aliases a citation resolves through."""
     docs: list[Doc] = []
@@ -216,6 +255,7 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
         docs += _documents(path.stem, "#", _numbered(body))
         aliases.update({alias: path.stem for alias in _aliases(path.stem, body) if alias not in aliases})
     for name, path in layers.skills.items():
+        _check_skill(path)
         text = (path / "SKILL.md").read_bytes().decode()
         docs.append(Doc(f"skill/{name}", f"skill/{name}", describe(text), text, path))
     return docs, aliases
@@ -352,7 +392,7 @@ def write(home: Path, compiled: Plan) -> None:
         file = _file(position)
         placement = compiled.placed[doc.id]
         if doc.skill is not None and placement != "front":
-            shutil.copytree(doc.skill, root / "skills" / doc.skill.name)
+            shutil.copytree(doc.skill, root / "skills" / doc.skill.name, symlinks=True)
         (home / file).write_text(doc.text if doc.id.startswith("rule/") else quarantine.passages(doc.text))
         rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placement})
         rows[-1]["file"] = file
