@@ -31,7 +31,7 @@ from typing import Any
 
 from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
-from scripts.ci_lab.outcomes import FAILED, PASSED
+from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
@@ -328,6 +328,15 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     return Finished(PASSED if result.green else FAILED, report, result.log)
 
 
+def _missing_manifest(root: Path, unit: Unit) -> Finished:
+    """Return a test unit's explicit failure for a lease that carries no stored dependency manifest, with a report
+    naming the unit and a log saying so, before any tree, venv or test run."""
+    report = _report(root, {"missing_manifest": unit.key, "seconds": 0.0})
+    log = report.parent / "log.txt"
+    log.write_text(f"{unit.key}: missing manifest\n")
+    return Finished(MISSING_MANIFEST, report, log)
+
+
 def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     """Run the lease's test batch on its head with the venv of the head's lockfile digest, the manifest and the flake
     ledger, on as many workers as its slots, cutting every attempt and report folder inside root; the report counts
@@ -337,7 +346,7 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     if not lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: missing manifest digest")
     if not lease.unit.manifest:
-        raise ManifestRefused(f"{lease.unit.key}: missing manifest")
+        return _missing_manifest(root, lease.unit)
     if hashlib.sha256(lease.unit.manifest.encode()).hexdigest() != lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: manifest digest mismatch")
     manifest = json.loads(lease.unit.manifest)

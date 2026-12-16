@@ -9373,7 +9373,7 @@
       "id": "lab-test-manifest-identity",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2752",
-      "behaviour": "Each test batch records the digest of its exact manifest bytes when keyed. The expected digest survives grade persistence, queue admission and lease transport. A worker refuses missing identity, missing payload and substituted batch records by name before acquiring execution resources, while later valid work still runs.",
+      "behaviour": "Each test batch records the digest of its exact manifest bytes when keyed. The expected digest survives grade persistence, queue admission and lease transport. A worker refuses a missing identity and a substituted batch record by name before acquiring execution resources, while later valid work still runs; a missing payload ends missing_manifest (lab-missing-manifest-fails).",
       "seam": "test expansion through persisted scheduler slots, queue, HTTP lease and test executor",
       "tests": [
         "tests/ci_lab/test_manifest_identity.py::test_expansion_records_the_identity_of_its_exact_batch_bytes",
