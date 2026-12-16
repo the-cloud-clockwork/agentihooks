@@ -180,7 +180,7 @@ jobs:
           git -C head fetch --depth=1 origin "$BASE"
         env:
           BASE: ${{ inputs.base || '726353637ab44da81bdbd374ec393db275856e22' }}
-      - name: Run one base and head pair of load gates side by side on this runner, base started first on odd pairs
+      - name: Run one base and head pair of load gates side by side on this runner, base started first on odd pairs, and grade head against that base
         env:
           BASE: ${{ inputs.base || '726353637ab44da81bdbd374ec393db275856e22' }}
           PAIR: ${{ matrix.pair }}
@@ -203,11 +203,19 @@ jobs:
             pids+=("$!")
             database=$((database + 1))
           done
-          failed=""
+          exited=""
           for index in "${!order[@]}"; do
-            wait "${pids[$index]}" || failed="$failed ${order[$index]}"
+            wait "${pids[$index]}" || exited="$exited ${order[$index]}"
           done
-          [[ -z "$failed" ]] || { echo "::error::load gate failed on$failed"; exit 1; }
+          missing=""
+          for side in "${order[@]}"; do
+            [[ -s "$GITHUB_WORKSPACE/load-evidence/$side.log" ]] || missing="$missing $side"
+          done
+          [[ -z "$missing" ]] || { echo "::error::load gate failed on$missing"; exit 1; }
+          [[ -z "$exited" ]] || echo "the load gate reported problems on$exited; the shard grade below decides the pair"
+          cd head
+          python -m tests.ledger_load.shard \
+            --base "$GITHUB_WORKSPACE/load-evidence/base.log" --head "$GITHUB_WORKSPACE/load-evidence/head.log"
       - name: Stop Redis
         if: always()
         run: redis-cli -p 6379 shutdown nosave || true

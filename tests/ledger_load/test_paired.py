@@ -237,10 +237,11 @@ def test_compare_mode_records_its_own_same_code_runs_inside_the_margin_its_grade
     assert '--margin "$SAME_CODE_MARGIN" --same-code tests/ledger_load/compare_same_code_pairs.json' in run
 
 
-def test_the_graded_measure_is_the_repeat_when_the_gate_measured_twice():
-    repeat = {**BASE, "write_p50_s": 0.9}
-    assert paired.graded_measure(log({**BASE, "write_p50_s": 3.0}, repeat)) == repeat
-    assert paired.graded_measure("no measure here") is None
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_paired_measure_is_the_side_by_side_one_not_the_lone_repeat() -> None:
+    side_by_side = {**BASE, "write_p50_s": 3.0}
+    assert paired.paired_measure(log(side_by_side, {**BASE, "write_p50_s": 0.9})) == side_by_side
+    assert paired.paired_measure("no measure here") is None
 
 
 def test_the_command_pairs_runs_in_order_and_refuses_a_margin_below_the_same_code_bound(tmp_path, capsys):

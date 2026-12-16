@@ -1,0 +1,20 @@
+{
+  "id": "ledger-load-shard-ratio-grade",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-load-shard-ratio-grade",
+  "behaviour": "Each hierarchy CPU load shard grades head against the base measured beside it on the same runner: the side by side head over base ratio of write p95 and server CPU stays within bounds derived from recorded green pairs, head faults are always red, and the absolute budget grades head only when base held it on that runner; otherwise the shard says it was graded by the ratio alone.",
+  "seam": "The load gate measure line, the shard grader command and the hierarchy CPU proof load step",
+  "tests": [
+    "tests/ledger_load/test_shard.py::test_base_in_budget_and_head_regressed_is_red",
+    "tests/ledger_load/test_shard.py::test_base_over_budget_and_head_within_ratio_is_green_and_says_it_was_graded_by_the_ratio_alone",
+    "tests/ledger_load/test_shard.py::test_base_over_budget_and_head_beyond_ratio_is_red",
+    "tests/ledger_load/test_shard.py::test_a_head_fault_is_red_even_when_base_broke_the_budget",
+    "tests/ledger_load/test_shard.py::test_the_ratio_compares_the_side_by_side_measures_and_the_budget_grades_head_after_its_repeat",
+    "tests/ledger_load/test_shard.py::test_a_side_without_a_gradable_measure_is_red",
+    "tests/ledger_load/test_shard.py::test_the_bounds_derive_from_the_recorded_green_pairs_and_every_recorded_pair_passes_them",
+    "tests/ledger_load/test_shard.py::test_the_gate_names_which_problems_are_absolute_budget_breaches",
+    "tests/ledger_load/test_shard.py::test_the_command_prints_its_grading_and_fails_only_on_problems",
+    "tests/ledger_load/test_shard.py::test_the_load_step_grades_the_pair_with_the_shard_grade_whatever_each_gate_exits",
+    "tests/ledger_load/test_paired.py::test_the_paired_measure_is_the_side_by_side_one_not_the_lone_repeat"
+  ]
+}
