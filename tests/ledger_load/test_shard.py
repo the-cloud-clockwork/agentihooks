@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BOUNDS = {"write_p95_s": 1.61, "cores": 8.22}
 
 
-def measure(write: float, cores: float, read: float | None = None, breaches: tuple = (), faults: tuple = ()) -> dict:
+def measure(
+    write: float | None, cores: float, read: float | None = None, breaches: tuple = (), faults: tuple = ()
+) -> dict:
     found = {"seconds": 90.0, "write_p95_s": write, "busiest_cores": cores, "errors": 0}
     if read is not None:
         found["read_busiest_cores"] = read
