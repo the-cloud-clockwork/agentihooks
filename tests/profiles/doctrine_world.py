@@ -1,6 +1,7 @@
 """A fixture chain for the progressive disclosure render: shared sections, rules, a numbered manifesto and skills."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,7 +20,7 @@ SKILLS = "disclosure:\n  skills: [swarm-engineer, eng-skill]\n"
 
 
 @pytest.fixture
-def doctrine_world(world, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+def doctrine_world(world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     from hooks.context import profile_chain
 
     for name in ("CI_MANIFESTO_PATH", "MANIFESTOS_DIR", "CI_MANIFESTO_SKIP"):

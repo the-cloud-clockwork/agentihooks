@@ -22,6 +22,7 @@ def test_a_chain_without_disclosure_renders_the_same_claude_home(doctrine_world:
     from scripts.profiles import render
 
     out = render.render_claude("engineer")
+    assert out is not None
 
     assert _normal((out / "CLAUDE.md").read_text()) == (GOLDEN / "engineer-claude.md").read_text()
     expected = json.loads((GOLDEN / "engineer-homes.json").read_text())["claude"]
@@ -34,6 +35,7 @@ def test_a_chain_without_disclosure_renders_the_same_codex_home(doctrine_world: 
     from scripts.profiles import render
 
     out = render.render_codex("engineer")
+    assert out is not None
 
     assert _normal((out / "AGENTS.md").read_text()) == (GOLDEN / "engineer-claude.md").read_text()
     expected = json.loads((GOLDEN / "engineer-homes.json").read_text())["codex"]

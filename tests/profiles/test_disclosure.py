@@ -40,7 +40,9 @@ def disclosed(doctrine_world: dict[str, Path]) -> Path:
     from scripts.profiles import render
 
     disclose(doctrine_world["profiles"])
-    return render.render_claude("engineer")
+    home = render.render_claude("engineer")
+    assert home is not None
+    return home
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")
@@ -55,6 +57,7 @@ def test_the_start_persona_holds_the_floors_the_role_and_the_index_only(disclose
     assert f"agentihooks doctrine read <id> --home {disclosed}" in persona
     assert "- shared/baseline — Baseline" in persona
     assert "- skill/pkg-skill — A package skill" in persona
+    assert "/eng-skill" in persona and "/swarm-engineer" in persona
     assert render.binding.inspect(disclosed, "engineer", "claude")["canary"]
     assert persona.startswith(render.HEADER) and persona.endswith(f"\n\n{render.FOOTER}\n")
     assert len(persona) < 20_000
@@ -102,6 +105,7 @@ def test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts(discl
     kept = disclosed / "doctrine" / "skills"
     assert sorted(path.name for path in kept.iterdir()) == ["bundle-skill", "pkg-skill"]
     assert (kept / "pkg-skill" / "scripts" / "run.sh").is_file()
+    assert not (kept / "pkg-skill").is_symlink()
     assert doctrine.read(disclosed, "skill/pkg-skill").startswith("---\nname: pkg-skill")
     assert doctrine.read(disclosed, "skill/eng-skill") == "---\nname: eng-skill\n---\n"
     recorded = json.loads((disclosed / render.binding.FILE).read_text())
@@ -125,9 +129,11 @@ def test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling(doct
 
     disclose(doctrine_world["profiles"])
     out = render.render_codex("engineer")
+    assert out is not None
 
     assert (out / "AGENTS.md").read_text() == (out.parent / "claude" / "CLAUDE.md").read_text()
     assert doctrine.read(out, "ci#2.1") == TWO_ONE
+    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
     assert "project_doc_max_bytes" not in tomllib.loads((out / "config.toml").read_text())
 
 
@@ -137,6 +143,8 @@ def test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling(doct
     [
         ("disclosure:\n  begin: [shared/security]\n", "profile dc-base: disclosure key begin is unknown"),
         ("disclosure:\n  start: shared/security\n", "profile dc-base: disclosure.start must be a list of names"),
+        ("disclosure: null\n", "profile dc-base: disclosure must be a mapping"),
+        ("disclosure:\n  skills: false\n", "profile dc-base: disclosure.skills must be a list of names"),
         ("disclosure:\n  start: [shared/securty]\n", "unknown doctrine id shared/securty; nearest: shared/security"),
         ("disclosure:\n  skills: [pkg-skil]\n", "unknown front door skill pkg-skil; nearest: pkg-skill"),
     ],
