@@ -1,7 +1,9 @@
 """Nobody runs at max: every swarm range, lane, expert and crew stage stops at xhigh, and a launch asking for max is
 held at xhigh."""
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -80,3 +82,11 @@ def test_every_crew_launch_is_held_at_xhigh_while_the_order_stays_verbatim() -> 
     critics = crew.critic_agents(crew.Crew(critics=crew.Stage(2, "fable", "max")), crew.State("c", "p", {}))
     assert [agent["effort"] for agent in critics] == ["xhigh", "xhigh"]
     assert "5 scouts agents running opus effort max each" in crew.ORDER
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_no_shipped_script_skill_or_doc_sets_an_agent_to_max() -> None:
+    root = Path(__file__).parents[2]
+    sending = re.compile(r"(effort-max|-effort|eng-effort|effort-min)[= ]max\b")
+    shipped = [*root.glob("scripts/**/*.sh"), *root.glob("profiles/**/*.md"), *root.glob("docs/**/*.md")]
+    assert [str(path.relative_to(root)) for path in shipped if sending.search(path.read_text())] == []
