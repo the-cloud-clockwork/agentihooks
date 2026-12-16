@@ -64,8 +64,10 @@ def test_slave_handoff_returns_the_original_item_to_the_masters_inbox(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-slave-1")
     item = inbox.send("eng@abcdef-0001", FRONT, "worker report")
     assert item.address == SLAVE
-    assert inbox.deliver(item.id, "sw-slave-1").state == "delivered"
-    assert inbox.confirm(item.id, "sw-slave-1").state == "confirmed"
+    delivered = inbox.deliver(item.id, "sw-slave-1")
+    assert delivered is not None and delivered.state == "delivered"
+    confirmed = inbox.confirm(item.id, "sw-slave-1")
+    assert confirmed is not None and confirmed.state == "confirmed"
     assert cli.main(["close", item.id, "handoff", FRONT]) == 0
     capsys.readouterr()
     moved = inbox.get(item.id)
@@ -78,8 +80,10 @@ def test_slave_handoff_returns_the_original_item_to_the_masters_inbox(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-master-1")
     assert cli.main(["inbox", "--of", FRONT]) == 0
     assert capsys.readouterr().out == f"{item.id}\tpending\t{item.sender}\tworker report\n"
-    assert inbox.deliver(item.id, "sw-master-1").state == "delivered"
-    assert inbox.close(item.id, "sw-master-1", "done", "reviewed").state == "done"
+    received = inbox.deliver(item.id, "sw-master-1")
+    assert received is not None and received.state == "delivered"
+    closed = inbox.close(item.id, "sw-master-1", "done", "reviewed")
+    assert closed is not None and closed.state == "done"
 
 
 @pytest.mark.feature("inbox-close-outcomes")
