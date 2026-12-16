@@ -90,3 +90,9 @@ def test_no_shipped_script_skill_or_doc_sets_an_agent_to_max() -> None:
     sending = re.compile(r"(effort-max|-effort|eng-effort|effort-min)[= ]max\b")
     shipped = [*root.glob("scripts/**/*.sh"), *root.glob("profiles/**/*.md"), *root.glob("docs/**/*.md")]
     assert [str(path.relative_to(root)) for path in shipped if sending.search(path.read_text())] == []
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+@pytest.mark.parametrize(("text", "held"), [("medium:max", ("medium", "xhigh")), ("max:max", ("xhigh", "xhigh"))])
+def test_a_handed_range_reaching_max_is_held_at_xhigh(text: str, held: tuple[str, str]) -> None:
+    assert effort_range.parse(text) == held

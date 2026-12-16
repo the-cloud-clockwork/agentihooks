@@ -110,7 +110,7 @@ def lowered(bounds: tuple[str, str], lanes: dict[str, dict[str, Any]]) -> dict[s
 
 
 def parse(text):
-    low, _, high = text.partition(":")
+    low, _, high = (CEILING if edge == REFUSED else edge for edge in text.partition(":"))
     return (low, high) if refusal((low, high), {}) is None else DEFAULT
 
 
