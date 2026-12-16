@@ -1152,7 +1152,8 @@ def test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evid
     assert [grade["head"] for grade in run.engine.grades_of(HEAD_B)] == [HEAD_B]
     assert run.engine.grades_of("f" * 40) == []
     run.lab.client.delete(scheduler.GRADES + closed.run)
-    assert run.engine.grades_of(HEAD_A) == [scheduler.summary(live)]
+    expired = {"run": closed.run, "head": HEAD_A, "expired": True}
+    assert run.engine.grades_of(HEAD_A) == sorted([expired, scheduler.summary(live)], key=lambda grade: grade["run"])
 
 
 def _read(url: str, data: bytes | None = None) -> bytes:
