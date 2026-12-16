@@ -1,5 +1,5 @@
 """Live check of the expert launch pin: every working expert of every swarm that is not stopped runs Claude Code on
-the Fable model at effort xhigh or max. It prints one line per expert and never an account or a credential."""
+the Fable model at effort xhigh. It prints one line per expert and never an account or a credential."""
 
 import sys
 from collections.abc import Iterable

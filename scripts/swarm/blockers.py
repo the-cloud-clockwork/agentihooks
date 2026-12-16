@@ -1,6 +1,6 @@
 """Blocker queue: errors and stalls recorded per swarm and category, aged out after 24 hours.
 
-sustained() is what the master coding window and its tick-pass notice read: a category stuck for an hour or more,
+sustained() is what the blocker window's expert notice and its tick-pass notice read: a category stuck for an hour or more,
 still recurring in the last RECENT_MS, blocks other work until it is cleared.
 """
 

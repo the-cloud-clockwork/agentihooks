@@ -922,7 +922,7 @@ def test_a_codex_launch_must_start_its_harness_inside_the_start_timeout(tmp_path
 @pytest.mark.parametrize(
     "lane,harness,launch,source",
     [
-        ("master", "claude", ["--model", "opus", "--effort", "xhigh"], "frontier"),
+        ("master", "claude", ["--model", "sonnet", "--effort", "xhigh"], "frontier"),
         ("master", "codex", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"'], "frontier"),
         ("eng", "claude", ["--model", "opus", "--effort", "medium"], "lane-default"),
         ("eng", "codex", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="medium"'], "lane-default"),
@@ -1192,7 +1192,7 @@ SEAT_TASKS = {
 
 @pytest.mark.parametrize("lane", sorted(SEAT_TASKS))
 @pytest.mark.parametrize("handoff", [None, "# Handoff\n<!-- handoff complete -->"])
-def test_every_seat_launch_carries_opus_and_its_lane_effort_for_claude(
+def test_every_seat_launch_carries_its_claude_model_and_lane_effort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str, handoff: str | None
 ) -> None:
     from scripts.swarm.templates import DEFAULT_PROFILES
@@ -1214,7 +1214,8 @@ def test_every_seat_launch_carries_opus_and_its_lane_effort_for_claude(
     )
     task = {**SEAT_TASKS[lane], **transfer}
     effort = "high" if lane == "master" or handoff else "medium"
-    assert _launched(tmp_path, monkeypatch, lane, task) == ["--model", "opus", "--effort", effort]
+    model = "fable" if lane == "master" else "opus"
+    assert _launched(tmp_path, monkeypatch, lane, task) == ["--model", model, "--effort", effort]
 
 
 @pytest.mark.parametrize("lane", ["master", "plan"])
@@ -1225,18 +1226,19 @@ def test_master_and_plan_seats_never_take_the_task_classifier_pick(
 
     monkeypatch.setattr(model_pick, "pick", lambda *a, **kw: pytest.fail(f"{lane} seat consulted the classifier"))
     task = {**SEAT_TASKS[lane], "handoff": "# Handoff\n<!-- handoff complete -->"}
-    assert _launched(tmp_path, monkeypatch, lane, task) == ["--model", "opus", "--effort", "high"]
+    model = "fable" if lane == "master" else "opus"
+    assert _launched(tmp_path, monkeypatch, lane, task) == ["--model", model, "--effort", "high"]
 
 
 @pytest.mark.parametrize("handoff", [None, "# Handoff\n<!-- handoff complete -->"])
 @pytest.mark.parametrize(
     "harness,launch",
     [
-        ("claude", ["--model", "opus", "--effort", "high"]),
+        ("claude", ["--model", "sonnet", "--effort", "high"]),
         ("codex", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']),
     ],
 )
-def test_a_master_launches_on_the_frontier_model_at_high_effort_whatever_the_lane_or_environment_names(
+def test_a_master_launches_on_the_master_model_at_high_effort_whatever_the_lane_effort_or_environment_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str, launch: list[str], handoff: str | None
 ) -> None:
     lanes = {"master": {"agent": harness, "model": "sonnet", "effort": "low"}}
@@ -1283,7 +1285,7 @@ def test_a_non_front_door_master_successor_launches_at_its_high_ceiling_whatever
         "handoff_envelope": {"launch": launch},
     }
     runtime.spawn(config, "master", "master@a1b2c3-0002", task)
-    assert _passed(seen["argv"]) == ["--model", "opus", "--effort", "high"]
+    assert _passed(seen["argv"]) == ["--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 
@@ -1305,7 +1307,7 @@ def test_a_non_front_door_resumed_master_launches_at_its_high_ceiling_whatever_i
         effort="medium",
     )
     runtime.resume(config, master, "you were restored")
-    assert _passed(seen["runs"][0]) == ["--route", "a1", "--model", "opus", "--effort", "high"]
+    assert _passed(seen["runs"][0]) == ["--route", "a1", "--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 
@@ -1325,7 +1327,8 @@ def test_a_live_classifier_never_launches_a_seat_below_the_default_model_and_its
 
     monkeypatch.setattr(model_pick, "decide", _lowest_pick)
     launched = _launched(tmp_path, monkeypatch, lane, SEAT_TASKS[lane], harness=harness)
-    assert launched == model_flags(harness, model, effort)
+    seat_model = "fable" if (lane, harness) == ("master", "claude") else model
+    assert launched == model_flags(harness, seat_model, effort)
 
 
 def test_a_swarm_config_model_launches_as_named_with_the_classifier_live(tmp_path, monkeypatch):
@@ -1362,7 +1365,7 @@ def test_configured_models_reach_each_launch_lane(
     )
     passed = _passed(_spawn_seen(tmp_path, lanes, lane, config)["argv"])
     model_flag = "-m" if harness == "codex" else "--model"
-    assert passed[passed.index(model_flag) + 1] == model
+    assert passed[passed.index(model_flag) + 1] == ("fable" if (lane, harness) == ("master", "claude") else model)
     effort = "xhigh" if lane == "master" else "high" if harness == "claude" and lane in ("eng", "ci") else "medium"
     if harness == "codex":
         assert f'model_reasoning_effort="{effort}"' in passed

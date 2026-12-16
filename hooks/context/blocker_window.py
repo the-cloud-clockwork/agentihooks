@@ -1,7 +1,7 @@
-"""PreToolUse enforcement for sustained swarm blockers: a category stuck for an hour or more opens the master coding
-window automatically and injects a once-a-minute notice naming each sustained category, putting the master in
-troubleshooting mode with every tool it needs. A swarm's panic opens the same window for its master and denies the
-pushes, reruns, dispatches and deploys of every other session bound to that swarm; sessions bound to another swarm
+"""PreToolUse enforcement for sustained swarm blockers: a category stuck for an hour or more injects a once-a-minute
+notice naming each sustained category and telling the master to launch an expert at xhigh; the master coding window
+opens only on the operator's allow-master-coding, and one an earlier release opened for blockers is closed. A
+swarm's panic raises the same notice for its master and denies the pushes, reruns, dispatches and deploys of every other session bound to that swarm; sessions bound to another swarm
 and unbound sessions are never held. A push or dispatch whose every ref is a registered fix branch, or the head branch
 of a registered fix pull request, is spared, and so is a rerun of one run or job whose head branch, read from GitHub,
 is the checkout's branch or upstream and one. Swarm publish, which pushes from its own process, asks the same panic
@@ -41,9 +41,11 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
 NOTICE = (
-    "BLOCKER QUEUE on swarm {slug}: {categories} sustained for an hour or more. Fix this now: the master coding "
-    "window is open; troubleshoot and fix before any other work, and clear each category with "
-    "agentihooks swarm {slug} blockers clear <category>. Stop everything unnecessary for the fix: "
+    "BLOCKER QUEUE on swarm {slug}: {categories} sustained for an hour or more. Launch an expert at xhigh to fix it "
+    "before any other work: write its mission from agentihooks swarm {slug} expert template and start it with "
+    "agentihooks swarm {slug} expert start <mission file>. You code the fix yourself only while the operator's "
+    "allow-master-coding window is open. Clear each category with agentihooks swarm {slug} blockers clear "
+    "<category> once it is fixed. Stop everything unnecessary for the fix: "
     "agentihooks swarm {slug} panic on --fix <pr url> pauses the swarm's agent starts, cancels every CI run of its "
     "agents but the fix and the merge queue, and pauses the lab's pull request grading but the fix, printing what it "
     "cancelled and paused."
@@ -120,13 +122,11 @@ def pretool(
     from scripts.swarm import blockers
 
     now_ms = _now_ms(store)
+    if master_coding.opened_for_blockers(session_id):
+        master_coding.close(session_id)
     found = {**_sustained(store, slug, now_ms), **_panic_found(store, slug, now_ms)}
     if not found:
-        if master_coding.opened_for_blockers(session_id):
-            master_coding.close(session_id)
         return None, None
-    if not master_coding.is_open(session_id):
-        master_coding.open_for_blockers(session_id, now_ms / 1000)
     categories = _describe(found)
     notice = NOTICE.format(slug=slug, categories=categories) if blockers.due_notice(store, slug, now_ms) else None
     return notice, None

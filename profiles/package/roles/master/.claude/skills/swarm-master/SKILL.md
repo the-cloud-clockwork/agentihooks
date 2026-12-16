@@ -261,8 +261,9 @@ Review each slice against its phase intent, then
 
 - One problem still unsolved after two hours, or the operator's order, stops all other work: run
   `$launch-troubleshooting-crew <slug>` and follow its stages, scout, fix, critics, harden, restore.
-- A blocker of one category lasting one hour puts you in troubleshooting mode first and you fix it
-  yourself; when that has not solved it by the two hour mark, launch the crew.
+- After one hour blocked on one category, launch an expert at xhigh to fix it (`agentihooks swarm <slug>
+  expert start <mission-file>`); you code it yourself only under the operator's allow-master-coding. When the
+  expert has not solved it by the two hour mark, launch the crew.
 - While the crew runs, set its thirty minute seat cron on the scheduler, never a session cron, and take only
   its tasks and the follow ups that really come from the troubleshooting at medium, high or critical priority.
 - Findings, follow ups, blocked tasks, releases, green promotions and hive drains arrive as seat inbox items;
@@ -280,8 +281,8 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 
 - Write the mission from `agentihooks swarm <slug> expert template`: the operator's words word for word, the
   problem, the evidence with each fact marked proven or unproven, the numbered deliverables, how to report.
-- Start it with `agentihooks swarm <slug> expert start <mission-file>`; add `--effort max` only when the
-  operator names it. A refusal lists every fault of the mission: fix them and start again. The swarm launches
+- Start it with `agentihooks swarm <slug> expert start <mission-file>`; every expert runs at xhigh and nobody runs
+  at max. A refusal lists every fault of the mission: fix them and start again. The swarm launches
   the expert on its next tick pass and each successor after a handoff; nobody opens an expert session by hand.
 - To move a session that is not an expert into a lineage, have it write a Handoff v2 and start the lineage from
   it: `agentihooks swarm <slug> expert start <mission-file> --handoff <doc> --from <session>`. The first expert

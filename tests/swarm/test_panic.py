@@ -1478,12 +1478,13 @@ def master(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.feature("panic-master-keeps-every-tool")
-def test_panic_opens_the_master_hotfix_window(store, master):
+def test_panic_tells_the_master_to_launch_an_expert_and_opens_no_hotfix_window(store, master):
     panic.engage(store, SLUG, "60 errors in the last hour", True, [], blocker_window._now_ms(store))
     notice, block = blocker_window.pretool("Write", {"file_path": "/etc/x"}, SID)
-    assert master_coding.is_open(SID)
+    assert not master_coding.is_open(SID)
     assert notice is not None
     assert "panic for 0 minutes" in notice
+    assert f"agentihooks swarm {SLUG} expert start <mission file>" in notice
     assert f"agentihooks swarm {SLUG} panic on --fix <pr url>" in notice
     assert block is None
 

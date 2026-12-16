@@ -181,7 +181,7 @@ def test_the_contract_follows_the_lane_of_the_author(store: RedisStore) -> None:
 
 def test_the_contract_of_an_expert_reads_the_mission_of_its_own_lineage(store: RedisStore) -> None:
     later = GOOD.replace("Keep an ordered batch built", "Keep a second batch built")
-    second = expert_lineage.start(store, "sw", later, "/missions/next.md", "max", "operator", 3_000)
+    second = expert_lineage.start(store, "sw", later, "/missions/next.md", "xhigh", "operator", 3_000)
     agent = AgentRecord("expert@a1b2c3-0003", "expert", second.id, seat=second.seat, state="working")
     found = contracts.problems(VALID, lambda address: True, store, "sw", agent)
     assert found == [OPENS.replace(LINE, f"{second.mission} Keep a second batch built")]

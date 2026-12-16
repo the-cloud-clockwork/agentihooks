@@ -7,7 +7,7 @@ nav_order: 96
 # Expert lineage
 
 An expert is a swarm agent built for one mission. It always runs Claude Code
-on the Fable model, at effort `xhigh` unless the lineage was started at `max`.
+on the Fable model at effort `xhigh`; nobody runs at `max`.
 It holds a seat, hands off at the context limit and keeps seat notes like
 every swarm agent, and it claims no ledger task.
 
@@ -47,7 +47,7 @@ Starting and stopping belong to the master of the swarm and the operator.
 
 | Command | What it does |
 |---|---|
-| `agentihooks swarm <id> expert start <mission file> [--effort xhigh\|max] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
+| `agentihooks swarm <id> expert start <mission file> [--effort xhigh] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
 | `agentihooks swarm <id> expert status [<lineage>] [--json]` | One line per running lineage, or the one named: state, effort, the expert on its seat while it runs, mission title, who started it and who ended it. While a running lineage has no expert on its seat, the line also names its last failed launch and why it failed. With `--json` every lineage carries `launch_failure`: the time, the expert that did not start and the reason, or an empty object when its last launch did not fail or the lineage ended. |
 | `agentihooks swarm <id> expert mission [<lineage>]` | Prints the mission line and the saved text. An expert reads its own mission and no other. |
 | `agentihooks swarm <id> expert stop <lineage> --note "<why>"` | Ends a running lineage by order. The note is kept, and a handoff that waited on its seat is cleared. |

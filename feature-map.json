@@ -4433,7 +4433,7 @@
       "id": "master-launch-swarm-model",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2711",
-      "behaviour": "A master launch from agentihooks swarm SLUG master up or from the tick master step puts a saved launch or handoff launch with no model of its own on the swarm's model setting for its harness, set with claude-model and codex-model, through the same master model choice the runtime uses for a master with no saved launch.",
+      "behaviour": "A master launch from agentihooks swarm SLUG master up or from the tick master step puts a saved launch or handoff launch with no model of its own on the master model for its harness, master-model on Claude (Fable while it is automatic) and codex-model on Codex, through the same master model choice the runtime uses for a master with no saved launch.",
       "seam": "model_pick.master through master_launch.fill and runtime master lane default",
       "tests": [
         "tests/swarm/test_master_launch.py::test_both_master_launch_paths_put_a_saved_launch_on_the_swarm_model_setting",
@@ -9971,12 +9971,12 @@
       "origin": "regression",
       "ordered_at": "2026-11-06",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2401",
-      "behaviour": "During panic and sustained blockers the master keeps every tool and its hotfix window, while every other session stays frozen for pushes, reruns, dispatches and deploys.",
+      "behaviour": "During panic and sustained blockers the blocker window denies the master nothing and tells it to launch an expert, while every other session stays frozen for pushes, reruns, dispatches and deploys; the master's hotfix window opens only on the operator's allow-master-coding.",
       "seam": "The PreToolUse panic freeze, blocker window and master shell guard",
       "tests": [
-        "tests/swarm/test_panic.py::test_panic_opens_the_master_hotfix_window",
+        "tests/swarm/test_panic.py::test_panic_tells_the_master_to_launch_an_expert_and_opens_no_hotfix_window",
         "tests/swarm/test_panic.py::test_panic_freezes_pushes_reruns_dispatches_and_deploys_for_other_sessions",
-        "tests/swarm/test_blocker_window.py::test_the_master_keeps_every_tool_while_blockers_sustain",
+        "tests/swarm/test_blocker_window.py::test_the_blocker_window_denies_the_master_nothing_while_blockers_sustain",
         "tests/swarm/test_blocker_window.py::test_checked_never_denies_the_master_and_notes_the_notice_kwargs",
         "tests/test_master_coding.py::test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker"
       ]
@@ -9985,11 +9985,11 @@
       "id": "stall-blockers-open-master-coding",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2437",
-      "behaviour": "An hour with no merge into dev while focused pull requests are open, or a task left in pr an hour past the twenty minutes after its pull request merged, is a sustained blocker that opens the master coding window with no typed phrase; log only by default, recorded under enforce.",
+      "behaviour": "An hour with no merge into dev while focused pull requests are open, or a task left in pr an hour past the twenty minutes after its pull request merged, is a sustained blocker that tells the master to launch an expert at xhigh and never opens the master coding window; log only by default, recorded under enforce.",
       "seam": "stall_blockers observe and the blocker window pretool",
       "tests": [
-        "tests/swarm/test_stall_blockers.py::test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_opens_the_master_coding_window",
-        "tests/swarm/test_stall_blockers.py::test_a_task_left_in_pr_eighty_minutes_after_its_merge_opens_the_master_coding_window",
+        "tests/swarm/test_stall_blockers.py::test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_tells_the_master_to_launch_an_expert",
+        "tests/swarm/test_stall_blockers.py::test_a_task_left_in_pr_eighty_minutes_after_its_merge_tells_the_master_to_launch_an_expert",
         "tests/swarm/test_stall_blockers.py::test_log_only_by_default_writes_the_gate_log_and_records_no_blocker"
       ]
     },
@@ -16301,7 +16301,7 @@
       "ordered_at": "2026-11-22",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
       "ledger_relay": "ledger:rig-grade-swarm/comments/relay-f93d579a4d",
-      "behaviour": "An expert is its own agent kind with its own name counter and a numbered lineage seat, and every expert launch or resume runs Claude Code on the Fable model at effort xhigh, or max when its lineage asks for it, whatever the swarm effort range, a lane setting, a saved handoff launch or a recorded session says; an expert launch that lands on another harness is refused.",
+      "behaviour": "An expert is its own agent kind with its own name counter and a numbered lineage seat, and every expert launch or resume runs Claude Code on the Fable model at effort xhigh, never max, whatever the swarm effort range, a lane setting, a saved handoff launch or a recorded session says; an expert launch that lands on another harness is refused.",
       "seam": "naming.TYPES and templates.DEFAULT_PROFILES for the kind, expert_launch.pin called by HerdrRuntime.spawn and HerdrRuntime.resume, effort_range.bounds for the expert lane, and expert_launch.on_pin through the live check scripts.feature_checks.expert_launch_pin over the agent records",
       "semgrep_rule": "feature-expert-launch-pin",
       "tests": [
@@ -16311,7 +16311,7 @@
         "tests/swarm/test_expert_kind.py::test_a_successor_launches_fable_at_the_lineage_effort_whatever_its_predecessor_ran",
         "tests/swarm/test_expert_kind.py::test_an_expert_launch_that_lands_on_another_harness_is_refused",
         "tests/swarm/test_expert_kind.py::test_a_resumed_expert_relaunches_fable_inside_its_pin",
-        "tests/swarm/test_expert_launch.py::test_an_expert_pick_is_pinned_to_fable_at_the_effort_asked_for_or_xhigh",
+        "tests/swarm/test_expert_launch.py::test_an_expert_pick_is_pinned_to_fable_at_xhigh_whatever_effort_was_asked_for",
         "tests/swarm/test_expert_launch.py::test_a_recorded_launch_is_on_the_pin_only_with_claude_a_fable_model_and_a_pin_effort",
         "tests/test_expert_launch_pin_check.py::test_working_experts_on_the_pin_pass_and_are_listed",
         "tests/test_expert_launch_pin_check.py::test_a_working_expert_off_the_pin_fails_by_name"

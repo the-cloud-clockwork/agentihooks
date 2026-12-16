@@ -118,7 +118,10 @@ def test_launch_defaults_keep_explicit_choices(store):
     config = replace(store.config("sw"), claude_model="sonnet", codex_model="gpt-6-sol")
     for lane in ("eng", "ci", "plan", "master"):
         picked = runtime._lane_default(lane, "claude", {"effort": "medium"}, config)
-        assert (picked.model, picked.effort) == ("sonnet", "high" if lane == "master" else "medium")
+        assert (picked.model, picked.effort) == (
+            "fable" if lane == "master" else "sonnet",
+            "high" if lane == "master" else "medium",
+        )
     assert runtime._lane_default("plan", "claude", {"model": "opus"}, config).model == "opus"
 
 

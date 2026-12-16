@@ -85,7 +85,7 @@ def _observe(
 
 
 @pytest.mark.feature("stall-blockers-open-master-coding")
-def test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_opens_the_master_coding_window(
+def test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_tells_the_master_to_launch_an_expert(
     store: RedisStore,
 ) -> None:
     _enforce(store)
@@ -100,14 +100,15 @@ def test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_opens_the_mast
     assert (
         found[stall_blockers.MERGE_STALL].detail == "1 focused pull requests open and no merge into dev on owner/repo"
     )
+    notice, _ = blocker_window.pretool("Read", {}, SID)
+    assert notice is not None and "expert start" in notice
     assert not master_coding.is_open(SID)
-    blocker_window.pretool("Read", {}, SID)
-    assert master_coding.is_open(SID)
-    assert master_coding.opened_for_blockers(SID)
 
 
 @pytest.mark.feature("stall-blockers-open-master-coding")
-def test_a_task_left_in_pr_eighty_minutes_after_its_merge_opens_the_master_coding_window(store: RedisStore) -> None:
+def test_a_task_left_in_pr_eighty_minutes_after_its_merge_tells_the_master_to_launch_an_expert(
+    store: RedisStore,
+) -> None:
     _enforce(store)
     now = _now(store)
     _observe(store, [_task("a", "pr-a")], _pulls(**{"pr-a": _done(now - 80 * MINUTE)}), now)
@@ -118,8 +119,9 @@ def test_a_task_left_in_pr_eighty_minutes_after_its_merge_opens_the_master_codin
         found[stall_blockers.MERGED_IN_PR].detail
         == "1 tasks still in pr after their pull request merged, oldest task a"
     )
-    blocker_window.pretool("Read", {}, SID)
-    assert master_coding.is_open(SID)
+    notice, _ = blocker_window.pretool("Read", {}, SID)
+    assert notice is not None and "expert start" in notice
+    assert not master_coding.is_open(SID)
 
 
 def test_short_of_the_hour_neither_category_is_sustained(store: RedisStore) -> None:

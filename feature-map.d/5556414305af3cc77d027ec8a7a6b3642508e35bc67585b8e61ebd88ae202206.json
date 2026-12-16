@@ -1,0 +1,10 @@
+{
+  "id": "blockers-launch-an-expert",
+  "origin": "inventory",
+  "behaviour": "A blocker sustained for an hour, or a swarm panic, never opens the master coding window: the master's notice tells it to launch an expert at xhigh with expert template and expert start, and says it codes the fix itself only while the operator's allow-master-coding window is open. A window an earlier release opened for blockers closes at the master's next tool call.",
+  "seam": "hooks.context.blocker_window.pretool and NOTICE, hooks.context.master_coding.opened_for_blockers",
+  "tests": [
+    "tests/swarm/test_blocker_window.py::test_a_sustained_blocker_tells_the_master_to_launch_an_expert_and_leaves_the_window_shut",
+    "tests/swarm/test_blocker_window.py::test_a_window_opened_for_blockers_before_closes_at_the_next_call"
+  ]
+}
