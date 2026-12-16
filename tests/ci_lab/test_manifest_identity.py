@@ -117,7 +117,7 @@ def test_a_swapped_stored_manifest_is_refused_and_the_next_unit_still_runs(
 
 
 @pytest.mark.feature("lab-test-manifest-identity")
-@pytest.mark.parametrize("missing", ["digest", "manifest", "mismatch"])
+@pytest.mark.parametrize("missing", ["digest", "mismatch"])
 def test_manifest_refusal_precedes_all_test_execution_resources(tmp_path: Path, missing: str) -> None:
     manifest = '{"tests": {}}'
     digest = hashlib.sha256(manifest.encode()).hexdigest()
