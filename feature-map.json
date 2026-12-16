@@ -7769,11 +7769,15 @@
     {
       "id": "inbox-close-outcomes",
       "origin": "inventory",
-      "behaviour": "Closing an item needs an outcome naming where the work went, a reply answers the sender and closes the item done, a reply to a ledger or doctor timer notice closes it done with no address check, and history keeps every transition.",
+      "behaviour": "Closing an item needs an outcome. A handoff moves the same item directly to a live seat's pending inbox, even from its slave, and otherwise records a terminal outcome. A reply answers the sender and closes the item done, a reply to a ledger or doctor timer notice closes it done with no address check, and history keeps every transition.",
       "seam": "agentihooks msg close and msg reply over the inbox store",
       "tests": [
         "tests/inbox/test_store.py::test_closing_without_a_reason_is_refused",
         "tests/inbox/test_store.py::test_handoff_and_blocked_need_their_detail",
+        "tests/inbox/test_slave_seat_delivery.py::test_slave_handoff_returns_the_original_item_to_the_masters_inbox",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_to_a_seat_without_a_live_occupant_still_closes",
+        "tests/inbox/test_slave_seat_delivery.py::test_live_handoff_preserves_close_permissions_and_state_guards",
+        "tests/inbox/test_slave_seat_delivery.py::test_replaying_a_live_handoff_does_not_transfer_it_twice",
         "tests/inbox/test_store.py::test_reply_goes_to_the_sender_and_closes_the_original_done",
         "tests/inbox/test_store.py::test_history_keeps_every_transition_in_order",
         "tests/inbox/test_cli.py::test_a_reply_to_a_ledger_or_doctor_timer_notice_closes_it_without_an_address_check"

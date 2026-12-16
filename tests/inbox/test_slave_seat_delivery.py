@@ -53,6 +53,92 @@ def test_rerouted_master_mail_is_claimed_by_the_live_slave(
     assert inbox.history(item.id)[-1]["by"] == "sw-slave-1"
 
 
+@pytest.mark.feature("inbox-close-outcomes")
+def test_slave_handoff_returns_the_original_item_to_the_masters_inbox(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.inbox import cli
+
+    inbox = InboxStore(swarm.redis, session_id="slave-session")
+    monkeypatch.setattr(cli, "connect", lambda: inbox)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-slave-1")
+    item = inbox.send("eng@abcdef-0001", FRONT, "worker report")
+    assert item.address == SLAVE
+    assert inbox.deliver(item.id, "sw-slave-1").state == "delivered"
+    assert inbox.confirm(item.id, "sw-slave-1").state == "confirmed"
+    assert cli.main(["close", item.id, "handoff", FRONT]) == 0
+    capsys.readouterr()
+    moved = inbox.get(item.id)
+    assert (moved.address, moved.state, moved.reason) == (FRONT, "pending", f"handed off to {FRONT}")
+    assert (moved.sender, moved.text) == (item.sender, item.text)
+    assert [row.id for row in inbox.pending_mail("sw-master-1")] == [item.id]
+    assert inbox.open_mail("sw-slave-1") == []
+    assert [entry["state"] for entry in inbox.history(item.id)] == ["pending", "delivered", "confirmed", "pending"]
+    assert inbox.history(item.id)[-1]["by"] == "sw-slave-1"
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-master-1")
+    assert cli.main(["inbox", "--of", FRONT]) == 0
+    assert capsys.readouterr().out == f"{item.id}\tpending\t{item.sender}\tworker report\n"
+    assert inbox.deliver(item.id, "sw-master-1").state == "delivered"
+    assert inbox.close(item.id, "sw-master-1", "done", "reviewed").state == "done"
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+@pytest.mark.parametrize("state", ["empty", "unregistered", "finished", "ended", "departed", "moved"])
+def test_handoff_to_a_seat_without_a_live_occupant_still_closes(swarm: RedisStore, state: str) -> None:
+    inbox = InboxStore(swarm.redis)
+    target = "eng-9@sw"
+    if state != "empty":
+        swarm.seats.occupy(target, "sw-eng-9", at=2)
+    if state not in ("empty", "unregistered"):
+        seat = "eng-8@sw" if state == "moved" else target
+        status = "working" if state in ("departed", "moved") else state
+        swarm.put_agent(SLUG, AgentRecord("sw-eng-9", "eng", "eng", seat=seat, state=status))
+    if state == "departed":
+        swarm.seats.record_exit("sw-eng-9", target, "stopped")
+    item = inbox.send("operator", SLAVE, "worker report")
+    moved = inbox.close(item.id, "sw-slave-1", "handoff", target)
+    assert moved is not None
+    assert (moved.address, moved.state, moved.reason) == (SLAVE, "handed_off", f"handed off to {target}")
+    assert inbox.pending_mail(target) == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+def test_live_handoff_preserves_close_permissions_and_state_guards(swarm: RedisStore) -> None:
+    from scripts.inbox.store import InboxError
+
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    with pytest.raises(InboxError, match="belongs to"):
+        inbox.close(item.id, "stranger", "handoff", FRONT)
+    assert inbox.close(item.id, "sw-slave-1", "handoff", FRONT, only_from=("confirmed",)) is None
+    assert inbox.get(item.id) == item
+    inbox.close(item.id, "sw-slave-1", "done", "reviewed")
+    with pytest.raises(InboxError, match="is closed"):
+        inbox.close(item.id, "sw-slave-1", "handoff", FRONT)
+    assert inbox.settle(item.id, "sw-slave-1", "handoff", FRONT) is None
+    assert inbox.pending_mail(FRONT) == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+def test_replaying_a_live_handoff_does_not_transfer_it_twice(swarm: RedisStore) -> None:
+    from scripts.inbox import cli, outbox
+    from scripts.inbox.store import DuplicateItem, InboxError
+
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    args = {"kind": "handoff", "detail": f" {SECOND} "}
+    record = outbox.record("close", "sw-slave-1", args, item=item.id)
+    assert cli.apply(inbox, record) == {"id": item.id, "state": "pending", "reason": f"handed off to {SECOND}"}
+    history = inbox.history(item.id)
+    with pytest.raises(DuplicateItem):
+        cli.apply(inbox, record)
+    with pytest.raises(InboxError, match="belongs to"):
+        cli.apply(inbox, {**record, "by": "stranger"})
+    assert inbox.history(item.id) == history
+    assert [row.id for row in inbox.pending_mail("sw-master-2")] == [item.id]
+    assert inbox.pending_mail("sw-slave-1") == []
+
+
 @pytest.mark.parametrize("masters", [1, 2])
 @pytest.mark.feature("slave-seat-delivery")
 def test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave(swarm: RedisStore, masters: int) -> None:
