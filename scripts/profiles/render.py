@@ -391,7 +391,8 @@ def _link_commands(skills: Path, commands: Path) -> None:
     for command in sorted(commands.iterdir()):
         skill = skills / command.stem
         # Codex skips a symlinked SKILL.md and one without frontmatter; a hardlink keeps it the Claude file.
-        if skill.exists() or not command.read_text().startswith("---"):
+        deferred = skills.parent / doctrine.DIR / "skills" / command.stem
+        if skill.exists() or deferred.is_dir() or not command.read_text().startswith("---"):
             continue
         skill.mkdir()
         (skill / "SKILL.md").hardlink_to(command.resolve())
@@ -673,9 +674,7 @@ def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
         from scripts.profiles import codex_master
 
         text = (claude / "CLAUDE.md").read_text()
-        if not (claude / doctrine.DIR).is_dir():
-            text = codex_master.persona(text, push)
-        _atomic_write(out / "AGENTS.md", text)
+        _atomic_write(out / "AGENTS.md", codex_master.persona(text, push))
     else:
         _link(out / "AGENTS.md", claude / "CLAUDE.md")
 
@@ -689,7 +688,7 @@ def _target_skills(
         _relink(out / "skills", linked)
     else:
         _relink(out / "skills", {**below, **linked, **above})
-        _link_commands(out / "skills", claude / "commands")
+    _link_commands(out / "skills", claude / "commands")
 
 
 def render_codex(
@@ -750,7 +749,8 @@ def render_codex(
     doc = _codex_config(installed, operator, out, _settings("codex", bundle, dirs))
     if isolate:
         doc["sqlite_home"] = str(out)
-    size = (claude / "CLAUDE.md").stat().st_size
+    persona_path = out / "AGENTS.md" if doctrine.KEY in stamp else claude / "CLAUDE.md"
+    size = persona_path.stat().st_size
     if doctrine.KEY not in stamp or size > 32_768:
         doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
     servers, mounts = connectors.codex(_mcp_servers("codex", bundle, dirs))
