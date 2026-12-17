@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from math import prod
+from math import ceil, prod
 from pathlib import Path
 from statistics import median
 
@@ -12,10 +12,11 @@ GRADED = (("write_p50_s", "write p50"), ("busiest_cores", "busiest CPU window"))
 SIDES = ("base", "head")
 
 
-def graded_measure(log: str) -> dict | None:
-    """The last measure line in the log: the one the gate graded."""
+def paired_measure(log: str) -> dict | None:
+    """The first measure line in the log: the one taken side by side with the other side's, before any repeat the
+    gate ran alone after a write p95 breach."""
     lines = [line for line in log.splitlines() if line.startswith(MEASURE)]
-    return json.loads(lines[-1]) if lines else None
+    return json.loads(lines[0]) if lines else None
 
 
 def pair_ratios(pairs: list[tuple[dict, dict]], key: str) -> list[float]:
@@ -68,13 +69,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, nargs="+", required=True)
     parser.add_argument("--head", type=Path, nargs="+", required=True)
-    parser.add_argument("--margin", type=float, default=MARGIN)
+    parser.add_argument("--margin", type=float, help="defaults to the same code bound, else to MARGIN")
     parser.add_argument("--same-code", type=Path)
     args = parser.parse_args(argv)
+    if args.margin is None:
+        args.margin = ceil(same_code_bound(recorded_runs(args.same_code)) * 100) / 100 if args.same_code else MARGIN
     if len(args.base) != len(args.head):
         parser.error("--base and --head must name the same number of runs, one per pair")
     pairs = [
-        tuple(graded_measure(path.read_text()) if path.exists() else None for path in pair)
+        tuple(paired_measure(path.read_text()) if path.exists() else None for path in pair)
         for pair in zip(args.base, args.head)
     ]
     measured = [pair for pair in pairs if None not in pair]
