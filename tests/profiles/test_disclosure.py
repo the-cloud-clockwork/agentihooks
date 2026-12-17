@@ -183,7 +183,9 @@ def test_an_unknown_id_is_refused_with_the_nearest_ids(disclosed: Path) -> None:
 def test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts(disclosed: Path) -> None:
     from scripts.profiles import doctrine, render
 
-    assert sorted(path.name for path in (disclosed / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
+    linked = sorted(path.name for path in (disclosed / "skills").iterdir() if path.is_symlink())
+    assert linked == ["eng-skill", "swarm-engineer"]
+    assert sorted(path.parent.name for path in (disclosed / "skills").glob("*/SKILL.md")) == linked
     kept = disclosed / "doctrine" / "skills"
     assert sorted(path.name for path in kept.iterdir()) == ["bundle-skill", "pkg-skill"]
     assert (kept / "pkg-skill" / "scripts" / "run.sh").is_file()
@@ -323,7 +325,7 @@ def test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling(doct
 
     assert (out / "AGENTS.md").read_text() == (out.parent / "claude" / "CLAUDE.md").read_text()
     assert doctrine.read(out, "ci#2.1") == TWO_ONE
-    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "swarm-engineer"]
+    assert sorted(path.parent.name for path in (out / "skills").glob("*/SKILL.md")) == ["eng-skill", "swarm-engineer"]
     assert "project_doc_max_bytes" not in tomllib.loads((out / "config.toml").read_text())
     assert render.render_codex("engineer") is None
     (out / "doctrine").unlink()
@@ -373,7 +375,8 @@ def test_codex_keeps_command_aliases_but_not_deferred_skills(
     disclose(doctrine_world["profiles"])
     out = render.render_codex("engineer")
     assert out is not None
-    assert sorted(path.name for path in (out / "skills").iterdir()) == ["eng-skill", "extra", "swarm-engineer"]
+    listed = sorted(path.parent.name for path in (out / "skills").glob("*/SKILL.md"))
+    assert listed == ["eng-skill", "extra", "swarm-engineer"]
     assert (out / "skills" / "extra" / "SKILL.md").samefile(out.parent / "claude" / "commands" / "extra.md")
     assert json.loads((out / render.binding.FILE).read_text())["skills"] == ["eng-skill", "swarm-engineer"]
     assert doctrine.read(out, "skill/native") == "# Native\n"

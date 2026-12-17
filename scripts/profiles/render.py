@@ -388,6 +388,16 @@ def _relink(dst: Path, items: dict[str, Path]) -> None:
         (dst / name).symlink_to(src)
 
 
+def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
+    """A folder per deferred skill that links every entry of its doctrine copy but SKILL.md: a path through the
+    home's skills folder still resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
+    for name, source in deferred.items():
+        (dst / name).mkdir()
+        for entry in sorted(source.iterdir()):
+            if entry.name != "SKILL.md":
+                (dst / name / entry.name).symlink_to(Path("..", "..", doctrine.DIR, "skills", name, entry.name))
+
+
 def _link_commands(skills: Path, commands: Path) -> None:
     for old in skills.iterdir():
         if old.is_dir() and not old.is_symlink() and [p.name for p in old.iterdir()] == ["SKILL.md"]:
@@ -598,6 +608,9 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
         else:
             items = _features(subdir, keep, bundle, dirs)
         _relink(out / subdir, items)
+    if skills is not None:
+        front = current[doctrine.KEY]
+        _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)
     shared = claude_home(_global_env())
