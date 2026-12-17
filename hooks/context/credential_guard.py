@@ -776,24 +776,33 @@ def events_arguments(words: list[str]) -> list[str] | None:
 
 def filter_values(arguments: list[str]) -> list[str]:
     """Every filter value of an events argument list, in all its spellings, up to the end of its command; redirects
-    and their targets are skipped, since the shell still passes the words after them to docker."""
+    and their targets are skipped, a filter's value slot included, since the shell still passes the words after them
+    to docker."""
     values: list[str] = []
-    i = 0
+    i = past_redirects(arguments, 0)
     while i < len(arguments) and arguments[i] not in STAGE_BREAKS:
         word = arguments[i]
-        if REDIRECT_ALONE.fullmatch(word):
-            i += 1
-        elif REDIRECT_OPERATOR.match(word):
-            pass
-        elif word in FILTER_OPTIONS:
-            values.append(arguments[i + 1] if i + 1 < len(arguments) else "")
-            i += 1
+        if word in FILTER_OPTIONS:
+            i = past_redirects(arguments, i + 1)
+            values.append(arguments[i] if i < len(arguments) else "")
         elif word.startswith("--filter="):
             values.append(word.removeprefix("--filter="))
         elif word.startswith("-f") and not word.startswith("--"):
             values.append(word[2:].removeprefix("="))
-        i += 1
+        i = past_redirects(arguments, i + 1)
     return values
+
+
+def past_redirects(arguments: list[str], i: int) -> int:
+    """The index of the first word at or after i that is not a redirect or a redirect's target."""
+    while i < len(arguments):
+        if REDIRECT_ALONE.fullmatch(arguments[i]):
+            i += 2
+        elif REDIRECT_OPERATOR.match(arguments[i]):
+            i += 1
+        else:
+            return i
+    return i
 
 
 def events_stream_leaks(arguments: list[str]) -> bool:

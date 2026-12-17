@@ -536,6 +536,9 @@ EVENT_STREAMS_THAT_PRINT_EXEC = [
     "docker events --filter event=start >/dev/null --filter event=exec_start",
     "docker events --filter event=start > /tmp/out --filter event=exec_start",
     "docker events --filter event=start 2>&1 --filter event=exec_start",
+    "docker events --filter event=start --filter >/dev/null event=exec_start",
+    "docker events --filter event=start --filter > /dev/null event=exec_start",
+    "docker events --filter event=start -f 2>/dev/null event=exec_start",
     "$D events --filter type=container",
     '"$(command -v docker)" events --filter type=container',
 ]
