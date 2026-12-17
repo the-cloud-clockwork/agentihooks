@@ -2361,3 +2361,27 @@ def test_a_plain_codex_handoff_refuses_a_different_live_harness(monkeypatch, tmp
         == 2
     )
     assert "unsupported quota transfer from claude to codex" in capsys.readouterr().err
+
+
+@pytest.mark.feature("init-agent-inbox-channel-default")
+@pytest.mark.parametrize(
+    ("agent", "host", "named"),
+    [("claude", "herdr", True), ("codex", "herdr", False), ("claude", "native", False)],
+)
+def test_a_claude_launch_in_herdr_takes_the_inbox_channel_without_the_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    agent: str,
+    host: str,
+    named: bool,
+) -> None:
+    from scripts.inbox import channel
+
+    monkeypatch.setattr(init_agent.agent_choice, "choose", lambda requested, environ: (agent, "requested"))
+    monkeypatch.setattr(init_agent, "_launch_command", lambda launcher, directory, title, environ: ("linux", ["t"]))
+    argv = ["--dir", str(tmp_path), "--agent", agent, "--host", host, "--dry-run", "--", "--model", "opus"]
+    assert init_agent.main(argv, {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "rt")}) == 0
+    line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("claude_args="))
+    assert line.startswith("claude_args='--mcp-config=") is named and (channel.FLAG in line) is named
+    assert line.endswith("--model opus")

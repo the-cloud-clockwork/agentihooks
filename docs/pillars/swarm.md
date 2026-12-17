@@ -9816,6 +9816,16 @@ goes directly to that master, even when a slave takes new messages for it. The i
 ID and history and follows the new receiver's task. A personal name or a seat without a live occupant
 records `handed_off` and closes the item without delivering it.
 
+A pending item whose recipient no longer resolves is withdrawn after one retry window with
+`cancelled: recipient no longer resolves`. A seat, a swarm name and a recorded name are decided by the shared
+store, on any host. A plain session, such as a builder opened with `init-agent`, is known only to the session
+registry of its own host: a host withdraws its item only when its own registry holds that session as dead,
+closed, superseded or handed off, never because it has not seen the session. The lifecycle sweep of the
+session's host withdraws the pending mail of the sessions it saw end.
+
+A Claude session opened by `init-agent` in herdr loads the inbox channel by default, so an item reaches it
+while it is idle. A session without the channel receives at its next prompt or tool call.
+
 Mark pure information with `--fyi` at send time: it closes as `done: information received` on explicit read
 or confirmed receipt. Status reports that request an action, proof checks and unresolved follow ups remain
 work items. After handling confirmed work, explicitly reply or close it with an outcome. The hook reminds

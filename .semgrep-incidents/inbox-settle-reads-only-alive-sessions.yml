@@ -1,0 +1,20 @@
+rules:
+  - id: inbox-settle-reads-only-alive-sessions
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The settle of unresolved inbox recipients read only the sessions alive on the host it ran on, so a
+      controller that had never seen a workstation session withdrew its mail after one window. Decide a plain
+      session address on host_sessions(): withdraw it only when this host holds that session as ended.
+    paths:
+      include:
+        - scripts/inbox/addresses.py
+        - '**/inbox-settle-reads-only-alive-sessions*.py'
+    patterns:
+      - pattern-inside: |
+          def $SETTLE(...):
+              ...
+      - metavariable-regex:
+          metavariable: $SETTLE
+          regex: ^settle_unresolved(?:_(?:bad|good))?$
+      - pattern: get_active_sessions(...)

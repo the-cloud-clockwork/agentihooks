@@ -116,7 +116,8 @@ def test_wake_settles_an_unresolved_recipient(setup, monkeypatch, address):
     from tests.inbox.test_wake import FakeHerdr, FakeLedger
 
     store, inbox, master = setup
-    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    ended = {"ce5108a4-c06b-43f1-be80-9ba9491356e5": {"name": "operator-desk", "status": "dead"}}
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: ended)
     item = inbox.send("departed", address, "Gone receiver")
     ledger = FakeLedger()
     wake.wake_pass(inbox, "proof", store.agents("proof"), FakeHerdr({}), ledger, item.created_at + 300_000, 300_000)
@@ -162,7 +163,8 @@ def test_a_resumable_master_keeps_mail_after_retirement(setup, monkeypatch, stat
         ("seat_without_exit", True),
         ("handoff", True),
         ("ended", False),
-        ("missing_name", False),
+        ("missing_name", True),
+        ("ended_session", False),
     ],
 )
 def test_wake_preserves_only_live_or_resumable_personal_recipients(setup, monkeypatch, kind, keep):
@@ -176,6 +178,8 @@ def test_wake_preserves_only_live_or_resumable_personal_recipients(setup, monkey
     elif kind in {"session_name", "session_id", "missing_name"}:
         sessions = {"session-id": {"name": "session-name"}} if kind != "missing_name" else {"session-id": {}}
         address = {"session_name": "session-name", "session_id": "session-id", "missing_name": "XXXX"}[kind]
+    elif kind == "ended_session":
+        sessions, address = {"session-id": {"name": "session-name", "status": "closed"}}, "session-name"
     else:
         address = store.names.next("proof", "eng", at=2)
         if kind != "registered":
@@ -253,7 +257,8 @@ def test_settlement_preserves_mail_transferred_during_the_close(setup, close, mo
         return withdraw(current, ident, by, reason, expected_address)
 
     monkeypatch.setattr(InboxStore, "withdraw", handover)
-    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    ended = {"gone-id": {"name": "gone-name", "status": "dead"}}
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: ended)
     if closing:
         close()
     else:

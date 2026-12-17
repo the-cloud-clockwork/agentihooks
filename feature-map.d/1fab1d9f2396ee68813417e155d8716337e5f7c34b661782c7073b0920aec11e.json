@@ -1,0 +1,10 @@
+{
+  "id": "init-agent-inbox-channel-default",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A Claude session opened by init-agent in herdr loads the inbox channel without the --inbox-channel flag, so an inbox item reaches it while it is idle; a Codex launch and a launch on a native host take no channel unless the flag asks for it.",
+  "seam": "scripts.init_agent.main launch arguments",
+  "tests": [
+    "tests/test_init_agent.py::test_a_claude_launch_in_herdr_takes_the_inbox_channel_without_the_flag"
+  ]
+}
