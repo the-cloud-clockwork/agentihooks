@@ -348,7 +348,7 @@ def test_a_crash_stops_the_heartbeat_and_the_lease_reaps(
 
 
 @pytest.mark.feature("lab-unserved-commit-retires")
-def test_a_unit_whose_commit_the_remote_no_longer_serves_is_retired_at_the_first_fetch(
+def test_a_unit_whose_commit_the_remote_no_longer_serves_completes_as_unserved_at_the_first_fetch(
     scheduler: str, lab: Counted, jobs: queue.Queue, clock: Clock, sink: Sink, tmp_path: Path
 ) -> None:
     jobs.enqueue([UNIT_A], "h1", {})
@@ -366,11 +366,7 @@ def test_a_unit_whose_commit_the_remote_no_longer_serves_is_retired_at_the_first
     assert sink.bodies == {}
     clock.now += lab.ttl_ms + 1
     assert lab.reap(clock.now) == []
-    assert jobs.retry(record) is False
-    jobs.retain(["h1:test:a"])
-    jobs.enqueue([UNIT_A], "h1", {})
-    assert (found(jobs, "h1:test:a").state, found(jobs, "h1:test:a").outcome) == ("done", "unserved")
-    assert gone.run_once() == []
+    assert found(jobs, "h1:test:a").state == "done"
 
 
 @pytest.mark.feature("lab-worker-crash-traceback")

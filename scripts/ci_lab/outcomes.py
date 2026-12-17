@@ -5,7 +5,8 @@ dropped on a job a newer head removed, so neither is ever a completion. UNGRADED
 without a verdict: the store keeps none for them, a gate never fails on them and the queue starts such a job again.
 MISSING_MANIFEST fails a test unit whose stored dependency manifest was gone at lease; UNSTORED names the outcomes
 the store keeps no verdict for and the queue starts again, UNGRADED and it. UNSERVED ends a unit whose commit the
-remote no longer serves; it is ungraded, but the queue retires it and never restarts it on an enqueue.
+remote no longer serves: it fails its gate closed and the store keeps no verdict for it; the scheduler retires it
+only when no ref GitHub serves reaches its head, and the queue never restarts a retired one.
 """
 
 from collections.abc import Sequence
@@ -40,8 +41,8 @@ MISSING_MANIFEST = "missing_manifest"
 UNSERVED = "unserved"
 LOSSES = frozenset({LOST, CRASH})
 COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN, MISSING_MANIFEST, UNSERVED})
-UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED, UNSERVED})
-UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST})
+UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED})
+UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST, UNSERVED})
 
 
 def missing_manifests(keys: Sequence[str]) -> str:

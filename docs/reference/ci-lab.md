@@ -3256,9 +3256,12 @@ mirror does not hold. A head that check refuses is retired with the action
 `retiring <head>: no branch or pull request head ref of <repo> carries <head>`: it gets no grade and
 no unit, so no worker leases one. A unit whose commit the remote stops serving after it was
 queued fails its fetch with git's `not our ref` or `unadvertised object`; the worker completes it as
-`unserved` at that first failure, and the scheduler retires the job, so no retry or new enqueue of its
-head leases it again. `unserved` ends without a verdict, like
-`lost`, and leaves the grade neutral. Any other fetch failure still crashes the unit to reap. A pull request head also gets one completed `lab-shadow/required`
+`unserved` at that first failure instead of leaving it to reap and lease again. `unserved` fails its
+gate closed, never neutral, and the store keeps no verdict for it. The scheduler retires the job only
+when no branch or pull request head ref carries its head and the dev head does not descend from it, so
+no new enqueue of a head nobody wants leases it again; on a head GitHub still wants, or when its refs
+cannot be read, the job stays retryable and the next push or enqueue of the head grades it again;
+`agentihooks ci lab rerequest` takes only a neutral check. Any other fetch failure still crashes the unit to reap. A pull request head also gets one completed `lab-shadow/required`
 check run with conclusion `failure` and that summary; a hotfix, merge group, promotion or backfill
 head gets none. Such a pull request head is never the current head of a pull request, since GitHub
 keeps `refs/pull/<n>/head` on each pull request's last head, so the post marks a superseded commit
