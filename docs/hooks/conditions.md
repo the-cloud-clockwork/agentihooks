@@ -351,10 +351,12 @@ A completed successful brief delivered in full writes
 `AGENTIHOOKS_HOME/first-read/<session-id>`; the default home is `~/.agentihooks`.
 A failed or still-running command leaves the session unread. Codex sends the
 command output as plain text with no exit code, so a plain response counts as
-success when its first line is the brief's `Seat <seat>.` header or its no seat
-line. Persisted output and Codex truncation warnings leave the session
-unread. For a saved brief, `first-read/.pending/<session-id>` records the saved
-file's path; the refusal names that file and permits Read of it. The gate reads
+success when its first line is the brief's `Seat <seat>.` header, its no seat
+line or the `Checkpoints:` line a master seat's brief opens with. A saved brief
+is recognised by the same first line. Persisted output and Codex truncation
+warnings leave the session unread. For a saved brief,
+`first-read/.pending/<session-id>` records the saved file's path; the refusal
+names that file and permits Read of it. The gate reads
 a saved brief itself, and only from a file directly inside a `tool-results`
 folder or inside its own `first-read/.briefs/` folder.
 

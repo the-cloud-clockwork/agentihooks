@@ -15,6 +15,7 @@ LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes")
 DEFAULT_MAX_BYTES = 16000
 NOTES = "agentihooks seat notes"
 CHECKPOINTS = "agentihooks seat checkpoints"
+CHECKPOINT_HEADER = "Checkpoints:"
 HELD = "Held whole in the handoff above."
 
 
@@ -158,7 +159,7 @@ def checkpoint_block(records: list[str], size: int) -> str:
         shown.append(record)
     left = len(records) - len(shown)
     rest = f"\n{left} older checkpoints left out; read them with {CHECKPOINTS} --limit {len(records)}." if left else ""
-    return "Checkpoints:\n" + "\n\n".join(shown) + rest + "\n"
+    return f"{CHECKPOINT_HEADER}\n" + "\n\n".join(shown) + rest + "\n"
 
 
 def notes_page(brief: sources.Brief, max_bytes: int, page: int) -> str:

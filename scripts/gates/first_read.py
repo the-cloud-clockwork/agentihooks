@@ -155,10 +155,10 @@ def _opening(call: Call, who: Who) -> bool:
 
 
 def _brief_output(response: str) -> bool:
-    from scripts.seat_brief import NO_SEAT
+    from scripts.seat_brief import CHECKPOINT_HEADER, NO_SEAT
 
     first = CODEX_TRUNCATION.sub("", response).partition("\n")[0]
-    return BRIEF_HEADER.fullmatch(first) is not None or first == NO_SEAT
+    return BRIEF_HEADER.fullmatch(first) is not None or first in (NO_SEAT, CHECKPOINT_HEADER)
 
 
 def _text_succeeded(response: str) -> bool:
