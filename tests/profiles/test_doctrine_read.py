@@ -13,6 +13,8 @@ from tests.profiles.test_disclosure import TWO_ONE
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.test_profile_render import world as world
 
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
+
 
 @pytest.fixture
 def stdio(monkeypatch: pytest.MonkeyPatch) -> None:
