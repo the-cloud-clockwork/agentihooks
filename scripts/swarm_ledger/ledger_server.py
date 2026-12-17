@@ -747,6 +747,9 @@ class Handler(BaseHTTPRequestHandler):
     @request_metrics.measured
     @request_metrics.endpoint
     def do_GET(self):
+        burn = time.process_time() + 0.06
+        while time.process_time() < burn:
+            pass
         if self.path.startswith("/api/v1/"):
             from scripts.swarm_ledger import api
 
