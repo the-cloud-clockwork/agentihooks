@@ -98,7 +98,7 @@ def test_fewer_than_five_measured_shards_is_red() -> None:
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_a_missing_or_capped_tolerance_is_red_as_an_unfit_environment() -> None:
+def test_a_missing_or_capped_tolerance_is_red() -> None:
     found = shards([alone()] * 5, [alone()] * 5)
     assert budget.grade(found, {"runs": {}})[0] == ["no recorded same code alone run sets the budget tolerance"]
     capped = {"alone": {"1": [[{**ALONE, "read_busiest_cores": 1.2}, ALONE]]}}
@@ -130,10 +130,16 @@ def test_the_command_reads_the_runs_alone_of_each_pair_folder_and_fails_only_on_
     assert capsys.readouterr().out.rstrip().endswith("budget grade: green")
     pairs = write_pairs(tmp_path / "plant", recorded("49958778894 budget plant"))
     (pairs[0] / "head-alone.log").write_text("ledger load-gate: 1000 tasks\n")
-    assert budget.main(["--history", str(recorded_history), "--pairs", *map(str, pairs), "missing"]) == 1
+    assert budget.main(["--history", str(recorded_history), "--pairs", *map(str, pairs)]) == 1
     out = capsys.readouterr().out
     assert "::error::write p95 was measured head-alone on 4 of 5 load shards" in out
     assert out.rstrip().endswith("budget grade: red")
+    absent = tmp_path / "plant/load-pair-6"
+    argv = ["--history", str(recorded_history), "--pairs", *map(str, pairs[1:]), str(absent)]
+    assert budget.main(argv) == 1
+    out = capsys.readouterr().out
+    assert f"::error::{absent} holds no load shard" in out
+    assert "::error::4 load shards were given, the median needs 5" in out
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -141,14 +147,24 @@ def test_the_grade_job_grades_the_budget_on_the_five_load_pairs_even_after_a_fai
     grade = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]["grade"]
     [step] = [step for step in grade["steps"] if "tests.ledger_load.budget" in step.get("run", "")]
     assert step["if"] == "${{ !cancelled() }}"
-    write_pairs(tmp_path / "load-evidence", recorded("49958774298 ratio plant"))
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"].replace("python ", f"{sys.executable} ")],
-        cwd=tmp_path,
-        env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin"},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "head median alone exceeded the absolute budget: read server CPU 1.436" in result.stdout
+    command = step["run"].replace("python ", f"{sys.executable} ")
+    write_pairs(tmp_path / "plant/load-evidence", recorded("49958774298 ratio plant"))
+    pairs = write_pairs(tmp_path / "failed/load-evidence", recorded("49985106500 clean"))
+    for run in pairs[2].iterdir():
+        run.unlink()
+    pairs[2].rmdir()
+    found = {
+        name: subprocess.run(
+            ["bash", "-e", "-c", command],
+            cwd=tmp_path / name,
+            env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        for name in ("plant", "failed")
+    }
+    assert found["plant"].returncode == 1, found["plant"].stdout + found["plant"].stderr
+    assert "head median alone exceeded the absolute budget: read server CPU 1.436" in found["plant"].stdout
+    assert found["failed"].returncode == 1, found["failed"].stdout + found["failed"].stderr
+    assert "::error::load-evidence/load-pair-3 holds no load shard" in found["failed"].stdout

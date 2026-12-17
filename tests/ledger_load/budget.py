@@ -79,7 +79,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--history", type=Path, default=shard.HISTORY)
     args = parser.parse_args(argv)
     shards = [alone_measures(folder) for folder in args.pairs if folder.is_dir()]
+    absent = [f"{folder} holds no load shard" for folder in args.pairs if not folder.is_dir()]
     problems, notes = grade(shards, json.loads(args.history.read_text()))
+    problems = [*absent, *problems]
     for note in notes:
         print(f"::notice::{note}")
     for problem in problems:

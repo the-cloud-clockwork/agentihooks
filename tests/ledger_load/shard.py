@@ -1,6 +1,6 @@
 """Grade one load shard against a base of the same architecture measured on the same runner: the head over base server
-CPU per request ratio of the side by side runs, bounded by recorded same code pairs, and every run's faults; the
-absolute budget on the runs taken alone is graded once on the median of the five shards by tests.ledger_load.budget."""
+CPU per request ratio of the side by side runs, bounded by recorded same code pairs, head's faults and every
+measure the runs alone missed; the absolute budget on the runs taken alone is graded once on the median of the five shards by tests.ledger_load.budget."""
 
 import argparse
 import json
@@ -120,7 +120,7 @@ def over(run: dict, tolerance: float) -> list[str]:
 
 def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
     """The problems that turn the shard red and the notes that say how it was graded: the side by side CPU per request
-    ratio, faults of every head run, and the absolute budget on the runs taken alone."""
+    ratio, faults of every head run, and every budgeted measure a run alone missed, which the median needs."""
     runs = {name: measures(logs.get(name, "")) for name in RUNS}
     if missing := [problem for name in RUNS for problem in unlabelled(name, runs[name])]:
         return missing, []
@@ -130,6 +130,12 @@ def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> 
     for name in ("head", "head-alone"):
         graded = runs[name][-1]
         problems += [f"{name}: {problem}" for problem in graded["problems"] if problem not in graded["breaches"]]
+    problems += [
+        f"the {name} run did not measure {label}"
+        for name in ("base-alone", "head-alone")
+        for key, _, label in BUDGETED
+        if runs[name][-1].get(key) is None
+    ]
     if contended := runs["base"][0]["breaches"] + runs["head"][0]["breaches"]:
         notes.append(f"side by side budget breaches are graded by the runs alone instead: {'; '.join(contended)}")
     return problems, [*notes, MEDIAN_GRADED]

@@ -130,6 +130,15 @@ def test_a_run_without_a_gradable_measure_is_red() -> None:
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_a_run_alone_that_did_not_measure_a_budgeted_measure_is_red_on_its_shard() -> None:
+    problems, _ = shard.grade(logs(base_alone=measure(write=None), head_alone=measure(read=None)), HISTORY)
+    assert problems == [
+        "the base-alone run did not measure write p95",
+        "the head-alone run did not measure read server CPU",
+    ]
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_a_gate_that_exited_non_zero_without_a_problem_in_its_measure_is_red() -> None:
     found = logs(base=measure(breaches=("write p95 2.1s exceeds 2.0s",)))
     assert shard.grade(found, HISTORY, ("base",))[0] == []
