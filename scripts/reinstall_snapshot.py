@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 from scripts.platform_compat import fcntl
@@ -149,7 +149,7 @@ def _take(state_dir: Path, paths: list[Path]) -> None:
     _remove(root)
     (root / "items").mkdir(mode=0o700, parents=True)
     root.chmod(0o700)
-    items = []
+    items: list[list[str]] = []
     for index, path in enumerate(paths):
         try:
             _copy(path, root / "items" / str(index))
@@ -238,7 +238,7 @@ def _restore(state_dir: Path) -> int:
 
 
 @contextlib.contextmanager
-def _held(state_dir: Path, wait_s: float) -> Iterator[None]:
+def _held(state_dir: Path, wait_s: float) -> Generator[None]:
     if fcntl is None:
         yield
         return

@@ -359,6 +359,7 @@ def test_a_running_daemon_is_recorded_and_started_again(monkeypatch: pytest.Monk
     )
     monkeypatch.setattr(mcp_daemon, "read_pidfile", lambda: {"argv": ["/venv/bin/python", "-m", "hooks.mcp"]})
     daemon = reinstall_snapshot._running_daemon()
+    assert daemon is not None
     assert daemon == {
         "transport": "http",
         "python": "/venv/bin/python",
