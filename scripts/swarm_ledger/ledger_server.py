@@ -640,6 +640,12 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
             return self.idle.wait_for(lambda: not self.active, timeout)
 
 
+def _plant_burn() -> None:
+    burn = time.process_time() + 0.06
+    while time.process_time() < burn:
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     tls: ssl.SSLContext | None = ledger_link.server_context()
 
@@ -747,6 +753,7 @@ class Handler(BaseHTTPRequestHandler):
     @request_metrics.measured
     @request_metrics.endpoint
     def do_GET(self):
+        _plant_burn()
         if self.path.startswith("/api/v1/"):
             from scripts.swarm_ledger import api
 
