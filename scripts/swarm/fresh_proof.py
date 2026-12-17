@@ -7,6 +7,7 @@ and records what it observed. No command, agent, master or operator writes a rec
 """
 
 import json
+import math
 import re
 import subprocess
 import time
@@ -59,7 +60,11 @@ def _delivery_week() -> bool:
         for k in range(count)
     ]
     report = delivery_week.compute(pulls, runs, datetime(2026, 12, 7, tzinfo=UTC))
-    return report["median_runs_per_merge"] == 1 and report["merged"] == 3 and report["median_hours_open"] == 2.0
+    return (
+        report["median_runs_per_merge"] == 1
+        and report["merged"] == 3
+        and math.isclose(report["median_hours_open"], 2.0)
+    )
 
 
 def _feature_restriction() -> bool:

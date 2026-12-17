@@ -27,7 +27,7 @@ HEADING = re.compile(r"## (.+)")
 NUMBERED = re.compile(r"## (\d+(?:\.\d+)*)\.?\s")
 FENCE = re.compile(r"(```|~~~)")
 FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
-CITATION = re.compile(r"(?P<title>.+?)\s*§\s*(?P<number>\d+(?:\.\d+)*)")
+SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)*")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
 CLASSES = ("start", "role", "path", "index")
@@ -192,7 +192,7 @@ def _numbered(text: str) -> list[tuple[str, str, str]]:
 
 def _aliases(stem: str, body: str) -> list[str]:
     title = next((line[2:] for line in body.splitlines() if line.startswith("# ")), "")
-    segments = [part for part in re.split(r"\s+[—–]\s+", title) if part.strip()]
+    segments = [part for part in " ".join(title.split()).replace(" – ", " — ").split(" — ") if part.strip()]
     named = next((part for part in segments if MANIFESTO.search(part)), segments[0] if segments else "")
     found = (_slug(MANIFESTO.sub("", named)), _slug(stem.removesuffix("-MANIFESTO")))
     return [alias for alias in dict.fromkeys(found) if alias]
@@ -270,8 +270,9 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, str]) -> st
     wanted = doc_id.strip()
     if wanted in ids:
         return wanted
-    if cited := CITATION.fullmatch(wanted):
-        wanted = f"{_slug(MANIFESTO.sub('', cited['title']))}#{cited['number']}"
+    title, mark, number = wanted.rpartition("§")
+    if mark and (title := title.rstrip()) and "\n" not in title and SECTION_NUMBER.fullmatch(number := number.lstrip()):
+        wanted = f"{_slug(MANIFESTO.sub('', title))}#{number}"
     head, joiner, tail = wanted.partition("#")
     if joiner and _slug(head) in aliases:
         wanted = f"{aliases[_slug(head)]}#{tail}"

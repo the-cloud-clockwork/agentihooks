@@ -15,7 +15,6 @@ REASON = "Run agentihooks seat brief before using other tools in this seated ses
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
-NEWLINE_LINE = re.compile(r"[^\n]*\n|[^\n]+")
 PROCESS_EXIT = re.compile(r"(?m)^Process exited with code (-?\d+)$")
 TRANSPORT_HEADER = re.compile(
     r"(?:Chunk ID: \S+\n)?(?:Wall time: \d+(?:\.\d+)? seconds\n)?"
@@ -499,7 +498,8 @@ def _expected_page(session: str, page: tuple[int, int | None] | None) -> str | N
     if page is None:
         return None
     brief = _pending_brief(session)
-    return None if brief is None else "".join(NEWLINE_LINE.findall(brief[1])[page[0] - 1 : page[1]])
+    *lines, tail = ("" if brief is None else brief[1]).split("\n")
+    return None if brief is None else "".join([*(line + "\n" for line in lines), tail][page[0] - 1 : page[1]])
 
 
 def mark(payload: dict[str, Any]) -> None:
