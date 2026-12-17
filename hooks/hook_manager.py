@@ -1119,7 +1119,7 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
         beat(state)
         if prompt is not None:
             heard(prompt)
-        if payload is not None:
+        if payload is not None and not payload.get("agent_id"):
             report(payload.get("model", ""))
     except Exception as e:
         log("swarm heartbeat failed", {"error": str(e)})
