@@ -14,28 +14,28 @@ SIDES = ("base-alone", "head-alone")
 UNFIT = "this environment is unfit to grade the absolute budget"
 
 
-def alone_measures(folder: Path) -> dict[str, dict | None]:
-    """The graded measure of each run taken alone in one load-pair folder, None when it printed none with a budget."""
+def alone_measures(folder: Path) -> dict[str, dict]:
+    """The graded measure of each run taken alone in one load-pair folder, empty when it printed none with a budget."""
     found = {}
     for side in SIDES:
         path = folder / f"{side}.log"
         runs = shard.measures(path.read_text()) if path.exists() else []
-        found[side] = runs[-1] if runs and "budget" in runs[-1] else None
+        found[side] = runs[-1] if runs and "budget" in runs[-1] else {}
     return found
 
 
-def unmeasured(shards: list[dict[str, dict | None]]) -> list[str]:
+def unmeasured(shards: list[dict[str, dict]]) -> list[str]:
     """Why the shards cannot set a median: fewer than five, or a budgeted measure a run alone did not measure."""
     problems = [] if len(shards) == SHARDS else [f"{len(shards)} load shards were given, the median needs {SHARDS}"]
     for side in SIDES:
         for key, _, label in shard.BUDGETED:
-            count = sum(1 for found in shards if found[side] and found[side].get(key) is not None)
+            count = sum(1 for found in shards if found[side].get(key) is not None)
             if count < SHARDS:
                 problems.append(f"{label} was measured {side} on {count} of {SHARDS} load shards")
     return problems
 
 
-def medians(shards: list[dict[str, dict | None]], side: str) -> dict:
+def medians(shards: list[dict[str, dict]], side: str) -> dict:
     """Each budgeted measure's median over the shards for one side, against the strictest budget any shard printed."""
     runs = [found[side] for found in shards]
     return {
@@ -44,7 +44,7 @@ def medians(shards: list[dict[str, dict | None]], side: str) -> dict:
     }
 
 
-def grade(shards: list[dict[str, dict | None]], history: dict) -> tuple[list[str], list[str]]:
+def grade(shards: list[dict[str, dict]], history: dict) -> tuple[list[str], list[str]]:
     """The problems that turn the budget red and the notes that print every median: red when head's median exceeds the
     budget within the tolerance, and red as an unfit environment, never a head regression, when base's median does,
     the tolerance is missing or past its cap, or fewer than five shards measured."""

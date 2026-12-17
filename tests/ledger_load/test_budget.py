@@ -89,7 +89,7 @@ def test_fewer_than_five_measured_shards_is_red() -> None:
     assert budget.grade(shards([alone()] * 4, [alone()] * 4), HISTORY)[0][0] == (
         "4 load shards were given, the median needs 5"
     )
-    found = shards([alone()] * 5, [alone()] * 4 + [None])
+    found = shards([alone()] * 5, [alone()] * 4 + [{}])
     assert budget.grade(found, HISTORY)[0] == [
         f"{label} was measured head-alone on 4 of 5 load shards" for _, _, label in shard.BUDGETED
     ]
