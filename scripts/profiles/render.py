@@ -551,6 +551,13 @@ def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
     return link.is_symlink() and link.readlink() == out.parent / "claude" / doctrine.DIR
 
 
+def _deferred_reachable(out: Path) -> bool:
+    """Whether every deferred skill copied under doctrine has its folder in the home's skills folder; a home
+    rendered before those folders existed is not fresh."""
+    kept = out / doctrine.DIR / "skills"
+    return not kept.is_dir() or all((out / "skills" / path.name).is_dir() for path in kept.iterdir())
+
+
 def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master: bool) -> bool:
     out = root / "claude"
     mounts = connectors.path(root.name, "claude", root.parent)
@@ -559,6 +566,7 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
         not (out / doctrine.DIR).is_symlink()
         and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
         and _read_json(out / STAMP) == _home_stamp(out, stamp)
+        and _deferred_reachable(out)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
         and not (out / "rules").exists()

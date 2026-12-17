@@ -2,6 +2,7 @@
 no SKILL.md."""
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -25,7 +26,7 @@ SKILL = (
 
 
 def named(text: str) -> set[tuple[str, str]]:
-    """The skill and the file under it of every path the text names through a harness home's skills folder."""
+    """The skill and the file under it of every path the text names through the Claude home's skills folder."""
     return {(name, rest.rstrip(".")) for name, rest in NAMED.findall(text)}
 
 
@@ -92,6 +93,18 @@ def test_a_front_door_skill_stays_a_link_to_its_source(homes: dict[str, Path]) -
     front = homes["claude"] / "skills" / "eng-skill"
     assert front.is_symlink() and (front / "SKILL.md").is_file()
     assert not (homes["claude"] / "skills" / "pkg-skill").is_symlink()
+
+
+@pytest.mark.feature("profile-disclosure-skill-paths")
+def test_a_home_rendered_before_the_deferred_folders_is_rendered_again(homes: dict[str, Path]) -> None:
+    from scripts.profiles import render
+
+    assert render.render_claude("engineer") is None
+    shutil.rmtree(homes["claude"] / "skills" / "pkg-skill")
+    again = render.render_claude("engineer")
+    assert again is not None and again != homes["claude"]
+    assert (again / "skills" / "pkg-skill" / "scripts" / "run.sh").is_file()
+    assert render.render_claude("engineer") is None
 
 
 @pytest.mark.feature("profile-disclosure-skill-paths")
