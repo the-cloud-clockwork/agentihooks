@@ -455,7 +455,7 @@ def test_an_attempt_that_ends_in_time_releases_its_watchdog_quietly(tmp_path):
     assert _watchdog(tmp_path, "arm", 300).returncode == 0
     [pid] = [int(p.read_text()) for p in tmp_path.glob("retry-upload-*-1.pid")]
     deadline = time.monotonic() + 10
-    while not (children := Path(f"/proc/{pid}/task/{pid}/children").read_text().split()):
+    while not (children := subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()):
         assert time.monotonic() < deadline
         time.sleep(0.05)
     released = _watchdog(tmp_path, "disarm", 300)
