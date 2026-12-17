@@ -1951,6 +1951,7 @@ class Scheduler:
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
+        stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)

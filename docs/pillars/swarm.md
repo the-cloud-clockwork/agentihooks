@@ -4052,8 +4052,8 @@ age in whole days since its stored `at`; a note older than 14 days is marked to 
 note that carries a warrant prints it after its text as `(warrant: ...)`; a note with no warrant, and a note that
 is not canon, prints as before.
 `agentihooks seat brief` prints culture, handoff, latest recap, canon and the
-seat's newest own notes within `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes), each part with a
-reserved share; a value too small for the seat header, labels, footer and clip lines is an error. Its footer
+seat's newest own notes. Culture, handoff and canon print whole every time; only the own notes page, newest
+first, within `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes). Its footer
 names `agentihooks seat notes`, which pages the notes the brief left out. `promote` only raises a note, never lowers it, and records each step with its
 reason. A note becomes canon only with its warrant, the operator's quoted words or the evidence that earned it. The culture is one text per swarm, kept in Redis outside the swarm's own keys, so like seat memory it
 survives `remove` and a swarm created again under the same id reads it.
@@ -9815,6 +9815,17 @@ when it has a live occupant. The closer needs permission to send to that seat. A
 goes directly to that master, even when a slave takes new messages for it. The item keeps its sender,
 ID and history and follows the new receiver's task. A personal name or a seat without a live occupant
 records `handed_off` and closes the item without delivering it.
+
+A pending item whose recipient no longer resolves is withdrawn after one retry window with
+`cancelled: recipient no longer resolves`. A seat, a swarm name and a recorded name are decided by the shared
+store, on any host. A plain session, such as a builder opened with `init-agent`, is known only to the session
+registry of its own host: a host withdraws its item only when its own registry holds that session as dead,
+closed, superseded or handed off, never because it has not seen the session. The lifecycle sweep of the
+session's host withdraws the pending mail, past the same window, of the sessions it saw end; registry rows are
+kept 24 hours, longer than the time between two sweeps.
+
+A Claude session opened by `init-agent` in herdr loads the inbox channel by default, so an item reaches it
+while it is idle. A session without the channel receives at its next prompt or tool call.
 
 Mark pure information with `--fyi` at send time: it closes as `done: information received` on explicit read
 or confirmed receipt. Status reports that request an action, proof checks and unresolved follow ups remain

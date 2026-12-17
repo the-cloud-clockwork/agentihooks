@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.delivery import CLASSES
-from scripts.ci_lab.outcomes import LOST, UNSTORED
+from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
 from scripts.ci_lab.units import Unit
 
 __all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
@@ -73,7 +73,8 @@ local ungraded = {{{RESTARTED}}}
 local rank = tonumber(ARGV[3])
 local lag = tonumber(ARGV[4])
 if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
-  if not ungraded[redis.call('HGET', KEYS[1], 'outcome')] then
+  local ended = redis.call('HGET', KEYS[1], 'outcome')
+  if not ungraded[ended] or (ended == '{UNSERVED}' and redis.call('HGET', KEYS[1], 'retired') == '1') then
     local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
     local held = rank_of(KEYS[1])
     if placed and rank < held then

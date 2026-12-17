@@ -743,6 +743,90 @@ def describes_secrets(low: str) -> bool:
     )
 
 
+DOCKER_VALUE_OPTIONS = frozenset(
+    {"-c", "--context", "-h", "--host", "-l", "--log-level", "--config", "--tlscacert", "--tlscert", "--tlskey"}
+)
+FILTER_OPTIONS = frozenset({"-f", "--filter"})
+STAGE_BREAKS = frozenset({"|", "||", "&&", ";", "&"})
+REDIRECT_ALONE = re.compile(r"\d*(?:<<?|>>?|&>>?)")
+REDIRECT_OPERATOR = re.compile(r"\d*(?:<|>|&>)")
+COMMAND_BREAK = re.compile(r"(\|\|?|&&|;|(?<![<>&])&(?![<>&]))")
+EXPANDED = re.compile(r"[$`]")
+EVENTS_NESTING = 4
+
+
+def docker_name(token: str) -> bool:
+    """True when the word may run the docker client: its file name, with or without a path, an .exe suffix or the
+    close of a substitution, or a name the shell expands."""
+    name = token.rstrip(")\"'`").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    return name == "docker" or bool(EXPANDED.search(token))
+
+
+def events_arguments(words: list[str]) -> list[str] | None:
+    """The arguments after events when the words run docker events or docker system events, else None."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i].lower() in DOCKER_VALUE_OPTIONS else 1
+    if i < len(words) and words[i].lower() == "system":
+        i += 1
+    if i < len(words) and words[i].lower() == "events":
+        return words[i + 1 :]
+    return None
+
+
+def filter_values(arguments: list[str]) -> list[str]:
+    """Every filter value of an events argument list, in all its spellings, up to the end of its command; redirects
+    and their targets are skipped, a filter's value slot included, since the shell still passes the words after them
+    to docker."""
+    values: list[str] = []
+    i = past_redirects(arguments, 0)
+    while i < len(arguments) and arguments[i] not in STAGE_BREAKS:
+        word = arguments[i]
+        if word in FILTER_OPTIONS:
+            i = past_redirects(arguments, i + 1)
+            values.append(arguments[i] if i < len(arguments) else "")
+        elif word.startswith("--filter="):
+            values.append(word.removeprefix("--filter="))
+        elif word.startswith("-f") and not word.startswith("--"):
+            values.append(word[2:].removeprefix("="))
+        i = past_redirects(arguments, i + 1)
+    return values
+
+
+def past_redirects(arguments: list[str], i: int) -> int:
+    """The index of the first word at or after i that is not a redirect or a redirect's target."""
+    while i < len(arguments):
+        if REDIRECT_ALONE.fullmatch(arguments[i]):
+            i += 2
+        elif REDIRECT_OPERATOR.match(arguments[i]):
+            i += 1
+        else:
+            return i
+    return i
+
+
+def events_stream_leaks(arguments: list[str]) -> bool:
+    """True unless the stream carries a literal event filter and no exec event filter, every filter value literal."""
+    values = [value.lower() for value in filter_values(arguments)]
+    if any(re.search(r"[$`]", value) for value in values):
+        return True
+    events = [value.partition("=")[2] for value in values if value.partition("=")[0].strip() == "event"]
+    return not events or any(event.strip().startswith("exec") for event in events)
+
+
+def events_may_print_exec(low: str, depth: int = 0) -> bool:
+    """True when a docker events stream anywhere in the segment, a quoted remote command included, may print exec or
+    healthcheck command lines."""
+    words = tokens_of(COMMAND_BREAK.sub(r" \1 ", joined_continuations(low)))
+    for i, word in enumerate(words):
+        arguments = events_arguments(words[i:]) if docker_name(word) else None
+        if arguments is not None and events_stream_leaks(arguments):
+            return True
+        if depth < EVENTS_NESTING and re.search(r"\s", word) and events_may_print_exec(word, depth + 1):
+            return True
+    return False
+
+
 def renderer_verdict(command: str) -> str | None:
     low = command.lower()
     if re.search(r"\bdocker[- ]compose\b.*\bconfig\b", low) and "--no-interpolate" not in low:
@@ -760,6 +844,16 @@ def renderer_verdict(command: str) -> str | None:
                 KIND_ENVIRONMENT,
             )
             + "\nSelect fields instead:  docker inspect --format '{{.State.Status}}' <container>"
+        )
+    if events_may_print_exec(low):
+        return (
+            block(
+                "streaming container events, whose exec and healthcheck entries print full command lines "
+                "with their arguments (docker events)",
+                KIND_ENVIRONMENT,
+            )
+            + "\nFilter to lifecycle events instead:  docker events --filter event=start --filter event=die "
+            "--filter event=health_status"
         )
     if gets_secret_values(low):
         return (

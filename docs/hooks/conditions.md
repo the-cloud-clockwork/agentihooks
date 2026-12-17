@@ -351,10 +351,12 @@ A completed successful brief delivered in full writes
 `AGENTIHOOKS_HOME/first-read/<session-id>`; the default home is `~/.agentihooks`.
 A failed or still-running command leaves the session unread. Codex sends the
 command output as plain text with no exit code, so a plain response counts as
-success when its first line is the brief's `Seat <seat>.` header or its no seat
-line. Persisted output and Codex truncation warnings leave the session
-unread. For a saved brief, `first-read/.pending/<session-id>` records the saved
-file's path; the refusal names that file and permits Read of it. The gate reads
+success when its first line is the brief's `Seat <seat>.` header, its no seat
+line or the `Checkpoints:` line a master seat's brief opens with. A saved brief
+is recognised by the same first line. Persisted output and Codex truncation
+warnings leave the session unread. For a saved brief,
+`first-read/.pending/<session-id>` records the saved file's path; the refusal
+names that file and permits Read of it. The gate reads
 a saved brief itself, and only from a file directly inside a `tool-results`
 folder or inside its own `first-read/.briefs/` folder.
 
@@ -363,7 +365,10 @@ response delivers lines that match the saved file, starting at the requested
 `offset` and no longer than the requested `limit`; the delivered line ranges are
 kept in `first-read/.ranges/<session-id>` with the saved file's path and digest.
 The post Read condition marks the session once the ranges cover every line from
-the first to the last, in any order. Failed, truncated or persisted Reads, pages
+the first to the last, in any order. The Claude Read tool splits a file on
+newlines, so a brief that ends with a newline reports one more, empty line in
+`totalLines`, and in `numLines` of a Read that reaches the end; a page may carry
+that line, and it covers no line of the brief on its own. Failed, truncated or persisted Reads, pages
 with different content, and pages of a changed saved file do not count.
 
 Codex never saves a truncated brief to a file. When a Codex brief arrives

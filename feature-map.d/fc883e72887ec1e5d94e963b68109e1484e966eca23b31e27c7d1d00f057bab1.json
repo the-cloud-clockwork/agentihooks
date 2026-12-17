@@ -35,6 +35,9 @@
     "tests/context/test_checkpoint_helpers.py::test_capture_uses_strict_secret_scanning_on_both_words_and_answer",
     "tests/context/test_checkpoint_helpers.py::test_final_text_distinguishes_final_answers_from_partial_and_nonfinal_records",
     "tests/context/test_checkpoint_helpers.py::test_empty_and_malformed_transcripts_return_empty_and_emit_only_a_safe_diagnostic",
-    "tests/context/test_checkpoint_helpers.py::test_capture_uses_the_pinned_swarm_after_environment_changes"
+    "tests/context/test_checkpoint_helpers.py::test_capture_uses_the_pinned_swarm_after_environment_changes",
+    "tests/seat_brief/test_whole_parts.py::test_the_newest_checkpoint_prints_whole_and_older_ones_page",
+    "tests/seat_brief/test_checkpoints.py::test_a_master_footer_counts_exactly_the_notes_its_pages_print",
+    "tests/seat_brief/test_checkpoints.py::test_every_older_checkpoint_past_three_is_named_by_the_left_out_line"
   ]
 }

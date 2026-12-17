@@ -203,7 +203,7 @@ def test_unresolved_sweep_keeps_processing_after_repeated_live_addresses(inbox, 
 
     first = inbox.send(MASTER_NAME, "sw-eng-1", "live recipient")
     second = inbox.send(MASTER_NAME, "sw-eng-1", "same live recipient")
-    third = inbox.send(MASTER_NAME, "missing", "unresolved recipient")
+    third = inbox.send(MASTER_NAME, "sw-eng-9", "unresolved recipient")
     monkeypatch.setattr(addresses, "get_active_sessions", lambda **kwargs: {})
     resolves = Mock(wraps=addresses.resolves)
     monkeypatch.setattr(addresses, "resolves", resolves)
@@ -214,7 +214,7 @@ def test_unresolved_sweep_keeps_processing_after_repeated_live_addresses(inbox, 
     assert inbox.get(first.id).state == "pending"
     assert inbox.get(second.id).state == "pending"
     assert inbox.get(third.id).state == "cancelled"
-    assert [call.args[1] for call in resolves.call_args_list] == ["sw-eng-1", "missing"]
+    assert [call.args[1] for call in resolves.call_args_list] == ["sw-eng-1", "sw-eng-9"]
 
 
 @pytest.mark.parametrize("state", ["blocked", "working", "unknown"])

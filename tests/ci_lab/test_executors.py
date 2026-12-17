@@ -1586,6 +1586,39 @@ def test_main_runs_the_worker_over_the_adapters_until_sigterm_stops_it(
     )
 
 
+@pytest.mark.feature("lab-worker-sigterm-at-start")
+def test_a_sigterm_while_main_builds_its_settings_stops_the_worker_before_it_leases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    events: list[str] = []
+    handlers: dict[int, Callable[[int, object], None]] = {}
+
+    class Service:
+        def run(self) -> list[Lease]:
+            events.append("run")
+            return []
+
+        def stop(self) -> None:
+            events.append("stop")
+
+    real = executors.settings
+
+    def settings(environ: Mapping[str, str]) -> object:
+        handlers[signal.SIGTERM](signal.SIGTERM, None)
+        return real(environ)
+
+    monkeypatch.setattr(executors, "settings", settings)
+    monkeypatch.setattr(executors.worker, "build", lambda *args: Service())
+    monkeypatch.setattr(executors.signal, "signal", lambda number, handler: handlers.__setitem__(number, handler))
+    monkeypatch.setattr(executors.socket, "gethostname", lambda: "pod-1")
+    monkeypatch.setattr(executors.ci_cpu_quota, "quota_cpus", lambda: 2.0)
+    monkeypatch.setattr(executors.contract, "METRICS_PORT", 0)
+
+    assert executors.main([], environ_of(tmp_path)) == 0
+
+    assert events == ["stop", "run"]
+
+
 @pytest.mark.feature("lab-worker-seat-keeping-restart")
 def test_main_empties_the_work_root_before_it_builds_its_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

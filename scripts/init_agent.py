@@ -1231,7 +1231,8 @@ def main(
 
             ensure_running(active_env)
             prompt = _binding_request(args, agent, prompt, active_env, claude_args)
-        channel = args.inbox_channel and agent == "claude"
+        host, explicit = _select_host(args.host, active_env)
+        channel = agent == "claude" and (args.inbox_channel or host == "herdr")
         claude_args = [*_inbox_channel_args(active_env), *claude_args] if channel else claude_args
         launcher, prompt_file = _write_launcher(
             directory,
@@ -1257,7 +1258,6 @@ def main(
                 home=_recorded_home(agent, active_env),
             ),
         )
-        host, explicit = _select_host(args.host, active_env)
         command: list[str] = []
         if host != "herdr":
             host, command = _launch_command(launcher, directory, name, active_env)

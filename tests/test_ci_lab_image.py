@@ -91,7 +91,7 @@ def test_the_worker_image_builds_on_the_dev_runner_image() -> None:
 
 def test_the_root_step_adds_bubblewrap_and_removes_sudo_with_every_sudoers_file() -> None:
     (root,) = _runs_as("root")
-    assert "apt-get install -y --no-install-recommends bubblewrap" in root
+    assert "apt-get install -y --no-install-recommends bubblewrap tini" in root
     assert "SUDO_FORCE_REMOVE=yes apt-get purge -y sudo" in root
     assert "gpasswd -d runner sudo" in root
     assert "rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/*" in root
@@ -114,9 +114,18 @@ def test_the_build_context_carries_the_lock_the_digest_names() -> None:
 
 def test_the_image_runs_the_lab_worker_as_the_runner_user() -> None:
     instructions = _instructions()
-    assert instructions[-1] == ("ENTRYPOINT", '["agentihooks", "ci-lab-worker"]')
+    assert instructions[-1] == ("ENTRYPOINT", '["/usr/bin/tini", "--", "agentihooks", "ci-lab-worker"]')
     assert ("ENV", "PATH=/opt/agentihooks-venv/bin:$PATH") in instructions
     assert [rest for name, rest in instructions if name == "USER"][-1] == "runner"
+
+
+@pytest.mark.feature("lab-worker-sigterm-at-start")
+def test_the_worker_runs_under_tini_so_a_sigterm_before_its_handler_ends_it_instead_of_being_dropped() -> None:
+    [(_, entrypoint)] = [(name, rest) for name, rest in _instructions() if name == "ENTRYPOINT"]
+    assert json.loads(entrypoint)[:2] == ["/usr/bin/tini", "--"]
+    (root,) = _runs_as("root")
+    assert " tini " in f"{root} "
+    assert "/usr/bin/tini --version" in SMOKE.read_text()
 
 
 def test_the_smoke_runs_the_self_test_and_the_image_checks_with_no_network(tmp_path: Path) -> None:

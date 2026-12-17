@@ -2,6 +2,8 @@ from hooks.context.broadcast import get_active_sessions
 from scripts.inbox.seats import is_seat, of_swarm
 from scripts.inbox.store import InboxError, InboxStore
 
+ENDED = frozenset({"dead", "closed", "superseded", "handed_off"})
+
 
 def check_address(inbox: InboxStore, sender: str, address: str) -> None:
     resolved = inbox.seats.recipient(address)
@@ -57,21 +59,63 @@ def resolves(inbox: InboxStore, address: str, live: set[str]) -> bool:
     return bool(seat and (not outcome or outcome["seat"]))
 
 
+def host_sessions() -> tuple[set[str], set[str]]:
+    """The session ids and names this host's registry holds as alive, and those it holds only as ended."""
+    alive: set[str] = set()
+    ended: set[str] = set()
+    for sid, row in get_active_sessions(cleanup=True, include_all=True).items():
+        status = row.get("status", "alive")
+        held = {name for name in (sid, row.get("name", "")) if name}
+        if status == "alive":
+            alive |= held
+        elif status in ENDED:
+            ended |= held
+    return alive, ended - alive
+
+
+def shared(inbox: InboxStore, address: str) -> bool:
+    """Whether the shared store says who holds the address: a seat, a swarm name or a recorded one. Any other
+    address is a session only its own host's registry knows."""
+    return bool(
+        "@" in address or inbox.names.slug_of(address) or inbox.names.entry(address) or inbox.seats.known_seat(address)
+    )
+
+
 def settle_unresolved(inbox: InboxStore, names: set[str], items: list, now_ms: int, window: int) -> list[str]:
-    live, actions, known = None, [], set()
+    """Withdraw the items past the window whose recipient no longer resolves. A session the shared store does not
+    know is withdrawn only on this host's own evidence that it ended, never because this host has not seen it."""
+    live: set[str] | None = None
+    ended: set[str] = set()
+    actions: list[str] = []
+    known: set[str] = set()
     resolved = inbox.names.resolve_many(list(dict.fromkeys(item.address for item in items)))
     for item in items:
         address = resolved[item.address]
         if now_ms - item.created_at < window:
             continue
         if live is None:
-            sessions = get_active_sessions(cleanup=True)
-            live = names | {n for sid, row in sessions.items() for n in (sid, row.get("name", "")) if n}
+            alive, ended = host_sessions()
+            live = names | alive
         if address in known:
             continue
-        if resolves(inbox, address, live):
+        if resolves(inbox, address, live) or not (address in ended or shared(inbox, address)):
             known.add(address)
             continue
         if inbox.withdraw(item.id, "swarm", f"cancelled: recipient no longer resolves: {address}", item.address):
             actions.append(f"closed message {item.id}: recipient no longer resolves")
     return actions
+
+
+def settle_ended(inbox: InboxStore, act: bool, now_ms: int, window: int) -> list[str]:
+    """The pending items past the window of sessions this host's registry holds as ended, withdrawn when acting:
+    the host that saw a session end settles its mail, since no other host holds that evidence."""
+    _, ended = host_sessions()
+    found: list[str] = []
+    for world in inbox.worlds() if ended else []:
+        for item in world.pending():
+            if item.address not in ended or now_ms - item.created_at < window or shared(world, item.address):
+                continue
+            reason = f"cancelled: recipient no longer resolves: {item.address}"
+            if not act or world.withdraw(item.id, "swarm", reason, item.address):
+                found.append(item.id)
+    return found

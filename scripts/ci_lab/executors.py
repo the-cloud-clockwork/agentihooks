@@ -486,6 +486,13 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     when the pod names its node. The work root is emptied first, so a restart on another image starts from an empty
     root as a new pod would."""
     argparse.ArgumentParser(prog="agentihooks ci-lab-worker").parse_args(argv)
+    early: list[int] = []
+
+    def stop_early(signum: int, frame: FrameType | None) -> None:
+        """Remember a SIGTERM that arrives before the worker is built."""
+        early.append(signum)
+
+    signal.signal(signal.SIGTERM, stop_early)
     worktrees.empty(Path(worker.environment(environ)[contract.WORK_ROOT]))
     pod, suite, graded = settings(environ)
     cpus = os.cpu_count() or 1
@@ -498,6 +505,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         service.stop()
 
     signal.signal(signal.SIGTERM, stop)
+    if early:
+        service.stop()
     registry = metrics.Registry()
     node = worker.environment(environ).get(contract.NODE_NAME)
     observe = (partial(_observe_node_mirror, registry, pod.trees.worktrees.mirror.node, node),) if node else ()

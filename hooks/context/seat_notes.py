@@ -7,7 +7,7 @@ from pathlib import Path
 
 REMINDER = (
     "SEAT NOTES: run `agentihooks seat brief` before your first command: it prints the culture, handoff, latest "
-    "recap, canon and newest own notes your seat holds, and names the command that reads what it clipped or left out."
+    "recap and canon your seat holds whole, then its newest own notes within a byte budget, and names the command that reads the notes it left out."
 )
 
 
