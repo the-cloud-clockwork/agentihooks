@@ -32,6 +32,11 @@ _HEAP_MB = 5120
 _NODE_OPTIONS = f"--max-old-space-size={_HEAP_MB}"
 _RUN = 100
 _WORKERS = 4
+_WORKER_MB = 1280
+_UNLIMITED = 1 << 60
+_MEMORY_FILES = (("memory.max", "memory.current"), ("memory.limit_in_bytes", "memory.usage_in_bytes"))
+_CGROUP = Path("/sys/fs/cgroup")
+_SELF_CGROUP = Path("/proc/self/cgroup")
 _PEAK_KIB = int(_HEAP_MB * 1024 * 0.9 / 1.05)
 
 
@@ -91,7 +96,55 @@ def worker_count() -> int:
         load = os.getloadavg()[0]
     except (AttributeError, OSError):
         return 1
-    return max(1, min(_WORKERS, math.floor(cpus - load)))
+    left = memory_left_mb()
+    by_memory = _WORKERS if left is None else left // _WORKER_MB
+    return max(1, min(_WORKERS, math.floor(cpus - load), by_memory))
+
+
+def memory_left_mb() -> int | None:
+    """Megabytes the process's memory cgroups still allow: the least, over its own cgroup and every ancestor that sets a
+    limit, of that limit less what is already charged there, the page cache of a tmpfs work folder included. None when
+    no limit applies or none can be read."""
+    left = [
+        max(0, limit - used)
+        for folder in _cgroup_folders()
+        for limit_name, used_name in _MEMORY_FILES
+        if (limit := _cgroup_number(folder / limit_name)) is not None
+        and limit < _UNLIMITED
+        and (used := _cgroup_number(folder / used_name)) is not None
+    ]
+    return min(left) // (1024 * 1024) if left else None
+
+
+def _cgroup_folders() -> list[Path]:
+    """The process's own memory cgroup folders, version two and version one, with every ancestor up to the root."""
+    try:
+        lines = _SELF_CGROUP.read_text().splitlines()
+    except OSError:
+        lines = []
+    folders: list[Path] = []
+    for line in lines:
+        fields = line.split(":", 2)
+        if len(fields) != 3:
+            continue
+        _, controllers, relative = fields
+        if controllers == "":
+            root = _CGROUP
+        elif "memory" in controllers.split(","):
+            root = _CGROUP / "memory"
+        else:
+            continue
+        leaf = root / relative.lstrip("/")
+        folders += [leaf, *(parent for parent in leaf.parents if parent.is_relative_to(root))]
+    return [*folders, _CGROUP, _CGROUP / "memory"]
+
+
+def _cgroup_number(path: Path) -> int | None:
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
 
 
 def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
@@ -100,12 +153,13 @@ def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
     basedpyright keeps the types it infers across the files of one process, so the files it checks before a source
     can change what it counts there, while the files after it cannot. A source is therefore counted in its run of the
     head's every source layout whichever sources are graded: each run holding a graded source is checked from its
-    first source through its last graded one, up to four runs at a time according to CPU availability and load,
-    one process each. AGENTIHOOKS_TYPE_WORKERS overrides concurrency within one through four. An empty list measures nothing,
-    and a path the head has no source for is refused. Each checker's Node heap is limited to 5120 MB. Once its heap
-    use, plus the five percent it adds, passes ninety percent of that limit, 4388 MB, basedpyright empties its whole
-    type cache at points garbage collection decides and can count other errors on another runner, so a measurement
-    whose checker processes reached that line in resident memory, which bounds heap use from above, is refused.
+    first source through its last graded one, up to four runs at a time according to CPU availability and load and
+    to the memory the process's cgroup still allows, one process each. AGENTIHOOKS_TYPE_WORKERS overrides concurrency
+    within one through four. An empty list measures nothing, and a path the head has no source for is refused. Each
+    checker's Node heap is limited to 5120 MB. Once its heap use, plus the five percent it adds, passes ninety percent
+    of that limit, 4388 MB, basedpyright empties its whole type cache at points garbage collection decides and can
+    count other errors on another runner, so a measurement whose checker processes reached that line in resident
+    memory, which bounds heap use from above, is refused.
     """
     every = sources(head)
     wanted = set(every if files is None else files)
