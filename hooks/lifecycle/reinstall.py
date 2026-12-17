@@ -275,7 +275,7 @@ def _schedule(python: str, root: str) -> str:
         for entry_id in scheduled(scheduler):
             scheduler.get(entry_id).cancel()
         notify = os.environ.get(NOTIFY_ENV) or (
-            f"master@{os.environ['AGENTIHOOKS_SWARM']}" if os.environ.get("AGENTIHOOKS_SWARM") else ""
+            f"master@{os.environ['AGENTIHOOKS_SWARM']}" if os.environ.get("AGENTIHOOKS_SWARM") else "operator"
         )
         from hooks.config import AGENTIHOOKS_HOME
 

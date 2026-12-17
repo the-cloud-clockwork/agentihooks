@@ -116,6 +116,17 @@ def test_an_explicit_notify_override_wins_over_the_swarm_env(scheduler, monkeypa
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
+def test_an_init_run_without_a_swarm_notifies_the_operator(scheduler, monkeypatch):
+    from hooks.lifecycle import reinstall
+
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    monkeypatch.delenv("AGENTIHOOKS_REINSTALL_NOTIFY", raising=False)
+    reinstall.install_timer("/venv/bin/python", "/opt/agentihooks")
+    [entry_id] = reinstall.scheduled(scheduler)
+    assert json.loads(scheduler.get(entry_id).record["payload"])["notify"] == "operator"
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
 def test_remove_timer_cancels_the_cron(scheduler):
     from hooks.lifecycle import reinstall
 
