@@ -335,6 +335,19 @@ def test_a_tick_killed_after_its_stop_grace_still_sweeps_its_group(monkeypatch: 
     assert group.checked == [PID]
 
 
+def test_a_stalled_pass_whose_group_is_already_gone_ends_without_an_error() -> None:
+    sent: list[int] = []
+
+    def gone(pgid: int, number: int) -> None:
+        sent.append(number)
+        raise ProcessLookupError
+
+    tick = _Tick([None, 0])
+    assert scheduled_tick._finish(tick, gone, lambda pgid: False, _stalls()) == 0
+    assert tick.waits == [scheduled_tick.SLICE_S, scheduled_tick.STOP_S]
+    assert sent == [signal.SIGTERM]
+
+
 class _Pass:
     pid = PID
 
