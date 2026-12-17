@@ -168,6 +168,8 @@ FLOORS: dict[str, Timing] = {
     "deliver pending scope": Timing(LIGHT_S, CRITICAL_S),
     "freeze expiry": Timing(LIGHT_S, SLOW_S),
     "instruction expiry": Timing(LIGHT_S, SLOW_S),
+    "delivery week": Timing(LIGHT_S, SLOW_S),
+    "hold expiry": Timing(LIGHT_S, SLOW_S),
 }
 
 

@@ -11,7 +11,7 @@ from typing import Any
 
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import freeze, phase_state, thin_task
+from scripts.swarm import change_class, freeze, fresh_proof, hold_expiry, phase_state, thin_task
 from scripts.swarm.store import MASTER
 from scripts.swarm_ledger import task_dependencies
 
@@ -26,6 +26,7 @@ PHASES = {
 }
 FOCUS = "a focus elsewhere holds it"
 LAB_LANE = "eng"
+LAB_HOLD = "lab_behind"
 LAB_CLASS = "pull_request"
 LAB_FRESH_MS = 600_000
 LAB_BEHIND = "the lab is {minutes} minutes behind on pull request grading"
@@ -39,11 +40,13 @@ def hold(
 ) -> str:
     return (
         verification(task)
+        or fresh_proof.reason(task)
         or phased(task, doc)
         or frozen(task, doc, graph, fix)
         or waits(task, rows, slug)
         or thin(task)
         or settled(task, rows)
+        or change_class.reason(task)
     )
 
 
@@ -58,9 +61,9 @@ def holds(
 ) -> bool:
     """Whether ``hold`` names a reason, without building the freeze reason text."""
     return (
-        bool(verification(task) or phased(task, doc))
+        bool(verification(task) or fresh_proof.reason(task) or phased(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownMemberType]
-        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows))
+        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows) or change_class.reason(task))
     )
 
 
@@ -207,4 +210,6 @@ def lab_reason(store: Any, slug: str, fix: str) -> Callable[[dict[str, Any]], st
     from scripts.swarm import lab_capacity
     from scripts.swarm.health import findings
 
+    if not hold_expiry.live(store.redis, LAB_HOLD):
+        return lambda task: ""
     return partial(ci_behind, reading=lab_capacity.status(store, slug), limit=findings.ci_behind_minutes(), fix=fix)

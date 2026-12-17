@@ -9,6 +9,9 @@
   "deliver pending scope": [
    "running"
   ],
+  "delivery week": [
+   "running"
+  ],
   "doc items map": [
    "running"
   ],
@@ -35,6 +38,9 @@
    "running"
   ],
   "hive sweep": [
+   "running"
+  ],
+  "hold expiry": [
    "running"
   ],
   "instruction expiry": [

@@ -74,7 +74,11 @@ UPDATABLE = (
     "pending_release",
     "batching_outage",
     "batching_oversize",
+    "change",
+    "repairs",
+    "fresh_check",
 )
+CLASS_FIELDS = ("change", "repairs", "fresh_check")
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
 DIFFICULTIES = ("S", "M", "L")
@@ -206,6 +210,7 @@ def check(op: dict[str, Any]) -> None:
         check_rank(op)
         check_difficulty(op)
         ledger_kinds.check(op)
+        ports.swarm().change_class.check(op)
         check_lane(op)
         gain = op.get("gain", 0)
         if isinstance(gain, bool) or not isinstance(gain, (int, float)) or gain < 0:
@@ -241,6 +246,7 @@ def check(op: dict[str, Any]) -> None:
     check_urls(fields)
     check_rank(fields)
     ledger_kinds.check(fields)
+    ports.swarm().change_class.check(fields)
 
 
 def _check_outage(by: str, fields: dict[str, Any]) -> None:
@@ -546,6 +552,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         or ("rank" in op and rank_refusal(op["by"]))
         or follow_up_refusal(op)
         or unsliced_refusal(doc, op, op["by"])
+        or class_refusal({}, {key: op[key] for key in CLASS_FIELDS if key in op}, op["by"])
     ):
         ctx.refused.append(refusal)
         return False
@@ -587,6 +594,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "needs",
         "covers_job",
         "enhances",
+        *CLASS_FIELDS,
         *ledger_kinds.WORKFLOW_FIELDS,
     ):
         if key in op:
@@ -706,7 +714,16 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return park_refusal(op, task) or urgent_update_refusal(op, task, doc)
+    return park_refusal(op, task) or urgent_update_refusal(op, task, doc) or class_refusal(task, op["fields"], op["by"])
+
+
+def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str) -> str:
+    """Why a write that classes a task, or hands an unclaimed feature in the restricted areas to an agent, is
+    refused."""
+    change_class = ports.swarm().change_class
+    return change_class.write_refusal(task, fields, by, ports.swarm().naming.lane_of) or (
+        change_class.assignment_refusal(task, fields)
+    )
 
 
 def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
@@ -857,14 +874,27 @@ def _normalized(op):
     return op
 
 
-def _done_refusal(doc, op, after):
+def _done_refusal(doc, op, after, slug=""):
     if after.get("state") != "done":
         return None
     if ledger_kinds.unmet(after):
         return f"{op['item']} cannot be done without its proof: {', '.join(ledger_kinds.unmet(after))}"
     if ledger_kinds.kind(after) == "plan":
         return slice_refusal(op["item"], after, doc)
-    return None
+    return fresh_refusal(slug, after) or None
+
+
+def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
+    """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release."""
+    from redis import RedisError
+
+    swarm = ports.swarm()
+    if swarm.change_class.classify(task) != swarm.change_class.FIX:
+        return ""
+    try:
+        return swarm.fresh_proof.require(swarm.store.connect().redis, slug, task)
+    except (swarm.store.SwarmError, RedisError) as exc:
+        return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
 def _apply_update(
@@ -934,7 +964,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)
-    if refusal := _done_refusal(doc, op, after):
+    if refusal := _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
         return False
     _stage_grading(task, fields, op, ctx)

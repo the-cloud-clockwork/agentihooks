@@ -999,6 +999,9 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
         ("not_duplicate", args.not_duplicate),
         ("plan_slice", args.plan_slice),
         ("covers_job", args.covers_job),
+        ("change", args.change),
+        ("repairs", args.repairs),
+        ("fresh_check", args.fresh_check),
     )
     lists.update((key, value) for key, value in options if value)
     if args.kind == "workflow":
@@ -1317,6 +1320,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="the failed dev job or unit test this task fixes, exactly as the promotion alert names it; "
         "the promotion watch files no task for it while this task is open",
     )
+    task.add_argument("--change", choices=("fix", "feature", "diagnostic"), help="the task's class, set by planners")
+    task.add_argument("--repairs", help="for a fix: the proven cause or failing behaviour it repairs")
+    task.add_argument("--fresh-check", help="for a fix: the registered check a fresh session runs to show it")
     task.add_argument(
         "--quote",
         help="task set rank=...: the operator's words, so the rank stays his, "

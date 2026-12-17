@@ -325,6 +325,7 @@ def on_session_start(payload: dict) -> None:
     _herdr_resume(payload)
     _swarm_ledger(payload)
     _hive_join(payload, "start")
+    _fresh_receipt(payload)
     otel.emit_event(
         "agentihooks.session.started",
         {
@@ -1164,6 +1165,16 @@ def _hive_join(payload: dict, event: str) -> None:
         run(payload, event)
     except Exception as exc:
         log("hive join report failed", {"error": type(exc).__name__})
+
+
+def _fresh_receipt(payload: dict) -> None:
+    try:
+        from hooks.context.fresh_receipt import run
+
+        for receipt in run(payload):
+            log("fresh session receipt", {"task": receipt["task"], "passed": receipt["passed"]})
+    except Exception as exc:
+        log("fresh session receipt failed", {"error": type(exc).__name__})
 
 
 def _swarm_ledger(payload: dict) -> None:

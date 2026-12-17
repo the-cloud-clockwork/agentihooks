@@ -739,6 +739,15 @@ def _swarm_refresh_job_never_spawns(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _delivery_jobs_never_spawn(request: Any, monkeypatch: Any) -> None:
+    from scripts.swarm import delivery_week, hold_expiry
+
+    if not getattr(request.module, "DELIVERY_SPAWN", False):
+        monkeypatch.setattr(delivery_week, "_spawn", lambda: None)
+        monkeypatch.setattr(hold_expiry, "_spawn", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _knowledge_warm_job_never_starts(request, monkeypatch):
     from scripts.ledger_knowledge import warm_job
 

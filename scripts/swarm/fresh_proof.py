@@ -1,0 +1,209 @@
+"""A fix is done only when a session started after its release shows it, checked by code.
+
+A fix task names one check registered here. Closing it registers the fix as pending until a receipt exists. Only the
+session start path writes a receipt: a freshly started session whose start is strictly later than the moment its
+agentihooks source moved to the running revision, whose revision contains the fix's merge, runs the registered check
+and records what it observed. No command, agent, master or operator writes a receipt.
+"""
+
+import json
+import re
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from scripts.swarm.store import ROOT
+
+FIELD = "fresh_check"
+PENDING = f"{ROOT}:fresh-proof:pending"
+RECEIPTS = f"{ROOT}:fresh-proof:receipts"
+FRESH = "fresh"
+STARTUP = "startup"
+SOURCE = Path(__file__).resolve().parents[2]
+PULL_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/pull/(\d+)$")
+REMOTE_RE = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$")
+REFLOG_RE = re.compile(r"\{(\d+)\}")
+HISTORY = 5000
+WAITS = "it waits for a session started after its release to show its fix check {check}"
+Runner = Callable[..., Any]
+
+
+@dataclass(frozen=True)
+class Runtime:
+    repo: str
+    revision: str
+    published_ms: int
+
+
+def _delivery_week() -> bool:
+    from scripts.swarm import delivery_week
+
+    pulls: list[dict[str, Any]] = [
+        {
+            "url": f"u{n}",
+            "createdAt": "2026-12-07T00:00:00Z",
+            "mergedAt": "2026-12-07T02:00:00Z",
+            "commits": {"totalCount": 1, "nodes": [{"commit": {"oid": f"s{n}"}}]},
+            "timelineItems": {"totalCount": 0, "nodes": []},
+        }
+        for n in range(3)
+    ]
+    runs: list[dict[str, Any]] = [
+        {"id": n * 10 + k, "event": "pull_request", "head_branch": "b", "head_sha": f"s{n}", "run_attempt": 1}
+        | {"created_at": "2026-12-07T01:00:00Z"}
+        for n, count in enumerate((1, 1, 7))
+        for k in range(count)
+    ]
+    report = delivery_week.compute(pulls, runs, datetime(2026, 12, 7, tzinfo=UTC))
+    return report["median_runs_per_merge"] == 1 and report["merged"] == 3 and report["median_hours_open"] == 2.0
+
+
+def _feature_restriction() -> bool:
+    from scripts.swarm import change_class
+
+    feature = {"territory": ["scripts/tick/steps"], "claimed_by": ""}
+    fix = {**feature, "change": "fix"}
+    return (
+        change_class.held(feature, False) and not change_class.held(fix, False) and not change_class.held(feature, True)
+    )
+
+
+def _receipt_rule() -> bool:
+    published = Runtime("o/r", "abc", 1000)
+    return not admits(published, 1000) and admits(published, 1001)
+
+
+def _hold_expiry() -> bool:
+    from scripts.swarm import hold_expiry
+
+    spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN)
+    return hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED and hold_expiry.judged(spec, 10.0, 4.0) == (
+        hold_expiry.KEPT
+    )
+
+
+CHECKS: dict[str, Callable[[], bool]] = {
+    "delivery-week-median": _delivery_week,
+    "feature-restriction": _feature_restriction,
+    "fresh-receipt-rule": _receipt_rule,
+    "hold-expiry-verdict": _hold_expiry,
+}
+
+
+def admits(runtime: Runtime, started_ms: int) -> bool:
+    """Whether a session that started at the moment may prove fixes in the runtime: strictly after it went live."""
+    return started_ms > runtime.published_ms
+
+
+def field_key(slug: str, task_id: str) -> str:
+    return f"{slug}/{task_id}"
+
+
+def _git(source: Path, args: list[str], run: Runner) -> str:
+    done = run(["git", "-C", str(source), *args], capture_output=True, text=True, timeout=20)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | None:
+    """The repository, revision and go live moment of the agentihooks source this process runs from."""
+    revision = _git(source, ["rev-parse", "HEAD"], run)
+    moved = REFLOG_RE.search(_git(source, ["reflog", "-1", "--date=unix", "--format=%gd", "HEAD"], run))
+    remote = REMOTE_RE.search(_git(source, ["remote", "get-url", "origin"], run))
+    if not (revision and moved and remote):
+        return None
+    return Runtime(remote.group(1).lower(), revision, int(moved.group(1)) * 1000)
+
+
+def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:
+    """Whether the runtime revision holds the pull request's squash merge into dev: more commits whose subject ends
+    with the pull request number than reverts of them."""
+    pull = PULL_RE.match(pr_url or "")
+    if pull is None or pull.group(1).lower() != found.repo:
+        return False
+    mark = f"(#{pull.group(2)})"
+    args = ["log", "-n", str(HISTORY), "--fixed-strings", f"--grep={mark}", "--format=%s", found.revision]
+    subjects = _git(source, args, run).splitlines()
+    reverts = sum(subject.startswith("Revert") and mark in subject for subject in subjects)
+    merges = sum(subject.endswith(mark) and not subject.startswith("Revert") for subject in subjects)
+    return merges > reverts
+
+
+def _load(raw: Any) -> dict[str, Any]:
+    return json.loads(raw) if raw else {}
+
+
+def passed(redis: Any, slug: str, task: dict[str, Any]) -> bool:
+    """Whether a receipt shows the task's check passing in a session started after its release."""
+    receipt = _load(redis.hget(RECEIPTS, field_key(slug, task["id"])))
+    return bool(
+        receipt.get("passed")
+        and receipt.get("check") == task.get(FIELD)
+        and receipt.get("pr_url") == task.get("pr_url")
+        and int(receipt.get("started_ms", 0)) > int(receipt.get("published_ms", 0))
+    )
+
+
+def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """Why the fix may not close yet, registering it as pending; empty when it is not a fix or its receipt passed."""
+    from scripts.swarm import change_class
+
+    if change_class.classify(task) != change_class.FIX:
+        return ""
+    check = task.get(FIELD) or ""
+    if check not in CHECKS:
+        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {', '.join(sorted(CHECKS))}"
+    if passed(redis, slug, task):
+        return ""
+    entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
+    redis.hset(PENDING, field_key(slug, task["id"]), json.dumps(entry))
+    return f"tasks/{task['id']} {WAITS.format(check=check)}"
+
+
+def _observe(check: str) -> bool:
+    try:
+        return CHECKS[check]() is True
+    except Exception:
+        return False
+
+
+def record(
+    redis: Any,
+    session: str,
+    kind: str,
+    started_ms: int,
+    source: Path = SOURCE,
+    run: Runner = subprocess.run,
+) -> list[dict[str, Any]]:
+    """At a session start, write a receipt for every pending fix this fresh session can prove."""
+    pending: dict[str, str] = redis.hgetall(PENDING) if kind == STARTUP else {}
+    found = runtime(source, run) if pending else None
+    if found is None or not admits(found, started_ms):
+        return []
+    written: list[dict[str, Any]] = []
+    for key, raw in pending.items():
+        entry = _load(raw)
+        if entry.get("check") not in CHECKS or not contains(source, found, entry.get("pr_url", ""), run):
+            continue
+        receipt = {
+            **entry,
+            "revision": found.revision,
+            "published_ms": found.published_ms,
+            "session": session,
+            "started_ms": started_ms,
+            "passed": _observe(entry["check"]),
+            "at": int(time.time() * 1000),
+        }
+        redis.hset(RECEIPTS, key, json.dumps(receipt))
+        if receipt["passed"]:
+            redis.hdel(PENDING, key)
+        written.append(receipt)
+    return written
+
+
+def reason(task: dict[str, Any]) -> str:
+    """The claim hold text for a fix waiting on its fresh session receipt."""
+    return WAITS.format(check=task.get(FIELD) or "unnamed") if task.get("awaiting") == FRESH else ""
