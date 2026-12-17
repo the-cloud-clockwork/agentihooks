@@ -2,7 +2,7 @@
   "id": "forced-reinstall-restores-old-install",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "A forced init copies everything its clean step can remove before removing it and holds the reinstall lock, waiting a bounded time for another reinstall and naming its holder; when the install raises or exits the old install is put back, when the process is killed the next hook or init puts it back once the lock is free, finishing a restore that was itself killed without displacing files it already restored; what it finds in place is moved to a private displaced folder, a snapshot with a missing item or a bad manifest is set aside without touching current files, a failing restore never stops the hook, a stopped MCP daemon is started detached after the snapshot is discarded and its failure is only logged, a live forced init is never restored under it, and a finished forced init leaves no snapshot.",
+  "behaviour": "A forced init copies everything its clean step can remove before removing it and holds the reinstall lock, waiting a bounded time for another reinstall and naming its holder; when the install raises or exits the old install is put back, when the process is killed the next hook or init puts it back once the lock is free, finishing a restore that was itself killed without displacing files it already restored; what it finds in place is moved to a private displaced folder, a snapshot with a missing item or a bad manifest is set aside without touching current files, a failing restore never stops the hook, a stopped MCP daemon is started detached after the snapshot is discarded and its failure is only logged, a live forced init is never restored under it, a finished forced init leaves no snapshot, a failure after the cleaning target installed keeps the new install, a file that vanishes before its copy is skipped, a restore that fails is set aside once and not retried, and a host without fcntl never restores.",
   "seam": "scripts.init_reporter.run_init with force on the installer module; scripts.reinstall_snapshot.recover from hooks.hook_manager.main on any hook event",
   "tests": [
     "tests/test_reinstall_snapshot.py::test_a_forced_init_that_exits_after_the_clean_step_puts_the_old_install_back",
@@ -17,6 +17,11 @@
     "tests/test_reinstall_snapshot.py::test_a_busy_reinstall_lock_stops_init_with_its_holder_named",
     "tests/test_reinstall_snapshot.py::test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler",
     "tests/test_reinstall_snapshot.py::test_a_running_daemon_is_recorded_and_started_again",
-    "tests/test_reinstall_snapshot.py::test_a_platform_without_fcntl_runs_the_reinstall_unlocked"
+    "tests/test_reinstall_snapshot.py::test_a_platform_without_fcntl_runs_the_reinstall_unlocked",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_platform_without_fcntl_never_restores_under_a_running_reinstall",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_stopped_daemon_is_not_recorded",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_failure_after_the_cleaning_target_installed_keeps_the_new_install",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_file_that_vanishes_before_its_copy_is_skipped",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_restore_that_fails_is_set_aside_and_not_retried"
   ]
 }
