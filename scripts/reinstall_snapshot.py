@@ -91,8 +91,13 @@ def _copy(source: Path, destination: Path) -> None:
     if source.is_symlink():
         os.symlink(os.readlink(source), destination)
     elif source.is_dir():
-        shutil.copytree(source, destination, symlinks=True)
+        shutil.copytree(source, destination, symlinks=True, copy_function=_copy_file)
     else:
+        shutil.copy2(source, destination)
+
+
+def _copy_file(source: str, destination: str) -> None:
+    with contextlib.suppress(FileNotFoundError):
         shutil.copy2(source, destination)
 
 
@@ -146,7 +151,10 @@ def _take(state_dir: Path, paths: list[Path]) -> None:
     root.chmod(0o700)
     items = []
     for index, path in enumerate(paths):
-        _copy(path, root / "items" / str(index))
+        try:
+            _copy(path, root / "items" / str(index))
+        except FileNotFoundError:
+            continue
         items.append([str(path), str(index)])
     staged = root / "manifest.tmp"
     with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
@@ -154,7 +162,8 @@ def _take(state_dir: Path, paths: list[Path]) -> None:
     os.replace(staged, _manifest(state_dir))
 
 
-def _discard(state_dir: Path) -> None:
+def discard(state_dir: Path) -> None:
+    """End the snapshot: the install it guards finished, so nothing after this rolls it back."""
     _manifest(state_dir).unlink(missing_ok=True)
     _remove(snapshot_dir(state_dir))
 
@@ -216,8 +225,13 @@ def _restore(state_dir: Path) -> int:
     items, daemon = found
     displaced_dir(state_dir).mkdir(mode=0o700, exist_ok=True)
     displaced = displaced_dir(state_dir) / f"{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}"
-    moved = {str(target): _put_back(target, source, displaced) for target, source in items}
-    _discard(state_dir)
+    try:
+        moved = {str(target): _put_back(target, source, displaced) for target, source in items}
+    except Exception as exc:
+        _manifest(state_dir).replace(snapshot_dir(state_dir) / "manifest.failed")
+        _log(state_dir, {"failed": str(snapshot_dir(state_dir)), "error": str(exc)})
+        raise
+    discard(state_dir)
     _log(state_dir, {"restored": len(items), "displaced": {k: v for k, v in moved.items() if v}})
     _start_daemon(state_dir, daemon)
     return len(items)
@@ -268,16 +282,16 @@ def run(state_dir: Path, work: Callable[[], None], claude_home: Path | None = No
         except BaseException:
             _restore(state_dir)
             raise
-        _discard(state_dir)
+        discard(state_dir)
         return restored
 
 
 def recover(state_dir: Path) -> int:
     """Restore a snapshot whose reinstall died; a held lock means it is still running and is left alone."""
-    if not _manifest(state_dir).exists():
+    if fcntl is None or not _manifest(state_dir).exists():
         return 0
     try:
         with _held(state_dir, 0):
             return _restore(state_dir)
-    except OSError:
+    except LockBusy:
         return 0
