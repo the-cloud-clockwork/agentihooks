@@ -266,7 +266,7 @@ def test_registrations_without_a_readable_record_are_zero(tmp_path, body):
     ("name", "command", "timeout"),
     [
         ("claude", ["claude", "-p", "hello"], 60),
-        ("codex", ["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "hello"], 20),
+        ("codex", ["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "hello"], 60),
     ],
 )
 def test_harness_launches_headless_in_a_git_work_folder(tmp_path, monkeypatch, name, command, timeout):
@@ -366,3 +366,11 @@ def test_main_prints_the_probe_of_the_image_paths(monkeypatch, capsys):
     [(templates, root, environ)] = seen
     assert (templates, root) == (Path("/opt/probe/profiles"), Path("/home/worker/attempts"))
     assert environ == dict(os.environ) and type(environ) is dict
+
+
+@pytest.mark.feature("worker-image-probe-launch-limits")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_each_launch_limit_is_at_least_twice_its_slowest_measured_hook_registration(harness):
+    launches = json.loads(Path(__file__).with_name("launch_measurements.json").read_text())["launches"]
+    slowest = max(launch[harness] for launch in launches)
+    assert image_probe.LAUNCHES[harness][1] >= 2 * slowest

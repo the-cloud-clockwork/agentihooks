@@ -1,0 +1,10 @@
+{
+  "id": "worker-image-probe-launch-limits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-load-shard-ratio-grade",
+  "behaviour": "The worker image probe gives each harness's headless launch at least twice the slowest measured time from launch to its first SessionStart hook registration, measured in the worker image under CPU limits down to half a core, so a starved CI runner does not read a slow registration as a missing hook. Codex exec never exits on its own and always runs to its limit.",
+  "seam": "scripts.swarm_v2.image_probe.LAUNCHES against tests/contracts/image_manifest/launch_measurements.json",
+  "tests": [
+    "tests/contracts/image_manifest/test_image_probe.py::test_each_launch_limit_is_at_least_twice_its_slowest_measured_hook_registration"
+  ]
+}

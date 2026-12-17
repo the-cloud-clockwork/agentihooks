@@ -20,7 +20,7 @@ ENDPOINTS = {"AGENTIHOOKS_LEDGER_URL": "https://ledger.swarm.invalid:8765"}
 OFFLINE = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 LAUNCHES = {
     "claude": (["claude", "-p", "hello"], 60),
-    "codex": (["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "hello"], 20),
+    "codex": (["codex", "exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "hello"], 60),
 }
 HERDR_SERVER = ["herdr", "server"]
 HERDR_STATUS = ["herdr", "status", "server", "--json"]

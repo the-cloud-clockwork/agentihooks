@@ -1,0 +1,11 @@
+{
+  "measured": "seconds from launch to the first SessionStart registration, image_probe in the worker image under docker --network none --read-only with a --cpus limit; candidate images built from d2cea61834 and 1c647f2974 on 2026-12-17",
+  "launches": [
+    {"commit": "d2cea61834", "cpus": 4, "claude": 3.72, "codex": 8.34},
+    {"commit": "d2cea61834", "cpus": 1, "claude": 5.15, "codex": 10.71},
+    {"commit": "d2cea61834", "cpus": 0.5, "claude": 8.99, "codex": 21.07},
+    {"commit": "1c647f2974", "cpus": 4, "claude": 3.82, "codex": 8.44},
+    {"commit": "1c647f2974", "cpus": 1, "claude": 5.07, "codex": 11.1},
+    {"commit": "1c647f2974", "cpus": 0.5, "claude": 10.51, "codex": 24.14}
+  ]
+}
