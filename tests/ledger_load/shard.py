@@ -17,6 +17,8 @@ BUDGETED = (
     ("write_p95_s", "write_p95_s", "write p95"),
 )
 TOLERANCE_CAP = 1.10
+FAILED_CLOSED = "base exceeded the absolute budget alone"
+FAILED_CLOSED_EXIT = 3
 RUNS = ("base", "head", "base-alone", "head-alone")
 
 
@@ -132,9 +134,7 @@ def budget(base_alone: dict, head_alone: dict, tolerance: float | None) -> tuple
         )
     if base := over(base_alone, tolerance):
         return (
-            [
-                f"base exceeded the absolute budget alone ({'; '.join(base)}), so the shard fails closed: not a head regression"
-            ],
+            [f"{FAILED_CLOSED} ({'; '.join(base)}), so the shard fails closed: not a head regression"],
             f"base alone exceeded the budget within the {tolerance}x same code tolerance",
         )
     head = [f"head alone exceeded the absolute budget: {problem}" for problem in over(head_alone, tolerance)]
@@ -177,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(f"::error::{problem}")
     print(f"shard grade: {'red' if problems else 'green'}")
+    if problems and all(problem.startswith(FAILED_CLOSED) for problem in problems):
+        return FAILED_CLOSED_EXIT
     return 1 if problems else 0
 
 

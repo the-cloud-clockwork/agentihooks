@@ -268,6 +268,7 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
         '[[ "$2" != tests.ledger_load.shard ]] || PYTHONPATH="$REPO" exec "$REAL_PYTHON" "$@" --history "$HISTORY"\n'
         'run="${PWD##*/}"\n'
         '[[ "$*" != *-alone* ]] || run="$run-alone"\n'
+        '[[ "$*" != *-alone-retry* || ! -f "$MEASURES/$run-retry.measure" ]] || run="$run-retry"\n'
         'cat "$MEASURES/$run.measure"\n'
         'grep -q \'"problems": \\[\\]\' "$MEASURES/$run.measure"\n'
     )
@@ -310,3 +311,41 @@ def test_the_load_step_runs_each_side_alone_after_the_pair_and_lets_the_shard_gr
     exited = "base head base-alone" + (" head-alone" if status else "")
     assert f"the load gate exited non-zero on {exited};" in result.stdout
     assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+@pytest.mark.parametrize(("retry_read", "status"), [(0.95, 0), (1.2, 3)])
+def test_a_shard_that_failed_closed_repeats_the_runs_alone_once_and_grades_the_repeat(
+    tmp_path: Path, retry_read: float, status: int
+) -> None:
+    over = measure(read=1.2, breaches=("read server CPU held 1.20 cores over 10s, budget 1.0",))
+    measures = {
+        "base": measure(),
+        "head": measure(),
+        "base-alone": over,
+        "head-alone": measure(),
+        "base-alone-retry": measure(read=retry_read, breaches=() if retry_read < 1 else over["breaches"]),
+    }
+    result = run_load_step(tmp_path, measures)
+    assert result.returncode == status, result.stdout + result.stderr
+    assert result.stdout.count("the runs alone are repeated once under the lost runner rule") == 1
+    assert (tmp_path / "workspace/load-evidence/base-alone-first.log").read_text().count(
+        '"read_busiest_cores": 1.2'
+    ) == 1
+    assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout.rsplit("lost runner rule", 1)[1]
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_command_exits_three_only_when_failing_closed_is_the_one_problem(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recorded = tmp_path / "history.json"
+    recorded.write_text(json.dumps(HISTORY))
+    over = measure(read=1.2, breaches=("read server CPU held 1.20 cores over 10s, budget 1.0",))
+    for head, status in ((measure(), shard.FAILED_CLOSED_EXIT), (measure(60.0), 1)):
+        argv = ["--history", str(recorded)]
+        for name, text in logs(head=head, base_alone=over).items():
+            (tmp_path / f"{name}.log").write_text(text)
+            argv += [f"--{name}", str(tmp_path / f"{name}.log")]
+        assert shard.main(argv) == status
+    capsys.readouterr()

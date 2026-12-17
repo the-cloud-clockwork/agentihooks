@@ -224,22 +224,40 @@ jobs:
             [[ -s "$GITHUB_WORKSPACE/load-evidence/$side.log" ]] || missing="$missing $side"
           done
           [[ -z "$missing" ]] || { echo "::error::load gate failed on$missing"; exit 1; }
+          alone() {
+            for side in "${order[@]}"; do
+              ( cd "$side" \
+                && REDIS_URL="redis://127.0.0.1:6379/$database" \
+                AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
+                AGENTIHOOKS_HOME="$GITHUB_WORKSPACE/load-home/$side" \
+                python -m tests.ledger_load.memory \
+                --folder "$GITHUB_WORKSPACE/load-evidence/$side-alone$1" \
+                --base "$BUDGETS" 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" ) || exited+=("$side-alone")
+              database=$((database + 1))
+            done
+          }
+          grade() {
+            [[ ${#exited[@]} -eq 0 ]] || echo "the load gate exited non-zero on ${exited[*]}; the shard grade below decides the pair"
+            ( cd head && python -m tests.ledger_load.shard --exited "${exited[@]}" \
+              --base "$GITHUB_WORKSPACE/load-evidence/base.log" --head "$GITHUB_WORKSPACE/load-evidence/head.log" \
+              --base-alone "$GITHUB_WORKSPACE/load-evidence/base-alone.log" \
+              --head-alone "$GITHUB_WORKSPACE/load-evidence/head-alone.log" )
+          }
+          alone ""
+          status=0
+          grade || status=$?
+          [[ "$status" -eq 3 ]] || exit "$status"
+          echo "::notice::base alone exceeded the budget, so the runs alone are repeated once under the lost runner rule"
           for side in "${order[@]}"; do
-            ( cd "$side" \
-              && REDIS_URL="redis://127.0.0.1:6379/$database" \
-              AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
-              AGENTIHOOKS_HOME="$GITHUB_WORKSPACE/load-home/$side" \
-              python -m tests.ledger_load.memory \
-              --folder "$GITHUB_WORKSPACE/load-evidence/$side-alone" \
-              --base "$BUDGETS" 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" ) || exited+=("$side-alone")
-            database=$((database + 1))
+            mv "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" "$GITHUB_WORKSPACE/load-evidence/$side-alone-first.log"
           done
-          [[ ${#exited[@]} -eq 0 ]] || echo "the load gate exited non-zero on ${exited[*]}; the shard grade below decides the pair"
-          cd head
-          python -m tests.ledger_load.shard --exited "${exited[@]}" \
-            --base "$GITHUB_WORKSPACE/load-evidence/base.log" --head "$GITHUB_WORKSPACE/load-evidence/head.log" \
-            --base-alone "$GITHUB_WORKSPACE/load-evidence/base-alone.log" \
-            --head-alone "$GITHUB_WORKSPACE/load-evidence/head-alone.log"
+          kept=()
+          for run in "${exited[@]}"; do
+            [[ "$run" == *-alone ]] || kept+=("$run")
+          done
+          exited=("${kept[@]}")
+          alone "-retry"
+          grade
       - name: Stop Redis
         if: always()
         run: redis-cli -p 6379 shutdown nosave || true

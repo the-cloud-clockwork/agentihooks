@@ -2,7 +2,7 @@
   "id": "ledger-load-shard-ratio-grade",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-load-shard-ratio-grade",
-  "behaviour": "Each hierarchy CPU load shard grades head against a base of the same architecture, the previous dev head or the merge base, measured on the same runner: the side by side head over base server CPU per request ratio stays within a bound computed from recorded same code pairs, write p95 side by side is reported and not graded, head faults and unexplained gate exits are always red, and the absolute budget, whose constants come only from the pinned commit, grades the runs taken alone within a tolerance computed from recorded same code runs alone and capped at 1.10: red when head alone exceeds it, failed closed when base alone does.",
+  "behaviour": "Each hierarchy CPU load shard grades head against a base of the same architecture, the previous dev head or the merge base, measured on the same runner: the side by side head over base server CPU per request ratio stays within a bound computed from recorded same code pairs, write p95 side by side is reported and not graded, head faults and unexplained gate exits are always red, and the absolute budget, whose constants come only from the pinned commit, grades the runs taken alone within a tolerance computed from recorded same code runs alone and capped at 1.10: red when head alone exceeds it, failed closed when base alone does, with the runs alone repeated once under the lost runner rule.",
   "seam": "The load gate measure line, the shard grader command and the hierarchy CPU proof load step",
   "tests": [
     "tests/ledger_load/test_shard.py::test_base_alone_in_budget_and_head_alone_regressed_is_red",
@@ -23,6 +23,8 @@
     "tests/ledger_load/test_shard.py::test_the_gate_measures_server_cpu_per_completed_request",
     "tests/ledger_load/test_shard.py::test_the_command_prints_its_grading_and_fails_only_on_problems",
     "tests/ledger_load/test_shard.py::test_the_load_step_runs_each_side_alone_after_the_pair_and_lets_the_shard_grade_decide",
+    "tests/ledger_load/test_shard.py::test_a_shard_that_failed_closed_repeats_the_runs_alone_once_and_grades_the_repeat",
+    "tests/ledger_load/test_shard.py::test_the_command_exits_three_only_when_failing_closed_is_the_one_problem",
     "tests/ledger_load/test_paired.py::test_the_paired_measure_is_the_side_by_side_one_not_the_lone_repeat",
     "tests/ledger_load/test_paired.py::test_the_grade_job_margin_is_computed_from_the_recorded_same_code_runs"
   ]
