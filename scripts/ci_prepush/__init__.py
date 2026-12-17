@@ -276,10 +276,12 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
-    steps.extend(_type_step(root, base, merge_base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
 
-    if local_tests_allowed() and (tests := tests_for(root, changed(root, base))):
+    if not local_tests_allowed():
+        return steps
+    steps.extend(_type_step(root, base, merge_base, grade))
+    if tests := tests_for(root, changed(root, base)):
         steps.append(("tests", [python, "-m", "pytest", "-n", WORKERS, "--dist", "loadgroup", "-q", *tests]))
     return steps
 

@@ -953,7 +953,12 @@ class TestDetectVenv:
         monkeypatch.setattr(install, "_detect_venv", lambda: broken)
         monkeypatch.setattr(install.sys, "executable", str(working))
         probed: list[Path] = []
-        monkeypatch.setattr(install, "_python_can_import_hooks", lambda p: probed.append(Path(p)) or Path(p) == working)
+
+        def probe(python: Path) -> bool:
+            probed.append(Path(python))
+            return Path(python) == working
+
+        monkeypatch.setattr(install, "_python_can_import_hooks", probe)
         assert install._resolve_hooks_python() == working
         assert probed == [broken, working]
 
