@@ -26,7 +26,8 @@ Every stage takes `--dry-run`, which prints each command and writes nothing. Ove
 `--no-harden`. Defaults follow the operator's effort rule: scouts 5 opus high, fixers 5 opus high, critics 3
 fable high, hardening on. A stage above high runs only with the operator's own words in `--effort-words`; the
 script refuses before any write without them, raises the swarm effort range to that stage's effort, and records
-the words in the crew state, the canon seat note and the intent cron. Later stages keep the layout saved at
+the words in the crew state, the canon seat note and the intent cron. The order quote keeps its words verbatim, max
+included, but every stage launches at xhigh at most: the script holds a max stage at xhigh. Later stages keep the layout saved at
 launch; flags given on a later call override it
 for that call. Pass the operator's words with `--quote` when he asked for the crew; otherwise the
 script quotes his standing order for this skill.
@@ -34,8 +35,8 @@ script quotes his standing order for this skill.
 ## When
 
 - **Two hours on one problem.** One problem is still unsolved after two hours, or the operator asks.
-- **One hour is troubleshooting mode first.** A blocker of one category lasting one hour puts you in
-  troubleshooting mode and you fix it yourself (the bundle's troubleshooting mode rule). When that fix has
+- **One hour is an expert first.** After one hour blocked on one category, launch an expert at xhigh to
+  fix it; the master codes it itself only under the operator's allow-master-coding. When the expert has
   not solved it by the two hour mark, launch this crew. Both triggers hold; the crew is the second step.
 
 ## Steps

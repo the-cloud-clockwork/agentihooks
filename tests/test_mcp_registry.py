@@ -38,7 +38,7 @@ class TestMCPRegistry:
         assert isinstance(CATEGORY_MODULES, dict)
         assert len(CATEGORY_MODULES) > 0
 
-    def test_known_categories(self):
+    def test_known_categories(self) -> None:
         """Only the agentihooks-native categories are registered."""
         from hooks.mcp._registry import CATEGORY_MODULES
 
@@ -52,6 +52,7 @@ class TestMCPRegistry:
             "culture",
             "agents",
             "plans",
+            "doctrine",
             "workflows",
         }
 

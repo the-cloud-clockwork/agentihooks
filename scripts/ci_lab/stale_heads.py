@@ -9,6 +9,7 @@ that named no branch asks for, which intake refuses and the first pass retires, 
 counts it.
 """
 
+import subprocess
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -16,6 +17,8 @@ from urllib.parse import urlencode, urlsplit
 import requests
 
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
+from scripts.ci_lab.outcomes import UNSERVED
+from scripts.ci_lab.queue import Job, Queue
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import PLANT_PREFIX
 from scripts.github_app import GitHubAppAuth
@@ -108,6 +111,20 @@ def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, t
         for run, origin in origins.items()
         if _plain(origin) and origin["repo"] in wanted and origin["head"] not in wanted[origin["repo"]]
     }
+
+
+def retire_unserved(queue: Queue, reachable: Callable[[str, str], bool], job: Job, repo: str, head: str) -> None:
+    """Retire a finished unserved job only when no ref GitHub serves reaches its head, so a head nobody wants is never
+    leased again; on a head still wanted, or when the refs cannot be read, the job fails its gate closed and stays
+    retryable."""
+    if job.outcome != UNSERVED:
+        return
+    try:
+        wanted = reachable(repo, head)
+    except (subprocess.SubprocessError, OSError):
+        return
+    if not wanted:
+        queue.retire([job.id])
 
 
 def twin(origin: Mapping[str, Any], other: Mapping[str, Any]) -> bool:

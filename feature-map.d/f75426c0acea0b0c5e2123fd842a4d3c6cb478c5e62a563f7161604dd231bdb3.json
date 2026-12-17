@@ -1,0 +1,23 @@
+{
+  "id": "profile-disclosure-start-persona",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "A chain whose profile.yml files declare disclosure renders a start persona of the identity block, the declared start docs, the role layer (package role and bundle role CLAUDE.md and their rules), path scoped rules, an on demand index naming the read command and the binding canary, under 20,000 characters; every other doc is written whole under the home doctrine folder and reads back byte equal to its source; Codex reads the same persona and doctrine with no raised project_doc_max_bytes; the home stays fresh until its doctrine folder is gone.",
+  "seam": "scripts.profiles.render.render_claude and render_codex, scripts.profiles.doctrine.read, index and record on the rendered home",
+  "tests": [
+    "tests/profiles/test_disclosure.py::test_the_start_persona_holds_the_floors_the_role_and_the_index_only",
+    "tests/profiles/test_disclosure.py::test_persona_only_writes_sources_and_preserves_scratch_doctrine",
+    "tests/profiles/test_disclosure.py::test_deferred_profiles_keep_their_source_markers",
+    "tests/profiles/test_disclosure.py::test_crlf_rules_stay_inline_and_sections_keep_source_bytes",
+    "tests/profiles/test_disclosure.py::test_doctrine_damage_invalidates_the_home",
+    "tests/profiles/test_disclosure.py::test_targets_share_one_home_and_repair_a_redirected_index",
+    "tests/profiles/test_disclosure.py::test_disclosed_codex_master_keeps_its_wait_protocol",
+    "tests/profiles/test_disclosure.py::test_codex_cap_uses_the_final_master_bytes",
+    "tests/profiles/test_disclosure.py::test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable",
+    "tests/profiles/test_disclosure.py::test_every_on_demand_doc_reads_back_byte_equal_to_its_source",
+    "tests/profiles/test_disclosure.py::test_a_disclosed_home_stays_fresh_until_its_doctrine_is_gone",
+    "tests/profiles/test_disclosure.py::test_codex_reads_the_same_persona_and_doctrine_without_a_raised_ceiling",
+    "tests/profiles/test_disclosure.py::test_copilot_keeps_the_same_doctrine_and_repairs_its_link",
+    "tests/profiles/test_disclosure.py::test_codex_raises_the_ceiling_for_a_large_utf8_persona"
+  ]
+}

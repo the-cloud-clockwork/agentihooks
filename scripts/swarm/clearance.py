@@ -3,7 +3,7 @@
 import os
 from typing import Any
 
-from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SwarmError
+from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SLAVE, SwarmError
 
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
 
@@ -22,7 +22,7 @@ def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
 def _live_master(store: Any, who: Any) -> bool:
     name = store.names.resolve(who.name)
     return any(
-        a.lane == MASTER and a.state != "finished" and a.name == name
+        a.lane in (MASTER, SLAVE) and a.state != "finished" and a.name == name
         for other in store.slugs()
         for a in store.agents(other)
     )

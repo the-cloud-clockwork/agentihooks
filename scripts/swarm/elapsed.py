@@ -1,8 +1,8 @@
 """Tick thresholds read as time since the event that started them, never as a count of passes.
 
-The old counts assumed a one minute pass. Half a pass of slack absorbs scheduling jitter, so a one minute cadence
-keeps the old pass counts and a slower cadence acts at its first pass at or after the same wall time. Event starts
-live in their own keys beside the agent row, so the row stays readable by older strict readers.
+The old counts assumed sixty second passes. Half that unit of slack absorbs scheduling jitter, so a sixty second
+cadence keeps the old pass counts and a slower cadence acts at its first pass at or after the same wall time. Event
+starts live in their own keys beside the agent row, so the row stays readable by older strict readers.
 """
 
 from typing import Any
@@ -19,7 +19,7 @@ def reached(elapsed_ms: int, limit_ms: int) -> bool:
 
 
 def passes(elapsed_ms: int) -> int:
-    """The one minute passes an observation begun ``elapsed_ms`` ago spans, the first observation counting as one."""
+    """The sixty second units an observation begun ``elapsed_ms`` ago spans, the first observation counting as one."""
     return max(1, (elapsed_ms + SLACK_MS) // PASS_MS + 1)
 
 

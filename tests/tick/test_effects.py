@@ -134,6 +134,8 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "slave-seats": frozenset({"coordination", "inbox", "ledger", "processes", "runtime", "source_control"}),
         "freeze expiry": frozenset({"ledger"}),
         "instruction expiry": frozenset({"coordination", "host"}),
+        "delivery week": frozenset({"host"}),
+        "hold expiry": frozenset({"host"}),
     }
 
 

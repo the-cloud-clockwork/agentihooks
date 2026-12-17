@@ -210,7 +210,7 @@ def test_normal_findings_pass_sends_no_duplicate_alarm(stalled):
         "verdict": None,
     }
     sent = ledger_events.findings_pass(inbox, store, "sw", alarms(stalled) + [other])
-    assert sent == ["told master@sw: finding:idle/worker:0"]
+    assert sent == ["told master@sw: idle rose to 1"]
     assert len(loop_free(inbox.pending_mail("master@sw"))) == 2
 
 

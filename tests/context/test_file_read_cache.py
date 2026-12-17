@@ -213,6 +213,27 @@ def test_partial_read_still_refuses_delivered_lines(partial_read: dict[str, Any]
         on_pre_tool_use({**partial_read, "tool_input": {**partial_read["tool_input"], **extra}})
 
 
+@pytest.mark.feature("first-read-pending-brief-reread")
+def test_the_pending_saved_brief_is_never_refused_as_already_read(
+    partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.hook_manager import BlockAction, on_post_tool_use, on_pre_tool_use
+    from scripts.gates import first_read
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "agentihooks"))
+    on_post_tool_use(partial_read)
+    reread = {**partial_read, "tool_input": {**partial_read["tool_input"], "offset": 1, "limit": 402}}
+    with pytest.raises(BlockAction, match="already in context"):
+        on_pre_tool_use(reread)
+    pending = first_read.marker_path("partial-opening").parent / ".pending" / "partial-opening"
+    pending.parent.mkdir(parents=True)
+    pending.write_text(str(Path(partial_read["tool_input"]["file_path"]).resolve()))
+    on_pre_tool_use(reread)
+    pending.write_text(str(tmp_path / "another-brief.txt"))
+    with pytest.raises(BlockAction, match="already in context"):
+        on_pre_tool_use(reread)
+
+
 @pytest.mark.parametrize(
     "failure",
     [

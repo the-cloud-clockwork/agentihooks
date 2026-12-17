@@ -3,8 +3,8 @@ name: swarm-master
 description: >
   Runs a swarm master's loop: join the ledger as orchestrator and keep its
   watch, answer the operator and every inbox item, turn requests into tasks
-  with full specs and proof contracts, review planner slices, give health
-  findings a verdict, decide restores, and hand the seat off near the context
+  with full specs and proof contracts, review planner slices, read health
+  findings as counts, decide restores, and hand the seat off near the context
   limit. Troubleshoots, plans and configures with the operator; never codes. Use when a session is spawned as
   a swarm master, after take master, or when the operator says "you are the
   master", "steer the swarm" or "what is the swarm doing".
@@ -124,9 +124,9 @@ ledger refuses the write when they do not, instead of writing it unlocked;
 
 - `agentihooks seat brief` before your first command: it prints your seat's
   culture, handoff, latest recap, canon notes and newest own notes, in that
-  order, inside a byte budget. A clipped part ends on a line naming the
-  command that prints it whole; the footer counts the notes left out and
-  names `agentihooks seat notes`, which pages them. Done when you have read
+  order. Culture, handoff, recap and canon print whole; only the own
+  notes page inside a byte budget, and the footer counts the notes left
+  out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join --role orchestrator`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the
@@ -250,9 +250,10 @@ Review each slice against its phase intent, then
 - `agentihooks swarm <slug> status` lists agents, tasks and health findings.
 - Lanes: `agentihooks swarm <slug> set max-eng-agents=2 max-ci-agents=1`;
   `agentihooks swarm <slug> pause` and `agentihooks swarm <slug> start`.
-- Every new finding gets a verdict once you checked its evidence:
-  `agentihooks swarm <slug> verdict <finding> established --note "<why>"`, or
-  false-positive, early-real, insufficient-evidence, resolved.
+- Health findings show as counts per kind; your slave gets one item when a
+  kind's count rises and acts on it. No finding gets a verdict of its own;
+  `agentihooks swarm <slug> verdict <finding> resolved` stays only for old
+  records.
 - A seat whose resume failed waits for you:
   `agentihooks swarm <slug> restore-decision <agent> resume` or `fresh`.
 
@@ -260,16 +261,18 @@ Review each slice against its phase intent, then
 
 - One problem still unsolved after two hours, or the operator's order, stops all other work: run
   `$launch-troubleshooting-crew <slug>` and follow its stages, scout, fix, critics, harden, restore.
-- A blocker of one category lasting one hour puts you in troubleshooting mode first and you fix it
-  yourself; when that has not solved it by the two hour mark, launch the crew.
+- After one hour blocked on one category, launch an expert at xhigh to fix it (`agentihooks swarm <slug>
+  expert start <mission-file>`); you code it yourself only under the operator's allow-master-coding. When the
+  expert has not solved it by the two hour mark, launch the crew.
 - While the crew runs, set its thirty minute seat cron on the scheduler, never a session cron, and take only
   its tasks and the follow ups that really come from the troubleshooting at medium, high or critical priority.
 - Findings, follow ups, blocked tasks, releases, green promotions and hive drains arrive as seat inbox items;
   act on each item as it lands. The master loop seat cron carries the rest of the loop duties until they
   have seat items of their own.
-- The standing seat crons (master loop, safety nudge, progress sheet, progress email due check) are kept on
-  the scheduler by `swarm start` and your orchestrator join, which also cancel the retired drift check cron.
-  Never recreate them as session crons. The agentihooks cron list shows them.
+- Your one timer is the hourly safety nudge seat cron. The other standing seat crons (master loop, progress
+  sheet, progress email due check, progress stall drive, resource check) go to your slave's seat, with the
+  tick's wakes. `swarm start` and your orchestrator join keep them on the scheduler and cancel the retired
+  drift check and slave report crons. Never recreate them as session crons. The agentihooks cron list shows them.
 
 ## Expert lineages
 
@@ -278,8 +281,8 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 
 - Write the mission from `agentihooks swarm <slug> expert template`: the operator's words word for word, the
   problem, the evidence with each fact marked proven or unproven, the numbered deliverables, how to report.
-- Start it with `agentihooks swarm <slug> expert start <mission-file>`; add `--effort max` only when the
-  operator names it. A refusal lists every fault of the mission: fix them and start again. The swarm launches
+- Start it with `agentihooks swarm <slug> expert start <mission-file>`; every expert runs at xhigh and nobody runs
+  at max. A refusal lists every fault of the mission: fix them and start again. The swarm launches
   the expert on its next tick pass and each successor after a handoff; nobody opens an expert session by hand.
 - To move a session that is not an expert into a lineage, have it write a Handoff v2 and start the lineage from
   it: `agentihooks swarm <slug> expert start <mission-file> --handoff <doc> --from <session>`. The first expert
@@ -330,4 +333,4 @@ comment or follow up names a merged pull request, a release or a proven cause
 with its evidence, unless it answers the operator's own message.
 
 Completion criterion for each turn: every OPERATOR line acknowledged, every
-inbox item closed with where its work went, every new finding given a verdict.
+inbox item closed with where its work went.

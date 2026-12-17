@@ -1,0 +1,36 @@
+rules:
+  - id: first-read-brief-opening-recognizer
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A seat brief opens with its Seat header, the no seat line or a master seat's checkpoint block. The first
+      read gate recognises a brief in _brief_output alone, and that test must accept CHECKPOINT_HEADER: a
+      recognizer without it, or a second test of BRIEF_HEADER elsewhere, leaves a saved master brief unread
+      and its seat refused every tool.
+    paths:
+      include:
+        - scripts/gates/first_read.py
+        - '**/first-read-brief-opening-recognizer*.py'
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def $RECOGNIZER(...):
+                  ...
+          - metavariable-regex:
+              metavariable: $RECOGNIZER
+              regex: ^_brief_output(?:_(?:bad|good))?$
+          - pattern-not: |
+              def $RECOGNIZER(...):
+                  ...
+                  return <... CHECKPOINT_HEADER ...>
+      - patterns:
+          - pattern: BRIEF_HEADER.$METHOD(...)
+          - pattern-not-inside: |
+              def _brief_output(...):
+                  ...
+          - pattern-not-inside: |
+              def _brief_output_bad(...):
+                  ...
+          - pattern-not-inside: |
+              def _brief_output_good(...):
+                  ...

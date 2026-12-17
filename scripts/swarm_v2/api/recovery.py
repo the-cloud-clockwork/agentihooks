@@ -6,7 +6,7 @@ from threading import Lock
 from redis.exceptions import RedisError
 
 from scripts.hive import auth
-from scripts.swarm.store import MASTER, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 from scripts.swarm_v2.auth_context import GrantRefused
 from scripts.swarm_v2.kubernetes.failures import CHOICES, RESUME, Recovery
 from scripts.swarm_v2.runtime.commands import Role
@@ -92,7 +92,7 @@ class RecoveryAPI:
         if not isinstance(name, str) or not name or not self._bound(token, name):
             raise GrantRefused("unauthenticated", "the credential is not bound to this swarm and caller")
         if not any(
-            agent.name == name and agent.lane == MASTER and agent.state != "finished"
+            agent.name == name and agent.lane in (MASTER, SLAVE) and agent.state != "finished"
             for agent in self.store.agents(self.slug)
         ):
             raise GrantRefused("forbidden_scope", "only the master or operator can choose resume or fresh")

@@ -505,6 +505,82 @@ def test_kubectl_get_secret_forms_that_print_no_value_pass(command: str) -> None
     assert decide({"tool_name": "Bash", "tool_input": {"command": command}}) is None
 
 
+EVENT_STREAMS_THAT_PRINT_EXEC = [
+    "docker events",
+    "docker system events",
+    "docker events --since 10m",
+    "docker events --filter container=redis",
+    "docker events --filter type=container",
+    "docker events -f type=container -f container=redis",
+    "docker events --filter event=exec_start",
+    "docker events --filter event=start --filter event=exec_create",
+    "docker events --filter=event=exec_die",
+    "docker events -f 'event=exec_detach' -f event=die",
+    "docker events --since 5m \\\n  --filter type=container",
+    "docker --context prod events",
+    "docker -H tcp://host:2375 events --filter type=container",
+    '"docker" events --filter event=start --filter event=exec_start',
+    "docker.exe events",
+    "/usr/bin/docker events|head",
+    "sudo docker events",
+    "docker events --filter event=start -fevent=exec_start",
+    'docker events --filter event=start --filter ev"ent"=exec_start',
+    "docker events --filter event=start --filter ''event=exec_start''",
+    "docker events --filter event=start --filter event\\=exec_start",
+    "docker events --filter event=start --filter 'event'=exec_start",
+    "docker events --filter event=start --filter event=$(printf exec_start)",
+    "docker events --filter event=start --filter event=$E",
+    "docker events --filter event=start --filter event=`printf exec_start`",
+    "DOCKER EVENTS --FILTER EVENT=EXEC_START",
+    "docker events --filter event=start -f=event=exec_start",
+    "docker events --filter event=start >/dev/null --filter event=exec_start",
+    "docker events --filter event=start > /tmp/out --filter event=exec_start",
+    "docker events --filter event=start 2>&1 --filter event=exec_start",
+    "docker events --filter event=start --filter >/dev/null event=exec_start",
+    "docker events --filter event=start --filter > /dev/null event=exec_start",
+    "docker events --filter event=start -f 2>/dev/null event=exec_start",
+    "$D events --filter type=container",
+    '"$(command -v docker)" events --filter type=container',
+]
+EVENT_STREAMS_FILTERED_TO_LIFECYCLE = [
+    "docker events --filter event=start --filter event=die --filter event=health_status",
+    "docker events --filter event=die",
+    "docker system events -f event=oom -f event=kill -f event=restart",
+    "docker events --filter type=container --filter event=stop --filter event=create --filter event=destroy",
+    "docker events --filter 'event=start' --since 1h",
+    "docker --context prod events -fevent=die",
+    "docker system events --filter=event=health_status",
+    "docker events -f=event=start 2>&1",
+    "docker events --filter event=die > /tmp/lifecycle.log",
+    "docker events --filter event=start&",
+]
+EVENTS_REFUSAL = block(
+    "streaming container events, whose exec and healthcheck entries print full command lines with their arguments "
+    "(docker events)",
+    KIND_ENVIRONMENT,
+)
+
+
+def _wrapped(command: str) -> list[str]:
+    return [command, f"ssh anton '{command}'", f"ssh -p 22 anton {command}", f"cd /srv && {command} | head -5"]
+
+
+@pytest.mark.feature("credential-guard-refuses-exec-event-streams")
+@pytest.mark.parametrize("command", EVENT_STREAMS_THAT_PRINT_EXEC)
+def test_an_event_stream_that_may_print_exec_command_lines_is_refused_locally_and_over_ssh(command: str) -> None:
+    for form in _wrapped(command):
+        reason = decide({"tool_name": "Bash", "tool_input": {"command": form}})
+        assert reason is not None and reason.startswith(EVENTS_REFUSAL), form
+        assert "docker events --filter event=start --filter event=die --filter event=health_status" in reason
+
+
+@pytest.mark.feature("credential-guard-refuses-exec-event-streams")
+@pytest.mark.parametrize("command", EVENT_STREAMS_FILTERED_TO_LIFECYCLE)
+def test_an_event_stream_filtered_to_lifecycle_events_passes_locally_and_over_ssh(command: str) -> None:
+    for form in _wrapped(command):
+        assert decide({"tool_name": "Bash", "tool_input": {"command": form}}) is None, form
+
+
 GET_NON_SECRET_DIAGNOSTICS = [
     "kubectl get pod mypod -n ns -o jsonpath='{.status.phase}'",
     "kubectl get pods -n ns -o custom-columns=NAME:.metadata.name,STATUS:.status.phase",

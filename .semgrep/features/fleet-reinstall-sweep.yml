@@ -1,0 +1,19 @@
+rules:
+  - id: feature-fleet-reinstall-sweep
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-16: the fleet reinstall sweep reads its repos from the current rendered
+      homes' sources manifests (hooks.lifecycle.reinstall.repo_set), the same repos the profile
+      binding reports as revisions, never by naming them. A literal fleet repo name in the
+      sweep's own module is the hand list the operator's order forbade.
+    pattern-either:
+      - pattern: '"agentibrain-kernel"'
+      - pattern: "'agentibrain-kernel'"
+      - pattern: '"agentihooks-bundle"'
+      - pattern: "'agentihooks-bundle'"
+    paths:
+      include:
+        - /hooks/lifecycle/reinstall.py
+        - /scripts/reinstall_cli.py
+        - "*.test.py"

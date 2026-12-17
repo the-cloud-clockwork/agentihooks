@@ -108,9 +108,9 @@ def test_the_expert_lane_mounts_the_expert_profile_when_its_task_names_none(
 
 
 @pytest.mark.parametrize("configured", [("low", "medium"), ("medium", "xhigh"), ("max", "max")])
-def test_the_expert_launch_range_is_xhigh_to_max_whatever_the_swarm_range(configured: tuple[str, str]) -> None:
+def test_the_expert_launch_range_is_xhigh_whatever_the_swarm_range(configured: tuple[str, str]) -> None:
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min=configured[0], effort_max=configured[1])
-    assert effort_range.bounds(config, "expert") == ("xhigh", "max")
+    assert effort_range.bounds(config, "expert") == ("xhigh", "xhigh")
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
@@ -126,8 +126,8 @@ def test_a_fresh_expert_launch_runs_claude_code_on_fable_at_xhigh(
 @pytest.mark.parametrize(
     "wanted,swarm_range,launched",
     [
-        ("max", ("medium", "xhigh"), "max"),
-        ("max", ("low", "medium"), "max"),
+        ("max", ("medium", "xhigh"), "xhigh"),
+        ("max", ("low", "medium"), "xhigh"),
         ("xhigh", ("max", "max"), "xhigh"),
         ("", ("max", "max"), "xhigh"),
         ("high", ("low", "high"), "xhigh"),
@@ -139,7 +139,7 @@ def test_the_lineage_effort_decides_the_launch_effort_whatever_the_swarm_range(
     task = {**TASK, "expert_effort": wanted}
     seen = _launch(tmp_path, monkeypatch, task, effort_min=swarm_range[0], effort_max=swarm_range[1])
     assert _passed(seen["argv"]) == ["--model", "fable", "--effort", launched]
-    assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == "xhigh:max"
+    assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == "xhigh:xhigh"
 
 
 def test_a_lane_setting_or_an_environment_default_never_moves_an_expert_launch(
@@ -148,13 +148,13 @@ def test_a_lane_setting_or_an_environment_default_never_moves_an_expert_launch(
     env = {"AGENTIHOOKS_CLAUDE_MODEL": "opus", "AGENTIHOOKS_CLAUDE_EFFORT": "low"}
     lanes = {"expert": {"model": "sonnet", "effort": "medium"}}
     seen = _launch(tmp_path, monkeypatch, {**TASK, "expert_effort": "max"}, env=env, lanes=lanes)
-    assert _passed(seen["argv"]) == ["--model", "fable", "--effort", "max"]
+    assert _passed(seen["argv"]) == ["--model", "fable", "--effort", "xhigh"]
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     "saved_model,saved_effort,wanted,launched",
-    [("opus", "medium", "max", "max"), ("sonnet", "max", "", "xhigh"), ("fable", "low", "xhigh", "xhigh")],
+    [("opus", "medium", "max", "xhigh"), ("sonnet", "max", "", "xhigh"), ("fable", "low", "xhigh", "xhigh")],
 )
 def test_a_successor_launches_fable_at_the_lineage_effort_whatever_its_predecessor_ran(
     tmp_path: Path,
@@ -179,7 +179,7 @@ def test_a_quota_transfer_with_no_saved_launch_still_launches_the_pin(
     task = {**TASK, "expert_effort": "max", "handoff": "# Expert handoff", "handoff_envelope": envelope}
     argv = _launch(tmp_path, monkeypatch, task)["argv"]
     assert _flag(argv, "--agent") == "claude"
-    assert _passed(argv) == ["--model", "fable", "--effort", "max"]
+    assert _passed(argv) == ["--model", "fable", "--effort", "xhigh"]
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
@@ -219,7 +219,7 @@ def test_the_profile_an_expert_task_carries_wins_over_a_lane_profile_setting(
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     "recorded_model,recorded_effort,launched",
-    [("fable", "max", "max"), ("opus", "medium", "xhigh"), ("claude-fable-5-2", "xhigh", "xhigh")],
+    [("fable", "max", "xhigh"), ("opus", "medium", "xhigh"), ("claude-fable-5-2", "xhigh", "xhigh")],
 )
 def test_a_resumed_expert_relaunches_fable_inside_its_pin(
     tmp_path: Path, recorded_model: str, recorded_effort: str, launched: str

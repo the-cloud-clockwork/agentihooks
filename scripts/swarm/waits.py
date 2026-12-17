@@ -1,6 +1,6 @@
 """Checked waits: a swarm agent waits on its pull request's checks, a reply to an inbox item or another task.
 
-`swarm wait --on KIND TARGET` records the wait; the minute tick ends it when the thing resolves and tells the agent
+`swarm wait --on KIND TARGET` records the wait; the tick ends it when the thing resolves and tells the agent
 through its inbox, which the wake ladder delivers. A bare minutes wait, checked by nothing, lasts at most an hour.
 """
 

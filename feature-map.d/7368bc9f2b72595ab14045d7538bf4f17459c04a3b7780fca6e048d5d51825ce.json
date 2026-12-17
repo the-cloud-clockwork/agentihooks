@@ -1,0 +1,16 @@
+{
+  "id": "lab-unserved-commit-retires",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/chat/c569961d7856",
+  "behaviour": "A lab unit whose commit the remote no longer serves (git names the commit as not our ref or an unadvertised object) ends at its first fetch failure: Mirror.fetch raises Unserved and the worker completes the lease as unserved instead of crashing it to reap and lease again. Unserved fails its gate closed, never neutral, and the store keeps no verdict for it. The scheduler retires the job only when no ref GitHub serves reaches its head (a head nobody wants), and the enqueue script never restarts a retired unserved job; on a head GitHub still wants (an open pull request head, a branch head or the dev head), or when its refs cannot be read, the job stays retryable, so the next enqueue of the head grades it again. Any other fetch failure keeps the crash and reap path.",
+  "seam": "scripts.ci_lab.worktrees.Mirror.fetch, scripts.ci_lab.worker.Worker._unit, scripts.ci_lab.stale_heads.retire_unserved from Scheduler._finished and the queue enqueue script",
+  "tests": [
+    "tests/ci_lab/test_worker.py::test_a_unit_whose_commit_the_remote_no_longer_serves_completes_as_unserved_at_the_first_fetch",
+    "tests/ci_lab/test_worktrees.py::test_fetch_of_a_sha_the_remote_does_not_serve_raises_unserved",
+    "tests/ci_lab/test_worktrees.py::test_fetch_from_a_remote_that_cannot_be_reached_is_not_unserved",
+    "tests/ci_lab/test_scheduler_lost_unit.py::test_an_unserved_unit_on_a_head_github_still_wants_fails_closed_and_stays_retryable",
+    "tests/ci_lab/test_scheduler_lost_unit.py::test_an_unserved_unit_on_a_head_nobody_wants_is_retired",
+    "tests/ci_lab/test_scheduler_lost_unit.py::test_a_retired_unserved_unit_is_not_restarted_when_its_head_is_enqueued_again",
+    "tests/ci_lab/test_scheduler_lost_unit.py::test_an_unserved_unit_whose_head_refs_cannot_be_read_fails_closed_and_stays_retryable"
+  ]
+}

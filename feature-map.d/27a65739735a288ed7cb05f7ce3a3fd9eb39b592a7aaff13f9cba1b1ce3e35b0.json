@@ -1,0 +1,10 @@
+{
+  "id": "first-read-pending-brief-reread",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
+  "behaviour": "The file read cache never refuses a Read of the saved seat brief the first read gate still waits for, so a page that did not count can be read again; any other file, and a brief that is no longer the session's pending one, is still refused once its lines are in context.",
+  "seam": "hooks.context.file_read_cache.check_and_block_redundant_read through hooks.hook_manager.on_pre_tool_use, with scripts.gates.first_read.pending_read",
+  "tests": [
+    "tests/context/test_file_read_cache.py::test_the_pending_saved_brief_is_never_refused_as_already_read"
+  ]
+}

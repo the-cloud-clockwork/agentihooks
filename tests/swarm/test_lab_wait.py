@@ -287,6 +287,48 @@ def test_a_lab_grade_whose_every_grade_a_newer_head_replaced_ends_the_wait(
     assert tick.told() == [notice(outcome)]
 
 
+EXPIRED = {"run": "r0", "head": SHA, "expired": True}
+
+
+@pytest.mark.parametrize("found", [[EXPIRED], [EXPIRED, grade(None, superseded=True)]])
+@pytest.mark.feature("lab-grade-expiry")
+def test_a_lab_grade_whose_state_the_lab_expired_ends_the_wait_as_closed(
+    tick: Any,  # noqa: F811
+    lab: dict[str, Any],
+    found: list[dict[str, Any]],
+) -> None:
+    lab["grades"] = found
+    hold_grade(tick)
+    outcome = f"lab grade {GRADE}, closed; the lab expired its grade state, so read its check runs on GitHub"
+    assert tick.end() == [f"ended the wait of {ME}: {outcome}"]
+    assert idle.wait(tick.store.redis, "sw", ME) is None
+    assert tick.told() == [notice(outcome)]
+
+
+@pytest.mark.parametrize(
+    ("found", "outcome"),
+    [([EXPIRED, grade(None)], ""), ([EXPIRED, grade("success")], f"lab grade {GRADE}, now green")],
+)
+@pytest.mark.feature("lab-grade-expiry")
+def test_an_expired_grade_beside_a_newer_grade_of_its_head_leaves_the_newer_one_to_decide(
+    lab: dict[str, Any], found: list[dict[str, Any]], outcome: str
+) -> None:
+    lab["grades"] = found
+    assert lab_wait.grade_resolution(GRADE) == outcome
+
+
+@pytest.mark.feature("lab-grade-expiry")
+def test_a_publish_waits_on_the_newest_grade_and_skips_one_whose_state_the_lab_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import publish
+
+    answer = {"grades": [{"run": "r1", "conclusion": "success"}, EXPIRED]}
+    monkeypatch.setattr(publish, "read_grade", lambda _: answer)
+    assert publish.lab_grades(GRADE) == [{"run": "r1", "conclusion": "success"}]
+    assert publish.lab_conclusion(GRADE) == "success"
+
+
 class Reply:
     def __init__(self, body: bytes) -> None:
         self.body = body

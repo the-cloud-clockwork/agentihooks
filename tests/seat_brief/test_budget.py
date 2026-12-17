@@ -98,7 +98,7 @@ def test_configured_budget_counts_utf8_and_the_final_newline(
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_canon_overflow_keeps_newest_canon_and_the_own_notes_share(
+def test_canon_prints_whole_past_a_small_budget_and_own_notes_page(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for number in range(30):
@@ -106,12 +106,9 @@ def test_canon_overflow_keeps_newest_canon_and_the_own_notes_share(
     seed_notes(store, 2)
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "512"}) == 0
     out = capsys.readouterr().out
-    assert len(out.encode("utf-8")) <= 512
-    assert "canon-29" in out
-    assert "canon-00" not in out
-    assert "- note, 0 days old: own-0001 漢字\n- note, 0 days old: own-0000 漢字\n" in out
-    shown = re.findall(r"(?m)^- canon, 0 days old: canon-\d{2} ", out)
-    assert out.endswith(f"{30 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
+    assert all(f"- canon, 0 days old: canon-{number:02d} " + "漢" * 30 in out for number in range(30))
+    assert "own-0001" not in out
+    assert out.endswith("\nLearned notes:\nnone\n2 notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -155,7 +152,7 @@ def test_quick_seats_apply_the_same_budget_to_newest_multiline_notes(
     assert out.endswith(f"{1100 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
-@pytest.mark.parametrize("budget", ["invalid", "0", "-1", "1"])
+@pytest.mark.parametrize("budget", ["invalid", "0", "-1"])
 @pytest.mark.feature("seat-brief-budget")
 def test_an_unusable_budget_returns_an_error_without_printing_a_brief(
     store: RedisStore, capsys: pytest.CaptureFixture[str], budget: str
@@ -168,21 +165,16 @@ def test_an_unusable_budget_returns_an_error_without_printing_a_brief(
 
 @pytest.mark.parametrize("budget", [512, 1024])
 @pytest.mark.feature("seat-brief-budget")
-def test_oversized_culture_is_clipped_at_a_utf8_boundary_and_leaves_notes_their_share(
+def test_oversized_culture_prints_whole_and_own_notes_page(
     store: RedisStore, capsys: pytest.CaptureFixture[str], budget: int
 ) -> None:
     seed_notes(store, 2)
     store.culture.set("sw", "漢" * 1100, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 0
     out = capsys.readouterr().out
-    assert len(out.encode("utf-8")) <= budget
-    kept = out.split("\nCulture:\n", 1)[1].split("\nCulture clipped: ", 1)[0]
-    assert kept and set(kept) == {"漢"}
-    assert f"\nCulture clipped: {3300 - len(kept.encode())} bytes dropped; read it whole with " in out
-    assert "agentihooks swarm sw culture show.\nHandoff:\nnone\n" in out
-    assert "- note, 0 days old: own-0001 漢字\n- note, 0 days old: own-0000 漢字\n" in out
-    assert "�" not in out
-    assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")
+    assert f"\nCulture:\n{'漢' * 1100}\nHandoff:\nnone\n" in out
+    assert "clipped" not in out
+    assert out.endswith("2 notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -195,10 +187,8 @@ def test_empty_brief_fits_its_exact_minimum_budget(store: RedisStore, capsys: py
     assert seat_brief.main(["brief"], environ) == 0
     assert capsys.readouterr().out == expected
     environ["AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES"] = str(len(expected.encode()) - 1)
-    assert seat_brief.main(["brief"], environ) == 1
-    assert capsys.readouterr().err == (
-        "seat brief: AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the seat header, labels and omitted count\n"
-    )
+    assert seat_brief.main(["brief"], environ) == 0
+    assert capsys.readouterr().out == expected
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -215,20 +205,13 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_ascii_culture_fills_the_room_its_clip_line_leaves(
-    store: RedisStore, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_ascii_culture_past_the_budget_prints_whole(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     store.culture.set("sw", "x" * 1000, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "400"}) == 0
-    out = capsys.readouterr().out
-    kept = out.split("\nCulture:\n", 1)[1].split("\nCulture clipped: ", 1)[0]
-    assert out == (
-        f"Seat eng-1@sw.\nCulture:\n{kept}\nCulture clipped: {1000 - len(kept)} bytes dropped; read it whole with "
-        "agentihooks swarm sw culture show.\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
+    assert capsys.readouterr().out == (
+        f"Seat eng-1@sw.\nCulture:\n{'x' * 1000}\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
         "Learned notes:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
-    assert kept == "x" * len(kept)
-    assert 0 <= 400 - len(out) <= len("1000") - len(str(1000 - len(kept)))
 
 
 @pytest.mark.feature("seat-brief-budget")

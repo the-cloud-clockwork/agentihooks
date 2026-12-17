@@ -1,0 +1,10 @@
+{
+  "id": "tick-runs-until-it-finishes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "Each swarm tick pass runs until it finishes; a scheduler firing while a pass runs is skipped. No rule, doc, skill or message holds the tick to a one minute cadence.",
+  "seam": "the rule texts, scripts.swarm.cli tick refusal text, scripts.swarm.timer unit description",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_holds_the_tick_to_a_minute"
+  ]
+}

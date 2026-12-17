@@ -52,7 +52,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if member is None:
         ctx.refused.append(f"answer on {op['item']} refused: {op['by']} has not joined this ledger")
         return False
-    if member.get("role") != "orchestrator" and lane_of(op["by"]) != "master":
+    if member.get("role") != "orchestrator" and lane_of(op["by"]) not in ("master", "slave"):
         ctx.refused.append(
             f"answer on {op['item']} refused: only the swarm master answers questions, "
             f"and {op['by']} joined as {member['role']}"

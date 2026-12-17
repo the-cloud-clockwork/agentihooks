@@ -1,3 +1,4 @@
+import argparse
 import json
 import socket
 import ssl
@@ -303,7 +304,7 @@ def test_restore_command_delivers_master_decision_to_anton(pending, monkeypatch,
     )
     if choice == "resume":
         pending.world.checkpoints.by_execution[pending.old.execution_id] = pending.world.fx["first"]["checkpoints"]
-    args = SimpleNamespace(slug=slug, name="operator", agent=pending.old.name, choice=choice)
+    args = argparse.Namespace(slug=slug, name="operator", agent=pending.old.name, choice=choice)
     cli.cmd_restore_decision(pending.world.store, args)
     result = json.loads(capsys.readouterr().out)
     assert result["mode"] == choice
@@ -326,7 +327,7 @@ def test_restore_command_cannot_gain_operator_role_from_its_name(pending, monkey
     monkeypatch.setattr(cli.Who, "from_env", lambda: Who(name, slug, "eng"))
     monkeypatch.setenv("AGENTIHOOKS_LEDGER_AGENT_TOKEN", token)
     monkeypatch.setattr(control_service, "page_credential", lambda _: None)
-    args = SimpleNamespace(slug=slug, name="operator", agent=pending.old.name, choice="fresh")
+    args = argparse.Namespace(slug=slug, name="operator", agent=pending.old.name, choice="fresh")
     before = pending.world.protected()
     with pytest.raises(SwarmError, match="master or operator"):
         cli.cmd_restore_decision(pending.world.store, args)

@@ -33,7 +33,9 @@ def grade_resolution(target: str) -> str:
         found = grades(target)
     except (OSError, ValueError):
         return ""
-    live = [grade for grade in found if not grade.get("superseded")]
+    live = [grade for grade in found if not (grade.get("superseded") or grade.get("expired"))]
+    if any(grade.get("expired") for grade in found) and not live:
+        return f"{outcome}, closed; the lab expired its grade state, so read its check runs on GitHub"
     if found and not live:
         return f"{outcome}, superseded; a newer head replaced it"
     if not live or any(grade.get("conclusion") is None for grade in live):

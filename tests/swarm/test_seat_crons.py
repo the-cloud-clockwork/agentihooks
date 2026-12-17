@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 SLUG = "sw"
 SEAT = "master@sw"
+SLAVE_SEAT = "slave@sw"
 BACKEND_SEAT = "master-2@sw"
 FRONT = "master@a1b2c3-0001"
 BACKEND = "master@a1b2c3-0002"
@@ -96,17 +97,18 @@ def duty_tools(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     return found
 
 
-def aimed(seat: str = SEAT) -> list[dict[str, Any]]:
-    """The open crons on the test scheduler aimed at the seat's inbox."""
-    target = {"kind": "inbox", "address": seat}
-    return [view for view in commands.entries(seat_crons.scheduler(), "cron") if target in view["targets"]]
+def aimed(seat: str = "") -> list[dict[str, Any]]:
+    """The open crons on the test scheduler aimed at the seat's inbox, or at the front door and its slave seat."""
+    targets = [{"kind": "inbox", "address": one} for one in ([seat] if seat else [SEAT, SLAVE_SEAT])]
+    views: list[dict[str, Any]] = commands.entries(seat_crons.scheduler(), "cron")
+    return [view for view in views if any(target in view["targets"] for target in targets)]
 
 
-def schedules(seat: str = SEAT) -> list[str]:
+def schedules(seat: str = "") -> list[str]:
     return sorted(view["expression"] for view in aimed(seat))
 
 
-def ids(seat: str = SEAT) -> list[str]:
+def ids(seat: str = "") -> list[str]:
     return sorted(view["id"] for view in aimed(seat))
 
 
@@ -150,7 +152,10 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
     assert run(SLUG, "start") == 0
     views = aimed()
     assert sorted(view["expression"] for view in views) == ALWAYS
-    assert {view["owner"] for view in views} == {"agentihooks master seat crons"}
+    assert {view["owner"]: view["expression"] for view in views} == {
+        "agentihooks master seat crons": LOOP,
+        "agentihooks master safety nudge": NUDGE,
+    }
     assert {view["timezone"] for view in views} == {"UTC"}
     assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status")
     assert payload(NUDGE).startswith(f"{safety_nudge.TEXT}, read agentihooks swarm sw status")
@@ -196,14 +201,15 @@ def test_only_the_front_door_master_join_puts_seat_crons(
 @pytest.mark.feature("master-seat-durable-crons")
 def test_hand_made_seat_crons_are_adopted_and_their_duplicates_cancelled(env: Env) -> None:
     created()
-    nudge, loop, extra, crew = by_hand(NUDGE), by_hand(LOOP), by_hand(LOOP), by_hand(CREW)
+    nudge, loop, extra, crew = by_hand(NUDGE), by_hand(LOOP, SLAVE_SEAT), by_hand(LOOP, SLAVE_SEAT), by_hand(CREW)
     other = by_hand(NUDGE, "master@other")
     run(SLUG, "start")
     run(SLUG, "start")
     found: dict[str, list[str]] = {}
     for view in aimed():
         found.setdefault(view["expression"], []).append(view["id"])
-    assert found[NUDGE] == [nudge] and found[CREW] == [crew]
+    assert len(found[NUDGE]) == 1 and found[CREW] == [crew]
+    assert seat_crons.scheduler().get(nudge).state == "cancelled"
     assert len(found[LOOP]) == 1 and found[LOOP][0] in (loop, extra)
     assert sorted(found) == sorted([*ALWAYS, CREW])
     dropped = extra if found[LOOP] == [loop] else loop
@@ -247,7 +253,7 @@ def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env)
     first = ids()
     assert old not in first and seat_crons.scheduler().get(old).state == "cancelled"
     assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api")
-    assert hand in first and payload(NUDGE) == "by hand"
+    assert hand not in first and payload(NUDGE).startswith(safety_nudge.TEXT)
     assert schedules() == ALWAYS
     run(SLUG, "start")
     assert ids() == first
@@ -256,7 +262,7 @@ def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env)
 @pytest.mark.feature("master-handoff-carries-orders")
 def test_a_hand_made_cron_is_adopted_in_place_of_an_older_code_owned_one(env: Env) -> None:
     created()
-    old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(LOOP)
+    old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(LOOP, SLAVE_SEAT)
     run(SLUG, "start")
     assert [view["id"] for view in aimed() if view["expression"] == LOOP] == [hand]
     assert seat_crons.scheduler().get(old).state == "cancelled"
@@ -270,7 +276,7 @@ def test_a_hand_made_cron_is_adopted_in_place_of_the_code_owned_one_wherever_it_
     created()
     run(SLUG, "start")
     [mine] = [view["id"] for view in aimed() if view["expression"] == LOOP]
-    hand = by_hand(LOOP)
+    hand = by_hand(LOOP, SLAVE_SEAT)
     listed = seat_crons.aimed
 
     def ordered(on: Any, seat: str) -> list[dict[str, Any]]:
@@ -289,7 +295,7 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
 ) -> None:
     created()
     old = [by_hand(DRIFT, owner=seat_crons.OWNER), by_hand(DRIFT)]
-    loop, crew = by_hand(LOOP), by_hand(CREW)
+    loop, crew = by_hand(LOOP, SLAVE_SEAT), by_hand(CREW)
     other = by_hand(DRIFT, "master@other", seat_crons.OWNER)
     if via == "start":
         assert run(SLUG, "start") == 0
@@ -648,52 +654,41 @@ def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
     )
 
 
-@pytest.mark.feature("slave-report-cron")
-def test_on_slave_placed_adds_the_slave_report_cron(env: Env) -> None:
+@pytest.mark.feature("slave-takes-seat-crons")
+def test_on_slave_placed_keeps_a_report_cron_a_slave_made_by_hand(env: Env) -> None:
     created()
-    slave = "slave@sw"
-    seat_crons.on_slave_placed(SLUG, slave, SEAT)
-    assert schedules(slave) == [seat_crons.SLAVE_REPORT.expression]
-    view = next(v for v in aimed(slave) if v["expression"] == seat_crons.SLAVE_REPORT.expression)
-    assert "--fyi" in view["payload"] and SEAT in view["payload"]
+    hand = by_hand(CREW, "slave-2@sw", "slave@323133-0992")
+    seat_crons.on_slave_placed(SLUG, "slave-2@sw")
+    assert ids("slave-2@sw") == [hand]
 
 
-@pytest.mark.feature("slave-report-cron")
-def test_on_slave_retired_cancels_the_slave_report_cron(env: Env) -> None:
-    created()
-    slave = "slave@sw"
-    seat_crons.on_slave_placed(SLUG, slave, SEAT)
-    by_hand(NUDGE, slave)
-    seat_crons.on_slave_retired(SLUG, slave)
-    assert schedules(slave) == []
-
-
-@pytest.mark.feature("slave-report-cron")
-def test_on_slave_placed_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.feature("slave-takes-seat-crons")
+@pytest.mark.parametrize(
+    "hook,step,args,word",
+    [
+        ("on_slave_placed", "drop_retired", ("slave-2@sw",), "cancelled"),
+        ("on_slave_retired", "cancel_slave", (SLAVE_SEAT,), "cancelled"),
+    ],
+)
+def test_the_slave_seat_hooks_warn_with_the_slug_and_the_right_word_when_the_scheduler_errs(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    hook: str,
+    step: str,
+    args: tuple[str, ...],
+    word: str,
 ) -> None:
-    def failing_ensure(on: object, slave: str, master: str) -> None:
+    def failing(on: object, slave: str) -> None:
         raise SwarmError("no host")
 
-    monkeypatch.setattr(seat_crons, "ensure_slave", failing_ensure)
-    seat_crons.on_slave_placed(SLUG, "slave@sw", SEAT)
-    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not ensured: no host\n"
+    monkeypatch.setattr(seat_crons, step, failing)
+    getattr(seat_crons, hook)(SLUG, *args)
+    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not {word}: no host\n"
 
 
-@pytest.mark.feature("slave-report-cron")
-def test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def failing_cancel(on: object, slave: str) -> None:
-        raise SwarmError("no host")
-
-    monkeypatch.setattr(seat_crons, "cancel_slave", failing_cancel)
-    seat_crons.on_slave_retired(SLUG, "slave@sw")
-    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not cancelled: no host\n"
-
-
-@pytest.mark.feature("slave-report-cron")
-def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("slave-takes-seat-crons")
+@pytest.mark.parametrize("step", ["drop_retired", "cancel_slave"])
+def test_the_slave_seat_steps_take_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPatch, step: str) -> None:
     from scripts.events.bus import StateStore
 
     created()
@@ -706,44 +701,5 @@ def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monke
         return real_held(state, name, wait_s)
 
     monkeypatch.setattr(seat_crons, "held", spying_held)
-    seat_crons.ensure_slave(on, "slave@sw", SEAT)
+    getattr(seat_crons, step)(on, SLAVE_SEAT)
     assert captured == [on.name(seat_crons.LOCK)]
-
-
-@pytest.mark.feature("slave-report-cron")
-def test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.events.bus import StateStore
-
-    created()
-    on = seat_crons.scheduler()
-    real_held = seat_crons.held
-    captured: list[str] = []
-
-    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
-        captured.append(name)
-        return real_held(state, name, wait_s)
-
-    monkeypatch.setattr(seat_crons, "held", spying_held)
-    seat_crons.ensure_slave(on, "slave@sw", SEAT)
-    captured.clear()
-    seat_crons.cancel_slave(on, "slave@sw")
-    assert captured == [on.name(seat_crons.LOCK)]
-
-
-@pytest.mark.feature("slave-report-cron")
-def test_ensure_slave_keeps_one_schedule_across_a_repeated_call(env: Env) -> None:
-    created()
-    slave = "slave@sw"
-    on = seat_crons.scheduler()
-    seat_crons.ensure_slave(on, slave, SEAT)
-    first = ids(slave)
-    seat_crons.ensure_slave(on, slave, SEAT)
-    assert ids(slave) == first
-
-
-@pytest.mark.feature("slave-report-cron")
-def test_slave_report_cron_is_every_thirty_minutes_and_fyi_only() -> None:
-    assert seat_crons.SLAVE_REPORT.expression == "9,39 * * * *"
-    text = seat_crons.SLAVE_REPORT.prompt.format(master=FRONT)
-    assert "--fyi" in text
-    assert FRONT in text

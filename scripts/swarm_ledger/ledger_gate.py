@@ -39,8 +39,10 @@ def policy(doc):
     return {**DEFAULT_POLICY, **{k: v for k, v in given.items() if k in DEFAULT_POLICY and isinstance(v, int)}}
 
 
-def orchestrator(members):
-    return next((name for name, member in members.items() if member.get("role") == "orchestrator"), None)
+def orchestrator(members: dict[str, dict[str, Any]]) -> str | None:
+    found = [name for name, member in members.items() if member.get("role") == "orchestrator"]
+    master = next((name for name in found if ports.swarm().naming.lane_of(name) == "master"), None)
+    return master or next(iter(found), None)
 
 
 def owner(

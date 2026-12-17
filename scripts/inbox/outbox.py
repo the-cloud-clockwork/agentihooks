@@ -15,6 +15,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from scripts.inbox.store import Contended, DuplicateItem, InboxError, new_item_id
 
@@ -118,7 +119,9 @@ def checksum(body: dict) -> str:
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()
 
 
-def record(op: str, by: str, args: dict, item: str = "") -> dict:
+def record(op: str, by: str, args: dict[str, Any], item: str = "") -> dict[str, Any]:
+    if op == "close" and args.get("kind") == "handoff":
+        args = {**args, "handoff_id": new_item_id()}
     body = {"op": op, "by": by, "item": item or new_item_id(), "args": args}
     return {**body, "sum": checksum(body)}
 

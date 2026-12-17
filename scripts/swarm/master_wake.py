@@ -5,7 +5,8 @@ from scripts.inbox import wake
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle
-from scripts.swarm.store import MASTER, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
+from scripts.swarm_v2 import slave_seats
 
 if TYPE_CHECKING:
     from scripts.swarm.tick import Runtime
@@ -28,10 +29,12 @@ def waiting(doc: dict) -> bool:
 def run(slug: str, store: RedisStore, runtime: "Runtime", doc: dict, now_ms: int) -> list[str]:
     live = runtime.live_names()
     inbox = InboxStore(store.redis)
+    agents = store.agents(slug)
     actions = []
-    for agent in store.agents(slug):
-        if agent.lane != MASTER:
+    for master in agents:
+        if master.lane != MASTER:
             continue
+        agent = _receiver(slug, agents, master, live)
         key = store.key(slug, f"master-wake:{agent.name}")
         if agent.name not in live or agent.state in {"finished", "starting"} or not agent.pane_id:
             store.redis.delete(key)
@@ -52,8 +55,24 @@ def run(slug: str, store: RedisStore, runtime: "Runtime", doc: dict, now_ms: int
         if not _backstop(inbox, agent.name, agent.seat or seat_address(slug, MASTER), waiting(doc), now_ms):
             continue
         store.redis.hset(key, "woken_at", now_ms)
-        actions.append(f"sent idle master {agent.name} the backstop through its inbox to work waiting Priorities")
+        actions.append(f"sent idle {agent.lane} {agent.name} the backstop through its inbox to work waiting Priorities")
     return actions
+
+
+def _receiver(slug: str, agents: list[AgentRecord], master: AgentRecord, live: set[str]) -> AgentRecord:
+    """The ready slave paired with the master's seat, live with a pane, which takes the master's wakes, else the master
+    itself."""
+    side = slave_seats.slave_seat_address(slug, master.seat or seat_address(slug, MASTER))
+    ready = (
+        a
+        for a in agents
+        if a.lane == SLAVE
+        and a.seat == side
+        and a.name in live
+        and a.state not in {"finished", "starting"}
+        and a.pane_id
+    )
+    return next(ready, master)
 
 
 def _backstop(inbox: InboxStore, name: str, seat: str, work: bool, now_ms: int) -> bool:

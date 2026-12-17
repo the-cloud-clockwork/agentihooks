@@ -382,6 +382,21 @@ def test_plan_grades_types_with_the_head_gate_when_the_base_has_none(repo: Path,
     assert steps["strict types"] == _type_command(repo, repo / "scripts/type_gate.py", grade / "types-base")
 
 
+@pytest.mark.parametrize("value", [None, "false", "true"])
+def test_plan_grades_types_only_where_local_test_runs_are_allowed(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    _commit(repo, {"scripts/type_gate.py": "GATE = 2\n"}, "introduce the gate")
+    if value is None:
+        monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN")
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", value)
+
+    names = [name for name, _ in ci_prepush.plan(repo, "base", tmp_path / "grade")]
+
+    assert ("strict types" in names) is (value == "true")
+
+
 def test_run_stamps_head_when_every_step_passes(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

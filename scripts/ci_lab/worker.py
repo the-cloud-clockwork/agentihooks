@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
 from scripts.ci_lab import contract, requirements, worktrees
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, UNSERVED
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
 
@@ -312,11 +312,12 @@ class Worker:
 
     def _unit(self, lease: Lease) -> None:
         """Run one unit in its own fresh folder under runs while its lease heartbeats, then deliver it unless its
-        lease was lost or run abandoned it; an executor that raises leaves it to reap, and a heartbeat that hangs
-        only ends the heartbeats. The folder is cut before the first heartbeat, so a unit whose folder cannot be cut
-        sends none and reaps. The folder is removed once the unit ends, delivered or not, after its report and log
-        are read, read only folders inside it included; a folder that resists removal is left for the next
-        restart's wipe."""
+        lease was lost or run abandoned it; an executor that raises leaves it to reap, except one whose commit the
+        remote no longer serves, which completes the lease as unserved so the scheduler retires it at once, and a
+        heartbeat that hangs only ends the heartbeats. The folder is cut before the first heartbeat, so a unit whose
+        folder cannot be cut sends none and reaps. The folder is removed once the unit ends, delivered or not, after
+        its report and log are read, read only folders inside it included; a folder that resists removal is left for
+        the next restart's wipe."""
         root = Path(tempfile.mkdtemp(dir=self.runs))
         lost = threading.Event()
         beat = Interval(functools.partial(self._beat, lease, lost), every=self.heartbeat_s)
@@ -324,10 +325,16 @@ class Worker:
         try:
             try:
                 finished = self.executors[lease.unit.kind](lease, root)
+            except worktrees.Unserved:
+                finished = None
             finally:
                 with contextlib.suppress(RuntimeError):
                     beat.close()
-            if not (lost.is_set() or self.abandoned.is_set()):
+            if lost.is_set() or self.abandoned.is_set():
+                return
+            if finished is None:
+                self.client.complete(lease.job, lease.token, UNSERVED)
+            else:
                 self._deliver(lease, finished)
         finally:
             with contextlib.suppress(OSError):

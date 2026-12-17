@@ -161,14 +161,15 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
     }
     shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
     for report in inputs:
-        for line in filter(str.strip, report.read_text().splitlines()):
-            seen = json.loads(line)
-            test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
-            test["files"] = sorted(set(test["files"]) | set(seen["files"]))
-            test["escapes"] = test["escapes"] or seen["escapes"]
-            if "reasons" in seen:
-                merged = tuple(sorted({tuple(reason) for reason in [*test.get("reasons", ()), *seen["reasons"]]}))
-                test["reasons"] = shared.setdefault(merged, [list(reason) for reason in merged])
+        with report.open() as handle:
+            for line in filter(str.strip, handle):
+                seen = json.loads(line)
+                test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
+                test["files"] = sorted(set(test["files"]) | set(seen["files"]))
+                test["escapes"] = test["escapes"] or seen["escapes"]
+                if "reasons" in seen:
+                    merged = tuple(sorted({tuple(reason) for reason in [*test.get("reasons", ()), *seen["reasons"]]}))
+                    test["reasons"] = shared.setdefault(merged, [list(reason) for reason in merged])
     return {
         "version": 2,
         "commit": commit,

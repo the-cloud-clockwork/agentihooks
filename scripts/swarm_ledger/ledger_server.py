@@ -400,7 +400,7 @@ def swarm_state(slug):
 MAX_CAP = 50
 MIN_COMPACT, MAX_COMPACT = 100, 1000
 QUOTA_PROBE_TIMEOUT_S = 120
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = ("low", "medium", "high", "xhigh")
 CAPS = {
     "max_eng": ("max-eng-agents", 0, MAX_CAP),
     "max_ci": ("max-ci-agents", 0, MAX_CAP),

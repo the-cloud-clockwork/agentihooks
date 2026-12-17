@@ -45,8 +45,21 @@ def frontier(harness: str, default_model: str = "") -> ModelPick:
 
 
 def master(config: Any, harness: str) -> ModelPick:
-    """The master launch model: the frontier pick on the swarm's model setting for the harness."""
-    return frontier(harness, default_models.model(config, harness))
+    """The master launch model: the frontier pick on the master model the harness runs."""
+    return frontier(harness, master_model(config, harness))
+
+
+def master_model(config: Any, harness: str) -> str:
+    """The master model when the harness runs it; a Claude master given another harness's model runs Fable."""
+    fallback = default_models.MASTER_DEFAULTS.get(harness) or default_models.model(config, harness)
+    return suited(harness, default_models.master(config, harness), fallback)
+
+
+def on_master_model(lane: str, picked: ModelPick, harness: str, config: Any) -> ModelPick:
+    """A Claude master launch on the master model whatever a saved launch carried; every other launch unchanged."""
+    if lane != default_models.MASTER_LANE or harness not in default_models.MASTER_DEFAULTS:
+        return picked
+    return replace(picked, model=master_model(config, harness))
 
 
 def band(harness: str, difficulty: str | None, rank: str | None) -> tuple[ModelPick, ...]:

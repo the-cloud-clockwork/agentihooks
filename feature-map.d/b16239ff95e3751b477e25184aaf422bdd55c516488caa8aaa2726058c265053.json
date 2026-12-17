@@ -1,0 +1,17 @@
+{
+  "id": "profile-disclosure-skill-paths",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "In a disclosed home every deferred skill keeps a folder skills/<name> that links each entry of its doctrine copy except SKILL.md, for Claude, Codex and Copilot: a path a skill, a rule or agentihooks code names through the home's skills folder resolves, the readlink of the skill's SKILL.md still gives its folder, and the shell expressions skills use run. The folder holds no SKILL.md, so the harness lists only the front door skills, which stay links to their source. Every file a package or role skill or the troubleshooting crew entry names through a home's skills folder exists in that skill's folder. A disclosed home that lacks the folder of a deferred skill, as one rendered before this behaviour, is not fresh and is rendered again.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and render_copilot on a chain that declares disclosure",
+  "rules": [
+    "profile-disclosure-deferred-skill-folders"
+  ],
+  "tests": [
+    "tests/profiles/test_disclosure_skill_paths.py::test_every_path_a_deferred_skill_names_resolves_in_the_disclosed_home",
+    "tests/profiles/test_disclosure_skill_paths.py::test_a_deferred_skill_carries_no_skill_file_so_the_harness_lists_only_the_front_door",
+    "tests/profiles/test_disclosure_skill_paths.py::test_a_front_door_skill_stays_a_link_to_its_source",
+    "tests/profiles/test_disclosure_skill_paths.py::test_every_file_a_package_skill_or_the_crew_entry_names_exists_in_its_skill_folder",
+    "tests/profiles/test_disclosure_skill_paths.py::test_a_home_rendered_before_the_deferred_folders_is_rendered_again"
+  ]
+}

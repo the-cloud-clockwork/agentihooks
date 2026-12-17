@@ -26,7 +26,7 @@ result = decide(
     state={"task": title, "kind": kind, "territory": paths},
     questions={
         "tier": Choice("Which model tier fits this task?", {"small": "...", "medium": "...", "large": "..."}),
-        "effort": Score("How much reasoning does it need?", ["low", "medium", "high", "max"]),
+        "effort": Score("How much reasoning does it need?", ["low", "medium", "high", "xhigh"]),
         "trivial": YesNo("Is this a one line change?", true="...", false="..."),
     },
     purpose="model-pick",
@@ -139,7 +139,7 @@ form, one object per name:
 {
   "trivial": {"type": "noul", "instructions": "Is this a one line change?", "criteria": {"true": "one line", "false": "more"}},
   "tier": {"type": "choice", "instructions": "Which tier?", "criteria": {"small": "trivial edits", "large": "architecture"}},
-  "effort": {"type": "score", "instructions": "How much reasoning?", "criteria": ["low", "medium", "high", "max"]}
+  "effort": {"type": "score", "instructions": "How much reasoning?", "criteria": ["low", "medium", "high", "xhigh"]}
 }
 ```
 

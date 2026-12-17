@@ -4,6 +4,7 @@ import posixpath
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from hooks.context.shell_commands import located
 
@@ -107,12 +108,19 @@ _READ_NODES = (
 )
 _DENY = (
     "BLOCKED: Local test and mutation runs are disabled. Push and open a draft pull request so CI runs the tests. "
-    "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs."
+    "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs. "
+    "While troubleshooting, touched tests may run locally: a master's troubleshooting mode opens them."
 )
 
 
 def local_tests_allowed() -> bool:
     return os.getenv(ALLOW_LOCAL_TEST_RUN_ENV, _FALSE).lower() == _TRUE
+
+
+def troubleshooting(session_id: str | None) -> bool:
+    from hooks.context.master_coding import is_open
+
+    return bool(session_id) and is_open(str(session_id))
 
 
 def _strip(source: str, comment: str, keep: Callable[[str, re.Match], bool]) -> str:
@@ -316,8 +324,8 @@ def _script_runs_tests(tokens: list[str], folders: list[str], written: dict[str,
     return any(_python_code_runs_tests(source) for source in sources if source)
 
 
-def check_local_tests(payload: dict) -> None:
-    if payload.get("tool_name") != "Bash" or local_tests_allowed():
+def check_local_tests(payload: dict[str, Any]) -> None:
+    if payload.get("tool_name") != "Bash" or local_tests_allowed() or troubleshooting(payload.get("session_id")):
         return
     from hooks.hook_manager import BlockAction
 

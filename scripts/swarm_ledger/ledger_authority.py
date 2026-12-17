@@ -12,6 +12,7 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from functools import lru_cache
 from os import environ
+from typing import Any
 
 import jwt
 
@@ -210,7 +211,7 @@ def controller_credential(credential: str | None) -> bool:
     return bool(credential) and ports.hive().auth.controller(ports.swarm().store.redis_client(), credential)
 
 
-def refusal(name, op):
+def refusal(name: str, op: dict[str, Any]) -> str:
     if not name:
         return ""
     by = op.get("by")
@@ -221,7 +222,7 @@ def refusal(name, op):
     if (
         op["op"] == "join"
         and op.get("role", "member") != "member"
-        and ports.swarm().naming.lane_of(resolve_name(name)) != "master"
+        and ports.swarm().naming.lane_of(resolve_name(name)) not in ("master", "slave")
     ):
         return f"{name} cannot join as {op['role']}"
     if op["op"] == "claim":

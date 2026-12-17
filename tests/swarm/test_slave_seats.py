@@ -8,7 +8,7 @@ import pytest
 from hooks.context.quota_policy import _master as quota_master
 from scripts.inbox.store import InboxStore
 from scripts.routing.reservation import is_master_session
-from scripts.swarm.effort_range import bounds, master
+from scripts.swarm.effort_range import bounds
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_enhancement
 from scripts.swarm_ledger.ledger_tasks import _block_author
@@ -90,8 +90,7 @@ def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
     assert launch_front(SLUG, "slave", SLAVE_FRONT) is True
     assert launch_front(SLUG, "slave", SLAVE_SECOND) is False
     assert launch_front(SLUG, "master", FRONT) is True
-    assert bounds(None, "slave", True) == master(True)
-    assert bounds(None, "slave", False) == master(False)
+    assert bounds(None, "slave", True) == bounds(None, "slave", False) == ("medium", "high")
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
@@ -149,14 +148,12 @@ def test_launch_assignment_clones_the_masters_harness_model_and_account() -> Non
     from scripts.swarm.templates import DEFAULT_PROFILES
 
     agent = AgentRecord("sw-master-1", "master", "master", harness="claude", model="opus", account="acc-1")
-    front_assignment = _launch_assignment(agent, True)
-    backend_assignment = _launch_assignment(agent, False)
-    assert front_assignment["harness"] == "claude"
-    assert front_assignment["profile"] == DEFAULT_PROFILES["slave"]
-    assert front_assignment["model"] == "opus"
-    assert front_assignment["account"] == "acc-1"
-    assert front_assignment["effort"] == master(True)[0]
-    assert backend_assignment["effort"] == master(False)[0]
+    assignment = _launch_assignment(agent, SwarmConfig(SLUG, "/repo", 1, 1))
+    assert assignment["harness"] == "claude"
+    assert assignment["profile"] == DEFAULT_PROFILES["slave"]
+    assert assignment["model"] == "opus"
+    assert assignment["account"] == "acc-1"
+    assert assignment["effort"] == "high"
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
@@ -411,7 +408,7 @@ def test_redirect_to_master_does_nothing_without_a_paired_master(swarm: RedisSto
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
-def test_place_primes_the_slave_and_notifies_its_report_cron(
+def test_place_primes_the_slave_and_clears_its_retired_report_cron(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import seat_crons
@@ -437,7 +434,7 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
         tasks.append(task)
         return Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    cron_calls: list[tuple[str, str, str]] = []
+    cron_calls: list[tuple[str, str]] = []
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: cron_calls.append(args))
     runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
 
@@ -448,9 +445,9 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
     assert not failed
     assert tasks[0]["id"] == "slave"
     assert tasks[0]["master"] == "sw-master-1"
-    assert tasks[0]["launch_assignment"]["effort"] == master(True)[0]
+    assert tasks[0]["launch_assignment"]["effort"] == "high"
     assert tasks[0]["seat"] == SLAVE_FRONT
-    assert cron_calls == [(SLUG, SLAVE_FRONT, FRONT)]
+    assert cron_calls == [(SLUG, SLAVE_FRONT)]
     assert swarm.handoff(SLUG, "slave") == ""
     record = next(a for a in swarm.agents(SLUG) if a.lane == "slave")
     assert record.seat == SLAVE_FRONT

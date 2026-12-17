@@ -275,6 +275,7 @@ def test_the_agent_is_named_in_herdr_once_it_reports_its_route(monkeypatch, tmp_
 
     monkeypatch.setattr(herdr_host, "run", run)
     monkeypatch.setattr(herdr_host, "rename_agent", lambda pane, name, environ: renamed.append((pane, name)) or True)
+    monkeypatch.setattr(herdr_host, "answer", lambda pane, text, environ, ms: True)
 
     rc, _ = _main(monkeypatch, tmp_path)
 
@@ -310,6 +311,7 @@ def test_a_codex_launch_names_its_session_after_herdr_detects_it(
         "name_session",
         lambda pane, name, environ, confirmed: named.append((pane, name, environ["HOME"])) or typed,
     )
+    monkeypatch.setattr(herdr_host, "answer", lambda pane, text, environ, ms: True)
 
     rc, _ = _main(monkeypatch, tmp_path, agent=agent)
 

@@ -1,5 +1,5 @@
 """The inbox waker: a long running Redis subscriber that prompts idle Codex panes of running swarms the moment an
-inbox item lands, instead of at the next minute tick. Runs as the agentihooks-inbox-waker systemd user service."""
+inbox item lands, instead of waiting for the next tick. Runs as the agentihooks-inbox-waker systemd user service."""
 
 import os
 import time

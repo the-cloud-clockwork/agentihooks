@@ -12,7 +12,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import claim_hold, enhance_review, enhance_sweep, ledger_events, plan_review, prompt, slice_check
+from scripts.swarm import (
+    change_class,
+    claim_hold,
+    enhance_review,
+    enhance_sweep,
+    ledger_events,
+    plan_review,
+    prompt,
+    slice_check,
+)
 from scripts.swarm import cli as swarm_cli
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger as ledger_cli
@@ -49,6 +58,11 @@ PARTS = (
     "Tests",
     "Proof",
 )
+
+
+@pytest.fixture(autouse=True)
+def delivery_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda *_args, **_kwargs: True)
 
 
 def section(*missing: str) -> str:

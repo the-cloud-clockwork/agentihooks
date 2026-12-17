@@ -8,8 +8,10 @@ nav_order: 44
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
-and complexity grader, the Python comment gate, the changelog fragment check
-and the strict type gate. `agentihooks swarm <id> publish` runs it after its
+and complexity grader, the Python comment gate and the changelog fragment
+check. The strict type gate and the touched tests run only with
+`AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
+and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
 and pushes only when it passes. The size stage
 grades the branch against the allowlist
@@ -39,10 +41,7 @@ ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
 Changelog fragments: 1 added, 0 problems
 ci_prepush: changelog fragments took 0.58s
-ci_prepush: strict types
-10 type errors in 2 files, 10 allowed, 0 errors
-ci_prepush: strict types took 160.95s
-ci_prepush: the gate took 178.00s
+ci_prepush: the gate took 17.05s
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
 
@@ -69,10 +68,10 @@ gate grades the same way inside a GitHub Actions job. With
 branch, the changelog fragment stage alone runs with
 `GITHUB_EVENT_NAME=pull_request`, which turns on the check's required rule.
 Local tests run only when
-`AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
+`AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` or while troubleshooting; see
 [Local test guard](local-test-guard.md).
 
-The strict types stage runs `python -m scripts.type_env`, which hands the type
+With that setting on, the strict types stage runs `python -m scripts.type_env`, which hands the type
 gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the
 allowed CPUs minus the one minute load and capped at four, raised to at least
 two and never above the CPUs the process may use, its allowed CPUs bounded by

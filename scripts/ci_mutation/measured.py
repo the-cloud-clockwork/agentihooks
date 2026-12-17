@@ -358,7 +358,7 @@ def budget_overrun(plan: dict[str, Any], budget: float) -> str:
         f"The slowest mutation shard needs {slowest:.0f} worker seconds, {slowest / workers:.0f} seconds on"
         f" {workers} workers, {budgeted}. The change needs {total:.0f} worker seconds and {MAX_SHARD_CEILING} shards"
         f" in {MAX_RUNNER_WAVES} waves of {BATCH_RUNNERS} runners hold at most {capacity:.0f}. Never split the"
-        " delivery: the master brings it to the operator."
+        " delivery: send it to the master."
     ) + untested_note(plan)
 
 

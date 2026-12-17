@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -142,16 +143,113 @@ def _breakdown(name: str, agent: str) -> list[str]:
     return lines
 
 
+LABELS = {"start": "start floors", "role": "role", "path": "path rules", "index": "index"}
+
+
+def _load_row(label: str, size: int, lines: int) -> str:
+    return f"{label:<14}{size:>8} bytes {lines:>6} lines"
+
+
+def _render_scratch(name: str, scratch: Path) -> Path:
+    if not name or name in {".", ".."} or Path(name).name != name:
+        raise MeasureError(f"invalid profile name: {name!r}")
+    home = scratch / "profiles" / name / "claude"
+    if not home.resolve().is_relative_to(scratch.resolve()):
+        raise MeasureError("profile home escapes the scratch directory")
+    argv = [
+        sys.executable,
+        "-m",
+        "scripts.profiles.render",
+        "render",
+        name,
+        "--target",
+        "claude",
+        "--out",
+        str(scratch),
+    ]
+    result = subprocess.run(argv, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
+    if result.returncode:
+        raise MeasureError(f"render failed: {result.stderr.strip()[-500:]}")
+    return home
+
+
+def _inline_load(persona: bytes) -> list[str]:
+    from scripts.profiles import doctrine
+
+    classes = ("shared", "profiles", "rules", "path rules", "manifestos", "other", "index")
+    parts = {label: bytearray() for label in classes}
+    sections = re.split(
+        rb"(?m)(?=^<!-- (?:(?:(?:shared |user )?bundle shared directives|ci-manifesto) -->|profile: |rule: )"
+        rb"|^Profile binding canary: )",
+        persona,
+    )
+    for section in sections:
+        marker, _, body = section.partition(b"\n")
+        if marker.endswith(b" shared directives -->"):
+            label = "shared"
+        elif marker.startswith(b"<!-- profile: "):
+            label = "profiles"
+        elif marker.startswith(b"<!-- rule: "):
+            label = "path rules" if doctrine.path_rule(body.decode()) else "rules"
+        elif marker == b"<!-- ci-manifesto -->":
+            label = "manifestos"
+        else:
+            label = "other"
+        parts[label].extend(section)
+    return [_load_row(f"  {label}", len(body), len(body.splitlines())) for label, body in parts.items()]
+
+
+def static(home: Path) -> list[str]:
+    from scripts.profiles import doctrine
+
+    persona = (home / "CLAUDE.md").read_bytes()
+    size, count = len(persona), len(persona.splitlines())
+    lines = [_load_row("persona", size, count)]
+    held = held_lines = documents = 0
+    if (home / doctrine.DIR / doctrine.INDEX).is_file():
+        found = doctrine.record(home)
+        load = cast(dict[str, list[int]], found["load"])
+        lines += [_load_row(f"  {LABELS[part]}", load[part][0], load[part][1]) for part in doctrine.CLASSES]
+        used = [sum(load[part][column] for part in doctrine.CLASSES) for column in (0, 1)]
+        lines.append(_load_row("  other", size - used[0], count - used[1]))
+        demand = [row for row in cast(list[dict[str, str]], found["docs"]) if row["place"] == "demand"]
+        documents = len(demand)
+        for row in demand:
+            body = (home / row["file"]).read_bytes()
+            held += len(body)
+            held_lines += len(body.splitlines())
+    else:
+        lines.append("  inline: no disclosure key")
+        lines.extend(_inline_load(persona))
+    lines.append(f"{_load_row('on demand', held, held_lines)} {documents} docs")
+    skills = sorted((home / "skills").glob("*/SKILL.md"))
+    described = sum(len(doctrine.describe(path.read_text()).encode()) for path in skills)
+    lines.append(f"{_load_row('skills listed', described, len(skills))} {len(skills)} skills")
+    return lines
+
+
+def static_load(name: str) -> list[str]:
+    with tempfile.TemporaryDirectory() as scratch:
+        return [f"{name} (claude) static start load", *static(_render_scratch(name, Path(scratch)))]
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("name")
     parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
     parser.add_argument("--without", action="append", choices=LAYERS, default=[])
     parser.add_argument("--breakdown", action="store_true")
+    parser.add_argument(
+        "--static", action="store_true", help="Measure rendered Claude files without starting a harness"
+    )
 
 
 def main(args: argparse.Namespace) -> int:
     try:
-        if args.breakdown:
+        if args.static:
+            if args.breakdown or args.without or args.agent != "claude":
+                raise MeasureError("--static requires Claude and cannot be combined with --breakdown or --without")
+            lines = static_load(args.name)
+        elif args.breakdown:
             lines = _breakdown(args.name, args.agent)
         else:
             reading = measure(args.name, args.agent, frozenset(args.without))

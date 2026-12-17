@@ -44,7 +44,7 @@ def test_rewriting_a_judged_row_keeps_its_cooldown_and_load_baseline(store, stag
         rewrite(store, stage, value, NOW + offset)
         assert notify(store, NOW + offset) == []
     [notice] = InboxStore(store.redis).inbox("master@sw")
-    assert f"verdict {first['id']}" in notice.text
+    assert "rose from 0 to 1" in notice.text
     assert verdict["measure"] == initial
 
 
@@ -64,7 +64,7 @@ def test_rewriting_a_judged_row_with_grown_load_notifies_once_after_cooldown(sto
         notify(store, NOW + offset)
     notices = InboxStore(store.redis).inbox("master@sw")
     assert len(notices) == 2
-    assert all(f"verdict {first['id']}" in notice.text for notice in notices)
+    assert all("rose from 0 to 1" in notice.text for notice in notices)
 
 
 def test_repeated_ci_budget_row_rewrites_with_identical_minutes_raise_nothing(store):

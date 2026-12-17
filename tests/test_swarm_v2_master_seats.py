@@ -266,18 +266,6 @@ def test_a_new_priority_on_a_task_reaches_its_phase_owner(swarm):
     assert len(texts(inbox, SECOND)) == 1 and texts(inbox, LEAD) == []
 
 
-def test_a_health_finding_about_a_task_reaches_its_phase_owner_and_others_reach_the_lead(swarm):
-    store, inbox = swarm
-    seated(store, FIRST, OTHER)
-    shown = [
-        {"id": "stale-claim/t2", "kind": "stale claim", "subject": "t2", "summary": "quiet"},
-        {"id": "ceremony/sw-eng-1", "kind": "ceremony", "subject": "sw-eng-1", "summary": "busy"},
-    ]
-    ledger_events.findings_pass(inbox, store, SLUG, shown, DOC)
-    assert ["stale claim" in t for t in texts(inbox, SECOND)] == [True]
-    assert ["ceremony" in t for t in texts(inbox, LEAD)] == [True]
-
-
 def test_raising_the_master_count_moves_phases_to_the_new_seat(swarm):
     store, _ = swarm
     seats = masters.MasterSeats(store.redis)
@@ -463,17 +451,6 @@ def test_a_save_that_keeps_clashing_is_refused_by_name(swarm):
     with pytest.raises(masters.MasterError) as refused:
         masters.MasterSeats(Clashing(store.redis, masters.SAVE_ATTEMPTS)).owners(SLUG, DOC)
     assert str(refused.value) == f"master seats of {SLUG} kept changing; phase owners were not saved"
-
-
-def test_every_health_finding_sent_is_reported(swarm):
-    store, inbox = swarm
-    seated(store, FIRST, OTHER)
-    shown = [
-        {"id": "stale-claim/t2", "kind": "stale claim", "subject": "t2", "summary": "quiet"},
-        {"id": "ceremony/sw-eng-1", "kind": "ceremony", "subject": "sw-eng-1", "summary": "busy"},
-    ]
-    sent = ledger_events.findings_pass(inbox, store, SLUG, shown, DOC)
-    assert [s.split(": ")[0] for s in sent] == [f"told {SECOND}", f"told {LEAD}"]
 
 
 def test_a_merged_pull_request_left_open_reports_both_notices(swarm):

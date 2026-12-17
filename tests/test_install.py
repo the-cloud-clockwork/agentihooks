@@ -945,6 +945,23 @@ class TestDetectVenv:
                 with patch.dict("os.environ", {}, clear=True):
                     assert install._detect_venv() == repo_venv
 
+    def test_resolver_passes_over_a_python_that_cannot_import_hooks(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        broken = tmp_path / "broken" / "bin" / "python"
+        working = tmp_path / "working" / "bin" / "python"
+        monkeypatch.setattr(install, "_detect_venv", lambda: broken)
+        monkeypatch.setattr(install.sys, "executable", str(working))
+        probed: list[Path] = []
+
+        def probe(python: Path) -> bool:
+            probed.append(Path(python))
+            return Path(python) == working
+
+        monkeypatch.setattr(install, "_python_can_import_hooks", probe)
+        assert install._resolve_hooks_python() == working
+        assert probed == [broken, working]
+
     def test_state_dir_venv_is_never_used(self, tmp_path, monkeypatch):
         """~/.agentihooks/.venv must NEVER be picked up (operator directive)."""
         self._sandbox_root(monkeypatch, tmp_path)

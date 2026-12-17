@@ -44,6 +44,20 @@ def _health_apply(slug: str, request: Mapping[str, Any]) -> object:
     return status.apply_findings(request["store"], slug, request["gathered"], request["found"])
 
 
+def _delivery_week(store: "RedisStore", request: Mapping[str, Any]) -> object:
+    from datetime import UTC, datetime
+
+    from scripts.swarm import delivery_week
+
+    return delivery_week.start(store.redis, datetime.fromtimestamp(int(request["now_ms"]) / 1000, UTC))
+
+
+def _hold_expiry(store: "RedisStore", request: Mapping[str, Any]) -> object:
+    from scripts.swarm import hold_expiry
+
+    return hold_expiry.start(store.redis, int(request["now_ms"]))
+
+
 def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> JobHost:
     """Wire the controller host sample and the refresh and snapshot jobs of one swarm."""
     from scripts import ttl
@@ -62,5 +76,7 @@ def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> Jo
             "snapshot": lambda request: snapshot_job.start(store, slug, request["now_ms"], environ),  # pyright: ignore[reportUnknownMemberType]
             "hive rollout halts": lambda request: rollout_halts.halted(store, slug, environ),
             "instruction expiry": lambda request: ttl.expire_local(int(str(request["now_ms"]))),
+            "delivery week": lambda request: _delivery_week(store, request),
+            "hold expiry": lambda request: _hold_expiry(store, request),
         },
     )

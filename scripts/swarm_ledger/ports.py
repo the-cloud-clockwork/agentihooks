@@ -39,6 +39,8 @@ class Swarm(Protocol):
     delivery_batching: Any
     trace_plan: Any
     delivery_scope: Any
+    change_class: Any
+    fresh_proof: Any
 
 
 @runtime_checkable

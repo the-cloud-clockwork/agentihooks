@@ -10,6 +10,7 @@ CATEGORY_MODULES = {
     "culture": "hooks.mcp.culture",
     "agents": "hooks.mcp.agents",
     "plans": "hooks.mcp.plans",
+    "doctrine": "hooks.mcp.doctrine",
     "workflows": "hooks.mcp.workflows",
 }
 

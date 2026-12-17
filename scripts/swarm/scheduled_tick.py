@@ -1,4 +1,4 @@
-"""The swarm minute tick as an agentihooks scheduler cron, run by a holder that keeps one tick per machine."""
+"""The swarm tick as an agentihooks scheduler cron, run by a holder that keeps one tick per machine."""
 
 import fcntl
 import json

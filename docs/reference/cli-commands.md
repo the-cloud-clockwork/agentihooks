@@ -353,6 +353,21 @@ The profile chain is read for `AGENTIHOOKS_TARGET` (default `claude`).
 
 ---
 
+## `agentihooks doctrine`
+
+List or read [profile instructions on demand](progressive-disclosure.md) from a rendered home.
+Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`.
+
+```bash
+agentihooks doctrine index [--home <home>]
+agentihooks doctrine read <id> [--home <home>]
+agentihooks profile measure --static <name>
+```
+
+`measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
+
+---
+
 ## `agentihooks recall`
 
 Read and build the recall archive of ledgers and swarms. The read commands print the same JSON as the [recall MCP tools](../mcp-tools/index.md#recall) and exit 1 when the answer is `"success": false`.
@@ -506,7 +521,8 @@ agentihooks init-agent --handoff --dir "$PWD" --name repo-handoff --prompt-file 
 |---|---|
 | `--dir`, `--name`, `--prompt` / `--prompt-file` | Directory, session/tab name, opening prompt |
 | `--dry-run` | Print the launch without opening a terminal |
-| `--inbox-channel` | Claude: load the AgentiHooks [inbox channel](codex-inbox-transport.md#three-inbox-paths) and answer Claude's development channels warning in herdr. It first registers the `inbox` MCP server in the Claude config, also on `--dry-run`; see [Claude config lock](#claude-config-lock). The swarm passes it on every Claude agent launch |
+| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max`: a `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
+| `--inbox-channel` | Claude: load the AgentiHooks [inbox channel](codex-inbox-transport.md#three-inbox-paths) and answer Claude's development channels warning in herdr. It first registers the `inbox` MCP server in the Claude config, also on `--dry-run`; see [Claude config lock](#claude-config-lock). A Claude launch in herdr loads the channel without the flag, so an inbox item reaches the session while it is idle; the flag asks for it on any other host. When herdr fails and the launch falls back to a native tab, the channel's warning waits there for the operator |
 | `--codex-transport legacy\|app_server`, `--seat` | Select the transport and admitted seat for a managed Codex swarm launch; see [Managed Codex terminals](codex-managed-terminal.md) for configuration and viewer behavior |
 | `--start-timeout` | Seconds to wait for the terminal to start (default 30) |
 | `--route-timeout` | Seconds to wait for the new session's route report (default 150) |
@@ -666,7 +682,7 @@ agentihooks select-profile engineer --home="$HOME/.agentihooks/profiles/.homes/e
 |---|---|
 | `name` | Profile to select |
 | `--agent claude\|codex\|copilot` | Harness (default `claude`); per-run profiles support `claude` and `codex` |
-| `--model`, `--effort minimal\|low\|medium\|high\|xhigh\|max` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults |
+| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh` |
 | `--overlay <name>` | Wear this overlay; repeat for up to three |
 | `--bundle-revision <commit>` | Render only from this bundle commit; `<root commit>:<shared commit>:<user commit>` when a shared bundle is linked (`-` for a shared bundle with no commit), `<root commit>:<user commit>` when only a user bundle is |
 | `--home <dir>` | Mount this rendered home instead of rendering; refused unless its binding matches the profile and harness and its persona and sources are unchanged |
@@ -1027,28 +1043,26 @@ seat's own notes, data figures and corrected notes withheld); a quick seat reads
 seat folder and the quick swarm's culture file, with the recap taken from the
 handoff's Done, Stopped at and Next sections.
 
-The whole brief fits `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes,
-counting the final newline). Each part reserves a share of the room the header,
-labels and footer leave: culture three tenths, handoff two, latest recap one, canon
-two and own notes two. Handoff and latest recap together never take more than their
-three tenths; room they leave goes to culture, canon and own notes, and room any of
-those three leave goes to the next in that order. A latest recap whose sections the
-handoff carries prints `Held whole in the handoff above.` while the handoff prints
-whole. Notes print whole, newest first; a swarm seat's notes each carry their age in
-whole days since their stored `at` and a mark to check before acting when that age
-is past 14 days. A clipped part ends on one line such as
-`Culture clipped: 14985 bytes dropped; read it whole with agentihooks swarm <slug>
-culture show.`; the handoff and recap lines name `agentihooks seat handoff` and
-`agentihooks seat recap`, and a quick seat names its file. The footer reads `<n>
-notes omitted; read them with agentihooks seat notes.`
+The culture, the handoff and every canon note print whole every time, whatever
+their size; nothing is cut to fit. A latest recap whose sections the present
+handoff carries prints `Held whole in the handoff above.`; any other recap prints
+whole. Only the seat's own plain notes (note and insight) page: the newest that fit
+the room `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes, counting the final
+newline) leaves after the whole parts, newest first; when the whole parts alone
+pass the budget every plain note goes to `seat notes`. Data notes are only counted. A swarm seat's notes each carry their age in whole days since their
+stored `at` and a mark to check before acting when that age is past 14 days. A
+master seat's brief opens with its newest checkpoint whole; older checkpoints follow
+newest first while they fit a third of the budget, and a line names `agentihooks
+seat checkpoints --limit <n>` for those left out; `seat notes` pages exactly the
+notes the footer counts. The footer reads `<n> notes omitted; read them
+with agentihooks seat notes.`
 
-`seat notes [--page N]` prints exactly the canon, own and data notes the brief left
+`seat notes [--page N]` prints exactly the own and data notes the brief left
 out, a page at a time within the same budget; each page ends with `Page N of M` and
 the command for the next one. A note larger than a page prints alone on its page;
 only that page passes the budget. `seat handoff` and `seat recap` print those parts
 whole. A session with no seat prints one line saying so and exits 0; a store
-failure, a page that does not exist or a budget too small for the header, labels,
-footer and clip lines prints the error and exits 1.
+failure or a page that does not exist prints the error and exits 1.
 
 ```bash
 agentihooks seat brief

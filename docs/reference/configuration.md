@@ -484,7 +484,7 @@ See [Intent grouping](../pillars/swarm.md#intent-grouping). Read by every proces
 
 ## Swarm Tick
 
-See [The minute tick](../pillars/swarm.md#the-minute-tick) and [Tick report](tick-report.md). Each tick pass reads
+See [The tick](../pillars/swarm.md#the-tick) and [Tick report](tick-report.md). Each tick pass reads
 `AGENTIHOOKS_TICK_STAGE` from the environment of the process that runs `agentihooks swarm tick`, so set it in
 `~/.agentihooks/.env` on the machine whose scheduler ticks. `AGENTIHOOKS_TICK_CADENCE` is validated by
 `scripts.tick.engine.cadence_s`, which every pass reads: `resting` uses it to decide which slow lane steps rest,
@@ -570,6 +570,6 @@ duplicating them into its own environment file.
 | `RETRY_BREAKER_MAX` | `5` | Soft limit -- warn after this many identical failures. |
 | `RETRY_BREAKER_HARD_MAX` | `10` | Hard limit -- block after this many identical failures. |
 | `RETRY_BREAKER_TTL` | `300` | Seconds before a failure fingerprint expires from the counter. |
-| `CONTROLS_BYPASS_ENABLED` | `true` | Enable the controls toggle (bypass mode). Operator phrase `disable controls` lifts branch, non-protected PR, hotfix and non-main force-push gates session-wide. A PR into `main`, `master` or `v1` still needs the operator's PR phrase, and merging into them stays with the operator or CI; PyPI publication still requires `release dance`. See [Guardrail 9](/docs/pillars/guardrails/#guardrail-9-controls-toggle-bypass-mode). |
+| `CONTROLS_BYPASS_ENABLED` | `true` | Enable the controls toggle (bypass mode). Operator phrase `disable controls` lifts branch, non-protected PR, hotfix and non-main force-push gates session-wide. Agents open a PR into `main`, `master` or `v1` whenever needed, with no signal; merging into them stays with CI; PyPI publication still requires `release dance`. See [Guardrail 9](/docs/pillars/guardrails/#guardrail-9-controls-toggle-bypass-mode). |
 | `KUBECTL_MUTATION_GUARD_ENABLED` | `true` | HARD-FLOOR live-patching guard. PreToolUse Bash hook that blocks `kubectl exec`/`cp` writes, `kubectl edit`/`patch`/`set`/`scale`/`rollout-restart`/`annotate`/`label`/`drain`/`debug`/`create -f`/`apply -f`/`autoscale`, `helm install`/`upgrade`/`rollback` outside CI, `argocd app sync --local`, SSH-edit, `scp` INTO host, and `docker exec` writes. Does NOT honor bypass mode, hotfix signals, or release-gate signals — code is the source of truth. See CI Manifesto §3.5 and `rules/code-is-source.md`. |
 | `AGENTIHOOKS_SERENA` | `true` | Serena edit guard. PreToolUse hook that blocks a built-in or shell rewrite of Python in a linked worktree, routing it to Serena's symbol tools instead. `false` turns the whole guard off for that session or machine: every edit is let through and no Serena directive is injected; unset or any other value keeps it on. Deleting a whole Python file stays open in the session's own checkout and is refused in any other. See [Guardrail 10](/docs/pillars/guardrails/#guardrail-10-serena-edit-guard), Development Manifesto §7 and `rules/code-intelligence.md`. |

@@ -274,7 +274,7 @@
  "tests/context/test_branch_guard.py::TestPRBaseGuard::test_pr_no_signal_blocked": {
   "assertions": 1,
   "calls": 4,
-  "cases": 4,
+  "cases": 1,
   "texts": [
    "493f09721675007f"
   ]
@@ -288,32 +288,6 @@
    "df5be10d7bd0d63a"
   ]
  },
- "tests/context/test_branch_guard.py::TestProtectedPrBase::_blocked": {
-  "assertions": 1,
-  "calls": 3,
-  "cases": 1,
-  "texts": [
-   "493f09721675007f"
-  ]
- },
- "tests/context/test_branch_guard.py::TestProtectedPrBase::test_bypass_without_signal_blocked": {
-  "assertions": 2,
-  "calls": 3,
-  "cases": 3,
-  "texts": [
-   "430cbfc606d7e7a8",
-   "dc08ff01c1e67b87"
-  ]
- },
- "tests/context/test_branch_guard.py::TestProtectedPrBase::test_counter_limit_holds_under_bypass": {
-  "assertions": 2,
-  "calls": 5,
-  "cases": 3,
-  "texts": [
-   "430cbfc606d7e7a8",
-   "45d6a84bbc398b1e"
-  ]
- },
  "tests/context/test_branch_guard.py::TestProtectedPrBase::test_dev_needs_no_signal_and_leaves_the_counter": {
   "assertions": 1,
   "calls": 2,
@@ -322,21 +296,12 @@
    "77d95633de2d4ff7"
   ]
  },
- "tests/context/test_branch_guard.py::TestProtectedPrBase::test_no_signal_blocked": {
-  "assertions": 2,
-  "calls": 2,
-  "cases": 3,
-  "texts": [
-   "430cbfc606d7e7a8",
-   "dc08ff01c1e67b87"
-  ]
- },
- "tests/context/test_branch_guard.py::TestProtectedPrBase::test_signal_allows_and_counts": {
+ "tests/context/test_branch_guard.py::TestProtectedPrBase::test_no_signal_allowed_and_leaves_the_counter": {
   "assertions": 1,
   "calls": 3,
   "cases": 3,
   "texts": [
-   "f81e737df00eb27d"
+   "77d95633de2d4ff7"
   ]
  },
  "tests/context/test_branch_guard.py::TestResolveCwd::test_a_cd_prefix_expands_home_and_variables": {
@@ -1280,6 +1245,23 @@
   "cases": 1,
   "texts": [
    "66a9a475d63b149c"
+  ]
+ },
+ "tests/test_credential_guard.py::test_an_event_stream_filtered_to_lifecycle_events_passes_locally_and_over_ssh": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 10,
+  "texts": [
+   "229d44c387f739f6"
+  ]
+ },
+ "tests/test_credential_guard.py::test_an_event_stream_that_may_print_exec_command_lines_is_refused_locally_and_over_ssh": {
+  "assertions": 2,
+  "calls": 3,
+  "cases": 35,
+  "texts": [
+   "2db920b2324ff05e",
+   "6a8a8dc5ba1f5d33"
   ]
  },
  "tests/test_credential_guard.py::test_an_unbalanced_substitution_read_stays_refused": {

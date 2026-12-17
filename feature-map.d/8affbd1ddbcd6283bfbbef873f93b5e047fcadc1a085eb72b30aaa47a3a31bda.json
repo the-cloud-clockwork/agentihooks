@@ -1,0 +1,13 @@
+{
+  "id": "profile-disclosure-cli",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "The doctrine CLI reads an exact document or lists the index from the named or session home and refuses unknown ids.",
+  "seam": "agentihooks doctrine index and read",
+  "tests": [
+    "tests/profiles/test_doctrine_read.py::test_the_cli_delegates_doctrine_to_its_module",
+    "tests/profiles/test_doctrine_read.py::test_read_prints_a_cited_section_from_the_named_home",
+    "tests/profiles/test_doctrine_read.py::test_index_reads_this_sessions_home_by_default",
+    "tests/profiles/test_doctrine_read.py::test_the_cli_refuses_without_a_home_and_an_unknown_id"
+  ]
+}

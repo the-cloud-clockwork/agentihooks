@@ -225,15 +225,4 @@ def test_swarm_status_prints_the_capacity_decision_and_the_drain_finding(
         "quota capacity eng 2 of 4, ci 1 of 1, plan 0 of 1, changed 12 minutes ago, because accounts are closed; "
         "Claude has 1 free seats and Codex has 0 free seats"
     )
-    head = (
-        "finding  working on drain  engineer@abc-0001: still working on claude account alpha 12 minutes after its "
-        "quota handoff warning"
-    )
-    start = out.index(head)
-    assert out[start + 1 : start + 5] == [
-        "  - account alpha is closed, routing 7.5% left",
-        "  - task t1",
-        "  threshold over 10 minutes after the quota handoff warning",
-        "  id working-on-drain/engineer@abc-0001",
-    ]
-    assert out[start + 5] == "  last outcome none recorded"
+    assert "findings  working on drain 1" in out

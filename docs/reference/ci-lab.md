@@ -1681,7 +1681,10 @@ Every other way a worker pod ends drains its units: a rollout, a KEDA scale down
 pod's termination grace, 2100 seconds (`worker.terminationGracePeriodSeconds`). The worker stops
 leasing, keeps heartbeating its running units, delivers each one and exits, so no lease expires and
 `ci_lab_units_redelivered_total` stays flat. A unit still running when the grace ends is abandoned;
-its lease expires and it is redelivered as the drill's units are.
+its lease expires and it is redelivered as the drill's units are. The worker runs under `tini`, not as
+PID 1, which drops a SIGTERM it has no handler for: a pod deleted before the worker has installed its
+handler ends at once, and one deleted while it empties its work root or builds its settings stops
+before its first lease, instead of leasing for the whole grace.
 
 ```bash
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
@@ -3251,7 +3254,14 @@ never fetches the head itself, since GitHub may no longer serve it. Any non-zero
 ancestor check reads as not reachable, including the exit 128 git gives for a head the scheduler's
 mirror does not hold. A head that check refuses is retired with the action
 `retiring <head>: no branch or pull request head ref of <repo> carries <head>`: it gets no grade and
-no unit, so no worker leases one. A pull request head also gets one completed `lab-shadow/required`
+no unit, so no worker leases one. A unit whose commit the remote stops serving after it was
+queued fails its fetch with git's `not our ref` or `unadvertised object`; the worker completes it as
+`unserved` at that first failure instead of leaving it to reap and lease again. `unserved` fails its
+gate closed, never neutral, and the store keeps no verdict for it. The scheduler retires the job only
+when no branch or pull request head ref carries its head and the dev head does not descend from it, so
+no new enqueue of a head nobody wants leases it again; on a head GitHub still wants, or when its refs
+cannot be read, the job stays retryable and the next push or enqueue of the head grades it again;
+`agentihooks ci lab rerequest` takes only a neutral check. Any other fetch failure still crashes the unit to reap. A pull request head also gets one completed `lab-shadow/required`
 check run with conclusion `failure` and that summary; a hotfix, merge group, promotion or backfill
 head gets none. Such a pull request head is never the current head of a pull request, since GitHub
 keeps `refs/pull/<n>/head` on each pull request's last head, so the post marks a superseded commit

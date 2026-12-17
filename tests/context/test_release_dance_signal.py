@@ -35,10 +35,10 @@ def check(command, session, cwd=""):
 
 def needs_pr_phrase(base):
     return (
-        f"BLOCKED: a PR into '{base}' needs the operator's PR phrase in this session.\n"
-        "The operator includes 'open a pr', 'create a pr', 'make a pr' or 'pr please' in a message; "
-        "bypass mode does not replace it.\n"
-        f"Merging into '{base}' stays with the operator or CI."
+        f"BLOCKED: agent PR creation into '{base}' is disabled (CI Manifesto §15).\n"
+        "PRs into dev, main, master and v1 need no signal; merging into main, master and v1 stays with CI.\n"
+        "To unlock for this session, the operator includes a PR phrase in a message\n"
+        "(e.g. 'open a PR', 'create a PR', 'make a PR', 'pr please')."
     )
 
 
@@ -63,6 +63,7 @@ def test_other_phrases_do_not_open_publication(session, prompt):
     assert not ci_manifesto.contains_release_signal(prompt)
 
 
+@pytest.mark.feature("pr-into-main-without-signal")
 @pytest.mark.parametrize("base", ["main", "master", "v1"])
 @pytest.mark.parametrize("signal", ["none", "release", "hotfix", "pr", "bypass", "legacy"])
 def test_protected_merges_stay_closed(session, base, signal):
@@ -84,7 +85,8 @@ def test_protected_merges_stay_closed(session, base, signal):
 
 @pytest.mark.parametrize("base", ["main", "master", "v1"])
 @pytest.mark.parametrize("signal", ["none", "release", "hotfix", "bypass", "legacy"])
-def test_protected_creation_needs_the_pr_phrase(session, base, signal):
+@pytest.mark.feature("pr-into-main-without-signal")
+def test_protected_creation_needs_no_pr_phrase(session, base, signal):
     setters = {
         "none": lambda _: None,
         "release": prod_lockdown.set_release_signal,
@@ -93,9 +95,7 @@ def test_protected_creation_needs_the_pr_phrase(session, base, signal):
         "legacy": prod_lockdown.set_bypass,
     }
     setters[signal](session)
-    with pytest.raises(BlockAction) as blocked:
-        check(f"gh pr create --base {base}", session)
-    assert str(blocked.value) == needs_pr_phrase(base)
+    check(f"gh pr create --base {base}", session)
 
 
 @pytest.mark.parametrize("base", ["main", "master", "v1"])
@@ -128,45 +128,40 @@ def test_release_workflow_stays_owned_by_ci(session, signal):
 
 
 @pytest.mark.parametrize("separator", [";", "\n", "&&", "||", "|"])
-@pytest.mark.parametrize("protected_first", [False, True])
-def test_each_pr_creation_is_guarded(session, separator, protected_first):
-    commands = ["gh pr create --base dev", "gh pr create --base main"]
-    if protected_first:
+@pytest.mark.parametrize("feature_first", [False, True])
+def test_each_pr_creation_is_guarded(session, separator, feature_first):
+    commands = ["gh pr create --base main", "gh pr create --base feature"]
+    if feature_first:
         commands.reverse()
     with pytest.raises(BlockAction) as blocked:
         check(separator.join(commands), session)
-    assert str(blocked.value) == needs_pr_phrase("main")
+    assert str(blocked.value) == needs_pr_phrase("feature")
 
 
 @pytest.mark.parametrize("branch_command", ["git switch -c topic", "git checkout -b topic", "git branch topic"])
-@pytest.mark.parametrize("signal", ["branch", "bypass"])
-@pytest.mark.parametrize("base", ["main", "master", "v1"])
-def test_branch_authorization_cannot_skip_protected_creation(session, branch_command, signal, base):
-    if signal == "branch":
-        branch_guard.set_branch_signal(session)
-    else:
-        set_controls_disabled(session)
+def test_branch_authorization_cannot_skip_feature_creation(session, branch_command):
+    branch_guard.set_branch_signal(session)
     with pytest.raises(BlockAction) as blocked:
-        check(f"{branch_command} && gh pr create --base {base}", session)
-    assert str(blocked.value) == needs_pr_phrase(base)
+        check(f"{branch_command} && gh pr create --base feature", session)
+    assert str(blocked.value) == needs_pr_phrase("feature")
 
 
 @pytest.mark.parametrize(
     "arguments",
-    ["--base dev --base main", "--base=dev --base=main", "-B dev -B main"],
+    ["--base dev --base feature", "--base=main --base=feature", "-B dev -B feature"],
 )
-def test_effective_pr_base_is_protected(session, arguments):
+def test_effective_pr_base_is_the_last(session, arguments):
     with pytest.raises(BlockAction) as blocked:
         check(f"gh pr create {arguments}", session)
-    assert str(blocked.value) == needs_pr_phrase("main")
+    assert str(blocked.value) == needs_pr_phrase("feature")
 
 
 @pytest.mark.parametrize("flag", ["--title", "--body", "-t", "-b"])
 @pytest.mark.parametrize("value", ["--base=dev", "--base dev", "-Bdev"])
 def test_pr_message_cannot_change_the_actual_base(session, flag, value):
     with pytest.raises(BlockAction) as blocked:
-        check(f"gh pr create --base main {flag} '{value}'", session)
-    assert str(blocked.value) == needs_pr_phrase("main")
+        check(f"gh pr create --base feature {flag} '{value}'", session)
+    assert str(blocked.value) == needs_pr_phrase("feature")
 
 
 @pytest.mark.parametrize(
@@ -364,7 +359,7 @@ def test_pr_refusal_preserves_the_full_diagnostic_and_log(session, monkeypatch):
     assert str(blocked.value) == (
         "BLOCKED: gh pr create needs an explicit --base.\n"
         "A bare `gh pr create` targets the default branch implicitly.\n"
-        "Use --base dev for a worktree PR. CI alone opens promotion PRs."
+        "Use --base dev for a worktree PR or --base main for a PR into main; merging into main stays with CI."
     )
     assert events == [
         (
@@ -415,7 +410,7 @@ def test_nonprotected_pr_without_a_signal_keeps_its_diagnostic(session, monkeypa
         check(command, session)
     assert str(blocked.value) == (
         "BLOCKED: agent PR creation into 'feature' is disabled (CI Manifesto §15).\n"
-        "PRs into dev need no signal; CI alone promotes into main, master and v1.\n"
+        "PRs into dev, main, master and v1 need no signal; merging into main, master and v1 stays with CI.\n"
         "To unlock for this session, the operator includes a PR phrase in a message\n"
         "(e.g. 'open a PR', 'create a PR', 'make a PR', 'pr please')."
     )
@@ -436,7 +431,7 @@ def test_controls_failure_cannot_open_a_nonprotected_pr(session, monkeypatch):
         check("gh pr create --base feature", session)
     assert str(blocked.value) == (
         "BLOCKED: agent PR creation into 'feature' is disabled (CI Manifesto §15).\n"
-        "PRs into dev need no signal; CI alone promotes into main, master and v1.\n"
+        "PRs into dev, main, master and v1 need no signal; merging into main, master and v1 stays with CI.\n"
         "To unlock for this session, the operator includes a PR phrase in a message\n"
         "(e.g. 'open a PR', 'create a PR', 'make a PR', 'pr please')."
     )

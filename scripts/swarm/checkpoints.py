@@ -70,5 +70,9 @@ def finish(slug: str, session: str, answer: str) -> None:
 
 
 def latest(slug: str, limit: int = 3) -> str:
+    return "\n\n".join(records(slug, limit))
+
+
+def records(slug: str, limit: int | None = 3) -> list[str]:
     paths = sorted(directory(slug).glob("*.md"), reverse=True)[:limit]
-    return "\n\n".join(path.read_bytes().decode() for path in paths)
+    return [path.read_bytes().decode() for path in paths]

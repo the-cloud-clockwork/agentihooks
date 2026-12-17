@@ -160,12 +160,12 @@ def test_a_master_envelope_saved_at_max_starts_at_xhigh_for_every_reason(launchi
 @pytest.mark.parametrize("reason", REASONS)
 def test_a_same_harness_lane_handoff_keeps_its_saved_effort_until_the_range_narrows(launching, reason):
     engine, config, task, saved, calls = launching
-    saved.update(harness="claude", effort="max")
+    saved.update(harness="claude", effort="xhigh")
     task["handoff_envelope"]["reason"] = reason
     _quota_ready(engine, reason)
-    config.effort_min, config.effort_max = "medium", "max"
+    config.effort_min, config.effort_max = "medium", "xhigh"
     engine.spawn(config, "eng", "worker", task)
-    assert _launched_effort(calls) == "max"
+    assert _launched_effort(calls) == "xhigh"
     config.effort_max = "high"
     engine.spawn(config, "eng", "worker", task)
     assert _launched_effort(calls) == "high"
@@ -202,9 +202,9 @@ def test_a_resume_on_an_unknown_harness_is_refused_cleanly(tmp_path, lane):
 
 def test_a_lane_resume_keeps_its_exact_recorded_effort(tmp_path):
     engine, config, agent, seen = _resuming(tmp_path, "c0ffee")
-    config.effort_min, config.effort_max = "medium", "max"
-    engine.resume(config, replace(agent, effort="max"), "you were restored")
-    assert seen["runs"][0][-2:] == ["--effort", "max"]
+    config.effort_min, config.effort_max = "medium", "xhigh"
+    engine.resume(config, replace(agent, effort="xhigh"), "you were restored")
+    assert seen["runs"][0][-2:] == ["--effort", "xhigh"]
 
 
 @pytest.mark.parametrize(

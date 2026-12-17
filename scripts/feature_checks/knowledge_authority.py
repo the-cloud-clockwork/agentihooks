@@ -165,12 +165,8 @@ def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int
 def _command(part: str, handler: str, message: str, unknown: str, fields: dict[str, Any]) -> str:
     """Check caller refusals before writes and the permitted master and slave writes."""
     refusals = ((WORKER, message, REFUSED[0]), (STRANGER, unknown, REFUSED[1]))
-    writes = WRITES
-    if handler == "promote":
-        refusals += ((AIDE, message, "the refusal of the slave"),)
-        writes = WRITES[:1]
     missing = [what for caller, said, what in refusals if _answer(handler, caller, fields) != (said, 0, False)]
-    missing += [what for caller, what in writes if _answer(handler, caller, fields) != ("", 1, True)]
+    missing += [what for caller, what in WRITES if _answer(handler, caller, fields) != ("", 1, True)]
     return LACKS.format(part=part, what=" and ".join(missing)) if missing else HELD.format(part=part)
 
 

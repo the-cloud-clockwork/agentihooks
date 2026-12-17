@@ -52,4 +52,4 @@ def test_task_help_says_the_covers_job_value_must_match_the_alert(capsys: pytest
     with pytest.raises(SystemExit):
         ledger.build_parser().parse_args(["--slug", "cli", "--as", AGENT, "task", "--help"])
     shown = " ".join(capsys.readouterr().out.split())
-    assert f"--covers-job COVERS_JOB {COVERS_HELP} --quote QUOTE" in shown
+    assert f"--covers-job COVERS_JOB {COVERS_HELP} --change" in shown

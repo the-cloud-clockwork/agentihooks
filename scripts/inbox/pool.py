@@ -49,8 +49,14 @@ def turn(live: list[str], last: str, skip: str | None) -> str:
 
 
 def _keeps_master_sender(sender: str, *, scheduler_cron: bool) -> bool:
+    from scripts.swarm import seat_crons
+
     role = sender.partition("@")[0].partition("-")[0]
-    return role == "slave" or (role == "master" and not scheduler_cron)
+    return (
+        role == "slave"
+        or (role == "master" and not scheduler_cron)
+        or (scheduler_cron and sender == seat_crons.SAFETY_OWNER)
+    )
 
 
 class MasterPool:

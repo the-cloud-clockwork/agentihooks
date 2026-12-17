@@ -1,4 +1,4 @@
-"""Phase checkboxes kept by the minute tick: a phase with tasks is done exactly when every one of them is done.
+"""Phase checkboxes kept by the tick: a phase with tasks is done exactly when every one of them is done.
 
 A phase without tasks is left to the master. Each change carries a status comment and an item for the master.
 """

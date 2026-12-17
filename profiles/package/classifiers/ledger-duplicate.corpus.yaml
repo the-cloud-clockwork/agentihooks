@@ -452,7 +452,7 @@ cases:
       id: asc4
       title: The tick sets lane ceilings from autoscale
       description: 'Parent: quota driven autoscaling. Wire the host room and the autoscale ceiling into the capacity step
-        the tick runs every minute: under auto the ceilings replace the configured caps as lane limits, under manual nothing
+        the tick runs each pass: under auto the ceilings replace the configured caps as lane limits, under manual nothing
         changes. The pending raise state persists in the stored capacity decision so hysteresis survives across ticks. Add
         a read only swarm autoscale command that prints the decision for a live swarm, or for a fixture file of accounts and
         host readings, for proofs. Red first: a manual swarm''s decisions stay unchanged, an auto swarm with fresh quota and

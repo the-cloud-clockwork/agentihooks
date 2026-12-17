@@ -119,9 +119,10 @@ before anything else. An open operator order is changing this.
 
 Every seat's seed and cadence block already carry the rule: pack each
 delivery into as few merge or pull requests as possible, one per repository,
-at most 20 changed files each, and split only above 20. A follow-up goes into
+up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets each;
+never split a delivery. A follow-up goes into
 the change already open in that repository, never a new one. An engineer
 asks the master through `agentihooks quick send master "<text>"` before
 opening any new merge or pull request; the master approves a new one only
-when no change is open in that repository, or the open one would pass 20
-files once the follow-up lands.
+when no change is open in that repository, or the open one would pass that cap
+once the follow-up lands.

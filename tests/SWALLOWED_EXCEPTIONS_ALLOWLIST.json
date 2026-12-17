@@ -39,7 +39,7 @@
   "S110": 2
  },
  "hooks/context/ci_manifesto.py": {
-  "BLE001": 3
+  "BLE001": 2
  },
  "hooks/context/claim_fence.py": {
   "BLE001": 1,
@@ -135,7 +135,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 115,
+  "BLE001": 112,
   "S110": 19,
   "S112": 1
  },
@@ -321,9 +321,6 @@
  },
  "scripts/gates/push_stop.py": {
   "S110": 1
- },
- "scripts/gates/talk.py": {
-  "BLE001": 1
  },
  "scripts/gates/watch.py": {
   "S112": 1

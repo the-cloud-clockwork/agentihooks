@@ -22,9 +22,9 @@ step and to `proof.md` per piece of evidence.
 
 - `agentihooks seat brief` before your first command: it prints your seat's
   culture, handoff, latest recap, canon notes and newest own notes, in that
-  order, inside a byte budget. A clipped part ends on a line naming the
-  command that prints it whole; the footer counts the notes left out and
-  names `agentihooks seat notes`, which pages them. Done when you have read
+  order. Culture, handoff, recap and canon print whole; only the own
+  notes page inside a byte budget, and the footer counts the notes left
+  out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the
@@ -107,8 +107,8 @@ tick-step skill first and follows it for the step's artefacts and checks.
    branch at that first push, in every repo. Read the test red in CI on the
    pull request. Then commit the least code to green, push and read it green
    in CI; the pull request's own mutation checks gate the merge. Lint,
-   format and size may run locally; tests and mutation never run on this
-   machine unless the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
+   format and size may run locally; tests and mutation run on this machine
+   only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
 3. Record the pull request with `agentihooks swarm <slug> pr <url>` and mark
    it ready once its checks are green.
 4. Record landed work in plain words:

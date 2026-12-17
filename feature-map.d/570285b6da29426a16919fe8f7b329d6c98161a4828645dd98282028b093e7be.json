@@ -1,0 +1,14 @@
+{
+  "id": "type-gate-memory-workers",
+  "origin": "inventory",
+  "behaviour": "The type gate also bounds its checker pool by the memory its process's cgroup still allows: the least, over its own cgroup and every ancestor that sets one, of the version two or version one limit less what is already charged there, a tmpfs work folder's pages included, divided by a measured per checker budget of 1280 MB. It always keeps at least one worker. With no limit, the CPU and load bound alone applies, and AGENTIHOOKS_TYPE_WORKERS still overrides both.",
+  "seam": "scripts.type_gate.worker_count and memory_left_mb through scripts.type_gate.measure",
+  "tests": [
+    "tests/test_type_gate_workers.py::test_measure_bounds_workers_by_the_memory_the_cgroup_still_allows",
+    "tests/test_type_gate_workers.py::test_measure_reads_a_version_one_memory_cgroup",
+    "tests/test_type_gate_workers.py::test_measure_keeps_the_cpu_bound_when_no_memory_limit_applies",
+    "tests/test_type_gate_workers.py::test_an_explicit_override_still_wins_over_the_memory_bound",
+    "tests/test_type_gate_workers.py::test_an_ancestor_limit_bounds_workers_when_the_own_cgroup_sets_none",
+    "tests/test_type_gate_workers.py::test_malformed_cgroup_lines_are_skipped"
+  ]
+}

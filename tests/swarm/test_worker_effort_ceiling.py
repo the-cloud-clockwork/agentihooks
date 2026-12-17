@@ -68,8 +68,8 @@ def test_a_worker_quota_transfer_above_the_range_continues_at_its_edge(
 def test_lowering_the_range_lowers_the_lane_efforts_above_it(env: Any) -> None:  # noqa: F811
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
-    assert run("sw", "set", "effort-max=max") == 0
-    assert run("sw", "set", "eng-effort=xhigh", "ci-effort=max", "plan-effort=medium") == 0
+    assert run("sw", "set", "effort-max=xhigh") == 0
+    assert run("sw", "set", "eng-effort=xhigh", "ci-effort=xhigh", "plan-effort=medium") == 0
     assert run("sw", "set", "effort-max=high") == 0
     lanes = store.config("sw").lanes
     assert (lanes["eng"]["effort"], lanes["ci"]["effort"], lanes["plan"]["effort"]) == ("high", "high", "medium")
@@ -116,7 +116,7 @@ def test_every_troubleshooting_crew_stage_runs_at_high_by_default() -> None:
 @pytest.mark.feature("worker-effort-ceiling")
 def test_a_crew_stage_above_high_is_refused_without_the_operators_words(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as refused:
-        troubleshooting_crew.main(["plan", "sw", "--problem", "stuck", "--scouts-effort", "max"])
+        troubleshooting_crew.main(["plan", "sw", "--problem", "stuck", "--scouts-effort", "xhigh"])
     assert "--effort-words" in str(refused.value)
     assert capsys.readouterr().out == ""
 
@@ -125,12 +125,12 @@ def test_a_crew_stage_above_high_is_refused_without_the_operators_words(capsys: 
 def test_the_operators_words_raise_a_crew_stage_and_the_range_and_are_recorded(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    words = "run the scouts at max this time"
-    argv = ["plan", "sw", "--problem", "stuck", "--scouts-effort", "max", "--effort-words", words]
+    words = "run the scouts at xhigh this time"
+    argv = ["plan", "sw", "--problem", "stuck", "--scouts-effort", "xhigh", "--effort-words", words]
     assert troubleshooting_crew.main(argv) == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed["effort_words"] == words
-    assert printed["stages"][0]["effort"] == "max"
+    assert printed["stages"][0]["effort"] == "xhigh"
     assert words in printed["cron"]["prompt"]
     stage = troubleshooting_crew.Stage(5, "opus", "xhigh")
     assert "effort-max=xhigh" in troubleshooting_crew.lane_commands("sw", stage)[0]
@@ -142,9 +142,9 @@ def test_the_crew_command_line_carries_no_operator_words_by_default() -> None:
 
 
 @pytest.mark.feature("worker-effort-ceiling")
-@pytest.mark.parametrize("words", ["", "run the scouts at max this time"])
+@pytest.mark.parametrize("words", ["", "run the scouts at xhigh this time"])
 def test_a_running_crew_keeps_the_operators_words_it_saved(words: str) -> None:
-    stage = {"count": 5, "model": "opus", "effort": "max" if words else "high"}
+    stage = {"count": 5, "model": "opus", "effort": "xhigh" if words else "high"}
     saved: dict[str, Any] = {role: stage for role in troubleshooting_crew.ROLES} | {"harden": True}
     if words:
         saved["effort_words"] = words

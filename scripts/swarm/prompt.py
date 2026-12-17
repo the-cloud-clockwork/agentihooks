@@ -7,7 +7,6 @@ from scripts.doctor import priming
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
-from scripts.swarm.health.verdicts import VERDICTS
 from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
@@ -68,7 +67,7 @@ OLDER_RECAPS = 3
 RECAPS_TOTAL = "recaps_total"
 SEAT_BRIEF = (
     "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
-    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
+    "whole, then the newest own notes within a byte budget, and names the command that reads the notes it left out."
 )
 ORDERS_OPEN = "Operator orders open at the handoff. Build each before other work; only the operator's words clear one:"
 ORDERS_NONE = "Operator orders: none were open at the handoff."
@@ -198,9 +197,8 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         ),
         f"- Steer the swarm when asked: {me} set max-eng-agents=N max-ci-agents=N max-plan-agents=N, {me} pause, {me} start, "
         f"{me} stop, {me} status.",
-        f"- Give every new health finding a verdict once you have checked its evidence: {me} verdict <finding id> "
-        f'{"|".join(VERDICTS)} --note "<why>". {me} status lists each finding with its id. A verdicted finding '
-        "stays hidden for its cooldown, an hour by default, and comes back once only if its evidence grew.",
+        f"- {me} status shows the health findings as counts per kind. Your slave gets one item when a kind's count "
+        "rises and acts on it; no finding gets a verdict of its own.",
         '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "
@@ -364,40 +362,43 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
 
 
 def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
-    """The opening of a slave: its master, the master seat crons that reach it, its own report cron and the authority
-    that stays with its master. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
+    """The opening of a slave: its master, the seat crons that reach it and the master's authority it holds for the
+    swarm's routine work. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
     from scripts.swarm import seat_crons
     from scripts.swarm_v2 import front_door, slave_seats
 
     me, led = f"agentihooks swarm {slug}", f"agentihooks api --slug {slug} --as {name}"
     master = f"{slave_seats.master_of_slave(task['id'])}@{slug}"
     held = f", held by {task['master']}" if task.get("master") else ""
-    crons = ", ".join(cron.prompt.partition(" (seat cron)")[0].partition(":")[0] for cron in seat_crons.CRONS)
+    crons = ", ".join(
+        cron.prompt.partition(" (seat cron)")[0].partition(":")[0] for cron in seat_crons.CRONS if not cron.master
+    )
     front = front_door.seat(slug)
     taken = (
-        f"The master seat crons that reach you this way: {crons}."
+        f"The standing seat crons aimed at your seat: {crons}."
         if master == front
-        else f"The master seat crons go to the front door seat {front}, not to your master, so none reach you."
+        else f"The standing seat crons go to the front door slave seat {slave_seats.slave_seat_address(slug, front)}, "
+        "so none reach you."
     )
     lines = [
         f"You are {name}, a slave in swarm {slug}, working in the repo {repo}: {task['title']}.",
         f"Your master seat is {master}{held}.",
         slave_seats.REVIVE_RULE.format(slug=slug),
-        "You are cloned from your master with its profile, model and account, and you take the seat crons and "
-        f"secondary work that reach its seat so it can stay with the operator. Run once: {led} join. {INBOX_LINE}",
+        "You mirror your master with its profile, at your own effort, and you take the seat crons and secondary "
+        f"work that reach its seat so it can stay with the operator. Run once: {led} join --role orchestrator. "
+        f"{INBOX_LINE}",
         *priming_lines(task),
         "",
         f"While you are live, the inbox items for {master} from workers, the tick and the seat crons reach you instead "
         "of your master; items from the operator and from masters still reach your master. Act on each one as its "
         f"text says. {taken}",
-        f"Your own seat cron, the Slave report, fires every 30 minutes: send {master} one report of what you handled "
-        f'since the last report with agentihooks msg send {master} --fyi "<what you handled since the last report>".',
-        "You claim no ledger task and open no pull request of your own. Propose work you find as a follow up: "
-        f'{led} followup add "<text>".',
+        "You claim no ledger task and open no pull request of your own; decide follow ups yourself and file the "
+        "work they need as tasks, the way your master does.",
         "",
-        "Authority stays with your master: health finding verdicts, canon notes, operator questions, page chat and "
-        "the front door. Send what needs any of them to your master: agentihooks msg send "
-        f'{master} "<plain words>".',
+        "You hold your master's authority for the swarm's routine work and act on it yourself: canon notes, focus, "
+        "freezes, swarm controls, queue priority, restores, follow ups and answers to agent questions. Never send a "
+        "decision up to your master. Page chat, the claude ai login, Remote Control and asking the operator stay "
+        "with the front door master.",
         NO_ASKS.format(slug=slug),
         "Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "
         '"<text>" or close it with agentihooks msg close <id> done "<where the work went>".',
@@ -654,7 +655,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "3. Red test, least code to green.",
         f'4. Gates green in CI. Publish each change with {me} publish --message "<commit message>" -- <explicit touched files>. '
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
-        "pushes and records the branch; fix failures and repeat the same command. Tests run only in CI. "
+        "pushes and records the branch; fix failures and repeat the same command. Tests run in CI. "
         "Then review per the "
         "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
         "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "

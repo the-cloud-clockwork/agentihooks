@@ -170,6 +170,8 @@ class SwarmConfig:
     merge_groups: int = DEFAULT_MERGE_GROUPS
     master_hives: list[str] = field(default_factory=list)
     max_agents: int = MAX_AGENTS
+    slave_effort: str = effort_range.SLAVE[1]
+    slave_harness: str = ""
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -345,15 +347,15 @@ class RedisStore:
             raw["state"],
             int(raw.get("compact_limit", 0)),
             raw.get("template", ""),
-            json.loads(raw.get("lanes") or "{}"),
+            effort_range.held_lanes(json.loads(raw.get("lanes") or "{}")),
             json.loads(raw.get("links") or "[]"),
             raw.get("autonomy") or DELEGATE,
             _whole(raw.get("snapshot_minutes")),
             raw.get("code", ""),
             int(raw.get("max_plan", 1)),
             json.loads(raw.get("gates") or "{}"),
-            raw.get("effort_min") or effort_range.DEFAULT[0],
-            raw.get("effort_max") or effort_range.DEFAULT[1],
+            effort_range.held(raw.get("effort_min") or effort_range.DEFAULT[0]),
+            effort_range.held(raw.get("effort_max") or effort_range.DEFAULT[1]),
             json.loads(raw.get("overlays") or "{}"),
             raw.get("scaling") or AUTO_SCALING,
             float(raw.get("load_high") or DEFAULT_LOAD_HIGH),
@@ -387,6 +389,8 @@ class RedisStore:
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
             json.loads(raw.get("master_hives") or "[]"),
             int(raw.get("max_agents") or MAX_AGENTS),
+            raw.get("slave_effort") or effort_range.SLAVE[1],
+            raw.get("slave_harness", ""),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

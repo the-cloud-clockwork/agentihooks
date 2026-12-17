@@ -6,7 +6,7 @@ tasks and the alert. A run whose only failure is the Sonar job finding dev alrea
 past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev push run that no
 runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
 
-The minute tick calls it; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
+The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
 """
 
 from __future__ import annotations

@@ -65,7 +65,7 @@ def read_grade(url: str) -> dict[str, Any]:
 def lab_grades(url: str) -> list[dict[str, Any]]:
     """Return the grades the lab holds at url; an answer that cannot be read refuses the publish."""
     try:
-        return read_grade(url)["grades"]
+        return [grade for grade in read_grade(url)["grades"] if not grade.get("expired")]
     except (OSError, ValueError, KeyError) as exc:
         raise SwarmError(f"the lab grade {url} could not be read, so origin was not pushed: {exc!r}") from exc
 

@@ -83,7 +83,7 @@ class Placing(FakeRuntime):
 
 
 @pytest.mark.feature("expert-seat-step")
-@pytest.mark.parametrize("effort", ["xhigh", "max"])
+@pytest.mark.parametrize("effort", ["xhigh"])
 def test_a_started_lineage_gets_one_expert_on_its_seat_with_the_launch_an_expert_is_held_to(
     store: RedisStore, effort: str
 ) -> None:

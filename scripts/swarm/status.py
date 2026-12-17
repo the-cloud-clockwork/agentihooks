@@ -24,6 +24,7 @@ from scripts.swarm import (
     capabilities,
     drain_watch,
     failed_panes,
+    hold_expiry,
     idle,
     lab_capacity,
     launch_check,
@@ -191,6 +192,7 @@ def gather_findings(
         + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
         + hive_writes.findings(store.redis)
         + quiet_hives.findings(store.redis, now_ms())
+        + hold_expiry.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)

@@ -31,18 +31,9 @@ def pid_of(folder):
 
 
 def children(pid: int) -> set[int]:
-    """The processes any thread of pid started, read from each thread's child list; empty once pid has exited."""
-    try:
-        threads = os.listdir(f"/proc/{pid}/task")
-    except OSError:
-        return set()
-    found: set[int] = set()
-    for thread in threads:
-        try:
-            found.update(map(int, Path(f"/proc/{pid}/task/{thread}/children").read_text().split()))
-        except OSError:
-            continue
-    return found
+    """The processes pid started, as pgrep -P lists them; empty once pid has exited."""
+    listed = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
+    return set(map(int, listed.split()))
 
 
 def until(check, limit=30):

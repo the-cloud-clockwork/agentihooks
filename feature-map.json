@@ -25,10 +25,10 @@
       "id": "swarm-canon-promotion-authority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
-      "behaviour": "Canon promotion refuses slave callers without changing the note, while master and operator callers remain accepted.",
+      "behaviour": "Canon promotion refuses a worker without changing the note, while master, slave and operator callers are accepted.",
       "seam": "agentihooks swarm promote canon caller check",
       "tests": [
-        "tests/swarm/test_knowledge_authority.py::test_only_the_master_or_operator_promotes_to_canon"
+        "tests/swarm/test_knowledge_authority.py::test_only_the_master_its_slave_or_operator_promotes_to_canon"
       ]
     },
     {
@@ -4433,7 +4433,7 @@
       "id": "master-launch-swarm-model",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2711",
-      "behaviour": "A master launch from agentihooks swarm SLUG master up or from the tick master step puts a saved launch or handoff launch with no model of its own on the swarm's model setting for its harness, set with claude-model and codex-model, through the same master model choice the runtime uses for a master with no saved launch.",
+      "behaviour": "A master launch from agentihooks swarm SLUG master up or from the tick master step puts a saved launch or handoff launch with no model of its own on the master model for its harness, master-model on Claude (Fable while it is automatic) and codex-model on Codex, through the same master model choice the runtime uses for a master with no saved launch.",
       "seam": "model_pick.master through master_launch.fill and runtime master lane default",
       "tests": [
         "tests/swarm/test_master_launch.py::test_both_master_launch_paths_put_a_saved_launch_on_the_swarm_model_setting",
@@ -6559,20 +6559,17 @@
       "id": "swarm-health-finding-rows",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t278",
-      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome, marks rows doctrine or the task required, and swarm status and the Swarm health row print them.",
+      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome, marks rows doctrine or the task required, and the Swarm health row prints them; swarm status text prints only the counts per kind.",
       "seam": "agentihooks swarm status health findings",
       "tests": [
         "tests/swarm/test_health_rows.py::test_ceremony_stores_the_transitions_it_counted_and_the_last_outcome",
         "tests/swarm/test_health_rows.py::test_rows_doctrine_or_the_task_required_are_marked",
         "tests/swarm/test_health_rows.py::test_a_task_finding_lists_its_task_rows_and_its_claimant_outcome",
         "tests/swarm/test_health_rows.py::test_a_seat_finding_reads_the_rows_of_the_agent_in_the_seat",
-        "tests/swarm/test_health_rows.py::test_status_text_prints_every_finding_with_its_rows_and_marks",
-        "tests/swarm/test_health_rows.py::test_status_text_says_when_a_finding_has_no_rows",
         "tests/swarm/test_health_rows.py::test_a_row_without_a_time_reads_time_zero",
         "tests/swarm/test_health_rows.py::test_a_task_target_keeps_every_part_after_the_tasks_prefix",
         "tests/swarm/test_health_rows.py::test_seat_rows_keep_the_agent_events_sorted_by_time_with_their_labels",
         "tests/swarm/test_health_rows.py::test_the_last_outcome_is_the_latest_done_task_with_an_outcome",
-        "tests/swarm/test_health_rows.py::test_status_text_prints_the_whole_block_in_utc",
         "tests/swarm/test_health_rows.py::test_an_added_event_without_a_target_queues_nothing",
         "tests/swarm/test_health_rows.py::test_the_verdict_record_stores_the_rows_and_the_last_outcome",
         "tests/swarm_ledger/test_swarm_layout.py::test_alert_line_lists_each_open_finding_with_its_rows_and_required_marks"
@@ -7772,11 +7769,21 @@
     {
       "id": "inbox-close-outcomes",
       "origin": "inventory",
-      "behaviour": "Closing an item needs an outcome naming where the work went, a reply answers the sender and closes the item done, a reply to a ledger or doctor timer notice closes it done with no address check, and history keeps every transition.",
+      "behaviour": "Closing an item needs an outcome. A handoff moves the same item directly to a live seat's pending inbox, even from its slave, and otherwise records a terminal outcome. A reply answers the sender and closes the item done, a reply to a ledger or doctor timer notice closes it done with no address check, and history keeps every transition.",
       "seam": "agentihooks msg close and msg reply over the inbox store",
       "tests": [
         "tests/inbox/test_store.py::test_closing_without_a_reason_is_refused",
         "tests/inbox/test_store.py::test_handoff_and_blocked_need_their_detail",
+        "tests/inbox/test_slave_seat_delivery.py::test_slave_handoff_returns_the_original_item_to_the_masters_inbox",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_to_a_seat_without_a_live_occupant_still_closes",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_does_not_deliver_to_an_unavailable_master",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_binds_the_new_receivers_task",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_cannot_delegate_through_an_observe_only_link",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_checks_the_closing_masters_ownership",
+        "tests/inbox/test_slave_seat_delivery.py::test_live_handoff_preserves_close_permissions_and_state_guards",
+        "tests/inbox/test_slave_seat_delivery.py::test_replaying_a_live_handoff_does_not_transfer_it_twice",
+        "tests/inbox/test_slave_seat_delivery.py::test_replaying_a_received_handoff_preserves_the_receipt",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_rechecks_a_receiver_that_changes_before_commit",
         "tests/inbox/test_store.py::test_reply_goes_to_the_sender_and_closes_the_original_done",
         "tests/inbox/test_store.py::test_history_keeps_every_transition_in_order",
         "tests/inbox/test_cli.py::test_a_reply_to_a_ledger_or_doctor_timer_notice_closes_it_without_an_address_check"
@@ -9366,7 +9373,7 @@
       "id": "lab-test-manifest-identity",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2752",
-      "behaviour": "Each test batch records the digest of its exact manifest bytes when keyed. The expected digest survives grade persistence, queue admission and lease transport. A worker refuses missing identity, missing payload and substituted batch records by name before acquiring execution resources, while later valid work still runs.",
+      "behaviour": "Each test batch records the digest of its exact manifest bytes when keyed. The expected digest survives grade persistence, queue admission and lease transport. A worker refuses a missing identity and a substituted batch record by name before acquiring execution resources, while later valid work still runs; a missing payload ends missing_manifest (lab-missing-manifest-fails).",
       "seam": "test expansion through persisted scheduler slots, queue, HTTP lease and test executor",
       "tests": [
         "tests/ci_lab/test_manifest_identity.py::test_expansion_records_the_identity_of_its_exact_batch_bytes",
@@ -9964,12 +9971,12 @@
       "origin": "regression",
       "ordered_at": "2026-11-06",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2401",
-      "behaviour": "During panic and sustained blockers the master keeps every tool and its hotfix window, while every other session stays frozen for pushes, reruns, dispatches and deploys.",
+      "behaviour": "During panic and sustained blockers the blocker window denies the master nothing and tells it to launch an expert, while every other session stays frozen for pushes, reruns, dispatches and deploys; the master's hotfix window opens only on the operator's allow-master-coding.",
       "seam": "The PreToolUse panic freeze, blocker window and master shell guard",
       "tests": [
-        "tests/swarm/test_panic.py::test_panic_opens_the_master_hotfix_window",
+        "tests/swarm/test_panic.py::test_panic_tells_the_master_to_launch_an_expert_and_opens_no_hotfix_window",
         "tests/swarm/test_panic.py::test_panic_freezes_pushes_reruns_dispatches_and_deploys_for_other_sessions",
-        "tests/swarm/test_blocker_window.py::test_the_master_keeps_every_tool_while_blockers_sustain",
+        "tests/swarm/test_blocker_window.py::test_the_blocker_window_denies_the_master_nothing_while_blockers_sustain",
         "tests/swarm/test_blocker_window.py::test_checked_never_denies_the_master_and_notes_the_notice_kwargs",
         "tests/test_master_coding.py::test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker"
       ]
@@ -9978,11 +9985,11 @@
       "id": "stall-blockers-open-master-coding",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2437",
-      "behaviour": "An hour with no merge into dev while focused pull requests are open, or a task left in pr an hour past the twenty minutes after its pull request merged, is a sustained blocker that opens the master coding window with no typed phrase; log only by default, recorded under enforce.",
+      "behaviour": "An hour with no merge into dev while focused pull requests are open, or a task left in pr an hour past the twenty minutes after its pull request merged, is a sustained blocker that tells the master to launch an expert at xhigh and never opens the master coding window; log only by default, recorded under enforce.",
       "seam": "stall_blockers observe and the blocker window pretool",
       "tests": [
-        "tests/swarm/test_stall_blockers.py::test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_opens_the_master_coding_window",
-        "tests/swarm/test_stall_blockers.py::test_a_task_left_in_pr_eighty_minutes_after_its_merge_opens_the_master_coding_window",
+        "tests/swarm/test_stall_blockers.py::test_an_hour_without_a_dev_merge_while_a_pull_request_is_open_tells_the_master_to_launch_an_expert",
+        "tests/swarm/test_stall_blockers.py::test_a_task_left_in_pr_eighty_minutes_after_its_merge_tells_the_master_to_launch_an_expert",
         "tests/swarm/test_stall_blockers.py::test_log_only_by_default_writes_the_gate_log_and_records_no_blocker"
       ]
     },
@@ -16294,7 +16301,7 @@
       "ordered_at": "2026-11-22",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
       "ledger_relay": "ledger:rig-grade-swarm/comments/relay-f93d579a4d",
-      "behaviour": "An expert is its own agent kind with its own name counter and a numbered lineage seat, and every expert launch or resume runs Claude Code on the Fable model at effort xhigh, or max when its lineage asks for it, whatever the swarm effort range, a lane setting, a saved handoff launch or a recorded session says; an expert launch that lands on another harness is refused.",
+      "behaviour": "An expert is its own agent kind with its own name counter and a numbered lineage seat, and every expert launch or resume runs Claude Code on the Fable model at effort xhigh, never max, whatever the swarm effort range, a lane setting, a saved handoff launch or a recorded session says; an expert launch that lands on another harness is refused.",
       "seam": "naming.TYPES and templates.DEFAULT_PROFILES for the kind, expert_launch.pin called by HerdrRuntime.spawn and HerdrRuntime.resume, effort_range.bounds for the expert lane, and expert_launch.on_pin through the live check scripts.feature_checks.expert_launch_pin over the agent records",
       "semgrep_rule": "feature-expert-launch-pin",
       "tests": [
@@ -16304,7 +16311,7 @@
         "tests/swarm/test_expert_kind.py::test_a_successor_launches_fable_at_the_lineage_effort_whatever_its_predecessor_ran",
         "tests/swarm/test_expert_kind.py::test_an_expert_launch_that_lands_on_another_harness_is_refused",
         "tests/swarm/test_expert_kind.py::test_a_resumed_expert_relaunches_fable_inside_its_pin",
-        "tests/swarm/test_expert_launch.py::test_an_expert_pick_is_pinned_to_fable_at_the_effort_asked_for_or_xhigh",
+        "tests/swarm/test_expert_launch.py::test_an_expert_pick_is_pinned_to_fable_at_xhigh_whatever_effort_was_asked_for",
         "tests/swarm/test_expert_launch.py::test_a_recorded_launch_is_on_the_pin_only_with_claude_a_fable_model_and_a_pin_effort",
         "tests/test_expert_launch_pin_check.py::test_working_experts_on_the_pin_pass_and_are_listed",
         "tests/test_expert_launch_pin_check.py::test_a_working_expert_off_the_pin_fails_by_name"

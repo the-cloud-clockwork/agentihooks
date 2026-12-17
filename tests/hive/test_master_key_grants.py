@@ -128,7 +128,9 @@ def _start_pod(
 
 
 def _set_effort(member: fakeredis.FakeRedis) -> None:
-    swarm_cli.cmd_set(RedisStore(member), argparse.Namespace(slug="proof", pairs=["effort-min=low", "effort-max=max"]))
+    swarm_cli.cmd_set(
+        RedisStore(member), argparse.Namespace(slug="proof", pairs=["effort-min=low", "effort-max=xhigh"])
+    )
 
 
 @pytest.mark.parametrize("registered", [False, True])
@@ -401,7 +403,7 @@ def test_first_startup_as_the_member_login_lets_a_listed_master_post_and_set_the
     assert posted.number == 1
     assert admin.llen(f"{ROOT}:swarm:proof:masters-channel") == 1
     config = RedisStore(admin).config("proof")
-    assert (config.effort_min, config.effort_max) == ("low", "max")
+    assert (config.effort_min, config.effort_max) == ("low", "xhigh")
 
 
 @pytest.mark.feature("hive-master-grant-startup")

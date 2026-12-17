@@ -132,7 +132,7 @@ def _join(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     members = ctx.meta["members"]
     known = members.get(op["by"])
     role = op.get("role", known["role"] if known else "member")
-    if known and known["role"] == "orchestrator" and ports.swarm().naming.lane_of(op["by"]) == "master":
+    if known and known["role"] == "orchestrator" and ports.swarm().naming.lane_of(op["by"]) in ("master", "slave"):
         role = "orchestrator"
     members[op["by"]] = {
         "role": role,

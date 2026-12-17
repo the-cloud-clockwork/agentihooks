@@ -1463,9 +1463,27 @@ def test_model_and_effort_come_from_env_per_agent(tmp_path):
         "AGENTIHOOKS_CODEX_MODEL": "gpt-x",
         "AGENTIHOOKS_CODEX_EFFORT": "xhigh",
     }
-    assert "--model fable --effort max" in _command_line(tmp_path, env, "claude")
+    assert "--model fable --effort xhigh" in _command_line(tmp_path, env, "claude")
     codex = _command_line(tmp_path, env, "codex")
     assert "-m gpt-x" in codex and 'model_reasoning_effort="xhigh"' in codex
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_a_max_effort_outside_a_swarm_lane_launches_at_xhigh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import effort_range
+
+    line = _command_line(tmp_path, {"AGENTIHOOKS_CLAUDE_EFFORT": "max"}, "claude")
+    assert "--effort xhigh" in line and "--effort max" not in line
+    assert init_agent.model_effort("codex", ["-c", 'model_reasoning_effort="max"'], {})[1] == "xhigh"
+    assert effort_range.launch_args("claude", ["--effort", "max", "-p"], {}) == ["-p", "--effort", "xhigh"]
+    assert effort_range.launch_args("claude", ["-p"], {"AGENTIHOOKS_CLAUDE_EFFORT": "max"}) == [
+        "-p",
+        "--effort",
+        "xhigh",
+    ]
+    assert "agentihooks: effort max runs at xhigh; nobody runs at max" in capsys.readouterr().err
 
 
 def test_explicit_model_and_effort_flags_win_over_defaults(tmp_path):
@@ -2343,3 +2361,37 @@ def test_a_plain_codex_handoff_refuses_a_different_live_harness(monkeypatch, tmp
         == 2
     )
     assert "unsupported quota transfer from claude to codex" in capsys.readouterr().err
+
+
+@pytest.mark.feature("init-agent-inbox-channel-default")
+@pytest.mark.parametrize(
+    ("agent", "host", "installed", "named"),
+    [
+        ("claude", "herdr", False, True),
+        ("codex", "herdr", False, False),
+        ("claude", "native", True, False),
+        ("claude", "", True, True),
+        ("claude", "", False, False),
+    ],
+)
+def test_a_claude_launch_in_herdr_takes_the_inbox_channel_without_the_flag(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    agent: str,
+    host: str,
+    installed: bool,
+    named: bool,
+) -> None:
+    from scripts.inbox import channel
+
+    monkeypatch.setattr(init_agent.agent_choice, "choose", lambda requested, environ: (agent, "requested"))
+    monkeypatch.setattr(init_agent, "_launch_command", lambda launcher, directory, title, environ: ("linux", ["t"]))
+    monkeypatch.setattr(init_agent.herdr_host, "binary", lambda: "/usr/bin/herdr" if installed else None)
+    monkeypatch.setattr("scripts.herdr_setup.choice", lambda environ: None)
+    chosen = ["--host", host] if host else []
+    argv = ["--dir", str(tmp_path), "--agent", agent, *chosen, "--dry-run", "--", "--model", "opus"]
+    assert init_agent.main(argv, {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "rt")}) == 0
+    line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("claude_args="))
+    assert line.startswith("claude_args='--mcp-config=") is named and (channel.FLAG in line) is named
+    assert line.endswith("--model opus")

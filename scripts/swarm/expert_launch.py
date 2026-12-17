@@ -1,7 +1,7 @@
-"""The launch an expert seat is held to: Claude Code on the Fable model at effort xhigh or max.
+"""The launch an expert seat is held to: Claude Code on the Fable model at effort xhigh.
 
-An expert lineage runs one harness and one model whatever the swarm, a lane setting, a saved handoff launch or a
-recorded session says. Its effort is the lineage's own: xhigh unless the operator chose max when it started.
+An expert lineage runs one harness, one model and one effort whatever the swarm, a lane setting, a saved handoff
+launch or a recorded session says; nobody runs at max.
 """
 
 from dataclasses import replace
@@ -15,15 +15,15 @@ if TYPE_CHECKING:
 LANE = "expert"
 HARNESS = "claude"
 MODEL = "fable"
-EFFORTS = ("xhigh", "max")
+EFFORTS = ("xhigh",)
 DEFAULT_EFFORT = EFFORTS[0]
 EFFORT_KEY = "expert_effort"
 SOURCE = "expert"
 
 
 def pin(lane: str, picked: "ModelPick", harness: str, effort: str | None) -> "ModelPick":
-    """The pick an expert launches with, whatever was picked, saved or recorded: Fable at the effort asked for when
-    that is xhigh or max and at xhigh otherwise. Another lane's pick comes back unchanged, and an expert launch on
+    """The pick an expert launches with, whatever was picked, saved or recorded: Fable at xhigh, whatever effort was
+    asked for. Another lane's pick comes back unchanged, and an expert launch on
     another harness is refused."""
     if lane != LANE:
         return picked

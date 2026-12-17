@@ -1,6 +1,7 @@
 """A unit the lab lost leaves its gate without a verdict: the fold, the check text, the fresh job a new grade gets and
 the shadow report's reading of a neutral lab check."""
 
+import subprocess
 from collections.abc import Callable
 from typing import Any
 
@@ -95,6 +96,86 @@ def test_a_unit_whose_job_vanished_before_it_was_collected_is_lost(lab: Callable
 
     assert run.grade(HEAD_A).units[ref(item)].outcome == outcomes.DROPPED
     assert last(run, "lint") == ("completed", "neutral")
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_an_unserved_unit_on_a_head_github_still_wants_fails_closed_and_stays_retryable(
+    lab: Callable[..., Run],
+) -> None:
+    item = unit(1)
+    run = opened(lab, {"lint": (item,)})
+    grant = run.lease()[0]
+
+    run.finish(grant, outcomes.UNSERVED)
+    run.tick(1100)
+
+    assert run.grade(HEAD_A).units[ref(item)].outcome == outcomes.UNSERVED
+    assert last(run, "lint") == ("completed", "failure")
+    assert last(run, scheduler.REQUIRED) == ("completed", "failure")
+    assert run.store.get(item.kind, item.key) is None
+    job = run.engine.queue.job(grant.job)
+    assert job is not None
+    assert run.engine.queue.retry(job) is True
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_an_unserved_unit_on_a_head_nobody_wants_is_retired(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = unit(1)
+    run = opened(lab, {"lint": (item,)})
+    grant = run.lease()[0]
+    monkeypatch.setattr(run.lab.expander, "reachable", lambda repo, head: False)
+
+    run.finish(grant, outcomes.UNSERVED)
+    run.tick(1100)
+
+    job = run.engine.queue.job(grant.job)
+    assert job is not None
+    assert run.engine.queue.retry(job) is False
+    assert last(run, "lint") == ("completed", "failure")
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_an_unserved_unit_whose_head_refs_cannot_be_read_fails_closed_and_stays_retryable(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = unit(1)
+    run = opened(lab, {"lint": (item,)})
+    grant = run.lease()[0]
+
+    def unreadable(repo: str, head: str) -> bool:
+        raise subprocess.CalledProcessError(128, ["git", "ls-remote"])
+
+    monkeypatch.setattr(run.lab.expander, "reachable", unreadable)
+
+    run.finish(grant, outcomes.UNSERVED)
+    run.tick(1100)
+
+    assert last(run, "lint") == ("completed", "failure")
+    job = run.engine.queue.job(grant.job)
+    assert job is not None
+    assert run.engine.queue.retry(job) is True
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_a_retired_unserved_unit_is_not_restarted_when_its_head_is_enqueued_again(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = unit(1)
+    run = opened(lab, {"lint": (item,)})
+    grant = run.lease()[0]
+    monkeypatch.setattr(run.lab.expander, "reachable", lambda repo, head: False)
+    run.finish(grant, outcomes.UNSERVED)
+    run.tick(1100)
+    job = run.engine.queue.job(grant.job)
+    assert job is not None
+
+    run.engine.queue.enqueue([job.unit], job.head, {})
+
+    again = run.engine.queue.job(grant.job)
+    assert again is not None
+    assert (again.state, again.outcome) == ("done", outcomes.UNSERVED)
 
 
 @pytest.mark.feature("lab-lost-unit-leaves-gate-neutral")
