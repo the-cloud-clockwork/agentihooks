@@ -203,5 +203,5 @@ def test_the_load_step_grades_the_pair_with_the_shard_grade_whatever_each_gate_e
         timeout=30,
     )
     assert result.returncode == status, result.stdout + result.stderr
-    assert "the load gate exited non-zero on base head" in result.stdout or "on head base" in result.stdout
+    assert "the load gate exited non-zero on base head;" in result.stdout
     assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout
