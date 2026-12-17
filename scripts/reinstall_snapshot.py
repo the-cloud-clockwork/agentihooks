@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -108,11 +110,33 @@ def _running_daemon() -> dict[str, str] | None:
     }
 
 
-def _start_daemon(daemon: dict[str, str] | None) -> None:
-    if daemon:
+def start_daemon(state_dir: Path, daemon: dict[str, str]) -> None:
+    """Start the MCP daemon the clean step stopped; a failure is logged, never raised."""
+    try:
         from scripts import mcp_daemon
 
-        mcp_daemon.ensure_running(daemon["transport"], daemon["python"], daemon["cwd"], restart=False)
+        state = mcp_daemon.ensure_running(daemon["transport"], daemon["python"], daemon["cwd"], restart=False)
+        _log(state_dir, {"daemon": state.detail, "running": state.running})
+    except Exception as exc:
+        _log(state_dir, {"daemon_start_failed": str(exc)})
+
+
+def _start_daemon(state_dir: Path, daemon: dict[str, str] | None) -> None:
+    if not daemon:
+        return
+    code = "import json, sys; from pathlib import Path; from scripts import reinstall_snapshot as s; "
+    code += "s.start_daemon(Path(sys.argv[1]), json.loads(sys.argv[2]))"
+    try:
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(state_dir), json.dumps(daemon)],
+            cwd=daemon["cwd"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception as exc:
+        _log(state_dir, {"daemon_start_failed": str(exc)})
 
 
 def _take(state_dir: Path, paths: list[Path]) -> None:
@@ -155,7 +179,20 @@ def _items(state_dir: Path) -> tuple[list[tuple[Path, Path]], dict[str, str] | N
     return items, daemon
 
 
+def _same(target: Path, source: Path) -> bool:
+    if target.is_symlink() or source.is_symlink():
+        return target.is_symlink() and source.is_symlink() and os.readlink(target) == os.readlink(source)
+    if target.is_dir() and source.is_dir():
+        names = sorted(entry.name for entry in target.iterdir())
+        return names == sorted(entry.name for entry in source.iterdir()) and all(
+            _same(target / name, source / name) for name in names
+        )
+    return target.is_file() and source.is_file() and filecmp.cmp(target, source, shallow=False)
+
+
 def _put_back(target: Path, source: Path, displaced: Path) -> str | None:
+    if _same(target, source):
+        return None
     staged = target.with_name(f".{target.name}.reinstall-restore")
     _remove(staged)
     _copy(source, staged)
@@ -180,9 +217,9 @@ def _restore(state_dir: Path) -> int:
     displaced_dir(state_dir).mkdir(mode=0o700, exist_ok=True)
     displaced = displaced_dir(state_dir) / f"{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}"
     moved = {str(target): _put_back(target, source, displaced) for target, source in items}
-    _start_daemon(daemon)
-    _log(state_dir, {"restored": len(items), "displaced": {k: v for k, v in moved.items() if v}})
     _discard(state_dir)
+    _log(state_dir, {"restored": len(items), "displaced": {k: v for k, v in moved.items() if v}})
+    _start_daemon(state_dir, daemon)
     return len(items)
 
 

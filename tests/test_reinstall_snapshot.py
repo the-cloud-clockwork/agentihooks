@@ -280,6 +280,38 @@ def test_a_kill_during_the_restore_is_finished_by_the_next_hook(
     assert (reinstall_snapshot.snapshot_dir(install.AGENTIHOOKS_STATE_DIR) / "manifest.json").exists()
     assert _hook(hook_manager, claim_fence).called
     assert _kept(install, before) == before
+    displaced = reinstall_snapshot.displaced_dir(install.AGENTIHOOKS_STATE_DIR)
+    assert not [path for path in displaced.rglob("*") if path.is_file() or path.is_symlink()]
+
+
+@pytest.mark.feature(FEATURE)
+def test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks import hook_manager
+    from hooks.context import claim_fence
+    from scripts import install, mcp_daemon, reinstall_snapshot
+
+    _quiet_daemon(monkeypatch, install)
+    daemon = {"transport": "http", "python": sys.executable, "cwd": str(ROOT)}
+    monkeypatch.setattr(reinstall_snapshot, "_running_daemon", lambda: daemon)
+    _old_install(install, tmp_path)
+    before = _picture(install)
+    _cleaned(install)
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise OSError("daemon start refused")
+
+    monkeypatch.setattr(reinstall_snapshot.subprocess, "Popen", refused)
+    assert _hook(hook_manager, claim_fence).called
+    state = install.AGENTIHOOKS_STATE_DIR
+    assert not (reinstall_snapshot.snapshot_dir(state) / "manifest.json").exists()
+    assert _kept(install, before) == before
+    assert "daemon start refused" in (state / "logs" / "reinstall-restore.log").read_text()
+
+    monkeypatch.setattr(mcp_daemon, "ensure_running", refused)
+    reinstall_snapshot.start_daemon(state, daemon)
+    assert (state / "logs" / "reinstall-restore.log").read_text().count("daemon start refused") == 2
 
 
 @pytest.mark.feature(FEATURE)
