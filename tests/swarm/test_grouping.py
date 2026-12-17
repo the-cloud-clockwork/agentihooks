@@ -9,7 +9,7 @@ from hooks import config
 from hooks.classifier import ClassifierUnavailable, runner
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import delivery_batching, grouping
+from scripts.swarm import change_class, delivery_batching, grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -19,6 +19,11 @@ from scripts.tick.steps import tasks as task_steps
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 PAGE = "scripts/swarm_ledger/static/js/render.js"
+
+
+@pytest.fixture(autouse=True)
+def delivery_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda *_args, **_kwargs: True)
 
 
 def task(
