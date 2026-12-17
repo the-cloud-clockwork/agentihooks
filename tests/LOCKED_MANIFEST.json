@@ -1247,6 +1247,23 @@
    "66a9a475d63b149c"
   ]
  },
+ "tests/test_credential_guard.py::test_an_event_stream_filtered_to_lifecycle_events_passes_locally_and_over_ssh": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 10,
+  "texts": [
+   "229d44c387f739f6"
+  ]
+ },
+ "tests/test_credential_guard.py::test_an_event_stream_that_may_print_exec_command_lines_is_refused_locally_and_over_ssh": {
+  "assertions": 2,
+  "calls": 3,
+  "cases": 35,
+  "texts": [
+   "2db920b2324ff05e",
+   "6a8a8dc5ba1f5d33"
+  ]
+ },
  "tests/test_credential_guard.py::test_an_unbalanced_substitution_read_stays_refused": {
   "assertions": 1,
   "calls": 2,
