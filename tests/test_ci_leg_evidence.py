@@ -118,7 +118,7 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         }
         assert "cpu.stat" in present
         assert set(snapshot["cgroup"]) == present
-        assert all("some" in snapshot["cgroup"][name] for name in ("cpu.pressure", "memory.pressure", "io.pressure"))
+        assert all("some" in snapshot["cgroup"][name] for name in present - {"cpu.stat"})
         kill.assert_called_once_with(os.getpid(), signal.SIGUSR2)
         sleep.reset_mock()
         evidence.capture(evidence.directory, 90.0, "gw0", os.getpid(), 100.0)
