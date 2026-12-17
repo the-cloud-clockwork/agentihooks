@@ -7,23 +7,36 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.ledger_load import gate, shard
+from tests.ledger_load import gate, record_pairs, shard
 
 ROOT = Path(__file__).resolve().parents[2]
-BOUNDS = {"cpu_ms_per_request": 1.5, "write_p95_s": 2.0}
-WRITE_BREACH = "write p95 2.500s exceeds 2.0s"
+LIMITS = {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}
 CPU_BREACH = "read server CPU held 1.19 cores over 10s, budget 1.0"
 
 
-def measure(cost: float | None = 30.0, write: float | None = 0.1, breaches: tuple = (), faults: tuple = ()) -> dict:
+def measure(
+    cost: float | None = 30.0,
+    write: float | None = 0.1,
+    read: float | None = 0.9,
+    breaches: tuple = (),
+    faults: tuple = (),
+) -> dict:
+    found = {"seconds": 90.0, "write_p95_s": write, "cpu_ms_per_request": cost, "busiest_cores": 0.05, "errors": 0}
+    if read is not None:
+        found["read_busiest_cores"] = read
+    return {**found, "problems": [*breaches, *faults], "breaches": list(breaches), "budget": dict(LIMITS)}
+
+
+def history(tolerance_read: float = 1.05, costs: tuple[float, float] = (30.0, 33.0)) -> dict:
+    side = {"cpu_ms_per_request": costs[0], "write_p95_s": 0.1}
+    alone = {"busiest_cores": 0.05, "read_busiest_cores": tolerance_read, "write_p95_s": 0.2, "budget": LIMITS}
     return {
-        "seconds": 90.0,
-        "write_p95_s": write,
-        "cpu_ms_per_request": cost,
-        "errors": 0,
-        "problems": [*breaches, *faults],
-        "breaches": list(breaches),
+        "runs": {"1": [[side, {**side, "cpu_ms_per_request": costs[1]}], [side, side]]},
+        "alone": {"1": [[alone, {**alone, "read_busiest_cores": 0.9}]]},
     }
+
+
+HISTORY = history()
 
 
 def log(*measures: dict) -> str:
@@ -39,102 +52,151 @@ def logs(
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_base_alone_in_budget_and_head_alone_regressed_is_red() -> None:
-    problems, notes = shard.grade(logs(head_alone=measure(write=2.5, breaches=(WRITE_BREACH,))), BOUNDS)
-    assert problems == [f"head-alone: {WRITE_BREACH}"]
-    assert notes[-1] == "base alone held the absolute budget, so head alone is graded against it"
+    problems, notes = shard.grade(logs(head_alone=measure(read=1.2, breaches=(CPU_BREACH,))), HISTORY)
+    assert problems == ["head alone exceeded the absolute budget: read server CPU 1.200 over 1.0 x 1.05"]
+    assert notes[-1] == "base alone held the budget, so head alone is graded within the 1.05x same code tolerance"
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_both_side_by_side_runs_over_budget_and_head_within_ratio_is_green_and_says_how_it_was_graded() -> None:
+def test_same_code_within_the_recorded_tolerance_is_green_and_says_how_it_was_graded() -> None:
     contended = logs(
         base=measure(40.0, 4.982, breaches=("write p95 4.982s exceeds 2.0s",)),
-        head=measure(44.0, 2.253, breaches=("write p95 2.253s exceeds 2.0s", CPU_BREACH)),
+        head=measure(41.0, 2.253, 1.19, breaches=("write p95 2.253s exceeds 2.0s", CPU_BREACH)),
+        base_alone=measure(read=1.04, breaches=("read server CPU held 1.04 cores over 10s, budget 1.0",)),
+        head_alone=measure(read=1.03, breaches=("read server CPU held 1.03 cores over 10s, budget 1.0",)),
     )
-    problems, notes = shard.grade(contended, BOUNDS)
+    problems, notes = shard.grade(contended, HISTORY)
     assert problems == []
-    assert notes[0] == "server CPU per request: base 40.000, head 44.000, head over base 1.100x, bound 1.5x"
+    assert notes[0] == "server CPU per request: base 40.000, head 41.000, head over base 1.025x, bound 1.21x"
+    assert notes[1] == "write p95 is reported, not graded: head over base 0.452x side by side"
     assert notes[2].startswith("side by side budget breaches are graded by the runs alone instead: write p95 4.982s")
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-@pytest.mark.parametrize(
-    ("head", "problem"),
-    [
-        (
-            measure(48.0, 2.0, breaches=(CPU_BREACH,)),
-            "head server CPU per request is 1.600x base on this runner, beyond the 1.5x bound",
-        ),
-        (measure(30.0, 9.0), "head write p95 is 2.250x base on this runner, beyond the 2.0x bound"),
-    ],
-)
-def test_base_over_budget_side_by_side_and_head_beyond_ratio_is_red(head: dict, problem: str) -> None:
-    base = measure(30.0, 4.0, breaches=("write p95 4.000s exceeds 2.0s",))
-    problems, _ = shard.grade(logs(base=base, head=head), BOUNDS)
-    assert len(problems) == 1 and problems[0].startswith(problem)
+def test_a_head_beyond_the_cpu_per_request_ratio_is_red_whatever_its_latency() -> None:
+    problems, _ = shard.grade(logs(base=measure(30.0, 4.0), head=measure(52.0, 1.0)), HISTORY)
+    assert problems == [
+        "head server CPU per request is 1.733x base on this runner, beyond the 1.21x bound of the recorded same code"
+        " pairs"
+    ]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_base_and_head_both_over_budget_alone_fail_closed_however_close_the_ratio() -> None:
-    over = measure(30.0, 2.5, breaches=(WRITE_BREACH,))
-    problems, notes = shard.grade(logs(base_alone=over, head_alone=over), BOUNDS)
+def test_write_p95_side_by_side_is_reported_and_never_graded() -> None:
+    problems, notes = shard.grade(logs(base=measure(30.0, 0.5), head=measure(30.0, 5.0)), HISTORY)
+    assert problems == []
+    assert "write p95 is reported, not graded: head over base 10.000x side by side" in notes
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_base_alone_over_the_tolerance_fails_closed_and_says_it_is_not_a_head_regression() -> None:
+    over = measure(read=1.08, breaches=("read server CPU held 1.08 cores over 10s, budget 1.0",))
+    problems, notes = shard.grade(logs(base_alone=over, head_alone=over), HISTORY)
     assert problems == [
-        f"base alone broke the absolute budget ({WRITE_BREACH}), so this runner cannot grade it and the shard fails"
-        " closed"
+        "base exceeded the absolute budget alone (read server CPU 1.080 over 1.0 x 1.05), so the shard fails closed:"
+        " not a head regression"
     ]
-    assert notes[-1] == "base alone broke the absolute budget"
+    assert notes[-1] == "base alone exceeded the budget within the 1.05x same code tolerance"
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_a_tolerance_past_its_cap_names_the_environment_unfit_and_is_red() -> None:
+    problems, _ = shard.grade(logs(), history(tolerance_read=1.2))
+    assert problems == [
+        "recorded same code runs alone overshoot the budget by 1.2x, past the 1.1x cap: this environment is unfit to"
+        " grade the absolute budget"
+    ]
+    assert shard.grade(logs(), {"runs": HISTORY["runs"]})[0] == [
+        "no recorded same code alone run sets the budget tolerance"
+    ]
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_tolerance_is_the_widest_same_code_overshoot_of_the_budget_and_at_least_one() -> None:
+    assert shard.alone_tolerance(history(tolerance_read=1.059)) == 1.059
+    assert shard.alone_tolerance(history(tolerance_read=0.8)) == 1.0
+    assert shard.alone_tolerance({"alone": {}}) is None
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_a_head_fault_is_red_in_the_side_by_side_and_the_alone_run() -> None:
     died = "a ledger server background thread died"
-    problems, _ = shard.grade(logs(head=measure(faults=(died,)), head_alone=measure(faults=(died,))), BOUNDS)
+    problems, _ = shard.grade(logs(head=measure(faults=(died,)), head_alone=measure(faults=(died,))), HISTORY)
     assert problems == [f"head: {died}", f"head-alone: {died}"]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_ratio_compares_the_first_side_by_side_measures_not_a_lone_repeat() -> None:
-    head = log(measure(31.0, 2.4, breaches=("write p95 2.400s exceeds 2.0s",)), measure(31.0, 0.1))
-    found = {**logs(base=measure(30.0, 1.9)), "head": head}
-    problems, notes = shard.grade(found, BOUNDS)
+    head = log(measure(31.0, 2.4, breaches=("write p95 2.400s exceeds 2.0s",)), measure(60.0, 0.1))
+    problems, notes = shard.grade({**logs(base=measure(30.0, 1.9)), "head": head}, HISTORY)
     assert problems == []
-    assert notes[1] == "write p95: base 1.900, head 2.400, head over base 1.263x, bound 2.0x"
+    assert notes[0] == "server CPU per request: base 30.000, head 31.000, head over base 1.033x, bound 1.21x"
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_a_run_without_a_gradable_measure_is_red() -> None:
-    assert shard.grade({**logs(), "base-alone": ""}, BOUNDS) == (["the base-alone run printed no load measure"], [])
+    assert shard.grade({**logs(), "base-alone": ""}, HISTORY) == (["the base-alone run printed no load measure"], [])
     bare = log({"seconds": 90.0, "write_p95_s": 0.1})
-    assert shard.grade({**logs(), "head": bare}, BOUNDS)[0] == [
-        "the head run printed a load measure that names no problems and budget breaches"
+    assert shard.grade({**logs(), "head": bare}, HISTORY)[0] == [
+        "the head run printed a load measure that names no problems, budget breaches and budget"
     ]
-    assert shard.grade(logs(head=measure(cost=None)), BOUNDS)[0] == [
+    assert shard.grade(logs(head=measure(cost=None)), HISTORY)[0] == [
         "server CPU per request was not measured side by side on both base and head"
     ]
-    assert shard.grade(logs(base=measure(write=0.0)), BOUNDS)[0] == [
-        "base measured write p95 0.0, so no head over base ratio exists"
+    assert shard.grade(logs(base=measure(cost=0.0)), HISTORY)[0] == [
+        "base measured server CPU per request 0.0, so no head over base ratio exists"
     ]
-    assert shard.grade(logs(), {"write_p95_s": 2.0})[0] == [
-        "no recorded same architecture pair bounds server CPU per request"
+    assert shard.grade(logs(), {"alone": HISTORY["alone"]})[0] == [
+        "no recorded same code pair bounds server CPU per request"
     ]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_a_gate_that_exited_non_zero_without_a_problem_in_its_measure_is_red() -> None:
     found = logs(base=measure(breaches=("write p95 2.1s exceeds 2.0s",)))
-    assert shard.grade(found, BOUNDS, ("base",))[0] == []
-    assert shard.grade(found, BOUNDS, ("base", "head-alone"))[0] == [
+    assert shard.grade(found, HISTORY, ("base",))[0] == []
+    assert shard.grade(found, HISTORY, ("base", "head-alone"))[0] == [
         "the head-alone load gate exited non-zero though its graded measure names no problem"
     ]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_the_bounds_cover_only_measures_every_recorded_pair_carries() -> None:
-    pairs = [
-        [{"cpu_ms_per_request": 30.0, "write_p95_s": 0.1}, {"cpu_ms_per_request": 33.0, "write_p95_s": 0.1}],
-        [{"cpu_ms_per_request": 30.0, "write_p95_s": 0.2}, {"cpu_ms_per_request": 27.0, "write_p95_s": 0.1}],
+def test_the_bound_is_the_widest_same_code_ratio_times_the_spread() -> None:
+    assert shard.ratio_bounds(HISTORY) == {"cpu_ms_per_request": 1.21}
+    assert shard.ratio_bounds({"runs": {}}) == {}
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_committed_history_sets_a_bound_and_a_tolerance_inside_its_cap() -> None:
+    committed = json.loads(shard.HISTORY.read_text())
+    assert len(shard.pairs(committed, "runs")) >= 5 and len(shard.pairs(committed, "alone")) >= 5
+    assert set(committed["runs"]) == set(committed["alone"])
+    assert 1.0 < shard.ratio_bounds(committed)["cpu_ms_per_request"] < 1.5
+    tolerance = shard.alone_tolerance(committed)
+    assert tolerance is not None and 1.0 <= tolerance <= shard.TOLERANCE_CAP
+
+
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_recording_a_run_keeps_the_side_by_side_and_alone_pairs_under_its_run_id(tmp_path: Path) -> None:
+    for number in (1, 2):
+        folder = tmp_path / f"load-pair-{number}"
+        folder.mkdir()
+        for name, found in logs(head_alone=measure(read=1.02)).items():
+            (folder / f"{name}.log").write_text(found)
+    (tmp_path / "load-pair-3").mkdir()
+    recorded = record_pairs.record({"runs": {"0": []}}, "9", sorted(tmp_path.iterdir()))
+    assert list(recorded["runs"]) == ["0", "9"] and len(recorded["runs"]["9"]) == 2
+    assert recorded["runs"]["9"][0] == [
+        {"cpu_ms_per_request": 30.0, "write_p95_s": 0.1},
+        {"cpu_ms_per_request": 30.0, "write_p95_s": 0.1},
     ]
-    assert shard.ratio_bounds({"runs": {"1": pairs}}) == {"cpu_ms_per_request": 1.34, "write_p95_s": 2.0}
-    assert shard.ratio_bounds({"runs": {"1": [[{"write_p95_s": 0.1}, {"write_p95_s": 0.1}]]}}) == {"write_p95_s": 1.0}
+    assert recorded["alone"]["9"][0][1] == {
+        "busiest_cores": 0.05,
+        "read_busiest_cores": 1.02,
+        "write_p95_s": 0.1,
+        "budget": LIMITS,
+    }
+    assert json.loads(record_pairs.dump(recorded)) == recorded
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -166,21 +228,21 @@ def test_the_gate_measures_server_cpu_per_completed_request() -> None:
 def test_the_command_prints_its_grading_and_fails_only_on_problems(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    history = tmp_path / "history.json"
-    history.write_text(json.dumps({"runs": {"1": [[measure(30.0, 0.1), measure(30.0, 0.1)]]}}))
+    recorded = tmp_path / "history.json"
+    recorded.write_text(json.dumps(HISTORY))
     found = logs(base=measure(30.0, 4.0, breaches=("write p95 4.000s exceeds 2.0s",)), head=measure(30.0, 3.0))
-    argv = ["--history", str(history)]
+    argv = ["--history", str(recorded)]
     for name, text in found.items():
         (tmp_path / f"{name}.log").write_text(text)
         argv += [f"--{name}", str(tmp_path / f"{name}.log")]
     assert shard.main(argv) == 0
     out = capsys.readouterr().out
-    assert '"bounds": {"cpu_ms_per_request": 1.0, "write_p95_s": 1.0}' in out
+    assert '"bounds": {"cpu_ms_per_request": 1.21}, "alone_tolerance": 1.05, "cap": 1.1' in out
     assert "::notice::side by side budget breaches are graded by the runs alone instead" in out
     assert out.rstrip().endswith("shard grade: green")
-    (tmp_path / "head.log").write_text(log(measure(36.0, 3.0)))
+    (tmp_path / "head.log").write_text(log(measure(40.0, 3.0)))
     assert shard.main(argv) == 1
-    assert "::error::head server CPU per request is 1.200x base" in capsys.readouterr().out
+    assert "::error::head server CPU per request is 1.333x base" in capsys.readouterr().out
 
 
 def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.CompletedProcess[str]:
@@ -195,8 +257,8 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
             module.touch()
     for name, found in measures.items():
         (tmp_path / f"{name}.measure").write_text(log(found) + "\n")
-    history = tmp_path / "history.json"
-    history.write_text(json.dumps({"runs": {"1": [[measure(30.0, 0.1), measure(30.0, 0.1)]]}}))
+    recorded = tmp_path / "history.json"
+    recorded.write_text(json.dumps(HISTORY))
     binary = tmp_path / "bin"
     binary.mkdir()
     python = binary / "python"
@@ -223,7 +285,7 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
             "GITHUB_WORKSPACE": str(workspace),
             "PAIR": "1",
             "BUDGETS": "budgets",
-            "HISTORY": str(history),
+            "HISTORY": str(recorded),
         },
         capture_output=True,
         text=True,
@@ -232,16 +294,16 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-@pytest.mark.parametrize(("head_alone_write", "status"), [(0.1, 0), (2.5, 1)])
+@pytest.mark.parametrize(("head_alone_read", "status"), [(0.9, 0), (1.2, 1)])
 def test_the_load_step_runs_each_side_alone_after_the_pair_and_lets_the_shard_grade_decide(
-    tmp_path: Path, head_alone_write: float, status: int
+    tmp_path: Path, head_alone_read: float, status: int
 ) -> None:
     breach = ("write p95 4.000s exceeds 2.0s",)
     measures = {
         "base": measure(30.0, 4.0, breaches=breach),
         "head": measure(30.0, 3.5, breaches=breach),
         "base-alone": measure(30.0, 0.3, faults=("server log tail",)),
-        "head-alone": measure(31.0, head_alone_write, breaches=(WRITE_BREACH,) if head_alone_write > 2 else ()),
+        "head-alone": measure(31.0, 0.2, head_alone_read, breaches=(CPU_BREACH,) if status else ()),
     }
     result = run_load_step(tmp_path, measures)
     assert result.returncode == status, result.stdout + result.stderr

@@ -1,3 +1,26 @@
 {
-  "runs": {}
+  "runs": {
+    "49946256183": [
+      [{"cpu_ms_per_request": 67.796, "write_p95_s": 1.181}, {"cpu_ms_per_request": 66.635, "write_p95_s": 0.853}],
+      [{"cpu_ms_per_request": 68.654, "write_p95_s": 2.001}, {"cpu_ms_per_request": 68.309, "write_p95_s": 2.802}],
+      [{"cpu_ms_per_request": 70.954, "write_p95_s": 1.744}, {"cpu_ms_per_request": 70.753, "write_p95_s": 1.677}],
+      [{"cpu_ms_per_request": 66.29, "write_p95_s": 4.32}, {"cpu_ms_per_request": 68.862, "write_p95_s": 3.937}],
+      [{"cpu_ms_per_request": 71.627, "write_p95_s": 2.556}, {"cpu_ms_per_request": 70.449, "write_p95_s": 2.664}]
+    ],
+    "49946266841": [
+      [{"cpu_ms_per_request": 65.954, "write_p95_s": 0.868}, {"cpu_ms_per_request": 65.361, "write_p95_s": 0.945}]
+    ]
+  },
+  "alone": {
+    "49946256183": [
+      [{"busiest_cores": 0.054, "read_busiest_cores": 1.005, "write_p95_s": 0.505, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.055, "read_busiest_cores": 0.981, "write_p95_s": 0.605, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}],
+      [{"busiest_cores": 0.05, "read_busiest_cores": 0.977, "write_p95_s": 0.191, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.05, "read_busiest_cores": 0.976, "write_p95_s": 0.161, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}],
+      [{"busiest_cores": 0.054, "read_busiest_cores": 0.977, "write_p95_s": 0.401, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.06, "read_busiest_cores": 1.024, "write_p95_s": 1.327, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}],
+      [{"busiest_cores": 0.055, "read_busiest_cores": 0.978, "write_p95_s": 0.513, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.054, "read_busiest_cores": 0.979, "write_p95_s": 0.383, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}],
+      [{"busiest_cores": 0.059, "read_busiest_cores": 1.059, "write_p95_s": 1.278, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.053, "read_busiest_cores": 1.039, "write_p95_s": 0.92, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}]
+    ],
+    "49946266841": [
+      [{"busiest_cores": 0.049, "read_busiest_cores": 1.0, "write_p95_s": 0.184, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}, {"busiest_cores": 0.06, "read_busiest_cores": 1.034, "write_p95_s": 0.607, "budget": {"cores": 1.0, "read_cores": 1.0, "write_p95_s": 2.0}}]
+    ]
+  }
 }
