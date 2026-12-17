@@ -71,7 +71,10 @@ def test_checkpoint_command_reports_an_empty_store(home: Path, capsys: pytest.Ca
 
 
 @pytest.mark.feature("master-interaction-checkpoints")
-def test_checkpoint_help_limit_errors_and_default_three_records(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_checkpoint_help_limit_errors_and_default_three_records(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
     with pytest.raises(SystemExit) as exited:
         seat_brief.main(["--help"], environ())
     assert exited.value.code == 0

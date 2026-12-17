@@ -1,14 +1,17 @@
 """The Claude Read tool splits a file on newlines, so a saved brief that ends with one has one more, empty line."""
 
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts import seat_brief
 from scripts.gates import first_read
 from scripts.gates.base import Call, Who
 from tests.gates.test_first_read_executor import run_hook
 
+TRUNCATION = "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
 BRIEF = "\n".join(["Seat eng-1@proof.", "Culture:", "Ship small.", "", "Handoff:", *(f"note {n}" for n in range(1, 8))])
 
 
@@ -21,8 +24,9 @@ def seated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def harness_read(side: Path, content: str, first: int = 1, limit: int | None = None) -> dict[str, Any]:
-    """The Read result the Claude Read tool sends for the saved file: every newline separated piece is a line."""
-    counted = content.split("\n")
+    """The Read result the Claude Read tool sends for the saved file: every newline separated piece is a line, and
+    a carriage return before a newline is dropped."""
+    counted = content.replace("\r\n", "\n").split("\n")
     page = counted[first - 1 :] if limit is None else counted[first - 1 : first - 1 + limit]
     file = {
         "filePath": str(side),
@@ -147,3 +151,53 @@ def test_a_brief_with_no_final_newline_counts_its_lines_alone(tmp_path: Path) ->
     response = harness_read(side, BRIEF)
     assert (response["file"]["numLines"], response["file"]["totalLines"]) == (12, 12)
     assert _read(side, response)
+
+
+@pytest.mark.feature("first-read-read-tool-lines")
+@pytest.mark.parametrize(
+    "line",
+    ["Ship\x0csmall.", "Ship\u2028small.", "Ship\x85small.", "Ship\rsmall.", "Ship\x1csmall.", "Ship " + "x" * 2500],
+)
+def test_a_line_the_read_tool_keeps_whole_counts_as_one_line(tmp_path: Path, line: str) -> None:
+    content = BRIEF.replace("Ship small.", line) + "\n"
+    side = _saved(tmp_path, content)
+    assert not _read(side, harness_read(side, content, 1, 3), 1, 3)
+    assert _read(side, harness_read(side, content, 4, 10), 4, 10)
+
+
+@pytest.mark.feature("first-read-read-tool-lines")
+def test_a_carriage_return_before_a_newline_is_not_part_of_the_line(tmp_path: Path) -> None:
+    content = BRIEF.replace("Culture:\n", "Culture:\r\n").replace("note 3\n", "note 3\r\n") + "\n"
+    side = _saved(tmp_path, content)
+    file = {"filePath": str(side), "content": BRIEF + "\n", "numLines": 13, "startLine": 1, "totalLines": 13}
+    assert _read(side, {"type": "text", "file": file})
+
+
+@pytest.mark.feature("first-read-read-tool-lines")
+@pytest.mark.parametrize("ending", ["\n", ""])
+def test_sed_pages_of_a_gate_saved_brief_count_newline_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    quoted = ["Process exited with code 1", "Output:", *(f"note {n}" for n in range(3, 7))]
+    pieces = ["Seat eng-1@proof.", "Culture:", "Ship\x0csmall.\r", "", "Handoff:", "note 1", *quoted]
+    content = "\n".join(pieces) + ending
+
+    def render(argv: list[str], environ: Any = None) -> int:
+        sys.stdout.write(content)
+        return 0
+
+    monkeypatch.setattr(seat_brief, "main", render)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    cut = f"{TRUNCATION}{content[:30]}\n…9 tokens truncated…\n{content[-10:]}"
+    command = {"tool_name": "Bash", "tool_input": {"command": "agentihooks seat brief"}}
+    first_read.mark({"session_id": "one", **command, "tool_response": cut})
+    saved = first_read.marker_path("one").parent / ".briefs" / "one"
+    assert saved.read_bytes() == content.encode()
+    who = Who(name="engineer@123-456", swarm="proof")
+    for first, last in ((1, 6), (7, 12)):
+        assert not first_read.marker_path("one").exists()
+        page = {"command": f"sed -n '{first},{last}p' {saved}"}
+        assert first_read.FirstRead().decide(Call(tool="Bash", tool_input=page, session="one"), who, None).allowed
+        body = "\n".join(pieces[first - 1 : last]) + ("\n" if last < 12 else ending)
+        first_read.mark({"session_id": "one", "tool_name": "Bash", "tool_input": page, "tool_response": body})
+    assert first_read.marker_path("one").read_text() == "1"

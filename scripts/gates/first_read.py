@@ -15,6 +15,7 @@ REASON = "Run agentihooks seat brief before using other tools in this seated ses
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
+NEWLINE_LINE = re.compile(r"[^\n]*\n|[^\n]+")
 PROCESS_EXIT = re.compile(r"(?m)^Process exited with code (-?\d+)$")
 TRANSPORT_HEADER = re.compile(
     r"(?:Chunk ID: \S+\n)?(?:Wall time: \d+(?:\.\d+)? seconds\n)?"
@@ -256,9 +257,16 @@ def _status(text: str) -> int | None:
     return int(found.group(1)) if found else None
 
 
+def _lines(text: str) -> list[str]:
+    """The lines of a brief as the Claude Read tool and sed count them: split on newlines alone, a carriage return
+    before a newline dropped, and no line for the text after a final newline."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    return lines[:-1] if lines[-1] == "" else lines
+
+
 def _delivered(text: str) -> list[list[str]]:
     envelope = _envelope(text)
-    return [text.splitlines(), envelope[1].splitlines()] if envelope else [text.splitlines()]
+    return [_lines(text), _lines(envelope[1])] if envelope else [_lines(text)]
 
 
 def _incomplete(parts: list[Any]) -> bool:
@@ -338,9 +346,14 @@ def _pending(session: str) -> Path | None:
 
 
 def _saved_read(call: Call) -> bool:
-    pending = _pending(call.session)
     args: dict[str, Any] = call.tool_input  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return pending is not None and Path(str(args.get("file_path") or args.get("path"))).resolve() == pending
+    return pending_read(call.session, str(args.get("file_path") or args.get("path")))
+
+
+def pending_read(session: str, path: str) -> bool:
+    """Whether the path is the saved brief this session still has to read."""
+    pending = _pending(session)
+    return pending is not None and Path(path).resolve() == pending
 
 
 def _forget(session: str) -> None:
@@ -368,9 +381,9 @@ def _file_page(part: dict[str, Any], side: Path, content: str) -> tuple[int, int
     first, count, text = file["startLine"], file["numLines"], file.get("content")
     if count < 1 or not isinstance(text, str):
         return None
-    lines = content.splitlines()
+    lines = _lines(content)
     closed = content.endswith("\n") and file["totalLines"] == len(lines) + 1
-    counted, delivered = ([*lines, ""], text.split("\n")) if closed else (lines, text.splitlines())
+    counted, delivered = ([*lines, ""], text.replace("\r\n", "\n").split("\n")) if closed else (lines, _lines(text))
     page = counted[first - 1 : first - 1 + count]
     if file["totalLines"] != len(counted) or len(page) != count or delivered != page:
         return None
@@ -378,7 +391,7 @@ def _file_page(part: dict[str, Any], side: Path, content: str) -> tuple[int, int
 
 
 def _numbered_page(text: str, lines: list[str]) -> tuple[int, int] | None:
-    delivered = [match.groups() for line in text.splitlines() if (match := NUMBERED.fullmatch(line)) is not None]
+    delivered = [match.groups() for line in _lines(text) if (match := NUMBERED.fullmatch(line)) is not None]
     if not delivered:
         return None
     first = int(delivered[0][0])
@@ -436,7 +449,7 @@ def _record_page(session: str, side: Path, content: str, page: tuple[int, int]) 
             record = {}
         kept: list[list[int]] = record["ranges"] if record.get("brief") == brief else []
         ranges = _merged([*((first, last) for first, last in kept), page])
-        if ranges[0][0] == 1 and ranges[0][1] >= len(content.splitlines()):
+        if ranges[0][0] == 1 and ranges[0][1] >= len(_lines(content)):
             _complete(session)
             return
         path.parent.mkdir(exist_ok=True)
@@ -448,7 +461,7 @@ def _mark_read(call: Call, parts: list[Any]) -> None:
     if brief is None:
         return
     side, content = brief
-    lines = content.splitlines()
+    lines = _lines(content)
     for part in parts:
         page = _file_page(part, side, content) if _record(part) else _numbered_page(part, lines)
         if page is not None and _agrees(call.tool_input, page):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
@@ -475,7 +488,7 @@ def _mark_shell(session: str, page: tuple[int, int | None], parts: list[Any]) ->
     if brief is None or _failed(parts):
         return
     side, content = brief
-    lines = content.splitlines()
+    lines = _lines(content)
     first, last = page[0], len(lines) if page[1] is None else min(page[1], len(lines))
     expected = lines[first - 1 : last]
     if expected and any(isinstance(part, str) and expected in _delivered(part) for part in parts):
@@ -486,7 +499,7 @@ def _expected_page(session: str, page: tuple[int, int | None] | None) -> str | N
     if page is None:
         return None
     brief = _pending_brief(session)
-    return None if brief is None else "".join(brief[1].splitlines(keepends=True)[page[0] - 1 : page[1]])
+    return None if brief is None else "".join(NEWLINE_LINE.findall(brief[1])[page[0] - 1 : page[1]])
 
 
 def mark(payload: dict[str, Any]) -> None:
@@ -553,7 +566,7 @@ def page_lines(content: str) -> int:
     """Lines per sed page of a gate saved brief: three quarters of the Codex tool output budget, its token limit at
     four bytes per token, over the brief's longest line; a single line longer than that budget cannot fit. The brief
     must hold at least one line."""
-    longest = max(len(line.encode()) + 1 for line in content.splitlines())
+    longest = max(len(line.encode()) + 1 for line in _lines(content))
     return max(1, _codex_output_tokens() * CODEX_BYTES_PER_TOKEN * 3 // 4 // longest)
 
 

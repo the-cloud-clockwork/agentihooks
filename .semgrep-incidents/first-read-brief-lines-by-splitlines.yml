@@ -1,0 +1,14 @@
+rules:
+  - id: first-read-brief-lines-by-splitlines
+    languages: [python]
+    severity: ERROR
+    message: >-
+      str.splitlines also breaks a line at a form feed, a lone carriage return, U+2028 and others, while the
+      Claude Read tool and sed break only at a newline. A saved seat brief holding one of them was counted with
+      more lines than any Read delivers, so its pages never matched and the seat stayed refused every tool.
+      Count a brief's lines with _lines in the first read gate.
+    paths:
+      include:
+        - scripts/gates/first_read.py
+        - '**/first-read-brief-lines-by-splitlines*.py'
+    pattern: $TEXT.splitlines(...)

@@ -138,6 +138,18 @@ def mark_read_result(payload: dict[str, Any]) -> None:
         mark_file_read(scope, file_path, start, end)
 
 
+def _pending_brief(payload: dict[str, Any]) -> bool:
+    """Whether the Read is of the saved seat brief the first read gate still waits for: its pages stay readable
+    until the gate has counted every line."""
+    from scripts.gates import first_read
+
+    tool_input: Any = payload.get("tool_input")
+    try:
+        return first_read.pending_read(str(payload.get("session_id") or ""), str(tool_input["file_path"]))
+    except (KeyError, TypeError, OSError, ValueError, RuntimeError):
+        return False
+
+
 def check_and_block_redundant_read(payload: dict[str, Any]) -> None:
     """Refuse a Read only when all requested lines are already in context."""
     from hooks.hook_manager import BlockAction
@@ -147,7 +159,9 @@ def check_and_block_redundant_read(payload: dict[str, Any]) -> None:
     file_path = tool_input.get("file_path", "")
     if not scope or not file_path:
         return
-    if was_file_read(scope, file_path, tool_input.get("offset", 1), tool_input.get("limit")):
+    if was_file_read(scope, file_path, tool_input.get("offset", 1), tool_input.get("limit")) and not _pending_brief(
+        payload
+    ):
         raise BlockAction(
             f"File {file_path} is already in context from this session. "
             "Use the content already available rather than re-reading."

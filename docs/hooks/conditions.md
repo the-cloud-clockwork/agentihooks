@@ -368,7 +368,10 @@ The post Read condition marks the session once the ranges cover every line from
 the first to the last, in any order. The Claude Read tool splits a file on
 newlines, so a brief that ends with a newline reports one more, empty line in
 `totalLines`, and in `numLines` of a Read that reaches the end; a page may carry
-that line, and it covers no line of the brief on its own. Failed, truncated or persisted Reads, pages
+that line, and it covers no line of the brief on its own. Lines are counted as the Read tool and sed count
+them: split on newlines alone, with a carriage return before a newline dropped, so a form feed, a lone carriage
+return or U+2028 inside a line does not end it. The file read cache never refuses a Read of the pending saved
+brief, so a page that did not count can be read again. Failed, truncated or persisted Reads, pages
 with different content, and pages of a changed saved file do not count.
 
 Codex never saves a truncated brief to a file. When a Codex brief arrives
