@@ -143,6 +143,14 @@ def previous_install(installer: ModuleType, state: dict, target: str) -> dict:
 
 
 def run_init(args: Namespace, installer: ModuleType) -> None:
+    """Run init under the reinstall lock; a forced init that does not finish puts the old install back."""
+    from scripts import reinstall_snapshot
+
+    claude_home = installer.CLAUDE_HOME if getattr(args, "force", False) else None
+    reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, lambda: _run_init(args, installer), claude_home)
+
+
+def _run_init(args: Namespace, installer: ModuleType) -> None:
     from hooks.context.delivery_requirements import summary
     from scripts.herdr_setup import init_step
     from scripts.swarm_ledger import ledger_ca

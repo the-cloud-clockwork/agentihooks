@@ -736,7 +736,7 @@ def test_a_gh_reader_that_also_launches_a_runner_is_blocked(launch, tmp_path, mo
 
 
 @pytest.mark.feature("local-tests-while-troubleshooting")
-def test_touched_tests_run_locally_while_troubleshooting(monkeypatch, tmp_path):
+def test_troubleshooting_mode_does_not_open_local_tests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from hooks.context import master_coding
     from hooks.context.local_test_guard import check_local_tests
 
@@ -744,14 +744,11 @@ def test_touched_tests_run_locally_while_troubleshooting(monkeypatch, tmp_path):
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     payload = {"tool_name": "Bash", "tool_input": {"command": "pytest -q tests/test_a.py"}, "session_id": "trouble"}
-    assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == ""
-    with pytest.raises(BlockAction, match="draft pull request"):
-        check_local_tests(payload)
     master_coding.record_seat("trouble", "swarm", "master")
-    with pytest.raises(BlockAction, match="While troubleshooting, touched tests may run locally"):
-        check_local_tests(payload)
     assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == "open"
+    with pytest.raises(BlockAction, match="draft pull request") as denied:
+        check_local_tests(payload)
+    assert "troubleshoot" not in str(denied.value).lower()
+    monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")
     check_local_tests(payload)
     master_coding.close("trouble")
-    with pytest.raises(BlockAction, match="draft pull request"):
-        check_local_tests(payload)

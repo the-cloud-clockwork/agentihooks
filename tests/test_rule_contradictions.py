@@ -32,10 +32,14 @@ def _text(relative: str) -> str:
 
 
 @pytest.mark.feature("local-tests-while-troubleshooting")
-def test_no_text_bans_local_tests_without_the_troubleshooting_exception() -> None:
-    assert _hits(r"tests run only in CI\.|tests run only in CI;|tests and mutation never run on this machine") == []
-    assert "touched tests may run locally" in _text("CLAUDE.md")
-    assert "a master's troubleshooting mode opens them" in _text("hooks/context/local_test_guard.py")
+def test_no_text_promises_local_tests_while_troubleshooting() -> None:
+    assert (
+        _hits(r"touched tests may run locally|troubleshooting mode opens them|While troubleshooting, touched tests")
+        == []
+    )
+    assert "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs." in _text(
+        "hooks/context/local_test_guard.py"
+    )
 
 
 @pytest.mark.feature("pr-into-main-without-signal")

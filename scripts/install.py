@@ -1791,29 +1791,9 @@ def _clean_state_dir() -> None:
     except Exception as e:  # never let cleanup fail a --force install
         _cprint(f"  {_YELLOW}[WARN] Could not stop the agentihooks MCP daemon: {e}{_RESET}")
 
-    # Whitelist: only these are deleted. Everything else survives.
-    _DELETE_FILES = {
-        "state.json",
-        "sync-hashes.json",
-        "sync.lock",
-        "sync-daemon.pid",
-        "sync-daemon.heartbeat",
-        ".sync-daemon.singleton.lock",
-        "active-sessions.json",
-        "mcp-tool-cache.json",
-        "broadcast_delivery_state.json",
-        "enforcement_delivery_state.json",
-    }
-    _DELETE_DIRS = {
-        "controls_flags",
-        "voice_flags",
-        "prod_bypass",
-        "force_refresh",
-        "state",
-    }
-    _DELETE_GLOBS = ["ctx_refresh_*.json", "*.pid"]
+    from scripts.reinstall_snapshot import STATE_DIRS, STATE_FILES, STATE_GLOBS
 
-    for name in _DELETE_FILES:
+    for name in STATE_FILES:
         target = state_dir / name
         if target.exists():
             try:
@@ -1821,7 +1801,7 @@ def _clean_state_dir() -> None:
                 removed += 1
             except Exception as e:
                 print(f"  {_YELLOW}[WARN] Could not remove {name}: {e}{_RESET}")
-    for name in _DELETE_DIRS:
+    for name in STATE_DIRS:
         target = state_dir / name
         if target.is_dir():
             try:
@@ -1829,7 +1809,7 @@ def _clean_state_dir() -> None:
                 removed += 1
             except Exception as e:
                 print(f"  {_YELLOW}[WARN] Could not remove {name}/: {e}{_RESET}")
-    for pattern in _DELETE_GLOBS:
+    for pattern in STATE_GLOBS:
         for target in state_dir.glob(pattern):
             try:
                 target.unlink()

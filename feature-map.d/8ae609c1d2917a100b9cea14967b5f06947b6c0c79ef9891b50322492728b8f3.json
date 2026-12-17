@@ -1,0 +1,13 @@
+{
+  "id": "forced-reinstall-restores-old-install",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/install-wipe-reinstall-safety",
+  "behaviour": "A forced init copies everything its clean step can remove before removing it and holds the reinstall lock while it runs; when the install raises or exits the old install is put back, when the process is killed the next hook or init puts it back once the lock is free, a live forced init is never restored under it, and a finished forced init leaves no snapshot.",
+  "seam": "scripts.init_reporter.run_init with force on the installer module; scripts.reinstall_snapshot.recover from hooks.hook_manager.main on any hook event",
+  "tests": [
+    "tests/test_reinstall_snapshot.py::test_a_forced_init_that_exits_after_the_clean_step_puts_the_old_install_back",
+    "tests/test_reinstall_snapshot.py::test_a_killed_forced_reinstall_is_put_back_by_the_next_hook",
+    "tests/test_reinstall_snapshot.py::test_a_live_forced_reinstall_is_not_restored_under_it",
+    "tests/test_reinstall_snapshot.py::test_a_finished_forced_init_leaves_no_snapshot"
+  ]
+}

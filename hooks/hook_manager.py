@@ -2879,6 +2879,11 @@ def main() -> None:
 
         presence.mark(payload)
 
+        from hooks.config import AGENTIHOOKS_HOME
+        from scripts.reinstall_snapshot import recover
+
+        recover(AGENTIHOOKS_HOME)
+
         event_name = payload.get("hook_event_name", "Unknown")
         _blocked_event = event_name
 
