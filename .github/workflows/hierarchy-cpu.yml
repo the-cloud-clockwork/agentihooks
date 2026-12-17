@@ -192,7 +192,7 @@ jobs:
           git -C base fetch --depth=1 origin "$BUDGETS"
         env:
           BUDGETS: 726353637ab44da81bdbd374ec393db275856e22
-      - name: Run one base and head pair of load gates side by side and then each alone on this runner, base started first on odd pairs, and grade head against that base
+      - name: Run one base and head pair of load gates side by side and then each alone on this runner, base started first on odd pairs, and grade head's ratio and faults against that base
         env:
           BUDGETS: 726353637ab44da81bdbd374ec393db275856e22
           PAIR: ${{ matrix.pair }}
@@ -231,7 +231,7 @@ jobs:
                 AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
                 AGENTIHOOKS_HOME="$GITHUB_WORKSPACE/load-home/$side" \
                 python -m tests.ledger_load.memory \
-                --folder "$GITHUB_WORKSPACE/load-evidence/$side-alone$1" \
+                --folder "$GITHUB_WORKSPACE/load-evidence/$side-alone" \
                 --base "$BUDGETS" 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" ) || exited+=("$side-alone")
               database=$((database + 1))
             done
@@ -243,20 +243,7 @@ jobs:
               --base-alone "$GITHUB_WORKSPACE/load-evidence/base-alone.log" \
               --head-alone "$GITHUB_WORKSPACE/load-evidence/head-alone.log" )
           }
-          alone ""
-          status=0
-          grade || status=$?
-          [[ "$status" -eq 3 ]] || exit "$status"
-          echo "::notice::base alone exceeded the budget, so the runs alone are repeated once under the lost runner rule"
-          for side in "${order[@]}"; do
-            mv "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" "$GITHUB_WORKSPACE/load-evidence/$side-alone-first.log"
-          done
-          kept=()
-          for run in "${exited[@]}"; do
-            [[ "$run" == *-alone ]] || kept+=("$run")
-          done
-          exited=("${kept[@]}")
-          alone "-retry"
+          alone
           grade
       - name: Stop Redis
         if: always()
@@ -299,6 +286,9 @@ jobs:
             --base load-evidence/load-pair-{1,2,3,4,5}/base.log \
             --head load-evidence/load-pair-{1,2,3,4,5}/head.log \
             --same-code tests/ledger_load/same_code_pairs.json
+      - name: Fail when the median of the five shards' runs alone exceeds the absolute budget within the recorded same code tolerance
+        if: ${{ !cancelled() }}
+        run: python -m tests.ledger_load.budget --pairs load-evidence/load-pair-{1,2,3,4,5}
       - name: Fail when hierarchy responses changed or the geometric mean head over base CPU ratio exceeds the margin set from recorded same code runs
         if: ${{ !cancelled() }}
         run: |

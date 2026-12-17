@@ -51,10 +51,11 @@ def logs(
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_base_alone_in_budget_and_head_alone_regressed_is_red() -> None:
-    problems, notes = shard.grade(logs(head_alone=measure(read=1.2, breaches=(CPU_BREACH,))), HISTORY)
-    assert problems == ["head alone exceeded the absolute budget: read server CPU 1.200 over 1.0 x 1.05"]
-    assert notes[-1] == "base alone held the budget, so head alone is graded within the 1.05x same code tolerance"
+def test_a_shard_leaves_the_absolute_budget_to_the_median_of_the_five_shards() -> None:
+    over = measure(read=1.2, write=3.0, breaches=(CPU_BREACH, "write p95 3.000s exceeds 2.0s"))
+    problems, notes = shard.grade(logs(base_alone=over, head_alone=over), HISTORY)
+    assert problems == []
+    assert notes[-1] == shard.MEDIAN_GRADED
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -86,29 +87,6 @@ def test_write_p95_side_by_side_is_reported_and_never_graded() -> None:
     problems, notes = shard.grade(logs(base=measure(30.0, 0.5), head=measure(30.0, 5.0)), HISTORY)
     assert problems == []
     assert "write p95 is reported, not graded: head over base 10.000x side by side" in notes
-
-
-@pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_base_alone_over_the_tolerance_fails_closed_and_says_it_is_not_a_head_regression() -> None:
-    over = measure(read=1.08, breaches=("read server CPU held 1.08 cores over 10s, budget 1.0",))
-    problems, notes = shard.grade(logs(base_alone=over, head_alone=over), HISTORY)
-    assert problems == [
-        "base exceeded the absolute budget alone (read server CPU 1.080 over 1.0 x 1.05), so the shard fails closed:"
-        " not a head regression"
-    ]
-    assert notes[-1] == "base alone exceeded the budget within the 1.05x same code tolerance"
-
-
-@pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_a_tolerance_past_its_cap_names_the_environment_unfit_and_is_red() -> None:
-    problems, _ = shard.grade(logs(), history(tolerance_read=1.2))
-    assert problems == [
-        "recorded same code runs alone overshoot the budget by 1.2x, past the 1.1x cap: this environment is unfit to"
-        " grade the absolute budget"
-    ]
-    assert shard.grade(logs(), {"runs": HISTORY["runs"]})[0] == [
-        "no recorded same code alone run sets the budget tolerance"
-    ]
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -237,7 +215,7 @@ def test_the_command_prints_its_grading_and_fails_only_on_problems(
         argv += [f"--{name}", str(tmp_path / f"{name}.log")]
     assert shard.main(argv) == 0
     out = capsys.readouterr().out
-    assert '"bounds": {"cpu_ms_per_request": 1.21}, "alone_tolerance": 1.05, "cap": 1.1' in out
+    assert '"bounds": {"cpu_ms_per_request": 1.21}, "history": ' in out
     assert "::notice::side by side budget breaches are graded by the runs alone instead" in out
     assert out.rstrip().endswith("shard grade: green")
     (tmp_path / "head.log").write_text(log(measure(40.0, 3.0)))
@@ -268,7 +246,6 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
         '[[ "$2" != tests.ledger_load.shard ]] || PYTHONPATH="$REPO" exec "$REAL_PYTHON" "$@" --history "$HISTORY"\n'
         'run="${PWD##*/}"\n'
         '[[ "$*" != *-alone* ]] || run="$run-alone"\n'
-        '[[ "$*" != *-alone-retry* || ! -f "$MEASURES/$run-retry.measure" ]] || run="$run-retry"\n'
         'cat "$MEASURES/$run.measure"\n'
         'grep -q \'"problems": \\[\\]\' "$MEASURES/$run.measure"\n'
     )
@@ -295,57 +272,20 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-@pytest.mark.parametrize(("head_alone_read", "status"), [(0.9, 0), (1.2, 1)])
+@pytest.mark.parametrize(("head_alone_fault", "status"), [((), 0), (("a ledger server background thread died",), 1)])
 def test_the_load_step_runs_each_side_alone_after_the_pair_and_lets_the_shard_grade_decide(
-    tmp_path: Path, head_alone_read: float, status: int
+    tmp_path: Path, head_alone_fault: tuple, status: int
 ) -> None:
     breach = ("write p95 4.000s exceeds 2.0s",)
     measures = {
         "base": measure(30.0, 4.0, breaches=breach),
         "head": measure(30.0, 3.5, breaches=breach),
-        "base-alone": measure(30.0, 0.3, faults=("server log tail",)),
-        "head-alone": measure(31.0, 0.2, head_alone_read, breaches=(CPU_BREACH,) if status else ()),
+        "base-alone": measure(30.0, 0.3, 1.2, breaches=(CPU_BREACH,), faults=("server log tail",)),
+        "head-alone": measure(31.0, 0.2, 1.2, breaches=(CPU_BREACH,), faults=head_alone_fault),
     }
     result = run_load_step(tmp_path, measures)
     assert result.returncode == status, result.stdout + result.stderr
-    exited = "base head base-alone" + (" head-alone" if status else "")
-    assert f"the load gate exited non-zero on {exited};" in result.stdout
+    assert "the load gate exited non-zero on base head base-alone head-alone;" in result.stdout
     assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout
-
-
-@pytest.mark.feature("ledger-load-shard-ratio-grade")
-@pytest.mark.parametrize(("retry_read", "status"), [(0.95, 0), (1.2, 3)])
-def test_a_shard_that_failed_closed_repeats_the_runs_alone_once_and_grades_the_repeat(
-    tmp_path: Path, retry_read: float, status: int
-) -> None:
-    over = measure(read=1.2, breaches=("read server CPU held 1.20 cores over 10s, budget 1.0",))
-    measures = {
-        "base": measure(),
-        "head": measure(),
-        "base-alone": over,
-        "head-alone": measure(),
-        "base-alone-retry": measure(read=retry_read, breaches=() if retry_read < 1 else over["breaches"]),
-    }
-    result = run_load_step(tmp_path, measures)
-    assert result.returncode == status, result.stdout + result.stderr
-    assert result.stdout.count("the runs alone are repeated once under the lost runner rule") == 1
-    assert (tmp_path / "workspace/load-evidence/base-alone-first.log").read_text().count(
-        '"read_busiest_cores": 1.2'
-    ) == 1
-    assert f"shard grade: {'green' if status == 0 else 'red'}" in result.stdout.rsplit("lost runner rule", 1)[1]
-
-
-@pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_the_command_exits_three_only_when_failing_closed_is_the_one_problem(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    recorded = tmp_path / "history.json"
-    recorded.write_text(json.dumps(HISTORY))
-    over = measure(read=1.2, breaches=("read server CPU held 1.20 cores over 10s, budget 1.0",))
-    for head, status in ((measure(), shard.FAILED_CLOSED_EXIT), (measure(60.0), 1)):
-        argv = ["--history", str(recorded)]
-        for name, text in logs(head=head, base_alone=over).items():
-            (tmp_path / f"{name}.log").write_text(text)
-            argv += [f"--{name}", str(tmp_path / f"{name}.log")]
-        assert shard.main(argv) == status
-    capsys.readouterr()
+    assert result.stdout.count("shard grade:") == 1
+    assert not list((tmp_path / "workspace/load-evidence").glob("*-first.log"))

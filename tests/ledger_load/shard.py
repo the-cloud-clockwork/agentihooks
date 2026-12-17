@@ -1,6 +1,6 @@
 """Grade one load shard against a base of the same architecture measured on the same runner: the head over base server
-CPU per request ratio of the side by side runs, bounded by recorded same code pairs, and the absolute budget on runs
-taken alone, within a tolerance computed from recorded same code runs alone and capped."""
+CPU per request ratio of the side by side runs, bounded by recorded same code pairs, and every run's faults; the
+absolute budget on the runs taken alone is graded once on the median of the five shards by tests.ledger_load.budget."""
 
 import argparse
 import json
@@ -17,8 +17,7 @@ BUDGETED = (
     ("write_p95_s", "write_p95_s", "write p95"),
 )
 TOLERANCE_CAP = 1.10
-FAILED_CLOSED = "base exceeded the absolute budget alone"
-FAILED_CLOSED_EXIT = 3
+MEDIAN_GRADED = "the absolute budget is graded in the grade job on the median of the five shards' runs alone"
 RUNS = ("base", "head", "base-alone", "head-alone")
 
 
@@ -119,28 +118,6 @@ def over(run: dict, tolerance: float) -> list[str]:
     ]
 
 
-def budget(base_alone: dict, head_alone: dict, tolerance: float | None) -> tuple[list[str], str]:
-    """The absolute budget graded on the runs taken alone, within the recorded same code tolerance: red when head alone
-    exceeds it, failed closed when base alone exceeds it, and red when the tolerance is missing or past its cap."""
-    if tolerance is None:
-        return ["no recorded same code alone run sets the budget tolerance"], "the absolute budget was not graded"
-    if tolerance > TOLERANCE_CAP:
-        return (
-            [
-                f"recorded same code runs alone overshoot the budget by {tolerance}x, past the {TOLERANCE_CAP}x cap: this"
-                " environment is unfit to grade the absolute budget"
-            ],
-            "the absolute budget was not graded",
-        )
-    if base := over(base_alone, tolerance):
-        return (
-            [f"{FAILED_CLOSED} ({'; '.join(base)}), so the shard fails closed: not a head regression"],
-            f"base alone exceeded the budget within the {tolerance}x same code tolerance",
-        )
-    head = [f"head alone exceeded the absolute budget: {problem}" for problem in over(head_alone, tolerance)]
-    return head, f"base alone held the budget, so head alone is graded within the {tolerance}x same code tolerance"
-
-
 def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
     """The problems that turn the shard red and the notes that say how it was graded: the side by side CPU per request
     ratio, faults of every head run, and the absolute budget on the runs taken alone."""
@@ -155,8 +132,7 @@ def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> 
         problems += [f"{name}: {problem}" for problem in graded["problems"] if problem not in graded["breaches"]]
     if contended := runs["base"][0]["breaches"] + runs["head"][0]["breaches"]:
         notes.append(f"side by side budget breaches are graded by the runs alone instead: {'; '.join(contended)}")
-    breached, note = budget(runs["base-alone"][-1], runs["head-alone"][-1], alone_tolerance(history))
-    return problems + breached, [*notes, note]
+    return problems, [*notes, MEDIAN_GRADED]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,15 +146,12 @@ def main(argv: list[str] | None = None) -> int:
     paths: dict[str, Path] = {name: getattr(args, name.replace("-", "_")) for name in RUNS}
     logs = {name: path.read_text() if path.exists() else "" for name, path in paths.items()}
     problems, notes = grade(logs, history, tuple(args.exited))
-    summary = {"bounds": ratio_bounds(history), "alone_tolerance": alone_tolerance(history), "cap": TOLERANCE_CAP}
-    print(json.dumps({**summary, "history": str(args.history)}))
+    print(json.dumps({"bounds": ratio_bounds(history), "history": str(args.history)}))
     for note in notes:
         print(f"::notice::{note}")
     for problem in problems:
         print(f"::error::{problem}")
     print(f"shard grade: {'red' if problems else 'green'}")
-    if problems and all(problem.startswith(FAILED_CLOSED) for problem in problems):
-        return FAILED_CLOSED_EXIT
     return 1 if problems else 0
 
 

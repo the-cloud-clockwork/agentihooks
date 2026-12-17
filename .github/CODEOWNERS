@@ -87,6 +87,7 @@
 /tests/tick_scale/gate.py @nestorcolt
 /tests/ledger_load/hierarchy_paired.py @nestorcolt
 /tests/ledger_load/shard.py @nestorcolt
+/tests/ledger_load/budget.py @nestorcolt
 /tests/ledger_load/load_ratio_history.json @nestorcolt
 /tests/ledger_load/record_pairs.py @nestorcolt
 /tests/test_count_floor.py @nestorcolt
