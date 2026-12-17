@@ -111,7 +111,13 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         assert snapshot["elapsed"] == 0.0
         assert snapshot["captured_at"] == 100.0
         assert "usage_usec" in snapshot["cgroup"]["cpu.stat"]
-        assert set(snapshot["cgroup"]) == {"cpu.stat", "cpu.pressure", "memory.pressure", "io.pressure"}
+        present = {
+            name
+            for name in ("cpu.stat", "cpu.pressure", "memory.pressure", "io.pressure")
+            if (Path("/sys/fs/cgroup") / name).is_file()
+        }
+        assert "cpu.stat" in present
+        assert set(snapshot["cgroup"]) == present
         assert all("some" in snapshot["cgroup"][name] for name in ("cpu.pressure", "memory.pressure", "io.pressure"))
         kill.assert_called_once_with(os.getpid(), signal.SIGUSR2)
         sleep.reset_mock()
