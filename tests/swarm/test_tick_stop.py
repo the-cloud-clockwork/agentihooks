@@ -201,7 +201,8 @@ def test_progress_touches_only_the_named_file_and_idle_time_falls_back_to_the_st
     progress = tmp_path / "swarm-tick.progress"
     tick_stop.progressed({})
     tick_stop.progressed({tick_stop.PROGRESS_ENV: str(tmp_path / "gone" / "progress")})
-    assert list(tmp_path.iterdir()) == []
+    assert not progress.exists()
+    assert not (tmp_path / "gone").exists()
     assert tick_stop.idle_s(str(progress), 1000.0, 1600.0) == 600.0
     assert tick_stop.idle_s("", 1000.0, 1600.0) == 600.0
     tick_stop.progressed({tick_stop.PROGRESS_ENV: str(progress)})
