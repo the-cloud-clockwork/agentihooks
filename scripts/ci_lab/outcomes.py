@@ -4,7 +4,8 @@ A worker completes a lease with one of COMPLETED; the queue sets lost on an expi
 dropped on a job a newer head removed, so neither is ever a completion. UNGRADED names the outcomes that end a unit
 without a verdict: the store keeps none for them, a gate never fails on them and the queue starts such a job again.
 MISSING_MANIFEST fails a test unit whose stored dependency manifest was gone at lease; UNSTORED names the outcomes
-the store keeps no verdict for and the queue starts again, UNGRADED and it.
+the store keeps no verdict for and the queue starts again, UNGRADED and it. UNSERVED ends a unit whose commit the
+remote no longer serves; it is ungraded, but the queue retires it and never restarts it on an enqueue.
 """
 
 from collections.abc import Sequence
@@ -22,6 +23,7 @@ __all__ = [
     "PASSED",
     "SURVIVED",
     "UNGRADED",
+    "UNSERVED",
     "UNSTORED",
     "missing_manifests",
 ]
@@ -35,9 +37,10 @@ CANNOT_RUN = "cannot_run"
 LOST = "lost"
 DROPPED = "dropped"
 MISSING_MANIFEST = "missing_manifest"
+UNSERVED = "unserved"
 LOSSES = frozenset({LOST, CRASH})
-COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN, MISSING_MANIFEST})
-UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED})
+COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN, MISSING_MANIFEST, UNSERVED})
+UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED, UNSERVED})
 UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST})
 
 

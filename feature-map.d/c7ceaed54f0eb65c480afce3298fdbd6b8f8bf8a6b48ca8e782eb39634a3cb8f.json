@@ -1,0 +1,11 @@
+{
+  "id": "lab-worker-sigterm-at-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/chat/c569961d7856",
+  "behaviour": "The CI lab worker runs under tini, so it is not PID 1: a SIGTERM that arrives before the worker has installed its handler, while the CLI imports or main starts, ends the process at once instead of being dropped by PID 1 and leaving the worker to lease for the whole termination grace. main installs its SIGTERM handler before it empties its work root or builds its settings, and a signal caught there stops the worker before its first lease call. Units it already holds still finish within the grace.",
+  "seam": "docker/ci-lab/Dockerfile ENTRYPOINT and scripts.ci_lab.executors.main",
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_a_sigterm_while_main_builds_its_settings_stops_the_worker_before_it_leases",
+    "tests/test_ci_lab_image.py::test_the_worker_runs_under_tini_so_a_sigterm_before_its_handler_ends_it_instead_of_being_dropped"
+  ]
+}

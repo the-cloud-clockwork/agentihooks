@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import lease_api, leases, queue, worker
+from scripts.ci_lab import lease_api, leases, queue, worker, worktrees
 from scripts.ci_lab.units import Unit
 
 CAPABILITIES = frozenset({"net", "browser"})
@@ -345,6 +345,32 @@ def test_a_crash_stops_the_heartbeat_and_the_lease_reaps(
     assert "ci-lab worker: unit h1:test:a crashed: RuntimeError('unit process crashed')\n" in capsys.readouterr().err
     clock.now += lab.ttl_ms + 1
     assert lab.reap(clock.now) == [("h1:test:a", "pending")]
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_a_unit_whose_commit_the_remote_no_longer_serves_is_retired_at_the_first_fetch(
+    scheduler: str, lab: Counted, jobs: queue.Queue, clock: Clock, sink: Sink, tmp_path: Path
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+
+    def unserved(lease: worker.Lease, root: Path) -> worker.Finished:
+        raise worktrees.Unserved(128, ["git", "fetch"], stderr="fatal: remote error: upload-pack: not our ref h1")
+
+    gone = pod(scheduler, {"test": unserved}, tmp_path, heartbeat_s=0.01)
+
+    gone.run_once()
+
+    assert gone.drain() == []
+    record = found(jobs, "h1:test:a")
+    assert (record.state, record.outcome) == ("done", "unserved")
+    assert sink.bodies == {}
+    clock.now += lab.ttl_ms + 1
+    assert lab.reap(clock.now) == []
+    assert jobs.retry(record) is False
+    jobs.retain(["h1:test:a"])
+    jobs.enqueue([UNIT_A], "h1", {})
+    assert (found(jobs, "h1:test:a").state, found(jobs, "h1:test:a").outcome) == ("done", "unserved")
+    assert gone.run_once() == []
 
 
 @pytest.mark.feature("lab-worker-crash-traceback")

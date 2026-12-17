@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.delivery import CLASSES
-from scripts.ci_lab.outcomes import LOST, UNSTORED
+from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
 from scripts.ci_lab.units import Unit
 
 __all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
@@ -62,7 +62,7 @@ local function lag_of(job) return tonumber(redis.call('HGET', job, 'lag') or 0) 
 local function score(counter, rank) return counter - ({RANKS} - rank) * {BAND} end
 """
 
-RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNSTORED))
+RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNSTORED - {UNSERVED}))
 
 PULL_REQUEST = 1
 

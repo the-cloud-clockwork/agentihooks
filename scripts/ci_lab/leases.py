@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, UNSERVED
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
@@ -183,12 +183,15 @@ class Leases:
         return expires_ms if self.queue.extend(job, token, expires_ms, now_ms) else None
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
-        """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports."""
+        """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports; a
+        finished unserved job is then retired, so no retry starts it again."""
         if outcome not in COMPLETED:
             return False
         record = self.queue.job(job)
         if record is None or not self.queue.finish(record, token, outcome, self.retention_ms):
             return False
+        if outcome == UNSERVED:
+            self.queue.retire([job])
         release(self.queue, self.pods, record.worker)
         return True
 
