@@ -30,6 +30,7 @@ KEPT = "kept"
 RETIRED = "retired"
 UNMEASURED = "unmeasured"
 METRICS = ("merged", "median_hours_open", "median_runs_per_merge")
+MEDIANS = ("median_hours_open", "median_runs_per_merge")
 KIND = "unmeasured hold"
 THRESHOLD = "no measurement 48 hours after the hold went live"
 
@@ -65,6 +66,12 @@ def live(redis: Any, name: str) -> bool:
         return True
 
 
+def measured(metric: str, value: float | None) -> float | None:
+    """The reading, or None when it is missing or a median reads zero: a window of admin fast path merges gives a
+    median no later window can move below, so it is no measurement. A merged count of zero is a real count."""
+    return None if value is None or (metric in MEDIANS and value <= 0) else value
+
+
 def judged(spec: HoldSpec, baseline: float, current: float) -> str:
     """Kept when the metric moved in the hold's direction, else retired."""
     moved = current < baseline if spec.direction == DOWN else current > baseline
@@ -88,15 +95,15 @@ def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpe
         if not due(kept, now_ms):
             continue
         if not kept:
-            baseline = measure(spec.metric, now_ms - WINDOW_MS, now_ms)
+            baseline = measured(spec.metric, measure(spec.metric, now_ms - WINDOW_MS, now_ms))
             _save(redis, name, {"activated_ms": now_ms, "baseline": baseline, "status": WATCHING})
             actions.append(f"hold {name} watched: {spec.metric} {baseline} over the 48 hours before")
             continue
         activated = kept["activated_ms"]
-        current = measure(spec.metric, activated, activated + WINDOW_MS)
-        baseline = kept.get("baseline")
+        current = measured(spec.metric, measure(spec.metric, activated, activated + WINDOW_MS))
+        baseline = measured(spec.metric, kept.get("baseline"))
         if baseline is None:
-            baseline = measure(spec.metric, activated - WINDOW_MS, activated)
+            baseline = measured(spec.metric, measure(spec.metric, activated - WINDOW_MS, activated))
         if baseline is None or current is None:
             _save(redis, name, {**kept, "baseline": baseline, "status": UNMEASURED, "judged_ms": now_ms})
             actions.append(f"hold {name} stays unmeasured: {spec.metric} was not measured")
