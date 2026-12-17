@@ -17,7 +17,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
-def _versioned_cpu_request(monkeypatch):
+def _versioned_cpu_request(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CI_CPU_REQUEST_MILLICORES", raising=False)
 
 

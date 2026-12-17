@@ -370,7 +370,7 @@ def test_main_prints_the_probe_of_the_image_paths(monkeypatch, capsys):
 
 @pytest.mark.feature("worker-image-probe-launch-limits")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
-def test_each_launch_limit_is_at_least_twice_its_slowest_measured_hook_registration(harness):
+def test_each_launch_limit_is_at_least_twice_its_slowest_measured_hook_registration(harness: str) -> None:
     launches = json.loads(Path(__file__).with_name("launch_measurements.json").read_text())["launches"]
     slowest = max(launch[harness] for launch in launches)
     assert image_probe.LAUNCHES[harness][1] >= 2 * slowest
