@@ -21,7 +21,7 @@ def seated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def harness_read(side: Path, content: str, first: int = 1, limit: int | None = None) -> dict[str, Any]:
-    """The Read result Claude Code 2.1.351 sends for the saved file: every newline separated piece is a line."""
+    """The Read result the Claude Read tool sends for the saved file: every newline separated piece is a line."""
     counted = content.split("\n")
     page = counted[first - 1 :] if limit is None else counted[first - 1 : first - 1 + limit]
     file = {
@@ -81,16 +81,9 @@ def test_a_whole_read_that_counts_the_line_after_the_final_newline_unlocks(tmp_p
     assert run_hook(tmp_path, "claude", "pre", other)["block"]
     read = {"tool_name": "Read", "tool_input": {"file_path": str(side)}}
     assert run_hook(tmp_path, "claude", "pre", read)["block"] is None
-    response = harness_read(side, content)
-    assert response["file"] | {"filePath": ""} == {
-        "filePath": "",
-        "content": content,
-        "numLines": 13,
-        "startLine": 1,
-        "totalLines": 13,
-    }
+    file = {"filePath": str(side), "content": content, "numLines": 13, "startLine": 1, "totalLines": 13}
     assert len(content.splitlines()) == 12
-    run_hook(tmp_path, "claude", "post", {**read, "tool_response": response})
+    run_hook(tmp_path, "claude", "post", {**read, "tool_response": {"type": "text", "file": file}})
     assert marker.read_text() == "1"
     assert run_hook(tmp_path, "claude", "pre", other)["block"] is None
 
@@ -105,24 +98,25 @@ def test_pages_in_the_read_tools_counting_unlock_once_they_cover_every_line(
     for number, (first, limit) in enumerate(pages, 1):
         response = harness_read(side, content, first, limit)
         assert _read(side, response, first, limit) is (number == len(pages))
-    assert harness_read(side, content, 1, 4)["file"]["content"].endswith("Ship small.\n")
 
 
 @pytest.mark.feature("first-read-read-tool-lines")
 def test_the_empty_line_after_the_final_newline_alone_covers_no_brief_line(tmp_path: Path) -> None:
     content = BRIEF + "\n"
     side = _saved(tmp_path, content)
-    closing = harness_read(side, content, 13, 1)
-    assert closing["file"] | {"filePath": ""} == {
-        "filePath": "",
-        "content": "",
-        "numLines": 1,
-        "startLine": 13,
-        "totalLines": 13,
-    }
-    assert not _read(side, closing, 13, 1)
+    file = {"filePath": str(side), "content": "", "numLines": 1, "startLine": 13, "totalLines": 13}
+    assert not _read(side, {"type": "text", "file": file}, 13, 1)
     assert not _read(side, harness_read(side, content, 1, 11), 1, 11)
     assert _read(side, harness_read(side, content, 12, 1), 12, 1)
+
+
+@pytest.mark.feature("first-read-read-tool-lines")
+def test_a_read_that_delivers_no_line_records_no_page(tmp_path: Path) -> None:
+    side = _saved(tmp_path, BRIEF)
+    file = {"filePath": str(side), "content": "", "numLines": 0, "startLine": 1, "totalLines": 12}
+    assert not _read(side, {"type": "text", "file": file}, 1, 0)
+    assert not (first_read.marker_path("one").parent / ".ranges" / "one").exists()
+    assert _read(side, harness_read(side, BRIEF))
 
 
 @pytest.mark.feature("first-read-read-tool-lines")

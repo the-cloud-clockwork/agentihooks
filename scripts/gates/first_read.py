@@ -356,8 +356,8 @@ def _complete(session: str) -> None:
 
 
 def _file_page(part: dict[str, Any], side: Path, content: str) -> tuple[int, int] | None:
-    """The line range a structured Read result delivers of the saved brief. The Claude Read tool splits a file on
-    newlines, so a brief that ends with one counts one more, empty line, and a page may carry it."""
+    """The line range of the saved brief a structured Read result delivers, counted as the Claude Read tool counts:
+    split on newlines, so a final newline opens one more, empty line that a page may carry."""
     file = part.get("file")
     if not _record(file):
         return None

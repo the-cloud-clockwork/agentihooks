@@ -367,8 +367,8 @@ kept in `first-read/.ranges/<session-id>` with the saved file's path and digest.
 The post Read condition marks the session once the ranges cover every line from
 the first to the last, in any order. The Claude Read tool splits a file on
 newlines, so a brief that ends with a newline reports one more, empty line in
-`totalLines` and `numLines`; a page may carry that line, and it covers no line
-of the brief on its own. Failed, truncated or persisted Reads, pages
+`totalLines`, and in `numLines` of a Read that reaches the end; a page may carry
+that line, and it covers no line of the brief on its own. Failed, truncated or persisted Reads, pages
 with different content, and pages of a changed saved file do not count.
 
 Codex never saves a truncated brief to a file. When a Codex brief arrives
