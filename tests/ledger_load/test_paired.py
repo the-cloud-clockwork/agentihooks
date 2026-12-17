@@ -109,6 +109,10 @@ def test_the_grade_job_margin_is_computed_from_the_recorded_same_code_runs(
     assert '"margin": 1.3' in capsys.readouterr().out
     head.write_text(log({**BASE, "write_p50_s": 1.31}))
     assert paired.main(["--base", str(base), "--head", str(head), "--same-code", str(same_code)]) == 1
+    same_code.write_text(json.dumps({"runs": {"1": [[{**BASE, "write_p50_s": 0.76}, BASE]]}}))
+    head.write_text(log(BASE))
+    assert paired.main(["--base", str(base), "--head", str(head), "--same-code", str(same_code)]) == 0
+    assert '"margin": 1.32' in capsys.readouterr().out
 
 
 def test_each_load_pair_job_allows_as_long_as_the_hierarchy_job_that_runs_the_same_install() -> None:
