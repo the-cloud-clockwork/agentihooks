@@ -111,12 +111,11 @@ def settle_ended(inbox: InboxStore, act: bool) -> list[str]:
     a session end settles its mail, since no other host holds that evidence."""
     _, ended = host_sessions()
     found: list[str] = []
-    for world in inbox.worlds():
-        for address in sorted(ended):
-            if shared(world, address):
+    for world in inbox.worlds() if ended else []:
+        for item in world.pending():
+            if item.address not in ended or shared(world, item.address):
                 continue
-            for item in world.pending_items(address):
-                reason = f"cancelled: recipient no longer resolves: {address}"
-                if not act or world.withdraw(item.id, "swarm", reason, item.address):
-                    found.append(item.id)
+            reason = f"cancelled: recipient no longer resolves: {item.address}"
+            if not act or world.withdraw(item.id, "swarm", reason, item.address):
+                found.append(item.id)
     return found
