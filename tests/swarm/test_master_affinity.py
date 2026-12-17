@@ -19,7 +19,7 @@ from tests.swarm.test_tick import FakeRuntime, masters, tasks
 store, env = test_tick.store, test_cli.env
 
 FRONTIER = {
-    "claude": ["--model", "opus", "--effort", "xhigh"],
+    "claude": ["--model", "fable", "--effort", "xhigh"],
     "codex": ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"'],
 }
 OTHER = {"claude": "codex", "codex": "claude"}
