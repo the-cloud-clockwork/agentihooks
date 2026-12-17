@@ -450,7 +450,9 @@ def test_a_heartbeat_that_cannot_reach_the_scheduler_is_skipped_and_the_unit_del
         beating(lab, 1)
         return finished(tmp_path, lease)
 
-    flaky = worker.Worker(Flaky(scheduler), {"test": held}, "pod-1", 1, tmp_path, wait_ms=0, heartbeat_s=0.01)
+    flaky = worker.Worker(
+        Flaky(scheduler), {"test": held}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, heartbeat_s=0.01
+    )
     flaky.run_once()
 
     assert flaky.drain() == []
@@ -478,7 +480,9 @@ def test_a_heartbeat_whose_reply_is_cut_short_is_skipped_and_the_unit_delivered(
         beating(lab, 1)
         return finished(tmp_path, lease)
 
-    cut = worker.Worker(Cut(scheduler), {"test": held}, "pod-1", 1, tmp_path, wait_ms=0, heartbeat_s=0.01)
+    cut = worker.Worker(
+        Cut(scheduler), {"test": held}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, heartbeat_s=0.01
+    )
     cut.run_once()
 
     assert cut.drain() == []
@@ -588,6 +592,7 @@ def test_a_built_worker_waits_out_its_longest_unit_and_its_delivery_after_stop(
 
     monkeypatch.setattr(worker, "wait", virtual)
     built = worker.build({"CI_LAB_SCHEDULER_URL": scheduler}, {"test": held}, "pod-1", 1, None, tmp_path)
+    built.memory_bytes = 100 * 1024**3
 
     assert len(built.run_once()) == 1
     built.stop()
@@ -609,7 +614,7 @@ def test_the_termination_grace_counts_every_delivery_call_of_a_unit(
     def done(lease: worker.Lease, root: Path) -> worker.Finished:
         return finished(tmp_path, lease)
 
-    one = worker.Worker(client, {"test": done}, "pod-1", 1, tmp_path, wait_ms=0, grace_s=10)
+    one = worker.Worker(client, {"test": done}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, grace_s=10)
     one.run_once()
 
     assert one.drain() == []
@@ -679,7 +684,9 @@ def test_a_lease_call_the_scheduler_does_not_answer_backs_off_and_leases_again(
 
     executors: dict[str, worker.Executor] = {}
     paced = Paced()
-    rolling = worker.Worker(Rolling(scheduler), executors, "pod-1", 1, tmp_path, wait_ms=0, stopping=paced)
+    rolling = worker.Worker(
+        Rolling(scheduler), executors, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, stopping=paced
+    )
 
     def last(lease: worker.Lease, root: Path) -> worker.Finished:
         if lease.head == "h2":
@@ -713,7 +720,14 @@ def test_a_lease_call_the_scheduler_answers_with_a_client_error_still_raises(
 ) -> None:
     paced = Paced()
     misrouted = worker.Worker(
-        worker.Client(f"{scheduler}/elsewhere"), {}, "pod-1", 1, tmp_path, wait_ms=0, stopping=paced
+        worker.Client(f"{scheduler}/elsewhere"),
+        {},
+        "pod-1",
+        1,
+        tmp_path,
+        memory_bytes=100 * 1024**3,
+        wait_ms=0,
+        stopping=paced,
     )
 
     with pytest.raises(urllib.error.HTTPError) as error:
@@ -742,7 +756,9 @@ def test_a_lease_call_the_scheduler_answers_426_stops_the_worker_without_raising
             raise urllib.error.HTTPError("http://scheduler:8800/lease", 426, "Upgrade Required", raised, None)
 
     paced = Paced()
-    stale = worker.Worker(Stale("http://scheduler:8800"), {}, "pod-1", 1, tmp_path, wait_ms=0, stopping=paced)
+    stale = worker.Worker(
+        Stale("http://scheduler:8800"), {}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, stopping=paced
+    )
 
     assert stale.run_once() == []
 
@@ -781,7 +797,9 @@ def test_a_stale_restart_lets_a_running_unit_finish_within_the_grace_then_run_re
             raised = email.message.Message()
             raise urllib.error.HTTPError(f"{scheduler}/lease", 426, "Upgrade Required", raised, None)
 
-    restarting = worker.Worker(Stale(scheduler), {"test": held}, "pod-1", 2, tmp_path, wait_ms=0, grace_s=10)
+    restarting = worker.Worker(
+        Stale(scheduler), {"test": held}, "pod-1", 2, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, grace_s=10
+    )
     assert len(restarting.run_once()) == 1
 
     threading.Timer(0.2, release.set).start()
@@ -809,7 +827,7 @@ def test_stop_ends_a_lease_backoff_at_once(tmp_path: Path) -> None:
             threading.Timer(0.1, down.stop).start()
             raise ConnectionRefusedError(111, "Connection refused")
 
-    down = worker.Worker(Down("http://scheduler:8800"), {}, "pod-1", 1, tmp_path, wait_ms=0)
+    down = worker.Worker(Down("http://scheduler:8800"), {}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0)
     down.backoff_s = 60.0
     began = time.monotonic()
 
@@ -1078,6 +1096,7 @@ def test_a_delivered_units_lease_root_is_removed_and_its_report_and_log_upload_w
         1,
         runs,
         wait_ms=0,
+        memory_bytes=100 * 1024**3,
     )
 
     one.run_once()
@@ -1111,6 +1130,7 @@ def test_a_units_lease_root_is_removed_even_though_its_executor_raises_and_its_l
         runs,
         wait_ms=0,
         heartbeat_s=0.01,
+        memory_bytes=100 * 1024**3,
     )
 
     crashing.run_once()
@@ -1151,6 +1171,7 @@ def test_a_units_lease_root_is_removed_though_a_lost_lease_delivers_nothing(
         runs,
         wait_ms=0,
         heartbeat_s=0.01,
+        memory_bytes=100 * 1024**3,
     )
     [lease] = holding.run_once()
     assert beating(lab, 1)
@@ -1188,7 +1209,9 @@ def test_a_units_lease_root_holding_a_read_only_folder_is_fully_removed(
 
     runs = tmp_path / "runs"
     runs.mkdir()
-    one = worker.Worker(worker.Client(scheduler), {"test": held}, "pod-1", 1, runs, wait_ms=0)
+    one = worker.Worker(
+        worker.Client(scheduler), {"test": held}, "pod-1", 1, runs, wait_ms=0, memory_bytes=100 * 1024**3
+    )
 
     try:
         one.run_once()
@@ -1215,7 +1238,16 @@ def test_a_unit_whose_lease_root_cannot_be_cut_heartbeats_nothing_and_its_lease_
         return worker.Finished(outcome="passed", report=root / "report.json", log=root / "log.txt")
 
     missing = tmp_path / "runs"
-    rootless = worker.Worker(worker.Client(scheduler), {"test": held}, "pod-1", 1, missing, wait_ms=0, heartbeat_s=0.01)
+    rootless = worker.Worker(
+        worker.Client(scheduler),
+        {"test": held},
+        "pod-1",
+        1,
+        missing,
+        wait_ms=0,
+        heartbeat_s=0.01,
+        memory_bytes=100 * 1024**3,
+    )
 
     rootless.run_once()
 
@@ -1243,7 +1275,9 @@ def test_a_unit_whose_lease_root_resists_removal_is_delivered_and_reports_no_cra
 
     runs = tmp_path / "runs"
     runs.mkdir()
-    one = worker.Worker(worker.Client(scheduler), {"test": held}, "pod-1", 1, runs, wait_ms=0)
+    one = worker.Worker(
+        worker.Client(scheduler), {"test": held}, "pod-1", 1, runs, wait_ms=0, memory_bytes=100 * 1024**3
+    )
 
     one.run_once()
 
