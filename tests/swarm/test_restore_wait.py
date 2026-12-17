@@ -123,7 +123,7 @@ def test_the_tick_sends_a_restore_wait_finding_to_the_master(store):
     inbox = InboxStore(store.redis)
     ledger_events.findings_pass(inbox, store, "sw", shown, {"phases": [], "tasks": [], "_meta": {"rev": 1}})
     (item,) = inbox.pending_items("master@sw")
-    assert "restore wait" in item.text and "eng-1@sw" in item.text
+    assert "restore wait rose from 0 to 1" in item.text
 
 
 @pytest.mark.feature("restore-refuses-second-waiting-seat-agent")

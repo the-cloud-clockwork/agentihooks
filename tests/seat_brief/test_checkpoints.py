@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -58,8 +59,8 @@ def test_successor_master_brief_reads_checkpoints_before_culture_and_preserves_i
     output = capsys.readouterr().out
     assert "operator asks checkpoint" in output
     assert output.index("operator asks checkpoint") < output.index("Culture:")
-    assert "agentihooks seat checkpoints" in output
-    assert len(output.encode()) <= 1600
+    assert "master reports the diff\n" + "é" * 20000 + "\n" in output
+    assert "clipped" not in output
 
 
 @pytest.mark.feature("master-interaction-checkpoints")
@@ -70,7 +71,10 @@ def test_checkpoint_command_reports_an_empty_store(home: Path, capsys: pytest.Ca
 
 
 @pytest.mark.feature("master-interaction-checkpoints")
-def test_checkpoint_help_limit_errors_and_default_three_records(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_checkpoint_help_limit_errors_and_default_three_records(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
     with pytest.raises(SystemExit) as exited:
         seat_brief.main(["--help"], environ())
     assert exited.value.code == 0
@@ -103,8 +107,54 @@ def test_master_brief_keeps_small_checkpoints_whole_and_reserves_room_for_other_
     assert brief is not None
     brief = replace(brief, culture="culture\n" + "é" * 10000, handoff="handoff\n" + "é" * 10000)
     text = seat_brief.brief_text(brief, 1600)
-    assert len((text + "\n").encode()) <= 1600
-    record(home, "2026-12-13.md", "operator\nmaster\n" + "é" * 10000)
+    assert "culture\n" + "é" * 10000 in text and "handoff\n" + "é" * 10000 in text
+    newest = "operator\nmaster\n" + "é" * 10000
+    record(home, "2026-12-13.md", newest)
     text = seat_brief.brief_text(brief, 1600)
-    assert "Checkpoints clipped:" in text
-    assert "; read it whole with agentihooks seat checkpoints." in text
+    assert text.startswith(f"Checkpoints:\n{newest}\n1 older checkpoints left out; read them with ")
+    assert "clipped" not in text
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_a_master_footer_counts_exactly_the_notes_its_pages_print(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox import note_age
+
+    record(home, "2026-12-12.md", "operator\nmaster\n" + "c" * 4000)
+    store = sources.connect()
+    for number in range(200):
+        store.memory.learn("master@sw", "earlier", f"own-{number:03d} " + "o" * 120, number)
+    monkeypatch.setattr(note_age, "now_ms", lambda: 0)
+    assert seat_brief.main(["brief"], environ()) == 0
+    brief = capsys.readouterr().out
+    shown = set(re.findall(r"own-\d{3}", brief))
+    footer = re.search(r"\n(\d+) notes omitted;", brief)
+    assert footer is not None
+    assert seat_brief.main(["notes"], environ()) == 0
+    first = capsys.readouterr().out
+    count = re.search(r"Page 1 of (\d+)", first)
+    assert count is not None
+    paged = set(re.findall(r"own-\d{3}", first))
+    for page in range(2, int(count.group(1)) + 1):
+        assert seat_brief.main(["notes", "--page", str(page)], environ()) == 0
+        paged |= set(re.findall(r"own-\d{3}", capsys.readouterr().out))
+    assert len(paged) == int(footer.group(1)) == 200 - len(shown)
+    assert shown | paged == {f"own-{number:03d}" for number in range(200)}
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_every_older_checkpoint_past_three_is_named_by_the_left_out_line(home: Path) -> None:
+    for index in range(10):
+        record(home, f"2026-12-{index + 10}.md", f"operator {index}\n" + "x" * 3000)
+    source = sources.find(environ())
+    assert source is not None
+    brief = source.brief()
+    assert brief is not None
+    text = seat_brief.brief_text(brief, 16000)
+    assert "operator 9\n" in text
+    found = re.search(
+        r"\n(\d+) older checkpoints left out; read them with agentihooks seat checkpoints --limit 10\.\n", text
+    )
+    assert found is not None
+    assert int(found.group(1)) == 10 - text.count("operator ")

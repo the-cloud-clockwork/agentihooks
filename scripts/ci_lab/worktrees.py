@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -13,7 +14,9 @@ from pathlib import Path
 
 from scripts.ci_lab.remote import checkout
 
-__all__ = ["Lab", "Mirror", "Worktrees", "empty", "lab"]
+__all__ = ["Lab", "Mirror", "Unserved", "Worktrees", "empty", "lab"]
+
+UNSERVED_ERRORS = ("not our ref", "unadvertised object")
 
 WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
@@ -21,6 +24,27 @@ OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
 
 def _git(repo: Path, *args: str, env: Mapping[str, str] | None = None, timeout: float | None = None) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, env=env, timeout=timeout)
+
+
+class Unserved(subprocess.CalledProcessError):
+    """A fetch the remote refused because it no longer serves the commit, so leasing the unit again cannot help."""
+
+
+def _fetch(repo: Path, *args: str, env: Mapping[str, str] | None = None, timeout: float | None = None) -> None:
+    """Run git fetch in repo, its error text still shown, and raise Unserved when the remote names the commit as one
+    it does not serve, else CalledProcessError on any other failure."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "fetch", *args], capture_output=True, text=True, env=env, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as expired:
+        sys.stderr.write(expired.stderr.decode(errors="replace") if isinstance(expired.stderr, bytes) else "")
+        raise
+    if result.returncode == 0:
+        return
+    sys.stderr.write(result.stderr)
+    refused = Unserved if any(text in result.stderr for text in UNSERVED_ERRORS) else subprocess.CalledProcessError
+    raise refused(result.returncode, result.args, result.stdout, result.stderr)
 
 
 @dataclass(frozen=True)
@@ -107,9 +131,8 @@ class Mirror:
             return False
         ref = f"{sha}:refs/lab/{sha}"
         try:
-            _git(
+            _fetch(
                 self.store,
-                "fetch",
                 "--quiet",
                 "--no-write-fetch-head",
                 self.remote,
@@ -121,9 +144,8 @@ class Mirror:
             origin = self.remote if self.repository is None else self.repository
             if self.lab is None or not checkout.serves(self.lab.url, origin):
                 raise
-            _git(
+            _fetch(
                 self.store,
-                "fetch",
                 "--quiet",
                 "--no-write-fetch-head",
                 self.lab.url,

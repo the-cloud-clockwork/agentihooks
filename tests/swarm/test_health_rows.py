@@ -91,28 +91,6 @@ def test_a_seat_finding_reads_the_rows_of_the_agent_in_the_seat() -> None:
 
 
 @pytest.mark.feature("swarm-health-finding-rows")
-def test_status_text_prints_every_finding_with_its_rows_and_marks() -> None:
-    events = ceremony_events()
-    [finding] = finding_rows.attach(health.ceremony(events, tasks(), health.Limits()), events, tasks(), [])
-    text = finding_rows.text({"id": finding.id, **finding.as_dict(), "verdict": None})
-    lines = text.splitlines()
-    assert lines[0] == f"finding  ceremony  {WORKER}: more ledger transitions than outcomes"
-    assert "  last outcome Earlier work at " in text
-    assert f"  rows latest {finding_rows.ROW_LIMIT} of 26" in lines
-    assert any(line.endswith("task pr  tasks/t1  Build the panel  required by doctrine") for line in lines)
-    assert any(line.endswith("comment added  phases/p1  required by the task") for line in lines)
-
-
-@pytest.mark.feature("swarm-health-finding-rows")
-def test_status_text_says_when_a_finding_has_no_rows() -> None:
-    bare = health.Finding("stalled", "nobody", "busy", ("pane working",), "10 minutes", 12)
-    [finding] = finding_rows.attach([bare], [], {}, [])
-    text = finding_rows.text({"id": finding.id, **finding.as_dict(), "verdict": None})
-    assert "  rows none in the ledger events" in text.splitlines()
-    assert "  id stalled/nobody" in text.splitlines()
-
-
-@pytest.mark.feature("swarm-health-finding-rows")
 def test_a_row_without_a_time_reads_time_zero() -> None:
     bare = health.Finding("stale claim", "t1", "quiet", ("no change",), "30 minutes", 1)
     [finding] = finding_rows.attach([bare], [{"kind": "task pr", "target": "tasks/t1", "by": WORKER}], tasks(), [])
@@ -158,45 +136,6 @@ def test_the_last_outcome_is_the_latest_done_task_with_an_outcome() -> None:
     ]
     [finding] = finding_rows.attach([seat], events, held, [])
     assert finding.last_outcome == "Beta at 2026-11-12 16:14"
-
-
-@pytest.mark.feature("swarm-health-finding-rows")
-def test_status_text_prints_the_whole_block_in_utc(monkeypatch: pytest.MonkeyPatch) -> None:
-    import time
-
-    monkeypatch.setenv("TZ", "Asia/Tokyo")
-    time.tzset()
-    rows = [
-        {"at": NOW + MIN, "kind": "task pr", "target": "tasks/t1", "text": "Build", "required": "doctrine"},
-        {"at": NOW + 2 * MIN, "kind": "comment edited", "target": "phases/p9", "text": "", "required": ""},
-    ]
-    record = {
-        "id": f"ceremony/{WORKER}",
-        "kind": "ceremony",
-        "subject": WORKER,
-        "summary": "s",
-        "evidence": ["e"],
-        "threshold": "t",
-        "verdict": {"value": "false-positive"},
-        "last_outcome": "o",
-        "rows_total": 2,
-        "rows": rows,
-    }
-    try:
-        text = finding_rows.text(record)
-    finally:
-        monkeypatch.undo()
-        time.tzset()
-    assert text == (
-        f"finding  ceremony  {WORKER}: s\n"
-        "  - e\n"
-        "  threshold t\n"
-        f"  id ceremony/{WORKER}  earlier verdict false-positive\n"
-        "  last outcome o\n"
-        "  rows 2\n"
-        "    2026-11-12 16:14  task pr  tasks/t1  Build  required by doctrine\n"
-        "    2026-11-12 16:15  comment edited  phases/p9\n"
-    )
 
 
 @pytest.mark.feature("swarm-health-finding-rows")

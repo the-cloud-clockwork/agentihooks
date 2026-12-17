@@ -2,7 +2,7 @@ FROM ghcr.io/the-cloud-clockwork/arc-runner:dev
 
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap \
+    && apt-get install -y --no-install-recommends bubblewrap tini \
     && SUDO_FORCE_REMOVE=yes apt-get purge -y sudo \
     && gpasswd -d runner sudo \
     && rm -rf /etc/sudoers /etc/sudoers.d /var/lib/apt/lists/*
@@ -22,4 +22,4 @@ RUN --mount=type=bind,source=.,target=/mnt/agentihooks \
     rm -rf /tmp/agentihooks /tmp/agentihooks-wheel
 
 ENV PATH=/opt/agentihooks-venv/bin:$PATH
-ENTRYPOINT ["agentihooks", "ci-lab-worker"]
+ENTRYPOINT ["/usr/bin/tini", "--", "agentihooks", "ci-lab-worker"]

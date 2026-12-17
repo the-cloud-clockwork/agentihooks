@@ -347,7 +347,7 @@ def test_the_seat_command_runs_through_the_agentihooks_command_line() -> None:
     assert parser.prog == "agentihooks seat"
     assert parser.description == "Read the seat this session holds."
     shown = " ".join(parser.format_help().split()) + " "
-    assert " brief Print culture, continuity and newest notes within a byte budget " in shown
+    assert " brief Print culture, continuity and canon whole, and newest notes within a byte budget " in shown
     with pytest.raises(SystemExit):
         seat_brief.main([], {})
 
@@ -364,7 +364,7 @@ def test_priming_lines_end_with_the_seat_brief_command_with_or_without_history()
     assert "Merge on green." not in "\n".join(prompt.priming_lines({"seat": SEAT, "culture": "Merge on green."}))
     assert prompt.SEAT_BRIEF == (
         "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, "
-        "canon and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
+        "canon whole, then the newest own notes within a byte budget, and names the command that reads the notes it left out."
     )
 
 

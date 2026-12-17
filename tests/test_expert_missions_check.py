@@ -47,7 +47,7 @@ def test_a_fleet_with_no_running_lineage_passes_and_says_so(capsys: pytest.Captu
 @pytest.mark.feature("expert-mission-and-lineage")
 def test_each_running_lineage_whose_mission_is_saved_passes_and_is_listed(capsys: pytest.CaptureFixture[str]) -> None:
     store = Store(("rig", "old", "doctor"), stopped=("old",))
-    expert_lineage.start(store, "rig", GOOD, SOURCE, "max", "operator", 1)
+    expert_lineage.start(store, "rig", GOOD, SOURCE, "xhigh", "operator", 1)
     second = expert_lineage.start(store, "rig", GOOD, SOURCE, "xhigh", "operator", 2)
     expert_lineage.stop(store, "rig", second.id, "operator", "superseded", 3)
     expert_lineage.start(store, "rig", GOOD, SOURCE, "xhigh", "operator", 4)
@@ -57,7 +57,7 @@ def test_each_running_lineage_whose_mission_is_saved_passes_and_is_listed(capsys
     assert check.main(store) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"doctor lineage expert-1 runs at xhigh with its mission saved as mission:doctor/{DIGEST}",
-        f"rig lineage expert-1 runs at max with its mission saved as mission:rig/{DIGEST}",
+        f"rig lineage expert-1 runs at xhigh with its mission saved as mission:rig/{DIGEST}",
         f"rig lineage expert-3 runs at xhigh with its mission saved as mission:rig/{DIGEST}",
     ]
 
@@ -91,10 +91,10 @@ def test_with_no_store_given_the_check_reads_the_swarm_store(
 
     client = object()
     found = Store(("rig",))
-    expert_lineage.start(found, "rig", GOOD, SOURCE, "max", "operator", 1)
+    expert_lineage.start(found, "rig", GOOD, SOURCE, "xhigh", "operator", 1)
     monkeypatch.setattr(swarm_store, "redis_client", lambda: client)
     monkeypatch.setattr(swarm_store, "RedisStore", lambda redis: found if redis is client else None)
     assert check.main() == 0
     assert capsys.readouterr().out == (
-        f"rig lineage expert-1 runs at max with its mission saved as mission:rig/{DIGEST}\n"
+        f"rig lineage expert-1 runs at xhigh with its mission saved as mission:rig/{DIGEST}\n"
     )

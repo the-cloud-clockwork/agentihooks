@@ -9,7 +9,7 @@ from tests.quick.test_seeds import _member
 pytestmark = pytest.mark.unit
 BRIEF = (
     "Run `agentihooks seat brief` before your first command: it prints your seat's culture, handoff, latest recap "
-    "and newest notes from its seat folder within a byte budget, and names the command that reads what it clipped."
+    "whole, then the newest notes from its seat folder within a byte budget, and names the command that reads the notes it left out."
 )
 
 

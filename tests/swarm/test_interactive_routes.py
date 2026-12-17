@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -214,8 +215,11 @@ def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, monkeypatch
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
-@pytest.mark.parametrize(("seat", "effort"), [("slave@proof", "xhigh"), ("slave-2@proof", "high")])
-def test_spawn_holds_the_slave_lane_to_its_paired_masters_effort_split(tmp_path, seat, effort):
+@pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
+@pytest.mark.parametrize(("assigned", "effort"), [("xhigh", "high"), ("high", "high"), ("medium", "medium")])
+def test_spawn_holds_the_slave_lane_to_its_own_effort_range(
+    tmp_path: Path, seat: str, assigned: str, effort: str
+) -> None:
     seen = []
 
     def run(argv, **kwargs):
@@ -231,7 +235,10 @@ def test_spawn_holds_the_slave_lane_to_its_paired_masters_effort_split(tmp_path,
         lanes={"slave": {"agent": "claude"}},
         autonomy="delegate",
     )
-    runtime.spawn(config, "slave", "agent", {"id": "slave", "title": "proof", "seat": seat})
+    assignment = {"harness": "claude", "profile": "slave", "model": "fable", "effort": assigned, "account": "acct-a"}
+    runtime.spawn(
+        config, "slave", "agent", {"id": "slave", "title": "proof", "seat": seat, "launch_assignment": assignment}
+    )
     passed = _passed(seen[0])
     assert passed[passed.index("--effort") + 1] == effort
 

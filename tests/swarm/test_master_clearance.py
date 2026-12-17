@@ -58,8 +58,8 @@ def acting(monkeypatch, name, swarm):
 FAMILIES = {
     "lifecycle": (["pause"], "master a1b2c3 0001 changed the swarm state with pause from running to paused."),
     "capacity": (
-        ["set", "max-eng-agents=5", "effort-max=max", "master-agent=codex"],
-        "master a1b2c3 0001 changed max eng agents from 2 to 5, effort max from high to max, "
+        ["set", "max-eng-agents=5", "effort-max=xhigh", "master-agent=codex"],
+        "master a1b2c3 0001 changed max eng agents from 2 to 5, effort max from high to xhigh, "
         "master agent from claude to codex.",
     ),
     "autonomy": (["set", "autonomy=full"], "master a1b2c3 0001 changed autonomy from delegate to full."),
@@ -215,7 +215,7 @@ def test_a_master_stop_that_outlives_its_retirement_records_the_settled_state(sw
 SAMPLES = {
     "compact_limit": 200,
     "effort_min": "low",
-    "effort_max": "max",
+    "effort_max": "xhigh",
     "master_agent": "codex",
     "claude_model": "opus",
     "codex_model": "gpt-6.1-sol",

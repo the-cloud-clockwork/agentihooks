@@ -1,0 +1,23 @@
+{
+  "id": "inbox-session-settle-on-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "An inbox item addressed to a plain session, one the shared store holds no seat, swarm name or record for, is withdrawn as no longer resolving only by a host whose own session registry holds that session as ended (dead, closed, superseded or handed off). A host that has never registered the session, such as a cluster controller judging a workstation session, leaves the item pending, as does a suspect row and a name an alive session still carries. An address the shared store decides still settles everywhere. The lifecycle sweep of the session's own host reports and, when acting, withdraws the pending mail past the retry window of the sessions it saw end; it skips the mail while scoped, and a failure in it is reported as skipped without stopping the sweep.",
+  "seam": "scripts.inbox.wake.maintenance through scripts.inbox.addresses.settle_unresolved, and hooks.lifecycle.run.sweep through hooks.lifecycle.inbox_mail.sweep_mail and scripts.inbox.addresses.settle_ended",
+  "rules": [
+    "inbox-settle-reads-only-alive-sessions"
+  ],
+  "tests": [
+    "tests/inbox/test_session_settle_on_evidence.py::test_a_session_this_host_never_registered_keeps_its_item",
+    "tests/inbox/test_session_settle_on_evidence.py::test_a_session_this_host_saw_end_loses_its_item",
+    "tests/inbox/test_session_settle_on_evidence.py::test_a_name_an_alive_session_still_carries_keeps_its_item",
+    "tests/inbox/test_session_settle_on_evidence.py::test_a_suspect_session_is_no_evidence",
+    "tests/inbox/test_session_settle_on_evidence.py::test_an_address_the_shared_store_decides_still_settles",
+    "tests/inbox/test_session_settle_on_evidence.py::test_the_host_settles_the_pending_mail_of_sessions_it_saw_end",
+    "tests/lifecycle/test_inbox_mail.py::test_the_sweep_reports_then_withdraws_the_mail_of_ended_sessions",
+    "tests/lifecycle/test_inbox_mail.py::test_a_scoped_sweep_leaves_the_mail_alone",
+    "tests/lifecycle/test_inbox_mail.py::test_the_sweep_skips_the_mail_while_the_swarm_redis_is_unreachable",
+    "tests/inbox/test_session_settle_on_evidence.py::test_the_host_leaves_mail_younger_than_the_window",
+    "tests/lifecycle/test_inbox_mail.py::test_a_failure_in_the_mail_never_stops_the_sweep"
+  ]
+}

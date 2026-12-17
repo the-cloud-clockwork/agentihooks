@@ -12,7 +12,7 @@ from scripts import serena_router_daemon
 from scripts.hive import dispatch, placement, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
 from scripts.swarm_v2.runtime.process import launch_target
@@ -531,14 +531,11 @@ class Consumer:
             worn = overlays.chosen(order.profile, task, config.overlays, ())
         except ValueError as exc:
             return Ack("failed", {}, f"overlays: {exc}")
-        fallback = getattr(config, f"{order.harness}_model")
         task["launch_assignment"] = {
             "profile": order.profile,
             "harness": order.harness,
             "account": self.slot_account(order),
-            "model": model_pick.suited(
-                order.harness, agent.model or config.lanes[order.lane].get("model") or fallback, fallback
-            ),
+            "model": _launch_model(order, agent, config),
             "effort": agent.effort or config.effort_min,
             "overlays": list(worn),
         }
@@ -617,6 +614,15 @@ def alive(redis: "Redis", hive: str, pod: str = POD) -> None:
 
 def _done(ok: bool) -> Ack:
     return Ack(DONE, {}) if ok else REFUSED
+
+
+def _launch_model(order: LaunchOrder, agent: AgentRecord, config: SwarmConfig) -> str:
+    """The order's launch model on its harness; a Claude master falls back to the master model, never a worker's."""
+    fallback = getattr(config, f"{order.harness}_model")
+    chosen = model_pick.suited(
+        order.harness, agent.model or config.lanes[order.lane].get("model") or fallback, fallback
+    )
+    return model_pick.on_master_model(order.lane, model_pick.ModelPick(chosen, ""), order.harness, config).model
 
 
 def _failure(outcome: Outcome) -> str:

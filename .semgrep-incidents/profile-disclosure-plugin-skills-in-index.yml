@@ -1,0 +1,21 @@
+rules:
+  - id: profile-disclosure-plugin-skills-in-index
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A disclosed chain catalogued every skill of its enabled plugins, so each took an index row and a copy
+      although the harness lists plugin skills itself; on a machine with plugins the rows pushed the start
+      persona over its budget. _disclosure_skills keeps of the plugin skills only those the front door names.
+    paths:
+      include:
+        - scripts/profiles/render.py
+        - '**/profile-disclosure-plugin-skills-in-index*.py'
+    patterns:
+      - pattern-inside: |
+          def $CATALOGUED(...):
+              ...
+      - metavariable-regex:
+          metavariable: $CATALOGUED
+          regex: ^_disclosure_skills(?:_(?:bad|good))?$
+      - pattern: |
+          {**below, ...}

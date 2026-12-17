@@ -1,0 +1,11 @@
+{
+  "id": "profile-disclosure-manifesto-sections",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "A manifesto is split at its numbered ## n. headings; one section reads alone by its id, its title alias or a citation such as CI Manifesto §2.1, and an unknown id is refused naming the nearest ids.",
+  "seam": "scripts.profiles.doctrine.read and resolve",
+  "tests": [
+    "tests/profiles/test_disclosure.py::test_a_manifesto_section_reads_alone_by_id_alias_or_citation",
+    "tests/profiles/test_disclosure.py::test_an_unknown_id_is_refused_with_the_nearest_ids"
+  ]
+}

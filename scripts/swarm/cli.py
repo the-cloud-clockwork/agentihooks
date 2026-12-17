@@ -93,6 +93,7 @@ from scripts.swarm import (
     master_queue,
     master_refusals,
     merge_queue,
+    model_pick,
     naming,
     outage,
     overlays,
@@ -283,6 +284,7 @@ CONFIG_KEYS = {
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
     "master-hives": "master_hives",
+    **slave_seats.SETTINGS,
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -893,7 +895,7 @@ def _tick_host(store, started):
     if os.environ.get("AGENTIHOOKS_CONTROLLER_TICK_SECONDS"):
         raise SwarmError(
             "the tick refused to run: AGENTIHOOKS_CONTROLLER_TICK_SECONDS is for controller installs, "
-            "and the host scheduler ticks every 60 seconds"
+            "and the host scheduler runs the tick"
         )
     operator_env.classifier(os.environ)
     sys.setswitchinterval(TICK_SWITCH_INTERVAL_S)
@@ -1352,6 +1354,8 @@ def config_value(key: str, value: str) -> str | bool | int | float:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
+    if key in slave_seats.SETTINGS:
+        return slave_seats.setting(key, value)
     if key == PLACEMENT_NODES:
         if not (value.isascii() and value.isdigit()):
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
@@ -1610,7 +1614,7 @@ def cmd_status(store: Any, args: Any) -> None:
     counts = task_counts(tasks)
     found = findings(store, args.slug, config, tasks, ledger.events(args.slug))
     print(
-        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  repo {config.repo}"
+        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
     )
     print(
         "gate modes  "
@@ -1819,7 +1823,7 @@ def _caller(args):
 
 
 def _master_or_operator(
-    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = MASTER_LANES
 ) -> str:
     store.config(args.slug)
     name = _caller(args)
@@ -2180,7 +2184,7 @@ def _queue_intent(store, args, agent, head):
 
 
 def _hotfix_master(store: Any, args: argparse.Namespace) -> bool:
-    return _me(store, args).lane == MASTER
+    return _me(store, args).lane in MASTER_LANES
 
 
 def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord) -> None:
@@ -2581,7 +2585,7 @@ def cmd_confirm_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     handoff_commands.confirm(store, args.slug, args.transfer, agent, args.next, live, now_ms())
 
 
-def cmd_restore_decision(store, args):
+def cmd_restore_decision(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import resume
     from scripts.swarm_v2 import restore_decisions
 
@@ -2590,7 +2594,7 @@ def cmd_restore_decision(store, args):
         print(json.dumps(restore_decisions.decide(store, args.slug, target, args.choice, Who.from_env())))
         return
     name = _caller(args)
-    if name not in {"", "operator"} and _me(store, args).lane != MASTER:
+    if name not in {"", "operator"} and _me(store, args).lane not in MASTER_LANES:
         raise SwarmError("Only the master or operator can choose resume or fresh")
     outcome = resume.decide(
         store, args.slug, args.agent, args.choice, routed(herdr=HerdrRuntime()), now_ms(), LedgerClient()
@@ -2640,8 +2644,7 @@ def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
     canon = args.maturity == CANON
-    lanes = frozenset({MASTER})
-    name = _master_or_operator(store, args, ONLY_MASTER_CANON, lanes) if canon else _caller(args) or "operator"
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, MASTER_LANES) if canon else _caller(args) or "operator"
     store.config(args.slug)
     learned_cli.promote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 

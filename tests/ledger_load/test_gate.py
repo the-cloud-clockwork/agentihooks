@@ -429,7 +429,7 @@ def measure_side(
     monkeypatch.setattr(ledger_load, "unexpired", lambda folder, at: [])
     folder.mkdir()
     problems, _ = ledger_load.run(folder)
-    measure = paired.graded_measure(capsys.readouterr().out)
+    measure = paired.paired_measure(capsys.readouterr().out)
     assert measure is not None
     return problems, measure
 

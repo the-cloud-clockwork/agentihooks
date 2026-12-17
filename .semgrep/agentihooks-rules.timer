@@ -1,5 +1,5 @@
 [Unit]
-Description=agentihooks swarm tick every minute
+Description=agentihooks swarm tick
 
 # ruleid: machine-timer-unit
 [Timer]

@@ -49,6 +49,7 @@ from scripts.ci_lab import (
     evidence,
     expand_tests,
     git_auth,
+    grade_expiry,
     interaction,
     lease_api,
     memory_sink,
@@ -72,7 +73,7 @@ from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served,
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
-from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
+from scripts.ci_lab.outcomes import DROPPED, FAILED, MISSING_MANIFEST, PASSED, UNGRADED, UNSTORED, missing_manifests
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
@@ -659,8 +660,8 @@ def _document(client: Any, run: str) -> StoredGrade | None:
 def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
     grade_fields, writing only those that differ from the fields the key holds, and, while the grade is live, its next
-    revision and the demand record of that revision, or for a closed grade the removal of both, and return the
-    revision it stores, None for a closed grade."""
+    revision and the demand record of that revision, or for a closed grade the removal of both and the closed grade
+    expiry, and return the revision it stores, None for a closed grade."""
     run = document["run"]
     stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
@@ -669,6 +670,7 @@ def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     if revision is None:
         pipe.hdel(REVISIONS, run)
         pipe.hdel(RECORDS, run)
+        pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
         return
     jobs = [slot["job"] for slot in document["units"].values() if slot.get("job")]
     hits = len(document["units"]) - len(jobs)
@@ -946,13 +948,14 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._undrained: list[str] = []
         self._drained = False
+        self._expiry = grade_expiry.Backfill(client, objects, GRADES, LIVE)
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
         merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
-        of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
+        of the old global done set, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
@@ -965,6 +968,7 @@ class Scheduler:
             *merged_retirement.retire(retirement),
             *self._reap(now_ms),
             *self._drain(),
+            *self._expiry.step(),
         ]
         self._survey()
         actions.extend(self._admit(now_ms))
@@ -1062,11 +1066,11 @@ class Scheduler:
         return recorded, parsed
 
     def grades_of(self, head: str) -> list[dict[str, Any]]:
-        """Return every grade of a commit by run: its live grades and the closed ones its evidence markers name."""
+        """Return every grade of a commit by run: its live grades, the closed ones and those whose state expired."""
         prefix = evidence.head_prefix(head)
-        runs = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
-        runs.update(state.run for state in self._live() if state.head == head)
-        return [summary(state) for run in sorted(runs) if (state := self.grade(run)) is not None]
+        marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
+        live = {state.run for state in self._live() if state.head == head}
+        return grade_expiry.answer(head, marked, live, self.grade, summary, self.client.hvals(WAITING))
 
     def _live(self) -> Generator[State]:
         """Yield the state of every live grade that still has one, reading one grade at a time."""
@@ -1088,11 +1092,13 @@ class Scheduler:
             self._quiets[state.run] = _quiet(state, revision)
 
     def _drop(self, run: str) -> None:
-        """Take a grade out of the live set and remove its revision and demand record in one transaction."""
+        """Take a grade out of the live set, remove its revision and demand record and start its closed grade expiry in
+        one transaction."""
         with self.client.pipeline() as pipe:
             pipe.srem(LIVE, run)
             pipe.hdel(REVISIONS, run)
             pipe.hdel(RECORDS, run)
+            pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
             pipe.execute()
 
     def _survey(self) -> None:
@@ -1945,6 +1951,7 @@ class Scheduler:
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
+        stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
@@ -1964,7 +1971,7 @@ class Scheduler:
         manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
         on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
         ones."""
-        if job.outcome in UNGRADED or uploaded is None:
+        if job.outcome in UNSTORED or uploaded is None:
             return
         report, log = uploaded
         passed = job.outcome == PASSED
@@ -2038,8 +2045,8 @@ class Scheduler:
 
     def _output(self, state: State, check: str, status: str) -> Output:
         """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
-        concludes neutral lost without a verdict, the grade run, the grader revision, the head's commit page, the
-        line a fallback grade's required check adds and, on a gate's check run, the stored log of each failed
+        concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
+        revision, the head's commit page, the line a fallback grade's required check adds and, on a gate's check run, the stored log of each failed
         static unit."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
@@ -2048,6 +2055,7 @@ class Scheduler:
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         if _checks(state)[check][1] == NEUTRAL:
             summary += _lost(slots)
+        summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         if check == REQUIRED and state.merge_fallback:
             summary += _fallback(state)
         logs = () if check == REQUIRED else self._logs(slots)

@@ -8,7 +8,7 @@ from typing import Any
 
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.delivery import CLASSES
-from scripts.ci_lab.outcomes import LOST, UNGRADED
+from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
 from scripts.ci_lab.units import Unit
 
 __all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
@@ -62,7 +62,7 @@ local function lag_of(job) return tonumber(redis.call('HGET', job, 'lag') or 0) 
 local function score(counter, rank) return counter - ({RANKS} - rank) * {BAND} end
 """
 
-RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNGRADED))
+RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNSTORED))
 
 PULL_REQUEST = 1
 
@@ -73,7 +73,8 @@ local ungraded = {{{RESTARTED}}}
 local rank = tonumber(ARGV[3])
 local lag = tonumber(ARGV[4])
 if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
-  if not ungraded[redis.call('HGET', KEYS[1], 'outcome')] then
+  local ended = redis.call('HGET', KEYS[1], 'outcome')
+  if not ungraded[ended] or (ended == '{UNSERVED}' and redis.call('HGET', KEYS[1], 'retired') == '1') then
     local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
     local held = rank_of(KEYS[1])
     if placed and rank < held then
@@ -313,7 +314,7 @@ class Queue:
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
         enqueue; a job with no rank sorts after every ranked one, as every job enqueued before ranks existed does. A
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
-        known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
+        known job that ended without a verdict, lost, crashed, unable to run or missing its manifest, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
         it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. A pull
         request stats or mutant job takes that lag atomically on enqueue, replacement or rerank."""

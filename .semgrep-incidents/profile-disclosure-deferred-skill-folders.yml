@@ -1,0 +1,27 @@
+rules:
+  - id: profile-disclosure-deferred-skill-folders
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A disclosed home linked only its front door skills, so every path a deferred skill, a rule or agentihooks
+      code names through the home's skills folder pointed at a folder that did not exist. render_claude must
+      give each deferred skill its folder with _deferred_folders, which links the doctrine copy's entries but
+      SKILL.md.
+    paths:
+      include:
+        - scripts/profiles/render.py
+        - '**/profile-disclosure-deferred-skill-folders*.py'
+    patterns:
+      - pattern: |
+          def $RENDER(...):
+              ...
+      - metavariable-regex:
+          metavariable: $RENDER
+          regex: ^render_claude(?:_(?:bad|good))?$
+      - pattern-not: |
+          def $RENDER(...):
+              ...
+              if $DISCLOSED:
+                  ...
+                  _deferred_folders(...)
+              ...

@@ -220,5 +220,5 @@ pass reads yet, the scheduler cron stays every minute, and every pass still runs
 | One step dominates p95 | Compare it with its budget in the timing table; a step past its budget is recorded late and the pass continues. See [Tick engine steps](tick-engine-steps.md#when-a-step-exceeds-its-budget). |
 | Spawns stop and the master got a pass budget notice | The pass p95 is above the stage target. Read the report over 10 passes to find the slow steps; the hold clears by itself once the passes recover. |
 
-Related: [The minute tick](../pillars/swarm.md#the-minute-tick), [Tick engine steps](tick-engine-steps.md),
+Related: [The tick](../pillars/swarm.md#the-tick), [Tick engine steps](tick-engine-steps.md),
 [Tick adapters](tick-adapters.md), [Swarm elapsed thresholds](swarm-thresholds.md).

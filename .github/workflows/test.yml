@@ -3302,7 +3302,7 @@ jobs:
         run: &dep-manifest-check-shard-coverage |
           shopt -s nullglob
           python -m scripts.coverage_check .coverage-shards/coverage-3.12-*/.coverage .coverage-shards/coverage-3.12-*/reused-coverage/.coverage
-          python -c 'import json, pathlib; [json.loads(line) for path in pathlib.Path(".coverage-shards").rglob("*.jsonl") for line in path.read_text().splitlines() if line.strip()]'
+          python -c 'import collections, json, pathlib; collections.deque((json.loads(line) for path in pathlib.Path(".coverage-shards").rglob("*.jsonl") for line in path.open() if line.strip()), maxlen=0)'
 
       - name: Download torn shard coverage again
         id: redownload-shard-coverage

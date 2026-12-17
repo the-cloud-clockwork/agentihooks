@@ -245,7 +245,7 @@ unset master_env
 printf 'master container: minted member %s; the restarted hive endpoint lists it as a master\n' "$master_id"
 docker exec "$run-master" "${hive[@]}" refresh
 docker exec "$run-master" python -c 'import sys; from scripts.swarm.cli import typed; sys.exit(typed(sys.argv[1:]))' \
-  proof set effort-min=low effort-max=max
+  proof set effort-min=low effort-max=xhigh
 docker exec -i "$run-master" python - <<'PY'
 import redis
 
@@ -257,8 +257,8 @@ from scripts.swarm_v2.masters_channel import MastersChannel
 client = redis_client()
 assert client.acl_whoami().startswith("hive-")
 config = RedisStore(client).config("proof")
-assert (config.effort_min, config.effort_max) == ("low", "max"), (config.effort_min, config.effort_max)
-print(f"Redis as {client.acl_whoami()}: swarm set effort-min=low effort-max=max landed")
+assert (config.effort_min, config.effort_max) == ("low", "xhigh"), (config.effort_min, config.effort_max)
+print(f"Redis as {client.acl_whoami()}: swarm set effort-min=low effort-max=xhigh landed")
 SeatRegistry(client).occupy("master@proof", "proof-master", 1)
 posted = MastersChannel(client).post("proof", "proof-master", "master on a hive", 1)
 assert posted.number == 1

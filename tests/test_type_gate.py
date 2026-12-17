@@ -644,6 +644,7 @@ def test_the_gate_checks_four_runs_at_once(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.delenv("AGENTIHOOKS_TYPE_WORKERS", raising=False)
     monkeypatch.setattr(type_gate.os, "sched_getaffinity", lambda _pid: set(range(16)), raising=False)
     monkeypatch.setattr(type_gate.os, "getloadavg", lambda: (0.0, 0.0, 0.0), raising=False)
+    monkeypatch.setattr(type_gate, "memory_left_mb", lambda: None)
     _test_sources(tmp_path, 800)
     barrier = threading.Barrier(4, timeout=5)
     lock = threading.Lock()

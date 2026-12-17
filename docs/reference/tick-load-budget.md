@@ -59,7 +59,7 @@ latencies and repeats exactly on every runner.
 
 Because `fakeredis` reads the patched `time.time`, the controller lease also
 expires on virtual time. A tick renews its lease for three ticks, 180 seconds
-by default (see [The minute tick](../pillars/swarm.md#the-minute-tick)).
+by default (see [The tick](../pillars/swarm.md#the-tick)).
 
 ## How the pass is measured
 

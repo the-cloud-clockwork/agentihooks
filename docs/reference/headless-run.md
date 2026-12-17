@@ -36,7 +36,7 @@ agentihooks headless run PROFILE --input TEXT|FILE \
 | `--harness` | `auto` | `claude` or `codex`; `auto` reads `AGENTIHOOKS_TARGET` and falls back to `claude` |
 | `--out DIR` | a new folder under the AgentiHooks home | Run folder for the transcript and harness files; created when missing. A folder from an earlier run is reused and its files overwritten |
 | `--tier` | `high` | Model tier, mapped to a model per harness (see [Model tiers](#model-tiers)) |
-| `--effort` | `medium` | Effort passed to `select-profile --effort` (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
+| `--effort` | `medium` | Effort passed to `select-profile --effort` (`minimal`, `low`, `medium`, `high`, `xhigh`; `max` is refused) |
 | `--timeout` | `1800` | Seconds before the run is killed |
 
 `--input` is read as a file when the value names a readable file; anything

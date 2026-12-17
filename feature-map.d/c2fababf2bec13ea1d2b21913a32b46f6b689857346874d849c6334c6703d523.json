@@ -1,0 +1,12 @@
+{
+  "id": "slave-prompt-mirrors-master",
+  "origin": "inventory",
+  "behaviour": "The slave opening prompt says it mirrors its master at its own effort, joins the ledger as orchestrator and holds the master authority for the swarm routine work, acting on it itself and never sending a decision up: no report cron, no fyi report to the master, no follow up proposals for the master and no line that keeps verdicts, canon or operator questions with the master. It keeps the revive duty and the operator questions line that sends what only the operator decides to the front door master.",
+  "seam": "scripts.swarm.prompt.build_slave",
+  "tests": [
+    "tests/swarm/test_slave_prompt_authority.py::test_the_slave_prompt_hands_it_the_masters_authority",
+    "tests/swarm/test_slave_prompt_authority.py::test_the_slave_prompt_sends_nothing_up",
+    "tests/swarm/test_slave_prompt_authority.py::test_the_slave_prompt_keeps_the_revive_duty_and_the_operator_questions_line",
+    "tests/swarm/test_slave_prompt_authority.py::test_the_slave_joins_the_ledger_as_orchestrator"
+  ]
+}

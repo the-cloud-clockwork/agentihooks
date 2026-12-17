@@ -1,0 +1,22 @@
+{
+  "id": "first-read-read-tool-lines",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
+  "behaviour": "A Read of the pending saved brief counts in the Claude Read tool's own line counting: the tool splits the file on newlines, so a brief that ends with a newline reports one more, empty line in totalLines and numLines, and a page may carry that line. A whole Read and pages in any order unlock the session once they cover every brief line; the empty line alone covers none, and a Read whose counts or text do not match the saved brief does not count. A brief's lines are counted as the Read tool and sed count them: split on newlines alone, with a carriage return before a newline dropped, so a line holding a form feed, a lone carriage return, U+2028, NEL or a file separator is one line, on Read pages and on sed pages of a gate saved brief, with or without a final newline. Two cases that already held stay pinned: a carriage return before a newline inside the brief, and a line of 2,500 characters delivered and counted whole.",
+  "seam": "scripts.gates.first_read mark and FirstRead.decide through the package pre, post Bash and post Read conditions",
+  "rules": [
+    "first-read-page-final-newline-line",
+    "first-read-brief-lines-by-splitlines"
+  ],
+  "tests": [
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_whole_read_that_counts_the_line_after_the_final_newline_unlocks",
+    "tests/gates/test_first_read_read_tool_lines.py::test_pages_in_the_read_tools_counting_unlock_once_they_cover_every_line",
+    "tests/gates/test_first_read_read_tool_lines.py::test_the_empty_line_after_the_final_newline_alone_covers_no_brief_line",
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_read_that_does_not_match_the_saved_brief_in_the_read_tools_counting_does_not_count",
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_brief_with_no_final_newline_counts_its_lines_alone",
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_read_that_delivers_no_line_records_no_page",
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_line_the_read_tool_keeps_whole_counts_as_one_line",
+    "tests/gates/test_first_read_read_tool_lines.py::test_a_carriage_return_before_a_newline_is_not_part_of_the_line",
+    "tests/gates/test_first_read_read_tool_lines.py::test_sed_pages_of_a_gate_saved_brief_count_newline_lines"
+  ]
+}

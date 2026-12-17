@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -51,19 +50,24 @@ def test_pretool_requires_both_a_session_and_master_status(store, master, monkey
     assert blocker_window.pretool("Read", {}, SID) == (None, None)
 
 
-def test_the_window_opens_automatically_once_sustained(store, master):
+@pytest.mark.feature("blockers-launch-an-expert")
+def test_a_sustained_blocker_tells_the_master_to_launch_an_expert_and_leaves_the_window_shut(store, master):
+    _sustain(store)
+    notice, block = blocker_window.pretool("Read", {}, SID)
+    assert block is None
+    assert notice is not None
+    assert f"agentihooks swarm {SLUG} expert start <mission file>" in notice
+    assert "allow-master-coding" in notice
     assert not master_coding.is_open(SID)
-    _sustain(store)
-    blocker_window.pretool("Read", {}, SID)
-    assert master_coding.is_open(SID)
-    assert master_coding.opened_for_blockers(SID)
 
 
-def test_the_window_closes_once_nothing_sustains(store, master):
-    _sustain(store)
-    blocker_window.pretool("Read", {}, SID)
-    assert master_coding.is_open(SID)
-    blockers.clear(store, SLUG, "cat")
+@pytest.mark.feature("blockers-launch-an-expert")
+@pytest.mark.parametrize("sustained", [True, False])
+def test_a_window_opened_for_blockers_before_closes_at_the_next_call(store, master, sustained):
+    master_coding.path(SID).parent.mkdir(parents=True, exist_ok=True)
+    master_coding.path(SID).write_text(json.dumps({"at": 1.0, "reason": "blockers"}))
+    if sustained:
+        _sustain(store)
     blocker_window.pretool("Read", {}, SID)
     assert not master_coding.is_open(SID)
 
@@ -128,16 +132,8 @@ def test_now_ms_combines_seconds_and_microseconds():
     assert blocker_window._now_ms(cast(RedisStore, _Store())) == 1_000_500
 
 
-def test_the_window_records_now_ms_divided_by_1000(store, master, monkeypatch):
-    monkeypatch.setattr(blocker_window, "_now_ms", lambda store: 2_000_000)
-    _sustain(store)
-    blocker_window.pretool("Read", {}, SID)
-    recorded = json.loads(master_coding.path(SID).read_text())["at"]
-    assert recorded == 2000.0
-
-
 @pytest.mark.feature("panic-master-keeps-every-tool")
-def test_the_master_keeps_every_tool_while_blockers_sustain(store, master):
+def test_the_blocker_window_denies_the_master_nothing_while_blockers_sustain(store, master):
     _sustain(store)
     for tool, tool_input in (
         ("Bash", {"command": "echo hi"}),
@@ -152,7 +148,7 @@ def test_the_master_keeps_every_tool_while_blockers_sustain(store, master):
     ):
         _, block = blocker_window.pretool(tool, tool_input, SID)
         assert block is None, f"{tool} {tool_input} was blocked"
-    assert master_coding.is_open(SID)
+    assert not master_coding.is_open(SID)
 
 
 def test_a_store_failure_fails_open(master, monkeypatch):
@@ -173,30 +169,6 @@ def test_checked_never_denies_the_master_and_notes_the_notice_kwargs(store, mast
     block = blocker_window.checked({"tool_name": "Bash", "tool_input": {"command": "echo hi"}, "session_id": SID})
     assert block is None
     assert captured == {"also_log": False, "skip_compression": True, "kind": "alert"}
-
-
-def test_open_for_blockers_mkdir_is_idempotent(master):
-    master_coding.open_for_blockers(SID)
-    master_coding.open_for_blockers(SID)
-
-
-def test_open_for_blockers_mkdir_allows_every_missing_parent(master, monkeypatch):
-    captured = {}
-    original_mkdir = Path.mkdir
-
-    def fake_mkdir(self, mode=0o777, parents=False, exist_ok=False):
-        captured["parents"] = parents
-        captured["exist_ok"] = exist_ok
-        original_mkdir(self, mode=mode, parents=parents, exist_ok=exist_ok)
-
-    monkeypatch.setattr(Path, "mkdir", fake_mkdir)
-    master_coding.open_for_blockers(SID, now=1.0)
-    assert captured == {"parents": True, "exist_ok": True}
-
-
-def test_open_for_blockers_writes_at_and_reason(master):
-    master_coding.open_for_blockers(SID, now=42.0)
-    assert json.loads(master_coding.path(SID).read_text()) == {"at": 42.0, "reason": "blockers"}
 
 
 def test_opened_for_blockers_is_false_when_unset(master):

@@ -217,7 +217,9 @@ def test_discovery_matches_registry_configuration(monkeypatch, capsys, categorie
 
 
 @pytest.mark.parametrize("requested", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "unknown"])
-def test_discovery_handshake_matches_protocol_library(monkeypatch, capsys, requested):
+def test_discovery_handshake_matches_protocol_library(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], requested: str
+) -> None:
     from io import StringIO
 
     from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
@@ -261,7 +263,7 @@ def test_discovery_handshake_matches_protocol_library(monkeypatch, capsys, reque
             "serverInfo": {"name": expected.server_name, "version": expected.server_version},
         },
     }
-    assert len(replies[1]["result"]["tools"]) == 35
+    assert len(replies[1]["result"]["tools"]) == 37
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,10 @@
+{
+  "id": "profile-disclosure-validation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "An unknown disclosure sub key, a value that is not a list of names, an unknown start id or an unknown front door skill refuses the render, naming the profile, key or id and the nearest ids.",
+  "seam": "scripts.profiles.render.render_claude on a chain with a bad disclosure key",
+  "tests": [
+    "tests/profiles/test_disclosure.py::test_a_bad_disclosure_key_refuses_the_render_naming_it"
+  ]
+}

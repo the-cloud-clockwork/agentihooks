@@ -71,7 +71,7 @@ This copies the Compose files packaged with AgentiHooks into
 | `redis` | Swarm state, claims, leases and the inbox, behind a generated password |
 | `nats` | The swarm event bus with JetStream, reachable only inside the stack |
 | `swarm` | The ledger server and its web page |
-| `controller` | Holds the swarm lease and reconciles every swarm each minute |
+| `controller` | Holds the swarm lease and reconciles every swarm each pass |
 
 The first run writes `.env` there with a random Redis password, free ledger and
 Redis ports and the released swarm image. Later runs keep them, so running it
@@ -105,7 +105,7 @@ include:
 |---|---|
 | Secrets | Blocks Write, Edit and file redirects that contain a secret; scans prompts and inline commands |
 | Credential files | Blocks reads of `.env` files, shell rc files and credential stores, and names a leak free alternative |
-| Branch and PR guard | A pull request into `main`, `master` or `v1` needs the operator's PR phrase; agents never merge into them |
+| Branch and PR guard | Agents may open a pull request into `main`, `master` or `v1` whenever needed; agents never merge into them |
 | Production lockdown | Only CI creates releases and merges promotion pull requests |
 | Retry breaker | Directs research after 5 identical failures, blocks at 10 |
 | Kubernetes mutation guard | Blocks live behavior changes such as `kubectl edit`, `patch` and `set`, and Helm upgrades outside CI |
@@ -176,8 +176,8 @@ agents, quota, capacity and health findings.
 
 ### The swarm and its roles
 
-A swarm is a crew of Claude Code and Codex agents working one ledger. The
-minute tick spawns agents up to each lane's cap, gives each claimed task a work
+A swarm is a crew of Claude Code and Codex agents working one ledger. Each
+tick pass spawns agents up to each lane's cap, gives each claimed task a work
 folder, nudges silent agents and retires idle ones. Each agent runs one task in
 its own git worktree and herdr pane.
 

@@ -42,6 +42,7 @@ def world(tmp_path, monkeypatch, _isolate_real_user_paths):
     install = _install_module()
     python = tmp_path / "venv" / "bin" / "python"
     monkeypatch.setattr(install, "_detect_venv", lambda: python)
+    monkeypatch.setattr(install, "_python_can_import_hooks", lambda python_path: True)
     home = Path.home()
     bundle = tmp_path / "bundle"
     _write(bundle / ".claude" / "CLAUDE.md", "BUNDLE DIRECTIVE MARKER\n")

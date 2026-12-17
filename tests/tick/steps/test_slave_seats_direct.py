@@ -350,37 +350,19 @@ def test_master_of_slave_is_empty_off_a_bare_seat_that_is_not_slave_shaped() -> 
     assert slave_seats.master_of_slave("eng") == ""
 
 
-def test_place_resolves_front_through_seat_address_when_the_master_has_no_seat(
+def test_place_hands_the_swarm_config_to_the_launch_assignment(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     master_agent = AgentRecord(
         "sw-master-1", "master", "master", seat="", harness="claude", model="opus", account="acc-1", effort="high"
     )
     config = swarm.config(SLUG)
-    mos_calls: list[str] = []
-    addr_calls: list[tuple[str, str]] = []
-    front_calls: list[tuple[str, str, str]] = []
-    assignment_calls: list[tuple[AgentRecord, bool]] = []
+    assignment_calls: list[tuple[AgentRecord, SwarmConfig]] = []
 
-    def fake_master_of_slave(bare: str) -> str:
-        mos_calls.append(bare)
-        return "master-x"
-
-    def fake_seat_address(slug: str, bare: str) -> str:
-        addr_calls.append((slug, bare))
-        return "resolved-seat"
-
-    def fake_launch_front(slug: str, lane: str, seat: str) -> bool:
-        front_calls.append((slug, lane, seat))
-        return True
-
-    def fake_launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
-        assignment_calls.append((master, front))
+    def fake_launch_assignment(master: AgentRecord, given: SwarmConfig) -> dict[str, Any]:
+        assignment_calls.append((master, given))
         return {}
 
-    monkeypatch.setattr(slave_seats, "master_of_slave", fake_master_of_slave)
-    monkeypatch.setattr(slave_seats, "seat_address", fake_seat_address)
-    monkeypatch.setattr(slave_seats, "launch_front", fake_launch_front)
     monkeypatch.setattr(slave_seats, "_launch_assignment", fake_launch_assignment)
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
 
@@ -390,10 +372,7 @@ def test_place_resolves_front_through_seat_address_when_the_master_has_no_seat(
     runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert mos_calls[0] == "slave"
-    assert addr_calls[0] == (SLUG, "master-x")
-    assert front_calls[0] == (SLUG, "master", "resolved-seat")
-    assert assignment_calls[0] == (master_agent, True)
+    assert assignment_calls == [(master_agent, config)]
 
 
 def test_place_carries_the_real_handoff_value_into_the_task_dict(
@@ -585,8 +564,8 @@ def test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_s
 
     assert "Your master seat is master@sw, held by sw-master-1." in opening
     assert "Master loop" in opening
-    assert "Slave report" in opening
-    assert all(word in opening for word in ("verdicts", "canon", "operator questions"))
+    assert "Slave report" not in opening
+    assert "You hold your master's authority for the swarm's routine work" in opening
     assert [step for step in ENGINEER_STEPS if step in opening] == []
 
 

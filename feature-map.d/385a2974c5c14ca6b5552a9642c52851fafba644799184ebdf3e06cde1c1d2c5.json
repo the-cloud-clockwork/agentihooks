@@ -1,0 +1,23 @@
+{
+  "id": "slave-takes-seat-crons",
+  "origin": "inventory",
+  "behaviour": "Every standing seat cron but the safety nudge is aimed at the front door slave seat: swarm start and the front door master join, on the front door host only, add them there and cancel their copies, by hand or code owned, left on the front door seat. Slave placement never ensures them, so the tick host builds no second cron set, while any code owned cron still on the master seat reaches the live slave through the inbox. The safety nudge, owned as the master safety nudge and never adopted from one made by hand, which it replaces, stays the front door master one timer and is never rerouted to a live slave by the inbox or the master pool. A slave seat item from anyone but the operator, a master or a slave goes to its master seat while no slave is live there. Stop cancels the crons on both seats; a retiring slave loses only the crons it made by hand, since the seat outlives its agent; a placed slave seat loses the retired 30 minute report cron the code once aimed at it and keeps crons a slave made by hand. The slave opening names the standing crons aimed at its seat, and a backend slave learns that none reach it.",
+  "seam": "scripts.swarm.seat_crons.ensure, scripts.swarm.seat_crons.cancel, scripts.swarm.seat_crons.cancel_slave, scripts.swarm.seat_crons.drop_retired, scripts.swarm.seat_crons.on_slave_placed, scripts.swarm.seat_crons.on_slave_retired, scripts.swarm_v2.slave_seats.reroute_item, scripts.inbox.pool._keeps_master_sender, scripts.swarm.prompt.build_slave",
+  "tests": [
+    "tests/swarm/test_slave_crons_and_wakes.py::test_start_aims_the_standing_crons_at_the_slave_and_keeps_the_safety_nudge_with_the_master",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_master_loop_cron_left_on_the_master_seat_moves_to_the_slave",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_stop_cancels_the_crons_on_both_seats",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_placed_slave_gets_no_report_cron_and_loses_an_old_one",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_the_safety_nudge_seat_cron_stays_with_the_master_while_its_slave_is_live",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_the_front_door_slave_prompt_names_the_crons_aimed_at_its_seat",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_backend_slave_prompt_says_no_standing_cron_reaches_it",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_code_owned_cron_still_on_the_master_seat_reaches_the_live_slave",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_slave_seat_item_goes_to_the_front_door_master_while_no_slave_is_live",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_placing_the_front_door_slave_runs_no_ensure_and_a_left_cron_still_reaches_it",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_hand_made_safety_nudge_is_replaced_by_the_masters_own_timer",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_retiring_slave_keeps_the_standing_crons_on_its_seat",
+    "tests/swarm/test_seat_crons.py::test_on_slave_placed_keeps_a_report_cron_a_slave_made_by_hand",
+    "tests/swarm/test_seat_crons.py::test_the_slave_seat_hooks_warn_with_the_slug_and_the_right_word_when_the_scheduler_errs",
+    "tests/swarm/test_seat_crons.py::test_the_slave_seat_steps_take_the_seat_crons_lock"
+  ]
+}

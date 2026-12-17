@@ -8,7 +8,7 @@ from typing import Any
 from scripts.swarm import lease, ledger_client
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.runtime import HerdrRuntime
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2.kubernetes.watch import BACKEND as KUBERNETES
 from scripts.swarm_v2.runtime import pod_gone
@@ -45,7 +45,7 @@ class RoutedRuntime:
         return getattr(self.herdr_runtime, name)
 
     def spawn(self, config: Any, lane: str, name: str, task: dict) -> Placed:
-        if lane == MASTER:
+        if lane in (MASTER, SLAVE):
             ledger_client.LedgerClient(service=True).join(config.slug, name, "orchestrator")
         request = SpawnRequest(config, lane, name, task)
         placed = self.launch is not None and self.router.spawn_backend(request) != LOCAL
@@ -82,7 +82,7 @@ class RoutedRuntime:
         return outcome.value if outcome.ok else Placed("", "")
 
     def resume(self, config: Any, agent: AgentRecord, text: str) -> Placed:
-        if agent.lane == MASTER:
+        if agent.lane in (MASTER, SLAVE):
             ledger_client.LedgerClient(service=True).join(config.slug, agent.name, "orchestrator")
         outcome = self.router.recover(agent, Recovery.RESUME, config, text)
         if not outcome.ok:

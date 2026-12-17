@@ -11,6 +11,7 @@ from hooks import config
 from hooks.context import delivery_requirements
 from scripts import ci_requeue
 from scripts.swarm import (
+    change_class,
     delivery_batching,
     delivery_relations,
     grouping,
@@ -30,6 +31,11 @@ from tests.swarm.test_merge_queue_direct import no_sleep as no_sleep
 from tests.swarm_ledger.test_delivery_siblings import row as sibling_row
 
 pytestmark = pytest.mark.feature("delivery-claim-folding")
+
+
+@pytest.fixture(autouse=True)
+def delivery_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda *_args, **_kwargs: True)
 
 
 def related(task_id: str, **fields: Any) -> dict[str, Any]:

@@ -27,7 +27,7 @@ import yaml
 from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
-from scripts.cli_delegates import delegated_cli
+from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.profiles import bundles
@@ -6173,7 +6173,7 @@ def main() -> None:
     )
     sub.add_parser("msg", help="Durable messages between sessions: send|inbox|read|close")
     sub.add_parser("recall", help="Recall archive of ledgers and swarms: search|get|timeline|sources, reindex, eval")
-    sub.add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
+    add_read_commands(sub.add_parser)
     sub.add_parser(
         "trace", help="Directives a session received and the layer behind each; --wrong records a correction"
     )

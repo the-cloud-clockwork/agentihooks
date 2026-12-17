@@ -17,7 +17,10 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from scripts.profiles.doctrine import Plan
 
 _PLACEHOLDER = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
@@ -496,7 +499,7 @@ def build_persona(
     profile_dirs: list[tuple[str, Path]],
     profile_chain: list[str],
     bundle_dir: Path | None,
-    pending_rules: list[tuple[str, str, str]],
+    pending_rules: list[tuple[str, str, str]] | Plan,
     markers: tuple[str, str],
     user_dir: Path | None | Mapping[str, Path | None] = None,
     native: tuple[str, str] | None = None,
@@ -523,6 +526,8 @@ def build_persona(
         else f"# Identity\n\nYou are **{names[0] if names else 'the assistant'}**. Everything below is who you are."
     )
     parts: list[str] = [managed_header, opening]
+    if not isinstance(pending_rules, list):
+        return "\n\n---\n\n".join([*parts, *pending_rules.parts]) + f"\n\n{managed_footer}\n"
 
     for label, directory in (("bundle", bundle_dir), *later.items()):
         if content := shared_directive(directory, native):

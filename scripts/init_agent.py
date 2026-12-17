@@ -367,11 +367,16 @@ def _mark_handoff(account: str, resumed: str) -> list[str]:
 def model_effort(agent: str, agent_args: list[str], environ: dict[str, str]) -> tuple[str, str]:
     prefix = f"AGENTIHOOKS_{agent.upper()}"
     model = _flag_value(agent_args, ("--model", "-m")) or environ.get(f"{prefix}_MODEL") or MODEL_DEFAULTS[agent]
-    effort = _flag_value(agent_args, ("--effort",))
-    if agent == "codex":
-        found = next((a for a in agent_args if a.startswith("model_reasoning_effort=")), "")
-        effort = found.split("=", 1)[1].strip('"') if found else ""
-    return model, effort or environ.get(f"{prefix}_EFFORT") or EFFORT_DEFAULT
+    effort = asked_effort(agent, agent_args) or environ.get(f"{prefix}_EFFORT") or EFFORT_DEFAULT
+    return model, effort_range.CEILING if effort == effort_range.REFUSED else effort
+
+
+def asked_effort(agent: str, agent_args: list[str]) -> str:
+    """The effort the harness arguments ask for, as written, or empty."""
+    if agent != "codex":
+        return _flag_value(agent_args, ("--effort",))
+    found = next((a for a in agent_args if a.startswith("model_reasoning_effort=")), "")
+    return found.split("=", 1)[1].strip('"') if found else ""
 
 
 def model_flags(agent: str, model: str = "", effort: str = "") -> list[str]:
@@ -1226,7 +1231,8 @@ def main(
 
             ensure_running(active_env)
             prompt = _binding_request(args, agent, prompt, active_env, claude_args)
-        channel = args.inbox_channel and agent == "claude"
+        host, explicit = _select_host(args.host, active_env)
+        channel = agent == "claude" and (args.inbox_channel or host == "herdr")
         claude_args = [*_inbox_channel_args(active_env), *claude_args] if channel else claude_args
         launcher, prompt_file = _write_launcher(
             directory,
@@ -1252,7 +1258,6 @@ def main(
                 home=_recorded_home(agent, active_env),
             ),
         )
-        host, explicit = _select_host(args.host, active_env)
         command: list[str] = []
         if host != "herdr":
             host, command = _launch_command(launcher, directory, name, active_env)

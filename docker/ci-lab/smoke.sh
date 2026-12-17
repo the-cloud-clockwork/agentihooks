@@ -20,6 +20,7 @@ if [[ -e /etc/sudoers || -e /etc/sudoers.d ]]; then
   exit 1
 fi
 bwrap --version
+/usr/bin/tini --version
 if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)" != "$LOCK_DIGEST" ]]; then
   echo "the baked lockfile digest is not the digest of the lock this image was built from" >&2
   exit 1

@@ -149,6 +149,7 @@ def test_init_agent_hands_the_title_to_the_claude_session_and_herdr_naming(tmp_p
     )
     monkeypatch.setattr(init_agent.herdr_host, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(init_agent.herdr_host, "ensure_server", lambda environ: False)
+    monkeypatch.setattr(init_agent.herdr_host, "answer", lambda pane, text, environ, ms: True)
     monkeypatch.setattr(init_agent.shutil, "which", lambda name: None)
     monkeypatch.setattr(init_agent, "_names_pane", lambda route, launcher, agent: True)
     monkeypatch.setattr(init_agent, "_name_in_herdr", lambda pane, names, *rest, **kw: named.append(names) or [])

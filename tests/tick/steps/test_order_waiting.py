@@ -231,5 +231,4 @@ def test_the_finding_is_in_the_swarm_status_findings_and_goes_to_the_master_inbo
     shown = {"phases": [{"id": "p1", "title": "Build"}], "tasks": [], "_meta": {"rev": 1, "events": []}}
     ledger_events.findings_pass(inbox, store, SLUG, [{"id": found.id, **found.as_dict()}], shown)
     [item] = inbox.pending_items(lead)
-    assert "(order waiting)" in item.text
-    assert "none claimed or in a pull request for 31 minutes" in item.text
+    assert "order waiting rose from 0 to 1" in item.text

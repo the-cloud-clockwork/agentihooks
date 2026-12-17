@@ -3,6 +3,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 
@@ -445,9 +446,13 @@ def test_quota_transfer_routes_to_best_account_and_preserves_profile(
         assert "opus" not in seen[0]
 
 
+def _no_binary(argv: list[str], **kwargs: Any) -> NoReturn:
+    raise FileNotFoundError(argv[0])
+
+
 @pytest.mark.parametrize("lane", ["eng", "master"])
 def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch, lane):
-    rt = runtime.HerdrRuntime(home=tmp_path)
+    rt = runtime.HerdrRuntime(home=tmp_path, run=_no_binary)
     monkeypatch.setattr(capacity, "accounts", lambda *_args, **_kwargs: [])
     task = {
         "id": "e",
@@ -462,7 +467,7 @@ def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "target,flags", [("codex", ["-c", 'model_reasoning_effort="xhigh"']), ("claude", ["--effort", "max"])]
+    "target,flags", [("codex", ["-c", 'model_reasoning_effort="xhigh"']), ("claude", ["--effort", "xhigh"])]
 )
 def test_a_quota_transfer_continues_its_saved_effort_at_the_equal_rank(tmp_path, monkeypatch, target, flags):
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
@@ -474,12 +479,12 @@ def test_a_quota_transfer_continues_its_saved_effort_at_the_equal_rank(tmp_path,
         "_launch",
         lambda cfg, lane, task, name, argv, **kw: seen.append(argv) or runtime.Placed("pane", target, "best"),
     )
-    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="max")
+    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="xhigh")
     task = {
         "id": "e",
         "title": "Continue task",
         "handoff": "Saved Handoff v2",
-        "handoff_envelope": {"reason": "quota", "launch": {**LAUNCH, "effort": "max"}},
+        "handoff_envelope": {"reason": "quota", "launch": {**LAUNCH, "effort": "xhigh"}},
     }
     rt.spawn(config, "eng", "engineer@a1b2c3-0002", task)
     model = seen[0][seen[0].index("--") + 1 :]

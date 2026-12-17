@@ -374,7 +374,7 @@ def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(
     monkeypatch.setattr("hooks.context.local_test_guard.check_local_tests", Mock())
     monkeypatch.setattr("hooks.context.swarm_wait_nudge.check_github_watch", Mock())
     hook_manager._check_shell_guards({"tool_name": "Bash", "tool_input": {"command": "echo hi"}, "session_id": SID})
-    assert master_coding.is_open(SID)
+    assert not master_coding.is_open(SID)
 
 
 def test_the_shell_guard_refuses_another_sessions_push_during_panic(unseated, monkeypatch):

@@ -77,7 +77,9 @@ def _defaults(name: str) -> dict:
 
 
 def _effort(agent: str, effort: str) -> str:
-    mapped = {("claude", "minimal"): "low", ("codex", "max"): "xhigh"}.get((agent, effort), effort)
+    mapped = {("claude", "minimal"): "low", ("codex", "max"): "xhigh", ("claude", "max"): "xhigh"}.get(
+        (agent, effort), effort
+    )
     if mapped != effort:
         print(f"agentihooks select-profile: {agent} effort {effort} maps to {mapped}", file=sys.stderr)
     return mapped
@@ -123,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("name")
     parser.add_argument("--agent", choices=("claude", "codex", "copilot"), default="claude")
     parser.add_argument("--model", default="")
-    parser.add_argument("--effort", choices=("minimal", "low", "medium", "high", "xhigh", "max"), default="")
+    parser.add_argument("--effort", choices=("minimal", "low", "medium", "high", "xhigh"), default="")
     parser.add_argument("--overlay", action="append", default=[], help="Wear this overlay; repeat for up to three")
     parser.add_argument("--bundle-revision", default="", help="Render only from this bundle commit")
     parser.add_argument("--home", help="Mount this rendered home instead of rendering")

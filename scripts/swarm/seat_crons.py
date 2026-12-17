@@ -1,5 +1,6 @@
-"""The standing master seat crons: one code owned list the agentihooks scheduler keeps aimed at the front door seat,
-ensured when a swarm starts or its front door master joins and cancelled when the swarm stops or closes."""
+"""The standing master seat crons: one code owned list the agentihooks scheduler keeps aimed at the front door's slave
+seat, but for the safety nudge kept at the front door seat, ensured when a swarm starts or its front door master joins
+and cancelled when the swarm stops or closes."""
 
 import json
 import shutil
@@ -16,9 +17,11 @@ from scripts.scheduler.lease import Busy, held
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import naming, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import front_door
+from scripts.swarm_v2 import front_door, slave_seats
 
 OWNER = "agentihooks master seat crons"
+SAFETY_OWNER = "agentihooks master safety nudge"
+CODE_OWNERS = (OWNER, SAFETY_OWNER)
 LOCK = "seat-crons-lock"
 WAIT_S = 30
 ENDED = ("stopping", "stopped")
@@ -48,6 +51,7 @@ class SeatCron:
     lacks: Callable[[Place], list[str] | None]
     tools: tuple[str, ...] = ()
     adopts: bool = False
+    master: bool = False
 
 
 def _always(place: Place) -> list[str]:
@@ -81,6 +85,7 @@ def _email(place: Place) -> list[str] | None:
 
 
 RETIRED = ("7,37 * * * *",)
+SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
     SeatCron(
         "3,23,53 * * * *",
@@ -111,7 +116,7 @@ CRONS = (
         safety_nudge.TEXT + ", read agentihooks swarm {slug} status for the last tick pass, the controller, spawns "
         "held, host room and the front door seat, and act on whatever it finds stalled, crashed or stale. " + QUIET,
         _always,
-        adopts=True,
+        master=True,
     ),
     SeatCron(
         "5,35 * * * *",
@@ -130,7 +135,7 @@ CRONS = (
         "and parallel bursts that saturate the cores. 2) Cluster: kubectl top pods in agentihooks-swarm and the hive "
         "namespaces against their requests and limits, restarts and OOM kills. 3) Compare with the previous reading "
         "in {resources} and append the new one. 4) For every offender: a scouter proves the cause from live data and "
-        "the code, then file or rank the fix task, or verdict it as expected load with the evidence. Never kill a "
+        "the code, then file or rank the fix task, or close it as expected load with the evidence. Never kill a "
         "shared ledger server or a live agent's process to cut load. " + QUIET,
         _resources,
         ("top", "kubectl"),
@@ -200,45 +205,55 @@ def _text(cron: SeatCron, where: Place) -> str:
 
 
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
-    by_hand = [view for view in found if cron.adopts and view["owner"] != OWNER]
-    current = [view for view in found if view["owner"] == OWNER and view["payload"] == text]
+    owner = SAFETY_OWNER if cron.master else OWNER
+    by_hand = [view for view in found if cron.adopts and view["owner"] not in CODE_OWNERS]
+    current = [view for view in found if view["owner"] == owner and view["payload"] == text]
     adopted = next(iter(by_hand + current), None)
     _drop(on, [view for view in found if view is not adopted])
     if adopted is None:
-        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+        commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
-    """Keep each seat cron the swarm wants on the scheduler and return the ones kept without what they need. A ready
-    cron keeps, on its schedule, the first live cron a master made by hand when it adopts those, else the first the
-    code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
+    """Keep each seat cron the swarm wants on the scheduler and return the ones kept without what they need. The
+    safety nudge stays aimed at the front door seat, the master's one timer, and replaces one made by hand, so its
+    deliveries always stay with the master; every other cron is aimed at the front
+    door's slave seat, and its copy on the front door seat is cancelled once the slave seat holds it. A ready cron
+    keeps, on its schedule, the first live cron a master made by hand on its seat when it adopts those, else the first
+    the code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
     lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
-    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check cron aimed at the seat
-    is cancelled, because release, green promotion and hive drain seat items carry its rollout checks."""
+    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check cron on either seat and
+    the retired slave report cron the code aimed at the slave seat are cancelled."""
     where = place(config, home)
-    seat = front_door.seat(config.slug)
+    front = front_door.seat(config.slug)
+    side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []
     with held(on.state, on.name(LOCK), WAIT_S):
-        live = aimed(on, seat)
-        _drop(on, [view for view in live if view["expression"] in RETIRED])
+        live = {front: aimed(on, front), side: aimed(on, side)}
+        _drop(on, [view for views in live.values() for view in views if view["expression"] in RETIRED])
+        _drop(on, _reports(live[side]))
         for cron in CRONS:
-            found = [view for view in live if view["expression"] == cron.expression]
+            seat, other = (front, side) if cron.master else (side, front)
+            found = [view for view in live[seat] if view["expression"] == cron.expression]
+            moved = [view for view in live[other] if view["expression"] == cron.expression]
             lacked = None if config.state in ENDED else lacking(cron, where)
             if lacked is None:
-                _drop(on, found)
+                _drop(on, found + moved)
             elif lacked:
-                if found:
+                if found or moved:
                     kept.append(f"{cron.expression} cron without {', '.join(lacked)}")
             else:
+                _drop(on, moved)
                 _settle(on, seat, cron, _text(cron, where), found)
     return kept
 
 
 def cancel(on: Scheduler, slug: str) -> None:
-    """Cancel every live cron aimed at the swarm's front door seat, the listed ones and any other a master added, so a
-    stopped swarm keeps no seat cron."""
+    """Cancel every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a
+    master added, so a stopped swarm keeps no seat cron."""
+    front = front_door.seat(slug)
     with held(on.state, on.name(LOCK), WAIT_S):
-        _drop(on, aimed(on, front_door.seat(slug)))
+        _drop(on, aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front)))
 
 
 def _guarded(slug: str, done: str, step: Callable[[], object]) -> None:
@@ -280,32 +295,30 @@ def on_join(slug: str, name: str) -> None:
         _guarded(slug, "ensured", lambda: _join(slug, name))
 
 
-SLAVE_REPORT = SeatCron(
-    "9,39 * * * *",
-    "Slave report (seat cron): send {master} one report of what you handled since the last report, through "
-    'agentihooks msg send {master} --fyi "<what you handled since the last report>". ' + QUIET,
-    _always,
-)
+def _reports(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [view for view in views if view["expression"] == SLAVE_REPORT and view["owner"] == OWNER]
 
 
-def ensure_slave(on: Scheduler, slave: str, master: str) -> None:
-    """Keep the 30 minute report cron aimed at a live slave seat."""
-    text = SLAVE_REPORT.prompt.format(master=master)
+def drop_retired(on: Scheduler, slave: str) -> None:
+    """Cancel the retired 30 minute slave report cron the code once aimed at a slave seat."""
     with held(on.state, on.name(LOCK), WAIT_S):
-        _settle(on, slave, SLAVE_REPORT, text, aimed(on, slave))
+        _drop(on, _reports(aimed(on, slave)))
 
 
 def cancel_slave(on: Scheduler, slave: str) -> None:
-    """Cancel the report cron of a slave seat that retired."""
+    """Cancel the crons a retired slave made by hand on its seat; the standing crons the code owns stay, because the
+    seat outlives its agent."""
     with held(on.state, on.name(LOCK), WAIT_S):
-        _drop(on, aimed(on, slave))
+        _drop(on, [view for view in aimed(on, slave) if view["owner"] not in CODE_OWNERS])
 
 
-def on_slave_placed(slug: str, slave: str, master: str) -> None:
-    """Ensure the slave's report cron once it is placed; a scheduler this host cannot reach leaves a warning."""
-    _guarded(slug, "ensured", lambda: ensure_slave(scheduler(), slave, master))
+def on_slave_placed(slug: str, slave: str) -> None:
+    """Cancel the retired report cron a placed slave's seat still holds; a scheduler this host cannot reach leaves a
+    warning. It never ensures the standing crons: only swarm start and the front door join do, on the front door's
+    host, because the tick host's scheduler may be another host's and would deliver every cron twice."""
+    _guarded(slug, "cancelled", lambda: drop_retired(scheduler(), slave))
 
 
 def on_slave_retired(slug: str, slave: str) -> None:
-    """Cancel the slave's report cron once it retires."""
+    """Cancel the crons a retiring slave made by hand on its seat."""
     _guarded(slug, "cancelled", lambda: cancel_slave(scheduler(), slave))

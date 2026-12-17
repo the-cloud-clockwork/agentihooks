@@ -1,0 +1,48 @@
+{
+  "claude": {
+    "home": [
+      ".agentihooks-plugins.json",
+      ".agentihooks-render.json",
+      ".claude.json",
+      ".profile-binding.json",
+      "CLAUDE.md",
+      "agents",
+      "commands",
+      "keybindings.json",
+      "plans",
+      "plugins",
+      "projects",
+      "sessions",
+      "settings.json",
+      "skills",
+      "todos"
+    ],
+    "skills": [
+      "bundle-skill",
+      "eng-skill",
+      "pkg-skill",
+      "swarm-engineer"
+    ]
+  },
+  "codex": {
+    "home": [
+      ".agentihooks-render.json",
+      ".profile-binding.json",
+      "AGENTS.md",
+      "agents",
+      "config.toml",
+      "history.jsonl",
+      "hooks.json",
+      "session_index.jsonl",
+      "sessions",
+      "skills"
+    ],
+    "skills": [
+      "bundle-skill",
+      "eng-skill",
+      "pkg-skill",
+      "swarm-engineer"
+    ],
+    "project_doc_max_bytes": 65536
+  }
+}

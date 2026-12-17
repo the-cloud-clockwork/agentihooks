@@ -131,6 +131,22 @@ def test_fetch_of_an_unknown_sha_raises(tmp_path: Path, origin: Path) -> None:
         mirror.fetch("1" * 40)
 
 
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_fetch_of_a_sha_the_remote_does_not_serve_raises_unserved(tmp_path: Path, origin: Path) -> None:
+    mirror = _mirror(tmp_path, origin, _commit(origin, "a", "a"))
+    with pytest.raises(worktrees.Unserved) as raised:
+        mirror.fetch("1" * 40)
+    assert isinstance(raised.value, subprocess.CalledProcessError)
+
+
+@pytest.mark.feature("lab-unserved-commit-retires")
+def test_fetch_from_a_remote_that_cannot_be_reached_is_not_unserved(tmp_path: Path, origin: Path) -> None:
+    mirror = replace(_mirror(tmp_path, origin, _commit(origin, "a", "a")), remote=f"file://{tmp_path / 'gone'}")
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        mirror.fetch("1" * 40)
+    assert not isinstance(raised.value, worktrees.Unserved)
+
+
 @pytest.mark.feature("lab-grades-the-pull-request-merge")
 def test_fetch_passes_its_timeout_to_the_remote_fetch(tmp_path: Path, origin: Path) -> None:
     base = _commit(origin, "a", "a")

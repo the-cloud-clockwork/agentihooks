@@ -1,0 +1,14 @@
+{
+  "id": "profile-disclosure-static",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A static measurement reports rendered bytes and lines by class and listed skills without launching a model.",
+  "seam": "agentihooks profile measure --static",
+  "tests": [
+    "tests/profiles/test_measure_static.py::test_static_load_measures_the_disclosed_home_without_launching_a_harness",
+    "tests/profiles/test_measure_static.py::test_static_load_identifies_an_inline_profile",
+    "tests/profiles/test_measure_static.py::test_static_load_rejects_non_names_before_rendering",
+    "tests/profiles/test_measure_static.py::test_static_load_refuses_redirected_output",
+    "tests/profiles/test_measure_static.py::test_static_load_rejects_live_options"
+  ]
+}

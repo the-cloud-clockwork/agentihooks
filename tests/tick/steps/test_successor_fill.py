@@ -73,7 +73,7 @@ def test_an_automatic_lane_leaves_the_model_to_the_band_pick_and_takes_the_range
 
 
 def test_a_lane_effort_is_kept_and_a_codex_launch_names_its_own_level() -> None:
-    config = swarm({"eng": {"effort": "max"}}, "medium", "max").config("sw")
+    config = swarm({"eng": {"effort": "xhigh"}}, "medium", "xhigh").config("sw")
     assert successor_fill.filled({**SAVED, "harness": "codex"}, config, "eng") == {
         **SAVED,
         "harness": "codex",

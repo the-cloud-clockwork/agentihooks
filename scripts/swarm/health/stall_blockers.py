@@ -1,5 +1,5 @@
-"""A merge stall and merged tasks left in pr recorded as swarm blockers, so an hour of either opens the master coding
-window through the blocker window.
+"""A merge stall and merged tasks left in pr recorded as swarm blockers, so an hour of either tells the master to
+launch an expert through the blocker window.
 
 no merge into dev holds while focused pull requests are open, every task in pr when no focus holds, and starts at the
 later of the last dev merge and the first pass that saw it hold. merged task in pr holds while a task sits in pr

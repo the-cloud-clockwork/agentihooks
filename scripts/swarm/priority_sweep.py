@@ -1,4 +1,4 @@
-"""Priorities that clear themselves on the minute tick, so the operator never clears the list by hand.
+"""Priorities that clear themselves on the tick, so the operator never clears the list by hand.
 
 The sweep clears an agent's priority whose item is done, out of scope, merged or gone. Then each new comment, answer or
 chat line on an item that carries a priority asks the classifier whether that write resolves what the priority

@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts.swarm import change_class
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger import legacy_page
@@ -32,6 +33,11 @@ def ledger_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             _add_op("owner", "Owner task", n=0, lane="eng", phase="p1", description=SPEC, contract=CONTRACT, **RELATED)
         ],
     )
+
+
+@pytest.fixture(autouse=True)
+def delivery_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda *_args, **_kwargs: True)
 
 
 def _add_op(task_id: str, title: str, n: int = 0, **fields: Any) -> dict[str, Any]:

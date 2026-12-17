@@ -101,6 +101,16 @@ class SeatRegistry:
         pipe.watch(self.key(address))
         return _occupancy(pipe.hgetall(self.key(address)))
 
+    def watch_receiver(self, pipe: Any, address: str) -> str:
+        held = self.watch(pipe, address)
+        if not held.occupant:
+            return ""
+        identity = f"{PREFIX}-of:{held.occupant}"
+        pipe.watch(identity, f"{identity}:exit")
+        if pipe.get(identity) != address or self.left(held.occupant, address):
+            return ""
+        return held.occupant
+
     def occupant(self, address):
         return _occupancy(self.redis.hgetall(self.key(address)))
 

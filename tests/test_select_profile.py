@@ -120,7 +120,9 @@ def test_swarm_codex_prepare_refuses_the_real_home(profile, monkeypatch, alias):
     assert str(error.value) == "swarm codex profile resolves to the operator Codex home"
 
 
-@pytest.mark.parametrize("agent,effort,mapped", [("claude", "minimal", "low"), ("codex", "max", "xhigh")])
+@pytest.mark.parametrize(
+    "agent,effort,mapped", [("claude", "minimal", "low"), ("codex", "max", "xhigh"), ("claude", "max", "xhigh")]
+)
 def test_effort_mapping(profile, capsys, agent, effort, mapped):
     _, argv = select_profile.prepare("engineer", agent, "m", effort, [], {})
     assert init_agent.model_flags(agent, "m", mapped) == argv[-4:]
@@ -247,7 +249,7 @@ def test_launch_environment_defaults_apply_without_manifest_values(profile):
     assert result == ["-m", "env-model", "-c", 'model_reasoning_effort="minimal"']
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh"])
 def test_claude_effort_passes_through(effort, capsys):
     assert select_profile._effort("claude", effort) == effort
     assert capsys.readouterr().err == ""
@@ -364,10 +366,18 @@ def test_terminal_profile_usage(capsys):
     assert "--profile PROFILE Role profile for this run" in " ".join(capsys.readouterr().out.split())
 
 
-@pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "xhigh", "max"])
+@pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "xhigh"])
 def test_cli_accepts_all_efforts_for_explicit_claude(profile, capsys, effort):
     assert select_profile.main(["engineer", "--agent", "claude", "--effort", effort, "--dry-run"]) == 0
     assert "--effort " + ("low" if effort == "minimal" else effort) in capsys.readouterr().out
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_the_cli_refuses_max_effort(profile: tuple, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        select_profile.main(["engineer", "--agent", "claude", "--effort", "max", "--dry-run"])
+    assert exc.value.code == 2
+    assert "invalid choice: 'max'" in capsys.readouterr().err
 
 
 def test_invalid_agent_is_a_usage_error(profile, capsys):

@@ -13,7 +13,6 @@ from scripts.swarm.health.findings import HELD, NOT_TRANSITIONS, Finding, has_ou
 ROW_LIMIT = 20
 TEXT_LIMIT = 60
 DOCTRINE = frozenset({"task claimed", "task pr", "task parked", "task unparked", "task blocked", "task done"})
-LABELS = {"": "", "doctrine": "required by doctrine", "task": "required by the task"}
 
 
 def attach(
@@ -97,26 +96,3 @@ def _last_outcome(events: list[dict[str, Any]], tasks: dict[str, dict[str, Any]]
 
 def _stamp(at_ms: int) -> str:
     return datetime.fromtimestamp(at_ms / 1000, UTC).strftime("%Y-%m-%d %H:%M")
-
-
-def text(found: dict[str, Any]) -> str:
-    """The status block for one finding: summary, evidence, threshold, id, last outcome and its rows."""
-    lines = [f"finding  {found['kind']}  {found['subject']}: {found['summary']}"]
-    lines += [f"  - {entry}" for entry in found["evidence"]]
-    lines.append(f"  threshold {found['threshold']}")
-    verdict = found.get("verdict")
-    lines.append(f"  id {found['id']}" + (f"  earlier verdict {verdict['value']}" if verdict else ""))
-    if "last_outcome" in found:
-        rows = found["rows"]
-        lines.append(f"  last outcome {found['last_outcome']}")
-        lines.append(_count(len(rows), found["rows_total"]))
-        for row in rows:
-            cells = [_stamp(row["at"]), row["kind"], row["target"], row["text"], LABELS[row["required"]]]
-            lines.append("    " + "  ".join(cell for cell in cells if cell))
-    return "\n".join(lines) + "\n"
-
-
-def _count(shown: int, total: int) -> str:
-    if not total:
-        return "  rows none in the ledger events"
-    return f"  rows latest {shown} of {total}" if total > shown else f"  rows {total}"

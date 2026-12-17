@@ -1,0 +1,677 @@
+[
+{
+"later_pr": 11564,
+"later_title": "Hold a raising intent check to the end of its tick pass",
+"later_merged": "2026-11-16T17:00:16Z",
+"earlier_pr": 11554,
+"earlier_title": "Shut only the steps that need a raising tick step",
+"earlier_merged": "2026-11-16T17:17:16Z",
+"window": "none of which reads the intent verdict. Found in code by a CI seat and confirmed by a read-only scouter; not seen live (#11554 counted 0 intent check failures among 193 failed passes). Same class as #11539 and #11554.  ## Guards  - Regression tes"
+},
+{
+"later_pr": 11564,
+"later_title": "Hold a raising intent check to the end of its tick pass",
+"later_merged": "2026-11-16T17:00:16Z",
+"earlier_pr": 11554,
+"earlier_title": "Shut only the steps that need a raising tick step",
+"earlier_merged": "2026-11-16T17:17:16Z",
+"window": "-only scouter; not seen live (#11554 counted 0 intent check failures among 193 failed passes). Same class as #11539 and #11554.  ## Guards  - Regression test `tests/tick/test_intent_failure.py::test_a_raising_intent_check_still_runs_the_steps_tha"
+},
+{
+"later_pr": 11665,
+"later_title": "Send the ledger load gate's reads to the ledger server and its writes to the API service",
+"later_merged": "2026-11-17T02:29:56Z",
+"earlier_pr": 11561,
+"earlier_title": "Write every swarm ledger change through the ledger API to the database and make the ledger server read only",
+"earlier_merged": "2026-11-17T01:05:55Z",
+"window": "od to the API service, so only the gate's wiring broke that split. `ledger-load` runs on dev push and dispatch only, so #11561's own checks never ran it.  ## Change  - `gate.Front(write_base, read_base, credentials)` subclasses `ResourceClient` a"
+},
+{
+"later_pr": 11672,
+"later_title": "Router start stops waiting once the router process exits, so worker hive pods register live again",
+"later_merged": "2026-11-17T08:02:29Z",
+"earlier_pr": 11647,
+"earlier_title": "Hive run ensures the Serena router before it starts the lane spokes and takes orders",
+"earlier_merged": "2026-11-17T01:33:03Z",
+"window": "ch order acknowledgement: passed`, then went red only because `kind delete cluster` failed in the cleanup trap. - Since #11647, `hive run` calls `serena_router_daemon.ensure()` before `daemon.run` writes the first heartbeat. A worker hive pod has"
+},
+{
+"later_pr": 11668,
+"later_title": "Run or delete the lines the ledger API cutover left unrun",
+"later_merged": "2026-11-17T11:41:51Z",
+"earlier_pr": 11561,
+"earlier_title": "Write every swarm ledger change through the ledger API to the database and make the ledger server read only",
+"earlier_merged": "2026-11-17T01:05:55Z",
+"window": " thread, the deleted module's type baseline key is gone; the six other stale baseline keys predate this change (left by #11561) and a follow up asks for a test that every baseline and allowlist path exists. Spec: a static trace puts each of the 6"
+},
+{
+"later_pr": 11697,
+"later_title": "A failed kind cluster delete no longer turns a passed worker hive pod proof red",
+"later_merged": "2026-11-17T12:18:38Z",
+"earlier_pr": 11672,
+"earlier_title": "Router start stops waiting once the router process exits, so worker hive pods register live again",
+"earlier_merged": "2026-11-17T08:02:29Z",
+"window": "e worker `:dev` publish was skipped. The other 10 red runs failed inside the proof (8 on the router regression fixed by #11672, 2 on the 25 second drain delete wait), and this change leaves them as they were.  ## Review  The standards reader foun"
+},
+{
+"later_pr": 11678,
+"later_title": "Master seat refill and claude.ai login launch proven by deployed-shape tests",
+"later_merged": "2026-11-17T14:03:06Z",
+"earlier_pr": 11681,
+"earlier_title": "Front door master passes the worker drain floor and stops at the master floor",
+"earlier_merged": "2026-11-17T12:08:39Z",
+"window": "133977418636, 133977418785, 133977418330, 133977418320). Plant reverted in 574dea4c0e. - Red, seam 2 on the base before #11681: same run, unit-selected (3.12, 14) job 133977418515: both login-at-seven-percent-week variants failed (no successor; t"
+},
+{
+"later_pr": 11704,
+"later_title": "Panic sweep spares every open promotion and crew fixer branch without a master call",
+"later_merged": "2026-11-17T15:56:22Z",
+"earlier_pr": 11659,
+"earlier_title": "Migrate the shared ledger schema before the feature suite seeds its ledger",
+"earlier_merged": "2026-11-17T02:15:32Z",
+"window": "ecord lapse.  ## Why  Proven on 17 November with panic held by hand since 16 November 11:41Z:  - Feature suite fixer PR #11659 opened 01:42:24Z; Gate Protected 43997619618, Tests 43997619171 and the Feature suite dispatch 43997650768 were cancell"
+},
+{
+"later_pr": 11746,
+"later_title": "A forced front door master passes a refused hive launch slot reservation",
+"later_merged": "2026-11-17T16:29:32Z",
+"earlier_pr": 11688,
+"earlier_title": "A forced master start is never refused by a quota floor",
+"earlier_merged": "2026-11-17T18:17:54Z",
+"window": " `task = {**task, \"forced\": True} if forced else task`). On dev alone this change is inert; it merges in any order with #11688 and #11743.  ## Guards  - Regression tests in `tests/hive/test_master_fallback_launch.py`: a forced master on a slot ca"
+},
+{
+"later_pr": 11746,
+"later_title": "A forced front door master passes a refused hive launch slot reservation",
+"later_merged": "2026-11-17T16:29:32Z",
+"earlier_pr": 11743,
+"earlier_title": "A forced front door master takes a slot when no account has a free seat",
+"earlier_merged": "2026-11-17T21:22:35Z",
+"window": "*task, \"forced\": True} if forced else task`). On dev alone this change is inert; it merges in any order with #11688 and #11743.  ## Guards  - Regression tests in `tests/hive/test_master_fallback_launch.py`: a forced master on a slot capped at zer"
+},
+{
+"later_pr": 11677,
+"later_title": "Thirty minutes with no master puts the swarm in critical mode and forces a master up",
+"later_merged": "2026-11-17T18:03:42Z",
+"earlier_pr": 11687,
+"earlier_title": "One master launch lock per swarm for every master starter",
+"earlier_merged": "2026-11-17T12:45:07Z",
+"window": "n 44102378046 on ceac63726, the head that merges dev (the night watch deny default of #11678, the master launch lock of #11687, the service rule of #11690) and drops the duplicate rule, was green on every check at attempt 2. Attempt 1 went red on"
+},
+{
+"later_pr": 11677,
+"later_title": "Thirty minutes with no master puts the swarm in critical mode and forces a master up",
+"later_merged": "2026-11-17T18:03:42Z",
+"earlier_pr": 11690,
+"earlier_title": "No service starts agentihooks by bare name: bundle refresh, linked profiles, claim watch",
+"earlier_merged": "2026-11-17T14:03:06Z",
+"window": "the head that merges dev (the night watch deny default of #11678, the master launch lock of #11687, the service rule of #11690) and drops the duplicate rule, was green on every check at attempt 2. Attempt 1 went red only because its mutation-repl"
+},
+{
+"later_pr": 11849,
+"later_title": "Run the lab sandbox tests under real bubblewrap on pull requests that touch the sandbox",
+"later_merged": "2026-11-18T02:14:21Z",
+"earlier_pr": 11828,
+"earlier_title": "Pass the grader and base trees to the static gate sandbox as read only trees",
+"earlier_merged": "2026-11-18T01:22:33Z",
+"window": "4507520362. That job had 2 failed and 38 passed, including `test_a_step_cannot_write_into_the_grader_or_base_tree` from #11828, which now runs unskipped. The plant is reverted in d74089e45d. - **Final head:** job 134512829191 `writer-lock / lab-s"
+},
+{
+"later_pr": 11859,
+"later_title": "Hold a collected mutation plan to its own stage budget",
+"later_merged": "2026-11-18T02:30:09Z",
+"earlier_pr": 11394,
+"earlier_title": "Collect four mutation stats parts or fewer and refine inside the mutation plan job",
+"earlier_merged": "2026-11-18T01:23:58Z",
+"window": "4217598989, 44217488653, 44216326032, 44216311881, 44217954418). Three collected pull request runs have completed since #11394 merged, so 330 s stays provisional; the ten-run re-measurement is a ledger follow up.  ## Replay  `python -m scripts.ci"
+},
+{
+"later_pr": 11935,
+"later_title": "Root hive restart on a moved checkout waits for resume order processes too",
+"later_merged": "2026-11-18T07:05:48Z",
+"earlier_pr": 11907,
+"earlier_title": "Root hive restarts itself when the primary checkout moves",
+"earlier_merged": "2026-11-18T06:13:16Z",
+"window": "Closes #11929  Follow up to #11907 (root hive restart on a moved checkout), now merged; dev is merged in.  ## Change  `Consumer._spawn_resume` now hands t"
+},
+{
+"later_pr": 11946,
+"later_title": "Document the post merge testing evaluation in a Research section",
+"later_merged": "2026-11-18T07:55:10Z",
+"earlier_pr": 11916,
+"earlier_title": "CI cost and lead time measurement written to ClickHouse every hour",
+"earlier_merged": "2026-11-18T06:48:57Z",
+"window": "now follows the back link paragraph. One sentence was also added to the recheck section: `scripts.ci_metrics` landed in #11916 as an hourly cost and lead time job, with no `report` subcommand and no failed run, reject or revert conflict counts, s"
+},
+{
+"later_pr": 12034,
+"later_title": "Own rules Semgrep scan gives each rule 30 seconds on a file",
+"later_merged": "2026-11-18T15:25:52Z",
+"earlier_pr": 11979,
+"earlier_title": "Document the CI lab alert rules and the CI Lab dashboard",
+"earlier_merged": "2026-11-18T10:29:13Z",
+"window": "the `Outage rules for tests hold on every test file` step also passes no `--timeout`; it timed out in job 134713274812 (#11979) and is proposed as a follow up.  \ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code) "
+},
+{
+"later_pr": 12111,
+"later_title": "Document the credential guard's kubectl get secret refusal",
+"later_merged": "2026-11-18T18:48:47Z",
+"earlier_pr": 11891,
+"earlier_title": "Credential guard refuses every kubectl get secret form that prints a data value",
+"earlier_merged": "2026-11-18T05:48:02Z",
+"window": "mmary  Documents the credential guard's refusal of every `kubectl get` form that can print a Secret value, delivered by #11891 and narrowed to the type operand by #12044.  - New reference page **Secret reads with kubectl get**: when a get may fet"
+},
+{
+"later_pr": 12111,
+"later_title": "Document the credential guard's kubectl get secret refusal",
+"later_merged": "2026-11-18T18:48:47Z",
+"earlier_pr": 12044,
+"earlier_title": "Credential guard judges only the type operand of kubectl get",
+"earlier_merged": "2026-11-18T16:09:10Z",
+"window": "usal of every `kubectl get` form that can print a Secret value, delivered by #11891 and narrowed to the type operand by #12044.  - New reference page **Secret reads with kubectl get**: when a get may fetch a Secret (the type operand rules), every"
+},
+{
+"later_pr": 12140,
+"later_title": "Carry each agent's Serena root with no permission decision outside bypass",
+"later_merged": "2026-11-18T21:31:58Z",
+"earlier_pr": 12046,
+"earlier_title": "Route each Serena call by the root its own agent activated",
+"earlier_merged": "2026-11-18T19:04:36Z",
+"window": "dits in A after a sub agent activated B, applied in line names A) waits for the router to restart on a release carrying #12046 and this change; tracked as a ledger follow up.  ## Change  - The Serena root patch leaves `PreToolUse` as `updatedInpu"
+},
+{
+"later_pr": 12140,
+"later_title": "Carry each agent's Serena root with no permission decision outside bypass",
+"later_merged": "2026-11-18T21:31:58Z",
+"earlier_pr": 12046,
+"earlier_title": "Route each Serena call by the root its own agent activated",
+"earlier_merged": "2026-11-18T19:04:36Z",
+"window": " and denies a changed call. - Router unchanged: it already routes a carried root and names it in `(applied in <root>)` (#12046 router tests).  Guards: regression tests in `tests/test_serena_binding.py`, feature map entry `serena-hook-carries-each"
+},
+{
+"later_pr": 12185,
+"later_title": "Document the hub admission release when an events launch fails",
+"later_merged": "2026-11-18T22:29:49Z",
+"earlier_pr": 11511,
+"earlier_title": "Keep a late hub admission's claim instead of withdrawing the offer",
+"earlier_merged": "2026-11-16T09:54:27Z",
+"window": "y of a `launching` claim the spoke left, late admissions that keep their claim (the #11051 late release was reverted by #11511), the `QueuePolicy` and timing settings, live checks, upgrade, guards and troubleshooting. The stale line saying the sp"
+},
+{
+"later_pr": 12771,
+"later_title": "Lab scheduler drops a head whose manifest fetch keeps getting server errors with a failed check",
+"later_merged": "2026-11-21T06:36:50Z",
+"earlier_pr": 12116,
+"earlier_title": "Lab scheduler holds a head whose manifest fetch gets no answer",
+"earlier_merged": "2026-11-18T19:58:40Z",
+"window": "` action line of each pass shows it. A scouter confirmed this on dev d5086db5d and again on dev 2ff181d09. Pull request #12116 left it open as a follow up.  ## Change  - `scripts.ci_lab.scheduler` adds `UNANSWERED_FETCHES = 10`. `Scheduler._relea"
+},
+{
+"later_pr": 12201,
+"later_title": "Work folder lines reach every successor and the ledger page, whoever launched the task and however long ago",
+"later_merged": "2026-11-21T07:50:42Z",
+"earlier_pr": 12227,
+"earlier_title": "Work folder feature rule accepts the copy and pointer shapes the record gaps fix needs",
+"earlier_merged": "2026-11-20T03:21:31Z",
+"window": "acy`, its feature map entry, and `feature-work-folder-follows-the-task` tightened to the write with no expiry. Announce #12227 relaxed dev's copy of that rule first and merged at 03:21 UTC on 20 November.  Evidence: - Red: the tests alone on 6f78"
+},
+{
+"later_pr": 12201,
+"later_title": "Work folder lines reach every successor and the ledger page, whoever launched the task and however long ago",
+"later_merged": "2026-11-21T07:50:42Z",
+"earlier_pr": 12227,
+"earlier_title": "Work folder feature rule accepts the copy and pointer shapes the record gaps fix needs",
+"earlier_merged": "2026-11-20T03:21:31Z",
+"window": "36053438919) failed only on dev's copy of `feature-work-folder-follows-the-task` at the write with no expiry, the shape #12227 relaxed.  Review: three rounds by the Standards and Spec readers. Round three: the Spec reader found `supervisor.admit`"
+},
+{
+"later_pr": 13309,
+"later_title": "Announce the writer lock workflow candidates for the narrow write scenario count",
+"later_merged": "2026-11-23T10:15:49Z",
+"earlier_pr": 13261,
+"earlier_title": "Announce warm writer parity workflow blob",
+"earlier_merged": "2026-11-23T09:27:48Z",
+"window": "b695daf3b464acc5b  live dev workflow   081278475b2c798b82a60e9359e5a2560c16775b  warm writer parity alone, announced by #13261 + af2b0fe666d23c70d57bfb75f83a0136ddd9153b  (14403 bytes) narrow write scenario count alone + 829ee64f67f43b1ac50ed632e"
+},
+{
+"later_pr": 13374,
+"later_title": "Let the tick database ledger rule accept the writer client",
+"later_merged": "2026-11-23T15:37:37Z",
+"earlier_pr": 13361,
+"earlier_title": "Agent ledger writes load only the socket transport when the warm writer answers",
+"earlier_merged": "2026-11-24T23:08:00Z",
+"window": "protected grader's copy of every rule, which is dev's copy, so a pull request cannot widen a rule its own change needs. #13361 moves `ledger.client` to `writer_client.client`, and dev's copy of this rule refuses that in its scan (run 45190510773,"
+},
+{
+"later_pr": 13374,
+"later_title": "Let the tick database ledger rule accept the writer client",
+"later_merged": "2026-11-23T15:37:37Z",
+"earlier_pr": 13361,
+"earlier_title": "Agent ledger writes load only the socket transport when the warm writer answers",
+"earlier_merged": "2026-11-24T23:08:00Z",
+"window": "this rule refuses that in its scan (run 45190510773, job 137747542420). This pull request widens the rule on dev first. #13361 then narrows it to the writer client alone.  Refs #13360  ## Assumptions  No code returns `writer_client.client` until "
+},
+{
+"later_pr": 13374,
+"later_title": "Let the tick database ledger rule accept the writer client",
+"later_merged": "2026-11-23T15:37:37Z",
+"earlier_pr": 13361,
+"earlier_title": "Agent ledger writes load only the socket transport when the warm writer answers",
+"earlier_merged": "2026-11-24T23:08:00Z",
+"window": " then narrows it to the writer client alone.  Refs #13360  ## Assumptions  No code returns `writer_client.client` until #13361 lands.  ## What could break  Nothing at runtime: only a Semgrep rule and its fixture change.  ## What will not break  E"
+},
+{
+"later_pr": 13374,
+"later_title": "Let the tick database ledger rule accept the writer client",
+"later_merged": "2026-11-23T15:37:37Z",
+"earlier_pr": 13361,
+"earlier_title": "Agent ledger writes load only the socket transport when the warm writer answers",
+"earlier_merged": "2026-11-24T23:08:00Z",
+"window": " only shrink` (run 45194027019, job 137759954149: \"feature-tick-database-ledger pattern-not entries grew from 3 to 4\"). #13361 narrows the metavariable back to `writer_client`. The fixture gains one ok case.  ## Changes  - `.semgrep/features/tick"
+},
+{
+"later_pr": 13400,
+"later_title": "Document what a hub admission reads from the ledger",
+"later_merged": "2026-11-23T17:52:03Z",
+"earlier_pr": 13245,
+"earlier_title": "Hub admission reads only its task, dependencies and gate parts",
+"earlier_merged": "2026-11-23T16:06:15Z",
+"window": "Documents what a hub events admission reads from the ledger since #13245.  - `docs/pillars/hives.md`: new `### What an admission reads` under `## Pulling work from the hub`: the narrow reads a"
+},
+{
+"later_pr": 13400,
+"later_title": "Document what a hub admission reads from the ledger",
+"later_merged": "2026-11-23T17:52:03Z",
+"earlier_pr": 13245,
+"earlier_title": "Hub admission reads only its task, dependencies and gate parts",
+"earlier_merged": "2026-11-23T16:06:15Z",
+"window": "held by the baseline. Supersedes #13280, which was stacked on the dependency branch.  Closes #13264   ## Assumptions  - #13245 is merged on dev (merge commit eb344b42b), so the documented reads, marks and selection are live code. - A still valid "
+},
+{
+"later_pr": 13263,
+"later_title": "Write a hub claim on its task's own rows instead of the whole ledger",
+"later_merged": "2026-11-23T23:42:10Z",
+"earlier_pr": 13309,
+"earlier_title": "Announce the writer lock workflow candidates for the narrow write scenario count",
+"earlier_merged": "2026-11-23T10:15:49Z",
+"window": "ass count moves from 23 to 38 for the fifteen Postgres narrow write scenarios. The workflow blob was announced first in #13309. - The hub's `claimed_by` check in `Admission._mark` is unchanged.  ## Proof  - Differential tests: the narrow write an"
+},
+{
+"later_pr": 13467,
+"later_title": "Enhance sweep skips frozen tasks the same way the thin task pass does",
+"later_merged": "2026-11-24T05:08:16Z",
+"earlier_pr": 13452,
+"earlier_title": "Thin task pass skips frozen tasks",
+"earlier_merged": "2026-11-24T02:04:09Z",
+"window": "eues enhancement plan tasks for tasks held by a task, phase or plan freeze, which the tick's thin task pass skips since #13452.  ## Why the feature  - This repairs existing behaviour; no new feature. The sweep matches the thin task pass on frozen"
+},
+{
+"later_pr": 13504,
+"later_title": "Find heredocs for the shared command stripping in the bash parse",
+"later_merged": "2026-11-24T08:41:19Z",
+"earlier_pr": 12725,
+"earlier_title": "Shared command stripping keeps the rest of a heredoc delimiter line",
+"earlier_merged": "2026-11-20T19:09:34Z",
+"window": "Closes #13498  Swarm task t2809, follow up from #12725.  ## What changes  `strip_non_command_content` (`hooks.context._strip`) keeps its arithmetic pre-pass and every later q"
+},
+{
+"later_pr": 13547,
+"later_title": "Tick pass holds its ledger view before the critical lane clock starts",
+"later_merged": "2026-11-24T14:47:01Z",
+"earlier_pr": 13528,
+"earlier_title": "Placing steps but dispatch seat start ahead of quota notice on the single placement worker",
+"earlier_merged": "2026-11-24T11:47:20Z",
+"window": "eviewer  Quota notice holding the single placement worker is a separate, larger cause of placing step skips, handled by #13528 and its follow ups; this change does not touch it.  <!-- agentihooks intent --> ## Parent intent  **Project:** the ledg"
+},
+{
+"later_pr": 13549,
+"later_title": "Revert the swarm image pin check whose lock pins break the swarm image smoke",
+"later_merged": "2026-11-24T15:13:45Z",
+"earlier_pr": 12362,
+"earlier_title": "Catch unpinned swarm image imports on pull requests",
+"earlier_merged": "2026-11-24T12:03:30Z",
+"window": "## Summary  This reverts #12362 (commit 91719dad84) with `git revert`. Its swarm image lock pins put `opentelemetry-sdk`, `tree-sitter` and `tree-sitte"
+},
+{
+"later_pr": 13815,
+"later_title": "The legacy plan repair writes as the calling seat",
+"later_merged": "2026-11-27T00:20:12Z",
+"earlier_pr": 13666,
+"earlier_title": "Give a phaseless thin task its own phase so its planner can publish",
+"earlier_merged": "2026-11-25T17:00:10Z",
+"window": "ot cause of the phaseless Document pairs (task t-doc-task-phase, issue #13801): they were added by the thin pass before #13666 reached the tick (first release with it: v2.17.1254, 25 Nov 17:52 UTC). Since then all 25 planner tasks the tick added "
+},
+{
+"later_pr": 13882,
+"later_title": "The lab's test count plant turns only its own gate red",
+"later_merged": "2026-11-27T04:52:20Z",
+"earlier_pr": 13854,
+"earlier_title": "Three lab plants turn only their own gate red",
+"earlier_merged": "2026-11-27T02:20:30Z",
+"window": "module changes, so the lab schedules no unit for it. Two regression cases hold both halves.  This branch was stacked on #13854, the fix of three other plants. That pull request is merged and dev is merged into this branch, so the diff holds this "
+},
+{
+"later_pr": 13438,
+"later_title": "The ledger op modules name the op context by one Protocol",
+"later_merged": "2026-11-27T10:29:19Z",
+"earlier_pr": 13088,
+"earlier_title": "A phase or task carries the operator's order",
+"earlier_merged": "2026-11-22T06:55:21Z",
+"window": "named under Notes for the reviewer and is closed by hand after that one merges.  Follow up from the Standards review of #13088 (slice one of #13072). Every module registered in `ledger_core.EXTENSION_OPS` takes the op context untyped or as `Any`;"
+},
+{
+"later_pr": 12735,
+"later_title": "Test that the mutation merge defaults to the prefix the Tests workflow passes",
+"later_merged": "2026-11-27T19:36:29Z",
+"earlier_pr": 12121,
+"earlier_title": "Default the mutation shard merge prefix to the report prefix",
+"earlier_merged": "2026-11-18T19:34:56Z",
+"window": "loud-clockwork/agentihooks/actions/runs/45453192490 on diffcheck branch `diffcheck/ci-323133-7637-tmp-1`, which reverts #12121 (merge default back to `mutation-preflight-shard-`), running `tests/test_ci_mutation_merge.py` and `tests/test_ci_lone_"
+},
+{
+"later_pr": 13993,
+"later_title": "Every op family the ledger core dispatches names the op context by the Protocol",
+"later_merged": "2026-11-27T23:50:44Z",
+"earlier_pr": 13351,
+"earlier_title": "One helper builds the relay marks of an entry",
+"earlier_merged": "2026-11-23T16:15:11Z",
+"window": "so it is closed by hand after the merge.  Issue 13134 asks for two things: one helper for the relay marks, delivered by #13351 (merged 23 November), and a typed ledger op context held by a Semgrep rule, delivered by #13853 (the extraction), #1343"
+},
+{
+"later_pr": 13993,
+"later_title": "Every op family the ledger core dispatches names the op context by the Protocol",
+"later_merged": "2026-11-27T23:50:44Z",
+"earlier_pr": 13853,
+"earlier_title": "Protect ledger_alerts.raise_warning and new_alert before the extraction",
+"earlier_merged": "2026-11-27T03:59:54Z",
+"window": "lay marks, delivered by #13351 (merged 23 November), and a typed ledger op context held by a Semgrep rule, delivered by #13853 (the extraction), #13438 (the 24 modules registered in `ledger_core.EXTENSION_OPS`) and this pull request.  #13438 type"
+},
+{
+"later_pr": 13993,
+"later_title": "Every op family the ledger core dispatches names the op context by the Protocol",
+"later_merged": "2026-11-27T23:50:44Z",
+"earlier_pr": 13438,
+"earlier_title": "The ledger op modules name the op context by one Protocol",
+"earlier_merged": "2026-11-27T10:29:19Z",
+"window": "13351 (merged 23 November), and a typed ledger op context held by a Semgrep rule, delivered by #13853 (the extraction), #13438 (the 24 modules registered in `ledger_core.EXTENSION_OPS`) and this pull request.  #13438 typed the registered modules."
+},
+{
+"later_pr": 13847,
+"later_title": "Enforce first read by default and mark Codex seats after seat brief",
+"later_merged": "2026-11-28T01:23:39Z",
+"earlier_pr": 13840,
+"earlier_title": "Add an observe first read gate for seated agents",
+"earlier_merged": "2026-11-27T08:55:19Z",
+"window": "observe` reverts. - The tick scenario goldens record the first read mode label, now `deny`.  ## Dependencies  The gate (#13840), seat brief (#13845), canary substitution (#14021) and exec pragma (#14056) are merged. No new package or service.  ##"
+},
+{
+"later_pr": 14311,
+"later_title": "Operator focus and orders hold until his own words clear them",
+"later_merged": "2026-11-30T08:14:44Z",
+"earlier_pr": 14231,
+"earlier_title": "Lock an operator-ordered focus or freeze against unverified clears",
+"earlier_merged": "2026-11-29T10:07:07Z",
+"window": "Closes #14310  ## Summary  Follow up to the review findings on #14231: an operator ordered focus or freeze is cleared, displaced or re-authored only by his own verified words. Red tests wer"
+},
+{
+"later_pr": 14427,
+"later_title": "The hub reconciler releases an exit hold another hub left open for a dropped agent",
+"later_merged": "2026-11-30T11:30:46Z",
+"earlier_pr": 14420,
+"earlier_title": "A resumed hive agent's exit hold releases once the hub reconciler sees its pane live",
+"earlier_merged": "2026-11-30T09:34:08Z",
+"window": "me, every open hold whose agent the swarm no longer lists. - **Exit predates its resume hold on a live pane.** Fixed by #14420 (live pane release in the reconciler, merged into dev), with its regression `test_a_late_exit_of_the_old_pane_releases_"
+},
+{
+"later_pr": 14485,
+"later_title": "Blank the CPU seconds file on push legs above the queue shard count",
+"later_merged": "2026-11-30T14:53:43Z",
+"earlier_pr": 14398,
+"earlier_title": "Balance queue shards on measured CPU seconds",
+"earlier_merged": "2026-11-30T11:41:58Z",
+"window": "ast change). The Spec reader found nothing missing or extra and ruled the refresh side regression test asked for in the #14398 queue review a follow up, filed on the ledger with a rule to build the unit copy fixture from the uploaded durations fi"
+},
+{
+"later_pr": 14543,
+"later_title": "Read each task's covering freezes inside its queue priority refusal handling",
+"later_merged": "2026-11-30T21:20:56Z",
+"earlier_pr": 14482,
+"earlier_title": "Queue priority holds for an entitled task when a sibling read is refused, and reads each ancestor once",
+"earlier_merged": "2026-11-30T19:36:39Z",
+"window": "ing focus. That broke `test_a_focused_task_judged_after_a_timeout_in_an_offline_pass_is_deferred_to_the_next_pass` from #14482 (mutation-plan clean run on 791ec5860), so the hierarchy reads now keep the order #14482 set. - A timeout in a tick pas"
+},
+{
+"later_pr": 14552,
+"later_title": "Name the live autoscaled ceiling in the focus unclaimed docs",
+"later_merged": "2026-11-30T21:55:56Z",
+"earlier_pr": 14541,
+"earlier_title": "Document full lanes in the focus unclaimed finding",
+"earlier_merged": "2026-11-30T19:51:07Z",
+"window": "Closes #14549  ## Summary  Follow up from the two reviewer findings on #14541. Both sentences now match the full lanes code path.  - Swarm pillar page, \"Focus unclaimed finding\" bullet: the lane ce"
+},
+{
+"later_pr": 14611,
+"later_title": "Skip server code digest reads in the dependency recorder and record child imports",
+"later_merged": "2026-12-01T10:09:28Z",
+"earlier_pr": 14570,
+"earlier_title": "Stop an export answer and free its database slot once its caller hangs up",
+"earlier_merged": "2026-12-01T01:51:23Z",
+"window": "65716 to 53972. #14575 drops 1564 test files that listed `ledger.css`, `chat.js` and `sync.js` only through the digest. #14570 and #14568 widen: the after manifest adds 40 and 36 test files whose child processes import `repository/postgres.py` an"
+},
+{
+"later_pr": 14611,
+"later_title": "Skip server code digest reads in the dependency recorder and record child imports",
+"later_merged": "2026-12-01T10:09:28Z",
+"earlier_pr": 14568,
+"earlier_title": "Ledger API forgets its cached ledger copies once nothing is in flight",
+"earlier_merged": "2026-12-01T12:54:23Z",
+"window": "972. #14575 drops 1564 test files that listed `ledger.css`, `chat.js` and `sync.js` only through the digest. #14570 and #14568 widen: the after manifest adds 40 and 36 test files whose child processes import `repository/postgres.py` and `reposito"
+},
+{
+"later_pr": 14626,
+"later_title": "Retire merged merge group grades whose units wait on the shed queue class",
+"later_merged": "2026-12-01T11:19:22Z",
+"earlier_pr": 14445,
+"earlier_title": "Keep grading a merge group head whose group merged",
+"earlier_merged": "2026-11-30T12:14:14Z",
+"window": ".  ## What could break  - A merged head retired while its class is shed gets no lab verdict. This narrows the keep from #14445. Such a grade cannot progress while shed, and after the reset it competes with live groups. On 1 December no queue grad"
+},
+{
+"later_pr": 14438,
+"later_title": "Lab grades merge groups: merge group lab verdict, queue lab summary and lab aware early verifier",
+"later_merged": "2026-12-01T17:24:24Z",
+"earlier_pr": 14612,
+"earlier_title": "Separate lab pull request spend from the sheddable daily budget",
+"earlier_merged": "2026-12-01T09:34:51Z",
+"window": "rades for merged queue heads. - #14620 merged, so lab grading uses the protected grader of the resolved merge parent. - #14612 merged, so pull request spend no longer sheds the queue class. - Enabling queue authority belongs to the follow up task"
+},
+{
+"later_pr": 14674,
+"later_title": "Ledger API keeps its cached ledger copies between write and upkeep passes (partial revert of #14568)",
+"later_merged": "2026-12-01T19:22:50Z",
+"earlier_pr": 14568,
+"earlier_title": "Ledger API forgets its cached ledger copies once nothing is in flight",
+"earlier_merged": "2026-12-01T12:54:23Z",
+"window": "## Summary  Partial revert of \"Ledger API forgets its cached ledger copies once nothing is in flight (#14568)\". The dev promotion `hierarchy-cpu / grade` job went red at d1204305a8 (the #14568 merge) and again at acee08c912. The"
+},
+{
+"later_pr": 14674,
+"later_title": "Ledger API keeps its cached ledger copies between write and upkeep passes (partial revert of #14568)",
+"later_merged": "2026-12-01T19:22:50Z",
+"earlier_pr": 14568,
+"earlier_title": "Ledger API forgets its cached ledger copies once nothing is in flight",
+"earlier_merged": "2026-12-01T12:54:23Z",
+"window": "r copies once nothing is in flight (#14568)\". The dev promotion `hierarchy-cpu / grade` job went red at d1204305a8 (the #14568 merge) and again at acee08c912. The grade compares each dev head against one fixed base (726353637); the last green hea"
+},
+{
+"later_pr": 14674,
+"later_title": "Ledger API keeps its cached ledger copies between write and upkeep passes (partial revert of #14568)",
+"later_merged": "2026-12-01T19:22:50Z",
+"earlier_pr": 14568,
+"earlier_title": "Ledger API forgets its cached ledger copies once nothing is in flight",
+"earlier_merged": "2026-12-01T12:54:23Z",
+"window": "sqlite.py`, `tests/swarm_ledger/test_sqlite.py` and `tests/swarm_ledger/test_relay_outage.py` are byte-identical to the #14568 merge commit (d1204305a8) for the lines this PR did not touch. Check the regression test pins the cache surviving an up"
+},
+{
+"later_pr": 14716,
+"later_title": "Drop the type baseline entry of the deleted ledger architecture module",
+"later_merged": "2026-12-02T01:16:52Z",
+"earlier_pr": 11561,
+"earlier_title": "Write every swarm ledger change through the ledger API to the database and make the ledger server read only",
+"earlier_merged": "2026-11-17T01:05:55Z",
+"window": "hose files are gone: one more from #14654 (`tests/swarm_ledger/test_architecture_api.py`), six from #11141 and six from #11561. The task names one key, so those stay for the follow up.  Nestor Colt - Platform Engineering "
+},
+{
+"later_pr": 14726,
+"later_title": "Restore coverage for the ledger write route 404 fallbacks",
+"later_merged": "2026-12-02T03:43:48Z",
+"earlier_pr": 14674,
+"earlier_title": "Ledger API keeps its cached ledger copies between write and upkeep passes (partial revert of #14568)",
+"earlier_merged": "2026-12-01T19:22:50Z",
+"window": "(confirmed by the test's `during == [1]` assertion, which only holds if `send` is called exactly once on that path). PR #14674 (partial revert of the cache release) deleted this test along with its sibling `test_a_combined_read_write_front_keeps_"
+},
+{
+"later_pr": 14600,
+"later_title": "Reland the per section page load with bounded section reads",
+"later_merged": "2026-12-02T06:53:34Z",
+"earlier_pr": 14345,
+"earlier_title": "Revert page section and swarm part loads so the ledger pods stop dying for memory",
+"earlier_merged": "2026-11-29T18:58:35Z",
+"window": "Refs #14492  ## Summary  Restore the page section and swarm part loads reverted by #14345. Each read can fail independently. Cached section reads avoid task row loading, published swarm parts share one parse, "
+},
+{
+"later_pr": 14819,
+"later_title": "Guard the Swarm page against unused history requests",
+"later_merged": "2026-12-03T00:42:37Z",
+"earlier_pr": 14600,
+"earlier_title": "Reland the per section page load with bounded section reads",
+"earlier_merged": "2026-12-02T06:53:34Z",
+"window": "## Summary  Guard the settled page swarm load against unused history requests. The explicit part list introduced in #14600 already skips history; this pull request adds its missing regression test.  ```text page load -> await all swarm parts "
+},
+{
+"later_pr": 14819,
+"later_title": "Guard the Swarm page against unused history requests",
+"later_merged": "2026-12-03T00:42:37Z",
+"earlier_pr": 14600,
+"earlier_title": "Reland the per section page load with bounded section reads",
+"earlier_merged": "2026-12-02T06:53:34Z",
+"window": "sources  No added service, data key, image or dependency.  ## Why the fix  The old loader fetched unused history. Merge #14600 removed that path; the test protects the resulting request behavior.  ## Why the feature  The regression preserves the "
+},
+{
+"later_pr": 14831,
+"later_title": "Make the Swarm history guard fail when the index loader returns",
+"later_merged": "2026-12-03T02:14:00Z",
+"earlier_pr": 14600,
+"earlier_title": "Reland the per section page load with bounded section reads",
+"earlier_merged": "2026-12-02T06:53:34Z",
+"window": "## Summary  The Swarm page history guard can now catch the regression it was written for. Before #14600, `loadSwarm` read the swarm index and then fetched every name in `reply.collections`. The real index lists `history` th"
+},
+{
+"later_pr": 14831,
+"later_title": "Make the Swarm history guard fail when the index loader returns",
+"later_merged": "2026-12-03T02:14:00Z",
+"earlier_pr": 14819,
+"earlier_title": "Guard the Swarm page against unused history requests",
+"earlier_merged": "2026-12-03T00:42:37Z",
+"window": "y the feature  Not a feature. This repairs a regression test.  ## Notes for the reviewer  Review against #14830 and the #14819 review findings. The plant commit is temporary and the final diff holds no source change.  Nestor Colt - Platform Engin"
+},
+{
+"later_pr": 14882,
+"later_title": "Announce the protected grader bytes that admit the quick lab authority job",
+"later_merged": "2026-12-03T09:01:56Z",
+"earlier_pr": 14846,
+"earlier_title": "Protected grader accepts a quick lab authority job for the unit shards",
+"earlier_merged": "2026-12-03T12:58:16Z",
+"window": "Danger  **Door:** two-way  **Blast Radius:** CI  Revert removes the accepted blob; the active grader is untouched until #14846 lands.  Nestor Colt - Platform Engineering "
+},
+{
+"later_pr": 14897,
+"later_title": "Protect hive host and port identity and refuse unreadable SSH targets",
+"later_merged": "2026-12-03T09:18:12Z",
+"earlier_pr": 14852,
+"earlier_title": "Key hive machine identity by host and port, not host alone",
+"earlier_merged": "2026-12-03T07:57:02Z",
+"window": " as `[host]:port`. - `docs/pillars/hives.md` names host and SSH port in the naming, refusal and troubleshooting text. - #14852 merged as 2034cce88a; `origin/dev` is merged into this branch, so the diff is the follow up only.  Closes #14889  ## As"
+},
+{
+"later_pr": 14897,
+"later_title": "Protect hive host and port identity and refuse unreadable SSH targets",
+"later_merged": "2026-12-03T09:18:12Z",
+"earlier_pr": 14852,
+"earlier_title": "Key hive machine identity by host and port, not host alone",
+"earlier_merged": "2026-12-03T07:57:02Z",
+"window": "034cce88a; `origin/dev` is merged into this branch, so the diff is the follow up only.  Closes #14889  ## Assumptions - #14852 landed through the merge queue unchanged. - Hive targets are `ssh://worker@<IPv4 LoadBalancer address>:<port>` as `hive"
+},
+{
+"later_pr": 15112,
+"later_title": "Swarm chart: optional priority class for each control pod",
+"later_merged": "2026-12-05T08:06:37Z",
+"earlier_pr": 15013,
+"earlier_title": "Expose hive pod scheduling priority in the swarm Helm chart",
+"earlier_merged": "2026-12-04T15:36:04Z",
+"window": "the default, the chart renders byte for byte as before. The shape copies the hive knob `workers.priorityClassName` from #15013.  Closes #15109. Plan: #15003, follow up of the hive priority source slice.  ## Assumptions  - One value per component,"
+},
+{
+"later_pr": 15258,
+"later_title": "State observed read keying for statistics entries and map the collector test to resource reads",
+"later_merged": "2026-12-06T00:33:00Z",
+"earlier_pr": 14956,
+"earlier_title": "Key mutation statistics resource inputs on observed node reads",
+"earlier_merged": "2026-12-05T16:07:47Z",
+"window": "Part of #15242. Follow up to #14956, which keys mutation statistics resource inputs on observed node reads.  - The reuse rule on the mutation gate referenc"
+},
+{
+"later_pr": 15630,
+"later_title": "Capture queue leg evidence from the step start deadline",
+"later_merged": "2026-12-09T20:56:29Z",
+"earlier_pr": 15615,
+"earlier_title": "Preserve completed queue unit evidence before timeout",
+"earlier_merged": "2026-12-09T19:07:00Z",
+"window": "eue preamble. The workflow regression checks this order.  ## Dependencies  The queue live evidence dependency merged in #15615 and supplies the capture plugin and artifact upload.  ## Resources  Existing runners, Python, pytest, xdist, Linux sign"
+},
+{
+"later_pr": 15603,
+"later_title": "Extract numeric quota snapshot and computation",
+"later_merged": "2026-12-09T22:45:22Z",
+"earlier_pr": 15536,
+"earlier_title": "Apply fresh quota decisions while worker waits outside placement",
+"earlier_merged": "2026-12-10T02:06:48Z",
+"window": "declared numeric fields   quota_accept: retain parent bookkeeping ```  Refs #15535. Numeric extraction prerequisite for #15536; parent scheduling remains there.  ## Evidence  - Before: first draft head adds the existing quota transport regression"
+},
+{
+"later_pr": 15662,
+"later_title": "Keep the agent variables empty, not unset, for hive worker installs",
+"later_merged": "2026-12-10T08:22:18Z",
+"earlier_pr": 15659,
+"earlier_title": "Scrub the agent environment before the hive linked profile install",
+"earlier_merged": "2026-12-10T06:23:17Z",
+"window": "ardless of what `hive-container.env` holds.  ## Why the feature  Not a new feature. This closes a regression left by PR #15659's fix for the same crashloop: that PR scoped the right subprocess call but used the wrong mechanism (`-u` instead of an"
+},
+{
+"later_pr": 15892,
+"later_title": "Fold related work under one owner before claim",
+"later_merged": "2026-12-13T23:10:34Z",
+"earlier_pr": 15889,
+"earlier_title": "Fence ledger task group transfers",
+"earlier_merged": "2026-12-13T20:46:17Z",
+"window": "est (ledger follow up). No test is dropped: each moves with its code.  ## Assumptions - The fenced group operation from #15889 (`group_tasks` with `if_match`, `owner`, `scope`, `intended`, `fence`) is on dev. - `delivery_relations.index` is the s"
+},
+{
+"later_pr": 15896,
+"later_title": "Fold grouping candidates per related component",
+"later_merged": "2026-12-14T02:20:10Z",
+"earlier_pr": 15889,
+"earlier_title": "Fence ledger task group transfers",
+"earlier_merged": "2026-12-13T20:46:17Z",
+"window": "t is not refused. Sending the fence on every write is a ledger follow up.  ## Assumptions - The fenced group operation (#15889) and claim time folding (#15892) are on dev. - `delivery_relations.index` is the single source of related components.  "
+},
+{
+"later_pr": 15896,
+"later_title": "Fold grouping candidates per related component",
+"later_merged": "2026-12-14T02:20:10Z",
+"earlier_pr": 15892,
+"earlier_title": "Fold related work under one owner before claim",
+"earlier_merged": "2026-12-13T23:10:34Z",
+"window": "nce on every write is a ledger follow up.  ## Assumptions - The fenced group operation (#15889) and claim time folding (#15892) are on dev. - `delivery_relations.index` is the single source of related components.  ## What could break - Grouping n"
+}
+]

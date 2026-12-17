@@ -23,7 +23,14 @@ print(json.dumps({'block': getattr(effect, 'block', None)}))
 """
 
 
-def run_hook(tmp_path: Path, target: str, step: str, payload: dict[str, Any], mode: str = "enforce") -> dict[str, Any]:
+def run_hook(
+    tmp_path: Path,
+    target: str,
+    step: str,
+    payload: dict[str, Any],
+    mode: str = "enforce",
+    name: str = "engineer@123-456",
+) -> dict[str, Any]:
     home = tmp_path / "ahome"
     home.mkdir(exist_ok=True)
     env = {
@@ -32,7 +39,7 @@ def run_hook(tmp_path: Path, target: str, step: str, payload: dict[str, Any], mo
         "PYTHONPATH": str(ROOT),
         "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_TARGET": target,
-        "AGENTIHOOKS_AGENT_NAME": "engineer@123-456",
+        "AGENTIHOOKS_AGENT_NAME": name,
         "AGENTIHOOKS_SWARM": "proof",
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "AGENTIHOOKS_GATE_FIRST_READ": mode,

@@ -50,7 +50,15 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc["tasks"] if t["id"] == task_id), None)
     if op["op"] == "task_grade":
-        if task is None or op["by"] not in (SENDER, OPERATOR) and ports.swarm().naming.lane_of(op["by"]) != "master":
+        if (
+            task is None
+            or op["by"] not in (SENDER, OPERATOR)
+            and ports.swarm().naming.lane_of(op["by"])
+            not in (
+                "master",
+                "slave",
+            )
+        ):
             return False
         refusals = len(ctx.refused)
         grade(doc, task, ctx)

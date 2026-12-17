@@ -1,4 +1,4 @@
-"""Agent writes on a swarm ledger as inbox items, sent by the minute tick so the master hears of them asleep or awake.
+"""Agent writes on a swarm ledger as inbox items, sent by the tick so the master hears of them asleep or awake.
 
 New ledger events past the swarm's cursor go to the master owning their phase, else the lead. Time rules raise a
 follow-up nobody decided, watch each task's pull request on GitHub and pass every new health finding on for a verdict.
@@ -24,7 +24,6 @@ from typing import Any
 from scripts.inbox.store import CLOSED, InboxError
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
-from scripts.swarm.health.verdicts import VERDICTS
 from scripts.swarm.naming import lane_of
 from scripts.swarm.store import MASTER, PREFIX, SwarmError
 from scripts.swarm_v2 import masters
@@ -35,8 +34,7 @@ MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
 MERGED_VIEW_TTL_S = 2 * 24 * 3600
 TICK_VIEW_READ: ContextVar[bool] = ContextVar("tick_view_read", default=False)
-TASK_FINDINGS = frozenset({"proof loop", "failed launch", "stale claim"})
-HELD_FINDINGS = frozenset({"idle with claim", "waiting on input", "stalled", "working on drain"})
+FINDING_COUNTS = "finding-counts"
 FOLLOWUP_RAISE_MS = 15 * MINUTE_MS
 FOLLOWUP_OPERATOR_MS = 30 * MINUTE_MS
 MERGED_ENGINEER_MS = 10 * MINUTE_MS
@@ -841,28 +839,30 @@ def _settled(found):
     return "turned green" if found.resolved and not found.red else ""
 
 
-def findings_pass(inbox, store, slug, shown, doc=None):
+def findings_pass(
+    inbox: Any, store: Any, slug: str, shown: list[dict[str, Any]], doc: dict[str, Any] | None = None
+) -> list[str]:
+    """Count the shown findings per kind and raise one item per kind whose count rose since the last pass, sent to the
+    lead master seat, which the inbox hands to its live slave; the counts are stored only once every item is sent, so
+    a failed send raises the rise again. No finding gets a verdict of its own."""
     from scripts.swarm.health import merge_stall
 
     mail, sent = Mail(inbox, store, slug, doc), merge_stall.deliver(inbox, store, slug)
-    for found in shown:
-        if found["kind"] == "merge stall":
-            continue
-        if found["kind"] in ("spawn stall", "stall") or found["kind"] in outage.HELD.values():
-            continue
-        judged = (found.get("verdict") or {}).get("at", 0)
+    skipped = {"merge stall", "spawn stall", "stall", *outage.HELD.values()}
+    counted = collections.Counter(found["kind"] for found in shown if found["kind"] not in skipped)
+    key = store.key(slug, FINDING_COUNTS)
+    before = {kind: int(count) for kind, count in store.redis.hgetall(key).items()}
+    for kind in sorted(kind for kind, count in counted.items() if count > before.get(kind, 0)):
         text = (
-            f"New health finding on swarm {slug}: {found['summary']} ({found['kind']}). Give it a verdict: "
-            f'agentihooks swarm {slug} verdict {found["id"]} {"|".join(VERDICTS)} --note "<why>"'
+            f"Health findings on swarm {slug}: {kind} rose from {before.get(kind, 0)} to {counted[kind]}. Read "
+            f"agentihooks swarm {slug} status and act on the rise."
         )
-        sent += mail.send(f"finding:{found['id']}:{judged}", _finding_owner(mail, found), text)
+        inbox.send(SENDER, mail.master, text)
+        sent.append(f"told {mail.master}: {kind} rose to {counted[kind]}")
+    store.redis.delete(key)
+    if counted:
+        store.redis.hset(key, mapping=dict(counted))
     return sent
-
-
-def _finding_owner(mail, found):
-    kind, subject = found["kind"], found["subject"]
-    task = subject if kind in TASK_FINDINGS else kind in HELD_FINDINGS and mail.held.get(subject)
-    return mail.owner(f"tasks/{task}") if task else mail.master
 
 
 def new_events(store, slug, doc, cursor_name, subject):

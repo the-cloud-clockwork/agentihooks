@@ -286,9 +286,11 @@ def test_the_master_promotes_to_canon_retires_and_changes_the_culture_under_its_
 
 @pytest.mark.feature("swarm-canon-promotion-authority")
 @pytest.mark.parametrize(
-    "caller", [SLAVE, MASTER, "operator"], ids=["slave refused", "master accepted", "operator accepted"]
+    "caller",
+    [ENGINEER, SLAVE, MASTER, "operator"],
+    ids=["worker refused", "slave accepted", "master accepted", "operator accepted"],
 )
-def test_only_the_master_or_operator_promotes_to_canon(
+def test_only_the_master_its_slave_or_operator_promotes_to_canon(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -301,7 +303,7 @@ def test_only_the_master_or_operator_promotes_to_canon(
 
     result = run("sw", "--as", caller, *CANON)
 
-    if caller == SLAVE:
+    if caller == ENGINEER:
         assert result == 1
         assert capsys.readouterr().err == f"swarm: {cli.ONLY_MASTER_CANON}\n"
         assert swarm.memory.learned("eng-1@sw") == before
@@ -335,21 +337,19 @@ def test_the_slave_retires_and_changes_the_culture_under_its_own_name(
 
 
 @pytest.mark.feature("seat-knowledge-authority")
-def test_the_slave_is_a_master_for_canon_retirement_and_culture_only(
+def test_the_slave_prunes_learned_notes_like_its_master(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     swarm = _swarm(env, capsys)
     _slave(swarm)
 
-    assert run("sw", "--as", SLAVE, "learned", "--prune") == 1
-
-    assert capsys.readouterr().err == "swarm: only the master or the operator prunes learned notes\n"
+    assert run("sw", "--as", SLAVE, "learned", "--prune") == 0
     assert run("sw", "--as", MASTER, "learned", "--prune") == 0
 
 
 @pytest.mark.feature("seat-knowledge-authority")
-def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
+def test_only_the_master_checks_name_the_lanes_that_count_as_a_master() -> None:
     functions = [node for node in ast.parse(Path(cli.__file__).read_text()).body if isinstance(node, ast.FunctionDef)]
     naming = {
         function.name.removeprefix("x_").partition("__mutmut_")[0]
@@ -357,7 +357,16 @@ def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master(
         if any(isinstance(node, ast.Name) and node.id == "MASTER_LANES" for node in ast.walk(function))
     }
 
-    assert naming == {"cmd_culture", "cmd_demote", "cmd_learned", "cmd_retire"}
+    assert naming == {
+        "_hotfix_master",
+        "_master_or_operator",
+        "cmd_culture",
+        "cmd_demote",
+        "cmd_learned",
+        "cmd_promote",
+        "cmd_restore_decision",
+        "cmd_retire",
+    }
 
 
 @pytest.mark.feature("seat-knowledge-authority")

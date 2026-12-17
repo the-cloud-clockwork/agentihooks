@@ -402,7 +402,6 @@ def test_the_effort_range_shows_in_the_caps_row_and_apply_sends_it(open_page):
     assert floor.bounding_box()["y"] == page.tab.locator("#cap-eng").bounding_box()["y"]
     page.tab.get_by_role("button", name="Raise effort ceiling").click()
     assert ceiling.input_value() == "xhigh"
-    page.tab.get_by_role("button", name="Raise effort ceiling").click()
     assert page.tab.get_by_role("button", name="Raise effort ceiling").is_disabled()
     floor.fill("low")
     page.tab.get_by_role("button", name="Apply capacity").click()
@@ -410,7 +409,7 @@ def test_the_effort_range_shows_in_the_caps_row_and_apply_sends_it(open_page):
         if page.puts:
             break
         page.tab.wait_for_timeout(100)
-    assert page.puts == [{"action": "set", "effort_min": "low", "effort_max": "max"}]
+    assert page.puts == [{"action": "set", "effort_min": "low", "effort_max": "xhigh"}]
 
 
 def test_master_affinity_shows_the_live_harness_and_apply_sends_only_a_change(open_page):

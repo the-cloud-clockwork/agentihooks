@@ -128,7 +128,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 |---|---|
 | The operator asks for a swarm from an accepted plan | `$init-swarm`; the swarm starts its master, `master@<code>-<n>`, which the operator talks to on the page chat or in its pane |
 | Steer a swarm | `agentihooks swarm <slug> start\|pause\|stop`, `set max-eng-agents=N max-ci-agents=N compact-limit=N autonomy=manual|assist|delegate|full effort-min=E effort-max=E`; the ledger page's swarm panel calls the same api. Codex is one more account in the session rotation, judged on its week alone with the top band. Every lane agent starts inside the effort range (default medium to high); only the front door master runs at xhigh, other masters at high |
-| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file> [--effort xhigh\|max]`, `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
+| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (always xhigh, never max), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
 | Working a ledger | `agentihooks api --slug <slug> --as <name> join`, act on every OPERATOR line, then `ack`. In a swarm each operator write arrives as an inbox message at the next tool call and the tick wakes an idle pane, so no Monitor is needed; a ledger without a swarm wakes an idle session only through a `Monitor` on `agentihooks ledger watch <slug> --as <name>` |
 | Work lands, or a blocker appears | `api comment phases/<id> "<text>"`, `api followup add "<text>"`, `api say "<text>"`; plain words for the operator |
 | A question while the operator is away (in a swarm bound session the question tool and the plan prompt stay refused until he types `operator on` in that pane; a standalone session always has them) | `agentihooks msg send master@<slug> "<text>"`; the ledger refuses agent questions, and no agent writes to the operator first |
@@ -149,7 +149,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
   plans with the operator and configures with him through the agentihooks
   commands and tools; it never edits code or config files in a repository,
   commits, merges or claims a task. Its card sits first in the swarm panel.
-- The minute tick tells the master what agents do, through inbox items on the
+- The tick tells the master what agents do, through inbox items on the
   wake ladder: each agent follow-up, question, blocked task and done task; a
   follow-up still undecided after 15 minutes (the operator's Priorities at 30);
   each new health finding; each phase it ticks because all its tasks are done,

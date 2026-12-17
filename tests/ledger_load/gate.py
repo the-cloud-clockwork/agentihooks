@@ -239,6 +239,20 @@ def paired_cores(samples: list[tuple[float, list[float]]], servers: int) -> dict
     return {key: None if (cores := busiest_window(part)) is None else round(cores, 3) for key, part in series.items()}
 
 
+def requests_served(results: dict) -> int:
+    """Requests the clients completed: each write's guard read and post, the two reads after it, and every single
+    resource read."""
+    return 2 * len(results["writes"]) + 2 * len(results["reads"]) + len(results["item_reads"])
+
+
+def cpu_ms_per_request(samples: list[tuple[float, list[float]]], requests: int) -> float | None:
+    """CPU milliseconds all ledger server processes spent per completed request over the load: the work each request
+    costs, which a busy runner delays but does not inflate the way it caps a busiest window."""
+    if len(samples) < 2 or not requests:
+        return None
+    return round(1000 * (sum(samples[-1][1]) - sum(samples[0][1])) / requests, 3)
+
+
 def verdict(
     writes: list[float],
     expected: int,
@@ -261,6 +275,12 @@ def verdict(
         elif used > limit:
             problems.append(f"{name} CPU held {used:.2f} cores over {CPU_WINDOW_S}s, budget {limit}")
     return problems
+
+
+def breaches(problems: list[str]) -> list[str]:
+    """The problems an absolute budget names, write p95 and server CPU; every other problem is a fault of the code
+    under load."""
+    return [problem for problem in problems if problem.startswith(WRITE_BREACH) or " CPU held " in problem]
 
 
 def unexpired(folder: Path, at: int) -> list[str]:
@@ -554,7 +574,11 @@ def run(folder: Path) -> tuple[list[str], float | None]:
                 "item_reads": len(item_reads),
                 "item_read_p95_s": round(p95(item_reads), 3) if item_reads else None,
                 **paired_cores(results["server_cpu"], len(servers)),
+                "requests": requests_served(results),
+                "cpu_ms_per_request": cpu_ms_per_request(results["server_cpu"], requests_served(results)),
                 "errors": len(results["errors"]),
+                "problems": problems,
+                "breaches": breaches(problems),
                 "resources": results["resources"],
                 "budget": {
                     "write_p95_s": WRITE_P95_S,
