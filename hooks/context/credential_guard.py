@@ -743,16 +743,67 @@ def describes_secrets(low: str) -> bool:
     )
 
 
-DOCKER_EVENTS = re.compile(r"\bdocker\s+(?:system\s+)?events\b([^|<>;&]*)")
-EVENT_FILTER = re.compile(r"(?:--filter|-f)(?:\s+|=)[\"']?event=[\"']?([\w-]+)")
+DOCKER_VALUE_OPTIONS = frozenset(
+    {"-c", "--context", "-h", "--host", "-l", "--log-level", "--config", "--tlscacert", "--tlscert", "--tlskey"}
+)
+FILTER_OPTIONS = frozenset({"-f", "--filter"})
+STAGE_BREAKS = frozenset({"|", "&", ";", ">", "<"})
+EVENTS_NESTING = 4
 
 
-def events_may_print_exec(low: str) -> bool:
-    """True when a docker events stream in the lowercased segment may print exec or healthcheck command lines: it
-    carries no event filter, or one of its event filters is an exec event."""
-    for found in DOCKER_EVENTS.finditer(joined_continuations(low)):
-        events = EVENT_FILTER.findall(found.group(1))
-        if not events or any(event.startswith("exec") for event in events):
+def docker_name(token: str) -> bool:
+    """True when the word runs the docker client: its file name, with or without a path or an .exe suffix."""
+    return token.rsplit("/", 1)[-1].lower().removesuffix(".exe") == "docker"
+
+
+def events_arguments(words: list[str]) -> list[str] | None:
+    """The arguments after events when the words run docker events or docker system events, else None."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i].lower() in DOCKER_VALUE_OPTIONS else 1
+    if i < len(words) and words[i].lower() == "system":
+        i += 1
+    if i < len(words) and words[i].lower() == "events":
+        return words[i + 1 :]
+    return None
+
+
+def filter_values(arguments: list[str]) -> list[str]:
+    """Every filter value of an events argument list, in all four spellings, up to the end of its stage."""
+    values: list[str] = []
+    i = 0
+    while i < len(arguments) and arguments[i] not in STAGE_BREAKS:
+        word = arguments[i]
+        if word in FILTER_OPTIONS:
+            values.append(arguments[i + 1] if i + 1 < len(arguments) else "")
+            i += 1
+        elif word.startswith("--filter="):
+            values.append(word.removeprefix("--filter="))
+        elif word.startswith("-f") and not word.startswith("--"):
+            values.append(word[2:])
+        i += 1
+    return values
+
+
+def events_stream_leaks(arguments: list[str]) -> bool:
+    """True unless the stream carries a literal event filter and no exec event filter, every filter value literal."""
+    values = [value.lower() for value in filter_values(arguments)]
+    if any(re.search(r"[$`]", value) for value in values):
+        return True
+    events = [value.partition("=")[2] for value in values if value.partition("=")[0].strip() == "event"]
+    return not events or any(event.strip().startswith("exec") for event in events)
+
+
+def events_may_print_exec(low: str, depth: int = 0) -> bool:
+    """True when a docker events stream anywhere in the segment, a quoted remote command included, may print exec or
+    healthcheck command lines."""
+    words = tokens_of(re.sub(r"([|<>&;])", r" \1 ", joined_continuations(low)))
+    for i, word in enumerate(words):
+        if docker_name(word):
+            arguments = events_arguments(words[i:])
+            if arguments is not None and events_stream_leaks(arguments):
+                return True
+        elif depth < EVENTS_NESTING and re.search(r"\s", word) and events_may_print_exec(word, depth + 1):
             return True
     return False
 

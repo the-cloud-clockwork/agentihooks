@@ -517,6 +517,21 @@ EVENT_STREAMS_THAT_PRINT_EXEC = [
     "docker events --filter=event=exec_die",
     "docker events -f 'event=exec_detach' -f event=die",
     "docker events --since 5m \\\n  --filter type=container",
+    "docker --context prod events",
+    "docker -H tcp://host:2375 events --filter type=container",
+    '"docker" events --filter event=start --filter event=exec_start',
+    "docker.exe events",
+    "/usr/bin/docker events|head",
+    "sudo docker events",
+    "docker events --filter event=start -fevent=exec_start",
+    'docker events --filter event=start --filter ev"ent"=exec_start',
+    "docker events --filter event=start --filter ''event=exec_start''",
+    "docker events --filter event=start --filter event\\=exec_start",
+    "docker events --filter event=start --filter 'event'=exec_start",
+    "docker events --filter event=start --filter event=$(printf exec_start)",
+    "docker events --filter event=start --filter event=$E",
+    "docker events --filter event=start --filter event=`printf exec_start`",
+    "DOCKER EVENTS --FILTER EVENT=EXEC_START",
 ]
 EVENT_STREAMS_FILTERED_TO_LIFECYCLE = [
     "docker events --filter event=start --filter event=die --filter event=health_status",
@@ -524,6 +539,8 @@ EVENT_STREAMS_FILTERED_TO_LIFECYCLE = [
     "docker system events -f event=oom -f event=kill -f event=restart",
     "docker events --filter type=container --filter event=stop --filter event=create --filter event=destroy",
     "docker events --filter 'event=start' --since 1h",
+    "docker --context prod events -fevent=die",
+    "docker system events --filter=event=health_status",
 ]
 EVENTS_REFUSAL = block(
     "streaming container events, whose exec and healthcheck entries print full command lines with their arguments "
