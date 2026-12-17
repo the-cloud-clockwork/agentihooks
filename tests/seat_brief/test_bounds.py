@@ -1,7 +1,5 @@
-"""Seat brief bounds: the help names each command, shares and pages fill to the byte, a clip ends on the right line."""
+"""Seat brief bounds: the help names each command, notes and pages fill to the byte, whole parts never clip."""
 
-import re
-import shlex
 from pathlib import Path
 
 import pytest
@@ -16,9 +14,7 @@ pytestmark = pytest.mark.unit
 
 SEAT = "eng-1@sw"
 ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@323133-0001"}
-CLIP = re.compile(r"(?m)^(Culture|Handoff|Latest recap) clipped: (\d+) bytes dropped; read it whole with (.+)\.$")
 CULTURE = "- Operator rule: ship in priority order."
-LINES = "one\ntwo three\nfour five six seven"
 FOLLOWING = "Page 1 of 2; read the next with agentihooks seat notes --page 2."
 
 
@@ -69,7 +65,7 @@ def test_the_seat_help_lists_each_command_with_what_it_prints(
         seat_brief.main(["--help"], {})
     listed = {" ".join(line.split()) for line in capsys.readouterr().out.splitlines()}
     assert {
-        "brief Print culture, continuity and newest notes within a byte budget",
+        "brief Print culture, continuity and canon whole, and newest notes within a byte budget",
         "notes Print the notes the brief left out, one page within the byte budget",
         "handoff Print the seat's whole handoff",
         "recap Print the seat's whole latest recap",
@@ -86,26 +82,16 @@ def test_seat_notes_without_a_page_prints_the_first_page(
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_a_budget_with_no_room_for_a_clip_line_names_the_setting(
+def test_a_budget_smaller_than_the_whole_parts_still_prints_them_whole(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store.culture.set("sw", "c" * 600, by="operator")
+    store.memory.learn(SEAT, "earlier", "an own note", 1)
     budget = len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode()) + 10
-    assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 1
-    assert capsys.readouterr().err == "seat brief: AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the clip lines\n"
-
-
-@pytest.mark.parametrize(
-    "size,printed",
-    [
-        (22, "one\ntwo three\nCulture clipped: 20 bytes dropped; read it whole with culture show."),
-        (24, "one\ntwo three\nfour five six\nCulture clipped: 6 bytes dropped; read it whole with culture show."),
-    ],
-    ids=["last-line-at-half", "last-line-under-half"],
-)
-@pytest.mark.feature("seat-brief-budget")
-def test_a_clip_keeps_the_last_whole_line_only_when_it_holds_half_the_head(size: int, printed: str) -> None:
-    assert seat_brief.fit(seat_brief.Part("Culture", LINES, "culture show"), size) == printed
+    out = run(capsys, ["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)})
+    assert f"Culture:\n{'c' * 600}\nHandoff:\n" in out
+    assert "clipped" not in out
+    assert out.endswith("\n1 notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
@@ -113,7 +99,7 @@ def test_a_clip_keeps_the_last_whole_line_only_when_it_holds_half_the_head(size:
 def test_parts_that_fill_the_budget_to_the_byte_print_whole_and_one_byte_less_does_not(shape: str) -> None:
     learned = SHAPES[shape]
     whole = seat_brief.render(brief(learned, CULTURE), 10**6)
-    total = len(learned.canon) + len(learned.own) + len(learned.data)
+    total = len(learned.own) + len(learned.data)
     budget = len(whole.encode()) + len("\n") + len(str(total)) - len(str(len(learned.data)))
     assert seat_brief.render(brief(learned, CULTURE), budget) == whole
     assert seat_brief.render(brief(learned, CULTURE), budget - 1) != whole
@@ -140,13 +126,12 @@ def test_omitted_notes_fill_each_page_to_the_byte_and_no_further(
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_a_clipped_quick_handoff_names_its_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_large_quick_handoff_prints_whole(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     seat = registry.Seat(1, "eng-1", "w1:p1", "codex", "quick-abc-eng-1")
     registry.save(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)))
     paths.create(tmp_path, ["eng-1"])
     paths.handoff(tmp_path, "eng-1").write_text("h" * 6000)
     environ = {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: "eng-1", "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "4096"}
     out = run(capsys, ["brief"], environ)
-    assert [(found[0], found[2]) for found in CLIP.findall(out)] == [
-        ("Handoff", f"cat {shlex.quote(str(paths.handoff(tmp_path, 'eng-1')))}")
-    ]
+    assert f"\nHandoff:\n{'h' * 6000}\n" in out
+    assert "clipped" not in out

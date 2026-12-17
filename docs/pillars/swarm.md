@@ -4052,8 +4052,8 @@ age in whole days since its stored `at`; a note older than 14 days is marked to 
 note that carries a warrant prints it after its text as `(warrant: ...)`; a note with no warrant, and a note that
 is not canon, prints as before.
 `agentihooks seat brief` prints culture, handoff, latest recap, canon and the
-seat's newest own notes within `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes), each part with a
-reserved share; a value too small for the seat header, labels, footer and clip lines is an error. Its footer
+seat's newest own notes. Culture, handoff and canon print whole every time; only the own notes page, newest
+first, within `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes). Its footer
 names `agentihooks seat notes`, which pages the notes the brief left out. `promote` only raises a note, never lowers it, and records each step with its
 reason. A note becomes canon only with its warrant, the operator's quoted words or the evidence that earned it. The culture is one text per swarm, kept in Redis outside the swarm's own keys, so like seat memory it
 survives `remove` and a swarm created again under the same id reads it.

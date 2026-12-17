@@ -22,9 +22,9 @@ step and to `proof.md` per piece of evidence.
 
 - `agentihooks seat brief` before your first command: it prints your seat's
   culture, handoff, latest recap, canon notes and newest own notes, in that
-  order, inside a byte budget. A clipped part ends on a line naming the
-  command that prints it whole; the footer counts the notes left out and
-  names `agentihooks seat notes`, which pages them. Done when you have read
+  order. Culture, handoff, recap and canon print whole; only the own
+  notes page inside a byte budget, and the footer counts the notes left
+  out and names `agentihooks seat notes`, which pages them. Done when you have read
   all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the

@@ -1,7 +1,6 @@
-"""Seat brief shares: each part keeps a reserved share, a clipped part names its read command, the footer reconciles."""
+"""Seat brief parts: culture, handoff, recap and canon print whole, own notes page, the footer reconciles."""
 
 import re
-import shlex
 from pathlib import Path
 
 import pytest
@@ -92,35 +91,28 @@ def test_live_sizes_show_the_newest_canon_and_own_notes(store: RedisStore, capsy
     for number in range(154):
         store.memory.learn(SEAT, "earlier", f"own-{number:03d} " + "o" * 140, number, "note")
     out = run(capsys, ["brief"], ENVIRON)
-    assert len(out.encode()) <= 16000
-    assert f"- canon, 0 days old: canon-146 {'c' * 360}" in part(out, "Canon notes")
-    assert f"- note, 0 days old: own-153 {'o' * 140}" in part(out, "Learned notes")
-    shown = len(re.findall(r"(?m)^- (?:canon|note), 0 days old: (?:canon|own)-\d{3} ", out))
-    assert omitted_count(out) == 147 + 154 - shown
-    assert ("Culture", "agentihooks swarm sw culture show") in [(m[0], m[2]) for m in CLIP.findall(out)]
+    assert part(out, "Culture") == culture_of(21880)
+    canon = part(out, "Canon notes")
+    assert all(f"- canon, 0 days old: canon-{number:03d} {'c' * 360}" in canon for number in range(147))
+    assert part(out, "Learned notes") == "none"
+    assert omitted_count(out) == 154
+    assert "clipped" not in out
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_an_oversized_handoff_leaves_culture_its_share(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_oversized_handoff_prints_whole_and_holds_its_recap(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
     handoff, recap = sized_handoff(15711, 7834)
     culture = "- Operator rule: " + "c" * 1702 + "."
-    assert (len(handoff.encode()), len(recap.encode()), len(culture.encode())) == (15711, 7834, 1720)
     store.put_handoff("sw", "task", handoff, seat=SEAT)
     store.memory.add_recap(SEAT, "earlier", "task", recap, at=1)
     store.culture.set("sw", culture, by="operator")
     out = run(capsys, ["brief"], ENVIRON)
-    assert len(out.encode()) <= 16000
     assert part(out, "Culture") == culture
-    clips = [(m[0], m[2]) for m in CLIP.findall(out)]
-    assert clips == [("Handoff", "agentihooks seat handoff"), ("Latest recap", "agentihooks seat recap")]
-    kept = [part(out, label).rsplit(f"\n{label} clipped: ", 1)[0] for label in ("Handoff", "Latest recap")]
-    assert handoff.startswith(kept[0]) and recap.startswith(kept[1])
-    room = 16000 - len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode())
-    clips = seat_brief.clip_cost(seat_brief.Part("Handoff", handoff.strip(), "agentihooks seat handoff"))
-    clips += seat_brief.clip_cost(seat_brief.Part("Latest recap", recap.strip(), "agentihooks seat recap"))
-    cap = (room - clips) * 3 // 10
-    assert cap - 2 * len("\n") <= sum(len(text.encode()) for text in kept) <= cap + 2 * len(seat_brief.NONE)
-    assert HELD not in out
+    assert part(out, "Handoff") == handoff.strip()
+    assert part(out, "Latest recap") == HELD
+    assert "clipped" not in out
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -199,7 +191,7 @@ def test_quick_seat_note_pages_print_exactly_the_omitted_multiline_blocks(
     paths.learned(tmp_path, "eng-1").write_text("\n".join(canon + own) + "\n")
     environ = {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: "eng-1", "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "2048"}
     out = run(capsys, ["brief"], environ)
-    assert len(out.encode()) <= 2048
+    assert blocks(part(out, "Canon notes")) == list(reversed(canon))
     shown = blocks(part(out, "Canon notes")) + blocks(part(out, "Learned notes"))
     listed: list[str] = []
     page, pages = 1, 1
@@ -213,24 +205,14 @@ def test_quick_seat_note_pages_print_exactly_the_omitted_multiline_blocks(
         page += 1
     assert pages >= 2
     assert len(listed) == omitted_count(out)
-    assert any(block in shown for block in canon) and any(block in shown for block in own)
-    assert listed == [block for block in reversed(canon) if block not in shown] + [
-        block for block in reversed(own) if block not in shown
-    ]
+    assert listed == [block for block in reversed(own) if block not in shown]
     assert sorted(shown + listed) == sorted(canon + own)
 
 
-@pytest.mark.parametrize(
-    "label,command",
-    [
-        ("Culture", "agentihooks swarm sw culture show"),
-        ("Handoff", "agentihooks seat handoff"),
-        ("Latest recap", "agentihooks seat recap"),
-    ],
-)
+@pytest.mark.parametrize("label", ["Culture", "Handoff", "Latest recap"])
 @pytest.mark.feature("seat-brief-budget")
-def test_a_clipped_part_names_its_bytes_dropped_and_read_command(
-    store: RedisStore, capsys: pytest.CaptureFixture[str], label: str, command: str
+def test_a_part_larger_than_the_budget_prints_whole(
+    store: RedisStore, capsys: pytest.CaptureFixture[str], label: str
 ) -> None:
     full = culture_of(6000)
     if label == "Culture":
@@ -240,25 +222,20 @@ def test_a_clipped_part_names_its_bytes_dropped_and_read_command(
     else:
         store.memory.add_recap(SEAT, "earlier", "task", full, at=1)
     out = run(capsys, ["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "4096"})
-    assert len(out.encode()) <= 4096
-    ((clipped, dropped, named),) = CLIP.findall(out)
-    assert (clipped, named) == (label, command)
-    kept = part(out, label).rsplit(f"\n{label} clipped: ", 1)[0]
-    assert full.startswith(kept)
-    assert int(dropped) == len(full.encode()) - len(kept.encode())
+    assert part(out, label) == full
+    assert "clipped" not in out
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_a_clipped_quick_culture_names_its_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_large_quick_culture_prints_whole(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     seat = registry.Seat(1, "eng-1", "w1:p1", "codex", "quick-abc-eng-1")
     registry.save(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)))
     paths.create(tmp_path, ["eng-1"])
     paths.culture(tmp_path).write_text(culture_of(6000))
     environ = {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: "eng-1", "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "4096"}
     out = run(capsys, ["brief"], environ)
-    assert [(m[0], m[2]) for m in CLIP.findall(out)] == [
-        ("Culture", f"cat {shlex.quote(str(paths.culture(tmp_path)))}")
-    ]
+    assert part(out, "Culture") == culture_of(6000)
+    assert "clipped" not in out
 
 
 @pytest.mark.feature("seat-brief-budget")
