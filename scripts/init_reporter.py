@@ -147,7 +147,10 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
     from scripts import reinstall_snapshot
 
     claude_home = installer.CLAUDE_HOME if getattr(args, "force", False) else None
-    reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, lambda: _run_init(args, installer), claude_home)
+    try:
+        reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, lambda: _run_init(args, installer), claude_home)
+    except reinstall_snapshot.LockBusy as busy:
+        raise SystemExit(f"agentihooks init: {busy}; it waited {reinstall_snapshot.LOCK_WAIT_S}s") from None
 
 
 def _run_init(args: Namespace, installer: ModuleType) -> None:

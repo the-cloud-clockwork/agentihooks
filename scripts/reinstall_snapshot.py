@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
-from collections.abc import Callable
+import sys
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from scripts.platform_compat import file_lock
+from scripts.platform_compat import fcntl
 
 STATE_FILES = frozenset(
     {
@@ -28,12 +31,22 @@ STATE_DIRS = frozenset({"controls_flags", "voice_flags", "prod_bypass", "force_r
 STATE_GLOBS = ("ctx_refresh_*.json", "*.pid")
 CLAUDE_SUBDIRS = ("rules", "skills", "agents", "commands")
 CLAUDE_FILES = ("settings.json", "CLAUDE.md")
+LOCK_WAIT_S = 300
 _RUNTIME_SUFFIXES = (".lock", ".pid")
+
+
+class LockBusy(TimeoutError):
+    """Another reinstall held the lock past the wait."""
 
 
 def snapshot_dir(state_dir: Path) -> Path:
     """Folder holding the copies and the manifest of an unfinished forced reinstall."""
     return state_dir / "reinstall-snapshot"
+
+
+def displaced_dir(state_dir: Path) -> Path:
+    """Folder keeping what a restore found in place of the old install."""
+    return state_dir / "reinstall-displaced"
 
 
 def _manifest(state_dir: Path) -> Path:
@@ -57,17 +70,17 @@ def targets(claude_home: Path, state_dir: Path) -> list[Path]:
     found += [state_dir / name for name in sorted(STATE_FILES | STATE_DIRS)]
     for pattern in STATE_GLOBS:
         found += sorted(state_dir.glob(pattern))
-    return [
-        path
-        for path in dict.fromkeys(found)
-        if (path.exists() or path.is_symlink()) and not path.name.endswith(_RUNTIME_SUFFIXES)
-    ]
+    return [path for path in dict.fromkeys(found) if _present(path) and not path.name.endswith(_RUNTIME_SUFFIXES)]
+
+
+def _present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
 
 
 def _remove(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
-    elif path.exists() or path.is_symlink():
+    elif _present(path):
         path.unlink()
 
 
@@ -81,6 +94,27 @@ def _copy(source: Path, destination: Path) -> None:
         shutil.copy2(source, destination)
 
 
+def _running_daemon() -> dict[str, str] | None:
+    from scripts import mcp_daemon
+
+    status = mcp_daemon.status()
+    if not status.running:
+        return None
+    argv = mcp_daemon.read_pidfile().get("argv") or [sys.executable]
+    return {
+        "transport": status.live_transport or status.configured_transport,
+        "python": str(argv[0]),
+        "cwd": str(Path(mcp_daemon.__file__).resolve().parents[1]),
+    }
+
+
+def _start_daemon(daemon: dict[str, str] | None) -> None:
+    if daemon:
+        from scripts import mcp_daemon
+
+        mcp_daemon.ensure_running(daemon["transport"], daemon["python"], daemon["cwd"], restart=False)
+
+
 def _take(state_dir: Path, paths: list[Path]) -> None:
     root = snapshot_dir(state_dir)
     _remove(root)
@@ -92,7 +126,7 @@ def _take(state_dir: Path, paths: list[Path]) -> None:
         items.append([str(path), str(index)])
     staged = root / "manifest.tmp"
     with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-        json.dump({"items": items}, handle)
+        json.dump({"items": items, "daemon": _running_daemon()}, handle)
     os.replace(staged, _manifest(state_dir))
 
 
@@ -101,25 +135,92 @@ def _discard(state_dir: Path) -> None:
     _remove(snapshot_dir(state_dir))
 
 
+def _log(state_dir: Path, record: dict[str, object]) -> None:
+    log = state_dir / "logs" / "reinstall-restore.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a") as handle:
+        handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **record}) + "\n")
+
+
+def _items(state_dir: Path) -> tuple[list[tuple[Path, Path]], dict[str, str] | None] | None:
+    root = snapshot_dir(state_dir)
+    try:
+        record = json.loads(_manifest(state_dir).read_text())
+        items = [(Path(original), root / "items" / name) for original, name in record["items"]]
+        daemon = record.get("daemon")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not all(_present(source) for _, source in items):
+        return None
+    return items, daemon
+
+
+def _put_back(target: Path, source: Path, displaced: Path) -> str | None:
+    staged = target.with_name(f".{target.name}.reinstall-restore")
+    _remove(staged)
+    _copy(source, staged)
+    moved = None
+    if _present(target):
+        displaced.mkdir(mode=0o700, parents=True, exist_ok=True)
+        moved = str(displaced / f"{len(list(displaced.iterdir()))}-{target.name}")
+        shutil.move(target, moved)
+    os.replace(staged, target)
+    return moved
+
+
 def _restore(state_dir: Path) -> int:
-    manifest = _manifest(state_dir)
-    if not manifest.exists():
+    if not _manifest(state_dir).exists():
         return 0
-    items = json.loads(manifest.read_text())["items"]
-    for original, name in items:
-        target = Path(original)
-        _remove(target)
-        _copy(snapshot_dir(state_dir) / "items" / name, target)
+    found = _items(state_dir)
+    if found is None:
+        _manifest(state_dir).replace(snapshot_dir(state_dir) / "manifest.broken")
+        _log(state_dir, {"broken": str(snapshot_dir(state_dir))})
+        return 0
+    items, daemon = found
+    displaced_dir(state_dir).mkdir(mode=0o700, exist_ok=True)
+    displaced = displaced_dir(state_dir) / f"{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}"
+    moved = {str(target): _put_back(target, source, displaced) for target, source in items}
+    _start_daemon(daemon)
+    _log(state_dir, {"restored": len(items), "displaced": {k: v for k, v in moved.items() if v}})
     _discard(state_dir)
     return len(items)
+
+
+@contextlib.contextmanager
+def _held(state_dir: Path, wait_s: float) -> Iterator[None]:
+    if fcntl is None:
+        yield
+        return
+    path = _lock(state_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as handle:
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    handle.seek(0)
+                    holder = handle.read().strip() or "an unknown process"
+                    raise LockBusy(f"another agentihooks reinstall holds {path}: {holder}") from None
+                time.sleep(0.5)
+        handle.truncate(0)
+        handle.write(f"pid {os.getpid()}: {' '.join(sys.argv)}\n")
+        handle.flush()
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def run(state_dir: Path, work: Callable[[], None], claude_home: Path | None = None) -> int:
     """Run *work* under the reinstall lock; with *claude_home*, put the removed install back if it does not finish.
 
-    Any snapshot a killed reinstall left is restored first. Returns how many paths that restored.
+    Any snapshot a killed reinstall left is restored first. Waits at most LOCK_WAIT_S for another reinstall and
+    raises LockBusy naming its holder. Returns how many paths the leftover restore put back.
     """
-    with file_lock(_lock(state_dir)):
+    with _held(state_dir, LOCK_WAIT_S):
         restored = _restore(state_dir)
         if claude_home is None:
             work()
@@ -139,7 +240,7 @@ def recover(state_dir: Path) -> int:
     if not _manifest(state_dir).exists():
         return 0
     try:
-        with file_lock(_lock(state_dir), blocking=False):
+        with _held(state_dir, 0):
             return _restore(state_dir)
     except OSError:
         return 0
