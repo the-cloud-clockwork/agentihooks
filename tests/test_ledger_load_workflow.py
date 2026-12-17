@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -67,7 +68,15 @@ def test_the_ledger_load_gate_grades_with_the_budgets_of_the_fetched_base():
     )
     assert fetch["env"] == {"BASE": "${{ inputs.base }}"}
     assert fetch["run"] == 'git fetch --no-tags --depth=1 origin "${BASE#origin/}"'
-    assert gate["run"].rstrip().endswith("--base FETCH_HEAD")
+    assert "--paired --base FETCH_HEAD" in gate["run"]
+
+
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+def test_the_load_input_key_covers_the_base_tree_the_pair_runs() -> None:
+    entry = json.loads((WORKFLOWS.parent / "input-keys.json").read_text())["ledger-load"]
+    tree = {"hooks", "scripts", "profiles", "pyproject.toml", "tests/__init__.py", "tests/ledger_load"}
+    assert tree <= set(entry["base_paths"])
+    assert tree <= set(entry["paths"])
 
 
 def test_every_ledger_load_install_pins_the_pretend_version() -> None:
