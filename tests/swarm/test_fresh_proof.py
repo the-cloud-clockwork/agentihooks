@@ -220,7 +220,7 @@ def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkey
     monkeypatch.setattr(linked_issues, "settle", lambda url, finished, rows: [])
     store = RedisStore(redis())
     ledger = Ledger()
-    run = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger)
     row = {**fix(), "state": "open", "awaiting": fresh_proof.FRESH, "group_members": ["t2"]}
     rows = {"t1": row, "t2": {"id": "t2", "state": "pr"}}
     assert ready._close_fresh(run, rows, row, set()) == []

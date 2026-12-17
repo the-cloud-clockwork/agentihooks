@@ -42,7 +42,7 @@ class Runtime:
 def _delivery_week() -> bool:
     from scripts.swarm import delivery_week
 
-    pulls = [
+    pulls: list[dict[str, Any]] = [
         {
             "url": f"u{n}",
             "createdAt": "2026-12-07T00:00:00Z",
@@ -52,7 +52,7 @@ def _delivery_week() -> bool:
         }
         for n in range(3)
     ]
-    runs = [
+    runs: list[dict[str, Any]] = [
         {"id": n * 10 + k, "event": "pull_request", "head_branch": "b", "head_sha": f"s{n}", "run_attempt": 1}
         | {"created_at": "2026-12-07T01:00:00Z"}
         for n, count in enumerate((1, 1, 7))
@@ -179,11 +179,11 @@ def record(
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove."""
-    pending = redis.hgetall(PENDING) if kind == STARTUP else {}
+    pending: dict[str, str] = redis.hgetall(PENDING) if kind == STARTUP else {}
     found = runtime(source, run) if pending else None
     if found is None or not admits(found, started_ms):
         return []
-    written = []
+    written: list[dict[str, Any]] = []
     for key, raw in pending.items():
         entry = _load(raw)
         if entry.get("check") not in CHECKS or not contains(source, found, entry.get("pr_url", ""), run):

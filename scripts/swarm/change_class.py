@@ -7,7 +7,7 @@ weekly merge count has not recovered above its floor.
 
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 FIELD = "change"
 REPAIRS = "repairs"
@@ -58,7 +58,8 @@ def write_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, lane_of
 
 def in_areas(task: dict[str, Any]) -> bool:
     """Whether the task's territory or intended files reach the swarm, tick, hive, gates or ledger code."""
-    paths = [f"{str(path).lstrip('./').rstrip('/')}/" for name in AREA_FIELDS for path in task.get(name) or []]
+    listed: list[Any] = [path for name in AREA_FIELDS for path in cast(list[Any], task.get(name) or [])]
+    paths = [f"{str(path).lstrip('./').rstrip('/')}/" for path in listed]
     return any(path.startswith(AREAS) for path in paths)
 
 
@@ -94,9 +95,11 @@ def recovered(read: Callable[[], bool] | None = None, now: float | None = None) 
 
 def _read() -> bool:
     from scripts.swarm import delivery_week
-    from scripts.swarm.store import connect
+    from scripts.swarm import store as stores
 
-    return delivery_week.recovered(connect().redis)
+    module: Any = stores
+    store: Any = module.connect()
+    return delivery_week.recovered(store.redis)
 
 
 def reason(task: dict[str, Any]) -> str:

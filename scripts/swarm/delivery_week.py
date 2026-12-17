@@ -44,6 +44,25 @@ PULLS = (
     " ... on HeadRefForcePushedEvent { beforeCommit { oid } afterCommit { oid } } } } } } } }"
 )
 Runner = Callable[..., Any]
+READS: Any = merge_path
+
+
+def _seconds(stamp: str) -> float:
+    return datetime.fromisoformat(stamp).timestamp()
+
+
+def _stamp(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _within(stamp: str | None, since: float, until: float) -> bool:
+    return stamp is not None and since <= _seconds(stamp) < until
+
+
+def _promotion(run: dict[str, Any]) -> bool:
+    return run["event"] == "pull_request" and (
+        run["head_branch"] == "dev" or run["head_branch"].startswith("promotion/")
+    )
 
 
 def week_start(at: datetime) -> datetime:
@@ -59,11 +78,14 @@ def last_complete_week(now: datetime) -> datetime:
 
 def heads(pull: dict[str, Any]) -> set[str]:
     """Every commit the pull request's head pointed at: its commits and both ends of each force push."""
-    found = {node["commit"]["oid"] for node in pull["commits"]["nodes"] if node and node.get("commit")}
-    for event in pull["timelineItems"]["nodes"]:
+    nodes: list[dict[str, Any]] = [node for node in pull["commits"]["nodes"] if node]
+    found: set[str] = {node["commit"]["oid"] for node in nodes if node.get("commit")}
+    events: list[dict[str, Any]] = [event for event in pull["timelineItems"]["nodes"] if event]
+    for event in events:
         for end in ("beforeCommit", "afterCommit"):
-            if event and (event.get(end) or {}).get("oid"):
-                found.add(event[end]["oid"])
+            commit: dict[str, Any] = event.get(end) or {}
+            if commit.get("oid"):
+                found.add(commit["oid"])
     return found
 
 
@@ -75,12 +97,12 @@ def capped(pull: dict[str, Any]) -> bool:
 def pull_runs(pull: dict[str, Any], runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The distinct pull_request Tests runs on the pull request's heads created from its creation to its merge."""
     shas = heads(pull)
-    opened, merged = merge_path._seconds(pull["createdAt"]), merge_path._seconds(pull["mergedAt"])
+    opened, merged = _seconds(pull["createdAt"]), _seconds(pull["mergedAt"])
     chosen: dict[int, dict[str, Any]] = {}
     for run in runs:
-        if run.get("event") != "pull_request" or merge_path._promotion(run) or run["head_sha"] not in shas:
+        if run.get("event") != "pull_request" or _promotion(run) or run["head_sha"] not in shas:
             continue
-        if opened <= merge_path._seconds(run["created_at"]) <= merged:
+        if opened <= _seconds(run["created_at"]) <= merged:
             chosen[run["id"]] = run
     return list(chosen.values())
 
@@ -88,11 +110,8 @@ def pull_runs(pull: dict[str, Any], runs: list[dict[str, Any]]) -> list[dict[str
 def numbers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]], since: float, until: float) -> dict[str, Any]:
     """Merged count, median hours open and median runs and attempts per merge of the pull requests merged in the
     window, with the pull requests whose heads could not all be read."""
-    merged = {pull["url"]: pull for pull in pulls if merge_path._within(pull.get("mergedAt"), since, until)}
-    hours = [
-        (merge_path._seconds(pull["mergedAt"]) - merge_path._seconds(pull["createdAt"])) / 3600
-        for pull in merged.values()
-    ]
+    merged = {pull["url"]: pull for pull in pulls if _within(pull.get("mergedAt"), since, until)}
+    hours = [(_seconds(pull["mergedAt"]) - _seconds(pull["createdAt"])) / 3600 for pull in merged.values()]
     linked = {url: pull_runs(pull, runs) for url, pull in merged.items()}
     counts = [len(found) for found in linked.values()]
     attempts = [sum(int(run.get("run_attempt") or 1) for run in found) for found in linked.values()]
@@ -122,16 +141,16 @@ def compute(
 
 def _merged_in(repo_dir: str, repo: str, since: datetime, until: datetime, run: Runner) -> list[dict[str, Any]]:
     """Pull requests merged into dev in [since, until), the window halved while the search caps its answer."""
-    span = f"{merge_path._stamp(since.timestamp())}..{merge_path._stamp(until.timestamp() - 1)}"
+    span = f"{_stamp(since.timestamp())}..{_stamp(until.timestamp() - 1)}"
     query = f"repo:{repo} is:pr is:merged base:dev merged:{span}"
-    pages = merge_path._search(repo_dir, PULLS, {"q": query}, run, True)
-    total = pages[0]["issueCount"]
+    pages: list[dict[str, Any]] = READS._search(repo_dir, PULLS, {"q": query}, run, True)
+    total: int = pages[0]["issueCount"]
     if total > SEARCH_CAP:
         if until - since <= MIN_SPLIT:
             raise SwarmError(f"{total} pull requests merged in {span}, more than one search can list")
         middle = since + (until - since) / 2
         return _merged_in(repo_dir, repo, since, middle, run) + _merged_in(repo_dir, repo, middle, until, run)
-    pulls = [node for page in pages for node in page["nodes"] if node]
+    pulls: list[dict[str, Any]] = [node for page in pages for node in page["nodes"] if node]
     if len(pulls) < total:
         raise SwarmError(f"listed {len(pulls)} of {total} pull requests merged in {span}")
     return pulls
@@ -140,7 +159,8 @@ def _merged_in(repo_dir: str, repo: str, since: datetime, until: datetime, run: 
 def _runs_in(repo_dir: str, since: float, until: float, run: Runner) -> list[dict[str, Any]]:
     """Every pull_request Tests run created in [since, until), the window halved while a listing caps its answer."""
     try:
-        return merge_path.read_runs(repo_dir, "pull_request", (since, until), run)
+        listed: list[dict[str, Any]] = READS.read_runs(repo_dir, "pull_request", (since, until), run)
+        return listed
     except SwarmError as exc:
         if CAPPED not in str(exc) or until - since <= MIN_SPLIT.total_seconds():
             raise
@@ -153,9 +173,9 @@ def read_window(
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
     """The repository, the pull requests merged in the window and every pull_request Tests run since the first of
     them opened, deduplicated by run id."""
-    repo = merge_path._gh(["api", "repos/{owner}/{repo}", "--jq", ".full_name"], repo_dir, run).strip()
+    repo: str = READS._gh(["api", "repos/{owner}/{repo}", "--jq", ".full_name"], repo_dir, run).strip()
     pulls = _merged_in(repo_dir, repo, since, until, run)
-    opened = min((merge_path._seconds(pull["createdAt"]) for pull in pulls), default=since.timestamp())
+    opened = min((_seconds(pull["createdAt"]) for pull in pulls), default=since.timestamp())
     runs = _runs_in(repo_dir, opened, until.timestamp(), run)
     return repo, pulls, list({found["id"]: found for found in runs}.values())
 
@@ -258,14 +278,16 @@ def _spawn() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Show the kept report, compute a named week and keep it, or finalize the last ended week when due."""
-    from scripts.swarm.store import connect
+    from scripts.swarm import store as stores
 
     parser = argparse.ArgumentParser(prog="delivery_week")
     parser.add_argument("action", choices=("show", "compute", "finalize"))
     parser.add_argument("--week", help="the Monday that opens the week, YYYY-MM-DD")
     parser.add_argument("--repo-dir", default=str(Path(__file__).resolve().parents[2]))
     args = parser.parse_args(argv)
-    redis = connect().redis
+    module: Any = stores
+    store: Any = module.connect()
+    redis = store.redis
     if args.action == "compute":
         start_at = datetime.strptime(args.week, "%Y-%m-%d").replace(tzinfo=UTC) if args.week else None
         report = collect(args.repo_dir, week_start(start_at) if start_at else last_complete_week(datetime.now(UTC)))

@@ -82,7 +82,7 @@ def due(kept: dict[str, Any], now_ms: int) -> bool:
 
 def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpec] | None = None) -> list[str]:
     """Evaluate every due hold and return one line per change, verifying each retirement by reading it back."""
-    actions = []
+    actions: list[str] = []
     for name, spec in (HOLDS if holds is None else holds).items():
         kept = state(redis, name)
         if not due(kept, now_ms):
@@ -114,7 +114,7 @@ def findings(redis: Any, now_ms: int) -> list[Any]:
     """One health finding per hold left unmeasured at its 48 hour judgement."""
     from scripts.swarm.health.findings import Finding
 
-    found = []
+    found: list[Any] = []
     for name, spec in HOLDS.items():
         kept = state(redis, name)
         if kept.get("status") != UNMEASURED:
@@ -173,13 +173,15 @@ def _spawn() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Show every hold's evaluation, or evaluate the due holds against GitHub."""
-    from scripts.swarm.store import connect
+    from scripts.swarm import store as stores
 
     parser = argparse.ArgumentParser(prog="hold_expiry")
     parser.add_argument("action", choices=("show", "evaluate"))
     parser.add_argument("--repo-dir", default=str(Path(__file__).resolve().parents[2]))
     args = parser.parse_args(argv)
-    redis = connect().redis
+    module: Any = stores
+    store: Any = module.connect()
+    redis = store.redis
     if args.action == "evaluate":
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
         for line in evaluate(redis, now_ms, github_measure(args.repo_dir)):

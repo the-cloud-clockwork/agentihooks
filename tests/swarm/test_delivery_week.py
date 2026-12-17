@@ -117,8 +117,8 @@ def test_an_older_week_never_moves_the_latest_pointer_back() -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     delivery_week.save(redis, {"week": "2026-12-07", "merged": 400, "complete": True})
     delivery_week.save(redis, {"week": "2026-11-30", "merged": 10, "complete": True})
-    assert delivery_week.read(redis)["week"] == "2026-12-07"
-    assert delivery_week.read(redis, "2026-11-30")["merged"] == 10
+    assert (delivery_week.read(redis) or {}).get("week") == "2026-12-07"
+    assert (delivery_week.read(redis, "2026-11-30") or {}).get("merged") == 10
 
 
 def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]]) -> Any:
