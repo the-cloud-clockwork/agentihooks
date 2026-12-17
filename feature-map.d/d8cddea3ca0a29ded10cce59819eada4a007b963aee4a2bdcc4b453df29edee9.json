@@ -7,7 +7,8 @@
   "tests": [
     "tests/profiles/test_disclosure_plugin_skills.py::test_the_shared_index_names_no_plugin_skill_and_keeps_no_copy_of_one",
     "tests/profiles/test_disclosure_plugin_skills.py::test_a_disclosed_codex_or_copilot_home_lists_every_plugin_skill_itself",
-    "tests/profiles/test_disclosure_plugin_skills.py::test_a_plugin_skill_the_front_door_names_stays_in_the_catalogue"
+    "tests/profiles/test_disclosure_plugin_skills.py::test_a_plugin_skill_the_front_door_names_stays_in_the_catalogue",
+    "tests/profiles/test_disclosure_plugin_skills.py::test_a_disclosed_copilot_home_follows_a_plugin_skill_to_its_new_install"
   ],
   "rules": [
     "profile-disclosure-plugin-skills-in-index"

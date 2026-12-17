@@ -75,3 +75,19 @@ def test_a_plugin_skill_the_front_door_names_stays_in_the_catalogue(
     assert home is not None
     assert (home / "skills" / "to-spec").is_symlink() and (home / "skills" / "to-spec" / "SKILL.md").is_file()
     assert doctrine.read(home, "skill/to-spec") == PLUGIN
+
+
+@pytest.mark.feature("profile-disclosure-plugin-skills")
+def test_a_disclosed_copilot_home_follows_a_plugin_skill_to_its_new_install(
+    doctrine_world: dict[str, Path], plugin: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.profiles import render
+
+    disclose(doctrine_world["profiles"])
+    assert render.render_copilot("engineer") is not None
+    upgraded = tmp_path / "plugin-2" / "to-spec"
+    _write(upgraded / "SKILL.md", PLUGIN.replace("MARKER", "MARKER 2"))
+    monkeypatch.setattr(render.plugins, "plugin_skills", lambda *_: {"to-spec": upgraded})
+    home = render.render_copilot("engineer")
+    assert home is not None
+    assert (home / "skills" / "to-spec" / "SKILL.md").read_text() == PLUGIN.replace("MARKER", "MARKER 2")

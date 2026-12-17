@@ -832,6 +832,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
     claude_fresh = render_claude(name, force=force, overlays=overlays) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
     current = _stamp(bundle, dirs)
+    below = _codex_skills(bundle, dirs, current)[0] if doctrine.KEY in current else {}
+    if below:
+        current["skills"] = {skill: str(path) for skill, path in below.items()}
     config: dict[str, Any] = {
         "mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(
             _mcp_servers("copilot", bundle, dirs)
@@ -861,7 +864,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
     if doctrine.KEY in current:
         _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
         linked = {path.name: path for path in sorted((root / "claude" / "skills").iterdir())}
-        _relink(out / "skills", {**_codex_skills(bundle, dirs, current)[0], **linked})
+        _relink(out / "skills", {**below, **linked})
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)
