@@ -743,6 +743,20 @@ def describes_secrets(low: str) -> bool:
     )
 
 
+DOCKER_EVENTS = re.compile(r"\bdocker\s+(?:system\s+)?events\b([^|<>;&]*)")
+EVENT_FILTER = re.compile(r"(?:--filter|-f)(?:\s+|=)[\"']?event=[\"']?([\w-]+)")
+
+
+def events_may_print_exec(low: str) -> bool:
+    """True when a docker events stream in the lowercased segment may print exec or healthcheck command lines: it
+    carries no event filter, or one of its event filters is an exec event."""
+    for found in DOCKER_EVENTS.finditer(joined_continuations(low)):
+        events = EVENT_FILTER.findall(found.group(1))
+        if not events or any(event.startswith("exec") for event in events):
+            return True
+    return False
+
+
 def renderer_verdict(command: str) -> str | None:
     low = command.lower()
     if re.search(r"\bdocker[- ]compose\b.*\bconfig\b", low) and "--no-interpolate" not in low:
@@ -760,6 +774,16 @@ def renderer_verdict(command: str) -> str | None:
                 KIND_ENVIRONMENT,
             )
             + "\nSelect fields instead:  docker inspect --format '{{.State.Status}}' <container>"
+        )
+    if events_may_print_exec(low):
+        return (
+            block(
+                "streaming container events, whose exec and healthcheck entries print full command lines "
+                "with their arguments (docker events)",
+                KIND_ENVIRONMENT,
+            )
+            + "\nFilter to lifecycle events instead:  docker events --filter event=start --filter event=die "
+            "--filter event=health_status"
         )
     if gets_secret_values(low):
         return (
