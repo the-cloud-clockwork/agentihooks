@@ -91,12 +91,24 @@ def test_the_same_code_bound_is_the_widest_single_pair_ratio_in_either_direction
     assert paired.same_code_bound([]) == 1.0
 
 
-def test_the_recorded_same_code_runs_fit_inside_the_margin_the_workflow_states():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())
-    margin = float(workflow["jobs"]["grade"]["env"]["SAME_CODE_MARGIN"])
-    recorded = paired.recorded_runs(ROOT / "tests/ledger_load/same_code_pairs.json")
-    assert len(recorded) >= 3
-    assert paired.same_code_bound(recorded) <= margin
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_grade_job_margin_is_computed_from_the_recorded_same_code_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    grade = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]["grade"]
+    run = next(step["run"] for step in grade["steps"] if "tests.ledger_load.paired" in step.get("run", ""))
+    assert "--margin" not in run and "SAME_CODE_MARGIN" not in grade.get("env", {})
+    assert "--same-code tests/ledger_load/same_code_pairs.json" in run
+    assert len(paired.recorded_runs(ROOT / "tests/ledger_load/same_code_pairs.json")) >= 3
+    same_code = tmp_path / "same_code.json"
+    same_code.write_text(json.dumps({"runs": {"1": [[BASE, {**BASE, "write_p50_s": 1.3}]]}}))
+    base, head = tmp_path / "base.log", tmp_path / "head.log"
+    base.write_text(log(BASE))
+    head.write_text(log({**BASE, "write_p50_s": 1.29}))
+    assert paired.main(["--base", str(base), "--head", str(head), "--same-code", str(same_code)]) == 0
+    assert '"margin": 1.3' in capsys.readouterr().out
+    head.write_text(log({**BASE, "write_p50_s": 1.31}))
+    assert paired.main(["--base", str(base), "--head", str(head), "--same-code", str(same_code)]) == 1
 
 
 def test_each_load_pair_job_allows_as_long_as_the_hierarchy_job_that_runs_the_same_install() -> None:

@@ -189,6 +189,7 @@ jobs:
           cp head/tests/ledger_load/gate.py base/tests/ledger_load/gate.py
           cp head/tests/ledger_load/memory.py base/tests/ledger_load/memory.py
           git -C head fetch --depth=1 origin "$BUDGETS"
+          git -C base fetch --depth=1 origin "$BUDGETS"
         env:
           BUDGETS: 726353637ab44da81bdbd374ec393db275856e22
       - name: Run one base and head pair of load gates side by side and then each alone on this runner, base started first on odd pairs, and grade head against that base
@@ -260,7 +261,6 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
-      SAME_CODE_MARGIN: '1.25'
       HIERARCHY_SAME_CODE_MARGIN: '1.3'
     steps:
       - uses: actions/checkout@v4
@@ -275,12 +275,12 @@ jobs:
         with:
           pattern: hierarchy-pair-*
           path: hierarchy-evidence
-      - name: Fail when the median head over base pair ratio exceeds the margin set from recorded same code pairs
+      - name: Fail when the median head over base pair ratio exceeds the widest pair ratio of the recorded same code pairs
         run: |
           python -m tests.ledger_load.paired \
             --base load-evidence/load-pair-{1,2,3,4,5}/base.log \
             --head load-evidence/load-pair-{1,2,3,4,5}/head.log \
-            --margin "$SAME_CODE_MARGIN" --same-code tests/ledger_load/same_code_pairs.json
+            --same-code tests/ledger_load/same_code_pairs.json
       - name: Fail when hierarchy responses changed or the geometric mean head over base CPU ratio exceeds the margin set from recorded same code runs
         if: ${{ !cancelled() }}
         run: |

@@ -69,9 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, nargs="+", required=True)
     parser.add_argument("--head", type=Path, nargs="+", required=True)
-    parser.add_argument("--margin", type=float, default=MARGIN)
+    parser.add_argument("--margin", type=float, help="defaults to the same code bound, else to MARGIN")
     parser.add_argument("--same-code", type=Path)
     args = parser.parse_args(argv)
+    if args.margin is None:
+        args.margin = round(same_code_bound(recorded_runs(args.same_code)), 2) if args.same_code else MARGIN
     if len(args.base) != len(args.head):
         parser.error("--base and --head must name the same number of runs, one per pair")
     pairs = [
