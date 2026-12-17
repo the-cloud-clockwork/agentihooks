@@ -34,6 +34,8 @@ to `doctrine/skills/`. Each deferred skill keeps a folder `skills/<name>/` in th
 its copy except `SKILL.md`: a path through the home's skills folder, such as
 `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/<name>/scripts/...`, still resolves, and the harness, which lists a
 skill by its `SKILL.md`, does not list it. A home rendered before these folders existed is rendered again.
+The skills of an enabled plugin take no index row and no copy unless the front door names them: Claude lists
+them through its plugin loader, and a disclosed Codex or Copilot home links them into its skills folder.
 A skill text that names `~/.claude/skills/<name>` does not go through the rendered home: it resolves only
 where that skill is also installed globally. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
 `doctrine/` folder. Codex retains its master wait instructions and raises `project_doc_max_bytes` only when

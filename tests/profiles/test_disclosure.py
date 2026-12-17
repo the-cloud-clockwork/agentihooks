@@ -376,11 +376,13 @@ def test_codex_keeps_command_aliases_but_not_deferred_skills(
     out = render.render_codex("engineer")
     assert out is not None
     listed = sorted(path.parent.name for path in (out / "skills").glob("*/SKILL.md"))
-    assert listed == ["eng-skill", "extra", "swarm-engineer"]
+    assert listed == ["eng-skill", "extra", "replacement", "swarm-engineer"]
     assert (out / "skills" / "extra" / "SKILL.md").samefile(out.parent / "claude" / "commands" / "extra.md")
     assert json.loads((out / render.binding.FILE).read_text())["skills"] == ["eng-skill", "swarm-engineer"]
     assert doctrine.read(out, "skill/native") == "# Native\n"
-    assert doctrine.read(out, "skill/replacement") == "# Replacement\n"
+    assert (out / "skills" / "replacement" / "SKILL.md").read_text() == "# Replacement\n"
+    with pytest.raises(doctrine.DoctrineError):
+        doctrine.read(out, "skill/replacement")
     lines = (out / "AGENTS.md").read_text().splitlines()
     assert "Commands: /extra" in lines
     assert "Claude-only commands: /pkg-skill, /plain" in lines

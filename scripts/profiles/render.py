@@ -420,8 +420,11 @@ def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path
 
 
 def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp: dict[str, Any]) -> dict[str, Path]:
+    """The skills a disclosed chain catalogues. Of the enabled plugins' skills only those the front door names:
+    every harness lists the rest itself, Claude through its plugin loader and the others through their skills folder."""
     below, above = _codex_skills(bundle, dirs, stamp)
-    return {**below, **_skills(bundle, dirs), **above}
+    front = stamp.get(doctrine.KEY, ())
+    return {**{name: path for name, path in below.items() if name in front}, **_skills(bundle, dirs), **above}
 
 
 def _persona(
@@ -737,7 +740,7 @@ def _target_skills(
     linked = {path.name: path for path in sorted((claude / "skills").iterdir())}
     if doctrine.KEY in stamp:
         _link(out / doctrine.DIR, claude / doctrine.DIR)
-        _relink(out / "skills", linked)
+        _relink(out / "skills", {**below, **linked})
     else:
         _relink(out / "skills", {**below, **linked, **above})
     _link_commands(out / "skills", claude / "commands")
@@ -857,7 +860,8 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
     _link(out / "copilot-instructions.md", root / "claude" / "CLAUDE.md")
     if doctrine.KEY in current:
         _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
-        _link(out / "skills", root / "claude" / "skills")
+        linked = {path.name: path for path in sorted((root / "claude" / "skills").iterdir())}
+        _relink(out / "skills", {**_codex_skills(bundle, dirs, current)[0], **linked})
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)

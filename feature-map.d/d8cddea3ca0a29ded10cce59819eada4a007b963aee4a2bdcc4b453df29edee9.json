@@ -1,0 +1,15 @@
+{
+  "id": "profile-disclosure-plugin-skills",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A disclosed chain leaves the skills of its enabled plugins out of the shared index and keeps no copy of them under doctrine: Claude lists them through its plugin loader, and a disclosed Codex or Copilot home links them into its skills folder beside the Claude home's entries, as the layout without the key does, so no seat on any harness loses a skill. A plugin skill the front door names stays in the catalogue. Skills of the bundle's Codex layer stay on demand as before.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and render_copilot on a chain that declares disclosure, with scripts.profiles.plugins.plugin_skills",
+  "tests": [
+    "tests/profiles/test_disclosure_plugin_skills.py::test_the_shared_index_names_no_plugin_skill_and_keeps_no_copy_of_one",
+    "tests/profiles/test_disclosure_plugin_skills.py::test_a_disclosed_codex_or_copilot_home_lists_every_plugin_skill_itself",
+    "tests/profiles/test_disclosure_plugin_skills.py::test_a_plugin_skill_the_front_door_names_stays_in_the_catalogue"
+  ],
+  "rules": [
+    "profile-disclosure-plugin-skills-in-index"
+  ]
+}
