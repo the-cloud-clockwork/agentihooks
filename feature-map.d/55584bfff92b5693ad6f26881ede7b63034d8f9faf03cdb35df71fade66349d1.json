@@ -7,6 +7,7 @@
   "tests": [
     "tests/ledger_load/test_shard.py::test_thread_growth_seen_only_side_by_side_is_graded_by_the_head_run_alone",
     "tests/ledger_load/test_shard.py::test_thread_growth_in_the_head_run_alone_stays_red_on_its_shard",
-    "tests/ledger_load/test_shard.py::test_rss_growth_side_by_side_stays_red_on_its_shard"
+    "tests/ledger_load/test_shard.py::test_rss_growth_side_by_side_stays_red_on_its_shard",
+    "tests/ledger_load/test_shard.py::test_rss_growth_in_the_head_run_alone_stays_red_on_its_shard"
   ]
 }

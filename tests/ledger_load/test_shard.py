@@ -134,6 +134,13 @@ def test_rss_growth_side_by_side_stays_red_on_its_shard() -> None:
     assert problems == [f"head: {rss}"]
 
 
+@pytest.mark.feature("ledger-load-shard-contended-threads")
+def test_rss_growth_in_the_head_run_alone_stays_red_on_its_shard() -> None:
+    rss = "server RSS kept growing: medians 200000, 230000, 280000; growth budget 65536"
+    problems, _ = shard.grade(recorded((rss,)), HISTORY)
+    assert problems == [f"head-alone: {rss}"]
+
+
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_ratio_compares_the_first_side_by_side_measures_not_a_lone_repeat() -> None:
     head = log(measure(31.0, 2.4, breaches=("write p95 2.400s exceeds 2.0s",)), measure(60.0, 0.1))
