@@ -103,6 +103,37 @@ def test_a_head_fault_is_red_in_the_side_by_side_and_the_alone_run() -> None:
     assert problems == [f"head: {died}", f"head-alone: {died}"]
 
 
+CONTENDED_SHARD = json.loads((Path(__file__).with_name("contended_threads_shard.json")).read_text())
+THREADS = "server threads kept growing: medians 12, 13, 23.5; growth budget 8"
+
+
+def recorded(head_alone_faults: tuple = ()) -> dict[str, str]:
+    runs = {name: CONTENDED_SHARD[name] for name in shard.RUNS}
+    alone = runs["head-alone"][-1]
+    runs["head-alone"] = [{**alone, "problems": [*alone["problems"], *head_alone_faults]}]
+    return {name: log(*found) for name, found in runs.items()}
+
+
+@pytest.mark.feature("ledger-load-shard-contended-threads")
+def test_thread_growth_seen_only_side_by_side_is_graded_by_the_head_run_alone() -> None:
+    problems, notes = shard.grade(recorded(), HISTORY)
+    assert problems == []
+    assert f"side by side thread growth is graded by head's run alone instead: {THREADS}" in notes
+
+
+@pytest.mark.feature("ledger-load-shard-contended-threads")
+def test_thread_growth_in_the_head_run_alone_stays_red_on_its_shard() -> None:
+    problems, _ = shard.grade(recorded((THREADS,)), HISTORY)
+    assert problems == [f"head-alone: {THREADS}"]
+
+
+@pytest.mark.feature("ledger-load-shard-contended-threads")
+def test_rss_growth_side_by_side_stays_red_on_its_shard() -> None:
+    rss = "server RSS kept growing: medians 200000, 230000, 280000; growth budget 65536"
+    problems, _ = shard.grade(logs(head=measure(faults=(rss,))), HISTORY)
+    assert problems == [f"head: {rss}"]
+
+
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_ratio_compares_the_first_side_by_side_measures_not_a_lone_repeat() -> None:
     head = log(measure(31.0, 2.4, breaches=("write p95 2.400s exceeds 2.0s",)), measure(60.0, 0.1))

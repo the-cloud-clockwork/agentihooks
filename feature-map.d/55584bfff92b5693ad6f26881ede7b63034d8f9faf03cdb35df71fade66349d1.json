@@ -1,0 +1,12 @@
+{
+  "id": "ledger-load-shard-contended-threads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-load-shard-ratio-grade",
+  "behaviour": "A load shard grades server thread growth that head shows only in the side by side run, where base and head contend for one runner, by head's run alone instead, as it grades side by side budget breaches, and names it in a notice; thread growth in head's run alone stays red on its shard, and every other head fault, server RSS growth included, stays red wherever it shows. Recorded on run 49999602554 shard 4: base and head both spiked to 22 and 23.5 threads in the same last window side by side, while both runs alone held 12.",
+  "seam": "tests.ledger_load.shard.grade and the shard grader command over the four load gate measure logs of one shard",
+  "tests": [
+    "tests/ledger_load/test_shard.py::test_thread_growth_seen_only_side_by_side_is_graded_by_the_head_run_alone",
+    "tests/ledger_load/test_shard.py::test_thread_growth_in_the_head_run_alone_stays_red_on_its_shard",
+    "tests/ledger_load/test_shard.py::test_rss_growth_side_by_side_stays_red_on_its_shard"
+  ]
+}

@@ -19,6 +19,7 @@ BUDGETED = (
 TOLERANCE_CAP = 1.10
 MEDIAN_GRADED = "the absolute budget is graded in the grade job on the median of the five shards' runs alone"
 RUNS = ("base", "head", "base-alone", "head-alone")
+CONTENDED_FAULTS = ("server threads kept growing",)
 
 
 def measures(log: str) -> list[dict]:
@@ -129,7 +130,11 @@ def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> 
     problems += found
     for name in ("head", "head-alone"):
         graded = runs[name][-1]
-        problems += [f"{name}: {problem}" for problem in graded["problems"] if problem not in graded["breaches"]]
+        faults = [problem for problem in graded["problems"] if problem not in graded["breaches"]]
+        moved = [fault for fault in faults if name == "head" and fault.startswith(CONTENDED_FAULTS)]
+        problems += [f"{name}: {fault}" for fault in faults if fault not in moved]
+        if moved:
+            notes.append(f"side by side thread growth is graded by head's run alone instead: {'; '.join(moved)}")
     problems += [
         f"the {name} run did not measure {label}"
         for name in ("base-alone", "head-alone")
