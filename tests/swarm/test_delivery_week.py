@@ -4,7 +4,6 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import delivery_week
@@ -105,6 +104,8 @@ def test_zero_run_pull_requests_are_kept_and_capped_heads_make_the_week_incomple
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_recovery_needs_a_complete_week_above_three_hundred() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     assert delivery_week.recovered(redis) is False
     for merged, complete, expected in ((299, True, False), (300, True, False), (301, True, True), (900, False, False)):
@@ -114,6 +115,8 @@ def test_recovery_needs_a_complete_week_above_three_hundred() -> None:
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_an_older_week_never_moves_the_latest_pointer_back() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     delivery_week.save(redis, {"week": "2026-12-07", "merged": 400, "complete": True})
     delivery_week.save(redis, {"week": "2026-11-30", "merged": 10, "complete": True})
@@ -135,6 +138,8 @@ def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]]) -> Any:
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([pull(1)], [run(1, "s1")]))
@@ -146,6 +151,8 @@ def test_finalize_computes_the_last_ended_week_once_and_keeps_it(monkeypatch: py
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_a_failed_read_keeps_an_incomplete_week_that_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
@@ -200,6 +207,8 @@ def test_a_week_that_has_not_ended_is_never_complete(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_start_spawns_the_computation_once_per_window_when_due() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     spawned: list[int] = []

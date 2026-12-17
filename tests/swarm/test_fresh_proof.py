@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import fresh_proof
@@ -35,6 +34,8 @@ def source(tmp_path: Path) -> Path:
 
 
 def redis() -> Any:
+    import fakeredis
+
     return fakeredis.FakeRedis(decode_responses=True)
 
 

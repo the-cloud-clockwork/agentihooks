@@ -2,7 +2,6 @@
 
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import claim_hold, hold_expiry
@@ -21,6 +20,8 @@ def measuring(before: float | None, after: float | None) -> Any:
 
 
 def redis() -> Any:
+    import fakeredis
+
     return fakeredis.FakeRedis(decode_responses=True)
 
 

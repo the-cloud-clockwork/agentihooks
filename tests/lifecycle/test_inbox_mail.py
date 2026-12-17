@@ -3,7 +3,6 @@
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from hooks.lifecycle import inbox_mail, run
@@ -16,6 +15,8 @@ ROWS = {"gone-id": {"name": "gone", "status": "closed"}, "live-id": {"name": "bu
 
 @pytest.fixture
 def inbox(monkeypatch: pytest.MonkeyPatch) -> InboxStore:
+    import fakeredis
+
     store = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
     monkeypatch.setattr(inbox_store, "connect", lambda environ=None, client=None: store)
     monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: ROWS)

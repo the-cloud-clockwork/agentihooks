@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
@@ -36,6 +35,8 @@ def _origin_and_clone(tmp_path: Path, name: str = "clone") -> tuple[Path, Path]:
 
 @pytest.fixture
 def scheduler(monkeypatch):
+    import fakeredis
+
     from hooks.lifecycle import reinstall
 
     live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
@@ -490,6 +491,8 @@ def test_send_notice_runs_the_msg_send_command_as_the_sweep_identity(monkeypatch
 
 @pytest.mark.feature("fleet-reinstall-sweep")
 def test_the_sweep_slot_detaches_one_subprocess_per_delivery(monkeypatch):
+    import fakeredis
+
     from hooks.lifecycle import reinstall
 
     redis = fakeredis.FakeRedis(decode_responses=True)
@@ -529,6 +532,8 @@ def test_a_sweep_that_cannot_start_never_crashes_the_runner(monkeypatch):
     monkeypatch.setattr("hooks.common.log", logged)
     monkeypatch.setattr(reinstall.subprocess, "Popen", Mock(side_effect=FileNotFoundError("nice")))
     payload = {"python": "/gone/python", "root": "/opt/agentihooks", "notify": "", "home": "/home/u/.agentihooks"}
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     assert reinstall.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(redis, "scheduler")) is None
     logged.assert_called_once_with("fleet reinstall sweep failed to start", {"error": "nice"})

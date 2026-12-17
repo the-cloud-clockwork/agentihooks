@@ -2,7 +2,6 @@
 
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import change_class, claim_hold, delivery_week
@@ -19,6 +18,8 @@ def fresh_verdict() -> None:
 
 
 def verdict(merged: int | None, complete: bool = True) -> Any:
+    import fakeredis
+
     store = fakeredis.FakeRedis(decode_responses=True)
     if merged is not None:
         delivery_week.save(store, {"week": "2026-12-07", "merged": merged, "complete": complete})

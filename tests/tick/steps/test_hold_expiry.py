@@ -3,7 +3,6 @@
 from importlib import import_module
 from typing import Any, cast
 
-import fakeredis
 import pytest
 
 from scripts.swarm import cli, hold_expiry
@@ -53,6 +52,8 @@ def test_a_due_hold_starts_the_judgement(monkeypatch: pytest.MonkeyPatch) -> Non
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
 def test_the_host_job_starts_nothing_once_every_hold_is_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     spawned: list[int] = []
     monkeypatch.setattr(hold_expiry, "_spawn", lambda: spawned.append(1))

@@ -3,7 +3,6 @@
 from importlib import import_module
 from typing import Any, cast
 
-import fakeredis
 import pytest
 
 from scripts.swarm import cli, delivery_week
@@ -53,6 +52,8 @@ def test_a_due_week_starts_the_report_and_a_kept_one_starts_nothing(monkeypatch:
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_host_job_starts_the_detached_computation_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     spawned: list[int] = []
     monkeypatch.setattr(delivery_week, "_spawn", lambda: spawned.append(1))

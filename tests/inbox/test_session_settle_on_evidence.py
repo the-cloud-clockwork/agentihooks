@@ -2,7 +2,6 @@
 
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox import addresses, wake
@@ -14,6 +13,8 @@ BUILDERS = ["s-261216-222901", "antoncore-gate-tests", "a8658015-5d0f-4c6e-9d57-
 
 @pytest.fixture
 def inbox() -> InboxStore:
+    import fakeredis
+
     return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
 
 
