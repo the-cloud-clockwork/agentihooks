@@ -166,7 +166,7 @@ def test_a_load_side_that_imports_the_other_checkout_fails_the_pair(tmp_path: Pa
         assert ran == [other]
     else:
         assert result.returncode == 0, result.stdout + result.stderr
-        assert ran == ["base", "head"]
+        assert ran == ["base-alone", "base", "head-alone", "head"]
 
 
 OWN_CHECKOUT = (
