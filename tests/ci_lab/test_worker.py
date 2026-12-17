@@ -15,13 +15,18 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import lease_api, leases, queue, worker, worktrees
+from scripts.ci_lab import lease_api, leases, queue, requirements, worker, worktrees
 from scripts.ci_lab.units import Unit
 
 CAPABILITIES = frozenset({"net", "browser"})
 UNIT_A = Unit(kind="test", key="a", members=("tests/a.py::t",))
 UNIT_B = Unit(kind="test", key="b", members=("tests/b.py::t",))
 EXPECTED_GRACE_SECONDS = 2_100.0
+
+
+@pytest.fixture(autouse=True)
+def ample_memory_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(requirements, "budget", lambda *_args, **_kwargs: 64 * 1024**3)
 
 
 class Clock:
