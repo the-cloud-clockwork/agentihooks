@@ -747,13 +747,19 @@ DOCKER_VALUE_OPTIONS = frozenset(
     {"-c", "--context", "-h", "--host", "-l", "--log-level", "--config", "--tlscacert", "--tlscert", "--tlskey"}
 )
 FILTER_OPTIONS = frozenset({"-f", "--filter"})
-STAGE_BREAKS = frozenset({"|", "&", ";", ">", "<"})
+STAGE_BREAKS = frozenset({"|", "||", "&&", ";", "&"})
+REDIRECT_ALONE = re.compile(r"\d*(?:<<?|>>?|&>>?)")
+REDIRECT_OPERATOR = re.compile(r"\d*(?:<|>|&>)")
+COMMAND_BREAK = re.compile(r"(\|\|?|&&|;|(?<![<>&])&(?![<>&]))")
+EXPANDED = re.compile(r"[$`]")
 EVENTS_NESTING = 4
 
 
 def docker_name(token: str) -> bool:
-    """True when the word runs the docker client: its file name, with or without a path or an .exe suffix."""
-    return token.rsplit("/", 1)[-1].lower().removesuffix(".exe") == "docker"
+    """True when the word may run the docker client: its file name, with or without a path, an .exe suffix or the
+    close of a substitution, or a name the shell expands."""
+    name = token.rstrip(")\"'`").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    return name == "docker" or bool(EXPANDED.search(token))
 
 
 def events_arguments(words: list[str]) -> list[str] | None:
@@ -769,18 +775,23 @@ def events_arguments(words: list[str]) -> list[str] | None:
 
 
 def filter_values(arguments: list[str]) -> list[str]:
-    """Every filter value of an events argument list, in all four spellings, up to the end of its stage."""
+    """Every filter value of an events argument list, in all its spellings, up to the end of its command; redirects
+    and their targets are skipped, since the shell still passes the words after them to docker."""
     values: list[str] = []
     i = 0
     while i < len(arguments) and arguments[i] not in STAGE_BREAKS:
         word = arguments[i]
-        if word in FILTER_OPTIONS:
+        if REDIRECT_ALONE.fullmatch(word):
+            i += 1
+        elif REDIRECT_OPERATOR.match(word):
+            pass
+        elif word in FILTER_OPTIONS:
             values.append(arguments[i + 1] if i + 1 < len(arguments) else "")
             i += 1
         elif word.startswith("--filter="):
             values.append(word.removeprefix("--filter="))
         elif word.startswith("-f") and not word.startswith("--"):
-            values.append(word[2:])
+            values.append(word[2:].removeprefix("="))
         i += 1
     return values
 
@@ -797,13 +808,12 @@ def events_stream_leaks(arguments: list[str]) -> bool:
 def events_may_print_exec(low: str, depth: int = 0) -> bool:
     """True when a docker events stream anywhere in the segment, a quoted remote command included, may print exec or
     healthcheck command lines."""
-    words = tokens_of(re.sub(r"([|<>&;])", r" \1 ", joined_continuations(low)))
+    words = tokens_of(COMMAND_BREAK.sub(r" \1 ", joined_continuations(low)))
     for i, word in enumerate(words):
-        if docker_name(word):
-            arguments = events_arguments(words[i:])
-            if arguments is not None and events_stream_leaks(arguments):
-                return True
-        elif depth < EVENTS_NESTING and re.search(r"\s", word) and events_may_print_exec(word, depth + 1):
+        arguments = events_arguments(words[i:]) if docker_name(word) else None
+        if arguments is not None and events_stream_leaks(arguments):
+            return True
+        if depth < EVENTS_NESTING and re.search(r"\s", word) and events_may_print_exec(word, depth + 1):
             return True
     return False
 
