@@ -798,6 +798,9 @@ class WriteHandler(BaseHandler, Writes):
     @request_metrics.measured
     def do_POST(self) -> None:
         """Apply one POST write: a version one API operation, an upload, the page session, a bin action or the probe."""
+        import time
+
+        time.sleep(2.5)
         if self.path.startswith("/api/v1/"):
             from scripts.swarm_ledger import api
 
