@@ -107,10 +107,12 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | knowledge warm | wrapper metrics | slow | 2 | 60 | none | host | tick-knowledge-warm |
 | metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | none |
 | snapshot job | wrapper metrics | tick | 2 | 60 | none | none | none |
+| delivery week | wrapper phases | slow | 2 | 600 | none | host | swarm-weekly-delivery-metrics |
 | dependency audit | wrapper phases | tick | 2 | 60 | none | none | swarm-ordering-dependency-audit |
 | focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |
 | focus unclaimed | wrapper phases | tick | 2 | 60 | none | coordination | swarm-focus-unclaimed-finding |
 | freeze expiry | wrapper phases | slow | 2 | 600 | none | ledger | swarm-freeze-expiry |
+| hold expiry | wrapper phases | slow | 2 | 600 | none | host | swarm-fix-hold-metric-expiry |
 | instruction expiry | wrapper phases | slow | 2 | 600 | none | coordination, host | instruction-expiry |
 | order waiting | wrapper phases | slow | 2 | 600 | none | coordination | swarm-order-waiting-finding |
 | planning after phase | wrapper phases | tick | 12 | 60 | planning and phase pass | none | none |
