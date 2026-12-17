@@ -41,7 +41,7 @@ def leased(run: Run) -> worker.Lease:
     thread.start()
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        leases = client.lease("worker", 1, frozenset(), 0)
+        leases = client.lease("worker", 1, frozenset(), 0, memory_bytes=100 * 1024**3)
         assert len(leases) == 1
         return leases[0]
     finally:

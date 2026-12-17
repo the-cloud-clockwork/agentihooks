@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -216,7 +217,9 @@ def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, monkeypatch
 @pytest.mark.feature("slave-lane-quota-route-parity")
 @pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
 @pytest.mark.parametrize(("assigned", "effort"), [("xhigh", "high"), ("high", "high"), ("medium", "medium")])
-def test_spawn_holds_the_slave_lane_to_its_own_effort_range(tmp_path, seat, assigned, effort):
+def test_spawn_holds_the_slave_lane_to_its_own_effort_range(
+    tmp_path: Path, seat: str, assigned: str, effort: str
+) -> None:
     seen = []
 
     def run(argv, **kwargs):

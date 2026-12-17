@@ -2,8 +2,8 @@ import json
 
 import pytest
 
+from scripts.swarm import change_class, phase_state, plan_review, prompt
 from scripts.swarm import cli as swarm_cli
-from scripts.swarm import phase_state, plan_review, prompt
 from scripts.swarm.store import AgentRecord
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_phase_planning import DONE_WHEN, SLUG, env, phase, run, set_phase, slice_done, state  # noqa: F401
@@ -11,6 +11,11 @@ from tests.swarm.test_phase_planning import DONE_WHEN, SLUG, env, phase, run, se
 MASTER = "master@a1b2c3-0001"
 ENGINEER = "engineer@a1b2c3-0002"
 BUTTONS = "use Approve plan or Send back on the phase in the ledger page"
+
+
+@pytest.fixture(autouse=True)
+def delivery_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda *_args, **_kwargs: True)
 
 
 @pytest.fixture
