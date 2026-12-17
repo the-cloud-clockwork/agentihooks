@@ -355,7 +355,9 @@ def _complete(session: str) -> None:
     _forget(session)
 
 
-def _file_page(part: dict[str, Any], side: Path, lines: list[str]) -> tuple[int, int] | None:
+def _file_page(part: dict[str, Any], side: Path, content: str) -> tuple[int, int] | None:
+    """The line range a structured Read result delivers of the saved brief. The Claude Read tool splits a file on
+    newlines, so a brief that ends with one counts one more, empty line, and a page may carry it."""
     file = part.get("file")
     if not _record(file):
         return None
@@ -363,11 +365,16 @@ def _file_page(part: dict[str, Any], side: Path, lines: list[str]) -> tuple[int,
         return None
     if not all(type(file.get(key)) is int for key in ("startLine", "numLines", "totalLines")):
         return None
-    first, count, content = file["startLine"], file["numLines"], file.get("content")
-    if file["totalLines"] != len(lines) or count < 1 or not isinstance(content, str):
+    first, count, text = file["startLine"], file["numLines"], file.get("content")
+    if count < 1 or not isinstance(text, str):
         return None
-    page = lines[first - 1 : first - 1 + count]
-    return (first, first + count - 1) if len(page) == count and content.splitlines() == page else None
+    lines = content.splitlines()
+    closed = content.endswith("\n") and file["totalLines"] == len(lines) + 1
+    counted, delivered = ([*lines, ""], text.split("\n")) if closed else (lines, text.splitlines())
+    page = counted[first - 1 : first - 1 + count]
+    if file["totalLines"] != len(counted) or len(page) != count or delivered != page:
+        return None
+    return first, first + count - 1
 
 
 def _numbered_page(text: str, lines: list[str]) -> tuple[int, int] | None:
@@ -443,7 +450,7 @@ def _mark_read(call: Call, parts: list[Any]) -> None:
     side, content = brief
     lines = content.splitlines()
     for part in parts:
-        page = _file_page(part, side, lines) if _record(part) else _numbered_page(part, lines)
+        page = _file_page(part, side, content) if _record(part) else _numbered_page(part, lines)
         if page is not None and _agrees(call.tool_input, page):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             _record_page(call.session, side, content, page)
             return

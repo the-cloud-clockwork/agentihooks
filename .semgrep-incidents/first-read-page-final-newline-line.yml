@@ -1,0 +1,25 @@
+rules:
+  - id: first-read-page-final-newline-line
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The Claude Read tool splits a file on newlines, so a saved seat brief that ends with a newline reports one
+      more, empty line in totalLines and numLines. A page check that never looks at the final newline compares
+      those counts with the brief's own lines, accepts no Read of a saved brief and leaves the seat refused
+      every tool. Count the line after a final newline in _file_page.
+    paths:
+      include:
+        - scripts/gates/first_read.py
+        - '**/first-read-page-final-newline-line*.py'
+    patterns:
+      - pattern: |
+          def $PAGE(...):
+              ...
+      - metavariable-regex:
+          metavariable: $PAGE
+          regex: ^_file_page(?:_(?:bad|good))?$
+      - pattern-not: |
+          def $PAGE(...):
+              ...
+              $CLOSED = <... $CONTENT.endswith("\n") ...>
+              ...

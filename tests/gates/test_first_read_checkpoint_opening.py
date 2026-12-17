@@ -12,6 +12,7 @@ from scripts.gates.base import Call, Who
 from scripts.seat_brief import sources
 from scripts.swarm import runtime
 from tests.gates.test_first_read_executor import run_hook
+from tests.gates.test_first_read_read_tool_lines import harness_read
 
 PAGE = 20
 TRUNCATION = "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
@@ -77,28 +78,24 @@ def test_a_saved_master_brief_becomes_pending_and_unlocks_after_paged_reads(tmp_
     }
     command = {"tool_name": "Bash", "tool_input": {"command": "agentihooks seat brief"}}
     other = {"tool_name": "Bash", "tool_input": {"command": "git status"}}
-    run_hook(tmp_path, "claude", "post", {**command, "tool_response": saved})
+
+    def hook(step: str, payload: dict[str, Any]) -> Any:
+        return run_hook(tmp_path, "claude", step, payload, name="master@1")["block"]
+
+    hook("post", {**command, "tool_response": saved})
     marker = tmp_path / "ahome" / "first-read" / "proof-session"
     assert not marker.exists()
-    assert run_hook(tmp_path, "claude", "pre", other)["block"] == (
+    assert hook("pre", other) == (
         f"[condition pre-any-first_read.sh] Read the full saved seat brief at {side} before using other tools. "
         "Read pages with offset and limit count once they cover every line."
     )
     for first in range(1, len(lines) + 1, PAGE):
         assert not marker.exists()
-        page = lines[first - 1 : first - 1 + PAGE]
         read = {"tool_name": "Read", "tool_input": {"file_path": str(side), "offset": first, "limit": PAGE}}
-        assert run_hook(tmp_path, "claude", "pre", read)["block"] is None
-        file = {
-            "filePath": str(side),
-            "content": "\n".join(page),
-            "startLine": first,
-            "numLines": len(page),
-            "totalLines": len(lines),
-        }
-        run_hook(tmp_path, "claude", "post", {**read, "tool_response": {"type": "text", "file": file}})
+        assert hook("pre", read) is None
+        hook("post", {**read, "tool_response": harness_read(side, content, first, PAGE)})
     assert marker.read_text() == "1"
-    assert run_hook(tmp_path, "claude", "pre", other)["block"] is None
+    assert hook("pre", other) is None
 
 
 @pytest.mark.feature("first-read-checkpoint-opening")
