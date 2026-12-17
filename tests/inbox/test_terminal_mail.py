@@ -167,7 +167,7 @@ def test_a_resumable_master_keeps_mail_after_retirement(setup, monkeypatch, stat
         ("ended_session", False),
     ],
 )
-def test_wake_preserves_only_live_or_resumable_personal_recipients(setup, monkeypatch, kind, keep):
+def test_wake_withdraws_only_personal_recipients_known_to_be_gone(setup, monkeypatch, kind, keep):
     from scripts.inbox import wake
     from tests.inbox.test_wake import FakeHerdr, FakeLedger
 

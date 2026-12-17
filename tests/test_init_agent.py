@@ -2365,8 +2365,14 @@ def test_a_plain_codex_handoff_refuses_a_different_live_harness(monkeypatch, tmp
 
 @pytest.mark.feature("init-agent-inbox-channel-default")
 @pytest.mark.parametrize(
-    ("agent", "host", "named"),
-    [("claude", "herdr", True), ("codex", "herdr", False), ("claude", "native", False)],
+    ("agent", "host", "installed", "named"),
+    [
+        ("claude", "herdr", False, True),
+        ("codex", "herdr", False, False),
+        ("claude", "native", True, False),
+        ("claude", "", True, True),
+        ("claude", "", False, False),
+    ],
 )
 def test_a_claude_launch_in_herdr_takes_the_inbox_channel_without_the_flag(
     monkeypatch: pytest.MonkeyPatch,
@@ -2374,13 +2380,17 @@ def test_a_claude_launch_in_herdr_takes_the_inbox_channel_without_the_flag(
     capsys: pytest.CaptureFixture[str],
     agent: str,
     host: str,
+    installed: bool,
     named: bool,
 ) -> None:
     from scripts.inbox import channel
 
     monkeypatch.setattr(init_agent.agent_choice, "choose", lambda requested, environ: (agent, "requested"))
     monkeypatch.setattr(init_agent, "_launch_command", lambda launcher, directory, title, environ: ("linux", ["t"]))
-    argv = ["--dir", str(tmp_path), "--agent", agent, "--host", host, "--dry-run", "--", "--model", "opus"]
+    monkeypatch.setattr(init_agent.herdr_host, "binary", lambda: "/usr/bin/herdr" if installed else None)
+    monkeypatch.setattr("scripts.herdr_setup.choice", lambda environ: None)
+    chosen = ["--host", host] if host else []
+    argv = ["--dir", str(tmp_path), "--agent", agent, *chosen, "--dry-run", "--", "--model", "opus"]
     assert init_agent.main(argv, {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "rt")}) == 0
     line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("claude_args="))
     assert line.startswith("claude_args='--mcp-config=") is named and (channel.FLAG in line) is named

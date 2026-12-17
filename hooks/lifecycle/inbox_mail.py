@@ -5,13 +5,14 @@ import os
 
 
 def sweep_mail(act: bool) -> dict[str, object]:
-    """The pending items of ended sessions, withdrawn when acting; skipped while the swarm Redis is unreachable."""
-    from scripts.inbox import addresses
-    from scripts.inbox.store import InboxError, connect
-    from scripts.swarm.store import store_errors
+    """The pending items of ended sessions past the retry window, withdrawn when acting. Any failure is reported
+    as skipped, so the mail never stops the rest of the sweep."""
+    from scripts.inbox import addresses, wake
+    from scripts.inbox.store import connect, now_ms
 
     try:
-        items = addresses.settle_ended(connect(dict(os.environ)), act)
-    except (InboxError, *store_errors()) as error:
+        window: int = wake.window_ms(os.environ)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        items = addresses.settle_ended(connect(dict(os.environ)), act, now_ms(), window)
+    except Exception as error:
         return {"skipped": str(error)}
     return {"withdrawn" if act else "pending": items}

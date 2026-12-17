@@ -27,8 +27,11 @@ def _snapshot() -> Snapshot:
 
 
 @pytest.mark.feature("inbox-session-settle-on-evidence")
-def test_the_sweep_reports_then_withdraws_the_mail_of_ended_sessions(inbox: InboxStore, tmp_path: Path) -> None:
+def test_the_sweep_reports_then_withdraws_the_mail_of_ended_sessions(
+    inbox: InboxStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     gone, kept = (inbox.send("slave@323133-0145", address, "Order") for address in ("gone", "builder"))
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: kept.created_at + 300_000)
     assert run.sweep([], _snapshot(), tmp_path)["inbox_mail"] == {"pending": [gone.id]}
     assert inbox.get(gone.id).state == "pending"
     assert run.sweep([], _snapshot(), tmp_path, act=True)["inbox_mail"] == {"withdrawn": [gone.id]}
@@ -36,8 +39,11 @@ def test_the_sweep_reports_then_withdraws_the_mail_of_ended_sessions(inbox: Inbo
 
 
 @pytest.mark.feature("inbox-session-settle-on-evidence")
-def test_a_scoped_sweep_leaves_the_mail_alone(inbox: InboxStore, tmp_path: Path) -> None:
+def test_a_scoped_sweep_leaves_the_mail_alone(
+    inbox: InboxStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     gone = inbox.send("slave@323133-0145", "gone", "Order")
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: gone.created_at + 300_000)
     assert run.sweep([], _snapshot(), tmp_path, scope=str(tmp_path), act=True)["inbox_mail"] == {}
     assert inbox.get(gone.id).state == "pending"
 
@@ -50,3 +56,14 @@ def test_the_sweep_skips_the_mail_while_the_swarm_redis_is_unreachable(monkeypat
     monkeypatch.setattr(inbox_store, "connect", refuse)
     report = inbox_mail.sweep_mail(True)
     assert report == {"skipped": "Redis is unreachable (refused); the inbox refuses to run without it"}
+
+
+@pytest.mark.feature("inbox-session-settle-on-evidence")
+def test_a_failure_in_the_mail_never_stops_the_sweep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def fail(environ: Any = None, client: Any = None) -> InboxStore:
+        raise RuntimeError("hive scope is unreadable")
+
+    monkeypatch.setattr(inbox_store, "connect", fail)
+    report = run.sweep([], _snapshot(), tmp_path, act=True)
+    assert report["inbox_mail"] == {"skipped": "hive scope is unreadable"}
+    assert "git_maintenance" in report and (tmp_path / "gc-last.json").is_file()

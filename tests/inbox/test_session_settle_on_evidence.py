@@ -62,9 +62,7 @@ def test_a_name_an_alive_session_still_carries_keeps_its_item(
 
 
 @pytest.mark.feature("inbox-session-settle-on-evidence")
-def test_a_silent_session_of_another_namespace_is_no_evidence(
-    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_suspect_session_is_no_evidence(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch) -> None:
     _registry(monkeypatch, {"sid-1": {"name": "builder", "status": "suspect"}})
     item = inbox.send("slave@323133-0145", "builder", "Order")
     assert _tick(inbox, item) == []
@@ -72,7 +70,7 @@ def test_a_silent_session_of_another_namespace_is_no_evidence(
 
 
 @pytest.mark.feature("inbox-session-settle-on-evidence")
-@pytest.mark.parametrize("address", ["proof-eng-7", "proof-master-1"])
+@pytest.mark.parametrize("address", ["proof-eng-7", "proof-master-1", "eng-9@proof"])
 def test_an_address_the_shared_store_decides_still_settles(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, address: str
 ) -> None:
@@ -90,16 +88,29 @@ def test_the_host_settles_the_pending_mail_of_sessions_it_saw_end(
         "gone-id": {"name": "gone", "status": "closed"},
         "old": {"name": "builder", "status": "dead"},
         "new": {"name": "builder", "status": "alive"},
+        "agent-id": {"name": "proof-eng-7", "status": "dead"},
     }
     _registry(monkeypatch, rows)
-    gone, by_id, kept, shown = (
-        inbox.send("slave@323133-0145", address, "Order") for address in ("gone", "gone-id", "builder", "gone")
+    gone, by_id, kept, shown, swarm_name = (
+        inbox.send("slave@323133-0145", address, "Order")
+        for address in ("gone", "gone-id", "builder", "gone", "proof-eng-7")
     )
     inbox.deliver(shown.id, "gone")
-    assert sorted(addresses.settle_ended(inbox, False)) == sorted([gone.id, by_id.id])
+    due = swarm_name.created_at + W
+    assert sorted(addresses.settle_ended(inbox, False, due, W)) == sorted([gone.id, by_id.id])
     assert {inbox.get(item.id).state for item in (gone, by_id, kept)} == {"pending"}
-    assert sorted(addresses.settle_ended(inbox, True)) == sorted([gone.id, by_id.id])
+    assert sorted(addresses.settle_ended(inbox, True, due, W)) == sorted([gone.id, by_id.id])
     assert inbox.get(gone.id).reason == "cancelled: recipient no longer resolves: gone"
     assert inbox.history(by_id.id)[-1]["by"] == "swarm"
     assert (inbox.get(kept.id).state, inbox.get(shown.id).state) == ("pending", "delivered")
-    assert addresses.settle_ended(inbox, True) == []
+    assert inbox.get(swarm_name.id).state == "pending"
+    assert addresses.settle_ended(inbox, True, due, W) == []
+
+
+@pytest.mark.feature("inbox-session-settle-on-evidence")
+def test_the_host_leaves_mail_younger_than_the_window(inbox: InboxStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    _registry(monkeypatch, {"gone-id": {"name": "gone", "status": "closed"}})
+    item = inbox.send("slave@323133-0145", "gone", "Order sent while the session was closed")
+    assert addresses.settle_ended(inbox, True, item.created_at + W - 1, W) == []
+    assert inbox.get(item.id).state == "pending"
+    assert addresses.settle_ended(inbox, True, item.created_at + W, W) == [item.id]

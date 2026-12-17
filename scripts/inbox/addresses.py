@@ -106,14 +106,14 @@ def settle_unresolved(inbox: InboxStore, names: set[str], items: list, now_ms: i
     return actions
 
 
-def settle_ended(inbox: InboxStore, act: bool) -> list[str]:
-    """The pending items of sessions this host's registry holds as ended, withdrawn when acting: the host that saw
-    a session end settles its mail, since no other host holds that evidence."""
+def settle_ended(inbox: InboxStore, act: bool, now_ms: int, window: int) -> list[str]:
+    """The pending items past the window of sessions this host's registry holds as ended, withdrawn when acting:
+    the host that saw a session end settles its mail, since no other host holds that evidence."""
     _, ended = host_sessions()
     found: list[str] = []
     for world in inbox.worlds() if ended else []:
         for item in world.pending():
-            if item.address not in ended or shared(world, item.address):
+            if item.address not in ended or now_ms - item.created_at < window or shared(world, item.address):
                 continue
             reason = f"cancelled: recipient no longer resolves: {item.address}"
             if not act or world.withdraw(item.id, "swarm", reason, item.address):

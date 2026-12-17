@@ -9821,7 +9821,8 @@ A pending item whose recipient no longer resolves is withdrawn after one retry w
 store, on any host. A plain session, such as a builder opened with `init-agent`, is known only to the session
 registry of its own host: a host withdraws its item only when its own registry holds that session as dead,
 closed, superseded or handed off, never because it has not seen the session. The lifecycle sweep of the
-session's host withdraws the pending mail of the sessions it saw end.
+session's host withdraws the pending mail, past the same window, of the sessions it saw end; registry rows are
+kept 24 hours, longer than the time between two sweeps.
 
 A Claude session opened by `init-agent` in herdr loads the inbox channel by default, so an item reaches it
 while it is idle. A session without the channel receives at its next prompt or tool call.
