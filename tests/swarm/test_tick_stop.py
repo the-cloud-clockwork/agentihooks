@@ -109,7 +109,10 @@ def test_the_tick_stops_itself_at_its_deadline_and_releases_its_lock(env, monkey
     assert seen[0] is not None
     assert lock_of(store) is None
     assert not tick_stop.STOP.is_set()
-    assert "the swarm tick stopped at its 0.2 second deadline; released 0 held tick locks" in capsys.readouterr().err
+    assert (
+        "the swarm tick stopped after 0.2 seconds without progress; released 0 held tick locks"
+        in capsys.readouterr().err
+    )
 
 
 @pytest.mark.wall_clock
@@ -171,10 +174,40 @@ def test_the_tick_stops_once_its_deadline_is_reached(monkeypatch):
         waits.append(timeout)
         return real_wait(futures, timeout=timeout)
 
-    monkeypatch.setattr(tick_stop, "time", types.SimpleNamespace(monotonic=lambda: next(clock, 200.0)))
+    monkeypatch.setattr(tick_stop, "time", types.SimpleNamespace(time=lambda: next(clock, 200.0)))
     monkeypatch.setattr(tick_stop, "wait", timed_wait)
     assert tick_stop.run(["a"], lambda slug: tick_stop.STOP.wait(10), tick_stop.DEADLINE_S) is True
     assert waits == [tick_stop.GRACE_S]
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_a_tick_that_keeps_progressing_runs_past_its_deadline(monkeypatch, tmp_path):
+    monkeypatch.setattr(tick_stop, "DEADLINE_S", 0.5)
+    monkeypatch.setenv(tick_stop.PROGRESS_ENV, str(tmp_path / "swarm-tick.progress"))
+
+    def work(slug):
+        for _ in range(10):
+            time.sleep(0.15)
+            tick_stop.progressed()
+
+    began = time.monotonic()
+    assert tick_stop.run(["a"], work, 0) is False
+    assert time.monotonic() - began >= 1.5
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_progress_touches_only_the_named_file_and_idle_time_falls_back_to_the_start(tmp_path):
+    progress = tmp_path / "swarm-tick.progress"
+    tick_stop.progressed({})
+    tick_stop.progressed({tick_stop.PROGRESS_ENV: str(tmp_path / "gone" / "progress")})
+    assert list(tmp_path.iterdir()) == []
+    assert tick_stop.idle_s(str(progress), 1000.0, 1600.0) == 600.0
+    assert tick_stop.idle_s("", 1000.0, 1600.0) == 600.0
+    tick_stop.progressed({tick_stop.PROGRESS_ENV: str(progress)})
+    os.utime(progress, (1500.0, 1500.0))
+    assert tick_stop.idle_s(str(progress), 1000.0, 1600.0) == 100.0
+    assert tick_stop.idle_s(str(progress), 1550.0, 1600.0) == 50.0
 
 
 def test_a_stop_reports_a_swarm_tick_that_failed(monkeypatch, capsys):

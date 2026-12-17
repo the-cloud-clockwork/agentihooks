@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.service import machine_lock, runtime_dir
-from scripts.swarm import scheduled_tick
+from scripts.swarm import scheduled_tick, tick_stop
 
 pytestmark = pytest.mark.unit
 
@@ -155,7 +156,10 @@ def test_the_holder_runs_the_installed_tick_in_the_journal_with_a_clean_environm
     assert kwargs["env"]["USER"] == "op"
     assert "AGENTIHOOKS_AGENT_NAME" not in kwargs["env"]
     assert "AGENTIHOOKS_SWARM_TASK" not in kwargs["env"]
-    assert tick.waits == [540]
+    progress = runtime_dir() / "swarm-tick.progress"
+    assert kwargs["env"][tick_stop.PROGRESS_ENV] == str(progress)
+    assert progress.exists()
+    assert tick.waits == [scheduled_tick.SLICE_S]
 
 
 def test_without_systemd_cat_the_holder_runs_the_bare_tick(monkeypatch):
@@ -226,20 +230,24 @@ class _Group:
 PID = _Tick.pid
 
 
+def _stalls() -> Callable[[], float]:
+    return iter([0.0, float(scheduled_tick.TIMEOUT_S)]).__next__
+
+
 def test_a_tick_past_its_timeout_signals_its_whole_group_then_kills_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scheduled_tick.time, "sleep", lambda _s: None)
     monkeypatch.setattr(scheduled_tick, "SWEEP_S", 0)
     group = _Group(members=1)
     tick = _Tick([None, 143])
-    assert scheduled_tick._finish(tick, group, group.alive) == 143
-    assert tick.waits == [540, 90]
+    assert scheduled_tick._finish(tick, group, group.alive, _stalls()) == 143
+    assert tick.waits == [scheduled_tick.SLICE_S, 90]
     assert group.sent == [(PID, signal.SIGTERM)]
     assert tick.signals == []
 
     group = _Group(members=1, stubborn=True)
     tick = _Tick([None, None, -9])
-    assert scheduled_tick._finish(tick, group, group.alive) == -9
-    assert tick.waits == [540, 90, None]
+    assert scheduled_tick._finish(tick, group, group.alive, _stalls()) == -9
+    assert tick.waits == [scheduled_tick.SLICE_S, 90, None]
     assert group.sent == [(PID, signal.SIGTERM), (PID, signal.SIGKILL)]
 
 
@@ -247,7 +255,7 @@ def test_a_tick_that_exits_clean_after_its_timeout_still_ends_its_group(monkeypa
     monkeypatch.setattr(scheduled_tick.time, "sleep", lambda _s: None)
     monkeypatch.setattr(scheduled_tick, "SWEEP_S", 0)
     group = _Group(members=1, stubborn=True)
-    assert scheduled_tick._finish(_Tick([None, 0]), group, group.alive) == 0
+    assert scheduled_tick._finish(_Tick([None, 0]), group, group.alive, _stalls()) == 0
     assert group.sent == [(PID, signal.SIGTERM), (PID, signal.SIGTERM), (PID, signal.SIGKILL)]
     assert not group.alive(PID)
 
@@ -323,8 +331,85 @@ def test_the_sweep_kills_once_its_grace_is_spent(monkeypatch: pytest.MonkeyPatch
 def test_a_tick_killed_after_its_stop_grace_still_sweeps_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scheduled_tick.time, "sleep", lambda _s: None)
     group = _Fading([])
-    assert scheduled_tick._finish(_Tick([None, None, 0]), group, group.alive) == 0
+    assert scheduled_tick._finish(_Tick([None, None, 0]), group, group.alive, _stalls()) == 0
     assert group.checked == [PID]
+
+
+class _Pass:
+    pid = PID
+
+    def __init__(self, progress: Path, clock: list[float], moves_until: float, ends_at: float) -> None:
+        self.progress, self.clock, self.moves_until, self.ends_at = progress, clock, moves_until, ends_at
+        self.waits: list[float | None] = []
+        self.signals: list[int] = []
+
+    def __call__(self, pgid: int, number: int) -> None:
+        self.signals.append(number)
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waits.append(timeout)
+        if self.signals:
+            return 143
+        now = self.clock[0] + (timeout or 0.0)
+        if now >= self.ends_at:
+            self.clock[0] = self.ends_at
+            return 0
+        self.clock[0] = now
+        if now <= self.moves_until:
+            os.utime(self.progress, (now, now))
+        raise subprocess.TimeoutExpired("agentihooks", timeout or 0)
+
+
+def _run_pass(tmp_path: Path, moves_s: float, ends_s: float, made: bool = True) -> tuple[_Pass, int]:
+    progress = tmp_path / "swarm-tick.progress"
+    if made:
+        progress.touch()
+        os.utime(progress, (MINUTE_START, MINUTE_START))
+    clock = [MINUTE_START]
+    tick = _Pass(progress, clock, MINUTE_START + moves_s, MINUTE_START + ends_s)
+    idle = lambda: tick_stop.idle_s(str(progress), MINUTE_START, clock[0])  # noqa: E731
+    return tick, scheduled_tick._finish(tick, tick, lambda pgid: False, idle)
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_a_pass_that_keeps_progressing_runs_past_the_timeout_to_its_end(tmp_path: Path) -> None:
+    tick, code = _run_pass(tmp_path, 3600, 3600)
+    assert code == 0
+    assert tick.signals == []
+    assert tick.clock[0] == MINUTE_START + 3600
+    assert max(wait or 0 for wait in tick.waits) <= scheduled_tick.SLICE_S
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_a_pass_without_progress_is_stopped_after_the_timeout(tmp_path: Path) -> None:
+    tick, code = _run_pass(tmp_path, 300, 7200)
+    assert code == 143
+    assert tick.signals == [signal.SIGTERM]
+    assert tick.clock[0] == MINUTE_START + 300 + scheduled_tick.TIMEOUT_S
+    assert tick.waits[-1] == scheduled_tick.STOP_S
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_a_missing_progress_file_counts_from_the_pass_start(tmp_path: Path) -> None:
+    tick, code = _run_pass(tmp_path, -1, 7200, made=False)
+    assert code == 143
+    assert tick.signals == [signal.SIGTERM]
+    assert tick.clock[0] == MINUTE_START + scheduled_tick.TIMEOUT_S
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_a_pass_still_progressing_keeps_the_delivery_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    here = _holding(monkeypatch)
+    scheduled_tick.record(here, scheduled_tick.ROOT, MINUTE_START)
+    progress = runtime_dir() / scheduled_tick.PROGRESS
+    progress.parent.mkdir(parents=True, exist_ok=True)
+    progress.touch()
+    os.utime(progress, (MINUTE_START + 3000, MINUTE_START + 3000))
+    fresh = MINUTE_START + 3000 + scheduled_tick.FRESH_S
+    assert scheduled_tick.undelivered(here, scheduled_tick.ROOT, fresh) == ""
+    assert scheduled_tick.undelivered(here, scheduled_tick.ROOT, fresh + 1) == (
+        f"the last swarm tick was delivered {3001 + scheduled_tick.FRESH_S} seconds ago"
+    )
 
 
 class _Listed:

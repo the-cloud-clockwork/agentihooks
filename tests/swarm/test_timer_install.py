@@ -661,7 +661,7 @@ TICK_SERVICE = (
     "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
     "EnvironmentFile=-%h/.agentihooks/.env\n"
     f'ExecStart="{sys.executable}" -m scripts.swarm.scheduled_tick --unit\n'
-    "TimeoutStartSec=710\nKillMode=process\n"
+    "TimeoutStartSec=infinity\nKillMode=process\n"
 )
 TICK_TIMER = (
     "[Unit]\nDescription=agentihooks swarm tick\n\n"

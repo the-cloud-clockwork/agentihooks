@@ -5762,14 +5762,16 @@ classes (see
 
 ### Cadence
 
-An agentihooks scheduler cron (`* * * * *`, one per machine) fires `agentihooks swarm tick` every minute. `start`
+An agentihooks scheduler cron (`* * * * *`, one per machine) asks for an `agentihooks swarm tick` pass each minute. `start`
 registers it and starts the scheduler runner; each tick pass re-registers it if it is gone, unless no swarm needs the
 workstation's tick (see [Workstation tick retirement](#workstation-tick-retirement)). The
 `agentihooks-swarm` systemd timer and service an older install left are deleted only after a scheduler running the
 installed code has delivered a tick; until then they keep ticking (see
 [Scheduled tick delivery guard](#scheduled-tick-delivery-guard)). A minute fires a holder that takes a machine
-lock, so a minute that fires while a tick still runs starts no second tick; the holder stops a tick after nine
-minutes (see [The tick holder](#the-tick-holder)). With `systemd-cat` on the path each pass logs under the
+lock, so a minute that fires while a tick still runs starts no second tick. A pass runs until it finishes, however
+long that takes, and the next pass starts only after it ends; the holder stops a pass only once it has made no
+progress for 540 seconds (see [The tick holder](#the-tick-holder)). Passes therefore have no fixed interval and no
+fixed total limit. With `systemd-cat` on the path each pass logs under the
 `agentihooks-swarm` identifier, in the journal of the unit that started it. A fallback pass is read from the swarm
 unit: `TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-1h" --until now`. A scheduler cron pass is
 read from the scheduler unit: `TZ=UTC journalctl --user -u agentihooks-scheduler.service --since "-1h" --until now`.
@@ -5779,8 +5781,8 @@ whose declared interval has passed ([Interval enforcement](../reference/tick-eng
 [Adding a step](../reference/tick-engine-steps.md#adding-a-step) joins the next pass with no change to the cadence. Every swarm ticks once per
 pass in its own thread; a swarm whose tick runs long never makes another swarm tick again within the same pass.
 
-`AGENTIHOOKS_TICK_CADENCE` sets the slow lane cadence in whole minutes, one to five, one when unset; the cron stays
-every minute. `scripts.tick.engine.interval_s` gives a slow lane step the larger of its declared interval and the
+`AGENTIHOOKS_TICK_CADENCE` sets the slow lane cadence in whole minutes, one to five, one when unset; it never
+changes when a pass starts or how long it runs. `scripts.tick.engine.interval_s` gives a slow lane step the larger of its declared interval and the
 cadence, and leaves critical lane steps at their own interval. Every guard must outlast one missed slow pass, so
 `scripts.tick.engine.cadence_s` refuses a cadence when twice it exceeds the 690 second delivery guard or the ten minute
 heartbeat limit, when the lease TTL is below two controller ticks, or when the stale watcher's pass and slug window no
@@ -5875,12 +5877,15 @@ supervisor's checkout in its own session. The holder owns one machine tick for i
    `systemd-cat` is on the path. The child inherits the open lock file through `AGENTIHOOKS_SWARM_TICK_LOCK_FD`
    and keeps that lock instead of taking a second one, so the machine holds exactly one tick lock while the pass
    runs. The child's environment carries only `HOME`, `LANG`, `LOGNAME`, `SHELL`, `USER`, `XDG_RUNTIME_DIR`,
-   `XDG_DATA_DIRS`, `AGENTIHOOKS_SWARM_TICK_LOCK_FD` and a fixed `PATH` (`~/.local/bin`, `~/.cargo/bin`,
+   `XDG_DATA_DIRS`, `AGENTIHOOKS_SWARM_TICK_LOCK_FD`, `AGENTIHOOKS_SWARM_TICK_PROGRESS` and a fixed `PATH` (`~/.local/bin`, `~/.cargo/bin`,
    `/usr/local/bin`, `/usr/bin`, `/bin`); a variable exported in an interactive shell never reaches a scheduled
    tick.
-3. It waits 540 seconds for the pass. A pass still running then gets SIGTERM on its process group and 90 more
+3. It touches the progress file `swarm-tick.progress` beside the lock and names it to the pass in
+   `AGENTIHOOKS_SWARM_TICK_PROGRESS`; every tick step that ends touches it again. The holder waits for the pass in
+   10 second slices for as long as the file keeps moving. Once it has not moved for 540 seconds (counted from the
+   pass start when the file is missing or unreadable), the pass gets SIGTERM on its process group and 90 more
    seconds, then SIGKILL.
-4. After a pass that timed out or exited non-zero, it sweeps the process group: SIGTERM, up to 10 seconds, then
+4. After a pass that was stopped or exited non-zero, it sweeps the process group: SIGTERM, up to 10 seconds, then
    SIGKILL and up to 10 more seconds, so no child of a failed pass outlives it.
 5. After the pass ends, whatever its exit status, it writes the [delivery record](#the-delivery-record).
 
@@ -5893,8 +5898,8 @@ The machine lock is a file lock on this machine; it is separate from the per swa
 
 The fallback `agentihooks-swarm.service`, while the [delivery guard](#scheduled-tick-delivery-guard) keeps it, runs
 the same holder with `--unit`. It shares the lock, the stop times and the sweep, and never writes the delivery
-record. Its `TimeoutStartSec` of 710 seconds covers the 540 second wait, the 90 second grace, both 10 second sweep
-steps and one minute, so systemd never stops the holder before the holder stops its pass.
+record. Its `TimeoutStartSec` is `infinity`, so systemd never stops a pass that still makes progress; the holder
+stops one that does not.
 
 The cron entry is registered under the scheduler lease `swarm-tick-lock`, waited for up to 30 seconds and held for
 at most 90, so two paths registering at once leave one entry.
@@ -5927,7 +5932,7 @@ no tick at all (see [Workstation tick retirement](#workstation-tick-retirement))
 |---|---|---|
 | The swarm unit journal shows no new pass | Passes the scheduler cron started run under the scheduler supervisor's unit, not the swarm unit; the timer and its service are retired once delivery is proven. | Read `TZ=UTC journalctl --user -u agentihooks-scheduler.service --since "-10min" --until now`, or `swarm-tick.log` when `systemd-cat` is missing. |
 | `another swarm tick is running on this machine` from a hand run | A scheduled pass holds the machine lock. | Expected. Wait for the pass to end, or read its output in the journal. |
-| Passes keep ending near the nine minute mark | The pass ran past 540 seconds and the holder stopped it. | Read the pass's output for the slow step; [Tick report](../reference/tick-report.md) times each step. |
+| Passes keep ending 540 seconds after their last finished step | The pass made no progress for 540 seconds and the holder stopped it. | Read the pass's output for the slow step; [Tick report](../reference/tick-report.md) times each step. |
 | A setting exported in a shell has no effect on scheduled ticks | The holder passes only its fixed environment. | Record the setting in `~/.agentihooks/.env`. |
 
 ### Idle swarm pane sweep
@@ -5998,7 +6003,7 @@ The reasons are `its agent was retired`, `its swarm stopped`, `its swarm was rem
 `its agent exited and left a bare shell`, `its command exited and left a bare shell` and
 `a failed launch left it at a bare shell`. The task is `none` when the swarm store lists no task for the agent.
 A herdr failure for the whole sweep prints `herdr: herdr sweep failed: <error>`. The sweep is skipped when herdr is
-not installed or its server is not running, and when the tick stops at its 450 second deadline or on a service stop.
+not installed or its server is not running, and when the tick stops after 450 seconds without progress or on a service stop.
 
 The same pass removes launch files older than 24 hours from `$XDG_RUNTIME_DIR/agentihooks-claude-terminal` and
 prints `herdr: removed <file>` for each.
@@ -6036,7 +6041,7 @@ TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-1h" --until now 
 |---|---|
 | An idle swarm tab stays open | Run `agentihooks gc --json` and read the pane's finding. `its swarm store cannot be read` means the record's store does not resolve here: the tick environment's `AGENTIHOOKS_SWARM_REDIS_URL` differs from the launcher's. `its input line holds text` means text sits at the prompt; clear it. A pane with no record was not opened by agentihooks and is never closed. |
 | A pane never closes although its agent ended | The screen keeps changing, or the agent was prompted recently; the idle clock restarts on each. |
-| No `herdr:` lines in the journal | herdr is not installed or its server is down, or the tick stopped at its deadline before the sweep. |
+| No `herdr:` lines in the journal | herdr is not installed or its server is down, or the tick stopped without progress before the sweep. |
 
 ### Scheduled tick delivery guard
 
@@ -6066,7 +6071,7 @@ guard reports it:
 | `no scheduler has delivered a swarm tick yet` | No record exists. |
 | `the swarm tick delivery record is unreadable: <raw>` | The record is not JSON holding a `root` path and a numeric `at`. |
 | `the last swarm tick was delivered by a scheduler running <root>, not the installed <installed>` | The supervisor runs another checkout. Both paths are resolved, so a symlink to the installed root counts as installed. |
-| `the last swarm tick was delivered <n> seconds ago` | The record is older than 690 seconds: the tick's nine minute stop, its 90 second kill grace and one minute. |
+| `the last swarm tick was delivered <n> seconds ago` | Neither the record nor the progress file of a running pass moved for 690 seconds: the holder's 540 seconds without progress, its 90 second kill grace and one minute. |
 | `the swarm tick delivery could not be read: <error>` | Redis failed while reading the record. |
 
 #### Retiring the systemd timer
@@ -6698,7 +6703,7 @@ A tick prints each action as `<id>: <action>` on stdout and ends normally; a ren
 
 A tick pass releases the lock in its `finally` on every return: the ledger in the bin (`the ledger is in the bin,
 stopped`), a ledger that is gone, a failed ledger health probe (`Ledger health probe failed`), an exception
-partway through, and a normal end. A tick pass stopped at its 450 second deadline, or by `SIGTERM` from the
+partway through, and a normal end. A tick pass stopped after 450 seconds without progress, or by `SIGTERM` from the
 service, releases every lock it holds before it exits and prints `the swarm tick stopped <why>; released <n> held
 tick locks` (see [Stop inside the service timeout](#stop-inside-the-service-timeout)). Only a process killed
 outright by `SIGKILL` leaves its lock behind, and the next tick pass replaces that lock through the dead holder
@@ -6712,8 +6717,8 @@ the process exits, so a stopped tick never reaches `SIGKILL` and never leaves a 
 
 | Event | Trigger | Journal line | Exit code |
 |---|---|---|---|
-| Service stop | `SIGTERM` to the tick process, from systemd or from the tick holder at its own timeout | `the swarm tick stopped by the service; released <n> held tick locks` | 143 |
-| Deadline | 450 seconds (`tick_stop.DEADLINE_S`) counted from the start of the tick command, so the time spent before the swarm threads start counts | `the swarm tick stopped at its 450 second deadline; released <n> held tick locks` | 0 |
+| Service stop | `SIGTERM` to the tick process, from systemd or from the tick holder after 540 seconds without progress | `the swarm tick stopped by the service; released <n> held tick locks` | 143 |
+| No progress | 450 seconds (`tick_stop.DEADLINE_S`) since the progress file last moved, counted from the start of the tick command when the file is missing | `the swarm tick stopped after 450 seconds without progress; released <n> held tick locks` | 0 |
 
 A pass that ends before either event returns normally, and the tick then runs the herdr sweep. On a stop:
 
@@ -6751,13 +6756,18 @@ scheduler cron and the fallback systemd unit alike. Its timeouts sit after the t
 
 | Seconds | Setting | What happens |
 |---|---|---|
+Every figure counts seconds without progress, never from the pass start, so a pass whose steps keep ending is never
+stopped.
+
+| Seconds | Setting | What happens |
+|---|---|---|
 | 450 | `tick_stop.DEADLINE_S` | The tick stops its passes. |
-| 481 | deadline, plus `GRACE_S` (30), plus one poll (`POLL_S`, 1) | Latest exit of a tick stopped at its deadline. |
+| 481 | `DEADLINE_S` plus `GRACE_S` (30), plus one poll (`POLL_S`, 1) | Latest exit of a tick stopped without progress. |
 | 540 | `scheduled_tick.TIMEOUT_S` | The holder sends `SIGTERM` to the tick's process group; the tick stops as a service stop. |
 | 630 | `TIMEOUT_S` plus `STOP_S` (90) | The holder sends `SIGKILL` to the group. |
-| 710 | `scheduled_tick.UNIT_TIMEOUT_S`, `TIMEOUT_S + STOP_S + 2 * SWEEP_S + 60` | `TimeoutStartSec` of the fallback `agentihooks-swarm.service`. |
+| none | `scheduled_tick.UNIT_TIMEOUT_S`, `infinity` | `TimeoutStartSec` of the fallback `agentihooks-swarm.service`. |
 
-The 450 second deadline came from the journal of 17 October, when the unit ran the tick directly with
+The 450 second figure came from the journal of 17 October, when the unit ran the tick directly with
 `TimeoutStartSec=540` and its old `SIGTERM` handler waited on every swarm thread. The unit hit its start timeout 54
 times and was killed each time with its locks held; `run_tick` reached 618 seconds on one swarm. Passes over 450
 seconds were 14 of 393 on rig-grade-swarm and 10 of 305 on rig-grade-swarm-doctor, at most 3 in a row, and none on
@@ -6788,8 +6798,8 @@ reports `TimeoutStartUSec=11min 50s`, and the lock is empty or names the pass th
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `stopped at its 450 second deadline` on many minutes in a row for one swarm | Its passes run longer than 450 seconds, so their last steps never run. | Read the `swarm_tick_step` records of those passes for the slow step, or run `agentihooks swarm <id> tick-report` (see [Tick report](../reference/tick-report.md)). |
-| `stopped by the service` with no deadline line before it | systemd stopped the unit, the holder's 540 second timeout fired, or a unit without `KillMode=process` ended its group (see [The supervisor outlives the wait pass](#the-supervisor-outlives-the-wait-pass)). | Read the holder and unit lines around it in the journal. |
+| `stopped after 450 seconds without progress` on many passes in a row | A step hangs with no other step ending, so the pass's last steps never run. | Read the `swarm_tick_step` records of those passes for the slow step, or run `agentihooks swarm <id> tick-report` (see [Tick report](../reference/tick-report.md)). |
+| `stopped by the service` with no deadline line before it | systemd stopped the unit, the holder stopped a pass with no progress for 540 seconds, or a unit without `KillMode=process` ended its group (see [The supervisor outlives the wait pass](#the-supervisor-outlives-the-wait-pass)). | Read the holder and unit lines around it in the journal. |
 | `released 0 held tick locks` | Every pass returned in the grace and released its own lock. | Expected. |
 | `the swarm tick could not release a tick lock: <error>` | Redis did not answer the release. | The lock stays until the next tick on the same host replaces it through the dead holder check, or until it expires. |
 | `another tick is running` on every tick after a stop | A lock from another host or a bare token, or a tick older than this change. | See [Troubleshooting a held tick lock](#troubleshooting-a-held-tick-lock). |
@@ -7136,7 +7146,7 @@ journalctl --user -u agentihooks-tick-watch --since "1 hour ago" --no-pager
 | Symptom | Cause and action |
 |---|---|
 | The tick stopped and no seat got an alert | Fewer than 10 minutes have passed since the last completed pass, the watcher is not running, or the swarm is stopped. Read `systemctl --user status agentihooks-tick-watch`; a workstation whose swarms are all served in Anton or stopped has no watcher unit. Only running, paused, stopping and drained swarms are judged. |
-| `left the scheduler alone: a swarm tick is still running` | A tick pass holds the tick lock, which proves the scheduler delivers. The watcher tries the restart again once 10 minutes have passed since that attempt and respawns or places the master on every check meanwhile; a pass that never ends is stopped at its 450 second deadline. |
+| `left the scheduler alone: a swarm tick is still running` | A tick pass holds the tick lock, which proves the scheduler delivers. The watcher tries the restart again once 10 minutes have passed since that attempt and respawns or places the master on every check meanwhile; a pass that makes no progress for 450 seconds is stopped. |
 | `restarted the scheduler, but the tick did not register` | The supervisor stopped but the tick did not register again. Read the scheduler journal (`journalctl --user -u agentihooks-scheduler`), then run `agentihooks swarm <id> start` to enable the swarm services again. |
 | Alerts continue and no repair line appears | The swarm's ledger is gone, binned or in an open ledger outage. Restore the ledger; the next pass that reads it clears the gone and binned marks, and an outage closes when its observer finds no more evidence. |
 | A repair line appears but the scheduler is not restarted | The watcher restarted the scheduler less than 10 minutes ago for some swarm on the machine; it restarts at most once per 10 minutes and only respawns or places the master in between. |
@@ -7146,8 +7156,8 @@ journalctl --user -u agentihooks-tick-watch --since "1 hour ago" --no-pager
 
 ### Controller lease during long steps
 
-A tick pass can run longer than its lease: the lease lasts three ticks (180 seconds by default), and a pass is
-stopped only at its 450 second deadline, with 30 seconds of grace. The pass keeps the lease in three ways.
+A tick pass can run longer than its lease: the lease lasts three ticks (180 seconds by default), and a pass runs
+until it finishes; the controller sets no total pass limit. The pass keeps the lease in three ways.
 
 - **At the start of the pass.** The pass renews the lease once and refuses to start with
   `the controller lease is stale` when another controller holds it.
