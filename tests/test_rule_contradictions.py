@@ -59,14 +59,28 @@ def test_no_text_makes_a_pr_into_main_wait_for_the_operator_phrase() -> None:
 
 @pytest.mark.feature("never-split-delivery-text")
 def test_no_text_splits_a_delivery_above_twenty_files() -> None:
-    assert _hits(r"split only above 20|at most 20 changed files|more than 20 files") == []
+    assert _hits(r"split only above 20|at most 20 changed files|more than 20 files|split it into new tasks") == []
     assert "never split a delivery" in _text("profiles/package/skills/quick-swarm-master/SKILL.md")
+    assert "(never split it)" in _text("profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md")
 
 
 @pytest.mark.feature("oversize-delivery-to-master")
 def test_an_oversize_delivery_goes_to_the_master_not_the_operator() -> None:
     assert _hits(r"brings it to the operator|bring it to the operator") == []
     assert "delivery: send it to the master." in _text("scripts/ci_mutation/measured.py")
+
+
+@pytest.mark.feature("system-dependency-in-a-pane-text")
+def test_no_text_stops_for_sudo_or_hands_the_operator_the_command() -> None:
+    assert _hits(r"Do NOT attempt `sudo`|the operator must do it|STOP, ask operator") == []
+    assert "the operator only types the password there" in _text("profiles/package/skills/run-in-terminal/SKILL.md")
+
+
+@pytest.mark.feature("queue-front-only-for-outage-text")
+def test_no_text_puts_a_pull_request_first_except_for_an_outage() -> None:
+    assert _hits(r"queue priority for green|operator decides a lift|green critical pull request") == []
+    assert "put a pull request first in the queue only for an outage fix" in _text("scripts/swarm/seat_crons.py")
+    assert "A master lifts on its own only for an outage fix" in _text("docs/reference/delivery-tiers.md")
 
 
 @pytest.mark.feature("tick-runs-until-it-finishes")

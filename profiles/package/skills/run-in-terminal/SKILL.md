@@ -83,8 +83,8 @@ herdr `workspace_id`, `tab_id`, `pane_id`. Report them.
 ## Step 3: Native failures
 
 When it exits non-zero with `host=native`, run the interop check and show its
-remediation output verbatim. Do NOT attempt `sudo` or modify system files — the
-operator must do it. After they confirm, run Step 2 again.
+remediation output verbatim. Run the fix it names in a pane you open; when it
+needs `sudo`, the operator only types the password there. Then run Step 2 again.
 
 ```bash
 "$SKILL_DIR"/scripts/01_check_interop.sh
