@@ -18,6 +18,7 @@
     "tests/ledger_load/test_shard.py::test_the_gate_measures_server_cpu_per_completed_request",
     "tests/ledger_load/test_shard.py::test_the_command_prints_its_grading_and_fails_only_on_problems",
     "tests/ledger_load/test_shard.py::test_the_load_step_runs_each_side_alone_after_the_pair_and_lets_the_shard_grade_decide",
-    "tests/ledger_load/test_paired.py::test_the_paired_measure_is_the_side_by_side_one_not_the_lone_repeat"
+    "tests/ledger_load/test_paired.py::test_the_paired_measure_is_the_side_by_side_one_not_the_lone_repeat",
+    "tests/ledger_load/test_paired.py::test_the_grade_job_margin_is_computed_from_the_recorded_same_code_runs"
   ]
 }
