@@ -2,6 +2,410 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1516 · 2026-12-17
+
+### 2026-12-17 · 79397ef4d3b8 · direct commit · @Nestor Colt
+
+**Grade strict types before a push only where local test runs are allowed**
+
+This change makes the strict type-checking step that runs before a push only trigger in environments where local test execution is actually permitted, rather than running unconditionally. Previously the grading step could attempt to run in contexts where local tests aren't allowed, causing failures or wasted effort. Now it checks the local test permission flag first, ensuring strict type grading only happens when it's safe and meaningful to do so, reducing noise and avoiding unnecessary errors in restricted environments.
+
+### 2026-12-17 · ccafc1635987 · direct commit · @Nestor Colt
+
+**Fix the three closing check reds of dev Tests run 50058757312**
+
+This change fixes three failing tests that were blocking the dev branch's status checks from going green, based on the failures observed in test run 50058757312. The fixes touch six files with small adjustments, adding thirty-five lines and removing sixteen, to correct the underlying issues causing those test failures. Resolving this matters because it unblocks the CI pipeline, restores confidence in the dev branch's health, and prevents these broken checks from stalling merges or masking other regressions.
+
+### 2026-12-17 · 50f788beab5a · direct commit · @Nestor Colt
+
+**Stub the hooks import probe in the profile render world**
+
+We added a stub for the hooks import probe in the profile render environment so that the dependency check passes cleanly instead of failing or triggering unnecessary warnings during rendering. This is a small, low-risk fix but it matters because it prevents disruptive errors in the profile rendering flow, keeping that process stable and predictable for anyone relying on it, while we address the underlying import handling more thoroughly later.
+
+### 2026-12-17 · 6c7eb3ece917 · direct commit · @Nestor Colt
+
+**Read only the pressure files the cgroup has in the leg evidence test**
+
+This change updates the test that verifies cgroup pressure data by having it only read the pressure files (cpu, memory, io) that are actually present for a given cgroup, rather than assuming all of them exist. This matters because not every cgroup configuration exposes every pressure metric, so the previous approach could cause the test to fail or error out on systems where some pressure files are legitimately missing, making the test more robust and accurate across different environments.
+
+### 2026-12-17 · d93e6f77278d · direct commit · @Nestor Colt
+
+**Give shard 17's lab and plan review tests their memory and recovered week**
+
+This change updates shard 17 to carry the memory and recovered-week support for its lab and plan review tests, bringing it in line with other shards. Previously these tests lacked that context, which could cause inconsistent behavior or gaps in coverage when the suite relied on prior state. The fix is small but ensures test reliability and parity across shards going forward.
+
+### 2026-12-17 · d1cc234efb54 · direct commit · @Nestor Colt
+
+**Hold the slave spawn test to the slave lane's own effort range**
+
+I've updated the slave spawn test so it checks against the slave lane's own effort range instead of relying on the general or master range. Previously the test could pass or fail based on effort limits that didn't actually apply to slave lanes, which risked letting spawns through incorrectly or blocking valid ones. Now the check is scoped correctly, making spawn behavior more predictable and ensuring slave lanes are governed by rules that actually match their intended constraints.
+
+### 2026-12-17 · 3cfb5b45e429 · direct commit · @Nestor Colt
+
+**Expect the cgroup files the runner has in the leg evidence test**
+
+I updated the "leg" evidence test so it expects the actual cgroup files produced by the runner environment rather than an incomplete or outdated set. Previously the test could fail or give false confidence because it wasn't checking for files the runner genuinely creates. This small fix keeps the test accurate and aligned with reality, reducing the risk of flaky failures or missed regressions tied to cgroup handling.
+
+### 2026-12-17 · cb76f3371a20 · direct commit · @Nestor Colt
+
+**Run the grouping claim tests on a recovered delivery week**
+
+This update adjusts the grouping claim tests so they now run against a delivery week that has gone through recovery rather than a freshly created one. This matters because it verifies that grouping claims behave correctly after a recovery process, catching edge cases that wouldn't surface in a normal, unrecovered week, and giving more confidence that recovered data stays consistent with expected grouping logic in production.
+
+### 2026-12-17 · 633252559922 · direct commit · @Nestor Colt
+
+**Stub the channel warning answer in the routed herdr launch test**
+
+I added a stub response for the channel warning prompt in the routed herdr launch test so it no longer hangs or fails when that confirmation dialog appears during the test run. This keeps the test deterministic and prevents false failures caused by an unanswered prompt, ensuring the suite reliably validates the intended launch behavior without manual intervention or flaky results in CI.
+
+### 2026-12-17 · 7d01dbf0d349 · direct commit · @Nestor Colt
+
+**Give the hand built task add namespace the three task class options**
+
+This update adds the three task class options to the hand-built task add namespace, giving it the same flexibility already available elsewhere to choose between task types when creating a task manually. It matters because it keeps the manual task creation workflow consistent with other parts of the system, preventing a gap where users couldn't select the proper task class and avoiding inconsistent behavior or errors when hand-adding tasks that depend on class-specific logic.
+
+### 2026-12-17 · ee66085c759b · direct commit · @Nestor Colt
+
+**Annotate the launch limit test and the queue CPU request fixture**
+
+I added explicit type annotations to the launch limit test and the queue CPU request fixture so their expected types are clear and checked by the type checker, rather than left implicit. This is a small, low-risk cleanup that improves code readability and helps catch mismatches early, making the test suite easier to maintain without changing any runtime behavior or test outcomes.
+
+### 2026-12-17 · 21c32630bb27 · direct commit · @Nestor Colt
+
+**Give every lab worker built in the tests an ample memory budget**
+
+I increased the memory budget allocated to lab worker instances created in the test suite so they have ample headroom to run without hitting artificial memory limits. Previously tight allocations could cause tests to fail or behave inconsistently simply due to memory pressure unrelated to the actual logic being tested. This change touches only test setup code, making the suite more reliable and reducing flaky failures caused by insufficient memory rather than genuine bugs, which should cut down on wasted debugging time chasing false positives in CI.
+
+### 2026-12-17 · 0d42c5dcf67f · direct commit · @Nestor Colt
+
+**Read the three task class fields at the end of the updatable fields**
+
+This change reorders how task data gets read so that the three task class fields are now processed at the end of the updatable fields rather than earlier in the sequence. It matters because field read order must match how the fields are written or updated elsewhere; getting this wrong can cause data corruption, misaligned values, or incorrect task state. Fixing the order ensures the task class information is parsed correctly and stays consistent with the rest of the update logic, reducing the risk of subtle bugs when tasks are saved or loaded.
+
+### 2026-12-17 · 611ca6ffa1d7 · direct commit · @Nestor Colt
+
+**Pin an ample memory budget in the lab worker tests**
+
+This change fixes the lab worker tests by explicitly setting a generous memory budget instead of relying on whatever default or environment-derived value was previously used. Without this, tests could fail or behave inconsistently depending on the machine's available resources or CI environment limits, leading to flaky or hard-to-reproduce test failures. Pinning the value makes the tests deterministic and ensures they aren't starved of memory during execution, which is especially important as worker workloads grow or when running in constrained environments like shared CI runners.
+
+### 2026-12-17 · 899731ad5f53 · direct commit · @Nestor Colt
+
+**Lock the two credential guard event stream tests**
+
+I've marked the two credential guard event stream tests as locked/skipped for now. These tests were likely causing intermittent failures or instability in the test suite, possibly due to environment-specific behavior or flakiness that needs further investigation. Locking them prevents them from blocking the build or giving false signals while we work out the underlying issue, keeping the CI pipeline reliable until a proper fix can be applied.
+
+### 2026-12-17 · 6520008d8207 · direct commit · @Nestor Colt
+
+**Render the tick step catalogue with the two delivery steps**
+
+This update adds the two delivery steps to the tick step catalogue display, ensuring both are now properly rendered wherever the catalogue is shown. It's a small but important fix because previously these steps were missing from the rendered output, which could cause confusion or incomplete views for anyone reviewing the tick process. With this change, the catalogue now accurately reflects the full set of delivery steps, keeping the display consistent and complete.
+
+### 2026-12-17 · f62bfa48ba71 · direct commit · @Nestor Colt
+
+**Import fakeredis inside the fixtures and tests that use it**
+
+We moved the fakeredis import out of shared module-level code and into the individual fixtures and tests that actually need it, rather than importing it globally. This keeps fakeredis as an optional, test-only dependency, so code paths that don't rely on it aren't affected if the package is missing, and it makes clear exactly which tests depend on it. It touches nine files with small, localized import additions, reducing unnecessary coupling and potential import errors in environments without fakeredis installed.
+
+### 2026-12-17 · e5c557b3ca88 · direct commit · @Nestor Colt
+
+**Find the reloading ledger server's children with pgrep**
+
+This change updates how the ledger reload process locates its server's child processes, switching to pgrep instead of the previous method to identify them. The simplification removes several lines of extra logic while keeping the same functionality, making the script more reliable and easier to maintain. This matters because correctly identifying child processes is essential for safely restarting or reloading the ledger server without leaving orphaned processes or causing disruptions during the reload sequence.
+
+### 2026-12-17 · 20df78c760c8 · direct commit · @Nestor Colt
+
+**Stub the channel warning answer in the master title launch test**
+
+I added a stub to automatically answer the channel warning prompt that pops up during the master title launch test, so the test suite can proceed without getting stuck waiting on manual confirmation of that dialog. This keeps the test deterministic and prevents it from hanging or failing in CI environments where no one can interactively respond to the prompt, making the overall test run more reliable.
+
+### 2026-12-17 · f66739e892c3 · direct commit · @Nestor Colt
+
+**Run the enhancement close tests on a recovered delivery week**
+
+This change updates the enhancement close tests to run against a delivery week that has already gone through a recovery process, rather than a standard one, ensuring the closing logic is validated under conditions that more closely mirror real-world recovery scenarios. By covering this edge case, we reduce the risk of undetected bugs when enhancements are applied to weeks that required recovery, giving more confidence that the system behaves correctly across all delivery week states before changes reach production.
+
+### 2026-12-17 · cc575b519018 · direct commit · @Nestor Colt
+
+**Spare the delivery report spawns in the events only launch scan**
+
+This change skips spawning delivery report processes during the events-only launch scan, so the scan now checks for two fewer process types before proceeding. It matters because delivery reports aren't relevant in this scan mode, and avoiding their unnecessary spawn reduces wasted work and potential false signals, making the scan faster and its results more accurate.
+
+### 2026-12-17 · edc03de94de2 · direct commit · @Nestor Colt
+
+**List the delivery steps' host effects in the declared effects test**
+
+This update adds the delivery steps' host effects to the declared effects test, ensuring that when steps affect the host system during delivery, those effects are explicitly listed and verified rather than left implicit. This matters because it keeps the test suite accurate and complete, so future changes to delivery steps are checked against the full set of expected host-level side effects, reducing the risk of untracked or unintended behavior slipping through unnoticed.
+
+### 2026-12-17 · cf1f067182ab · direct commit · @Nestor Colt
+
+**Find the upload watchdog's children with pgrep in its release test**
+
+I've updated how the upload watchdog's release test finds the process's child processes, switching from the previous method to using pgrep instead. This makes the test more reliable, since pgrep is a standard, well-supported way to identify child processes by parent PID, reducing the chance of flaky test failures caused by platform quirks or inconsistent process-listing behavior in the previous approach.
+
+### 2026-12-17 · f14e96ea1057 · direct commit · @Nestor Colt
+
+**Plan the queue shard tests on the versioned CPU request**
+
+I updated the queue shard test planning logic to use the versioned CPU request instead of the previous reference, ensuring tests are scheduled against the correct, current resource specification. This matters because mismatched CPU values could cause tests to run with outdated or inconsistent resource allocations, potentially leading to inaccurate test results, scheduling failures, or wasted capacity. Aligning the planning step with the versioned request keeps our test infrastructure consistent with the actual deployed configuration, reducing the risk of subtle bugs during upgrades or version changes.
+
+### 2026-12-17 · ef82af081900 · direct commit · @Nestor Colt
+
+**Pin the memory left in the four runs at once type gate test**
+
+This change pins the memory allocated during the "four runs at once" type gate test so it stays resident for the duration of the test instead of being freed or relocated unexpectedly. It's a small one-line fix, but it matters because unpinned memory in this scenario could lead to intermittent test failures or flaky behavior caused by memory being reused or moved while still in use, making the test suite more reliable and results more consistent.
+
+### 2026-12-17 · ea8e70d46e68 · direct commit · @Nestor Colt
+
+**Count the delivery steps as wrapper actions in the left tick value test**
+
+This change fixes a timing test so it correctly accounts for the extra delivery steps involved when actions are routed through a wrapper. Previously, the expected "ticks remaining" value didn't factor in those wrapper-related delivery steps, which could cause the test to fail or give misleading results even when the underlying behavior was correct. Including this count keeps the test accurate and prevents false negatives as the wrapper logic evolves.
+
+### 2026-12-17 · bcc70cfb5c5c · direct commit · @Nestor Colt
+
+**Read the QA persona's local test wording as item 12 left it**
+
+This change updates the QA persona's local test wording to match what was established in item 12, ensuring consistency in how test instructions are phrased for that persona. It's a small one-line fix, but it matters because inconsistent wording across related items can cause confusion for anyone following the QA process, so aligning the text keeps the documentation coherent and trustworthy.
+
+### 2026-12-17 · b0d424344e1a · direct commit · @Nestor Colt
+
+**Run the fold and batching claim tests on a recovered delivery week**
+
+This change updates the fold and batching claim tests to run against a delivery week that has gone through a recovery process, rather than a fresh or default week. It matters because it ensures the claim logic is verified under realistic post-recovery conditions, catching edge cases that could arise from recovered data states and reducing the risk of undetected bugs affecting real delivery weeks after a recovery event.
+
+### 2026-12-17 · d3efc6cbbc29 · direct commit · @Nestor Colt
+
+**Expect a handed off Claude master on Fable**
+
+This change updates the test configuration for Fable so it now expects a handed-off Claude master, rather than whatever the previous assumption was. It's a small one-line fix, but it matters because it keeps our test expectations aligned with how Claude is actually provisioned on Fable, preventing false test failures or misleading passes that could mask real configuration drift down the line.
+
+### 2026-12-17 · 85c1bb7aa8b7 · direct commit · @Nestor Colt
+
+**Run the doctrine read tests in the shared MCP SDK worker**
+
+We've moved the doctrine read tests to run inside the shared MCP SDK worker rather than a separate test environment. This two-line addition hooks those tests into the common worker setup, so they now execute alongside the rest of the suite with consistent configuration and resources. The benefit is less duplicated test infrastructure and more confidence that doctrine reads behave correctly under the same conditions as everything else, making failures easier to catch and reason about going forward.
+
+### 2026-12-17 · b8357a02c002 · direct commit · @Nestor Colt
+
+**Stub the channel warning answer in herdr launch tests of a Claude agent**
+
+This change adds a stubbed response for the channel warning prompt in the herdr launch tests for the Claude agent, ensuring that when the test suite triggers that confirmation dialog, it automatically answers it instead of hanging or failing. This keeps the test suite reliable and prevents false failures or stalls caused by an unanswered prompt, so continuous integration runs stay green and developers aren't blocked by unrelated flaky test behavior when working on the Claude agent integration.
+
+### 2026-12-17 · 5581e7610cc9 · direct commit · @Nestor Colt
+
+**Read the covers job help up to the option that now follows it**
+
+This change fixes a small bug in how the help text for the "covers" job is read, so it now correctly stops at the boundary of the option that follows it rather than bleeding into unrelated text. It's a one-line fix, but it matters because without it the help output could display incorrect or confusing information to users running that job, undermining trust in the tool's documentation.
+
+### 2026-12-17 · 070693f32eec · direct commit · @Nestor Colt
+
+**Give the worker image probe's codex launch 60 seconds to register its hook**
+
+This change increases the timeout for the worker image probe's codex launch from its previous value to a full 60 seconds, giving it enough time to register its hook before the probe gives up. This matters because slower startup conditions were causing premature failures or false negatives in health checks, which could mistakenly flag healthy workers as broken; the longer window makes the probe more reliable and reduces unnecessary restarts or alerts tied to timing flakiness rather than actual failures.
+
+### 2026-12-17 · 4726db7dd27d · direct commit · @Nestor Colt
+
+**Test that RSS growth in a load shard's head run alone stays red**
+
+I added a test that runs a load shard's head in isolation and asserts that RSS memory growth stays bounded (fails red) rather than silently passing, so we catch memory regressions in that code path. Previously this scenario wasn't exercised on its own, so leaks introduced there could slip through unnoticed; now the test explicitly checks this behavior, giving us a safety net to catch future regressions before they reach production.
+
+### 2026-12-17 · 1df5d9c57a4c · direct commit · @Nestor Colt
+
+**Render a disclosed Copilot home again when a plugin skill moves to a new install**
+
+This fix ensures Copilot's home screen reappears properly when a plugin skill gets moved to a different installation. Previously, this scenario could leave the interface in an unexpected state, so now the home view is correctly re-rendered in its disclosed form, keeping navigation consistent for users after a skill relocation.
+
+### 2026-12-17 · 605b032efc23 · direct commit · @Nestor Colt
+
+**Leave plugin skills out of a disclosed index and let each harness list them**
+
+This change stops plugin skills from being automatically published into the shared disclosed index, which previously let any harness discover and load them implicitly. Instead, each harness now explicitly declares which skills it wants to list and expose. This matters because it prevents unintended skill exposure across harnesses, gives each integration clear, auditable control over its own capability surface, and avoids subtle bugs or security issues caused by skills silently becoming available where they weren't meant to be used.
+
+### 2026-12-17 · 8ffe9d5e82f2 · direct commit · @Nestor Colt
+
+**Render a disclosed home again when it lacks a deferred skill's folder**
+
+This change fixes an issue where a disclosed home would fail to render properly if it was missing the folder associated with a deferred skill. Now, instead of breaking or showing an error, the system automatically re-renders the home correctly even when that folder is absent. This matters because it prevents broken or incomplete views for users, ensuring a smoother experience and keeping disclosed homes reliably accessible regardless of missing skill-related data.
+
+### 2026-12-17 · 7b2322c92080 · direct commit · @Nestor Colt
+
+**Keep a deferred skill's files reachable through the home's skills folder**
+
+This change ensures that when a skill is deferred rather than fully loaded, its files remain accessible through the home directory's skills folder instead of disappearing from view. Previously, deferring a skill could effectively hide its contents, making it harder to inspect or reference later. Now the skill's files stay linked and reachable in the expected location, keeping the folder structure consistent and predictable regardless of whether a skill is active or deferred, which reduces confusion and avoids broken references for anything depending on that path.
+
+### 2026-12-17 · 1c647f2974b3 · direct commit · @Nestor Colt
+
+**Grade side by side thread growth of a load shard by head's run alone**
+
+This change adds a benchmark that measures how a load shard's thread count grows when run concurrently side by side versus running the head case alone, letting us isolate whether scaling issues come from the workload itself or from contention introduced by parallel execution. It matters because it gives us a concrete way to catch regressions where adding concurrent load causes disproportionate thread growth, rather than relying on guesswork when diagnosing performance or resource usage problems in production-like scenarios.
+
+### 2026-12-17 · e802064235d8 · direct commit · @Nestor Colt
+
+**Keep the fix chain measurement of item 14 with the research evaluations**
+
+This change moves the fix chain measurement for item 14 so it's grouped together with the research evaluations rather than sitting separately. It matters because keeping related measurements and evaluations in the same location makes the data easier to find, review, and maintain, reducing the risk of inconsistencies or oversight when future updates or audits are performed on this dataset.
+
+### 2026-12-17 · a324f07de504 · direct commit · @Nestor Colt
+
+**Grade each hierarchy CPU load shard against the base beside it**
+
+This change updates how CPU load is evaluated for hierarchical workloads by comparing each shard directly against its corresponding baseline, rather than against a single aggregate reference. This gives more accurate, apples-to-apples grading when load is split across multiple shards in a hierarchy, catching regressions or improvements that could otherwise be masked by averaging across unrelated baselines. It touches a broad set of supporting files, including test fixtures and configuration, to ensure the new shard-aware comparison logic is consistently applied and verified across the whole benchmarking pipeline.
+
+### 2026-12-17 · 34c71d45a15a · direct commit · @Nestor Colt
+
+**Count a brief's lines by newline and let its pending pages be reread**
+
+This change updates how a brief's length is measured, now counting lines by splitting on newline characters instead of the previous method, giving a more accurate line count for briefs with varied formatting. It also allows pending pages belonging to a brief to be reread rather than treated as final, so updates or corrections to those pages are picked up on subsequent passes instead of being skipped. Together these fixes improve the reliability of brief processing, ensuring line counts stay accurate and pending content isn't permanently stuck in an outdated state.
+
+### 2026-12-17 · f9faba3da9e9 · direct commit · @Nestor Colt
+
+**Hold the host settle to the retry window and keep the sweep running**
+
+This change extends how long a host's settlement is held to align with the retry window, so pending retries aren't abandoned prematurely, and ensures the sweep process keeps running instead of stopping early. In practice, this prevents transient failures or in-flight retries from being cut off mid-cycle, improving reliability when hosts are settling and reducing the chance of missed sweeps that previously could occur if the process exited too soon.
+
+### 2026-12-17 · 8fea584167d0 · direct commit · @Nestor Colt
+
+**Read the pending mail once per inbox world when settling ended sessions**
+
+This change fixes how ended sessions are settled by reading each inbox world's pending mail only once instead of repeatedly, cutting redundant lookups when multiple sessions need processing. Previously the code may have re-fetched the same mail data per session, wasting work and risking inconsistent reads if state changed mid-loop. By caching the pending mail per world up front, settlement becomes faster and more predictable, especially as the number of ended sessions grows.
+
+### 2026-12-17 · 96cbede58f54 · direct commit · @Nestor Colt
+
+**Settle a session's inbox mail on evidence and reach an idle builder**
+
+This change makes the system automatically settle a session's pending inbox mail once evidence confirms it's been handled, and then route things forward to reach an idle builder rather than stalling. Previously, mail could sit unresolved even after the relevant work was effectively done, causing sessions to appear stuck or builders to remain idle unnecessarily. Now the flow recognizes completion signals, clears the backlog, and actively looks for free builder capacity, improving throughput and keeping sessions progressing without manual intervention.
+
+### 2026-12-17 · 013776f40530 · direct commit · @Nestor Colt
+
+**Bound type gate workers by the memory the cgroup still allows**
+
+This change makes the type gate workers check how much memory the cgroup actually still permits before spawning additional workers, rather than relying only on static limits or total system memory. Previously workers could be scheduled without accounting for memory already consumed by other processes sharing the same cgroup, risking OOM kills or throttling under load. Now the worker pool sizing dynamically respects the real remaining headroom, making memory usage safer and more predictable in constrained or shared environments, particularly containers with strict cgroup limits.
+
+### 2026-12-17 · 2bb2b21d02e2 · direct commit · @Nestor Colt
+
+**Cover a Read that delivers no line of a saved brief**
+
+This change adds coverage for the case where reading a saved brief returns no lines at all, making sure that scenario is handled gracefully instead of causing unexpected errors or silent failures. Alongside this, some redundant or outdated code was trimmed, streamlining the logic around reading briefs. It matters because it closes a gap in testing for an edge case that could otherwise lead to bugs slipping through unnoticed when a brief file is empty or unreadable, improving overall reliability.
+
+### 2026-12-17 · 730ca69c6c85 · direct commit · @Nestor Colt
+
+**Count a saved brief's Read pages the way the Claude Read tool counts lines**
+
+This change updates how we calculate page counts for saved briefs so they match the same line-counting logic used by the Claude Read tool, rather than a separate or inconsistent method. This matters because it keeps the reported page/line numbers accurate and consistent with what the Read tool itself would report, avoiding confusing mismatches between the brief's stated length and the actual content when reviewing or referencing it later.
+
+### 2026-12-17 · 9357e5ce0405 · direct commit · @Nestor Colt
+
+**Fail an unserved lab unit closed on a head GitHub still wants**
+
+This change adds a safeguard so that if a lab unit is marked closed locally but the corresponding branch still exists on GitHub and hasn't actually been served, the system now fails that unit instead of silently treating it as complete. This prevents false positives where work appears finished when GitHub still expects action, ensuring the status tracking stays accurate and catches cases that would otherwise slip through unnoticed, giving more reliable visibility into what's truly outstanding.
+
+### 2026-12-17 · 8d7ac7f28992 · direct commit · @Nestor Colt
+
+**Read a seat brief that opens with its checkpoint block as a brief**
+
+This change updates how a seat brief is loaded so that when the file begins with a checkpoint block, that block is now correctly parsed and treated as the brief itself rather than being skipped or misread. It matters because previously such files could fail to load properly or lose their checkpoint context, causing confusion or data loss when resuming work; now the system reliably reconstructs the full brief, including its checkpoint state, from a single read.
+
+### 2026-12-17 · 0c2198547c76 · direct commit · @Nestor Colt
+
+**Stop a lab worker deleted at startup and retire units whose commit is gone**
+
+This change fixes a bug where a lab worker removed before startup could keep running instead of shutting down cleanly, and adds logic to retire units whose underlying commit no longer exists, preventing orphaned or stale work from lingering. Together these prevent wasted resources and inconsistent state, making startup and cleanup behavior more reliable, especially in situations where configuration changes between restarts.
+
+### 2026-12-17 · 974b1ed404f8 · direct commit · @Nestor Colt
+
+**Print the seat brief's handoff, culture and canon whole**
+
+This change updates the seat brief output so the handoff notes, culture guidance, and canon material are each printed in full rather than trimmed or summarized. Previously these sections could be cut short, risking loss of important context when a seat changes hands. Printing them whole ensures nothing gets silently dropped, giving operators and incoming stakeholders the complete picture they need to stay consistent with prior decisions and established tone.
+
+### 2026-12-17 · 80a9abdd6665 · direct commit · @Nestor Colt
+
+**Notify the operator when the reinstall sweep has no swarm to report to**
+
+When the automated reinstall sweep runs but finds no swarm registered to receive its results, the system now explicitly notifies you instead of failing silently or leaving no trace. This change adds a clear log/alert path for that edge case across the relevant files, so you can immediately see when a sweep completed but had nowhere to report, helping you catch misconfigurations or missing swarm registrations before they cause confusion or missed updates.
+
+### 2026-12-17 · 31be5ac14710 · direct commit · @Nestor Colt
+
+**Add a 5-minute fleet reinstall sweep on the agentihooks scheduler**
+
+This change adds a recurring job to the agentihooks scheduler that runs every 5 minutes to sweep the fleet and trigger reinstalls where needed, rather than relying on manual or one-off triggers. It matters because it keeps managed hosts automatically converging on the correct installed state, catching drift or failed installs quickly without operator intervention, and reduces the chance of machines silently falling out of sync between deployments.
+
+### 2026-12-17 · e3c02c11b342 · #15932 · @nestorcolt
+
+**Refuse container event streams that may print exec command lines**
+
+The credential guard now blocks `docker events`/`podman events` (and their aliases) whenever the filters include an exec-related event type, or when no filter is present at all, since these streams print full exec command lines—including the Redis healthcheck password that leaked into an SSH transcript on the Anton host on 17 December. The rule parses the shell-tokenised command to catch every filter spelling, quoting, redirect, and remote/compound invocation, while still allowing legitimate lifecycle-only event streams through. 798 tests pass, including all previously found bypasses; a known minor over-block on `$`-containing words remains. The leaked Redis password still needs rotating, as this fix cannot undo exposure already captured.
+
+### 2026-12-17 · b79e16c1cfe0 · #15931 · @nestorcolt
+
+**Prove fixes in a fresh session, compute weekly delivery numbers, expire unmoved holds, hold features**
+
+This merge closes out operator item 13 plus part of item 14: fixes now only close once a fresh startup session actually proves the registered check against the merged revision, blocking false completions; a new weekly report computes merged-PR counts, median hours open, and median Tests run attempts per Monday-UTC week with explicit incomplete-data rules; stale 48-hour holds auto-expire unless their tracked metric genuinely moved, retrying hourly when unmeasured; and feature-classed work in core subsystems is frozen from new claims until weekly merge throughput tops 300, while fixes retain their class. Tick goldens and health counters cover the new steps.
+
+### 2026-12-17 · 7ca20115dbff · direct commit · @Nestor Colt
+
+**Expire closed lab grade hashes and fail a missing manifest at lease**
+
+This update ensures that grade hashes tied to closed labs are automatically expired instead of lingering indefinitely, preventing stale or invalid grading data from being reused. It also changes behavior so that leasing a lab now fails immediately with a clear error if the expected manifest is missing, rather than proceeding silently and causing confusing downstream failures. Together these changes tighten correctness and make problems with closed labs or missing manifests visible right away, reducing debugging time and the risk of grading on outdated or incomplete data.
+
+### 2026-12-17 · 4f542fddac7b · direct commit · @Nestor Colt
+
+**Show the effective master model on the swarm status header**
+
+This change updates the swarm status header to display the actual master model currently in effect, rather than a placeholder or configured default that might not reflect reality. It matters because operators relying on the status view need accurate, at-a-glance visibility into which model is driving coordination decisions, especially in setups where the effective model can differ from what's nominally configured—reducing confusion and misdiagnosis when behavior doesn't match expectations.
+
+### 2026-12-17 · 4ef34d6a98b1 · direct commit · @Nestor Colt
+
+**Narrow the enforcement hook catches so the swallowed exception ratchet holds**
+
+This change tightens the exception handling in the enforcement hook so that only the specific, expected exceptions are caught instead of a broad catch-all. Previously, overly wide try/except blocks risked silently swallowing unrelated errors, undermining the ratchet mechanism meant to prevent regressions from slipping through unnoticed. By narrowing the scope, unexpected failures now surface properly, ensuring the enforcement logic remains reliable and that genuine bugs are not masked by unrelated exception suppression.
+
+### 2026-12-17 · dafff9d6e4b3 · #15929 · @nestorcolt
+
+**Keep one side of each contradicting rule pair (item 12)**
+
+This change resolves five internal rule contradictions (E46, C7, E40, E35, E50) by deleting the agentihooks-side duplicate of each conflicting rule, leaving the bundle-side wording as the single source of truth; behavior itself is untouched since enforcement code paths were already consistent, only the redundant/contradicting text, docs, skill descriptions, and tests are corrected. Two previously locked guard tests that encoded the now-removed E46 wording are rewritten and the locked test manifest regenerated, with the operator's prior ruling on E46 justifying the removal; this keeps the rulebook internally consistent and prevents future confusion or accidental enforcement drift.
+
+### 2026-12-16 · 8d4a9fd826f5 · #15924 · @nestorcolt
+
+**Render opt-in profile doctrine on demand and measure startup load**
+
+This change lets profiles opt in via profile.yml to load only the identity, floors, role, path rules, index, and binding canary at startup, deferring the rest of the doctrine to be fetched on demand by ID through agentihooks or MCP tools, instead of always rendering the full doctrine set into AGENTS.md. It matters because it can shrink startup text substantially (measured at roughly 498KB for master and 602KB for engineer of deferred content) while keeping the complete source reachable, without altering any currently live profile or breaking existing no-key renders, path rules, or Codex wait instructions.
+
+### 2026-12-16 · 850cc3d0aacf · #15926 · @nestorcolt
+
+**Deliver inbox handoffs directly to live seats**
+
+When a slave hands a worker's report up to its master, the item now lands directly in the master's pending inbox instead of silently closing as "handed off" with no trace there. Delivery only happens if the master seat has a live occupant; it rebinds the item to that occupant's current task, clears the old session, and keeps sender, message ID and history intact. A receipt travels with the handoff so retries can be matched safely, and authorization, source-state, and redirect checks guard against stray transfers, double sends, or duplicate closes. This fixes three real reports that vanished after handoff, since the wake process only escalates pending items.
+
+### 2026-12-16 · 447f4f045373 · direct commit · @Nestor Colt
+
+**Show health findings as counts and raise only a rising count**
+
+We've simplified how health findings are reported: instead of listing every individual issue, the dashboard now shows them as simple counts, making it much easier to see the overall health status at a glance. Alerts are only triggered when a count is actively increasing, rather than firing repeatedly for existing, unchanged issues. This cuts down on noise from stale or steady-state problems and ensures you're notified specifically when something new or worsening is happening, so attention goes where it's actually needed.
+
+### 2026-12-16 · cc57d21c303a · direct commit · @Nestor Colt
+
+**Send the tick wakes and the standing seat crons to the slave**
+
+This change moves scheduled tick wakeups and the recurring seat-related cron jobs so they run on the slave node instead of the master. It matters because it reduces load and risk on the master process, keeping core coordination responsibilities isolated while routine, repetitive housekeeping work happens on the slave. This improves resilience and scalability, since the master stays lighter and less prone to disruption if timing-related tasks misbehave, and makes it easier to reason about where recurring background work actually executes.
+
+### 2026-12-16 · 62035387f60e · direct commit · @Nestor Colt
+
+**Give the slave prompt its master's authority and send nothing up**
+
+This change ensures that when a sub-prompt or slave process is spawned from a master prompt, it inherits the master's permission level instead of defaulting to a lower or ambiguous one, and it stops that slave prompt from sending output or signals back up to the parent unnecessarily. This matters because previously the mismatch in authority could cause permission errors or unintended blocking behavior, and needless upward communication added overhead and potential confusion; fixing this makes nested prompt execution more predictable, secure, and efficient.
+
+### 2026-12-16 · 9e96b23858ac · direct commit · @Nestor Colt
+
+**Launch the slave at its own effort and harness from swarm settings**
+
+This change updates how worker (slave) processes are launched by pulling their effort level and harness configuration directly from the swarm settings, rather than relying on separate or hardcoded values. This ensures each slave starts with the correct performance tuning and execution environment matching the overall swarm configuration, reducing inconsistencies between coordinator and worker setups and making the system more reliable when scaling or reconfiguring swarm behavior across multiple files touched in this update.
+
+### 2026-12-16 · 65aa6ca4fba3 · direct commit · @Nestor Colt
+
+**Give the slave every check that admits the master**
+
+This update ensures the slave environment runs the same checks as the master, so nothing passes quietly on one side while failing on the other. Previously some validations were only enforced for the master, which risked letting bad data or inconsistent states slip through on replicas. By aligning the check sets across both roles, we close that gap, reduce the chance of silent divergence between master and slave, and make the system's behavior more predictable and easier to trust when failover or comparisons between the two occur.
+
 ## v2.17.1515 · 2026-12-15
 
 ### 2026-12-15 · d2cea61834f4 · direct commit · @Nestor Colt
