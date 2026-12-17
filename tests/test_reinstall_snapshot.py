@@ -11,7 +11,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-FEATURE = "forced-reinstall-restores-old-install"
 ROOT = Path(__file__).resolve().parents[1]
 KILLED_REINSTALL = """
 import os, signal, sys
@@ -49,6 +48,7 @@ def _old_install(install: ModuleType, tmp_path: Path) -> None:
     (claude / "settings.json").write_text(json.dumps({install.MANAGED_BY_KEY: install.MANAGED_BY_VALUE, "env": {}}))
     (state / "prod_bypass").mkdir()
     (state / "prod_bypass" / "session.flag").write_text("1")
+    (claude / "agents").symlink_to(source.parent)
 
 
 def _picture(install: ModuleType) -> dict[str, tuple[str, object]]:
@@ -128,7 +128,7 @@ def _cleaned(install: ModuleType) -> None:
         reinstall_snapshot._remove(path)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_forced_init_that_exits_after_the_clean_step_puts_the_old_install_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -143,7 +143,7 @@ def test_a_forced_init_that_exits_after_the_clean_step_puts_the_old_install_back
         install._clean_state_dir()
         assert not (install.CLAUDE_HOME / "settings.json").exists()
         assert not (install.AGENTIHOOKS_STATE_DIR / "prod_bypass").exists()
-        sys.exit(1)
+        raise SystemExit(1)
 
     with pytest.raises(SystemExit):
         run_init(_forced_init(monkeypatch, install, installed), install)
@@ -151,7 +151,7 @@ def test_a_forced_init_that_exits_after_the_clean_step_puts_the_old_install_back
     assert not reinstall_snapshot.snapshot_dir(install.AGENTIHOOKS_STATE_DIR).exists()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_killed_forced_reinstall_is_put_back_by_the_next_hook(tmp_path: Path) -> None:
     from hooks import hook_manager
     from hooks.context import claim_fence
@@ -175,7 +175,7 @@ def test_a_killed_forced_reinstall_is_put_back_by_the_next_hook(tmp_path: Path) 
     assert not reinstall_snapshot.snapshot_dir(state).exists()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_live_forced_reinstall_is_not_restored_under_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts import install, reinstall_snapshot
     from scripts.platform_compat import file_lock
@@ -193,7 +193,7 @@ def test_a_live_forced_reinstall_is_not_restored_under_it(monkeypatch: pytest.Mo
     assert _picture(install) == before
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_finished_forced_init_leaves_no_snapshot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts import install, reinstall_snapshot
     from scripts.init_reporter import run_init
@@ -213,7 +213,7 @@ def test_a_finished_forced_init_leaves_no_snapshot(monkeypatch: pytest.MonkeyPat
     assert reinstall_snapshot.recover(state) == 0
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_bad_manifest_or_failing_restore_still_lets_the_hook_reach_its_handler(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -235,7 +235,7 @@ def test_a_bad_manifest_or_failing_restore_still_lets_the_hook_reach_its_handler
     assert _hook(hook_manager, claim_fence).called
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_missing_item_leaves_the_current_files_untouched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts import install, reinstall_snapshot
 
@@ -251,7 +251,7 @@ def test_a_missing_item_leaves_the_current_files_untouched(monkeypatch: pytest.M
     assert (reinstall_snapshot.snapshot_dir(state) / "manifest.broken").exists()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_kill_while_the_snapshot_is_written_restores_nothing_and_harms_nothing(tmp_path: Path) -> None:
     from scripts import install, reinstall_snapshot
 
@@ -264,7 +264,7 @@ def test_a_kill_while_the_snapshot_is_written_restores_nothing_and_harms_nothing
     assert _picture(install) == before
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_kill_during_the_restore_is_finished_by_the_next_hook(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -284,7 +284,7 @@ def test_a_kill_during_the_restore_is_finished_by_the_next_hook(
     assert not [path for path in displaced.rglob("*") if path.is_file() or path.is_symlink()]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -314,7 +314,7 @@ def test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler(
     assert (state / "logs" / "reinstall-restore.log").read_text().count("daemon start refused") == 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_files_changed_after_the_kill_end_up_in_the_displaced_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -336,12 +336,52 @@ def test_files_changed_after_the_kill_end_up_in_the_displaced_folder(
     assert folder.stat().st_mode & 0o777 == 0o700
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_busy_reinstall_lock_stops_init_with_its_holder_named(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import install, reinstall_snapshot
     from scripts.init_reporter import run_init
 
-    monkeypatch.setattr(reinstall_snapshot, "LOCK_WAIT_S", 0)
+    monkeypatch.setattr(reinstall_snapshot, "LOCK_WAIT_S", 0.2)
     with reinstall_snapshot._held(install.AGENTIHOOKS_STATE_DIR, 0):
         with pytest.raises(SystemExit, match=f"another agentihooks reinstall holds .*pid {os.getpid()}"):
             run_init(Namespace(force=False), install)
+
+
+@pytest.mark.feature("forced-reinstall-restores-old-install")
+def test_a_running_daemon_is_recorded_and_started_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import install, mcp_daemon, reinstall_snapshot
+
+    state = install.AGENTIHOOKS_STATE_DIR
+    monkeypatch.setattr(
+        mcp_daemon,
+        "status",
+        lambda: SimpleNamespace(running=True, live_transport="", configured_transport="http"),
+    )
+    monkeypatch.setattr(mcp_daemon, "read_pidfile", lambda: {"argv": ["/venv/bin/python", "-m", "hooks.mcp"]})
+    daemon = reinstall_snapshot._running_daemon()
+    assert daemon == {
+        "transport": "http",
+        "python": "/venv/bin/python",
+        "cwd": str(Path(mcp_daemon.__file__).resolve().parents[1]),
+    }
+    started: list[tuple[str, str, str, bool]] = []
+
+    def ensure_running(transport: str, python: str, cwd: str, *, restart: bool) -> SimpleNamespace:
+        started.append((transport, python, cwd, restart))
+        return SimpleNamespace(detail="started", running=True)
+
+    monkeypatch.setattr(mcp_daemon, "ensure_running", ensure_running)
+    reinstall_snapshot.start_daemon(state, daemon)
+    assert started == [("http", "/venv/bin/python", daemon["cwd"], False)]
+    assert '"daemon": "started"' in (state / "logs" / "reinstall-restore.log").read_text()
+
+
+@pytest.mark.feature("forced-reinstall-restores-old-install")
+def test_a_platform_without_fcntl_runs_the_reinstall_unlocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import install, reinstall_snapshot
+
+    monkeypatch.setattr(reinstall_snapshot, "fcntl", None)
+    ran: list[bool] = []
+    assert reinstall_snapshot.run(install.AGENTIHOOKS_STATE_DIR, lambda: ran.append(True)) == 0
+    assert ran == [True]
+    assert not (install.AGENTIHOOKS_STATE_DIR / "reinstall-snapshot.lock").exists()

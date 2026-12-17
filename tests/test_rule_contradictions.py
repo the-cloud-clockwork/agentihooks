@@ -34,7 +34,10 @@ def _text(relative: str) -> str:
 @pytest.mark.feature("local-tests-while-troubleshooting")
 def test_no_text_promises_local_tests_while_troubleshooting() -> None:
     assert (
-        _hits(r"touched tests may run locally|troubleshooting mode opens them|While troubleshooting, touched tests")
+        _hits(
+            r"touched tests may run locally|troubleshooting mode opens them|While troubleshooting, touched tests"
+            r"|ALLOW_LOCAL_TEST_RUN=true` or while troubleshooting|except touched tests while troubleshooting"
+        )
         == []
     )
     assert "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs." in _text(

@@ -52,7 +52,7 @@ receiving a fleet base does not mean every role receives every manifesto.
 | Area | Review requirement |
 |---|---|
 | Findings | Cite the documented rule that is broken or quote the specification line the change misses. Back the finding with code or observed output. |
-| Tests | Run tests and mutation in CI and the lab. A local run requires the user's explicit `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` opt in, except touched tests while troubleshooting. |
+| Tests | Run tests and mutation in CI and the lab. A local run requires the user's explicit `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` opt in. |
 | Size and code style | Treat a changed unit beyond the Development manifesto's size limits, a prohibited comment or a missing signature annotation as a finding. |
 | Feature map | Read `feature-map.json` first. Report touched behavior without a test and mapped tests that were deleted, skipped or lost their `@pytest.mark.feature` marker. |
 | Recurring defects | An upheld finding about a recurring pattern closes with a lint rule, a Semgrep rule with red and clean fixtures, or a test in the same pull request. Semgrep rules belong in `.semgrep-incidents` or `.semgrep/features`. |

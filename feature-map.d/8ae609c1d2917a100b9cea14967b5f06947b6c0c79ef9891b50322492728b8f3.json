@@ -15,6 +15,8 @@
     "tests/test_reinstall_snapshot.py::test_a_kill_during_the_restore_is_finished_by_the_next_hook",
     "tests/test_reinstall_snapshot.py::test_files_changed_after_the_kill_end_up_in_the_displaced_folder",
     "tests/test_reinstall_snapshot.py::test_a_busy_reinstall_lock_stops_init_with_its_holder_named",
-    "tests/test_reinstall_snapshot.py::test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler"
+    "tests/test_reinstall_snapshot.py::test_a_daemon_start_that_raises_still_discards_and_reaches_the_handler",
+    "tests/test_reinstall_snapshot.py::test_a_running_daemon_is_recorded_and_started_again",
+    "tests/test_reinstall_snapshot.py::test_a_platform_without_fcntl_runs_the_reinstall_unlocked"
   ]
 }
