@@ -264,6 +264,7 @@ source ~/.bashrc
 | `enforcements.json` | Operator-defined enforcement rules |
 | `broadcast.json` | Active broadcasts |
 | `enforcement_counters.json` | Per-session counters (reset naturally) |
+| `enforcement_delivery_state.json` | Rules each live session was already told; cleared per session at compaction and session end |
 | `quota-accounts/` | Quota tracking config |
 | `known-mcp-servers.json` | MCP server registry |
 | `brain-feed/`, `brain-outbox/`, `brain_adapter_hash.json` | Brain pipeline data |

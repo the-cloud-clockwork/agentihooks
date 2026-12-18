@@ -1,0 +1,10 @@
+{
+  "id": "forced-install-keeps-the-told-list",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The clean step of agentihooks init --force leaves the enforcement told list, enforcement_delivery_state.json, in place, so a live session is not told every rule again after a forced install; the broadcast delivery state is still removed.",
+  "seam": "scripts.install._clean_state_dir over scripts.reinstall_snapshot.STATE_FILES, read back through hooks.context.enforcement._load_delivery_state",
+  "tests": [
+    "tests/test_reinstall_snapshot_fixes.py::test_a_forced_install_clean_step_keeps_the_told_list"
+  ]
+}
