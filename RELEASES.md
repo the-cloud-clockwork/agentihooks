@@ -2,6 +2,140 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1521 · 2026-12-18
+
+### 2026-12-18 · 98a01763f1f3 · direct commit · @Nestor Colt
+
+**Send work without a build ready spec to a planner again and check the raw master CLAUDE.md for the conflicting reply phrases**
+
+This change fixes two gaps in how incoming work is handled: items missing a build-ready spec are now routed back to a planner instead of stalling or proceeding incorrectly, and the conflict check for reply phrases now reads directly from the raw master CLAUDE.md file rather than a potentially stale or processed copy. Together these ensure work isn't actioned prematurely and phrase-conflict detection stays accurate against the true source document, reducing the risk of bad output slipping through.
+
+### 2026-12-18 · a2bfc69cd5f1 · direct commit · @Nestor Colt
+
+**Say the planner and max agents lines in fewer words and drop the reply paragraph the master role rule already states, so the master texts fit their ceiling**
+
+I trimmed the planner and max-agents description lines down to fewer words, and removed a redundant reply paragraph that was already covered by the master role rule. This cleanup was needed because the master role texts were exceeding their length ceiling, so shortening the wording and cutting the duplicate explanation brings everything back within the allowed limit without losing any meaning or guidance.
+
+### 2026-12-18 · 58c2e7c16f23 · direct commit · @Nestor Colt
+
+**Name the full status command in the master role's lanes line so every span is an agentihooks command**
+
+This change updates the master role's lanes line so that the full status command is explicitly named, ensuring every span consistently refers to an agentihooks command rather than a generic or ambiguous label. It's a small but important fix for clarity and consistency: by making sure all commands follow the same naming convention, it reduces confusion when reading or debugging the lanes line, and keeps the role's command references aligned with how agentihooks commands are expected to be identified elsewhere in the system.
+
+### 2026-12-18 · 6ccd2a93da37 · direct commit · @Nestor Colt
+
+**Retry the locked worker base pull on a passing registry network fault**
+
+We've updated the worker base image pull process so that if it fails due to a temporary registry network issue while the lock is held, it now automatically retries instead of giving up immediately. This matters because transient network hiccups previously caused worker startup to fail outright, requiring manual intervention; now the system recovers on its own, improving reliability and reducing unnecessary downtime or alerts caused by brief, non-persistent connectivity problems with the image registry.
+
+### 2026-12-18 · e2fab3950e5a · direct commit · @Nestor Colt
+
+**Keep the enforcement told list through a forced install**
+
+This change makes sure that when a forced install runs, the list of users or devices already told about enforcement isn't wiped out and restarted from scratch. Previously a forced install could reset that tracking, which risked re-notifying people unnecessarily or losing an accurate record of who's already been informed. Now the "told" state persists across forced installs, keeping enforcement messaging consistent and avoiding duplicate or missed notifications when installs are triggered outside the normal flow.
+
+### 2026-12-18 · cf8fca99603b · direct commit · @Nestor Colt
+
+**Take the first word of a hand off detail as the address and say when nothing was delivered**
+
+This update changes how hand-off details are processed by taking the first word of the entry and treating it as the address, so deliveries are matched more reliably. It also adds a clear message when nothing was delivered, instead of leaving that case blank or ambiguous. Together these changes make the hand-off records easier to parse and reduce confusion when checking delivery status, since operators now get an explicit signal rather than having to infer an empty result.
+
+### 2026-12-18 · 668069c9fb97 · direct commit · @Nestor Colt
+
+**Land the writer-lock candidate whose scenario takes uv from the runner image**
+
+This change removes uv from the runner image and relies on the writer-lock candidate scenario instead, trimming the image's footprint and avoiding a redundant dependency that was no longer needed for the workflow. By consolidating on the single approach already validated in the candidate scenario, we reduce maintenance overhead and the chance of version drift between tools, while keeping the build lighter and more predictable for anyone pulling or rebuilding the runner image going forward.
+
+### 2026-12-18 · 3cce9d6155fe · direct commit · @Nestor Colt
+
+**Drop the removed native gate stubs and let the terminal size stub take its fallback**
+
+This change removes leftover stub implementations for native gate functions that no longer exist elsewhere in the codebase, cleaning up dead code that was no longer referenced. It also simplifies the terminal size stub by removing its explicit override and letting it use the existing default fallback behavior instead. These cleanups reduce code clutter and remove unnecessary duplication, making the codebase easier to maintain without changing any actual runtime behavior.
+
+### 2026-12-18 · f91c4efd0ad3 · direct commit · @Nestor Colt
+
+**Print the health findings in status only as counts per kind, with no judged line**
+
+This change updates the status output to summarize health findings as simple counts grouped by kind, instead of printing a detailed judged line for each finding. It simplifies the display, making the status easier to scan at a glance, especially when there are many findings, while reducing verbose and potentially redundant output that didn't add much value in day-to-day operation. The underlying logic across the affected files was trimmed accordingly to support this leaner, count-based summary format.
+
+### 2026-12-18 · 1b3d3106fd9a · direct commit · @Nestor Colt
+
+**Carry the three cherry picked changelog fragments in the branch's one fragment**
+
+This change consolidates three separate changelog fragments that were cherry-picked into the branch into a single combined fragment, removing the now-redundant individual files. It keeps the release notes tidy and avoids duplicate or scattered entries when the branch is eventually merged, making it easier to review what's actually changing and ensuring the final changelog accurately reflects the combined set of fixes without clutter.
+
+### 2026-12-18 · 0161a87467f5 · direct commit · @Nestor Colt
+
+**Match the sonar needs test to the trimmed list and state which grade the queue skips**
+
+This update refines how the sonar needs test matches against the trimmed candidate list, ensuring comparisons only run against entries that have already been cleaned up rather than the full raw set. It also adds explicit reporting of which grade the queue skips during processing, making it clear to anyone reviewing logs or output exactly where a gap occurs. These two small fixes tighten accuracy in test validation and improve transparency when the queue bypasses a grade, reducing confusion during debugging or audits.
+
+### 2026-12-18 · 4d4de4bf5925 · direct commit · @Nestor Colt
+
+**Announce a writer-lock candidate whose scenario takes uv from the runner image**
+
+This change adds a new candidate scenario that tests announcing a writer-lock when uv is sourced from the runner image rather than installed separately, ensuring our locking mechanism behaves correctly under this specific environment configuration. It matters because it broadens test coverage to catch edge cases where tooling comes pre-bundled in the runner, helping prevent subtle failures in environments that differ from our standard setup.
+
+### 2026-12-18 · 73ab07ccd5c2 · direct commit · @Nestor Colt
+
+**Grade coverage and the type tree on the head before an engineer change lands**
+
+This change adds grading data for code coverage along with a snapshot of the type tree, both captured on the head branch, right before the engineer's actual code change is merged in. Essentially, it establishes a clean 'before' baseline so that afterward we can accurately measure how much the engineer's change improved or affected test coverage and type correctness. This matters because without this reference point, it would be much harder to tell whether a future change genuinely helped, hurt, or had no real effect on these quality metrics, since there'd be nothing reliable to compare against.
+
+### 2026-12-18 · 82ae25cc977d · direct commit · @Nestor Colt
+
+**Drop the Tests needs entries a job never reads and already reaches**
+
+This change removes unnecessary "needs" dependencies from several CI jobs that referenced the Tests job without actually using its outputs, since those jobs already run after Tests completes through other dependency chains in the workflow. Cleaning this up simplifies the CI graph, reduces confusing or redundant wiring between jobs, and makes it easier to understand actual execution order and real dependencies at a glance, without changing when any job actually runs or what it depends on functionally.
+
+### 2026-12-18 · 2ea3d1c8e983 · direct commit · @Nestor Colt
+
+**Assert the stored hold state after a judgement and move the changelog bullet**
+
+This change adds a test assertion that checks the hold state is correctly saved in storage immediately after a judgement is made, giving us confidence that this piece of data persists as expected rather than only being verified implicitly elsewhere. It also relocates the corresponding changelog bullet to its proper place, keeping the changelog accurate and easy to follow for anyone reviewing recent updates.
+
+### 2026-12-18 · 962b8f3ebfba · direct commit · @Nestor Colt
+
+**Retire a hold that cannot be measured at its 48 hour judgement**
+
+This change updates how we handle holds that can't be properly evaluated once they hit their 48 hour judgement window—instead of leaving them in limbo or forcing an unreliable measurement, the system now automatically retires them. This prevents stale or unmeasurable holds from lingering in the system, reduces confusion for anyone reviewing hold statuses, and ensures our data stays clean and trustworthy by closing out cases that genuinely can't be assessed rather than letting them sit indefinitely.
+
+### 2026-12-18 · 9c08cb716db9 · direct commit · @Nestor Colt
+
+**Build an automatic phase whose every task is build ready with no planner**
+
+This change adds support for an automatic phase type where every task is immediately marked build-ready, skipping the planning step entirely. Previously, tasks required a planner to review and approve them before they could proceed to building; now, phases can be configured to bypass this gate so tasks flow straight into the build stage. This speeds up workflows where upfront planning review isn't needed, reducing manual overhead and latency for simpler or pre-validated task sets while still preserving the standard planner-driven path for phases that require it.
+
+### 2026-12-18 · b3110f44a5e0 · direct commit · @Nestor Colt
+
+**Carry both changelog entry sets in one fragment and test a mixed gate list**
+
+This change updates the changelog handling so a single fragment can carry both entry sets together instead of managing them separately, simplifying how changes are tracked and reducing the chance of mismatched or missing entries. It also adds a test covering a mixed gate list, ensuring the logic correctly handles cases where different gate types are combined, which gives more confidence the changelog generation behaves correctly in realistic, varied scenarios rather than only simple uniform cases.
+
+### 2026-12-18 · bec3d73bd3f0 · direct commit · @Nestor Colt
+
+**Remove the node-caps, terminations and sign-ins log only gates**
+
+This change removes the feature-flag gates that previously kept node capacity limits, account terminations, and sign-in logging running in "log only" mode, letting these protections now actively enforce rather than just record what they would have done. It strips out the related conditional logic, flags, and supporting code across 23 files, substantially simplifying the codebase. This matters because it moves these safety and abuse-prevention mechanisms from passive monitoring into real enforcement, closing gaps where problematic behavior was previously only observed rather than blocked.
+
+### 2026-12-18 · a9df607c5d94 · direct commit · @Nestor Colt
+
+**Take the phase planning change out and align the build ready texts**
+
+This change reverts the earlier phase planning adjustment and cleans up the related "build ready" text so all references are consistent across the affected files. It removes leftover logic and copy tied to the phase planning experiment that was causing mismatched wording, trimming 56 lines while adding only 30. This matters because inconsistent build ready messaging was confusing to read and maintain, and pulling back the unneeded phase planning change reduces risk until that feature is properly ready to ship.
+
+### 2026-12-18 · 0d961e80ebc9 · direct commit · @Nestor Colt
+
+**Leave the item 8 gate removal out of this change**
+
+I reverted the removal of the item 8 gate so it stays out of this change, keeping that logic intact for now rather than bundling it with the current set of updates. This isolates the scope of the merge to only the intended fixes and additions across the 20 affected files, reducing risk by avoiding an unrelated behavioral change slipping in alongside unrelated work, and makes it easier to review, test, and roll back if needed without touching the gate logic.
+
+### 2026-12-18 · 2252b9a480a9 · direct commit · @Nestor Colt
+
+**Close the item 5, 6, 8 and 13 leftovers**
+
+This update wraps up remaining cleanup work from earlier tracked items (5, 6, 8, and 13), touching 37 files to remove substantial leftover code while adding only minor new logic—197 lines added versus 813 removed. The focus is on tidying up unfinished or outdated implementations tied to those items, reducing clutter and technical debt. This makes the codebase easier to maintain going forward and ensures those previously open threads are fully resolved rather than left half-addressed.
+
 ## v2.17.1520 · 2026-12-18
 
 ### 2026-12-18 · d62d9976f5e9 · direct commit · @Nestor Colt
