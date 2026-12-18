@@ -1,0 +1,10 @@
+{
+  "id": "worker-rejection-fixtures-resend-their-files",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "Each worker image rejection fixture (missing-checksum, unsupported-architecture, mismatched-binary) stamps the rewritten versions.lock and herdr.json with its own clock independent modification time, so the build context sync always resends them and each rejection build runs on its own fixture even on a work folder with one second file timestamps.",
+  "seam": "the rejection fixture writer in docker/swarm-node/smoke.sh, run by the worker image jobs of swarm-node-smoke.yml, test.yml and proofs.yml",
+  "tests": [
+    "tests/test_worker_image_rejection_fixtures.py::test_every_rejection_fixture_differs_in_size_or_whole_second_time"
+  ]
+}

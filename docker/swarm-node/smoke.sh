@@ -182,7 +182,7 @@ docker build --network none --build-arg WORKER_IMAGE="$image" \
     -f "$context/docker/swarm-node/rejection.Dockerfile" "$context" > "$output/valid-lock.log" 2>&1
 for rejection in missing-checksum unsupported-architecture mismatched-binary; do
     python3 - "$context/docker/swarm-node/versions.lock" "$rejection" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 path=Path(sys.argv[1])
 original=path.with_suffix('.original')
@@ -202,6 +202,9 @@ else:
     shared['artifact']['sha256']='0'*64
 policy.write_text(json.dumps(shared))
 path.write_text(json.dumps(lock))
+stamp=1+['missing-checksum','unsupported-architecture','mismatched-binary'].index(sys.argv[2])
+os.utime(policy,(stamp,stamp))
+os.utime(path,(stamp,stamp))
 PY
     if docker build --network none --build-arg WORKER_IMAGE="$image" \
         -f "$context/docker/swarm-node/rejection.Dockerfile" \
