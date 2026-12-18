@@ -1280,7 +1280,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_const",
         const="yes",
         default="",
-        help="contract: done needs a feature map entry naming a Semgrep rule, a smoke test and a regression test",
+        help="contract: marks the task as a regression fix; done checks nothing more for it",
     )
     task.add_argument(
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"

@@ -124,3 +124,17 @@ def test_no_text_holds_the_tick_to_a_minute() -> None:
 def test_no_text_blocks_a_pull_request_into_dev() -> None:
     assert _hits(r"PRs to branches other than main are now blocked|Dev work pushes directly, no PR needed") == []
     assert "a PR into `dev`, `main`, `master` or `v1` needs no signal" in _text("docs/pillars/guardrails.md")
+
+
+@pytest.mark.feature("regression-contract-marks-only-text")
+def test_no_text_asks_a_regression_task_for_more_than_its_test_and_feature_map_entry() -> None:
+    assert (
+        _hits(
+            r"done needs a feature map entry naming a Semgrep rule|A task with the regression contract; optional otherwise"
+        )
+        == []
+    )
+    assert "marks the task as a regression fix; done checks nothing more for it" in _text(
+        "scripts/swarm_ledger/ledger.py"
+    )
+    assert "Optional for every origin, the regression contract included" in _text("docs/reference/feature-map.md")
