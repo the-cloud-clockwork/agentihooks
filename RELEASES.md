@@ -2,6 +2,92 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1517 · 2026-12-18
+
+### 2026-12-18 · 4e9f04a565fa · direct commit · @Nestor Colt
+
+**Cover a stalled pass whose process group is already gone**
+
+This change adds handling for the case where a stuck or stalled pass tries to stop its process, but the process group has already exited or disappeared on its own. Previously this scenario could cause an unhandled error or leave cleanup incomplete when the system attempted to signal a nonexistent process group. Now the code gracefully detects and tolerates this situation, ensuring cleanup logic continues reliably instead of crashing or hanging, which makes the pass lifecycle more robust against race conditions between our own termination attempts and the operating system reaping the process first.
+
+### 2026-12-17 · a6fc14664c11 · direct commit · @Nestor Colt
+
+**Type the MCP daemon pidfile record, snapshot manifest items and lock generator**
+
+This change adds explicit type annotations to the MCP daemon pidfile record, the items produced when snapshotting a manifest, and the lock generator, replacing loosely typed or implicit values with precise types. It's a small, low-risk cleanup that improves code clarity and lets type checkers catch mistakes earlier, making the daemon and manifest-handling logic easier to maintain and less prone to subtle bugs as the codebase evolves.
+
+### 2026-12-17 · 7ebc0a152dd4 · direct commit · @Nestor Colt
+
+**Keep a good install and never restore blind or forever after a forced reinstall**
+
+This update makes the system remember a known-good installation so it can recover intelligently instead of blindly restoring old data or getting stuck permanently after a forced reinstall. Previously, a forced reinstall could leave the system unable to recover properly or could trigger restoring outdated or incorrect state. Now, it tracks a verified good install point, allowing safer, smarter recovery decisions, reducing the risk of data loss, repeated failures, or indefinite broken states after reinstall events, and improving overall reliability of the upgrade and recovery process.
+
+### 2026-12-17 · 1f7144bb4c0e · direct commit · @Nestor Colt
+
+**Check only the progress paths the idle test names, not the whole tmp folder**
+
+This change narrows the idle test's file check so it only inspects the specific progress paths associated with the tests being named, rather than scanning the entire tmp folder. This makes the test faster and more reliable, since it avoids picking up unrelated leftover files in tmp that could cause false positives or flaky failures, and ensures the check accurately reflects the state of only the relevant test runs.
+
+### 2026-12-17 · 4c97521691b5 · direct commit · @Nestor Colt
+
+**Let a tick pass run until it finishes and stop only one without progress**
+
+This change updates how tick passes are managed: instead of forcibly cutting off a tick pass mid-run, the system now lets a running pass complete fully, and only halts a pass once it detects no further progress is being made. This prevents premature interruptions that could leave work half-finished or inconsistent, while still allowing the system to stop cleanly when a pass is genuinely stuck. The result is more reliable processing with fewer edge cases around partial state, at the cost of slightly more complex control logic across the affected files.
+
+### 2026-12-17 · 183c70547872 · direct commit · @Nestor Colt
+
+**Treat a zero median as no measurement and make every hold register its number**
+
+This update fixes how we handle sensor readings and hold tracking. Previously a median reading of zero was treated as a valid measurement, which could skew results or trigger false actions; now it's correctly recognized as "no data" so the system won't act on bad input. Additionally, every hold now gets properly registered with its own number, ensuring each one is tracked individually and nothing gets lost or merged incorrectly. Together these changes make the system more reliable and reduce the risk of errors caused by missing or misread data.
+
+### 2026-12-17 · 4cad6a70e5d6 · direct commit · @Nestor Colt
+
+**Report the session model only from the main chain's hook calls**
+
+This change ensures that the session model is only reported during the main chain's hook calls, preventing duplicate or incorrect reporting when multiple chains trigger the same hooks. Previously, nested or secondary chains could also emit session model data, leading to redundant updates or inconsistent state tracking. By restricting reporting to the primary chain, we guarantee a single source of truth for session model information, improving reliability of downstream consumers that rely on this data and reducing the risk of race conditions or conflicting reports during complex multi-chain execution flows.
+
+### 2026-12-17 · 158b9295e9ef · direct commit · @Nestor Colt
+
+**Drop the last item 12 leftovers from package skills, the seat cron and docs**
+
+This change finishes cleaning up leftover references to "item 12" across the codebase, removing stale entries from package skills, the seat scheduling cron job, and associated documentation. These remnants were no longer relevant but had been left behind from earlier work, creating confusion and clutter. Tidying them up ensures the skills list, cron configuration, and docs accurately reflect the current state of the system, reducing the risk of someone relying on outdated or dead references going forward.
+
+### 2026-12-17 · 96031740c3f8 · direct commit · @Nestor Colt
+
+**Drop the swarm guide's promise of local tests while troubleshooting**
+
+I removed the line in the swarm troubleshooting guide that told users to run local tests as a diagnostic step. That instruction was misleading since local tests don't actually help diagnose swarm-specific issues and could send people down an unproductive path while debugging. The documentation now better reflects what's actually useful for troubleshooting swarm problems, reducing confusion for anyone following the guide.
+
+### 2026-12-17 · 74db148a2d35 · direct commit · @Nestor Colt
+
+**Cover every new reinstall line and drop the last troubleshooting exception text**
+
+This update adds test coverage for every new reinstall log line we introduced, ensuring each scenario is properly validated and won't silently break in the future. It also removes the final leftover troubleshooting exception text that was no longer needed, cleaning up stale messaging. Together these changes tighten confidence in the reinstall flow and simplify error output, reducing confusion for anyone debugging install issues going forward.
+
+### 2026-12-17 · fd667364ffce · direct commit · @Nestor Colt
+
+**Discard the snapshot before a detached daemon start and skip restored files**
+
+This change ensures that when a daemon starts in detached mode, any previously saved snapshot state is discarded first, preventing stale data from a prior run from interfering with the fresh start. It also updates the file-handling logic to skip files that were already restored from a snapshot, avoiding redundant processing or accidental overwrites. Together these fixes make daemon restarts more reliable and predictable, reducing the risk of corrupted state or duplicate work when the process is relaunched in the background.
+
+### 2026-12-17 · 13ffa657aad3 · direct commit · @Nestor Colt
+
+**Make the reinstall restore fail open, displace, and never lose files**
+
+This change makes the reinstall restore process fail open instead of fail closed: if restoring a file would overwrite something or run into trouble, it now displaces the conflicting file rather than silently skipping or discarding it, so no user data is ever lost during a reinstall. It matters because previous behavior risked quietly dropping files on conflicts, whereas this update guarantees that every file either gets restored cleanly or is safely moved aside for recovery.
+
+### 2026-12-17 · 02fa9c3fdecf · direct commit · @Nestor Colt
+
+**Point the forced reinstall feature entry at its regressions phase**
+
+This change updates the feature catalog entry for forced reinstall so that it now correctly links to its regressions tracking phase instead of the previous incorrect phase reference. It's a small one-line fix, but it matters because an accurate phase link ensures anyone reviewing this feature's status or history is directed to the right regression data, preventing confusion or wasted time chasing stale or mismatched references during triage or audits.
+
+### 2026-12-17 · e4acfb5d0636 · direct commit · @Nestor Colt
+
+**Restore the old install when a forced reinstall does not finish**
+
+This change adds a safety net for forced reinstalls: if the new installation fails to complete partway through, the system now automatically restores the previous working install instead of leaving things broken. This matters because forced reinstalls previously risked leaving the application in a corrupted or unusable state if something went wrong mid-process, requiring manual recovery. With this fix, interrupted or failed reinstall attempts roll back cleanly, preserving the last known-good version and improving overall reliability during upgrades or repairs.
+
 ## v2.17.1516 · 2026-12-17
 
 ### 2026-12-17 · 79397ef4d3b8 · direct commit · @Nestor Colt
