@@ -23,8 +23,8 @@ ledger as orchestrator; the master does.
 
 - A full plan is a plan file a master or planner writes and publishes to the
   artifacts; every task built from it carries its slice.
-- A build ready spec, 40 words or more with a stated proof, a territory and
-  a named seam, goes straight to build; a master may write it, operator
+- A build ready spec, 40 words or more with a stated proof, a territory and,
+  for code and ci work, a named seam, goes straight to build; a master may write it, operator
   orders and follow ups included. Work with no spec, vague work or work wider
   than one pull request goes to a planner before any engineer claims it:
   follow the planners-first rule.

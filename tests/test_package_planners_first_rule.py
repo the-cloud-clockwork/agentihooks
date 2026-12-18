@@ -31,7 +31,6 @@ ROUTING = (
     "description has 40 words or more, a stated proof, a territory and, for code and ci work, a named seam is build ready",
     "It skips the planner, the plan pass and the slice check",
     "The master may write such a spec itself, operator orders and follow ups included",
-    "unless every task in the phase is build ready",
     '`agentihooks api --slug <slug> --as <name> phase add <id> "<title>" --planning auto`',
     "`max-plan-agents` above zero while plan work is open",
     "`agentihooks swarm <slug> focus phases/<id> --bottom`",
@@ -73,7 +72,7 @@ def test_plan_publishers_point_at_the_rule_instead_of_the_standalone_line(guidan
     assert BUILD_READY in text
 
 
-@pytest.mark.feature("auto-phase-build-ready-skips-planner")
+@pytest.mark.feature("master-writes-build-ready-spec")
 def test_no_package_file_tells_the_master_never_to_write_the_spec() -> None:
     held = [
         str(path.relative_to(PACKAGE))

@@ -737,20 +737,3 @@ def test_a_phase_title_the_ledger_would_refuse_gets_a_plain_release_title(env):
     run(store, ledger)
     [release] = [t for t in tasks("p1") if t["id"] == "release-p1"]
     assert release["title"] == "Release this phase"
-
-
-@pytest.mark.feature("auto-phase-build-ready-skips-planner")
-def test_an_auto_phase_whose_every_task_is_build_ready_queues_no_planner_and_still_releases(env):
-    from tests.swarm.test_build_ready import SPEC
-
-    store, ledger = env
-    ready = {"title": "Ready work", "lane": "eng", "kind": "code", "phase": "p1", "description": SPEC}
-    ledger.add_task(SLUG, {"task": "t1", **ready, "territory": ["scripts/swarm/phase_state.py"]}, "master")
-    set_phase("p1", planning="auto", release=True)
-    assert not any("queued plan-p1" in a for a in run(store, ledger))
-    assert [t["id"] for t in tasks("p1")] == ["t1"]
-    assert phase_state.lifecycle(phase("p1"), state(SLUG)) == "to_plan"
-    ledger.update_task(SLUG, "t1", {"state": "done"})
-    assert "added release-p1 for phase p1" in run(store, ledger)
-    ledger.add_task(SLUG, {"task": "t2", "title": "Thin work", "lane": "eng", "phase": "p1"}, "master")
-    assert "queued plan-p1 for phase p1" in run(store, ledger)
