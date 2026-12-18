@@ -1,0 +1,10 @@
+{
+  "id": "herdr-answer-matches-a-wrapped-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A startup prompt is answered once the pane's visible screen shows its text with every whitespace run, line breaks and indentation included, read as one space, so the development channels dialog that Claude wraps over two rows in a pane narrower than 46 columns still gets its Enter; the screen is read about once a second until the caller's own timeout, a failed read counts as not yet, and a prompt that never shows gets no key and False at that timeout.",
+  "seam": "herdr_host.answer in scripts/herdr_host.py, called by init_agent._answer_channel_warning for every Claude launch in a herdr pane",
+  "tests": [
+    "tests/test_herdr_host.py::test_answer_presses_enter_on_the_channels_dialog_wrapped_in_a_narrow_pane"
+  ]
+}
