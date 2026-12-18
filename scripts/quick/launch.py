@@ -217,7 +217,7 @@ def relaunch(
 
 def end_agent(name: str) -> None:
     """End the agent session called ``name`` and keep its herdr pane; whether it ended shows as the pane going bare."""
-    command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--keep-pane"]
+    command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--force-shared", "--keep-pane"]
     with contextlib.suppress(subprocess.TimeoutExpired):
         subprocess.run(command, capture_output=True, check=False, timeout=END_TIMEOUT_S)
 

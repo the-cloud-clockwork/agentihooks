@@ -230,7 +230,7 @@ def test_a_quick_pending_stop_schedules_the_close_then_relaunch_with_its_pane_ke
     args, kwargs = scheduled[0]
     assert args == (
         handoff_close.close_and_relaunch,
-        ["/bin/agentihooks", "terminate-agent", "4242", "--type", "any", "--keep-pane"],
+        ["/bin/agentihooks", "terminate-agent", "4242", "--type", "any", "--force-shared", "--keep-pane"],
         ["/bin/agentihooks", "quick", "relaunch", "eng-1", "--folder", str(tmp_path)],
         tmp_path / "handoff-close-4242-sid-1.claim",
     )

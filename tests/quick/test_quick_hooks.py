@@ -137,7 +137,7 @@ def test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches(monkeypat
     monkeypatch.setattr(handoff_close.shutil, "which", lambda name: "/bin/agentihooks")
     found = handoff_close.quick_pending(environ)
     assert found is not None and found.seat.seat == "eng-1"
-    close = "/bin/agentihooks terminate-agent 42 --type any --keep-pane"
+    close = "/bin/agentihooks terminate-agent 42 --type any --force-shared --keep-pane"
     assert handoff_close.close_command(42, keep_pane=True) == close.split()
     relaunch = handoff_close.relaunch_command(found)
     assert relaunch == [*"/bin/agentihooks quick relaunch eng-1 --folder".split(), str(tmp_path)]

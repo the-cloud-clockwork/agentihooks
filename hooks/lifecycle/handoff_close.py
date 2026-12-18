@@ -37,7 +37,15 @@ def handoff_record(pid: int, session_id: str) -> Path:
 
 def close_command(pid: int, keep_pane: bool = False) -> list[str]:
     exe = shutil.which("agentihooks") or "agentihooks"
-    return [exe, "terminate-agent", str(pid), "--type", "any", *(["--keep-pane"] if keep_pane else [])]
+    return [
+        exe,
+        "terminate-agent",
+        str(pid),
+        "--type",
+        "any",
+        "--force-shared",
+        *(["--keep-pane"] if keep_pane else []),
+    ]
 
 
 def quick_pending(environ: Mapping[str, str]) -> Member | None:
