@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from scripts.quick.member import find as find_member
 from scripts.quick.registry import PENDING
 
 CLOSE_ENV = "AGENTIHOOKS_HANDOFF_CLOSE_OLD"
+CLAIM_HOLD_S = 180
 
 
 def due(payload: dict, environ: dict, status: str) -> bool:
@@ -90,10 +92,16 @@ def _claim(pid: int, session_id: str) -> Path:
 
 
 def _claimed(pid: int, session_id: str) -> bool:
+    claim = _claim(pid, session_id)
     try:
-        os.close(os.open(_claim(pid, session_id), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        os.close(os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
-        return False
+        try:
+            if time.time() - claim.stat().st_mtime < CLAIM_HOLD_S:
+                return False
+            os.utime(claim)
+        except FileNotFoundError:
+            return False
     return True
 
 

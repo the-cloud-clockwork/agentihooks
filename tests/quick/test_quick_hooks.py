@@ -1,4 +1,6 @@
 import argparse
+import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -198,6 +200,24 @@ def test_a_failed_quick_close_releases_its_claim_logs_the_failure_and_the_next_s
     ]
     assert handoff_close.on_stop({"session_id": "sid-1"}) is True
     assert len(scheduled) == 2
+
+
+@pytest.mark.feature("quick-handoff-close-retries-after-a-failed-terminate")
+def test_a_claim_older_than_the_hold_is_taken_over_and_a_younger_one_still_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scheduled, _ = _failing_stop(monkeypatch, tmp_path, {"terminate-agent": 0, "quick": 0})
+    claim = tmp_path / "handoff-close-4242-sid-1.claim"
+    claim.touch()
+    young = time.time() - handoff_close.CLAIM_HOLD_S + 60
+    os.utime(claim, (young, young))
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is False
+    assert scheduled == []
+    stale = time.time() - handoff_close.CLAIM_HOLD_S - 1
+    os.utime(claim, (stale, stale))
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is True
+    assert len(scheduled) == 1
+    assert claim.stat().st_mtime > time.time() - 60
 
 
 @pytest.mark.feature("quick-handoff-close-retries-after-a-failed-terminate")
