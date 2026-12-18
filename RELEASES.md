@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1518 · 2026-12-18
+
+### 2026-12-18 · c1057c8e7dbf · direct commit · @Nestor Colt
+
+**State what the merge pass step and the paired load grade do**
+
+This update clarifies the labeling for the merge pass step and its paired load grade so it's clear what each one represents in the process. Previously the naming may have been ambiguous, making it harder to track which step corresponds to which load grade. By explicitly stating this pairing, the change improves readability and reduces the chance of misinterpretation when reviewing or debugging the pipeline, without altering any underlying logic or behavior.
+
+### 2026-12-18 · 68e46a1c6f34 · direct commit · @Nestor Colt
+
+**Stop promising a Semgrep rule and a smoke test for a regression task**
+
+This change removes the promise of an automatic Semgrep rule and a smoke test for a regression task, since those deliverables weren't actually being produced and were misleading expectations. Instead, the task now accurately describes what it does and leaves rule and test creation as manual follow-up steps. This matters because it keeps documentation honest and prevents confusion or false confidence that automated safeguards exist when they don't.
+
+### 2026-12-18 · b1a36c4c7c52 · direct commit · @Nestor Colt
+
+**Align rule and doc texts with the operator's item 12 rulings**
+
+This change updates the wording in both the rule definitions and their accompanying documentation to match the specific judgments you've made on item 12, ensuring that what the system enforces and what it describes to users are consistent with each other. Previously these texts had drifted apart, which could confuse anyone reading the docs while relying on the rule's actual behavior; now they reflect your intended rulings accurately across all affected files.
+
+### 2026-12-18 · ae85eec605d9 · direct commit · @Nestor Colt
+
+**Set the ledger load read margin from fifteen same code pairs**
+
+This change updates how the ledger determines its load read margin by calibrating it from fifteen matched code pairs instead of relying on a fixed or less-tested value. By basing the margin on this broader, verified sample set, the system gets a more reliable threshold for reading ledger loads, reducing the risk of misreads or inconsistent behavior under varying conditions. This matters because it improves the accuracy and robustness of ledger operations, which are critical for maintaining data integrity across the project.
+
+### 2026-12-18 · 1c1900fae62e · direct commit · @Nestor Colt
+
+**Grade the ledger load read server CPU against the base run beside it**
+
+This change adds a performance check that compares server-side CPU usage during ledger load read tests against a paired baseline run, rather than evaluating results in isolation. By grading each load test alongside its corresponding base run, we get a more reliable signal on whether CPU regressions are due to actual code changes versus normal environmental noise, making performance test results more trustworthy and reducing false alarms from one-off runs.
+
 ## v2.17.1517 · 2026-12-18
 
 ### 2026-12-18 · 4e9f04a565fa · direct commit · @Nestor Colt
