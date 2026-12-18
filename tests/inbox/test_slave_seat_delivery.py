@@ -532,3 +532,73 @@ def test_direct_reroute_preserves_escalation_provenance(swarm: RedisStore) -> No
 
     assert reroute_item(swarm.redis, "swarm", FRONT, ref="inbox-escalation:unread") == FRONT
     assert reroute_item(swarm.redis, "swarm", FRONT, ref="scheduled:work") == SLAVE
+
+
+def _confirmed_slave_item(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, text: str) -> tuple[InboxStore, Item]:
+    from scripts.inbox import cli
+
+    inbox = InboxStore(swarm.redis, session_id="slave-session")
+    monkeypatch.setattr(cli, "connect", lambda: inbox)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-slave-1")
+    item = inbox.send("eng@abcdef-0001", FRONT, text)
+    assert item.address == SLAVE
+    assert inbox.deliver(item.id, "sw-slave-1") is not None
+    assert inbox.confirm(item.id, "sw-slave-1") is not None
+    return inbox, item
+
+
+@pytest.mark.feature("inbox-handoff-address-and-reason")
+def test_cli_handoff_with_words_after_the_seat_moves_the_item_and_keeps_the_words(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from scripts.inbox import cli
+
+    inbox, item = _confirmed_slave_item(swarm, monkeypatch, "ten minute check")
+    capsys.readouterr()
+    assert cli.main(["close", item.id, "handoff", FRONT, "doc", "check", "is", "yours"]) == 0
+    reason = f"handed off to {FRONT} doc check is yours"
+    assert json.loads(capsys.readouterr().out) == {"id": item.id, "state": "pending", "reason": reason}
+    moved = inbox.get(item.id)
+    assert (moved.address, moved.state, moved.reason) == (FRONT, "pending", reason)
+    assert [row.id for row in inbox.pending_mail("sw-master-1")] == [item.id]
+    assert inbox.open_mail("sw-slave-1") == []
+
+
+@pytest.mark.feature("inbox-handoff-address-and-reason")
+def test_cli_handoff_to_a_seat_without_a_receiver_says_nothing_was_delivered(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from scripts.inbox import cli
+
+    target = "eng-9@sw"
+    inbox, item = _confirmed_slave_item(swarm, monkeypatch, "ten minute check")
+    capsys.readouterr()
+    assert cli.main(["close", item.id, "handoff", target, "please", "take", "it"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["state"] == "handed_off"
+    assert printed["reason"] == f"handed off to {target} please take it"
+    assert printed["delivered"] is False
+    assert printed["note"] == f"nothing was delivered: {target} has no live receiver, so the item is only closed here"
+    assert inbox.get(item.id).address == SLAVE
+    assert inbox.pending_mail(target) == []
+
+
+@pytest.mark.feature("inbox-handoff-address-and-reason")
+def test_cli_handoff_to_an_agent_name_says_nothing_was_delivered(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from scripts.inbox import cli
+
+    inbox, item = _confirmed_slave_item(swarm, monkeypatch, "ten minute check")
+    capsys.readouterr()
+    assert cli.main(["close", item.id, "handoff", "sw-eng-1"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert (printed["state"], printed["reason"]) == ("handed_off", "handed off to sw-eng-1")
+    assert printed["delivered"] is False
+    assert inbox.get(item.id).state == "handed_off"
