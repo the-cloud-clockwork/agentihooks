@@ -153,10 +153,14 @@ def test_manifest_change_invalidates_the_stamp(env):
     assert env["calls"].read_text().count("x") > before
 
 
-def test_system_dep_is_reported_never_installed(env, capsys):
+@pytest.mark.feature("system-dependency-in-a-pane-message")
+def test_system_dep_is_reported_never_installed(env: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
     env["write"]([{"id": "gh", "kind": "system", "check": ["false"], "hint": "sudo apt install gh"}])
     assert deps_preflight.ensure(quiet=True) == deps_preflight.EXIT_MISSING_SYSTEM
-    assert "sudo apt install gh" in capsys.readouterr().err
+    err = " ".join(capsys.readouterr().err.split())
+    assert "gh is missing: install it in a pane you open, the operator only types the sudo password" in err
+    assert "sudo apt install gh" in err
+    assert "needs the operator" not in err
     assert not deps_preflight.installs_log().exists()
 
 

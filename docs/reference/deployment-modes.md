@@ -447,7 +447,7 @@ pods, so their tick is gated on the client mode. Only the scheduled ticks spawn 
 | Tick | Started by | Local client mode | Any other client mode |
 |---|---|---|---|
 | Command tick | `swarm start`, `pause`, `stop`, `reopen`, `restore` | Takes the controller lease and the tick lock, then runs a full pass | Returns `the controller tick spawns and reaps agents` and does nothing else |
-| Controller tick | `agentihooks controller run`, every `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` | Full pass under the controller lease | Full pass under the controller lease |
+| Controller tick | `agentihooks controller run`, its pass starts paced at least `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` apart; a pass runs until it finishes | Full pass under the controller lease | Full pass under the controller lease |
 | Host tick | `agentihooks swarm tick`, the scheduled workstation tick | Full pass under the controller lease | Full pass, except with `AGENTIHOOKS_DEPLOYMENT=distributed`, where it ticks no swarm |
 
 The client mode is the [Client mode resolution](#client-mode-resolution) rule on the environment alone (rules 4 to
@@ -491,7 +491,7 @@ moved the gate onto the shared client mode rule.
 |---|---|---|
 | A swarm command prints `the controller tick spawns and reaps agents` and no agent starts | The command ran outside local client mode | Wait for the controller's next pass, or check its log with `kubectl -n agentihooks-swarm logs deploy/agentihooks-swarm-controller` |
 | A workstation command prints the same line | `LEDGER_URL` is set with no `AGENTIHOOKS_DEPLOYMENT`, or the mode is not `local` | Set `AGENTIHOOKS_DEPLOYMENT=local` when the workstation runs the swarm engine; otherwise the controller ticks the swarm |
-| Agents still do not change after the controller's interval | No controller holds the swarm, or it serves another swarm | Check `controller.api.swarm` and `controller.hostSwarms` in [Configure the controller](#configure-the-controller) |
+| Agents still do not change after the controller's next pass | No controller holds the swarm, or it serves another swarm | Check `controller.api.swarm` and `controller.hostSwarms` in [Configure the controller](#configure-the-controller) |
 
 ## Serving a live swarm from a distributed controller
 
