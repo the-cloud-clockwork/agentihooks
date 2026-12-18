@@ -2,12 +2,12 @@
   "id": "swarm-hold-zero-median-unmeasured",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "A zero reading of a median hold metric (median hours open, median runs per merge) is no measurement: a window whose only merges went through the admin fast path reads 0.0, which no later window can move below, so a hold aimed down would always be retired on a false number. The first evaluation stores no baseline for it, a stored zero baseline is measured again instead of trusted, a zero reading after the hold keeps it unmeasured, and the hold stays live. A merged count of zero remains a real count.",
+  "behaviour": "A zero reading of a median hold metric (median hours open, median runs per merge) is no measurement: a window whose only merges went through the admin fast path reads 0.0, which no later window can move below, so a hold aimed down would always be retired on a false number. The first evaluation stores no baseline for it, a stored zero baseline is measured again instead of trusted, and a zero reading after the hold retires the hold as not measured. A merged count of zero remains a real count.",
   "seam": "scripts.swarm.hold_expiry.measured and evaluate",
   "tests": [
     "tests/swarm/test_hold_expiry.py::test_a_zero_median_is_no_measurement_and_a_zero_count_is",
     "tests/swarm/test_hold_expiry.py::test_a_zero_median_window_watches_with_no_baseline",
-    "tests/swarm/test_hold_expiry.py::test_a_stored_zero_median_baseline_is_measured_again_and_never_retires_the_hold",
+    "tests/swarm/test_hold_expiry.py::test_a_stored_zero_median_baseline_is_measured_again_before_the_hold_is_judged",
     "tests/swarm/test_hold_expiry.py::test_a_zero_median_after_the_hold_is_no_measurement_either"
   ]
 }
