@@ -585,10 +585,10 @@
       "id": "node-caps-named-import",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-node-caps-cpu",
-      "behaviour": "Invoking the node caps condition imports its gate without loading unrelated gate implementations, while retaining existing cap decisions and mutable gate registries.",
+      "behaviour": "Invoking a host gate imports that gate without loading unrelated gate implementations, while retaining mutable gate registries.",
       "seam": "scripts.gates.entry.main, _decide and HOST_GATES",
       "tests": [
-        "tests/gates/test_node_caps_cpu.py::test_node_caps_dispatch_imports_only_its_gate",
+        "tests/gates/test_node_caps_cpu.py::test_a_host_gate_dispatch_imports_only_its_gate",
         "tests/gates/test_node_caps_cpu.py::test_lazy_dispatch_preserves_the_default_intent_mode"
       ]
     },
@@ -608,7 +608,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2697",
       "behaviour": "A gate whose implementation cannot be imported, or a gate condition whose child cannot import the gates package, lets the call through, writes a fail-open row naming the registered gate, the import error and the interpreter on every failure, and raises one setup alert per gate per hour naming the gate and the interpreter; a failed alert frees its claim for the next failure, healthy gates keep their decisions and other condition failures keep the plain failed path.",
-      "seam": "scripts.gates.entry.main and native through _resolve; hooks.context.conditions.merge through hooks.context.gate_import.report; scripts.gates.import_failure.report writing scripts.gates.log rows and sending alert_raise through ResourceClient.send",
+      "seam": "scripts.gates.entry.main through _resolve;hooks.context.conditions.merge through hooks.context.gate_import.report; scripts.gates.import_failure.report writing scripts.gates.log rows and sending alert_raise through ResourceClient.send",
       "tests": [
         "tests/context/test_gate_import.py::test_a_condition_names_every_gate_it_runs_once",
         "tests/context/test_gate_import.py::test_a_condition_naming_several_gates_reports_each",
@@ -658,7 +658,6 @@
         "tests/gates/test_import_failure.py::test_simultaneous_claims_in_one_process_give_the_hour_once",
         "tests/gates/test_import_failure.py::test_the_alert_carries_its_whole_text_and_an_operation_id_through_a_bounded_client",
         "tests/gates/test_import_failure.py::test_the_alert_waits_a_full_hour_per_gate_whatever_the_error",
-        "tests/gates/test_import_failure.py::test_the_native_gate_lookup_fails_open_on_an_import_failure",
         "tests/gates/test_import_failure.py::test_the_gate_row_and_alert_claim_share_the_captured_failure_time",
         "tests/gates/test_import_failure.py::test_unwritable_gate_state_lets_the_call_through_and_names_both_misses",
         "tests/gates/test_runtime_executor.py::test_a_gate_module_the_entry_cannot_import_is_reported_once_by_the_child",
