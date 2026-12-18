@@ -283,7 +283,7 @@ def test_the_current_terminal_reads_the_process_streams(monkeypatch):
 
     monkeypatch.setattr(sys, "stdin", Stream(7))
     monkeypatch.setattr(sys, "stdout", Stream(9))
-    monkeypatch.setattr(claude_login.shutil, "get_terminal_size", lambda: os.terminal_size((80, 51)))
+    monkeypatch.setattr(claude_login.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((80, 51)))
     assert claude_login.Terminal.current() == claude_login.Terminal(7, 9, True, 51)
 
 
