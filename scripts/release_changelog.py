@@ -215,7 +215,7 @@ def ask_model(change: Change, url: str, access: dict[str, str], model: str, open
         secrets = [secret for secret in (value.removeprefix("Bearer ") for value in access.values()) if secret]
         reason = refusal_reason(error, secrets)
         raise ModelError(f"{model}: HTTP {error.code}: {reason}" if reason else f"{model}: HTTP {error.code}") from None
-    except (URLError, OSError) as error:
+    except (URLError, OSError, HTTPException) as error:
         raise ModelError(f"{model}: {type(error).__name__}") from None
     except (ValueError, KeyError, IndexError, TypeError):
         raise ModelError(f"{model}: unreadable response") from None
@@ -234,7 +234,10 @@ def write_entry(change: Change, ask: Callable[[Change], str]) -> str:
             print(f"#{change.number} attempt {attempt + 1}: {error}", file=sys.stderr)
     pull = f"#{change.number}" if change.number is not None else "direct commit"
     print(f"warning: {pull} published its title after {ATTEMPTS} failed attempts: {failure}", file=sys.stderr)
-    return " ".join(change.title.split())
+    title = " ".join(change.title.split())
+    if title and not MARKUP.search(title):
+        return title
+    return f"Pull request {change.number}." if change.number is not None else f"Direct commit {change.sha[:12]}."
 
 
 def render_release(tag: str, date: str, entries: list[tuple[Change, str]]) -> str:

@@ -2,9 +2,10 @@
   "id": "release-changelog-title-fallback",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/item01-changelog-never-fails",
-  "behaviour": "When both attempts to explain a change end in a model or gateway error or in markup, the release changelog publishes the pull request's title as its note and prints a stderr warning naming the pull request and the last failure; write_entry never raises, so the explain job never fails on one note.",
+  "behaviour": "When both attempts to explain a change end in a model or gateway error or in markup, the release changelog prints a stderr warning naming the pull request and the last failure and publishes the pull request's title as its note, or Pull request N when the title is empty or holds markup (Direct commit and the short hash without a pull request); write_entry never raises, so the explain job and the backfill never fail on one note.",
   "seam": "scripts.release_changelog.write_entry",
   "tests": [
-    "tests/test_release_changelog.py::test_write_entry_publishes_the_title_with_a_warning_after_two_failures"
+    "tests/test_release_changelog.py::test_write_entry_publishes_the_title_with_a_warning_after_two_failures",
+    "tests/test_release_changelog.py::test_write_entry_never_publishes_markup_or_an_empty_title"
   ]
 }

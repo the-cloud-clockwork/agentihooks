@@ -137,6 +137,36 @@ def test_write_entry_publishes_the_title_with_a_warning_after_two_failures(capsy
     )
 
 
+@pytest.mark.feature("release-changelog-title-fallback")
+@pytest.mark.parametrize(
+    ("number", "title", "note"),
+    [
+        (15940, "Fix ```the fence```", "Pull request 15940."),
+        (15941, "Allow <script> in titles", "Pull request 15941."),
+        (15942, "", "Pull request 15942."),
+        (None, "  ", "Direct commit aaaaaaaaaaaa."),
+    ],
+)
+def test_write_entry_never_publishes_markup_or_an_empty_title(
+    number: int | None, title: str, note: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def ask(change: rc.Change) -> str:
+        raise rc.ModelError("down")
+
+    assert rc.write_entry(_change(number, title=title), ask) == note
+    assert "failed attempts: down\n" in capsys.readouterr().err
+
+
+@pytest.mark.feature("release-changelog-truncated-body")
+def test_ask_model_turns_a_truncated_body_into_a_model_error() -> None:
+    class Truncated(_Response):
+        def read(self, *args: object) -> bytes:
+            raise IncompleteRead(b'{"choices"')
+
+    with pytest.raises(rc.ModelError, match="^sonnet: IncompleteRead$"):
+        rc.ask_model(_change(), "https://gw", ACCESS, "sonnet", lambda request, timeout: Truncated(b""))
+
+
 def test_previous_tag_orders_by_version_and_ignores_prereleases():
     tags = ["v2.17.9", "v2.17.10", "v2.17.100", "v2.17.11rc1", "latest", "v2.16.200"]
     assert rc.previous_tag("v2.17.100", tags) == "v2.17.10"

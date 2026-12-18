@@ -162,9 +162,11 @@ def test_no_text_asks_a_regression_task_for_more_than_its_test_and_feature_map_e
 
 
 @pytest.mark.feature("no-verdict-per-finding-text")
-def test_no_text_orders_a_verdict_on_every_new_finding() -> None:
-    assert _hits(r"gives every new one a verdict|The master gives every new one") == []
+def test_no_text_has_the_master_or_the_operator_judge_each_finding() -> None:
+    assert _hits(r"gives every new one a verdict|The master diagnoses them; the operator decides") == []
+    toolbelt = _text("profiles/package/skills/agentihooks-toolbelt/SKILL.md")
+    assert "Each kind is counted and the slave acts when a count rises." in toolbelt
     assert (
         "Health findings show as counts per kind; the slave acts on a rising count and no finding gets a verdict of "
-        "its own." in _text("profiles/package/skills/agentihooks-toolbelt/SKILL.md")
+        "its own." in toolbelt
     )

@@ -2,9 +2,9 @@
   "id": "no-verdict-per-finding-text",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/item09-no-finding-verdict",
-  "behaviour": "No shipped text tells the master to give every new health finding a verdict; the toolbelt skill says health findings show as counts per kind, the slave acts on a rising count and no finding gets a verdict of its own.",
+  "behaviour": "No shipped text has the master give every new health finding a verdict or the operator decide each one; the toolbelt skill says each kind is counted and the slave acts when a count rises, and that no finding gets a verdict of its own.",
   "seam": "profiles/package/skills/agentihooks-toolbelt/SKILL.md finding bullet",
   "tests": [
-    "tests/test_rule_contradictions.py::test_no_text_orders_a_verdict_on_every_new_finding"
+    "tests/test_rule_contradictions.py::test_no_text_has_the_master_or_the_operator_judge_each_finding"
   ]
 }
