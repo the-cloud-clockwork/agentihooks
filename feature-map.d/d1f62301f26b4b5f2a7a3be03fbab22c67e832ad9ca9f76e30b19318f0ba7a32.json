@@ -1,0 +1,10 @@
+{
+  "id": "master-writes-build-ready-spec",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item5-build-ready-spec",
+  "behaviour": "The planners first rule and the plan blocks of the master and planner texts say a build ready spec, 40 words or more with a stated proof, a territory and, for code and ci work, a named seam, goes straight to build and the master may write it; only work without a build ready spec goes to a planner, and no package text tells the master never to write the spec.",
+  "seam": "profiles/package/rules/planners-first.md and the plan blocks of the master, planner, swarm-master, swarm-planner, init-swarm and take-master texts",
+  "tests": [
+    "tests/test_package_planners_first_rule.py::test_no_package_file_tells_the_master_never_to_write_the_spec"
+  ]
+}

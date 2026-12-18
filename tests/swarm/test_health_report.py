@@ -13,16 +13,8 @@ FINDING = {
 }
 
 
-@pytest.mark.feature("swarm-health-false-positives")
-def test_the_false_positives_line_leads_the_findings() -> None:
-    counts = {"ceremony": {"false_positive": 2, "judged": 3}, "stale-claim": {"false_positive": 0, "judged": 1}}
+@pytest.mark.feature("swarm-status-no-judged-line")
+def test_a_judged_finding_is_counted_with_no_judged_line() -> None:
     judged = {**FINDING, "verdict": {"value": "false-positive"}}
-    assert report.text([FINDING, judged], counts) == (
-        "false positives  ceremony 2 of 3 judged  stale-claim 0 of 1 judged\nfindings  stale-claim 2\n"
-    )
-
-
-@pytest.mark.feature("swarm-health-false-positives")
-def test_no_judged_finding_prints_no_false_positives_line() -> None:
-    assert report.text([], {}) == ""
-    assert report.text([FINDING], {}) == "findings  stale-claim 1\n"
+    assert report.text([]) == ""
+    assert report.text([FINDING, judged]) == "findings  stale-claim 2\n"

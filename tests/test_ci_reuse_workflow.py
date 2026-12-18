@@ -20,7 +20,7 @@ def test_queue_suites_use_a_precise_reuse_condition() -> None:
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success')"
         " && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')" + selected
     )
-    assert "reuse" in jobs["unit"]["needs"]
+    assert "reuse" in jobs["select"]["needs"]
     assert jobs["reuse"]["outputs"]["reused"] == "${{ steps.decision.outputs.reused || 'false' }}"
 
 

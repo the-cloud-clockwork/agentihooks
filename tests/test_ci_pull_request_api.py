@@ -757,10 +757,8 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
     sonar = _jobs()["sonar"]
     assert sonar["needs"] == [
         "select",
-        "reuse",
         "admission",
         "lab-verdict",
-        "collect",
         "unit",
         "unit-selected",
         "sonar-prepare",

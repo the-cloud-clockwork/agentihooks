@@ -51,7 +51,6 @@ def assert_no_conflicts(text: str) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        MASTER / "CLAUDE.md",
         MASTER / ".claude/rules/master-role.md",
         MASTER / ".claude/skills/swarm-master/SKILL.md",
         ROOT / "profiles/package/skills/swarm-ledger/SKILL.md",
@@ -60,6 +59,11 @@ def assert_no_conflicts(text: str) -> None:
 )
 def test_each_master_instruction_source_has_the_same_reply_routes(path: Path) -> None:
     assert_routes(path.read_text())
+
+
+@pytest.mark.feature("master-reply-in-place")
+def test_raw_master_claude_md_holds_no_conflicting_reply_route() -> None:
+    assert_no_conflicts((MASTER / "CLAUDE.md").read_text())
 
 
 @pytest.mark.feature("master-reply-in-place")

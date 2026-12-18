@@ -24,13 +24,16 @@ STANDALONE = (
     "no plan and no slice."
 )
 POINTER = "planners-first rule"
+BUILD_READY = "goes straight to build; a master may write it, operator orders and follow ups included"
 ROUTING = (
     "small in context, vague, or wider than one pull request",
     "before any engineer or ci agent claims it",
+    "description has 40 words or more, a stated proof, a territory and, for code and ci work, a named seam is build ready",
+    "It skips the planner, the plan pass and the slice check",
+    "The master may write such a spec itself, operator orders and follow ups included",
     '`agentihooks api --slug <slug> --as <name> phase add <id> "<title>" --planning auto`',
     "`max-plan-agents` above zero while plan work is open",
     "`agentihooks swarm <slug> focus phases/<id> --bottom`",
-    "never hand write the spec",
     "publishes it with slice markers",
     "every task built from it carries its slice",
     "Only a small self explanatory change stays a standalone task",
@@ -66,6 +69,35 @@ def test_plan_publishers_point_at_the_rule_instead_of_the_standalone_line(guidan
 
     assert POINTER in text
     assert STANDALONE not in text
+    assert BUILD_READY in text
+
+
+@pytest.mark.feature("master-writes-build-ready-spec")
+def test_no_package_file_tells_the_master_never_to_write_the_spec() -> None:
+    held = [
+        str(path.relative_to(PACKAGE))
+        for path in sorted(PACKAGE.rglob("*.md"))
+        if "never hand write the spec" in _flat(path.read_text())
+    ]
+
+    assert held == []
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+@pytest.mark.parametrize("skill", (GUIDANCE[1], PLANNER_SKILL), ids=("swarm-master", "swarm-planner"))
+def test_task_writers_mark_a_fix_with_the_task_add_flags_and_a_registered_check(skill: Path) -> None:
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger import ledger
+
+    text = _flat(skill.read_text())
+    args = ledger.build_parser().parse_args(
+        ["task", "add", "t1", "Title", "--change", "fix", "--repairs", "cause", "--fresh-check", "check"]
+    )
+
+    assert (args.change, args.repairs, args.fresh_check) == ("fix", "cause", "check")
+    assert '`--change fix --repairs "<proven cause>" --fresh-check <check>` to `task add`' in text
+    assert "`--change feature`" in text and "`--change diagnostic`" in text
+    assert [name for name in fresh_proof.CHECKS if f"`{name}`" not in text] == []
 
 
 @pytest.mark.feature("planners-first-rule")

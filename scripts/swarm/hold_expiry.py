@@ -2,8 +2,8 @@
 
 Each hold is registered here with its metric and the direction it should move. The first evaluation records when
 the hold went live and measures the metric over the 48 hours before. At 48 hours the same metric is measured over the
-48 hours after: a move in its direction keeps the hold, no move retires it. A missing measurement keeps the hold,
-marks it unmeasured and raises one health count until a later measurement judges it.
+48 hours after: a move in its direction keeps the hold, no move retires it. A missing measurement at 48 hours retires
+the hold and records why.
 """
 
 import argparse
@@ -28,11 +28,8 @@ UP = "up"
 WATCHING = "watching"
 KEPT = "kept"
 RETIRED = "retired"
-UNMEASURED = "unmeasured"
 METRICS = ("merged", "median_hours_open", "median_runs_per_merge")
 MEDIANS = ("median_hours_open", "median_runs_per_merge")
-KIND = "unmeasured hold"
-THRESHOLD = "no measurement 48 hours after the hold went live"
 
 
 @dataclass(frozen=True)
@@ -105,39 +102,17 @@ def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpe
         if baseline is None:
             baseline = measured(spec.metric, measure(spec.metric, activated - WINDOW_MS, activated))
         if baseline is None or current is None:
-            _save(redis, name, {**kept, "baseline": baseline, "status": UNMEASURED, "judged_ms": now_ms})
-            actions.append(f"hold {name} stays unmeasured: {spec.metric} was not measured")
-            continue
-        verdict = judged(spec, baseline, current)
-        _save(redis, name, {**kept, "baseline": baseline, "current": current, "status": verdict, "judged_ms": now_ms})
+            verdict, why = RETIRED, f"{spec.metric} was not measured"
+        else:
+            verdict = judged(spec, baseline, current)
+            why = f"{spec.metric} {baseline} then {current}, aim {spec.direction}"
+        saved = {"baseline": baseline, "current": current, "status": verdict, "why": why, "judged_ms": now_ms}
+        _save(redis, name, {**kept, **saved})
         if verdict == RETIRED and live(redis, name):
             actions.append(f"hold {name} retirement did not read back")
             continue
-        actions.append(f"hold {name} {verdict}: {spec.metric} {baseline} then {current}, aim {spec.direction}")
+        actions.append(f"hold {name} {verdict}: {why}")
     return actions
-
-
-def findings(redis: Any, now_ms: int) -> list[Any]:
-    """One health finding per hold left unmeasured at its 48 hour judgement."""
-    from scripts.swarm.health.findings import Finding
-
-    found: list[Any] = []
-    for name, spec in HOLDS.items():
-        kept = state(redis, name)
-        if kept.get("status") != UNMEASURED:
-            continue
-        hours = (now_ms - kept["activated_ms"]) // 3600_000
-        found.append(
-            Finding(
-                KIND,
-                name,
-                f"Hold {name} has run {hours} hours without a measurement of {spec.metric}",
-                (f"went live at {kept['activated_ms']}",),
-                THRESHOLD,
-                1,
-            )
-        )
-    return found
 
 
 def github_measure(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> Measure:

@@ -1614,7 +1614,7 @@ def cmd_status(store: Any, args: Any) -> None:
     counts = task_counts(tasks)
     found = findings(store, args.slug, config, tasks, ledger.events(args.slug))
     print(
-        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
+        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
     )
     print(
         "gate modes  "
@@ -1673,7 +1673,7 @@ def cmd_status(store: Any, args: Any) -> None:
         for field, values in launch["misses"].items():
             mode = "report only" if field in launch_check.REPORT_ONLY else "enforced"
             print(f"  {field}  {mode}  expected {values['expected']}; observed {values['actual']}")
-    sys.stdout.write(report.text(found, verdict_store(store, args.slug).false_positives()))
+    sys.stdout.write(report.text(found))
     for row in gate_log.decisions(args.slug):
         print(
             f"gate  {modes.label(row['kind'])}  {row.get('gate')}  {row.get('agent')}  {row.get('task')}  {row.get('reason')}"

@@ -1,0 +1,10 @@
+{
+  "id": "swarm-max-agents-shown",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item6-max-agents",
+  "behaviour": "swarm status prints the agents per swarm cap as max agents N beside the lane caps, after a set max-agents=N.",
+  "seam": "agentihooks swarm <slug> status, scripts.swarm.cli.cmd_status",
+  "tests": [
+    "tests/swarm/test_review_cap_setting.py::test_status_shows_the_agents_per_swarm_cap_beside_the_lane_caps"
+  ]
+}

@@ -32,10 +32,8 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     scan = jobs["sonar"]
     assert scan["needs"] == [
         "select",
-        "reuse",
         "admission",
         "lab-verdict",
-        "collect",
         "unit",
         "unit-selected",
         "sonar-prepare",
@@ -96,7 +94,7 @@ def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
 def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
-    assert after["needs"] == ["select", "reuse", "admission", "unit"]
+    assert after["needs"] == ["select", "unit"]
     assert after["steps"] == sonar["steps"]
     shared = ("timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}

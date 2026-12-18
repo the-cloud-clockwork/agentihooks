@@ -31,6 +31,7 @@ from scripts.inbox.store import (
     Unreachable,
     close_reason,
     connect,
+    handoff_address,
 )
 from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
@@ -183,9 +184,10 @@ def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     args = record["args"]
     state, reason = close_reason(args["kind"], args["detail"])
     handoff_id = ""
-    if args["kind"] == "handoff" and is_seat(args["detail"].strip()):
+    address = handoff_address(args["detail"])
+    if args["kind"] == "handoff" and is_seat(address):
         handoff_id = args.get("handoff_id") or record.get("sum", "")
-        history = store.history(record["item"]) or store.home_store(args["detail"].strip()).history(record["item"])
+        history = store.history(record["item"]) or store.home_store(address).history(record["item"])
         if any(
             entry.get("handoff_id") == handoff_id and store.names.resolve(entry["by"]) == store.names.resolve(me)
             for entry in history
@@ -199,7 +201,11 @@ def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     else:
         item = store.close(record["item"], me, args["kind"], args["detail"])
     assert item is not None
-    return {"id": item.id, "state": item.state, "reason": item.reason}
+    result: dict[str, Any] = {"id": item.id, "state": item.state, "reason": item.reason}
+    if args["kind"] == "handoff" and item.state == "handed_off":
+        note = f"nothing was delivered: {address} has no live receiver, so the item is only closed here"
+        result |= {"delivered": False, "note": note}
+    return result
 
 
 def _closed_by(store: InboxStore, item, me: str) -> bool:

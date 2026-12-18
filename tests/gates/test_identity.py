@@ -232,8 +232,21 @@ class TestEntry:
         assert code == 1
         assert (
             err
-            == "agentihooks gate: name one gate of: build, claim-stop, expert-stop, first-read, identity, intent, node-caps, one-push, placement, prompts, push-stop, quiet, recon, reruns, sign-ins, subagents, terminations, watch\n"
+            == "agentihooks gate: name one gate of: build, claim-stop, expert-stop, first-read, identity, intent, one-push, placement, prompts, push-stop, quiet, recon, reruns, subagents, watch\n"
         )
+
+    @pytest.mark.feature("host-log-only-gates-removed")
+    @pytest.mark.parametrize("argv", [["node-caps"], ["terminations"], ["sign-ins"], ["sign-ins", "node-caps"]])
+    def test_a_removed_host_gate_named_by_an_old_shim_lets_the_call_through_silently(self, argv: list[str]) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": "pkill -f claude"}}
+        assert self.run(argv, payload) == (0, "")
+        assert not {"node-caps", "terminations", "sign-ins"} & set(entry.HOST_GATES)
+
+    @pytest.mark.feature("host-log-only-gates-removed")
+    @pytest.mark.parametrize("argv", [["sign-ins", "identity"], ["identity", "node-caps"]])
+    def test_a_retired_name_beside_a_live_gate_still_runs_the_live_gate(self, argv: list[str]) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": f"agentihooks ledger --slug x --as {OTHER} say"}}
+        assert self.run(argv, payload) == (2, refusal(OTHER, Who.from_env(SWARM_ENV)) + "\n")
 
     def test_unknown_gate_lists_every_gate(self, monkeypatch):
         monkeypatch.setattr(entry, "GATES", {"b": PinnedIdentity(), "a": PinnedIdentity()})

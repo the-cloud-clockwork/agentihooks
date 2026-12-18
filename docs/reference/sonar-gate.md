@@ -133,8 +133,8 @@ scan database for that build would lose those associations.
 
 ### Taking coverage as shards land
 
-The `sonar` job needs `select`, `reuse`, `admission`, `lab-verdict`, `collect`,
-`unit` and `unit-selected`. It requests a light runner after both coverage
+The `sonar` job needs `select`, `admission`, `lab-verdict`, `unit`,
+`unit-selected` and `sonar-prepare`. It requests a light runner after both coverage
 producer job families finish. The inactive family may skip; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
 test plan artifacts before this point. Dev analysis keeps its standard runner.
