@@ -198,10 +198,11 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
   writes and `msg reply` count as actions, a re-armed ledger watch as one watch
   per 30 minutes, `status` and `verdict` as neither; idle ticks do not count
   while the task's pull request waits on checks.
-- Each finding has an id, `<kind>/<subject>`. The master gives every new one a
-  verdict: `agentihooks swarm <slug> verdict <id> false-positive|early-real|established|insufficient-evidence|resolved --note "<why>"`,
-  or the operator through the master. It hides for
-  `COOLDOWN_MINUTES` (60) and comes back once only if its evidence grew.
+- Each finding has an id, `<kind>/<subject>`. Health findings show as counts
+  per kind; the slave acts on a rising count and no finding gets a verdict of
+  its own. A verdict recorded with `agentihooks swarm <slug> verdict <id> false-positive|early-real|established|insufficient-evidence|resolved --note "<why>"`
+  hides its finding for `COOLDOWN_MINUTES` (60); it comes back once only if its
+  evidence grew.
 - The ledger page carries a fixed outline on the left, Stats and the swarm
   panel in a sidebar that scrolls on its own, and the agent list and Swarm tasks
   collapsed until clicked. HOME lists every ledger; a deleted ledger sits in the

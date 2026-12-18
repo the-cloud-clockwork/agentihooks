@@ -119,17 +119,22 @@ def test_write_entry_publishes_an_answer_outside_the_word_window_with_a_warning(
     assert capsys.readouterr().err == "warning: #15901 has 116 words, outside 20 to 100\n"
 
 
-def test_write_entry_raises_the_last_failure():
+@pytest.mark.feature("release-changelog-title-fallback")
+def test_write_entry_publishes_the_title_with_a_warning_after_two_failures(capsys: pytest.CaptureFixture[str]) -> None:
     answers = iter([rc.ModelError("down"), "# heading " + _words(25)])
 
-    def ask(change):
+    def ask(change: rc.Change) -> str:
         answer = next(answers)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
-    with pytest.raises(rc.MarkupError):
-        rc.write_entry(_change(), ask)
+    assert rc.write_entry(_change(15932, title="Keep  the\nrelease green"), ask) == "Keep the release green"
+    assert capsys.readouterr().err == (
+        "#15932 attempt 1: down\n"
+        "#15932 attempt 2: markup in the explanation\n"
+        "warning: #15932 published its title after 2 failed attempts: markup in the explanation\n"
+    )
 
 
 def test_previous_tag_orders_by_version_and_ignores_prereleases():

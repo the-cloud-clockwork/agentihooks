@@ -225,14 +225,16 @@ def ask_model(change: Change, url: str, access: dict[str, str], model: str, open
 
 
 def write_entry(change: Change, ask: Callable[[Change], str]) -> str:
-    failures: list[Exception] = []
+    failure: Exception | None = None
     for attempt in range(ATTEMPTS):
         try:
             return check_words(ask(change), change.number)
         except (EntryError, ModelError) as error:
-            failures.append(error)
+            failure = error
             print(f"#{change.number} attempt {attempt + 1}: {error}", file=sys.stderr)
-    raise failures.pop()
+    pull = f"#{change.number}" if change.number is not None else "direct commit"
+    print(f"warning: {pull} published its title after {ATTEMPTS} failed attempts: {failure}", file=sys.stderr)
+    return " ".join(change.title.split())
 
 
 def render_release(tag: str, date: str, entries: list[tuple[Change, str]]) -> str:
