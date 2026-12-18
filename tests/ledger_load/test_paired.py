@@ -399,7 +399,7 @@ def test_a_planted_read_slowdown_is_red_only_over_its_budget_and_over_the_base_b
 def test_the_read_margin_comes_from_recorded_same_code_read_ratios_only() -> None:
     recorded = paired.recorded_runs(SAME_CODE)
     read = [ratio for pairs in recorded for ratio in paired.pair_ratios(pairs, paired.READ[0])]
-    assert len(read) >= 5
+    assert len(read) >= 15
     assert paired.same_code_bound(recorded, (paired.READ,)) == max(max(ratio, 1 / ratio) for ratio in read)
     assert paired.same_code_bound(recorded) <= compare_mode()[1]
 
