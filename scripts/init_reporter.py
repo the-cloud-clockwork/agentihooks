@@ -143,7 +143,19 @@ def previous_install(installer: ModuleType, state: dict, target: str) -> dict:
 
 
 def run_init(args: Namespace, installer: ModuleType) -> None:
+    """Run init under the reinstall lock; a forced init whose first target does not install puts the old install back."""
+    from scripts import reinstall_snapshot
+
+    claude_home = installer.CLAUDE_HOME if getattr(args, "force", False) else None
+    try:
+        reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, lambda: _run_init(args, installer), claude_home)
+    except reinstall_snapshot.LockBusy as busy:
+        raise SystemExit(f"agentihooks init: {busy}; it waited {reinstall_snapshot.LOCK_WAIT_S}s") from None
+
+
+def _run_init(args: Namespace, installer: ModuleType) -> None:
     from hooks.context.delivery_requirements import summary
+    from scripts import reinstall_snapshot
     from scripts.herdr_setup import init_step
     from scripts.swarm_ledger import ledger_ca
 
@@ -187,6 +199,8 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
             header=index == 0,
             seen=seen,
         )
+        if not index:
+            reinstall_snapshot.discard(installer.AGENTIHOOKS_STATE_DIR)
     with capture_details(args.verbose):
         init_step(args.init_herdr, sys.stdin.isatty())
         print(ledger_ca.install())

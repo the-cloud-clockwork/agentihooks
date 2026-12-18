@@ -1119,7 +1119,7 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
         beat(state)
         if prompt is not None:
             heard(prompt)
-        if payload is not None:
+        if payload is not None and not payload.get("agent_id"):
             report(payload.get("model", ""))
     except Exception as e:
         log("swarm heartbeat failed", {"error": str(e)})
@@ -2841,6 +2841,18 @@ EVENT_HANDLERS = {
 }
 
 
+def _recover_reinstall() -> None:
+    """Put back an install a killed forced reinstall left half removed; a failure here never stops the hook."""
+    from hooks.config import AGENTIHOOKS_HOME
+
+    try:
+        from scripts.reinstall_snapshot import recover
+
+        recover(AGENTIHOOKS_HOME)
+    except Exception as exc:
+        log("Reinstall restore failed", {"error": str(exc)})
+
+
 @skip_classifier_child
 def main() -> None:
     """Main entry point - routes events to handlers.
@@ -2878,6 +2890,8 @@ def main() -> None:
         record_lifecycle_context(payload)
 
         presence.mark(payload)
+
+        _recover_reinstall()
 
         event_name = payload.get("hook_event_name", "Unknown")
         _blocked_event = event_name

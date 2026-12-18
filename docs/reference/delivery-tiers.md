@@ -372,7 +372,7 @@ For agentibrain-kernel, whose `dev` rules require `Gate — Required` reported b
 
 ### Merge priority
 
-The master or the operator moves a green critical pull request ahead of the waiting entries of the `dev` merge queue:
+The master, only for an outage fix, or the operator moves a green pull request ahead of the waiting entries of the `dev` merge queue:
 
 ```bash
 agentihooks swarm <slug> merge priority https://github.com/<owner>/<repo>/pull/<number>
@@ -391,7 +391,7 @@ The command:
 7. Sends an information only inbox notice to the owner of each restored entry still working its task ([Merge priority owner notices](../pillars/swarm.md#merge-priority-owner-notices)).
 8. When a step failed, requeues the entries still left out at once, as below, and fails with the step errors joined by `; `.
 
-The operator decides a lift, and a master runs `--lift` on the operator's words. It writes a `priority-lift` journal record before taking the lock, so a busy or refused priority can still leave one, then runs the same steps with one difference: step 4 also dequeues every entry ahead of the pull request that is under test, and behind it when it is already queued. Step 5 restores those entries with the waiting ones, behind the pull request and in their original order. Their merge groups are discarded, so the Tests runs already spent on them are lost, and each restored entry is tested again in a new group behind the pull request ([Queue rebuild records](#queue-rebuild-records)). The queue builds up to five entries at a time, each with its own unit suite run, so one lift can lose up to five of those runs. Use it only for a blocker that has agents stopped:
+A master lifts on its own only for an outage fix whose blocker has agents stopped; any other lift runs on the operator's words. It writes a `priority-lift` journal record before taking the lock, so a busy or refused priority can still leave one, then runs the same steps with one difference: step 4 also dequeues every entry ahead of the pull request that is under test, and behind it when it is already queued. Step 5 restores those entries with the waiting ones, behind the pull request and in their original order. Their merge groups are discarded, so the Tests runs already spent on them are lost, and each restored entry is tested again in a new group behind the pull request ([Queue rebuild records](#queue-rebuild-records)). The queue builds up to five entries at a time, each with its own unit suite run, so one lift can lose up to five of those runs. Use it only for a blocker that has agents stopped:
 
 ```bash
 agentihooks swarm <slug> merge priority https://github.com/<owner>/<repo>/pull/<number> --lift

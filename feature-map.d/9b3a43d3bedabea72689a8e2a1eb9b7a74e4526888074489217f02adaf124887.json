@@ -1,10 +1,17 @@
 {
   "id": "tick-runs-until-it-finishes",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
-  "behaviour": "Each swarm tick pass runs until it finishes; a scheduler firing while a pass runs is skipped. No rule, doc, skill or message holds the tick to a one minute cadence.",
-  "seam": "the rule texts, scripts.swarm.cli tick refusal text, scripts.swarm.timer unit description",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "Each swarm tick pass runs until it finishes, however long that takes, and the next pass starts only after it ends; a scheduler firing while a pass runs is skipped. No rule, doc, skill or message holds the tick to a one minute cadence or a fixed total limit. The holder touches a progress file at pass start, every ended tick step touches it again, and the holder and the pass's own stop count seconds without progress, never from the pass start, falling back to the pass start when the file is missing. A pass with no progress for 540 seconds is still stopped; the fallback unit has no start timeout and the delivery guard counts a progressing pass as live.",
+  "seam": "the rule texts, scripts.swarm.cli tick refusal text, scripts.swarm.timer unit description; scripts.swarm.scheduled_tick._finish and undelivered; scripts.swarm.tick_stop.run, progressed and idle_s; scripts.swarm.timing.step",
   "tests": [
-    "tests/test_rule_contradictions.py::test_no_text_holds_the_tick_to_a_minute"
+    "tests/test_rule_contradictions.py::test_no_text_holds_the_tick_to_a_minute",
+    "tests/swarm/test_scheduled_tick.py::test_a_pass_that_keeps_progressing_runs_past_the_timeout_to_its_end",
+    "tests/swarm/test_scheduled_tick.py::test_a_pass_without_progress_is_stopped_after_the_timeout",
+    "tests/swarm/test_scheduled_tick.py::test_a_missing_progress_file_counts_from_the_pass_start",
+    "tests/swarm/test_scheduled_tick.py::test_a_pass_still_progressing_keeps_the_delivery_fresh",
+    "tests/swarm/test_tick_stop.py::test_a_tick_that_keeps_progressing_runs_past_its_deadline",
+    "tests/swarm/test_tick_stop.py::test_progress_touches_only_the_named_file_and_idle_time_falls_back_to_the_start",
+    "tests/swarm/test_timing.py::test_each_ended_step_touches_the_pass_progress_file"
   ]
 }

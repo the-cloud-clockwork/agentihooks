@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -75,6 +76,23 @@ def test_unchanged_cpu_counters_report_exactly_zero(monkeypatch, capsys):
     finished = json.loads(capsys.readouterr().err.splitlines()[-1])
     assert finished["own_cpu_s"] == 0.0
     assert finished["reaped_child_cpu_s"] == 0.0
+
+
+@pytest.mark.feature("tick-runs-until-it-finishes")
+def test_each_ended_step_touches_the_pass_progress_file(monkeypatch, tmp_path):
+    from scripts.swarm import tick_stop
+
+    progress = tmp_path / "swarm-tick.progress"
+    monkeypatch.setenv(tick_stop.PROGRESS_ENV, str(progress))
+    with timing.tick("sw"):
+        assert not progress.exists()
+        with timing.step("first"):
+            pass
+        assert progress.exists()
+        os.utime(progress, (1.0, 1.0))
+        with pytest.raises(RuntimeError), timing.step("second"):
+            raise RuntimeError("broken")
+    assert progress.stat().st_mtime > 1.0
 
 
 def test_failure_records_cost_and_reraises_the_same_exception(monkeypatch, capsys):

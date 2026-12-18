@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.service import AlreadyRunning, machine_lock, runtime_dir
+from scripts.swarm import tick_stop
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
@@ -29,12 +30,14 @@ TIMEOUT_S = 540
 STOP_S = 90
 SWEEP_S = 10
 UNIT_FLAG = "--unit"
-UNIT_TIMEOUT_S = TIMEOUT_S + STOP_S + 2 * SWEEP_S + 60
+SLICE_S = 10
+UNIT_TIMEOUT_S = "infinity"
 DELIVERED = "swarm-tick-delivered"
 FRESH_S = TIMEOUT_S + STOP_S + 60
 KEEP = ("HOME", "LANG", "LOGNAME", "SHELL", "USER", "XDG_RUNTIME_DIR", "XDG_DATA_DIRS")
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = "swarm-tick"
+PROGRESS = "swarm-tick.progress"
 HELD_FD = "AGENTIHOOKS_SWARM_TICK_LOCK_FD"
 PROC = Path("/proc")
 SERVED = "the swarm {slug} is served in Anton, so only its controller ticks it"
@@ -99,7 +102,7 @@ def undelivered(scheduler: Scheduler, installed: Path | str, now: float) -> str:
         return f"the swarm tick delivery record is unreadable: {raw}"
     if foreign:
         return f"the last swarm tick was delivered by a scheduler running {root}, not the installed {installed}"
-    if age > FRESH_S:
+    if tick_stop.idle_s(str(runtime_dir() / PROGRESS), delivered["at"], now) > FRESH_S:
         return f"the last swarm tick was delivered {int(age)} seconds ago"
     return ""
 
@@ -150,11 +153,13 @@ class Tick(Protocol):
     def wait(self, timeout: float | None = None) -> int: ...
 
 
-def _ended(tick: Tick, killpg: Callable[[int, int], None]) -> tuple[int, bool]:
-    try:
-        return tick.wait(TIMEOUT_S), False
-    except subprocess.TimeoutExpired:
-        _signal_group(tick.pid, signal.SIGTERM, killpg)
+def _ended(tick: Tick, killpg: Callable[[int, int], None], idle: Callable[[], float]) -> tuple[int, bool]:
+    while (left := TIMEOUT_S - idle()) > 0:
+        try:
+            return tick.wait(min(left, SLICE_S)), False
+        except subprocess.TimeoutExpired:
+            continue
+    _signal_group(tick.pid, signal.SIGTERM, killpg)
     try:
         return tick.wait(STOP_S), True
     except subprocess.TimeoutExpired:
@@ -200,9 +205,12 @@ def _finish(
     tick: Tick,
     killpg: Callable[[int, int], None] = os.killpg,
     alive: Callable[[int], bool] = _group_alive,
+    idle: Callable[[], float] | None = None,
 ) -> int:
-    """Wait for the tick pass, and after a timed out or failed pass end every child left in its process group."""
-    code, timed_out = _ended(tick, killpg)
+    """Wait for the tick pass while it progresses, and after a stalled or failed pass end every child left in its
+    process group; without ``idle`` the pass's idle time counts from its start."""
+    started = time.time()
+    code, timed_out = _ended(tick, killpg, idle or (lambda: tick_stop.idle_s("", started, time.time())))
     if code or timed_out:
         _sweep(tick.pid, killpg, alive)
     return code
@@ -238,8 +246,11 @@ def main(popen: Callable[..., Tick] = subprocess.Popen, record: bool = True) -> 
     try:
         with machine_lock(LOCK) as held:
             fd = held.fileno()
-            env = {**environment(os.environ), HELD_FD: str(fd)}
-            code = _finish(popen(command(timer.entry_point()), env=env, pass_fds=(fd,), start_new_session=True))
+            progress, started = str(runtime_dir() / PROGRESS), time.time()
+            env = {**environment(os.environ), HELD_FD: str(fd), tick_stop.PROGRESS_ENV: progress}
+            tick_stop.progressed(env)
+            tick = popen(command(timer.entry_point()), env=env, pass_fds=(fd,), start_new_session=True)
+            code = _finish(tick, idle=lambda: tick_stop.idle_s(progress, started, time.time()))
     except AlreadyRunning:
         return 0
     if record:

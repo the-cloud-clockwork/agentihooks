@@ -122,3 +122,42 @@ def test_the_start_spawns_the_judgement_only_when_a_hold_is_due() -> None:
         store.set(f"{hold_expiry.KEY}:{name}", '{"status": "kept", "activated_ms": 0}')
     assert hold_expiry.start(store, 0, lambda: spawned.append(1)) is False
     assert spawned == [1]
+
+
+@pytest.mark.feature("swarm-hold-zero-median-unmeasured")
+def test_a_zero_median_is_no_measurement_and_a_zero_count_is() -> None:
+    assert hold_expiry.measured("median_hours_open", 0.0) is None
+    assert hold_expiry.measured("median_runs_per_merge", 0.0) is None
+    assert hold_expiry.measured("median_hours_open", 0.4) == pytest.approx(0.4)
+    assert hold_expiry.measured("merged", 0.0) == pytest.approx(0.0)
+    assert hold_expiry.measured("merged", None) is None
+
+
+@pytest.mark.feature("swarm-hold-zero-median-unmeasured")
+def test_a_zero_median_window_watches_with_no_baseline() -> None:
+    store = redis()
+    actions = hold_expiry.evaluate(store, 0, measuring(0.0, 0.0), PROBE)
+    assert actions == ["hold probe watched: median_hours_open None over the 48 hours before"]
+    assert hold_expiry.state(store, "probe")["baseline"] is None
+
+
+@pytest.mark.feature("swarm-hold-zero-median-unmeasured")
+def test_a_stored_zero_median_baseline_is_measured_again_and_never_retires_the_hold() -> None:
+    store = redis()
+    store.set(f"{hold_expiry.KEY}:probe", '{"activated_ms": 0, "baseline": 0.0, "status": "watching"}')
+    assert hold_expiry.evaluate(store, 48 * HOUR, measuring(0.0, 3.0), PROBE) == [
+        "hold probe stays unmeasured: median_hours_open was not measured"
+    ]
+    assert hold_expiry.live(store, "probe") is True
+    actions = hold_expiry.evaluate(store, 49 * HOUR, measuring(10.0, 3.0), PROBE)
+    assert actions == ["hold probe kept: median_hours_open 10.0 then 3.0, aim down"]
+
+
+@pytest.mark.feature("swarm-hold-zero-median-unmeasured")
+def test_a_zero_median_after_the_hold_is_no_measurement_either() -> None:
+    store = redis()
+    hold_expiry.evaluate(store, 0, measuring(10.0, 0.0), PROBE)
+    assert hold_expiry.evaluate(store, 48 * HOUR, measuring(10.0, 0.0), PROBE) == [
+        "hold probe stays unmeasured: median_hours_open was not measured"
+    ]
+    assert hold_expiry.live(store, "probe") is True

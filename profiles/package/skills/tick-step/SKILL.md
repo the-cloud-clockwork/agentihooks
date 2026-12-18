@@ -57,7 +57,7 @@ python -m scripts.tick.new_step --check <name>
 
 ## 3. Check locally
 
-Lint, format and these graders run locally; tests run in CI, and touched tests may run locally while troubleshooting.
+Lint, format and these graders run locally; tests run in CI.
 
 ```bash
 BASE=$(wt.sh tmp --from origin/dev | tail -1)

@@ -1,0 +1,10 @@
+{
+  "id": "heartbeat-model-from-main-chain",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A hook call from a sub agent, whose payload carries an agent_id, still beats the seat's heartbeat but never reports the session model, so a master's Opus sub agents no longer overwrite the master's model and effort reading; a call from the main chain still reports it.",
+  "seam": "hooks.hook_manager._swarm_heartbeat on PreToolUse and Stop payloads",
+  "tests": [
+    "tests/test_heartbeat_subagent_model.py::test_a_sub_agent_call_beats_but_leaves_the_seat_model_alone"
+  ]
+}

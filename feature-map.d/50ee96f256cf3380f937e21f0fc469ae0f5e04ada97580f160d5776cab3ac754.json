@@ -2,8 +2,8 @@
   "id": "never-split-delivery-text",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
-  "behaviour": "No rule or skill text splits a delivery above 20 files; the quick swarm master skill says never split a delivery, matching the seeds.",
-  "seam": "the rule texts, profiles/package/skills/quick-swarm-master/SKILL.md",
+  "behaviour": "No rule or skill text splits a delivery above 20 files or splits a blocked task into new tasks; the quick swarm master and swarm master skills say never split a delivery, matching the seeds.",
+  "seam": "the rule texts, profiles/package/skills/quick-swarm-master/SKILL.md, profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md",
   "tests": [
     "tests/test_rule_contradictions.py::test_no_text_splits_a_delivery_above_twenty_files"
   ]

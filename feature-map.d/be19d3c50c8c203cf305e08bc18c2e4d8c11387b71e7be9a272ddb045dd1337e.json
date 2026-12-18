@@ -1,0 +1,10 @@
+{
+  "id": "queue-front-only-for-outage-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "A master puts a pull request first in the merge queue on its own only for an outage fix and lifts only for an outage fix whose blocker has agents stopped; any other move is the operator's, and no rule text or seat cron says otherwise.",
+  "seam": "the rule texts under README, CLAUDE.md, docs, profiles/package, scripts and hooks, including the master loop seat cron text in scripts.swarm.seat_crons",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_puts_a_pull_request_first_except_for_an_outage"
+  ]
+}

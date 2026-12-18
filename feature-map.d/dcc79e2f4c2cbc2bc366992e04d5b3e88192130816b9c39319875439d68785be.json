@@ -1,0 +1,14 @@
+{
+  "id": "swarm-hold-registered-or-shrinking",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "Every hold is discovered from the source, never from a hand kept list: each reason the claim hold chain calls and every swarm gate in the gate catalogue. Each must be registered in the hold expiry registry with the number it moves, or be one of the holds that predate the 48 hour rule, a list that must equal the unregistered holds exactly so it only shrinks. A new hold with no number turns the check red; registering it, or registering a listed hold and dropping it from the list, turns it green.",
+  "seam": "scripts.swarm.claim_hold.hold, scripts.gates.catalog.defaults and scripts.swarm.hold_expiry.HOLDS",
+  "tests": [
+    "tests/swarm/test_hold_registry.py::test_every_hold_is_registered_or_on_the_list_that_only_shrinks",
+    "tests/swarm/test_hold_registry.py::test_the_claim_chain_is_read_from_the_source",
+    "tests/swarm/test_hold_registry.py::test_a_planted_hold_with_no_number_turns_the_check_red",
+    "tests/swarm/test_hold_registry.py::test_a_planted_hold_registered_with_its_number_passes",
+    "tests/swarm/test_hold_registry.py::test_registering_a_listed_hold_turns_the_check_red_until_the_list_shrinks"
+  ]
+}
