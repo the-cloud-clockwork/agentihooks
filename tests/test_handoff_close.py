@@ -32,13 +32,15 @@ def test_closing_terminates_this_session_after_marking_its_terminal_to_exit(
         return handoff_close.subprocess.CompletedProcess(argv, returncode)
 
     monkeypatch.setattr(handoff_close.subprocess, "run", run)
-    marker, record = tmp_path / "closing-42", tmp_path / "handed-off-42-sid-1"
+    marker, record, claim = tmp_path / "closing-42", tmp_path / "handed-off-42-sid-1", tmp_path / "claim"
+    claim.touch()
     if present:
         record.touch()
-    handoff_close.close(["/bin/agentihooks", "terminate-agent", "42"], marker, record)
+    handoff_close.close(["/bin/agentihooks", "terminate-agent", "42"], marker, record, claim)
     options = {"stdin": handoff_close.subprocess.DEVNULL, "capture_output": True, "timeout": 120, "check": False}
     assert marker.exists() and ran == [(["/bin/agentihooks", "terminate-agent", "42"], options)]
     assert record.exists() is kept
+    assert claim.exists() is not kept
 
 
 def _stop(monkeypatch, tmp_path, status, pid=4242):
@@ -61,6 +63,7 @@ def test_a_handed_off_stop_schedules_the_close_once(monkeypatch, tmp_path):
         [handoff_close.close_command(4242)[0], "terminate-agent", "4242", "--type", "any"],
         tmp_path / "closing-4242",
         tmp_path / "handed-off-4242-sid-1",
+        tmp_path / "handoff-close-4242-sid-1.claim",
     )
 
 
@@ -81,7 +84,7 @@ def test_a_codex_process_whose_resumed_successor_took_its_session_still_closes(m
     handoff_close.handoff_record(4242, "sid-1").touch()
     assert handoff_close.handoff_record(4242, "sid-1") == tmp_path / "handed-off-4242-sid-1"
     assert handoff_close.on_stop({"session_id": "sid-1"}) is True
-    assert [command[-3:] for command, _, _ in scheduled] == [["4242", "--type", "any"]]
+    assert [command[-3:] for command, *_ in scheduled] == [["4242", "--type", "any"]]
     assert handoff_close.handoff_record(4242, "sid-1").exists()
 
 
@@ -99,4 +102,4 @@ def test_each_process_of_a_resumed_conversation_closes_once(monkeypatch, tmp_pat
     second = _stop(monkeypatch, tmp_path, "handed_off", pid=5151)
     assert handoff_close.on_stop({"session_id": "sid-1"}) is True
     assert handoff_close.on_stop({"session_id": "sid-1"}) is False
-    assert [command[-3] for command, _, _ in first + second] == ["4242", "5151"]
+    assert [command[-3] for command, *_ in first + second] == ["4242", "5151"]

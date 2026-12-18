@@ -51,23 +51,47 @@ def relaunch_command(found: Member) -> list[str]:
     return [exe, "quick", "relaunch", found.seat.seat, "--folder", str(found.folder)]
 
 
-def close_and_relaunch(close_argv: list[str], relaunch_argv: list[str]) -> None:
+def _ran(argv: list[str], timeout: int, step: str) -> bool:
+    from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        code, output = "timeout", (exc.stdout or b"") + (exc.stderr or b"")
+    except OSError as exc:
+        code, output = "unrunnable", str(exc).encode()
+    else:
+        if done.returncode == 0:
+            return True
+        code, output = done.returncode, (done.stdout or b"") + (done.stderr or b"")
+    tail = output.decode(errors="replace")[-2000:]
+    log(f"handoff close: {step} failed", {"argv": argv, "returncode": code, "output": tail})  # pyright: ignore[reportUnknownVariableType]
+    return False
+
+
+def close_and_relaunch(close_argv: list[str], relaunch_argv: list[str], claim: Path) -> None:
     """End the handed-off quick agent with its pane kept, then start its successor in that pane."""
-    subprocess.run(close_argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
-    subprocess.run(relaunch_argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=600, check=False)
+    if not _ran(close_argv, 120, "terminate"):
+        claim.unlink(missing_ok=True)
+        return
+    _ran(relaunch_argv, 600, "relaunch")
 
 
-def close(command: list[str], marker: Path, record: Path) -> None:
+def close(command: list[str], marker: Path, record: Path, claim: Path) -> None:
     marker.touch()
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False)
-    if done.returncode == 0:
+    if _ran(command, 120, "terminate"):
         record.unlink(missing_ok=True)
+    else:
+        claim.unlink(missing_ok=True)
+
+
+def _claim(pid: int, session_id: str) -> Path:
+    return _home() / f"handoff-close-{pid}-{session_id}.claim"
 
 
 def _claimed(pid: int, session_id: str) -> bool:
-    claim = _home() / f"handoff-close-{pid}-{session_id}.claim"
     try:
-        os.close(os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        os.close(os.open(_claim(pid, session_id), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
         return False
     return True
@@ -89,7 +113,7 @@ def on_stop(payload: dict[str, Any]) -> bool:
     if not _claimed(pid, session_id):
         return False
     if quick is not None:
-        job = (close_and_relaunch, close_command(pid, keep_pane=True), relaunch_command(quick))
+        job = (close_and_relaunch, close_command(pid, keep_pane=True), relaunch_command(quick), _claim(pid, session_id))
         fork_and_call(*job, timeout_sec=720, task_name="quick-handoff-close")
         return True
     fork_and_call(
@@ -97,6 +121,7 @@ def on_stop(payload: dict[str, Any]) -> bool:
         close_command(pid),
         _closing_marker(pid, dict(os.environ)),
         handoff_record(pid, session_id),
+        _claim(pid, session_id),
         timeout_sec=180,
         task_name="handoff-close",
     )

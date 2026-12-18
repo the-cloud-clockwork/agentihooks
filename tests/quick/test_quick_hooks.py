@@ -143,7 +143,7 @@ def test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches(monkeypat
     assert handoff_close.quick_pending(_quick(tmp_path)) is None
 
 
-def test_a_quick_handoff_runs_the_close_then_the_relaunch(monkeypatch):
+def test_a_quick_handoff_runs_the_close_then_the_relaunch(monkeypatch, tmp_path):
     ran: list[tuple[list[str], dict]] = []
 
     def run(argv, **kwargs):
@@ -151,7 +151,7 @@ def test_a_quick_handoff_runs_the_close_then_the_relaunch(monkeypatch):
         return handoff_close.subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(handoff_close.subprocess, "run", run)
-    handoff_close.close_and_relaunch(["close"], ["relaunch"])
+    handoff_close.close_and_relaunch(["close"], ["relaunch"], tmp_path / "claim")
     assert ran == [
         (
             ["close"],
@@ -162,6 +162,54 @@ def test_a_quick_handoff_runs_the_close_then_the_relaunch(monkeypatch):
             {"stdin": handoff_close.subprocess.DEVNULL, "capture_output": True, "timeout": 600, "check": False},
         ),
     ]
+
+
+def _failing_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, codes: dict[str, int]
+) -> tuple[list[tuple], list[tuple[str, dict]]]:
+    for name, value in _quick(tmp_path, eng_state=registry.PENDING).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(handoff_close, "_home", lambda: tmp_path)
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: 4242)
+    monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {})
+    monkeypatch.setattr(handoff_close.shutil, "which", lambda name: "/bin/agentihooks")
+    logged: list[tuple[str, dict]] = []
+    monkeypatch.setattr("hooks.common.log", lambda message, payload=None: logged.append((message, payload)))
+
+    def run(argv: list[str], **kwargs: object) -> handoff_close.subprocess.CompletedProcess[bytes]:
+        return handoff_close.subprocess.CompletedProcess(argv, codes[argv[1]], stdout=b"", stderr=b"pane gone")
+
+    monkeypatch.setattr(handoff_close.subprocess, "run", run)
+    scheduled: list[tuple] = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda fn, *args, **kwargs: scheduled.append(args) or fn(*args))
+    return scheduled, logged
+
+
+@pytest.mark.feature("quick-handoff-close-retries-after-a-failed-terminate")
+def test_a_failed_quick_close_releases_its_claim_logs_the_failure_and_the_next_stop_closes_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scheduled, logged = _failing_stop(monkeypatch, tmp_path, {"terminate-agent": 3, "quick": 0})
+    claim = tmp_path / "handoff-close-4242-sid-1.claim"
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is True
+    assert not claim.exists()
+    assert [(message, payload["returncode"], payload["output"]) for message, payload in logged] == [
+        ("handoff close: terminate failed", 3, "pane gone")
+    ]
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is True
+    assert len(scheduled) == 2
+
+
+@pytest.mark.feature("quick-handoff-close-retries-after-a-failed-terminate")
+def test_a_quick_close_whose_relaunch_fails_keeps_its_claim_and_logs_the_relaunch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scheduled, logged = _failing_stop(monkeypatch, tmp_path, {"terminate-agent": 0, "quick": 2})
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is True
+    assert (tmp_path / "handoff-close-4242-sid-1.claim").exists()
+    assert [(message, payload["returncode"]) for message, payload in logged] == [("handoff close: relaunch failed", 2)]
+    assert handoff_close.on_stop({"session_id": "sid-1"}) is False
+    assert len(scheduled) == 1
 
 
 @pytest.mark.feature("quick-swarm")
