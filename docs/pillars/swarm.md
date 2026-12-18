@@ -5248,7 +5248,7 @@ For example:
 example: merge pass holds task t31 https://github.com/o/r/pull/812: its required checks have not all finished
 ```
 
-A hold line changes nothing. The task stays as it was, and the next tick judges it again, so a wait that lasts several ticks writes the same line once per tick. The merge pass runs as the tick step `merge pass`, which a pass skips until its 60 second step interval has elapsed (see the [tick step catalogue](../reference/tick-step-catalogue.md)). Nothing reads the line back; it is there so an operator or an agent can see why a released pull request has not moved.
+A hold line changes nothing. The task stays as it was, and the next tick judges it again, so a wait that lasts several ticks writes the same line once per tick. The merge pass runs as the tick step `merge pass` in every pass: its declared 60 second interval is not above one cron minute, so it never rests (see the [tick step catalogue](../reference/tick-step-catalogue.md)). Nothing reads the line back; it is there so an operator or an agent can see why a released pull request has not moved.
 
 The reasons, in the order of the pass stages that write them: the pull request read, a merged split task, a dependency wait, an unmergeable pull request, a `recover` wait, a checks wait, a merge wait, and the release a reopen or proof release performs:
 
