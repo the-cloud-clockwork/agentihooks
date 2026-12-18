@@ -1151,6 +1151,10 @@ def _launch_seconds(args) -> float:
 
 
 def _auth_request(args: argparse.Namespace, environ: dict[str, str]) -> None:
+    from scripts.gates.entry import native
+
+    if args.auth and native("sign-ins", "init-agent-auth", environ):
+        raise ValueError("explicit authentication refused by the sign ins gate")
     if args.auth and args.auth != "interactive" and args.routed_only:
         raise ValueError("explicit authentication cannot combine with --routed-only")
     if args.auth and args.auth != "interactive":
