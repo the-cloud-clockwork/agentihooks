@@ -745,7 +745,8 @@ def test_troubleshooting_mode_does_not_open_local_tests(monkeypatch: pytest.Monk
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     payload = {"tool_name": "Bash", "tool_input": {"command": "pytest -q tests/test_a.py"}, "session_id": "trouble"}
     master_coding.record_seat("trouble", "swarm", "master")
-    assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == "open"
+    assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == ""
+    assert master_coding.observe("trouble", "allow-master-coding", typed=True) == "open"
     with pytest.raises(BlockAction, match="draft pull request") as denied:
         check_local_tests(payload)
     assert "troubleshoot" not in str(denied.value).lower()

@@ -1,0 +1,10 @@
+{
+  "id": "master-coding-only-on-allow-master-coding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item10-master-coding",
+  "behaviour": "Only the operator's typed allow-master-coding opens the master coding window; a typed troubleshooting mode or troubleshoot mode, with a space or a dash and in any case, opens nothing.",
+  "seam": "hooks.context.master_coding.observe",
+  "tests": [
+    "tests/test_master_coding_window.py::test_typed_troubleshooting_mode_never_opens_the_window"
+  ]
+}

@@ -292,7 +292,7 @@ same answer. A plain GitHub enqueue mutation from any swarm session is refused b
 
 | Route | Admits the master when | Journal `route` and `task` |
 |---|---|---|
-| Hotfix window | The operator typed `allow-master-coding` or troubleshooting mode (`troubleshoot mode` or `troubleshooting mode`, with a space or a dash) in the master pane and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
+| Hotfix window | The operator typed `allow-master-coding` in the master pane and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
 | `spawn stall` | A [spawn stall finding](#spawn-stall-findings) is open, and a task naming the pull request is `urgent`, not done, and inside the open focus or no focus has open work | `spawn stall` and the first such task |
 | `master freeze` | A task naming the pull request is not done, a master seat froze that task by name, and the pull request's head branch starts with `master-` | `master freeze` and the first task a master froze |
 

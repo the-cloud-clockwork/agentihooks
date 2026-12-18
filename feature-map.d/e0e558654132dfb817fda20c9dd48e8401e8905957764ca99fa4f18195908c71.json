@@ -1,0 +1,10 @@
+{
+  "id": "release-changelog-truncated-body",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item01-changelog-never-fails",
+  "behaviour": "A gateway response whose body is cut short or otherwise unreadable at the HTTP layer (http.client.HTTPException such as IncompleteRead) becomes a ModelError naming the model and the error type, so write_entry retries and then falls back instead of failing the job.",
+  "seam": "scripts.release_changelog.ask_model",
+  "tests": [
+    "tests/test_release_changelog.py::test_ask_model_turns_a_truncated_body_into_a_model_error"
+  ]
+}
