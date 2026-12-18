@@ -16,8 +16,11 @@ Ids come from the scheduler; the owner is this session: AGENTIHOOKS_AGENT_NAME, 
 import argparse
 import json
 import sys
+from contextlib import suppress
 
 from scripts.scheduler import commands
+from scripts.scheduler.core import Scheduler
+from scripts.scheduler.slots import InboxSlot, swarm_store
 
 
 def _targets(parser: argparse.ArgumentParser) -> None:
@@ -58,10 +61,42 @@ def _stopwatch_start(scheduler, args):
     )
 
 
-def _cron_add(scheduler, args):
-    return commands.add_cron(
-        scheduler, _owner(), _slot(args), " ".join(args.message), expression=args.expr, timezone=args.tz
-    )
+def _seat_document(scheduler: Scheduler, slot: commands.Slot) -> Scheduler:
+    """The seat cron document of the swarm a seat slot names when the swarm store indexes that swarm, else this host's
+    scheduler."""
+    if not isinstance(slot, InboxSlot):
+        return scheduler
+    from scripts.swarm import seat_crons
+
+    slug = slot.address.rpartition("@")[2]
+    return seat_crons.scheduler(slug) if slug in swarm_store(scheduler.state).slugs() else scheduler
+
+
+def _cron_add(scheduler: Scheduler, args: argparse.Namespace) -> dict:
+    slot = _slot(args)
+    on = _seat_document(scheduler, slot) if args.target[0] == "seat" else scheduler
+    return commands.add_cron(on, _owner(), slot, " ".join(args.message), expression=args.expr, timezone=args.tz)
+
+
+def _seat_documents(scheduler: Scheduler) -> list[Scheduler]:
+    from scripts.swarm import seat_crons
+
+    return seat_crons.documents(swarm_store(scheduler.state))
+
+
+def _cron_list(scheduler: Scheduler, args: argparse.Namespace) -> list[dict]:
+    views = [view for on in (scheduler, *_seat_documents(scheduler)) for view in commands.entries(on, "cron")]
+    return sorted(views, key=lambda view: view["due"])
+
+
+def _cron_remove(scheduler: Scheduler, args: argparse.Namespace) -> dict:
+    try:
+        return commands.cancel(scheduler, "cron", args.id)
+    except commands.CommandError:
+        for on in _seat_documents(scheduler):
+            with suppress(commands.CommandError):
+                return commands.cancel(on, "cron", args.id)
+        raise
 
 
 def _timer_commands(sub) -> None:
@@ -96,10 +131,10 @@ def _cron_commands(sub) -> None:
     add.add_argument("--tz", default="UTC")
     _targets(add)
     add.set_defaults(run=_cron_add)
-    sub.add_parser("list").set_defaults(run=lambda scheduler, args: commands.entries(scheduler, "cron"))
+    sub.add_parser("list").set_defaults(run=_cron_list)
     remove = sub.add_parser("remove")
     _identified(remove)
-    remove.set_defaults(run=lambda scheduler, args: commands.cancel(scheduler, "cron", args.id))
+    remove.set_defaults(run=_cron_remove)
 
 
 NOUNS = {"timer": _timer_commands, "stopwatch": _stopwatch_commands, "cron": _cron_commands}

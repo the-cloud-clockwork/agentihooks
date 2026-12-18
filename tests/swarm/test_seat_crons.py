@@ -77,7 +77,7 @@ def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     for name, hook in HOOKS.items():
         monkeypatch.setattr(seat_crons, name, hook)
     monkeypatch.setattr(
-        seat_crons, "scheduler", lambda: Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
+        seat_crons, "scheduler", lambda slug=SLUG: Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     )
     monkeypatch.setattr(seat_crons, "swarms", lambda: RedisStore(redis))
 
@@ -427,7 +427,7 @@ def test_ensure_holds_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPa
 def test_an_unreachable_scheduler_warns_and_start_and_stop_go_on(
     env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: type[Exception]
 ) -> None:
-    def down() -> Any:
+    def down(slug: str = SLUG) -> Any:
         raise error("scheduler down")
 
     created()

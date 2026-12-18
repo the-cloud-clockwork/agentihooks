@@ -86,6 +86,19 @@ def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Iter
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def _serve_seats(scheduler: Scheduler) -> None:
+    """Move this host's seat crons into their swarm documents and back those up; a store that refuses or misses the
+    pass leaves them on this host, where its own pass still fires them."""
+    from scripts.events import state
+    from scripts.scheduler.lease import Busy, LostLock
+    from scripts.swarm import seat_crons
+
+    try:
+        seat_crons.serve(scheduler)
+    except (*state.unavailable(), *state.refused(), Busy, LostLock) as exc:
+        print(f"scheduler seat crons skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     """Dispatch due work every second until stopped; a pass that loses or cannot take the dispatch lock ends alone.
 
@@ -105,6 +118,7 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     with machine_lock("runner"):
         while not stopped.is_set():
             try:
+                await asyncio.to_thread(_serve_seats, scheduler)
                 await asyncio.to_thread(scheduler.run_due)
                 await asyncio.to_thread(scheduler.collect_runs)
                 silent_since = None

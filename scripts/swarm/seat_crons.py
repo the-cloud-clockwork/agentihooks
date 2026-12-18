@@ -5,16 +5,19 @@ and cancelled when the swarm stops or closes."""
 import json
 import shutil
 import sys
+import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from scripts.inbox.seats import SeatRegistry
+from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
-from scripts.scheduler.core import Scheduler
-from scripts.scheduler.lease import Busy, held
-from scripts.scheduler.slots import InboxSlot
+from scripts.scheduler.core import BUCKET, Scheduler
+from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
+from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import naming, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
@@ -27,6 +30,12 @@ WAIT_S = 30
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
 EMAIL_ROOT = ".swarm-progress-notification-email"
+DOCUMENT = "seat-crons"
+TICKED = "tick"
+SERVED = "seat_docs"
+MOVING = "moving"
+STAMP_S = 60
+BACKUP_S = 600
 
 
 @dataclass(frozen=True)
@@ -159,9 +168,131 @@ def place(config: SwarmConfig, home: Path) -> Place:
     )
 
 
-def scheduler() -> Scheduler:
-    """This host's scheduler, started when it is not running."""
-    return commands.connect()
+def document(store: RedisStore, slug: str) -> Scheduler:
+    """The one scheduler document holding the swarm's seat crons, on the swarm store, whichever host opens it."""
+    from scripts.events.redis_state import RedisStateStore
+
+    return Scheduler(RedisStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
+
+
+def documents(store: RedisStore) -> list[Scheduler]:
+    """The seat cron document of every swarm the store indexes that holds one."""
+    from scripts.events.redis_state import RedisStateStore
+
+    slugs = store.slugs()
+    names = [document(store, slug).name("entries") for slug in slugs]
+    found = RedisStateStore(store.redis, BUCKET).get_many(names)
+    return [document(store, slug) for slug, stored in zip(slugs, found) if stored is not None]
+
+
+def scheduler(slug: str) -> Scheduler:
+    """The swarm's seat cron document, its slug named in this host's scheduler document so this host's runner fires
+    it while no tick does."""
+    host = commands.connect()
+    host.change(lambda kept: kept.setdefault(SERVED, {}).__setitem__(slug, True))
+    return document(swarm_store(host.state), slug)
+
+
+def _ticked(on: Scheduler) -> float:
+    return float(on.read(TICKED) or 0)
+
+
+def _due(on: Scheduler, now: float) -> bool:
+    return Scheduler._has_work(on.document(), now)  # pyright: ignore[reportPrivateUsage]
+
+
+def fire(store: RedisStore, slug: str, now: float) -> list[str]:
+    """Stamp the swarm's seat cron document as served by the tick, then deliver its due seat crons under its dispatch
+    lease; a host runner holding that lease leaves them to the runner."""
+    on = document(store, slug)
+    if now - _ticked(on) >= STAMP_S:
+        on.put(TICKED, str(now))
+    if not _due(on, now):
+        return []
+    try:
+        fired = on.run_due(now=now)
+    except (Busy, LostLock):
+        return []
+    return [f"fired {fired} seat crons of {slug}"] if fired else []
+
+
+def _seat_slug(row: dict[str, Any]) -> str:
+    """The swarm whose seat inboxes are every target of an active or moving cron, else nothing."""
+    if row["kind"] != "cron" or row["state"] not in ("active", MOVING) or not row["slots"]:
+        return ""
+    if any(slot["kind"] != "inbox" or not is_seat(slot["address"]) for slot in row["slots"]):
+        return ""
+    slugs = {slot["address"].rpartition("@")[2] for slot in row["slots"]}
+    return slugs.pop() if len(slugs) == 1 else ""
+
+
+def _same(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    fields = ("expression", "timezone", "owner", "payload")
+    targets = commands.describe(one)["targets"] == commands.describe(other)["targets"]
+    return targets and all(one[field] == other[field] for field in fields)
+
+
+def _insert(row: dict[str, Any], kept: dict[str, Any]) -> None:
+    entries = kept["entries"]
+    if row["id"] in entries:
+        return
+    twin = next((one for one in entries.values() if one["state"] in commands.OPEN and _same(one, row)), None)
+    if twin is None:
+        entries[row["id"]] = row
+    elif twin["state"] == "active":
+        twin["due"] = min(twin["due"], row["due"])
+
+
+def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
+    """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
+    written into the swarm document by id or folded into its twin there, then dropped from the host document. A swarm
+    store that refuses the write puts it back to active on the host."""
+    from redis.exceptions import AuthenticationError, NoPermissionError
+
+    def mark(current: dict[str, Any]) -> None:
+        if current["state"] == "active":
+            current["state"] = MOVING
+
+    host.update(entry_id, mark, lease=lease)
+    record = host.get(entry_id).record
+    if record["state"] != MOVING:
+        return
+    row = {**record, "state": "active"}
+    try:
+        on.change(partial(_insert, row))
+    except (AuthenticationError, NoPermissionError):
+        host.update(entry_id, lambda current: current.__setitem__("state", "active"), lease=lease)
+        raise
+
+    def drop(kept: dict[str, Any]) -> None:
+        kept["entries"].pop(entry_id, None)
+        kept.setdefault(SERVED, {})[slug] = True
+
+    host.change(drop, lease=lease)
+
+
+def serve(host: Scheduler, now: float | None = None) -> None:
+    """Move this host's seat crons into their swarms' documents before the host claims them, then fire each swarm
+    document this host wrote while no tick stamped it for BACKUP_S seconds. A cron with any target other than a seat
+    inbox of one known swarm stays on the host."""
+    now = time.time() if now is None else now
+    hosted = host.document()
+    found = [(slug, row["id"]) for row in hosted["entries"].values() if (slug := _seat_slug(row))]
+    if not found and not hosted.get(SERVED):
+        return
+    store = swarm_store(host.state)
+    known = set(store.slugs()) if found else set()
+    moving = [(slug, entry_id) for slug, entry_id in found if slug in known]
+    if moving:
+        with dispatch_lock(host.state, host.name("entries")) as lease:
+            for slug, entry_id in moving:
+                _move(host, document(store, slug), slug, entry_id, lease)
+        hosted = host.document()
+    for slug in hosted.get(SERVED, {}):
+        on = document(store, slug)
+        if now - _ticked(on) >= BACKUP_S and _due(on, now):
+            with suppress(Busy, LostLock):
+                on.run_due(now=now)
 
 
 def swarms() -> RedisStore:
@@ -274,24 +405,24 @@ def _report(slug: str, kept: list[str]) -> None:
 def on_start(store: RedisStore, slug: str) -> None:
     """Ensure the seat crons as a swarm starts and warn of each kept without what it needs; a scheduler this host
     cannot reach leaves a warning, never a failed start."""
-    _guarded(slug, "ensured", lambda: _report(slug, ensure(scheduler(), store.config(slug), Path.home())))
+    _guarded(slug, "ensured", lambda: _report(slug, ensure(scheduler(slug), store.config(slug), Path.home())))
 
 
 def on_stop(slug: str) -> None:
     """Cancel the seat crons as a swarm stops or closes."""
-    _guarded(slug, "cancelled", lambda: cancel(scheduler(), slug))
+    _guarded(slug, "cancelled", lambda: cancel(scheduler(slug), slug))
 
 
 def _join(slug: str, name: str) -> None:
     store = swarms()
     seats = SeatRegistry(store.redis)  # pyright: ignore[reportUnknownMemberType]
     if front_door.holds(slug, seats.seat_of(name)):
-        _report(slug, ensure(scheduler(), store.config(slug), Path.home()))
+        _report(slug, ensure(scheduler(slug), store.config(slug), Path.home()))
 
 
 def on_join(slug: str, name: str) -> None:
-    """Ensure the seat crons when the front door master joins. A backend master's join adds none, because each host
-    keeps its own scheduler and a second set would deliver every reminder twice."""
+    """Ensure the seat crons when the front door master joins; a backend master's join leaves them to the front
+    door."""
     if naming.lane_of(name) == MASTER:
         _guarded(slug, "ensured", lambda: _join(slug, name))
 
@@ -315,11 +446,10 @@ def cancel_slave(on: Scheduler, slave: str) -> None:
 
 def on_slave_placed(slug: str, slave: str) -> None:
     """Cancel the retired report cron a placed slave's seat still holds; a scheduler this host cannot reach leaves a
-    warning. It never ensures the standing crons: only swarm start and the front door join do, on the front door's
-    host, because the tick host's scheduler may be another host's and would deliver every cron twice."""
-    _guarded(slug, "cancelled", lambda: drop_retired(scheduler(), slave))
+    warning. It never ensures the standing crons: only swarm start and the front door join do."""
+    _guarded(slug, "cancelled", lambda: drop_retired(scheduler(slug), slave))
 
 
 def on_slave_retired(slug: str, slave: str) -> None:
     """Cancel the crons a retiring slave made by hand on its seat."""
-    _guarded(slug, "cancelled", lambda: cancel_slave(scheduler(), slave))
+    _guarded(slug, "cancelled", lambda: cancel_slave(scheduler(slug), slave))
