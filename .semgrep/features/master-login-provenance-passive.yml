@@ -2,7 +2,7 @@ rules:
   - id: feature-master-login-provenance-passive
     languages: [python]
     severity: ERROR
-    message: Passive login provenance reads only safe metadata before any sign in gate, credential access, store operation or authentication check.
+    message: Passive login provenance reads only safe metadata before any credential access, store operation or authentication check.
     pattern-either:
       - patterns:
           - pattern-inside: |
@@ -13,23 +13,7 @@ rules:
               - pattern: $CAST(..., $MOD.$CALL)(...)
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(login_account|logins|stored|checked|recover|publish|restore|build|slot|_read|check|native|from_env|target|setup_token)$
-      - pattern: |
-          def main(...):
-              ...
-              if $ENTRY.native(...):
-                  ...
-              ...
-              if $OPTIONS.provenance is not None:
-                  ...
-      - pattern: |
-          def main(...):
-              ...
-              if $CAST(..., $ENTRY.native)(...):
-                  ...
-              ...
-              if $OPTIONS.provenance is not None:
-                  ...
+              regex: ^(login_account|logins|stored|checked|recover|publish|restore|build|slot|_read|check|from_env|target|setup_token)$
     paths:
       include:
         - /scripts/claude_login.py

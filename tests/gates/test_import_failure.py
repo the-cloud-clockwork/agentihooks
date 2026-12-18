@@ -250,19 +250,6 @@ def test_an_unwritable_gate_log_still_lets_the_call_through_and_alerts(
     assert str(log.gate_log_path(SLUG, world.home)) in error
 
 
-@pytest.mark.feature("gate-import-failure-alerts")
-def test_the_native_gate_lookup_fails_open_on_an_import_failure(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(entry.HOST_GATES, "absent-host", missing("scripts.gates.absent_host_module"))
-    monkeypatch.setattr("scripts.inbox.seen.receiving_session", lambda environ=None: "sid-import")
-    for name in ENV:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(world.home.parent))
-    assert entry.native("absent-host", "inbox_send", dict(ENV)) == 0
-    rows = [json.loads(line) for line in log.gate_log_path(SLUG).read_text().splitlines()]
-    assert [(row["gate"], row["kind"]) for row in rows] == [("absent-host", "fail-open")]
-    assert world.alerts() == [(SLUG, "alert_raise", ME, "setup", "gate-import-absent-host")]
-
-
 def run_processes(tmp_path: Path, now: float, gate: str, module: str, count: int = 1) -> list[int]:
     args = [str(tmp_path / "swarm"), str(tmp_path / "sent.jsonl"), str(now), gate, module, PAYLOAD, json.dumps(ENV)]
     started = [

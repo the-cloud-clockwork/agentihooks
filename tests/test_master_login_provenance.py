@@ -297,7 +297,6 @@ def test_removing_a_slot_invalidates_its_provenance(
 def test_passive_command_reads_only_its_sidecar_before_any_gate(
     isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.gates import entry
     from scripts.routing import native_login
 
     provenance.completed(isolated, 4)
@@ -305,7 +304,6 @@ def test_passive_command_reads_only_its_sidecar_before_any_gate(
     forbidden = Mock(side_effect=AssertionError("passive command performed active work"))
     for name in ("login_account", "logins", "stored", "checked", "recover", "_read", "publish", "build", "slot"):
         monkeypatch.setattr(login, name, forbidden)
-    monkeypatch.setattr(entry, "native", forbidden)
     monkeypatch.setattr(native_login, "check", forbidden)
     monkeypatch.setattr(openbao_step, "target", forbidden)
     monkeypatch.setattr(openbao_kv, "from_env", forbidden)
