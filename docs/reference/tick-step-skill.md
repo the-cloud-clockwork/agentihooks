@@ -178,7 +178,7 @@ Changing only an interval means editing the floor row in `FLOORS`.
 
 ### 3. Check locally
 
-Lint, format and these three graders run locally; tests run in CI, and touched tests may run locally while troubleshooting.
+Lint, format and these three graders run locally; tests run in CI.
 
 ```bash
 BASE=$(wt.sh tmp --from origin/dev | tail -1)

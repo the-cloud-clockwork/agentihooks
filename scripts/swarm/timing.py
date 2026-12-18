@@ -293,6 +293,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             current["failed_steps"].append(name)
         if (store := STORE.get()) is not None:
             append_step(store, slug, record)
+        tick_stop.progressed()
 
 
 def keep() -> None:

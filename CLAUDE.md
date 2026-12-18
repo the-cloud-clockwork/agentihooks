@@ -23,8 +23,8 @@ agentihooks init --profile anton                                       # global 
 both. Tests and mutation runs execute in CI: push and open a draft pull
 request to observe red and green there. Local test runs are blocked by default;
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` explicitly opts in and adds touched tests
-to the prepush gate. While troubleshooting, touched tests may run locally:
-troubleshooting mode opens them. CI runs the whole suite, not `-m unit`.
+to the prepush gate; troubleshooting mode does not open them. CI runs the whole
+suite, not `-m unit`.
 
 ## Release dance
 

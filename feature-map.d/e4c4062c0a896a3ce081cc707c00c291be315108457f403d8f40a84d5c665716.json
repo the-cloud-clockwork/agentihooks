@@ -1,0 +1,10 @@
+{
+  "id": "system-dependency-in-a-pane-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "Under the operator's ruling E42 an agent runs a command that needs sudo in a pane it opens and the operator only types the password; no rule text stops for sudo or leaves the command to the operator.",
+  "seam": "the rule texts under README, CLAUDE.md, docs, profiles/package, scripts and hooks",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_stops_for_sudo_or_hands_the_operator_the_command"
+  ]
+}

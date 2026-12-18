@@ -93,11 +93,8 @@ command substitutions are checked too.
 |---|---|---|
 | `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN` | Unset, treated as `false` | Only `true`, compared without case sensitivity, opts in to local test and mutation runs. Values such as `1` and `yes` leave the guard active. |
 
-While troubleshooting, touched tests may run locally. The guard opens local
-runs while a master seat's troubleshooting mode or master coding window is open
-(`hooks.context.master_coding.is_open`); it does not tell touched tests from the
-whole suite, so the troubleshooter runs only the touched ones. Other seats keep
-the default.
+Troubleshooting mode and the master coding window do not open local runs; the
+setting above is the only opening.
 
 No setting is needed for the inspection or prose examples. To retain the
 normal CI policy in a session launch environment:

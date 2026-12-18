@@ -93,7 +93,8 @@ CRONS = (
         "and act on each order with nothing claimed or in a pull request, clear every focus whose tasks are claimed, "
         "in a pull request or done, except an operator ordered focus, never cleared without his words, "
         "list the urgent tasks and each open pull request of a focused task with what "
-        "blocks it and what can run in parallel, queue priority for green unblockers, reopen pull request tasks whose "
+        "blocks it and what can run in parallel, put a pull request first in the queue only for an outage fix, "
+        "reopen pull request tasks whose "
         "owner is gone and decide every follow up. Act on each. Only the operator's words clear an order. " + QUIET,
         _always,
         adopts=True,

@@ -28,6 +28,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from scripts.claude_config import claude_json
 
@@ -196,7 +197,7 @@ def pid_alive(pid: int | None) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def read_pidfile() -> dict:
+def read_pidfile() -> dict[str, Any]:
     try:
         data = json.loads(pidfile().read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):

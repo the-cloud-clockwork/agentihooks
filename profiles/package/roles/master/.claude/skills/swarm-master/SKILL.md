@@ -310,8 +310,9 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 ## Waits and blocks
 
 You claim no task, so you never run wait or block. A blocked task reaches your
-inbox: unblock it with an answer, split it into new tasks, or hold the
-decision until the operator writes; the ledger refuses agent priorities.
+inbox: unblock it with an answer, keep an oversize delivery whole and decide
+it yourself (never split it), or hold the decision until the operator writes;
+the ledger refuses agent priorities.
 
 ## Handoff
 
