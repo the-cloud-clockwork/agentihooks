@@ -1,0 +1,10 @@
+{
+  "id": "pr-into-dev-without-signal-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "A pull request into dev, main, master or v1 needs no operator signal, as hooks.context.branch_guard enforces; no doc says pull requests to branches other than main are blocked or that dev work pushes directly with no pull request.",
+  "seam": "the rule texts under README, CLAUDE.md, docs, profiles/package, profiles/default, scripts and hooks, including docs/pillars/guardrails.md",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_blocks_a_pull_request_into_dev"
+  ]
+}

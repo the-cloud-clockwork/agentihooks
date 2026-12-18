@@ -18,7 +18,7 @@ custom profile or bundle when you need opinionated rules (e.g. `anton`, `brain`)
 
 ## Dependency Policy
 - Missing pip/npm/cargo dep → install it AND add to the requirements file.
-- Missing system dep requiring `sudo` → STOP, ask the operator.
+- Missing system dep requiring `sudo` → install it in a pane you open; the operator only types the password there.
 - Never vendor, polyfill, or work around missing deps.
 
 ## Security
@@ -33,7 +33,6 @@ custom profile or bundle when you need opinionated rules (e.g. `anton`, `brain`)
 - Hard blocks that DO require stopping:
   - Secrets about to be written to a file
   - Direct push/merge to `main` or `master`
-  - `sudo`/elevation required
   - Destructive ops with unclear blast radius
 
 ## Git Workflow

@@ -4770,9 +4770,11 @@ new value as its text.
 
 ### Split tasks across pull requests
 
-A `code` or `ci` task can declare two to four halves for separate pull requests while keeping one task and its completion proof. A planned task names each half by a plan line range; a task with no plan names each half by a label (see [Labelled halves for tasks without a plan](#labelled-halves-for-tasks-without-a-plan)). Declare the split **before recording any pull request**. The ranges must be ordered, must not overlap and, when the task has `plan_lines`, must cover that range completely.
+A delivery is one complete pull request and is never split (operator ruling, 14 December): a delivery above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap stays whole and goes to the master with its measured changed file count (see [Configuration](../reference/configuration.md)). Halves are not declared for new work. The rest of this section applies only to tasks that already carry halves.
 
-For example, a task covering plan lines 1 through 20 can declare two halves:
+Such a `code` or `ci` task carries two to four halves, each with its own pull request, and keeps one task and its completion proof. A planned task names each half by a plan line range; a task with no plan names each half by a label (see [Labelled halves for tasks without a plan](#labelled-halves-for-tasks-without-a-plan)). The split was declared before any pull request was recorded. The ranges are ordered, do not overlap and, when the task has `plan_lines`, cover that range completely.
+
+For example, a task covering plan lines 1 through 20 carries two halves, declared with:
 
 ```bash
 agentihooks ledger --slug <id> --as <agent> \
@@ -5246,7 +5248,7 @@ For example:
 example: merge pass holds task t31 https://github.com/o/r/pull/812: its required checks have not all finished
 ```
 
-A hold line changes nothing. The task stays as it was, and the next tick judges it again, so a wait that lasts several ticks writes the same line once per tick. The merge pass runs as the tick step `merge pass` every 60 seconds (see the [tick step catalogue](../reference/tick-step-catalogue.md)). Nothing reads the line back; it is there so an operator or an agent can see why a released pull request has not moved.
+A hold line changes nothing. The task stays as it was, and the next tick judges it again, so a wait that lasts several ticks writes the same line once per tick. The merge pass runs as the tick step `merge pass` in every pass: its declared 60 second interval is not above one cron minute, so it never rests (see the [tick step catalogue](../reference/tick-step-catalogue.md)). Nothing reads the line back; it is there so an operator or an agent can see why a released pull request has not moved.
 
 The reasons, in the order of the pass stages that write them: the pull request read, a merged split task, a dependency wait, an unmergeable pull request, a `recover` wait, a checks wait, a merge wait, and the release a reopen or proof release performs:
 
@@ -5762,7 +5764,7 @@ classes (see
 
 ### Cadence
 
-An agentihooks scheduler cron (`* * * * *`, one per machine) asks for an `agentihooks swarm tick` pass each minute. `start`
+An agentihooks scheduler cron (`* * * * *`, one per machine) wakes the tick holder, which starts an `agentihooks swarm tick` pass when none runs. `start`
 registers it and starts the scheduler runner; each tick pass re-registers it if it is gone, unless no swarm needs the
 workstation's tick (see [Workstation tick retirement](#workstation-tick-retirement)). The
 `agentihooks-swarm` systemd timer and service an older install left are deleted only after a scheduler running the
@@ -5859,10 +5861,11 @@ reports the stall; it imposes no enforcement and changes nothing in the queue. G
 for five minutes. A failed observation retains the previous evidence and delays further notices until a fresh
 observation succeeds. An empty queue or a new dev merge resets the notice interval.
 
-Each tick renews the controller lease for three ticks. A tick is 60 seconds unless
-`AGENTIHOOKS_CONTROLLER_TICK_SECONDS` sets another interval of at least one second. Set it only on the controller
-of an `agentihooks controller run` install; `swarm tick` refuses to run with it set, because the host scheduler cron
-fires every 60 seconds. Redis server time determines expiry. The owner comes
+Each pass renews the controller lease for three times `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` (default 60, so 180
+seconds); a value under one second is refused. On an `agentihooks controller run` install the setting only paces pass
+starts: the next pass starts no sooner than that many seconds after the previous one started, and at once when the
+previous pass ran longer. Set it only on that controller; `swarm tick` refuses to run with it set, because the host
+scheduler cron, not this setting, wakes its holder. Redis server time determines expiry. The owner comes
 from `SWARM_HIVE_ID`, falling back to the hostname. Ledger and spawn writes carry the epoch; stale controllers
 are refused. The tick lock prevents two ticks in the same epoch and lets a higher epoch take over.
 
@@ -7156,13 +7159,15 @@ journalctl --user -u agentihooks-tick-watch --since "1 hour ago" --no-pager
 
 ### Controller lease during long steps
 
-A tick pass can run longer than its lease: the lease lasts three ticks (180 seconds by default), and a pass runs
+A tick pass can run longer than its lease: the lease lasts three times `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` (180
+seconds by default), and a pass runs
 until it finishes; the controller sets no total pass limit. The pass keeps the lease in three ways.
 
 - **At the start of the pass.** The pass renews the lease once and refuses to start with
   `the controller lease is stale` when another controller holds it.
 - **For the whole pass.** One lease heartbeat runs from the start of the pass to its end: a background thread renews
-  the lease once per tick interval, so a single step longer than the lease keeps it. The thread stops for good when
+  the lease every `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` (60 seconds by default), so a single step longer than the
+  lease keeps it. The thread stops for good when
   a renewal finds the lease stale, because a higher epoch took over or the lease expired, and on a
   [hosted ledger](../reference/hosted-ledger-auth.md#hosted-server), whose server holds the controller lease (see
   [Coordination adapter](../reference/tick-adapters.md#coordination-adapter)), when that server cannot be reached or
@@ -7200,7 +7205,7 @@ TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-12h" --until now
 
 The finished step records carry each step's name, outcome and `wall_s` duration. The pass lease heartbeat keeps
 the lease through a long step, so a stale lease inside a pass means another controller took over, the heartbeat
-could not reach Redis for three ticks, or on a hosted ledger the heartbeat stopped when it could not reach the ledger
+could not reach Redis for the whole lease (180 seconds by default), or on a hosted ledger the heartbeat stopped when it could not reach the ledger
 server.
 Work that runs outside a tick pass and can outlast the lease holds its own heartbeat, the way the refresh job does:
 
@@ -7525,7 +7530,7 @@ Recreate handover, so a running worker keeps its task through a release:
 
 | Clock | Value | Role in a rollout |
 |---|---|---|
-| Execution lease | 240 seconds (`DEFAULT_LEASE_MS` in `scripts.swarm_v2.api.executions`) | The controller lease of three ticks (180 seconds) plus one tick (60 seconds) for the successor controller to serve. |
+| Execution lease | 240 seconds (`DEFAULT_LEASE_MS` in `scripts.swarm_v2.api.executions`) | The controller lease (180 seconds, three times the default `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` of 60) plus 60 seconds for the successor controller to serve. |
 | Heartbeat | every 15 seconds | Each acknowledged heartbeat moves the lease deadline 240 seconds past the acknowledgement. |
 | Retry after a failed call | 2 seconds | A 503, an unreachable controller or a malformed answer is retried, never counted as a refusal. |
 | Launch grant renewal | every 60 seconds (`CREDENTIAL_SECONDS` in `scripts.swarm_v2.worker.lease_renewal`) | When an outage starts, the last renewed grant still has at least 240 seconds of its lifetime left, the whole lease. |
@@ -7556,11 +7561,11 @@ Neither value is a flag or an environment setting. The executions API takes a `l
 number of milliseconds, but the control service builds it with the default. Change the lease or the grant renewal
 interval in code through a reviewed pull request, and keep two relations the test suite pins:
 
-- The lease equals the controller lease plus one tick at the default tick: `lease.ttl_ms() + lease.tick_ms()`, which
+- The lease equals the controller lease plus the default `lease.tick_ms()`: `lease.ttl_ms() + lease.tick_ms()`, which
   is 240000 with `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` unset.
 - The grant lifetime minus the renewal interval equals the lease: 300 minus 60 is 240 seconds.
 
-The lease does not follow `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`. A controller run with a longer tick has a longer
+The lease does not follow `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`. A controller run with a larger `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` has a longer
 controller lease, and its handover can outlast the 240 second worker lease.
 
 #### Logs and troubleshooting

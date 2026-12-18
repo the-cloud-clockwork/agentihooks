@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PROSE = ("README.md", "CLAUDE.md", "docs", "profiles/package", "scripts", "hooks")
+PROSE = ("README.md", "CLAUDE.md", "docs", "profiles/package", "profiles/default", "scripts", "hooks")
 SUFFIXES = {".md", ".py", ".yaml", ".yml", ".json", ".conf", ".timer", ".service"}
 
 
@@ -60,6 +60,14 @@ def test_no_text_makes_a_pr_into_main_wait_for_the_operator_phrase() -> None:
 @pytest.mark.feature("never-split-delivery-text")
 def test_no_text_splits_a_delivery_above_twenty_files() -> None:
     assert _hits(r"split only above 20|at most 20 changed files|more than 20 files|split it into new tasks") == []
+    assert (
+        _hits(
+            r"can declare two to four halves|Declare the split \*\*before recording"
+            r"|Declare a code or CI task's pull request halves"
+        )
+        == []
+    )
+    assert "Halves are not declared for new work." in _text("docs/pillars/swarm.md")
     assert "never split a delivery" in _text("profiles/package/skills/quick-swarm-master/SKILL.md")
     assert "(never split it)" in _text("profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md")
 
@@ -72,8 +80,17 @@ def test_an_oversize_delivery_goes_to_the_master_not_the_operator() -> None:
 
 @pytest.mark.feature("system-dependency-in-a-pane-text")
 def test_no_text_stops_for_sudo_or_hands_the_operator_the_command() -> None:
-    assert _hits(r"Do NOT attempt `sudo`|the operator must do it|STOP, ask operator") == []
+    assert (
+        _hits(
+            r"Do NOT attempt `sudo`|the operator must do it|STOP, ask operator|requiring `sudo` → STOP"
+            r"|`sudo`/elevation required"
+        )
+        == []
+    )
     assert "the operator only types the password there" in _text("profiles/package/skills/run-in-terminal/SKILL.md")
+    assert "install it in a pane you open; the operator only types the password there" in _text(
+        "profiles/default/CLAUDE.md"
+    )
 
 
 @pytest.mark.feature("queue-front-only-for-outage-text")
@@ -89,3 +106,35 @@ def test_no_text_holds_the_tick_to_a_minute() -> None:
     assert (
         _hits(r"tick (?:runs|passes) every minute|scheduler runs (?:the host tick |)every (?:60 seconds|minute)") == []
     )
+    assert (
+        _hits(
+            r"A tick is 60 seconds|pass each minute|plus one tick \(60 seconds\)|\| Tick \| 60 seconds"
+            r"|three minute controller interval|merge pass` every 60 seconds|one tick interval|once per tick interval"
+            r"|lease for three ticks|three ticks \(180|Redis for three ticks|two ticks, 120 seconds"
+            r"|scheduler fires every minute"
+        )
+        == []
+    )
+    assert "wakes the tick holder, which starts an `agentihooks swarm tick` pass when none runs" in _text(
+        "docs/pillars/swarm.md"
+    )
+
+
+@pytest.mark.feature("pr-into-dev-without-signal-text")
+def test_no_text_blocks_a_pull_request_into_dev() -> None:
+    assert _hits(r"PRs to branches other than main are now blocked|Dev work pushes directly, no PR needed") == []
+    assert "a PR into `dev`, `main`, `master` or `v1` needs no signal" in _text("docs/pillars/guardrails.md")
+
+
+@pytest.mark.feature("regression-contract-marks-only-text")
+def test_no_text_asks_a_regression_task_for_more_than_its_test_and_feature_map_entry() -> None:
+    assert (
+        _hits(
+            r"done needs a feature map entry naming a Semgrep rule|A task with the regression contract; optional otherwise"
+        )
+        == []
+    )
+    assert "marks the task as a regression fix; done checks nothing more for it" in _text(
+        "scripts/swarm_ledger/ledger.py"
+    )
+    assert "Optional for every origin, the regression contract included" in _text("docs/reference/feature-map.md")

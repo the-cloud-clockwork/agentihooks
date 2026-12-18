@@ -1,0 +1,10 @@
+{
+  "id": "regression-contract-marks-only-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "task add --regression only marks the task with the regression contract; done checks nothing more for it since the feature gate was removed, and the feature map smoke and regression lists are optional. Each fix still carries one regression test and its feature map entry (operator answer to E11, 14 December); no help or doc text asks for a Semgrep rule or a smoke test.",
+  "seam": "agentihooks ledger task add --regression help in scripts.swarm_ledger.ledger, docs/reference/feature-map.md",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_asks_a_regression_task_for_more_than_its_test_and_feature_map_entry"
+  ]
+}
