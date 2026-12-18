@@ -50,6 +50,14 @@ def test_a_number_that_moved_keeps_the_hold() -> None:
     hold_expiry.evaluate(store, 0, measuring(10.0, 4.0), PROBE)
     actions = hold_expiry.evaluate(store, 48 * HOUR, measuring(10.0, 4.0), PROBE)
     assert actions == ["hold probe kept: median_hours_open 10.0 then 4.0, aim down"]
+    assert hold_expiry.state(store, "probe") == {
+        "activated_ms": 0,
+        "baseline": 10.0,
+        "current": 4.0,
+        "status": "kept",
+        "why": "median_hours_open 10.0 then 4.0, aim down",
+        "judged_ms": 48 * HOUR,
+    }
     assert hold_expiry.live(store, "probe") is True
     assert hold_expiry.evaluate(store, 100 * HOUR, measuring(10.0, 40.0), PROBE) == []
 
@@ -71,8 +79,28 @@ def test_a_missing_measurement_at_48_hours_retires_the_hold_and_says_why() -> No
         "hold probe retired: median_hours_open was not measured"
     ]
     assert hold_expiry.live(store, "probe") is False
-    assert hold_expiry.state(store, "probe")["why"] == "median_hours_open was not measured"
+    assert hold_expiry.state(store, "probe") == {
+        "activated_ms": 0,
+        "baseline": None,
+        "current": 3.0,
+        "status": "retired",
+        "why": "median_hours_open was not measured",
+        "judged_ms": 48 * HOUR,
+    }
     assert hold_expiry.evaluate(store, 49 * HOUR, measuring(10.0, 3.0), PROBE) == []
+
+
+@pytest.mark.feature("swarm-fix-hold-metric-expiry")
+def test_a_retirement_that_does_not_read_back_is_reported() -> None:
+    class Stale:
+        def get(self, key: str) -> str:
+            return '{"activated_ms": 0, "baseline": 10.0, "status": "watching"}'
+
+        def set(self, key: str, value: str) -> None:
+            return None
+
+    actions = hold_expiry.evaluate(Stale(), 48 * HOUR, measuring(10.0, 12.0), PROBE)
+    assert actions == ["hold probe retirement did not read back"]
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
