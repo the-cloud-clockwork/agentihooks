@@ -689,7 +689,7 @@ registry.register(
         "seat crons",
         MASTERS,
         _held(_seat_crons),
-        needs=CONFIGURED,
+        needs=RESUMED,
         reads=CONFIG,
         writes=frozenset(),
         lane=Lane("tick"),
