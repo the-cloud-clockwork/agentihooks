@@ -1,7 +1,7 @@
 {
   "id": "health-finding-counts",
   "origin": "inventory",
-  "behaviour": "Swarm status prints the visible health findings as one findings line of counts per kind, after the false positives line. The tick findings pass counts the shown findings per kind and sends one item from swarm to the lead master seat, which the inbox hands to its live slave or else keeps with the master, only for a kind whose count rose since the last pass; it stores the counts only once every item is sent, so a failed send raises the rise again. A count that holds or falls sends nothing, no item or seat cron asks for a verdict, and the master prompt no longer asks for one.",
+  "behaviour": "Swarm status prints the visible health findings as one findings line of counts per kind. The tick findings pass counts the shown findings per kind and sends one item from swarm to the lead master seat, which the inbox hands to its live slave or else keeps with the master, only for a kind whose count rose since the last pass; it stores the counts only once every item is sent, so a failed send raises the rise again. A count that holds or falls sends nothing, no item or seat cron asks for a verdict, and the master prompt no longer asks for one.",
   "seam": "scripts.swarm.health.report.text, scripts.swarm.ledger_events.findings_pass, scripts.swarm.prompt.build_master, scripts.swarm.seat_crons.CRONS",
   "tests": [
     "tests/swarm/test_finding_counts.py::test_status_shows_the_findings_as_counts_per_kind",

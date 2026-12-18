@@ -6710,19 +6710,6 @@
       ]
     },
     {
-      "id": "swarm-health-false-positives",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t277",
-      "behaviour": "Swarm status counts, per detector, the findings whose current verdict is false positive out of all judged findings and prints one false positives line when any finding is judged.",
-      "seam": "agentihooks swarm status",
-      "tests": [
-        "tests/swarm/test_health_verdicts.py::test_false_positives_count_each_detector_s_false_verdicts_out_of_its_judged_findings",
-        "tests/swarm/test_health_report.py::test_the_false_positives_line_leads_the_findings",
-        "tests/swarm/test_health_report.py::test_no_judged_finding_prints_no_false_positives_line",
-        "tests/swarm/test_status_false_positives.py::test_status_counts_each_detector_s_false_positive_verdicts"
-      ]
-    },
-    {
       "id": "swarm-autoscale",
       "origin": "inventory",
       "behaviour": "Autoscale raises the lane ceilings only after three ticks, never past fifty, and applies a lower host room ceiling at once.",
@@ -19025,6 +19012,11 @@
     "feature-stale-nudge-recorded"
   ],
   "retired": [
+    {
+      "id": "swarm-health-false-positives",
+      "reason": "Swarm status no longer prints the false positives line of judged findings per kind; health findings show as counts per kind only and no finding gets a verdict of its own, covered by swarm-status-no-judged-line.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/item9-finding-counts"
+    },
     {
       "id": "worker-ceiling-every-master-login-slot",
       "reason": "The master week ceiling that stopped workers at 70, 60 or 50 percent of a login's week is gone on every declared master login slot, not only the default one; the operator ordered the whole reservation ceiling removed so a worker routes on its own session band and week floor alone.",
