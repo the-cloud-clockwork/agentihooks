@@ -5,8 +5,8 @@ import pytest
 from hooks.classifier import Answer, DecisionResult
 from scripts.doctor import priming
 from scripts.inbox.store import InboxStore
+from scripts.swarm import claim_hold, ledger_client, phase_planning, phase_state, slice_screen
 from scripts.swarm import cli as swarm_cli
-from scripts.swarm import ledger_client, phase_planning, phase_state, slice_screen
 from scripts.swarm.store import RedisStore
 from tests.doctor.test_doctor_cli import FileLedger, core, new_ledger, state
 from tests.swarm.test_delivery import FakeHerdr
@@ -737,3 +737,45 @@ def test_a_phase_title_the_ledger_would_refuse_gets_a_plain_release_title(env):
     run(store, ledger)
     [release] = [t for t in tasks("p1") if t["id"] == "release-p1"]
     assert release["title"] == "Release this phase"
+
+
+def ready_task(ledger, tid):
+    from tests.swarm.test_build_ready import SPEC
+
+    fields = {"task": tid, "title": f"Task {tid}", "lane": "eng", "kind": "code", "phase": "p1", "description": SPEC}
+    ledger.add_task(SLUG, {**fields, "territory": ["scripts/swarm/phase_state.py"]}, "master")
+
+
+@pytest.mark.feature("auto-phase-build-ready-skips-planner")
+def test_an_auto_phase_whose_every_task_is_build_ready_releases_and_ticks_with_no_planner(env):
+    store, ledger = env
+    ready_task(ledger, "t1")
+    set_phase("p1", planning="auto", release=True)
+    assert not any("queued plan-p1" in a for a in run(store, ledger))
+    assert phase_state.lifecycle(phase("p1"), state(SLUG)) == "building"
+    ledger.update_task(SLUG, "t1", {"state": "done"})
+    assert "added release-p1 for phase p1" in run(store, ledger)
+    assert not any("queued plan-p1" in a for a in run(store, ledger))
+    current, rows = state(SLUG), {t["id"]: t for t in tasks("p1")}
+    assert "plan-p1" not in rows
+    assert phase_state.lifecycle(phase("p1"), current) == "building"
+    assert claim_hold.phased(rows["enhance-release-p1"], current) == ""
+    mark = {"op": "task_enhancement", "id": "plan-release", "by": "operator", "item": "tasks/release-p1"}
+    assert core.sync(SLUG, ops=[{**mark, "expected": "needed", "enhancement": "planned"}])[1] == []
+    current = state(SLUG)
+    release = next(t for t in current["tasks"] if t["id"] == "release-p1")
+    assert claim_hold.phased(release, current) == ""
+    assert claim_hold.thin(release) == ""
+    finish_release(ledger)
+    assert "phase p1 ticked" in run(store, ledger) + run(store, ledger)
+    assert phase("p1")["done"] is True
+
+
+@pytest.mark.feature("auto-phase-build-ready-skips-planner")
+def test_a_thin_task_in_an_all_build_ready_auto_phase_brings_its_planner_back(env):
+    store, ledger = env
+    ready_task(ledger, "t1")
+    set_phase("p1", planning="auto")
+    assert not any("queued plan-p1" in a for a in run(store, ledger))
+    ledger.add_task(SLUG, {"task": "t2", "title": "Thin work", "lane": "eng", "phase": "p1"}, "master")
+    assert "queued plan-p1 for phase p1" in run(store, ledger)
