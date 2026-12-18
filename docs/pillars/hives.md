@@ -789,7 +789,7 @@ member executions from what each member reports:
 1. A launch reserves a row for at most 300 seconds while the launch order is unacknowledged.
 2. The controller reads the member's acknowledgement and marks the row live, kept for 45 seconds.
 3. Every swarm tick reads the sessions report of each live hive, a heartbeat under ninety seconds old, and keeps the
-   live rows of the executions it reports alive for two ticks, 120 seconds at the default tick. Only executions
+   live rows of the executions it reports alive for twice `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, 120 seconds by default. Only executions
    whose agent record places them on that same hive count, so a hive cannot hold a slot for an execution it does not
    run.
 4. A row whose hive stops reporting the execution, or stops beating, is no longer refreshed. It lapses within two
@@ -873,7 +873,7 @@ the member's own keys.
   `ready`, `park`, `wait`, `status`, `block` and `learned` pass, and any other command that writes a swarm key
   outside that list is refused.
 - A member's master pool, filled while every live master sat on that member, drains only on the next send there.
-- The launch slot lifetime of two ticks assumes a tick finishes within one tick interval.
+- The launch slot lifetime of twice `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` (120 seconds by default) assumes a pass finishes within that setting.
 - The pane cleanup's alias prompt scan reads only the controller's prompt keys.
 
 ### Troubleshooting
@@ -3867,12 +3867,12 @@ reconnect line to the journal.
 | Live window | 90 seconds | A hive past it is stale and gets no new launches. |
 | Redis read timeouts | 5 seconds per command, 15 seconds per wait | A Redis connection that stops answering raises within one beat interval and reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
 | Redis reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its Redis connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
-| Tick | 60 seconds (`AGENTIHOOKS_CONTROLLER_TICK_SECONDS`) | Each tick checks the master's hive. |
+| Tick pacing | `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, default 60 seconds | A controller starts its next pass no sooner than this after the previous one started; a pass runs until it finishes. Each pass checks the master's hive. |
 | `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
-| Controller lease | three ticks, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
+| Controller lease | three times the tick pacing, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
 | Worker execution lease | 240 seconds | A Swarm v2 Pod worker keeps its task through a controller handover; see [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout). |
 | Launch slot reservation | 300 seconds | A started launch order not acknowledged by then is recorded as ambiguous. |
-| Launch slot refresh | two ticks, 120 seconds by default | Each tick keeps the live slot rows a live hive reports; see [Launch slot rows](#launch-slot-rows). |
+| Launch slot refresh | twice the tick pacing, 120 seconds by default | Each tick keeps the live slot rows a live hive reports; see [Launch slot rows](#launch-slot-rows). |
 
 The master moves when its hive's heartbeat is older than the grace and the runtime does not see the master live,
 so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A hive that
