@@ -63,16 +63,16 @@ This changes only that invocation. Put the variable in the controller's launch
 environment to configure its scheduled health passes. It does not change the
 fixed idle retirement or nudge durations.
 
-For an existing `agentihooks controller run` installation, a three minute
-controller interval uses its existing environment setting:
+For an existing `agentihooks controller run` installation, pass starts at
+least three minutes apart use its existing environment setting:
 
 ```bash
 AGENTIHOOKS_CONTROLLER_TICK_SECONDS=180 agentihooks controller run
 ```
 
 Use this setting on the controller only. The host-scheduled `swarm tick`
-command refuses it because that scheduler fires every minute. Controller lease
-duration also follows the controller interval; these elapsed observation
+command refuses it because the host scheduler runs the tick. Controller lease
+duration also follows that setting; these elapsed observation
 windows do not change that separate lease behavior.
 
 Inspect the current findings and capacity decision in the same deployment

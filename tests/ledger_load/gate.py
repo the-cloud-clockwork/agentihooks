@@ -60,6 +60,7 @@ SERVER_WAIT_S = 60.0
 STDERR_TAIL_LINES = 200
 ALERT_QUIET_MS = 3_600_000
 WRITE_BREACH = "write p95"
+PAIRED_READ = False
 BUDGETS = {
     "WRITE_P95_S": min,
     "CPU_CORES": min,
@@ -268,7 +269,7 @@ def verdict(
         problems.append(f"{WRITE_BREACH} {worst:.3f}s exceeds {WRITE_P95_S}s")
     measurements = [("server", cores, CPU_CORES)]
     if servers > 1:
-        measurements.append(("read server", read_cores, READ_CPU_CORES))
+        measurements.append(("read server", read_cores, math.inf if PAIRED_READ else READ_CPU_CORES))
     for name, used, limit in measurements:
         if used is None:
             problems.append(f"no {CPU_WINDOW_S}s window of {name} CPU was sampled")
@@ -658,10 +659,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, required=True, help="an empty scratch ledger folder")
     parser.add_argument("--base", required=True, help="the revision whose budgets grade this run")
+    parser.add_argument(
+        "--paired", action="store_true", help="leave the read server CPU budget to the paired grade beside the base"
+    )
     args = parser.parse_args(argv)
     if os.environ.get("GITHUB_ACTIONS") != "true":
         sys.exit("the ledger load gate runs in CI only: it loads the machine for a minute and a half")
-    globals().update(graded(base_budgets(args.base)))
+    globals().update(graded(base_budgets(args.base)), PAIRED_READ=args.paired)
     args.folder.mkdir(parents=True, exist_ok=True)
     problems = measured(args.folder)
     for problem in problems:

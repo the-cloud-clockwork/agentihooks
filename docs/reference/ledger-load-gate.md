@@ -21,7 +21,9 @@ The gate is `tests.ledger_load.gate`. The `Ledger server load` workflow runs it.
 
 `ledger-load` is a need of `Gate — Required`, so a red run holds promotion of that `dev` head to `main`; it never holds the merge queue. Per [delivery tiers](delivery-tiers.md), a red run gets a fixer task, never a rerun until it passes. The job has a fifteen minute timeout and a green run takes about two minutes and fifteen seconds, ninety seconds of which are the workload.
 
-The job keys its declared inputs with the [CI result cache](ci-result-cache.md). When the key hits, the gate step is skipped and the earlier green result stands. Only a passing push or dispatch saves the key.
+The job keys its declared inputs with the [CI result cache](ci-result-cache.md): the head paths and the base tree it runs (`hooks`, `scripts`, `profiles`, `pyproject.toml`, `tests/__init__.py`, `tests/ledger_load` at the base). When the key hits, the gate steps are skipped and the earlier green result stands. Only a passing push or dispatch saves the key.
+
+The job runs one base and head pair at the same time on its runner, with the compare mode harness: the base tree from `FETCH_HEAD` with head's `gate.py`, each side on its own Redis database. Both gates run with `--paired`. Every check below still fails the head gate, except the read only ledger server's CPU window. That window is graded afterwards by `tests.ledger_load.paired --graded read_busiest_cores`, which turns the job red only when the head's `read_busiest_cores` is over the absolute read budget (1.0 core) and also over the base beside it by more than the margin. With one pair, base always launched first, that ratio is the raw head over base value; order balancing applies only to compare mode's several pairs. The margin is the widest same code read ratio recorded in `tests/ledger_load/compare_same_code_pairs.json`, rounded up to the hundredth: 1.08 from the fifteen read pairs of runs 49946256183, 50200944449 and 50200957096, whose ratios ran from 0.93 to 1.06. A slow runner slows both sides, so it never turns the job red alone; a head that is slower than its base and over budget still does. The base gate's verdict does not fail the job, but a base run that prints no load measure, or no `read_busiest_cores` value, fails the grade step.
 
 The gate refuses to run outside GitHub Actions:
 
@@ -377,7 +379,7 @@ The current workflow grades as follows:
 | Part | Current behavior |
 |---|---|
 | Load pairs | A five job matrix, `pair: [1, 2, 3, 4, 5]`. Each job starts one base and one head gate side by side on its own runner, base first on odd pairs and head first on even pairs |
-| Load measures | Write p50 and `busiest_cores`, the busiest CPU window of the process that takes writes: the ledger API service on a revision with the API service, the one ledger server on a revision before the write cutover such as `726353637`, so both sides measure the same process. The read only ledger server's own window is printed as `read_busiest_cores` on head only and is not paired. Write p95 and the summed CPU of every server process stay absolute budgets inside each gate run |
+| Load measures | Write p50 and `busiest_cores`, the busiest CPU window of the process that takes writes: the ledger API service on a revision with the API service, the one ledger server on a revision before the write cutover such as `726353637`, so both sides measure the same process. The read only ledger server's own window is printed as `read_busiest_cores`; the compare grade does not pair it, and the load job grades it against the base beside it. Write p95 and the summed CPU of every server process stay absolute budgets inside each gate run |
 | Load evidence | Each pair uploads `load-pair-N` holding `base.log`, `head.log` and every server log of each side: `server.log` and `server-read.log`, including logs under `repeat/` when a write breach repeats the window |
 | Load ratio | Per pair head over base ratios, combined as the geometric mean of the base first median and the head first median, so launch order cancels out |
 | Load margin | `SAME_CODE_MARGIN: '1.25'` in the grade job |
@@ -508,8 +510,8 @@ no measure. The messages are listed under
 |---|---|
 | Margin | `SAME_CODE_MARGIN: '1.4'` in the `compare-grade` job, separate from the 1.25 load margin of the `Hierarchy CPU proof` |
 | Record | `tests/ledger_load/compare_same_code_pairs.json`, in the [same code record](#the-same-code-record) format: five pairs per run, base first in each pair |
-| Recorded runs | [39536032269](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536032269), [39536034637](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536034637) and [39536036977](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536036977), base equal to head |
-| Bound | 1.18, the widest single pair ratio in either direction across those fifteen pairs; write p50 pairs ran from 0.84 to 1.08 and busiest CPU from 0.95 to 1.05 |
+| Recorded runs | [39536032269](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536032269), [39536034637](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536034637) and [39536036977](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39536036977), base equal to head; Hierarchy CPU proof [49946256183](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/49946256183), whose five load pairs ran identical server code (base 7ca20115db, head 4013345d72, no change under `hooks`, `scripts`, `profiles` or `pyproject.toml`); ledger load compare runs [50200944449](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50200944449) and [50200957096](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50200957096), base equal to head. These three carry the recorded `read_busiest_cores` ratios |
+| Bound | 1.30, the widest single pair ratio in either direction across those thirty pairs; write p50 pairs ran from 0.77 to 1.14 and busiest CPU from 0.88 to 1.11 |
 | Floor | A margin below the bound turns the grade red with `the margin Mx is below Bx, the widest pair ratio of the same code runs` before any ratio is judged |
 
 `test_compare_mode_records_its_own_same_code_runs_inside_the_margin_its_grade_states`
@@ -816,6 +818,7 @@ The run fails on any of these, each printed as a `::error::` line:
 | Writes completed | 90% of expected | `N writes completed of M expected` |
 | Write latency | p95 at most 2.0 s | `write p95 Xs exceeds 2.0s` |
 | Server CPU | busiest 10 s window of every server process summed, at most 1.0 core | `server CPU held X cores over 10s, budget 1.0`, or `no 10s window of server CPU was sampled` |
+| Read server CPU | busiest 10 s window of the read only ledger server, at most 1.0 core; with `--paired` left to the paired read grade | `read server CPU held X cores over 10s, budget 1.0`; paired: `head read server busiest CPU window order balanced pair ratio R exceeds the Mx margin`, where R is the one pair's raw head over base ratio |
 | Thread growth | 8 threads | `server threads kept growing: medians A, B, C; growth budget 8` |
 | Memory growth | 65,536 KiB (64 MiB) | `server RSS kept growing: medians A, B, C; growth budget 65536` |
 | Resource coverage | 60 s of samples after warmup | `server resource sampling did not cover 60s after warmup` |
@@ -866,7 +869,7 @@ Each run prints one JSON line with the measure, then the error lines:
  "budget": {"write_p95_s": 2.0, "cores": 1.0, "thread_growth": 8, "rss_growth_kib": 65536}}
 ```
 
-`busiest_cores` is the busiest 10 s window of the process that takes writes, the value `tests.ledger_load.paired` compares with the base. `read_busiest_cores` is the read only ledger server's own window. It appears only when the run started that server, and nothing pairs it. `resources` holds every sample as `[monotonic seconds, threads, RSS KiB]`, so a failing run shows exactly when the growth started. The `budget` object and the `seconds`, `clients` and `write_every_s` values come from code; the measured values are illustrative. On a failure the gate also prints the last 4000 characters of the server log.
+`busiest_cores` is the busiest 10 s window of the process that takes writes, the value `tests.ledger_load.paired` compares with the base. `read_busiest_cores` is the read only ledger server's own window. It appears only when the run started that server, and the load job's paired read grade compares it with the base. `resources` holds every sample as `[monotonic seconds, threads, RSS KiB]`, so a failing run shows exactly when the growth started. The `budget` object and the `seconds`, `clients` and `write_every_s` values come from code; the measured values are illustrative. On a failure the gate also prints the last 4000 characters of the server log.
 
 ## Running it by hand
 

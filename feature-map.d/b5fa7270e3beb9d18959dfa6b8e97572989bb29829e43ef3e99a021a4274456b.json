@@ -1,0 +1,15 @@
+{
+  "id": "ledger-load-paired-read-cpu",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The ledger load job runs one base and head pair at the same time on its runner. A slow runner slows both sides, so the read only ledger server's busiest CPU window turns the job red only when the head is over the absolute read budget and over the base beside it by the margin. The margin comes from same code read ratios recorded from real runs. A planted read slowdown is still red, every other gate check still fails the head gate, and the input key covers the base tree the pair runs.",
+  "seam": "tests.ledger_load.paired.main with --graded read_busiest_cores; tests.ledger_load.gate.main with --paired; the load job of .github/workflows/ledger-load.yml; the ledger-load entry of .github/input-keys.json",
+  "tests": [
+    "tests/ledger_load/test_paired.py::test_a_planted_read_slowdown_is_red_only_over_its_budget_and_over_the_base_beside_it",
+    "tests/ledger_load/test_paired.py::test_the_read_margin_comes_from_recorded_same_code_read_ratios_only",
+    "tests/ledger_load/test_paired.py::test_a_head_without_a_read_window_is_named_and_the_write_keys_stay_ungraded",
+    "tests/ledger_load/test_paired.py::test_the_load_job_runs_one_pair_together_and_only_the_head_gate_fails_it",
+    "tests/ledger_load/test_gate.py::test_a_paired_gate_leaves_only_the_read_server_cpu_to_the_paired_grade",
+    "tests/test_ledger_load_workflow.py::test_the_load_input_key_covers_the_base_tree_the_pair_runs"
+  ]
+}

@@ -521,6 +521,30 @@ def test_reader_cpu_uses_the_stricter_budget(
     assert ledger_load.graded(base_budgets)["READ_CPU_CORES"] == expected
 
 
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+def test_a_paired_gate_leaves_only_the_read_server_cpu_to_the_paired_grade(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ledger_load, "PAIRED_READ", False)
+    over = ledger_load.READ_CPU_CORES + 1
+    seen: list[bool] = []
+
+    def run(folder: Path) -> tuple[list[str], float]:
+        seen.append(ledger_load.PAIRED_READ)
+        return getattr(ledger_load, "verdict")([0.1] * 100, 100, 0.09, [], read_cores=over, servers=2), 0.1
+
+    monkeypatch.setattr(ledger_load, "run", run)
+    monkeypatch.setattr(ledger_load, "base_budgets", lambda revision: head_budgets())
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert ledger_load.main(["--folder", str(tmp_path), "--base", "HEAD", "--paired"]) == 0
+    writer = getattr(ledger_load, "verdict")(
+        [0.1] * 100, 100, ledger_load.CPU_CORES + 1, [], read_cores=over, servers=2
+    )
+    assert len(writer) == 1 and writer[0].startswith("server CPU held")
+    assert ledger_load.main(["--folder", str(tmp_path), "--base", "HEAD"]) == 1
+    assert seen == [True, False]
+
+
 @pytest.mark.feature("ledger-load-process-cpu-budgets")
 def test_paired_cpu_verdict_requires_a_reader_window() -> None:
     problems = getattr(ledger_load, "verdict")([0.1] * 100, 100, 0.09, [], read_cores=None, servers=2)

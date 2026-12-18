@@ -9,7 +9,7 @@
   },
   "ledger-load": {
     "paths": ["hooks", "scripts", "profiles", "pyproject.toml", "tests/__init__.py", "tests/ledger_load", ".github/workflows/ledger-load.yml"],
-    "base_paths": ["tests/ledger_load/gate.py"],
+    "base_paths": ["hooks", "scripts", "profiles", "pyproject.toml", "tests/__init__.py", "tests/ledger_load"],
     "tools": ["python 3.12", "uv 0.12.23", "redis 7-alpine"]
   },
   "helm-kind": {

@@ -2,8 +2,8 @@
   "id": "never-split-delivery-text",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
-  "behaviour": "No rule or skill text splits a delivery above 20 files or splits a blocked task into new tasks; the quick swarm master and swarm master skills say never split a delivery, matching the seeds.",
-  "seam": "the rule texts, profiles/package/skills/quick-swarm-master/SKILL.md, profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md",
+  "behaviour": "No rule or skill text splits a delivery above 20 files or splits a blocked task into new tasks; the quick swarm master and swarm master skills say never split a delivery, matching the seeds. The split tasks docs open with the 14 December ruling that a delivery is never split and declare no halves for new work.",
+  "seam": "the rule texts, profiles/package/skills/quick-swarm-master/SKILL.md, profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md, docs/pillars/swarm.md split tasks section, docs/reference/cli-commands.md task split",
   "tests": [
     "tests/test_rule_contradictions.py::test_no_text_splits_a_delivery_above_twenty_files"
   ]

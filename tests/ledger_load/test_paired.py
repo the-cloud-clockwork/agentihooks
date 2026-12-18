@@ -223,7 +223,11 @@ def test_every_load_pair_runner_asserts_each_side_imports_its_own_checkout_befor
                 script = step.get("run", "")
                 if "for side in" in script and any(module in script for module in LOAD_GATES):
                     runners[f"{path.name} {name}"] = guards_its_gate(script)
-    assert runners == {"hierarchy-cpu.yml load": True, "ledger-load.yml compare": True}
+    assert runners == {
+        "hierarchy-cpu.yml load": True,
+        "ledger-load.yml compare": True,
+        "ledger-load.yml load": True,
+    }
 
 
 def compare_mode() -> tuple[int, float]:
@@ -363,3 +367,94 @@ def test_each_pair_upload_keeps_the_logs_of_both_ledger_servers_of_each_side(
         if path.is_file()
     }
     assert kept == expected
+
+
+READ_BASE = {**BASE, "read_busiest_cores": 0.9, "budget": {"read_cores": 1.0}}
+SAME_CODE = ROOT / "tests/ledger_load/compare_same_code_pairs.json"
+
+
+def read_grade(tmp_path: Path, base_read: float, head_read: float) -> int:
+    base, head = tmp_path / "base.log", tmp_path / "head.log"
+    base.write_text(log({**READ_BASE, "read_busiest_cores": base_read}))
+    head.write_text(log({**READ_BASE, "read_busiest_cores": head_read}))
+    graded = ["--graded", "read_busiest_cores", "--same-code", str(SAME_CODE)]
+    return paired.main(["--base", str(base), "--head", str(head), *graded])
+
+
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+@pytest.mark.parametrize(
+    ("base_read", "head_read", "red"),
+    [(0.9, 1.8, True), (1.25, 1.3, False), (0.8, 0.99, False), (0.9, 0.9, False)],
+)
+def test_a_planted_read_slowdown_is_red_only_over_its_budget_and_over_the_base_beside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], base_read: float, head_read: float, red: bool
+) -> None:
+    assert read_grade(tmp_path, base_read, head_read) == int(red)
+    out = capsys.readouterr().out
+    assert '"margin": 1.08' in out
+    assert ("::error::head read server busiest CPU window order balanced pair ratio" in out) is red
+
+
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+def test_the_read_margin_comes_from_recorded_same_code_read_ratios_only() -> None:
+    recorded = paired.recorded_runs(SAME_CODE)
+    read = [ratio for pairs in recorded for ratio in paired.pair_ratios(pairs, paired.READ[0])]
+    assert len(read) >= 15
+    assert paired.same_code_bound(recorded, (paired.READ,)) == max(max(ratio, 1 / ratio) for ratio in read)
+    assert paired.same_code_bound(recorded) <= compare_mode()[1]
+
+
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+def test_a_head_without_a_read_window_is_named_and_the_write_keys_stay_ungraded(tmp_path: Path) -> None:
+    head = {**READ_BASE, "write_p50_s": 9.0}
+    del head["read_busiest_cores"]
+    assert paired.regressions([(READ_BASE, head)], 1.08, (paired.READ,)) == [
+        "read server busiest CPU window was not measured on the head run of pair 1"
+    ]
+
+
+@pytest.mark.feature("ledger-load-paired-read-cpu")
+@pytest.mark.parametrize("failed_side", ["", "base", "head"])
+def test_the_load_job_runs_one_pair_together_and_only_the_head_gate_fails_it(tmp_path: Path, failed_side: str) -> None:
+    load = yaml.safe_load((ROOT / ".github/workflows/ledger-load.yml").read_text())["jobs"]["load"]
+    names = [step.get("name") for step in load["steps"]]
+    command = next(step["run"] for step in load["steps"] if "tests.ledger_load.gate" in step.get("run", ""))
+    grade = next(step["run"] for step in load["steps"] if "tests.ledger_load.paired" in step.get("run", ""))
+    assert names.index("Prepare the same load harness for the base implementation") < names.index(
+        "Write and read a full size ledger from ten clients within the server budget"
+    )
+    assert "--paired --base FETCH_HEAD" in command
+    assert "--graded read_busiest_cores --same-code tests/ledger_load/compare_same_code_pairs.json" in grade
+    workspace = tmp_path / "head"
+    (workspace / "load-base").mkdir(parents=True)
+    (workspace / "load-evidence").mkdir()
+    binary = tmp_path / "venv/bin"
+    binary.mkdir(parents=True)
+    python = binary / "python"
+    python.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        '[[ "$1" != -c ]] || exit 0\n'
+        'side=head\n[[ "${PWD##*/}" != load-base ]] || side=base\n'
+        'touch "$GITHUB_WORKSPACE/load-evidence/$side.started"\n'
+        "for attempt in {1..100}; do\n"
+        '  [[ ! -f "$GITHUB_WORKSPACE/load-evidence/base.started" || ! -f "$GITHUB_WORKSPACE/load-evidence/head.started" ]] || break\n'
+        "  sleep 0.01\n"
+        "done\n"
+        '[[ -f "$GITHUB_WORKSPACE/load-evidence/base.started" && -f "$GITHUB_WORKSPACE/load-evidence/head.started" ]] || exit 21\n'
+        'echo "$side window ran $REDIS_URL"\n'
+        '[[ "$FAIL_SIDE" != "$side" ]]\n'
+    )
+    python.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", command],
+        cwd=workspace,
+        env={**os.environ, "HOME": str(tmp_path), "GITHUB_WORKSPACE": str(workspace), "FAIL_SIDE": failed_side},
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert (result.returncode == 0) is (failed_side != "head"), result.stdout + result.stderr
+    for database, side in enumerate(paired.SIDES, 1):
+        assert (workspace / f"load-evidence/{side}.log").read_text() == (
+            f"{side} window ran redis://127.0.0.1:6379/{database}\n"
+        )

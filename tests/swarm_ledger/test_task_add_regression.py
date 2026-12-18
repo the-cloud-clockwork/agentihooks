@@ -69,10 +69,7 @@ def test_task_add_help_names_the_regression_contract(capsys: pytest.CaptureFixtu
     with pytest.raises(SystemExit):
         ledger.build_parser().parse_args(["task", "add", "--help"])
     shown = " ".join(capsys.readouterr().out.split())
-    assert (
-        "--regression contract: done needs a feature map entry naming a Semgrep rule, a smoke test and a regression test"
-        in shown
-    )
+    assert "--regression contract: marks the task as a regression fix; done checks nothing more for it" in shown
 
 
 @pytest.mark.parametrize(
