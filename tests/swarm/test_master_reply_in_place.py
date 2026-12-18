@@ -62,6 +62,11 @@ def test_each_master_instruction_source_has_the_same_reply_routes(path: Path) ->
 
 
 @pytest.mark.feature("master-reply-in-place")
+def test_raw_master_claude_md_holds_no_conflicting_reply_route() -> None:
+    assert_no_conflicts((MASTER / "CLAUDE.md").read_text())
+
+
+@pytest.mark.feature("master-reply-in-place")
 def test_every_installed_master_instruction_has_the_same_reply_routes(world: dict[str, Any]) -> None:
     world["install"]._save_state({})
     out = render.render_claude("master")
