@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.lifecycle import handoff_close
 from scripts import herdr_host
 from scripts.quick import cli, guard, member, paths, registry, room, seeds, tick
 
@@ -278,6 +279,32 @@ def test_up_twice_is_refused(quick_env, tmp_path, capsys):
     assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
     assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 2
     assert "already up" in capsys.readouterr().err
+
+
+@pytest.mark.feature("quick-pane-lookup-prefers-the-newest-swarm")
+def test_a_new_quick_swarm_in_a_stale_swarms_master_pane_owns_the_pane_and_its_handoff(
+    quick_env: dict[str, str], tmp_path: Path
+) -> None:
+    stale = {**quick_env, "CLAUDE_CODE_SESSION_ID": "6837ebe9-0000-4000-8000-000000000000"}
+    assert cli.main(["up", "--dir", str(tmp_path)], stale) == 0
+    assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
+    stale_folder = tmp_path / "scratchpad" / "repo" / "quick-6837ebe9"
+    folder = tmp_path / "scratchpad" / "repo" / "quick-d039e169"
+    assert paths.folders(quick_env) == [stale_folder, folder]
+    found = member.find(quick_env)
+    assert found is not None and found.folder == folder and found.seat.seat == "master"
+    document = tmp_path / "handoff.md"
+    document.write_text(
+        "# Handoff v2\n## Intent\nRun the quick swarm.\n## Done\n- Started the swarm, commit abc1234 pushed.\n"
+        "## Stopped at\nWaiting on eng-1.\n## Decisions and promises\nNone\n"
+        "## Next\nRead the room; done when eng-1 reports.\n## Read first\n- seat:eng-1 what this seat holds\n"
+        "<!-- handoff complete -->\n"
+    )
+    assert cli.main(["handoff", str(document)], quick_env) == 0
+    pending = handoff_close.quick_pending(quick_env)
+    assert pending is not None and pending.folder == folder and pending.seat.seat == "master"
+    stale_swarm = registry.load(stale_folder)
+    assert stale_swarm is not None and stale_swarm.seats[0].state == registry.READY
 
 
 def test_send_posts_to_the_room_and_room_reads_it(quick_env, tmp_path, capsys):

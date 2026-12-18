@@ -29,7 +29,7 @@ def _by_variables(environ: Mapping[str, str]) -> Member | None:
 
 def _by_pane(environ: Mapping[str, str]) -> Member | None:
     pane = environ.get("HERDR_PANE_ID")
-    for folder in paths.folders(environ) if pane else []:
+    for folder in reversed(paths.folders(environ)) if pane else []:
         swarm = registry.load(folder)
         seat = swarm.at_pane(str(pane)) if swarm else None
         if swarm and seat:
