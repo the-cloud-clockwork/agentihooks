@@ -4,9 +4,10 @@ Only a running or drained swarm plans. Every write is keyed to facts in the ledg
 """
 
 import os
+from typing import Any
 
 from scripts.doctor import priming
-from scripts.swarm import phase_state, slice_check, slice_screen
+from scripts.swarm import phase_state, slice_check, slice_screen, thin_task
 from scripts.swarm.ledger_events import SENDER, Mail
 from scripts.swarm_ledger import ledger_comments
 
@@ -35,11 +36,11 @@ def planning_pass(inbox, store, slug, doc, ledger, config):
     mail, actions = Mail(inbox, store, slug), []
     for phase in doc["phases"]:
         stage = phase_state.lifecycle(phase, doc)
-        if stage == "to_plan":
+        if stage == "to_plan" and not _build_ready(phase, doc):
             actions += _queue(mail, slug, phase, ledger)
         elif stage == "in_review" and _unreviewed(phase):
             actions += _open_review(mail, slug, phase, doc, ledger, config)
-        elif stage == "building" and _release_due(phase, doc):
+        elif stage in ("to_plan", "building") and _release_due(phase, doc):
             actions += _add_release(slug, phase, ledger)
         elif stage == "building" and _unplanned(phase, doc, config):
             actions += mail.send(f"plan-unplanned:{phase['id']}", mail.master, UNPLANNED.format(**phase))
@@ -50,6 +51,12 @@ def _unplanned(phase, doc, config):
     if phase.get("planning") == "auto" or config.template == priming.TEMPLATE:
         return False
     return not any(t.get("phase") == phase["id"] and not t.get("out_of_scope") for t in doc["tasks"])
+
+
+def _build_ready(phase: dict[str, Any], doc: dict[str, Any]) -> bool:
+    rid = slice_check.RELEASE.format(phase["id"])
+    mine = [t for t in doc["tasks"] if t.get("phase") == phase["id"] and not t.get("out_of_scope") and t["id"] != rid]
+    return bool(mine) and all(thin_task.build_ready(t) for t in mine)
 
 
 def _unreviewed(phase):

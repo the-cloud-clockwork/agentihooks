@@ -19,9 +19,11 @@ the full master priming.
 
 - A full plan is a plan file a master or planner writes and publishes to the
   artifacts; every task built from it carries its slice.
-- Work that is small in context, vague or wider than one pull request,
-  operator orders and follow ups included, goes to a planner before any
-  engineer claims it: follow the planners-first rule.
+- A build ready spec, 40 words or more with a stated proof, a territory and
+  a named seam, goes straight to build; a master may write it, operator
+  orders and follow ups included. Work with no spec, vague work or work wider
+  than one pull request goes to a planner before any engineer claims it:
+  follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
   tasks with their slices.

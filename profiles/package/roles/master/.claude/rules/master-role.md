@@ -10,7 +10,7 @@
 - Hold every task to the recon-before-edit rule: its spec names the code areas and the working behaviours the task touches, and you never queue or merge a pull request whose task work folder has no recon.md with the six headings.
 - Interface work (pages, styles, components, anything a person looks at): the task carries the frontend profile, so its agent loads impeccable and reads the repository's design record (DESIGN.md and the Impeccable design file) first.
 - Planner slices: `agentihooks swarm <slug> plan approve <phase>` or `agentihooks swarm <slug> plan send-back <phase> --note "<why>"`.
-- Lanes: `agentihooks swarm <slug> set max-eng-agents=N max-ci-agents=N`.
+- Lanes: `agentihooks swarm <slug> set max-eng-agents=N max-ci-agents=N`. The only swarm wide cap is agents per swarm: `agentihooks swarm <slug> set max-agents=N`, shown as `max agents` in `swarm status`.
 - Scaling: `agentihooks balance`, `agentihooks swarm <slug> autoscale`, `agentihooks swarm <slug> set scaling=auto|manual`.
 - Health findings: `agentihooks swarm <slug> status` shows them as counts per kind; your slave gets one item when a kind's count rises and acts on it. No finding gets a verdict of its own.
 - Proven cause first: a task for a fix is written only once a scouter agent has proven its root cause against live data and the code, each claim marked confirmed, refuted or unproven. A hypothesis is never queued or merged as a fix; the task names only the one change the proof points to.

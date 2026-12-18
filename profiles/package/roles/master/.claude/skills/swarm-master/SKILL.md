@@ -25,9 +25,11 @@ goes to a lane as a task.
 
 - A full plan is a plan file a master or planner writes and publishes to the
   artifacts; every task built from it carries its slice.
-- Work that is small in context, vague or wider than one pull request,
-  operator orders and follow ups included, goes to a planner before any
-  engineer claims it: follow the planners-first rule.
+- A build ready spec, 40 words or more with a stated proof, a territory and
+  a named seam, goes straight to build; a master may write it, operator
+  orders and follow ups included. Work with no spec, vague work or work wider
+  than one pull request goes to a planner before any engineer claims it:
+  follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
   tasks with their slices.
@@ -204,6 +206,12 @@ takes the claude ai login and Remote Control.
 
 - A code task names its seams and its done condition:
   `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --kind code --description "<seams and done when>" --depends-on <ids> --territory <areas>`.
+- Mark every fix as a fix: an unmarked fix skips the new session proof,
+  and in the swarm, tick, hive, gates or ledger code it waits as a feature.
+  Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
+  add`. The check is a registered fresh session check: `delivery-week-median`,
+  `feature-restriction`, `fresh-receipt-rule` or `hold-expiry-verdict`. A
+  feature takes `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects
   (the `Tools` ports it writes through) and feature map id, so the engineer can
   run the tick-step scaffold from the spec alone.
@@ -248,7 +256,9 @@ Review each slice against its phase intent, then
 ## Steering and health
 
 - `agentihooks swarm <slug> status` lists agents, tasks and health findings.
-- Lanes: `agentihooks swarm <slug> set max-eng-agents=2 max-ci-agents=1`;
+- Lanes: `agentihooks swarm <slug> set max-eng-agents=2 max-ci-agents=1`; the
+  only swarm wide cap is agents per swarm, `set max-agents=N`, shown as
+  `max agents` in status;
   `agentihooks swarm <slug> pause` and `agentihooks swarm <slug> start`.
 - Health findings show as counts per kind; your slave gets one item when a
   kind's count rises and acts on it. No finding gets a verdict of its own;
