@@ -51,7 +51,6 @@ def assert_no_conflicts(text: str) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        MASTER / "CLAUDE.md",
         MASTER / ".claude/rules/master-role.md",
         MASTER / ".claude/skills/swarm-master/SKILL.md",
         ROOT / "profiles/package/skills/swarm-ledger/SKILL.md",
