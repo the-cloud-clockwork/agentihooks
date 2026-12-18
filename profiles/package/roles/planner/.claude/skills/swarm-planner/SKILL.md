@@ -23,9 +23,11 @@ first: the project intent, the phase intent and any send back note.
 
 - A full plan is a plan file a master or planner writes and publishes to the
   artifacts; every task built from it carries its slice.
-- Work that is small in context, vague or wider than one pull request,
-  operator orders and follow ups included, goes to a planner before any
-  engineer claims it: follow the planners-first rule.
+- A build ready spec, 40 words or more with a stated proof, a territory and,
+  for code and ci work, a named seam, goes straight to build; a master may write it, operator
+  orders and follow ups included. Work with no spec, vague work or work wider
+  than one pull request goes to a planner before any engineer claims it:
+  follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
   tasks with their slices.
@@ -111,6 +113,12 @@ stays held from claims until it turns planned or skipped:
    depending on the other. Code computes each task's line range from its
    anchor; never type line numbers. Done when every task carries the plan
    reference and computed range matching its section.
+   Mark every fix as a fix: an unmarked fix skips the new session proof,
+   and in the swarm, tick, hive, gates or ledger code it waits as a feature.
+   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
+   add`. The check is a registered fresh session check: `delivery-week-median`,
+   `feature-restriction`, `fresh-receipt-rule` or `hold-expiry-verdict`. A
+   feature takes `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind ops --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.

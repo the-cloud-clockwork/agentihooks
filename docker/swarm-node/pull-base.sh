@@ -4,6 +4,7 @@ set -euo pipefail
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=docker/swarm-node/base-copy.sh
 source "$source_dir/base-copy.sh"
+faults='timeout awaiting response headers|i/o timeout|TLS handshake timeout|connection reset|connection refused|unexpected EOF|context deadline exceeded|(^|[^[:alnum:]])50[0234]([^[:alnum:]]|$)'
 pull() {
     for delay in 15 30 60 120 0; do
         if output="$(docker pull --platform linux/amd64 "$1" 2>&1)"; then
@@ -13,10 +14,16 @@ pull() {
             status=$?
         fi
         printf '%s\n' "$output" >&2
-        if [[ "$delay" == 0 ]] || ! grep -Eiq '(^|[^[:digit:]])429([^[:digit:]]|$)|toomanyrequests|Too Many Requests' <<< "$output"; then
+        if [[ "$delay" == 0 ]]; then
             return "$status"
         fi
-        printf 'Registry rate limit; retrying the locked worker base in %s seconds\n' "$delay" >&2
+        if grep -Eiq '(^|[^[:digit:]])429([^[:digit:]]|$)|toomanyrequests|Too Many Requests' <<< "$output"; then
+            printf 'Registry rate limit; retrying the locked worker base in %s seconds\n' "$delay" >&2
+        elif fault="$(grep -Eio -m 1 "$faults" <<< "$output")"; then
+            printf 'Registry network fault (%s); retrying the locked worker base in %s seconds\n' "${fault%%$'\n'*}" "$delay" >&2
+        else
+            return "$status"
+        fi
         sleep "$delay"
     done
 }

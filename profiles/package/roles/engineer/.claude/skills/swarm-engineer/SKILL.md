@@ -153,6 +153,25 @@ The admission job refuses an ordinary full dispatch and names Proofs; expensive
 jobs require successful admission on dispatch. Record the proof run and head, and its expected red or
 green result, before continuing.
 
+Full Tests dispatch is also the pre-merge grade of a change that lands on dev.
+Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
+queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
+dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.
+Before `agentihooks swarm <slug> ready <doc>`, and before any manual merge or queue,
+bring the branch up to current origin/dev, push it, then grade that exact head:
+
+```bash
+gh workflow run test.yml --ref <branch> -f gate_plant=true -f base=origin/dev
+gh run list --workflow test.yml --branch <branch> --event workflow_dispatch --commit <head sha> --json databaseId,status,conclusion
+gh run view <run id> --json jobs --jq '.jobs[] | select(.name == "coverage-ratchet" or .name == "type-gate-tree (3.12)") | "\(.name) \(.conclusion)"'
+```
+
+Land only when `coverage-ratchet` and `type-gate-tree (3.12)` are both success
+on that head; the other jobs in the dispatch do not count. A new commit or an
+update from dev voids the grade: dispatch again. On a red `coverage-ratchet`,
+its `report.txt` artifact lists each lost `path:line`; fix the ones in your
+diff, and name any that come from dev itself to the master.
+
 ## Waits
 
 Name every wait so the swarm does not count you idle:

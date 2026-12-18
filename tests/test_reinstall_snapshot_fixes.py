@@ -113,3 +113,18 @@ def test_a_restore_that_fails_is_set_aside_and_not_retried(monkeypatch: pytest.M
     log = (state / "logs" / "reinstall-restore.log").read_text()
     assert log.count('"failed"') == 1
     assert "denied" in log
+
+
+@pytest.mark.feature("forced-install-keeps-the-told-list")
+def test_a_forced_install_clean_step_keeps_the_told_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import enforcement
+    from scripts import install
+
+    _quiet_daemon(monkeypatch, install)
+    state = install.AGENTIHOOKS_STATE_DIR
+    assert enforcement._delivery_path() == state / "enforcement_delivery_state.json"
+    enforcement._save_delivery_state({"live-session": ["rule-a", "rule-b"]})
+    (state / "broadcast_delivery_state.json").write_text("{}")
+    install._clean_state_dir()
+    assert enforcement._load_delivery_state() == {"live-session": ["rule-a", "rule-b"]}
+    assert not (state / "broadcast_delivery_state.json").exists()

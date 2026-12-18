@@ -67,7 +67,17 @@ def test_status_shows_the_review_cap(created: RedisStore, capsys: pytest.Capture
     assert test_cli.run(SLUG, "set", "max-review-agents=3") == 0
     capsys.readouterr()
     test_cli.run(SLUG, "status")
-    assert f"  plan {created.config(SLUG).max_plan}  review 3  masters step " in capsys.readouterr().out
+    assert f"  plan {created.config(SLUG).max_plan}  review 3  max agents " in capsys.readouterr().out
+
+
+@pytest.mark.feature("swarm-max-agents-shown")
+def test_status_shows_the_agents_per_swarm_cap_beside_the_lane_caps(
+    created: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert test_cli.run(SLUG, "set", "max-agents=12") == 0
+    capsys.readouterr()
+    test_cli.run(SLUG, "status")
+    assert "  review 0  max agents 12  masters step " in capsys.readouterr().out
 
 
 @pytest.mark.feature("swarm-review-cap-setting")

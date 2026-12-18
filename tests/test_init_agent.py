@@ -113,9 +113,6 @@ def test_native_authentication_request_resolves_the_selected_harness(
 ) -> None:
     import argparse
 
-    from scripts.gates import entry
-
-    monkeypatch.setattr(entry, "native", lambda *args, **kwargs: False)
     monkeypatch.setattr(init_agent.operator_env, "fill", lambda environ: None)
     args = argparse.Namespace(auth="named:alpha", routed_only=False, agent=harness)
     init_agent._auth_request(args, {f"{prefix}alpha": "fixture"})
@@ -124,14 +121,9 @@ def test_native_authentication_request_resolves_the_selected_harness(
 
 @pytest.mark.feature("quick-native-authentication")
 @pytest.mark.parametrize("auth", ["default", "named:alpha"])
-def test_native_authentication_request_refuses_contradictory_routing(
-    auth: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_native_authentication_request_refuses_contradictory_routing(auth: str) -> None:
     import argparse
 
-    from scripts.gates import entry
-
-    monkeypatch.setattr(entry, "native", lambda *args, **kwargs: False)
     args = argparse.Namespace(auth=auth, routed_only=True, agent="claude")
     with pytest.raises(ValueError) as error:
         init_agent._auth_request(args, {})
@@ -140,12 +132,9 @@ def test_native_authentication_request_refuses_contradictory_routing(
 
 @pytest.mark.feature("quick-native-authentication")
 @pytest.mark.parametrize("auth", ["", "interactive"])
-def test_legacy_authentication_keeps_routed_only_compatibility(auth: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_legacy_authentication_keeps_routed_only_compatibility(auth: str) -> None:
     import argparse
 
-    from scripts.gates import entry
-
-    monkeypatch.setattr(entry, "native", lambda *args, **kwargs: False)
     args = argparse.Namespace(auth=auth, routed_only=True, agent="claude")
     init_agent._auth_request(args, {})
     assert args.auth == auth

@@ -135,6 +135,10 @@ def close_reason(kind: str, detail: str = "") -> tuple[str, str]:
     return CLOSE_KINDS[kind], CLOSE_KINDS[kind] + (f": {detail}" if detail else "")
 
 
+def handoff_address(detail: str) -> str:
+    return (detail.split(maxsplit=1) or [""])[0]
+
+
 def ramped(item_ids: list[str]) -> list[list[str]]:
     """item_ids in order, in chunks of RAMP_ROWS that double up to ROW_BATCH."""
     chunks: list[list[str]] = []
@@ -616,8 +620,9 @@ class InboxStore:
         handoff_id: str = "",
     ) -> Item | None:
         state, reason = close_reason(kind, detail)
-        if kind == "handoff" and is_seat(detail.strip()):
-            handoff = _Handoff(detail.strip(), handoff_id)
+        address = handoff_address(detail)
+        if kind == "handoff" and is_seat(address):
+            handoff = _Handoff(address, handoff_id)
             return self._move(item_id, closer, self._closers, state, reason, only_from, handoff)
         return self._move(item_id, closer, self._closers, state, reason, only_from)
 

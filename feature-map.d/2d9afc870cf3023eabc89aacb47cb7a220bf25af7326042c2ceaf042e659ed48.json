@@ -1,0 +1,11 @@
+{
+  "id": "swarm-status-no-judged-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item9-finding-counts",
+  "behaviour": "Swarm status prints the visible health findings only as one findings line of counts per kind; a finding judged with a verdict adds no false positives or judged line, and a judged finding passed to the report is counted like any other.",
+  "seam": "scripts.swarm.health.report.text and agentihooks swarm status",
+  "tests": [
+    "tests/swarm/test_status_false_positives.py::test_status_prints_the_findings_counts_and_no_judged_line_after_a_verdict",
+    "tests/swarm/test_health_report.py::test_a_judged_finding_is_counted_with_no_judged_line"
+  ]
+}

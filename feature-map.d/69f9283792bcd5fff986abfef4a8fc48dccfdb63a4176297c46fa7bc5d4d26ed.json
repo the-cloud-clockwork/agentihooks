@@ -1,0 +1,10 @@
+{
+  "id": "test-jobs-list-only-needs-they-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item2-test-job-needs",
+  "behaviour": "No Tests job lists a need whose outputs, result or artifacts it does not read when it already waits on that job through another need; the only two such entries are the queue verifier's select and mutation's mutation-probe, which the protected grader pins.",
+  "seam": ".github/workflows/test.yml job needs lists",
+  "tests": [
+    "tests/test_ci_job_start.py::test_no_test_job_lists_a_need_it_neither_reads_nor_first_reaches"
+  ]
+}

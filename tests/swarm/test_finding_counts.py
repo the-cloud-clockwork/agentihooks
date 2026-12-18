@@ -43,8 +43,8 @@ def texts(inbox: InboxStore, address: str) -> list[str]:
 @pytest.mark.feature("health-finding-counts")
 def test_status_shows_the_findings_as_counts_per_kind() -> None:
     found = [finding("stale claim", "t1"), finding("ceremony", "a"), finding("stale claim", "t2")]
-    assert report.text(found, {}) == "findings  ceremony 1  stale claim 2\n"
-    assert report.text([], {}) == ""
+    assert report.text(found) == "findings  ceremony 1  stale claim 2\n"
+    assert report.text([]) == ""
 
 
 @pytest.mark.feature("health-finding-counts")

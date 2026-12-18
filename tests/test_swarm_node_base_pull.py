@@ -14,6 +14,10 @@ COPY = f"ghcr.io/the-cloud-clockwork/agentihooks-worker-base@{DIGEST}"
 COPY_TAG = "ghcr.io/the-cloud-clockwork/agentihooks-worker-base:" + DIGEST.replace(":", "-")
 CONTEXT = '${WORKER_BASE_CONTEXT:+--build-context "$WORKER_BASE_CONTEXT"}'
 MISSING = "Error response from daemon: manifest unknown"
+HEADER_TIMEOUT = (
+    'failed to copy: httpReadSeeker: failed open: failed to do request: Get "https://ghcr.io/v2/the-cloud-clockwork/'
+    f'agentihooks-worker-base/manifests/{DIGEST}": net/http: timeout awaiting response headers'
+)
 PULL_DOCKER = """printf '%s\\n' "$*" >> "$CALLS"
 if [[ "$4" == ghcr.io/* ]]; then
     if [[ -n "$COPY_ERROR" && "$(grep -c "^pull --platform linux/amd64 ghcr.io" "$CALLS")" -le "$COPY_FAILURES" ]]; then
@@ -110,9 +114,34 @@ def test_a_missing_copy_falls_back_to_the_public_base(tmp_path, missing):
 def test_an_unreadable_copy_is_not_bypassed(tmp_path):
     result, calls, waits, files = pull(tmp_path, 0, "", copy_error="dial tcp: i/o timeout")
     assert result.returncode == 18
-    assert calls == [f"pull --platform linux/amd64 {COPY}"]
+    assert calls == [f"pull --platform linux/amd64 {COPY}"] * 5
+    assert waits == ["15", "30", "60", "120"]
     assert files["github_env"] == ""
     assert "i/o timeout" in result.stderr
+
+
+@pytest.mark.feature("worker-base-pull-retries-passing-registry-faults")
+@pytest.mark.parametrize(
+    "fault",
+    [HEADER_TIMEOUT, "unexpected status from GET request: 503 Service Unavailable", "read: connection reset by peer"],
+)
+def test_a_passing_registry_fault_on_the_copy_is_retried(tmp_path: Path, fault: str) -> None:
+    result, calls, waits, files = pull(tmp_path, 99, "", copy_error=fault, copy_failures=1)
+    assert result.returncode == 0, result.stderr
+    assert calls == [f"pull --platform linux/amd64 {COPY}"] * 2
+    assert waits == ["15"]
+    assert files["github_env"] == f"WORKER_BASE_CONTEXT={BASE}=docker-image://{COPY}\n"
+    assert "Registry network fault" in result.stderr
+
+
+@pytest.mark.feature("worker-base-pull-retries-passing-registry-faults")
+@pytest.mark.parametrize("answer", [f"manifest for {COPY} not found: {MISSING}", "Error response from daemon: denied"])
+def test_a_missing_or_denied_copy_is_not_retried(tmp_path: Path, answer: str) -> None:
+    result, calls, waits, _ = pull(tmp_path, 0, "", copy_error=answer)
+    assert result.returncode == 0, result.stderr
+    assert calls == [f"pull --platform linux/amd64 {COPY}", f"pull --platform linux/amd64 {BASE}"]
+    assert waits == []
+    assert "Registry network fault" not in result.stderr
 
 
 @pytest.mark.parametrize("error", ["unexpected status: 429 Too Many Requests", "toomanyrequests: Rate exceeded"])

@@ -120,7 +120,7 @@ def test_shard_check_grades_every_unit_shard_before_the_required_gate() -> None:
     assert job["needs"] in (
         ["unit", "unit-rerun", "select", "reuse", "admission"],
         ["split", "select", "reuse", "admission"],
-        ["split", "select", "reuse", "admission", "unit", "unit-lost", "unit-rerun", "lab-verdict"],
+        ["split", "select", "admission", "unit", "unit-lost", "unit-rerun", "lab-verdict"],
     )
     assert job["if"] in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",

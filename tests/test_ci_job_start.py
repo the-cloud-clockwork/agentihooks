@@ -94,3 +94,31 @@ def test_no_test_job_waits_on_a_job_whose_data_it_does_not_read() -> None:
     jobs["lint"]["needs"].append("unit")
     jobs["refresh-durations"]["needs"].append("shard-check")
     assert _blocking_order_edges(jobs) == {("lint", "unit"), ("refresh-durations", "shard-check")}
+
+
+_PINNED_EDGES = {
+    ("queue-fail-fast", "select"): "The protected grader pins the queue verifier's exact needs list.",
+    ("mutation", "mutation-probe"): "The protected grader admits mutation-probe only while mutation needs it.",
+}
+
+
+def _reads(jobs: dict, name: str, needed: str) -> bool:
+    named = re.search(rf"needs\.{re.escape(needed)}(?![\w-])", json.dumps(jobs[name])) is not None
+    return named or _carries_data(jobs, name, needed)
+
+
+def _redundant_edges(jobs: dict) -> set[tuple[str, str]]:
+    edges = {(name, needed) for name, job in jobs.items() for needed in _needs(job)}
+    return {edge for edge in edges if not _reads(jobs, *edge) and edge[1] in _reached(edges - {edge}, edge[0])}
+
+
+@pytest.mark.feature("test-jobs-list-only-needs-they-read")
+def test_no_test_job_lists_a_need_it_neither_reads_nor_first_reaches() -> None:
+    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
+    assert _redundant_edges(jobs) == set(_PINNED_EDGES), (
+        "A Tests job lists a need it never reads and already reaches through another need: "
+        "drop it, or add it to _PINNED_EDGES with its reason."
+    )
+    jobs["unit"]["needs"].insert(0, "reuse")
+    jobs["sonar"]["needs"].append("collect")
+    assert _redundant_edges(jobs) == set(_PINNED_EDGES) | {("unit", "reuse"), ("sonar", "collect")}

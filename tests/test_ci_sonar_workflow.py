@@ -26,10 +26,8 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     sonar = jobs["sonar"]
     assert sonar["needs"] == [
         "select",
-        "reuse",
         "admission",
         "lab-verdict",
-        "collect",
         "unit",
         "unit-selected",
         "sonar-prepare",
@@ -47,7 +45,7 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     assert "if" not in gate
     assert not gate.get("continue-on-error")
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
+    assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
 
 
 @pytest.mark.feature("sonar-reads-the-reused-plan-after-test-count-uploads-it")

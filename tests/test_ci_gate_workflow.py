@@ -150,7 +150,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
         }
     )
     assert gate["if"] == "${{ always() }}"
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
+    assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
     assert jobs["split"]["needs"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
@@ -601,7 +601,11 @@ def test_lint_and_test_count_grade_a_pull_request_that_merged_dev_from_the_curre
 def test_coverage_ratchet_grades_the_merged_shards_from_the_base_copy():
     jobs = _workflow()["jobs"]
     job = jobs["coverage-ratchet"]
-    assert job["needs"] in (["durations", "unit", "reuse"], ["select", "unit", "reuse", "split", "unit-rerun"])
+    assert job["needs"] in (
+        ["durations", "unit", "reuse"],
+        ["select", "unit", "reuse", "split", "unit-rerun"],
+        ["select", "unit", "split", "unit-rerun"],
+    )
     download = next(step for step in job["steps"] if step.get("name") == "Download shard coverage")
     assert download["with"]["pattern"] == "coverage-3.12-*"
     grade = next(step for step in job["steps"] if step.get("name") == "Hold every line the base ran")

@@ -34,8 +34,9 @@ def plan(state: str) -> dict[str, Any]:
     return {"id": "plan-p", "phase": "p", "kind": "plan", "lane": "plan", "state": state}
 
 
+THIN = {"id": "thin", "phase": "p", "kind": "code", "state": "open", "description": "Fix the queue."}
 PHASES = {
-    "to_plan": ({"id": "p", "planning": "auto"}, ()),
+    "to_plan": ({"id": "p", "planning": "auto"}, (THIN,)),
     "planning": ({"id": "p", "planning": "auto"}, (plan("open"),)),
     "in_review": ({"id": "p", "planning": "auto"}, (plan("done"),)),
 }
@@ -114,3 +115,42 @@ def test_a_task_that_is_not_build_ready_still_goes_to_the_planner(fields: dict[s
     assert not phase_state.admits(thin, document)
     assert claim_hold.phased(thin, document)
     assert not thin_task.exempt(thin)
+
+
+def release() -> dict[str, Any]:
+    return {"id": "release-p", "phase": "p", "lane": "eng", "kind": "ops", "state": "open", "description": "Release p."}
+
+
+def enhancer() -> dict[str, Any]:
+    return {"id": "enhance-release-p", "phase": "p", "kind": "plan", "state": "open", "enhances": "release-p"}
+
+
+TRIMMED = {"id": "ready", "phase": "p", "state": "done"}
+
+
+@pytest.mark.feature("auto-phase-build-ready-skips-planner")
+def test_an_auto_phase_whose_every_task_is_build_ready_builds_and_keeps_its_release_task_claimable() -> None:
+    phase = {"id": "p", "planning": "auto"}
+    building = [
+        doc(phase, task(), {**THIN, "out_of_scope": True}, {**THIN, "phase": "first"}),
+        doc(phase, task(state="done")),
+        *(doc(phase, *done, release(), enhancer()) for done in ([task(state="done")], [TRIMMED], [])),
+    ]
+    for document in building:
+        assert phase_state.lifecycle(phase, document) == "building"
+        assert phase_state.status(document)["p"]["state"] == "building"
+        assert phase_state.admits(release(), document)
+        assert phase_state.admits(enhancer(), document)
+        assert claim_hold.phased(release(), document) == ""
+    assert phase_state.lifecycle(phase, doc(phase, TRIMMED)) == "to_plan"
+
+
+@pytest.mark.parametrize("other", [THIN, task(id="sliced", plan_slice="sliced")])
+@pytest.mark.feature("auto-phase-build-ready-skips-planner")
+def test_a_thin_or_planner_written_task_sends_the_auto_phase_back_to_its_planner(other: dict[str, Any]) -> None:
+    phase = {"id": "p", "planning": "auto"}
+    for rows in ([task()], [task(state="done"), release(), enhancer()]):
+        document = doc(phase, *rows, other)
+        assert phase_state.lifecycle(phase, document) == "to_plan"
+        assert phase_state.status(document)["p"]["state"] == "to_plan"
+    assert not phase_state.admits(release(), doc(phase, release(), other))

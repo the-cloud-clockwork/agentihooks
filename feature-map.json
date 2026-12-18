@@ -140,6 +140,7 @@
       "seam": "Installed master profile and instruction files, master spawn prompt, and bundle master overlay",
       "tests": [
         "tests/swarm/test_master_reply_in_place.py::test_each_master_instruction_source_has_the_same_reply_routes",
+        "tests/swarm/test_master_reply_in_place.py::test_raw_master_claude_md_holds_no_conflicting_reply_route",
         "tests/swarm/test_master_reply_in_place.py::test_every_installed_master_instruction_has_the_same_reply_routes",
         "tests/swarm/test_master_reply_in_place.py::test_master_spawn_prompt_replies_at_the_message_source",
         "tests/swarm/test_master_reply_in_place.py::test_runtime_reply_guidance_answers_first_on_the_originating_item"
@@ -585,10 +586,10 @@
       "id": "node-caps-named-import",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-node-caps-cpu",
-      "behaviour": "Invoking the node caps condition imports its gate without loading unrelated gate implementations, while retaining existing cap decisions and mutable gate registries.",
+      "behaviour": "Invoking a host gate imports that gate without loading unrelated gate implementations, while retaining mutable gate registries.",
       "seam": "scripts.gates.entry.main, _decide and HOST_GATES",
       "tests": [
-        "tests/gates/test_node_caps_cpu.py::test_node_caps_dispatch_imports_only_its_gate",
+        "tests/gates/test_node_caps_cpu.py::test_a_host_gate_dispatch_imports_only_its_gate",
         "tests/gates/test_node_caps_cpu.py::test_lazy_dispatch_preserves_the_default_intent_mode"
       ]
     },
@@ -608,7 +609,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2697",
       "behaviour": "A gate whose implementation cannot be imported, or a gate condition whose child cannot import the gates package, lets the call through, writes a fail-open row naming the registered gate, the import error and the interpreter on every failure, and raises one setup alert per gate per hour naming the gate and the interpreter; a failed alert frees its claim for the next failure, healthy gates keep their decisions and other condition failures keep the plain failed path.",
-      "seam": "scripts.gates.entry.main and native through _resolve; hooks.context.conditions.merge through hooks.context.gate_import.report; scripts.gates.import_failure.report writing scripts.gates.log rows and sending alert_raise through ResourceClient.send",
+      "seam": "scripts.gates.entry.main through _resolve; hooks.context.conditions.merge through hooks.context.gate_import.report; scripts.gates.import_failure.report writing scripts.gates.log rows and sending alert_raise through ResourceClient.send",
       "tests": [
         "tests/context/test_gate_import.py::test_a_condition_names_every_gate_it_runs_once",
         "tests/context/test_gate_import.py::test_a_condition_naming_several_gates_reports_each",
@@ -658,7 +659,6 @@
         "tests/gates/test_import_failure.py::test_simultaneous_claims_in_one_process_give_the_hour_once",
         "tests/gates/test_import_failure.py::test_the_alert_carries_its_whole_text_and_an_operation_id_through_a_bounded_client",
         "tests/gates/test_import_failure.py::test_the_alert_waits_a_full_hour_per_gate_whatever_the_error",
-        "tests/gates/test_import_failure.py::test_the_native_gate_lookup_fails_open_on_an_import_failure",
         "tests/gates/test_import_failure.py::test_the_gate_row_and_alert_claim_share_the_captured_failure_time",
         "tests/gates/test_import_failure.py::test_unwritable_gate_state_lets_the_call_through_and_names_both_misses",
         "tests/gates/test_runtime_executor.py::test_a_gate_module_the_entry_cannot_import_is_reported_once_by_the_child",
@@ -6711,19 +6711,6 @@
       ]
     },
     {
-      "id": "swarm-health-false-positives",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t277",
-      "behaviour": "Swarm status counts, per detector, the findings whose current verdict is false positive out of all judged findings and prints one false positives line when any finding is judged.",
-      "seam": "agentihooks swarm status",
-      "tests": [
-        "tests/swarm/test_health_verdicts.py::test_false_positives_count_each_detector_s_false_verdicts_out_of_its_judged_findings",
-        "tests/swarm/test_health_report.py::test_the_false_positives_line_leads_the_findings",
-        "tests/swarm/test_health_report.py::test_no_judged_finding_prints_no_false_positives_line",
-        "tests/swarm/test_status_false_positives.py::test_status_counts_each_detector_s_false_positive_verdicts"
-      ]
-    },
-    {
       "id": "swarm-autoscale",
       "origin": "inventory",
       "behaviour": "Autoscale raises the lane ceilings only after three ticks, never past fifty, and applies a lower host room ceiling at once.",
@@ -9495,7 +9482,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-planners-first-rule",
-      "behaviour": "A package rule sends work that is small in context, vague or wider than one pull request to a planner before any engineer or ci agent claims it: the master opens a phase with automatic planning, keeps the plan lane cap above zero, focuses the plan task and never hand writes the spec; the planner writes the whole plan with slice markers; only a small self explanatory change stays standalone; the plan publishing roles and skills point at the rule and no package file makes operator orders or follow ups standalone tasks; the swarm planner skill plans one thin task as well as a phase.",
+      "behaviour": "A package rule sends a build ready spec straight to build, which the master may write, and sends work without one that is small in context, vague or wider than one pull request to a planner before any engineer or ci agent claims it: the master opens a phase with automatic planning, keeps the plan lane cap above zero and focuses the plan task; the planner writes the whole plan with slice markers; only a small self explanatory change stays standalone; the plan publishing roles and skills point at the rule and no package file makes operator orders or follow ups standalone tasks; the swarm planner skill plans one thin task as well as a phase.",
       "seam": "profiles/package/rules/planners-first.md, the Plans versus standalone tasks sections of the master and planner roles and skills and the take-master and init-swarm skills, and the swarm planner skill",
       "tests": [
         "tests/test_package_planners_first_rule.py::test_rule_sends_thin_vague_or_wide_work_to_a_planner_first",
@@ -19026,6 +19013,11 @@
     "feature-stale-nudge-recorded"
   ],
   "retired": [
+    {
+      "id": "swarm-health-false-positives",
+      "reason": "Swarm status no longer prints the false positives line of judged findings per kind; health findings show as counts per kind only and no finding gets a verdict of its own, covered by swarm-status-no-judged-line.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/item9-finding-counts"
+    },
     {
       "id": "worker-ceiling-every-master-login-slot",
       "reason": "The master week ceiling that stopped workers at 70, 60 or 50 percent of a login's week is gone on every declared master login slot, not only the default one; the operator ordered the whole reservation ceiling removed so a worker routes on its own session band and week floor alone.",
