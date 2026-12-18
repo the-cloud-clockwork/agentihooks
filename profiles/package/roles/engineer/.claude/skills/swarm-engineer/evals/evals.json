@@ -30,5 +30,9 @@
   {
     "query": "HANDOFF PREPARATION: write your handoff now",
     "expected_behavior": "Writes the Handoff v2 body with the handoff skill, submits it with swarm handoff, and stops."
+  },
+  {
+    "query": "the pull request checks are green and both reviews are closed; mark the task ready",
+    "expected_behavior": "Brings the branch up to current origin/dev, pushes it, dispatches the full Tests run with gate_plant=true on that head, finds the run by its commit, and runs swarm ready only when coverage-ratchet and type-gate-tree (3.12) are both success there."
   }
 ]
