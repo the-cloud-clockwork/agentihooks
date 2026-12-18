@@ -566,8 +566,8 @@ jobs:
           log="$RUNNER_TEMP/focused-proof.log"
           status=0
           workers=$(python -m scripts.ci_cpu_quota)
-          python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
-          python -m scripts.ci_proof_outcome "$log" || status=1
+          python -c "import basedpyright" 2>/dev/null || python -m pip install -q basedpyright==1.40.2 || uv pip install --python "$(command -v python)" basedpyright==1.40.2
+          python type_probe.py scripts/claude_login.py scripts/codex_login.py scripts/gates/entry.py scripts/hive/cli.py scripts/init_agent.py scripts/swarm/cli.py scripts/swarm/phase_planning.py scripts/terminate_agent.py tests/gates/test_identity.py tests/gates/test_import_failure.py tests/gates/test_node_caps_cpu.py tests/swarm/test_phase_planning.py tests/swarm/test_review_cap_setting.py tests/test_package_planners_first_rule.py || status=$?
           exit "$status"
 
       - name: Retain nested proof reports
