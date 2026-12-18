@@ -115,7 +115,10 @@ def _redundant_edges(jobs: dict) -> set[tuple[str, str]]:
 @pytest.mark.feature("test-jobs-list-only-needs-they-read")
 def test_no_test_job_lists_a_need_it_neither_reads_nor_first_reaches() -> None:
     jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
-    assert _redundant_edges(jobs) == set(_PINNED_EDGES)
+    assert _redundant_edges(jobs) == set(_PINNED_EDGES), (
+        "A Tests job lists a need it never reads and already reaches through another need: "
+        "drop it, or add it to _PINNED_EDGES with its reason."
+    )
     jobs["unit"]["needs"].insert(0, "reuse")
     jobs["sonar"]["needs"].append("collect")
     assert _redundant_edges(jobs) == set(_PINNED_EDGES) | {("unit", "reuse"), ("sonar", "collect")}

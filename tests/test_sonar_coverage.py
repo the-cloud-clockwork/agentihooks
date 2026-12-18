@@ -32,10 +32,8 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     scan = jobs["sonar"]
     assert scan["needs"] == [
         "select",
-        "reuse",
         "admission",
         "lab-verdict",
-        "collect",
         "unit",
         "unit-selected",
         "sonar-prepare",

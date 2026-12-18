@@ -154,8 +154,9 @@ jobs require successful admission on dispatch. Record the proof run and head, an
 green result, before continuing.
 
 Full Tests dispatch is also the pre-merge grade of a change that lands on dev.
-Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`; only a dev
-push or a dispatch runs them, and a red one on the dev push holds the release.
+Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
+queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
+dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.
 Before `agentihooks swarm <slug> ready <doc>`, and before any manual merge or queue,
 bring the branch up to current origin/dev, push it, then grade that exact head:
 
