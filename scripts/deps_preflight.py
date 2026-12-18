@@ -2,8 +2,8 @@
 
 The manifest is ``<bundle>/deps.json``, read from the root bundle, then the shared bundle, then the user
 bundle; a later entry replaces an earlier one with the same id. Each entry declares how to check
-itself and, unless its kind is ``system``, how to install itself. System dependencies need the
-operator (sudo, a package manager), so they are only reported.
+itself and, unless its kind is ``system``, how to install itself. A missing system dependency is only
+reported: install it in a pane you open, where the operator only types the sudo password.
 """
 
 from __future__ import annotations
@@ -279,7 +279,11 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
                 failed.append(dep.id)
                 _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
         for dep in missing_system:
-            print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
+            print(
+                f"[agentihooks] deps: {dep.id} is missing: install it in a pane you open, the operator only types the "
+                f"sudo password: {dep.hint}",
+                file=sys.stderr,
+            )
         if missing_system:
             return EXIT_MISSING_SYSTEM
         _stamp().write_text(

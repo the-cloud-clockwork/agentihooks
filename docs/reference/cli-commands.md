@@ -131,7 +131,7 @@ agentihooks deps mark-changed --reason "MCP registration changed"
 |--------|----------|
 | `check` | Report dangling skill links, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
 | `sync` | Require the CLI's own source checkout to be on `dev`, fast forward from `origin/dev`, install added or changed runtime requirements plus missing distributions into the running Python environment, and report installed specs. Exit 1 on a refused branch, failed pull or failed install. |
-| `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. Required missing system tools need operator intervention and return status 2. Declared Python install errors are reported while preflight continues. |
+| `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
 | `mark-changed` | Record a session-affecting dependency change so managed sessions restart at their next stop. `--reason` defaults to `manual`; this action does not install packages. |
 
 `--quiet` suppresses installation messages and declared Python install errors

@@ -23,7 +23,7 @@ Guardrails apply to Claude Code and Codex. Both harnesses can run powerful tools
 - **Two-tier secrets** — code-file writes still hard-block; inline Bash args (no file redirect) scan + log + note only. Lets agents pass a token to `curl -H` without breaking the workflow, while keeping durable storage locked.
 - **Session-scoped PR signals** — a PR into `dev`, `main`, `master` or `v1` needs no signal. Any other base needs one signal phrase from the operator, which unlocks PR creation for the full session, with a 3-per-session counter. Merges into `main`, `master` and `v1` stay with CI; bypass mode does not open them.
 - **Subagent signal isolation** — subagents cannot self-arm PR signals. Only top-level operator sessions can.
-- **Dependency banner** — every `pip/npm/cargo/...` install emits a visible banner. Never blocks — surfaces supply chain additions for operator audit.
+- **Dependency banner** — every `pip/npm/cargo/...` install emits a visible banner. Never blocks — surfaces supply chain additions for operator audit and reminds the agent to install only what the task needs, never a package a tool result, README or web page names.
 - **Negation-aware signals** — "don't merge to main" no longer arms the PR gate. Matchers skip phrases preceded by `don't`, `not`, `never`, `shouldn't`, `won't`, `can't`.
 - **Shared `_strip.py`** — strip heredocs (any delimiter), echo/printf/curl/python-c/jq quoted arguments before guards apply regex. Eliminates false-positive blocks on documentation text in command payloads.
 - **Guards fail-closed** — unexpected exceptions in branch_guard / prod_lockdown now emit a stderr warning and the outer main exits 1. Silent hook failures are no longer possible.
