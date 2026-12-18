@@ -26,28 +26,28 @@ def test_the_window_lasts_until_typed_denial(master, monkeypatch, signal):
     assert not master_coding.is_open(SID)
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        "fix it now ALLOW-master-Coding and hurry",
-        "we are in Troubleshooting Mode, go",
-        "troubleshoot mode please",
-        "TROUBLESHOOTING-MODE",
-    ],
-)
-def test_a_key_phrase_opens_the_window_inside_a_longer_prompt_in_any_case(master, prompt):
-    assert master_coding.observe(SID, prompt, typed=True) == "open"
+def test_the_key_phrase_opens_the_window_inside_a_longer_prompt_in_any_case(master):
+    assert master_coding.observe(SID, "fix it now ALLOW-master-Coding and hurry", typed=True) == "open"
     assert master_coding.is_open(SID)
 
 
 def test_a_denial_inside_a_longer_prompt_closes_the_window_and_beats_an_open_phrase(master):
-    master_coding.observe(SID, "troubleshooting mode", typed=True)
-    assert master_coding.observe(SID, "stop, DENY-master-coding, troubleshooting mode is over", typed=True) == "closed"
+    master_coding.observe(SID, "allow-master-coding", typed=True)
+    assert master_coding.observe(SID, "stop, DENY-master-coding, allow-master-coding is over", typed=True) == "closed"
     assert not master_coding.is_open(SID)
 
 
-def test_troubleshooting_mode_in_text_nobody_typed_never_opens_the_window(master):
-    assert master_coding.observe(SID, "troubleshooting mode", typed=False) == ""
+def test_allow_master_coding_in_text_nobody_typed_never_opens_the_window(master):
+    assert master_coding.observe(SID, "allow-master-coding", typed=False) == ""
+    assert not master_coding.is_open(SID)
+
+
+@pytest.mark.feature("master-coding-only-on-allow-master-coding")
+@pytest.mark.parametrize(
+    "prompt", ["we are in Troubleshooting Mode, go", "troubleshoot mode please", "TROUBLESHOOTING-MODE"]
+)
+def test_typed_troubleshooting_mode_never_opens_the_window(master: Path, prompt: str) -> None:
+    assert master_coding.observe(SID, prompt, typed=True) == ""
     assert not master_coding.is_open(SID)
 
 

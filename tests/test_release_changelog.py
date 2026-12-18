@@ -119,17 +119,53 @@ def test_write_entry_publishes_an_answer_outside_the_word_window_with_a_warning(
     assert capsys.readouterr().err == "warning: #15901 has 116 words, outside 20 to 100\n"
 
 
-def test_write_entry_raises_the_last_failure():
+@pytest.mark.feature("release-changelog-title-fallback")
+def test_write_entry_publishes_the_title_with_a_warning_after_two_failures(capsys: pytest.CaptureFixture[str]) -> None:
     answers = iter([rc.ModelError("down"), "# heading " + _words(25)])
 
-    def ask(change):
+    def ask(change: rc.Change) -> str:
         answer = next(answers)
         if isinstance(answer, Exception):
             raise answer
         return answer
 
-    with pytest.raises(rc.MarkupError):
-        rc.write_entry(_change(), ask)
+    assert rc.write_entry(_change(15932, title="Keep  the\nrelease green"), ask) == "Keep the release green"
+    assert capsys.readouterr().err == (
+        "#15932 attempt 1: down\n"
+        "#15932 attempt 2: markup in the explanation\n"
+        "warning: #15932 published its title after 2 failed attempts: markup in the explanation\n"
+    )
+
+
+@pytest.mark.feature("release-changelog-title-fallback")
+@pytest.mark.parametrize(
+    ("number", "title", "note"),
+    [
+        (15940, "Fix ```the fence```", "Pull request 15940."),
+        (15941, "Allow <script> in titles", "Pull request 15941."),
+        (15942, "", "Pull request 15942."),
+        (None, "  ", "Direct commit aaaaaaaaaaaa."),
+    ],
+)
+def test_write_entry_never_publishes_markup_or_an_empty_title(
+    number: int | None, title: str, note: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def ask(change: rc.Change) -> str:
+        raise rc.ModelError("down")
+
+    change = rc.Change("a" * 40, number, title, "2026-10-28", "1 file changed")
+    assert rc.write_entry(change, ask) == note
+    assert "failed attempts: down\n" in capsys.readouterr().err
+
+
+@pytest.mark.feature("release-changelog-truncated-body")
+def test_ask_model_turns_a_truncated_body_into_a_model_error() -> None:
+    class Truncated(_Response):
+        def read(self, *args: object) -> bytes:
+            raise IncompleteRead(b'{"choices"')
+
+    with pytest.raises(rc.ModelError, match="^sonnet: IncompleteRead$"):
+        rc.ask_model(_change(), "https://gw", ACCESS, "sonnet", lambda request, timeout: Truncated(b""))
 
 
 def test_previous_tag_orders_by_version_and_ignores_prereleases():
