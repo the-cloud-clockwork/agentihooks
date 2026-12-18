@@ -1,0 +1,10 @@
+{
+  "id": "system-dependency-in-a-pane-message",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item12-rule-contradictions",
+  "behaviour": "agentihooks deps ensure still only reports a required missing system tool and returns EXIT_MISSING_SYSTEM, and its message tells the agent to install it in a pane it opens where the operator only types the sudo password, followed by the manifest hint; it never says the tool needs the operator.",
+  "seam": "scripts.deps_preflight.ensure stderr and exit code",
+  "tests": [
+    "tests/test_deps_preflight.py::test_system_dep_is_reported_never_installed"
+  ]
+}

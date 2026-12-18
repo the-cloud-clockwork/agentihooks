@@ -91,6 +91,17 @@ def test_no_text_stops_for_sudo_or_hands_the_operator_the_command() -> None:
     assert "install it in a pane you open; the operator only types the password there" in _text(
         "profiles/default/CLAUDE.md"
     )
+    assert (
+        _hits(
+            r"is missing and needs the operator|System dependencies need the operator|need operator intervention"
+            r"|STOP and ask|system installation requires operator approval"
+        )
+        == []
+    )
+    assert "install it in a pane you open, where the operator only types the sudo password" in _text(
+        "docs/reference/cli-commands.md"
+    )
+    assert "where the operator only types the sudo password" in _text("profiles/package/skills/rig-doctor/SKILL.md")
 
 
 @pytest.mark.feature("queue-front-only-for-outage-text")
@@ -114,6 +125,16 @@ def test_no_text_holds_the_tick_to_a_minute() -> None:
             r"|scheduler fires every minute"
         )
         == []
+    )
+    assert (
+        _hits(
+            r"`agentihooks controller run`, every `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`|below two controller ticks"
+            r"|Tick cadence in whole minutes|for the 450 second tick deadline,|after the controller's interval"
+        )
+        == []
+    )
+    assert "its pass starts paced at least `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` apart" in _text(
+        "docs/reference/deployment-modes.md"
     )
     assert "wakes the tick holder, which starts an `agentihooks swarm tick` pass when none runs" in _text(
         "docs/pillars/swarm.md"

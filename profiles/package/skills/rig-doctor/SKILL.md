@@ -10,8 +10,8 @@ argument-hint: "[LEDGER] [stop] [--quote WORDS] [--max-eng-agents N] [--max-ci-a
    from the loaded SKILL.md. Use the Python interpreter that has agentihooks
    installed; requires Python, agentihooks, git, authenticated gh, and a linked
    bundle. Install agentihooks with `uv tool install "agentihooks[nats]"`. Run
-   `agentihooks deps check` for missing git or gh; their system installation
-   requires operator approval. Authenticate gh with `gh auth login`.
+   `agentihooks deps check` for missing git or gh; install them in a pane you
+   open, where the operator only types the sudo password. Authenticate gh with `gh auth login`.
 
    ```bash
    python3 "$SKILL_DIR/scripts/rig_doctor.py" LEDGER
