@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -38,6 +39,25 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
                 assert step["if"] == "runner.environment != 'self-hosted'"
     assert not violations, violations
     assert callers >= 38
+
+
+@pytest.mark.feature("writer-lock-scenario-uses-image-uv")
+def test_announced_writer_lock_scenario_takes_uv_from_the_runner_image() -> None:
+    registry = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())
+    blob = registry[".github/workflows/writer-lock.yml"][-1]
+    workflow = yaml.safe_load((ROOT / "tests/registry/FROZEN_CANDIDATES" / blob).read_text())
+    scenario = workflow["jobs"]["scenario"]
+    assert "anton-oss" in str(scenario["runs-on"])
+    steps = scenario["steps"]
+    assert not [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv")]
+    setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-uv")
+    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
+    assert steps.index(checkout) < steps.index(setup)
+    assert setup["with"] == {
+        "version": "0.12.23",
+        "checksum": "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6",
+        "enable-cache": False,
+    }
 
 
 @pytest.mark.feature("ci-image-uv")

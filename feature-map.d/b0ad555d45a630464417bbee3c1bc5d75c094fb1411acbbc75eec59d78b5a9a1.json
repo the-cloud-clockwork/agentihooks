@@ -1,0 +1,10 @@
+{
+  "id": "writer-lock-scenario-uses-image-uv",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/item4-writer-lock-uv",
+  "behaviour": "The newest announced writer-lock.yml candidate sets up uv in its self-hosted scenario job through the shared ./.github/actions/setup-uv action after checkout, with the pinned version and checksum, and never calls astral-sh/setup-uv there, so a uv manifest fetch timeout cannot fail the scenario.",
+  "seam": "tests/registry/FROZEN_CANDIDATES writer-lock.yml candidate, scenario job",
+  "tests": [
+    "tests/test_ci_image_uv.py::test_announced_writer_lock_scenario_takes_uv_from_the_runner_image"
+  ]
+}
