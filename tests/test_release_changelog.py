@@ -153,7 +153,8 @@ def test_write_entry_never_publishes_markup_or_an_empty_title(
     def ask(change: rc.Change) -> str:
         raise rc.ModelError("down")
 
-    assert rc.write_entry(_change(number, title=title), ask) == note
+    change = rc.Change("a" * 40, number, title, "2026-10-28", "1 file changed")
+    assert rc.write_entry(change, ask) == note
     assert "failed attempts: down\n" in capsys.readouterr().err
 
 
