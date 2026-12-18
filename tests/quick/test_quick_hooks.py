@@ -176,7 +176,7 @@ def _failing_stop(
     monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {})
     monkeypatch.setattr(handoff_close.shutil, "which", lambda name: "/bin/agentihooks")
     logged: list[tuple[str, dict]] = []
-    monkeypatch.setattr("hooks.common.log", lambda message, payload=None: logged.append((message, payload)))
+    monkeypatch.setattr("hooks.common.log", lambda message, payload=None: logged.append((message, payload or {})))
 
     def run(argv: list[str], **kwargs: object) -> handoff_close.subprocess.CompletedProcess[bytes]:
         return handoff_close.subprocess.CompletedProcess(argv, codes[argv[1]], stdout=b"", stderr=b"pane gone")
