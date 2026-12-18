@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1520 · 2026-12-18
+
+### 2026-12-18 · d62d9976f5e9 · direct commit · @Nestor Colt
+
+**Build the fallback note test's change directly so its number may be None**
+
+This change fixes a bug in the fallback note test by constructing the test change object directly instead of going through a helper that required a change number. Previously this forced a number to be assigned even when testing scenarios where the change number should legitimately be None, which didn't accurately reflect real-world conditions. Building it directly now lets the test properly cover cases with no number, improving test accuracy and preventing false assumptions about required fields.
+
+### 2026-12-18 · 7adce516448b · direct commit · @Nestor Colt
+
+**Close the reader findings on the changelog fallback and finding texts**
+
+This change cleans up the messaging shown when the changelog can't be loaded and tightens up the wording on several finding descriptions that reviewers flagged as unclear or inaccurate. By refining the fallback text and correcting the finding copy, users get clearer, more trustworthy explanations when something goes wrong or when a specific issue is detected, reducing confusion and support questions tied to vague or misleading messages.
+
+### 2026-12-18 · d1268208ea35 · direct commit · @Nestor Colt
+
+**Close the item 1, 9 and 10 leftovers**
+
+This change closes out the remaining cleanup work tied to items 1, 9, and 10, touching twelve files with targeted additions and removals across the codebase. It tidies up leftover code, fixes inconsistencies, and ensures those previously flagged tasks are fully resolved rather than left half-finished. This matters because unresolved loose ends can cause confusion, bugs, or technical debt down the line, so wrapping them up now keeps the project consistent, easier to maintain, and ready for the next round of work without lingering unfinished business.
+
 ## v2.17.1519 · 2026-12-18
 
 ### 2026-12-18 · 19e6105b942e · direct commit · @Nestor Colt
