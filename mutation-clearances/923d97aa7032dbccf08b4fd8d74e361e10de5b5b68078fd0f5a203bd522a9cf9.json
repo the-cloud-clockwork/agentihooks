@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/execution.py:scripts.swarm.execution.xǁExecutionRegistryǁfind:2906fb960fafb1a08479cc02eabf6dd5d5f1e489ec24cd35cbc25c2a4c862e5b": {
+    "reader": "standards_reader",
+    "reason": "In ExecutionRegistry.find the mutation alters only the static type argument of typing.cast (dict[str, Any] mutated to None); typing.cast returns row.value unchanged at runtime whatever its type argument, so _record receives the same mapping and find returns the same record."
+  }
+}
