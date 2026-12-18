@@ -9,6 +9,7 @@
     "tests/swarm/test_hold_expiry.py::test_a_number_that_moved_keeps_the_hold",
     "tests/swarm/test_hold_expiry.py::test_a_number_that_did_not_move_retires_the_hold_and_reads_back",
     "tests/swarm/test_hold_expiry.py::test_a_missing_measurement_at_48_hours_retires_the_hold_and_says_why",
+    "tests/swarm/test_hold_expiry.py::test_a_retirement_that_does_not_read_back_is_reported",
     "tests/swarm/test_hold_expiry.py::test_an_unmeasured_lab_hold_is_retired_and_no_longer_holds_claims",
     "tests/swarm/test_hold_expiry.py::test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry",
     "tests/swarm/test_hold_expiry.py::test_retiring_one_hold_leaves_the_others_alone",
