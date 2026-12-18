@@ -69,7 +69,7 @@ def test_shards_become_ready_without_the_lab_verdict_wait() -> None:
     consumers = {name for name, job in jobs.items() if "lab-authority" in job.get("needs", [])}
     assert consumers == {"unit", "unit-selected"}
     for gate, needs in (
-        ("unit", ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]),
+        ("unit", ["split", "select", "admission", "lab-authority", "queue-order"]),
         ("unit-selected", ["select", "lab-authority"]),
     ):
         assert jobs[gate]["needs"] == needs
