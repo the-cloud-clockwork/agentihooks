@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1519 · 2026-12-18
+
+### 2026-12-18 · 19e6105b942e · direct commit · @Nestor Colt
+
+**Close the item 12 system package and tick interval leftovers**
+
+This change cleans up remaining issues tied to item 12's system package and timing logic, touching 15 files with mostly small additions. The work closes out leftover inconsistencies around tick intervals, ensuring the system behaves predictably and avoids drift or stale state from incomplete prior updates. While the overall footprint is modest, it matters because unresolved timing or packaging gaps can cause subtle bugs that are hard to trace later, so finishing this now keeps the codebase consistent and reduces the risk of future regressions tied to this feature.
+
 ## v2.17.1518 · 2026-12-18
 
 ### 2026-12-18 · c1057c8e7dbf · direct commit · @Nestor Colt
