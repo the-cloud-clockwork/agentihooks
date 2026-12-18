@@ -5,6 +5,7 @@
   "behaviour": "The node-caps, terminations and sign-ins log only gates are gone from the host gates, and login, agent termination, init-agent authentication and hive create call no gate. A condition shim of an older bundle that still names one of them exits 0 with no output, so no condition failure is reported on its tool calls.",
   "seam": "scripts.gates.entry.main and HOST_GATES",
   "tests": [
-    "tests/gates/test_identity.py::TestEntry::test_a_removed_host_gate_named_by_an_old_shim_lets_the_call_through_silently"
+    "tests/gates/test_identity.py::TestEntry::test_a_removed_host_gate_named_by_an_old_shim_lets_the_call_through_silently",
+    "tests/gates/test_identity.py::TestEntry::test_a_retired_name_beside_a_live_gate_still_runs_the_live_gate"
   ]
 }
