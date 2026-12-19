@@ -68,16 +68,25 @@ class ReplicaLock:
             if left_ms != GONE_MS:
                 wait(poll_s if left_ms < 0 else min(poll_s, left_ms / 1000))
 
-    def beat(self, lost: Callable[[], None], stop: threading.Event, beat_s: float = BEAT_S) -> threading.Thread:
+    def beat(
+        self,
+        lost: Callable[[], None],
+        stop: threading.Event,
+        beat_s: float = BEAT_S,
+        running: threading.Event | None = None,
+        grace_s: float = 0.0,
+    ) -> threading.Thread:
         """Renew the lock every ``beat_s`` until ``stop`` is set; call ``lost`` once if another replica holds it,
-        or once Redis has refused renewals for so long that the lock could expire before the next beat."""
+        or once Redis has refused renewals for so long that the lock could expire before the next beat while a pass
+        is ``running``, or for ``grace_s`` since the last take while none is."""
 
         def renew() -> bool:
             try:
                 kept = self.take()
             except Exception as exc:
                 print(f"controller: renewing the replica lock failed: {exc}", file=sys.stderr)
-                kept = self.fresh(beat_s)
+                idle = running is not None and not running.is_set()
+                kept = self.fresh(beat_s) or (idle and self.clock() - self.taken_at < grace_s)
             if not kept:
                 lost()
             return kept

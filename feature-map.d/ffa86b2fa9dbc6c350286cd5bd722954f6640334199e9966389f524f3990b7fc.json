@@ -1,0 +1,14 @@
+{
+  "id": "controller-lead-rides-out-redis-restart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-redis-tls-renewal-retry",
+  "behaviour": "A Redis restart, such as the one every swarm Redis certificate renewal causes, no longer ends the lead controller or hive-join. While Redis refuses lock renewals and no pass is running, the lead's lock beat keeps the process for the controller Redis grace window (AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S, 120 s by default) counted from its last successful take, and starts no pass, since every pass first takes the lock atomically. Once Redis answers it renews and resumes when the lock is still its own, or calls lost once and steps down when another replica holds it. A pass running when renewals fail still ends the process once the lock could expire before the next beat, and past the window the lead ends as before. hive serve retries its start Redis connection with a backoff of 1, 2, 4 and 8 s capped at 10 s inside the same window, never retries a refused credential, and raises as before past it.",
+  "seam": "scripts.swarm.replica.ReplicaLock.beat, scripts.swarm.controller._lead and scripts.hive.cli._reached_redis",
+  "tests": [
+    "tests/swarm/test_controller_replica.py::test_the_lead_rides_out_a_redis_restart_and_starts_no_pass_until_it_holds_its_lock_again",
+    "tests/swarm/test_controller_replica.py::test_the_lead_steps_down_once_when_another_replica_holds_the_lock_after_redis_returns",
+    "tests/swarm/test_controller_replica.py::test_the_lead_ends_as_before_past_the_grace_window_or_once_a_running_pass_could_outlive_its_lock",
+    "tests/hive/test_serve_redis_grace.py::test_hive_serve_rides_out_redis_refusing_its_start_inside_the_grace_window",
+    "tests/hive/test_serve_redis_grace.py::test_hive_serve_ends_as_before_once_redis_refuses_past_the_grace_window"
+  ]
+}
