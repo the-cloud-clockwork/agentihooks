@@ -2,7 +2,9 @@
 
 import subprocess
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -39,7 +41,8 @@ def test_a_tick_start_spawns_the_job_with_the_swarms_github_repository(
     def popen(argv: list[str], **options: Any) -> None:
         spawned.append(argv)
 
-    monkeypatch.setattr(subprocess, "Popen", popen)
+    spawner = SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL)
+    monkeypatch.setattr(import_module(f"scripts.swarm.{module}"), "subprocess", spawner)
     host = local_host(_store(monkeypatch), "sw", {})
     assert host.run({"job": job, "now_ms": NOW}, deadline=Deadline.after(5)) is True
     assert len(spawned) == 1
