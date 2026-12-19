@@ -1,0 +1,21 @@
+{
+  "id": "hive-credentials-prune",
+  "origin": "inventory",
+  "behaviour": "agentihooks hive prune-credentials counts, and with --apply removes, the dead records of the Redis hive credential store: it strips every member's inline agents map, deletes per-token agent records and agent records whose ledger credential no longer maps to their member (resolved like agent_member, legacy ledger keys included), deletes expired service records, and writes a ledger mapping held only in a legacy key into the store, never over a tombstone. Every removal is a real delete at the revision the scan read, so a record changed since is kept and counted; legacy keys stay; output is counts only; a rerun removes nothing. It adds every live service record to a services index in the store, and issuing a service credential deletes the expired records that index lists (a record renewed meanwhile is kept) and indexes its own, and the hive-credentials NATS bucket keeps one revision under a byte cap.",
+  "seam": "scripts.hive.auth.prune_credentials and issue_service over fakeredis, scripts.events.redis_state.RedisStateStore.delete, scripts.events.nats.STATE_LIMITS",
+  "tests": [
+    "tests/events/test_redis_state.py::test_a_delete_removes_the_field_and_its_history_and_moves_the_revision",
+    "tests/events/test_redis_state.py::test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing",
+    "tests/events/test_nats_limits.py::test_hive_credentials_bucket_is_created_with_one_revision_and_a_byte_cap",
+    "tests/hive/test_credentials_prune.py::test_the_dry_run_counts_every_dead_record_and_changes_nothing",
+    "tests/hive/test_credentials_prune.py::test_the_apply_removes_only_dead_records_and_keeps_every_live_one_byte_identical",
+    "tests/hive/test_credentials_prune.py::test_after_the_apply_live_members_still_issue_check_refresh_and_services_still_pass",
+    "tests/hive/test_credentials_prune.py::test_a_rerun_removes_nothing",
+    "tests/hive/test_credentials_prune.py::test_a_record_renewed_after_the_scan_is_kept_and_counted",
+    "tests/hive/test_credentials_prune.py::test_the_prune_refuses_a_credential_store_off_redis",
+    "tests/hive/test_credentials_prune.py::test_issuing_a_service_credential_removes_the_expired_records_its_index_lists",
+    "tests/hive/test_credentials_prune.py::test_a_service_record_renewed_during_the_sweep_is_kept_and_stays_indexed",
+    "tests/hive/test_credentials_prune.py::test_the_hive_prune_command_counts_by_default_and_removes_only_with_apply",
+    "tests/hive/test_credentials_prune.py::test_the_hive_help_names_the_prune_command"
+  ]
+}

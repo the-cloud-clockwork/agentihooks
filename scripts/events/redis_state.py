@@ -100,6 +100,34 @@ class RedisStateStore:
                     continue
         raise StateConflict(f"state key {key!r} kept changing")
 
+    def delete(self, key: str, revision: int) -> int:
+        from redis.exceptions import WatchError
+
+        for _ in range(WRITE_TRIES):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(self._current, self._revision)
+                    found = pipe.hget(self._current, key)
+                    if found is None or json.loads(found)["revision"] != revision:
+                        raise StateConflict(f"state key {key!r} is not at revision {revision}")
+                    published = pipe.get(self._published)
+                    current = pipe.get(self._revision)
+                    written = int(current or 0) + 1
+                    pipe.multi()
+                    pipe.incr(self._revision)
+                    if self.projection is not None or published is not None:
+                        if current != published:
+                            pipe.delete(self._projected)
+                        pipe.hdel(self._projected, key)
+                        pipe.set(self._published, written)
+                    pipe.hdel(self._current, key)
+                    pipe.delete(self._history + key)
+                    pipe.execute()
+                    return written
+                except WatchError:
+                    continue
+        raise StateConflict(f"state key {key!r} kept changing")
+
     def queue_write(self, pipe: Any, key: str, value: bytes, current: int) -> int:
         """Queues a write of key after revision current inside a transaction that already watches this store."""
         written = current + 1

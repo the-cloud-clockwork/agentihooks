@@ -34,6 +34,18 @@ def test_hub_timers_bucket_is_created_with_one_revision_and_a_byte_cap(url: str)
         bus.close()
 
 
+@pytest.mark.feature("hive-credentials-prune")
+def test_hive_credentials_bucket_is_created_with_one_revision_and_a_byte_cap(url: str) -> None:
+    bus = nats.open_bus(BusConfig(url=url))
+    try:
+        bus.state("hive-credentials")
+        config = _stream(bus, "KV_hive-credentials")
+        assert config.max_msgs_per_subject == 1
+        assert config.max_bytes == nats.STATE_LIMITS["hive-credentials"]["max_bytes"] == 1 << 28
+    finally:
+        bus.close()
+
+
 def test_existing_hub_timers_bucket_is_updated_to_the_limits(url: str) -> None:
     bus = nats.open_bus(BusConfig(url=url))
     try:

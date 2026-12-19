@@ -51,3 +51,43 @@ def test_writes_keep_current_and_only_one_prior_revision() -> None:
     entry = states.get("doc")
     assert entry is not None
     assert entry.value == b"third"
+
+
+@pytest.mark.feature("hive-credentials-prune")
+def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision() -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    states = RedisStateStore(client, "probe", prefix="fixture")
+    revision = states.update("doc", b"second", states.create("doc", b"first"))
+    states.create("other", b"kept")
+
+    deleted = states.delete("doc", revision)
+
+    assert deleted == revision + 2
+    assert client.get("fixture:state:probe:revision") == str(deleted)
+    assert not client.hexists("fixture:state:probe:current", "doc")
+    assert not client.exists("fixture:state:probe:history:doc")
+    assert states.get("doc") is None
+    assert states.get("other").value == b"kept"
+    assert states.create("doc", b"again") == deleted + 1
+
+
+@pytest.mark.feature("hive-credentials-prune")
+@pytest.mark.parametrize("stale", [True, False])
+def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(stale: bool) -> None:
+    import fakeredis
+
+    from scripts.events.bus import StateConflict
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    states = RedisStateStore(client, "probe", prefix="fixture")
+    first = states.create("doc", b"first")
+    latest = states.update("doc", b"second", first)
+
+    with pytest.raises(StateConflict):
+        states.delete("doc" if stale else "absent", first if stale else latest)
+
+    assert states.get("doc").value == b"second"
+    assert client.get("fixture:state:probe:revision") == str(latest)
+    assert client.llen("fixture:state:probe:history:doc") == 2

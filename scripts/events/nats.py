@@ -67,7 +67,10 @@ LAB_DURABLES = ((LAB_CONSUMER, LAB_SUBJECT), (RELAY_CONSUMER, RELAY_SUBJECT))
 QUEUE_SUBJECT = "agentihooks.queue"
 MSG_ID = "Nats-Msg-Id"
 KV_HISTORY = 64
-STATE_LIMITS = {"hub-timers": {"history": 1, "max_bytes": 1 << 30}}
+STATE_LIMITS = {
+    "hub-timers": {"history": 1, "max_bytes": 1 << 30},
+    "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
+}
 # nats-py refuses a zero fetch timeout, and the server needs a moment to answer one that is nearly zero.
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
