@@ -787,18 +787,15 @@ class NatsStateStore:
             return None
 
 
-async def _first_connect(url: str, config: BusConfig, refusals: Refusals | None = None) -> Client:
+async def _first_connect(url: str, config: BusConfig) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
-    options = connect_options(config)
-    if refusals is not None and "error_cb" in options:
-        options["error_cb"] = refusals.recording(options["error_cb"])
     try:
         client = await nats_client.connect(
             url,
             disconnected_cb=lifecycle.disconnected,
             reconnected_cb=lifecycle.reconnected,
-            **options,
+            **connect_options(config),
             **auth_options(config.credentials),
         )
     except NoServersError as error:
@@ -826,7 +823,10 @@ class NatsBus:
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
         try:
-            self._nc = self._loop.run(_first_connect(url, config, self._refusals))
+            self._nc = self._loop.run(_first_connect(url, config))
+            reported = getattr(self._nc, "_error_cb", None)
+            if reported is not None:
+                self._nc._error_cb = self._refusals.recording(reported)  # pyright: ignore[reportPrivateUsage]
             self._js = self._nc.jetstream()
             event_stream, dead_stream = EVENT_STREAM, DEAD_STREAM
             if config.provision or not config.scoped:
