@@ -845,6 +845,12 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         "$JS.API.STREAM.INFO.KV_scheduler-m1",
         "$JS.API.STREAM.MSG.GET.KV_scheduler-m1",
         "$JS.API.STREAM.CREATE.KV_scheduler-m1",
+        *(
+            f"$JS.API.{verb}.KV_{bucket}"
+            for bucket in ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
+            for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
+        ),
+        "$KV.hives.m1",
     ]
     assert claims["nats"] == {
         "type": "user",

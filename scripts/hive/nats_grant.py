@@ -269,9 +269,8 @@ def member_claims(
     master: bool = False,
     state_admin: bool = False,
 ) -> dict:
-    own = (
-        [] if member == ANY_HIVE else [*scheduler_publish(member, swarms), *fleet_publish(member, master, state_admin)]
-    )
+    fleet = fleet_publish(member, master, state_admin) if swarms is None or swarms else []
+    own = [] if member == ANY_HIVE else [*scheduler_publish(member, swarms), *fleet]
     if swarms is None:
         return {
             **user_claims(),

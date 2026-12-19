@@ -246,6 +246,13 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
     for stream in ("AGENTIHOOKS_726967_STATE_scheduler-m1", stream_name("rig", "STATE_scheduler-m1")):
         expected.update(f"$JS.API.STREAM.{verb}.{stream}" for verb in ("INFO", "MSG.GET", "CREATE"))
     expected.update(nats_grant.stop_publish("rig", "m1"))
+    fleet = ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
+    expected.update(
+        f"$JS.API.{verb}.KV_{bucket}"
+        for bucket in fleet
+        for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
+    )
+    expected.add("$KV.hives.m1")
     claims = nkey.claims(jwt)["nats"]
     assert set(claims) == {"type", "version", "pub", "sub", "subs", "data", "payload"}
     assert claims["pub"]["deny"] == list(nats_grant.MEMBER_DENY)
