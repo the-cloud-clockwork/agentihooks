@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scripts import openbao_kv
-from scripts.events import nkey, scope, subjects
+from scripts.events import config, nkey, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
 from scripts.hive import auth, buckets, stop_names
@@ -70,9 +70,18 @@ MEMBER_DENY = (
 MEMBER_SUB_DENY = (f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",)
 SCHEDULER_BUCKET = "scheduler"
 SCHEDULER_STREAM_VERBS = ("INFO", "MSG.GET", "CREATE")
+HIVE_RECORDS = "hives"
+HIVE_CREDENTIALS = "hive-credentials"
+FLEET_READ_VERBS = ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
+MEMBER_FLEET_BUCKETS = tuple(bucket for bucket in state.FLEET_BUCKETS if bucket != HIVE_CREDENTIALS)
+CONTROLLER_FLEET_BUCKETS = ("metrics-interval", "fleet-checkpoint", "routing", "names", HIVE_RECORDS, HIVE_CREDENTIALS)
+HIVE_JOIN_BUCKETS = (HIVE_RECORDS, HIVE_CREDENTIALS)
+HIVE_JOIN_VERBS = ("STREAM.INFO", "STREAM.MSG.GET", "STREAM.PURGE", "CONSUMER.CREATE")
+HIVE_JOIN_LABEL = ":hive-join"
 CONTROLLER_BUCKETS = (
     *buckets.NAMES,
     *slots.BUCKETS,
+    *CONTROLLER_FLEET_BUCKETS,
     SCHEDULER_BUCKET,
     "hub-versions",
     "hub-leases",
@@ -240,8 +249,29 @@ def user_claims() -> dict:
     return {"type": "user", "version": 2, "pub": {}, "sub": {}, **UNLIMITED}
 
 
-def member_claims(user: str, swarms: tuple[str, ...] | None = None, member: str = ANY_HIVE) -> dict:
-    own = [] if member == ANY_HIVE else scheduler_publish(member, swarms)
+def fleet_read(bucket: str) -> list[str]:
+    return [f"$JS.API.{verb}.KV_{bucket}" for verb in FLEET_READ_VERBS]
+
+
+def fleet_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
+    """A member's root KV grants: read the fleet state, write its own hive record, and more for masters and admins."""
+    readable = (*MEMBER_FLEET_BUCKETS, HIVE_CREDENTIALS) if state_admin else MEMBER_FLEET_BUCKETS
+    writable = readable if master or state_admin else ()
+    granted = [subject for bucket in readable for subject in fleet_read(bucket)]
+    granted += [f"$KV.{bucket}.>" for bucket in writable]
+    return granted if HIVE_RECORDS in writable else [*granted, f"$KV.{HIVE_RECORDS}.{member}"]
+
+
+def member_claims(
+    user: str,
+    swarms: tuple[str, ...] | None = None,
+    member: str = ANY_HIVE,
+    master: bool = False,
+    state_admin: bool = False,
+) -> dict:
+    own = (
+        [] if member == ANY_HIVE else [*scheduler_publish(member, swarms), *fleet_publish(member, master, state_admin)]
+    )
     if swarms is None:
         return {
             **user_claims(),
@@ -293,6 +323,33 @@ def controller_claims() -> dict:
     }
 
 
+def hive_join_claims(user: str) -> dict:
+    """The hive endpoint's own grant: the hive records and credentials root KV buckets, which it may chunk and purge."""
+    return {
+        **user_claims(),
+        "pub": {
+            "allow": [
+                "$JS.API.INFO",
+                *(f"$JS.API.{verb}.KV_{bucket}" for bucket in HIVE_JOIN_BUCKETS for verb in HIVE_JOIN_VERBS),
+                *(f"$KV.{bucket}.>" for bucket in HIVE_JOIN_BUCKETS),
+            ]
+        },
+        "sub": {"allow": [f"{subjects.inbox(user)}.>"]},
+    }
+
+
+def hive_join_env(signer: Signer) -> dict[str, str]:
+    """The bus settings the hive endpoint opens its listed hive buckets with, signed for itself by its own signer."""
+    user = nkey.derive(signer.account, nkey.USER, HIVE_JOIN_LABEL)
+    jwt = nkey.encode_jwt(signer.account, user.public, "hive-join", hive_join_claims(user.public))
+    return {
+        config.BACKEND_ENV: "nats",
+        config.URL_ENV: signer.url,
+        config.BIND_ENV: "1",
+        config.CREDENTIALS_ENV: nkey.creds(jwt, user.seed),
+    }
+
+
 def member_user(signer: Signer, member_id: str) -> nkey.KeyPair:
     return nkey.derive(signer.account, nkey.USER, member_id)
 
@@ -307,10 +364,10 @@ def require_listed(signer: Signer, member_id: str) -> tuple[str, ...]:
     return tuple(signer.member_swarms[member_id])
 
 
-def mint(signer: Signer, member_id: str) -> str:
+def mint(signer: Signer, member_id: str, master: bool = False, state_admin: bool = False) -> str:
     user = member_user(signer, member_id)
     swarms = require_listed(signer, member_id)
-    claims = member_claims(user.public, swarms, member=member_id)
+    claims = member_claims(user.public, swarms, member=member_id, master=master, state_admin=state_admin)
     return nkey.creds(nkey.encode_jwt(signer.account, user.public, f"hive-{member_id}", claims), user.seed)
 
 

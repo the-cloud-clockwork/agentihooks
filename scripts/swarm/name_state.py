@@ -25,7 +25,7 @@ def state_key(kind: str, part: str) -> str:
 
 
 def shared_store(client: Any) -> StateStore:
-    if state.backend() == "redis":
+    if state.backend(bucket=BUCKET) == "redis":
         from scripts.events.redis_state import RedisStateStore
 
         return RedisStateStore(client, BUCKET)
@@ -54,7 +54,7 @@ class NameState:
 
     def __init__(self, redis: Any, shared: StateStore | None = None):
         self.shared = shared if shared is not None else shared_store(redis)
-        self.legacy = redis if state.backend() == "redis" else None
+        self.legacy = redis if state.backend(bucket=BUCKET) == "redis" else None
 
     def watched(self, legacy_key: str) -> list[str]:
         """The Redis keys a transaction watches to see a registry key change, its legacy key and the store."""

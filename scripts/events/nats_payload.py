@@ -65,7 +65,9 @@ def _owner(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
-async def encode(write: Callable[[str, bytes], Awaitable[None]], value: bytes, limit: int, scope: str) -> bytes:
+async def encode(
+    write: Callable[[str, bytes], Awaitable[None]], value: bytes, limit: int, scope: str, chunked: bool = True
+) -> bytes:
     if limit < 128:
         raise ValueError("server payload budget is too small for state references")
     if len(value) <= limit and not value.startswith((COMPRESSED, PAGED)):
@@ -73,6 +75,10 @@ async def encode(write: Callable[[str, bytes], Awaitable[None]], value: bytes, l
     value = COMPRESSED + zlib.compress(value)
     if len(value) <= limit:
         return value
+    if not chunked:
+        raise PayloadTooLarge(
+            f"state value of {len(value)} compressed bytes exceeds {limit} and this store writes no pages"
+        )
     token = f"{scope}.{secrets.token_hex(16)}"
     count = (len(value) + limit - 1) // limit
     for index in range(count):

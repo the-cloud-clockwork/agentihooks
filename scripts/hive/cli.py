@@ -357,7 +357,7 @@ def _serve(args: argparse.Namespace) -> int:
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = _reached_redis()
     auth.settle_masters(redis, os.environ)
-    _signer()
+    _open_hive_buckets(_signer())
     httpd = server.make_server(
         redis,
         args.redis_url or redis_url(os.environ),
@@ -371,6 +371,15 @@ def _serve(args: argparse.Namespace) -> int:
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
     httpd.serve_forever()
     return 0
+
+
+def _open_hive_buckets(signer: "Signer | None") -> None:
+    """Sign the hive endpoint its own bus user when a hive bucket is listed on the bus; otherwise change nothing."""
+    from scripts.events import state
+    from scripts.hive import hive_state, nats_grant
+
+    if signer is not None and state.bus_buckets().intersection((hive_state.RECORDS, hive_state.CREDENTIALS)):
+        os.environ.update(nats_grant.hive_join_env(signer))
 
 
 def _reached_redis() -> "Redis":

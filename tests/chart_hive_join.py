@@ -73,6 +73,8 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
     expected_env = [
         {"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]},
         {"name": "AGENTIHOOKS_HIVE_MASTER_MEMBERS", "value": ",".join(join["masterMembers"] or [])},
+        {"name": "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS", "value": ",".join(join.get("stateAdminMembers") or [])},
+        {"name": "AGENTIHOOKS_STATE_BUS_BUCKETS", "value": values.get("stateBusBuckets") or ""},
         redis_env(values, fullname),
     ]
     if (ledger_tls := values["ledger"]["tls"]["secretName"]) and join["serveLedgerCa"]:

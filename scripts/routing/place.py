@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from scripts import session_bands
+from scripts.events.bus import StateRefused
 from scripts.routing import split
 from scripts.routing.settings import BUCKET, VALIDATORS, open_store
 from scripts.routing.slots import API_UNBOUNDED, Slot
@@ -40,6 +41,8 @@ def policy(harness: str, environ: Mapping[str, str]) -> ApiPolicy:
         settings = open_store(_client(environ), environ)
         cap = settings.get(cap_key)
         weight = settings.get(weight_key)
+    except StateRefused as exc:
+        raise SettingsError(f"routing settings were refused by the bus: {exc}") from exc
     except (*state.unavailable(environ), ValueError, KeyError, TypeError) as exc:
         raise SettingsError(f"routing settings are unreadable: {type(exc).__name__}") from exc
     for key, value in ((cap_key, cap), (weight_key, weight)):

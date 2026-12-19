@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import os
 import socket
 import ssl
 import sys
@@ -10,6 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING
 
+from scripts.events import state
 from scripts.hive import auth
 
 if TYPE_CHECKING:
@@ -58,6 +60,13 @@ class _TLSHandler(BaseHTTPRequestHandler):
 
 
 def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:
+    """The member's grant, carrying the endpoint's state bus bucket list whenever the deployment sets one."""
+    granted = _granted(operation, redis, value, redis_url, signer)
+    listed = os.environ.get(state.BUS_BUCKETS_ENV)
+    return granted if listed is None else {**granted, "state_bus_buckets": listed}
+
+
+def _granted(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:
     if signer is None:
         return getattr(auth, operation)(redis, value, redis_url)
     from scripts.hive import nats_grant
@@ -66,7 +75,10 @@ def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "
         nats_grant.require_listed(signer, member)
     grant = getattr(auth, operation)(redis, value, redis_url)
     swarms = nats_grant.require_listed(signer, grant["id"])
-    grant = {**grant, "nats_credentials": nats_grant.mint(signer, grant["id"]), "bus_url": signer.url}
+    master = grant["id"] in auth.masters(redis)
+    state_admin = grant["id"] in auth.state_admins(os.environ)
+    credentials = nats_grant.mint(signer, grant["id"], master, state_admin)
+    grant = {**grant, "nats_credentials": credentials, "bus_url": signer.url}
     return {**grant, "bus_scoped": True, "bus_swarms": list(swarms)}
 
 

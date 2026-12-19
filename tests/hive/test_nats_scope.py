@@ -94,7 +94,12 @@ def test_member_credentials_hold_no_grant_on_the_hub_owned_account_buckets():
     claims = member_claims("member", ("rig",), member="m1")
     for granted in (claims["pub"]["allow"], MEMBER_PUBLISH):
         assert not [value for value in granted if "account-slots" in value or "hive-slot-accounts" in value]
-    assert not [value for value in claims["pub"]["allow"] if value.startswith("$KV.") or ".KV_" in value]
+    fleet = set(nats_grant.fleet_publish("m1"))
+    assert not [
+        value
+        for value in claims["pub"]["allow"]
+        if (value.startswith("$KV.") or ".KV_" in value) and value not in fleet
+    ]
 
 
 def test_controller_claims_purge_only_the_kv_stream_of_each_bucket_it_writes():

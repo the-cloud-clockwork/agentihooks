@@ -80,6 +80,7 @@ WORKER_KEYS = (
 INDEX = hive_state.LEGACY_INDEX
 MASTERS = "masters"
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
+STATE_ADMINS_ENV = "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 MASTER_FAMILIES = (
     "swarm",
@@ -148,7 +149,7 @@ def _store(client):
 
 
 def _legacy(client, read):
-    return lambda: read(client) if hive_state.on_redis() else None
+    return lambda: read(client) if hive_state.on_redis(hive_state.CREDENTIALS) else None
 
 
 def _legacy_member(member_id: str):
@@ -167,11 +168,11 @@ def _legacy_member(member_id: str):
 
 
 def _refusals() -> tuple[type[BaseException], ...]:
-    return (*state.unavailable(), redis_acl.Refused)
+    return (*state.unavailable(), *state.refused(), redis_acl.Refused)
 
 
 def _refused(exc: BaseException, what: str) -> StoreRefused:
-    source = "Redis" if hive_state.on_redis() else "the hive state store"
+    source = "Redis" if hive_state.on_redis(hive_state.CREDENTIALS) else "the hive state store"
     return StoreRefused(f"{source} refused {what}", str(exc))
 
 
@@ -270,16 +271,25 @@ def masters(client: Any) -> frozenset[str]:
     return frozenset(hive_state.read(_store(client), MASTERS) or ())
 
 
-def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
-    """The master capable member ids the deployment names, or None when it names no list at all."""
-    listed = environ.get(MASTERS_ENV)
+def _member_ids(environ: Mapping[str, str], name: str) -> tuple[str, ...] | None:
+    listed = environ.get(name)
     if listed is None:
         return None
-    named = tuple(sorted({name.strip() for name in listed.split(",") if name.strip()}))
-    for name in named:
-        if not MEMBER_ID.fullmatch(name):
-            raise HiveError(f"{MASTERS_ENV} takes hive member ids, not {name!r}")
+    named = tuple(sorted({member.strip() for member in listed.split(",") if member.strip()}))
+    for member in named:
+        if not MEMBER_ID.fullmatch(member):
+            raise HiveError(f"{name} takes hive member ids, not {member!r}")
     return named
+
+
+def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The master capable member ids the deployment names, or None when it names no list at all."""
+    return _member_ids(environ, MASTERS_ENV)
+
+
+def state_admins(environ: Mapping[str, str]) -> frozenset[str]:
+    """The member ids the deployment lets write every fleet state bucket on the bus, hive credentials included."""
+    return frozenset(_member_ids(environ, STATE_ADMINS_ENV) or ())
 
 
 def settle_masters(redis: Any, environ: Mapping[str, str]) -> None:
@@ -533,6 +543,8 @@ def env_text(url: str, grant: dict) -> str:
         bus += "AGENTIHOOKS_BUS_SCOPED=1\n"
     if grant.get("bus_swarms"):
         bus += f"AGENTIHOOKS_BUS_SWARMS={','.join(grant['bus_swarms'])}\n"
+    if "state_bus_buckets" in grant:
+        bus += f"{state.BUS_BUCKETS_ENV}={grant['state_bus_buckets']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"AGENTIHOOKS_HIVE_URL={url}\n"

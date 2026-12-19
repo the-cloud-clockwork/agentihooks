@@ -318,7 +318,7 @@ def test_a_service_credential_expires_at_its_recorded_instant(bus, client, monke
 
 @pytest.mark.parametrize(("redis_backend", "source"), [(True, "Redis"), (False, "the hive state store")])
 def test_a_refusal_names_the_backend_that_refused(monkeypatch, redis_backend, source):
-    monkeypatch.setattr(hive_state, "on_redis", lambda: redis_backend)
+    monkeypatch.setattr(hive_state, "on_redis", lambda bucket=hive_state.RECORDS: redis_backend)
 
     assert str(auth._refused(RuntimeError("down"), "the new member")) == f"{source} refused the new member (down)"
 

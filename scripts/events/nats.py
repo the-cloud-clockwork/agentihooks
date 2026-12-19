@@ -7,7 +7,8 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import Callable, Coroutine, Iterator
+from collections import deque
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -39,11 +40,13 @@ from .bus import (
     PayloadTooLarge,
     StateConflict,
     StateEntry,
+    StateRefused,
     WorkQueue,
 )
 from .config import BusConfig, QueuePolicy
 from .dead import DEAD_STREAM, DEAD_SUBJECT, dead_letter
 from .envelope import Envelope
+from .memory import subject_matches
 from .nats_legacy import legacy_filters, legacy_target, provision_events
 from .nats_names import existing_consumer, existing_stream, queue_binding, root_stream
 from .resource_names import legacy_queue_stream, legacy_stream_name
@@ -70,6 +73,8 @@ MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
 LOOP_RUN_S = 30
+PERMISSIONS_VIOLATION = "permissions violation"
+REFUSALS_KEPT = 64
 TERM_CONFIRM_S = 5
 FIRST_CONNECT_S = 2
 _log = logging.getLogger(__name__)
@@ -102,6 +107,44 @@ async def _unreported(error: Exception) -> None:
     """Drop a connection error, which the open or the next call raises; log any other error in one line."""
     if not isinstance(error, (OSError, asyncio.TimeoutError, NoServersError)):
         _log.error("%s", error)
+
+
+class Refusals:
+    """The permissions violations a connection's server reported, which nats-py hands only to the error callback."""
+
+    def __init__(self) -> None:
+        self._seen: deque[tuple[float, str]] = deque(maxlen=REFUSALS_KEPT)
+
+    def recording(self, then: Callable[[Exception], Awaitable[None]]) -> Callable[[Exception], Awaitable[None]]:
+        async def record(error: Exception) -> None:
+            text = str(error).lower()
+            if PERMISSIONS_VIOLATION in text:
+                self._seen.append((time.monotonic(), text))
+            await then(error)
+
+        return record
+
+    def naming(self, bucket: str, since: float) -> str | None:
+        """The newest violation since the given monotonic time on a subject of the bucket's KV stream."""
+        name = bucket.lower()
+        marks = (f'"$kv.{name}.', f'kv_{name}"', f"kv_{name}.")
+        found = (text for at, text in reversed(self._seen) if at >= since and any(mark in text for mark in marks))
+        return next(found, None)
+
+
+def publishes(credentials: str | None, subject: str) -> bool:
+    """Whether the credential's own claims let it publish the subject; no credential means no claims restrict it."""
+    if credentials is None:
+        return True
+    permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
+    allow, deny = permissions.get("allow", []), permissions.get("deny", [])
+    allowed = not allow or any(subject_matches(pattern, subject) for pattern in allow)
+    return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
+
+
+def purges(credentials: str | None, bucket: str) -> bool:
+    """Whether the credential may purge the bucket's KV stream, which chunked values need to reclaim their pages."""
+    return publishes(credentials, f"$JS.API.STREAM.PURGE.KV_{bucket}")
 
 
 @dataclass
@@ -632,12 +675,32 @@ class NatsWorkQueue:
 
 
 class NatsStateStore:
-    def __init__(self, loop: _Loop, js: JetStreamContext, bucket: str, provision: bool, replicas: int = 1) -> None:
+    def __init__(
+        self,
+        loop: _Loop,
+        js: JetStreamContext,
+        bucket: str,
+        provision: bool,
+        replicas: int = 1,
+        refusals: Refusals | None = None,
+        chunked: bool = True,
+    ) -> None:
         self._loop = loop
         self._js = js
         self._bucket = bucket
         self._swept = None
-        self._kv = loop.run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
+        self._refusals = refusals
+        self._chunked = chunked
+        self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
+
+    def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
+        since = time.monotonic()
+        try:
+            return self._loop.run(coro)
+        except FetchTimeout as exc:
+            if self._refusals is not None and (refusal := self._refusals.naming(self._bucket, since)):
+                raise StateRefused(refusal) from exc
+            raise
 
     async def _create_chunk(self, key: str, value: bytes) -> None:
         try:
@@ -650,17 +713,17 @@ class NatsStateStore:
 
     def get(self, key: str) -> StateEntry | None:
         try:
-            entry = self._loop.run(self._kv.get(key))
+            entry = self._run(self._kv.get(key))
         except KeyNotFoundError:
             return None
-        value = self._loop.run(nats_payload.decode(self._read_chunk, entry.value or b""))
+        value = self._run(nats_payload.decode(self._read_chunk, entry.value or b""))
         return StateEntry(key=key, value=value, revision=entry.revision)
 
     def get_many(self, keys: list[str]) -> list[StateEntry | None]:
         read = nats_batch.read_entries(
             self._js, f"KV_{self._bucket}", keys, self._kv_subject, self._read_chunk, self._last_revision
         )
-        return self._loop.run(read)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        return self._run(read)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
     def _kv_subject(self, key: str) -> str:
         return f"$KV.{self._bucket}.{key}"
@@ -670,19 +733,23 @@ class NatsStateStore:
         return last.seq
 
     def create(self, key: str, value: bytes) -> int:
-        return self._loop.run(self._write(key, value, 0, f"state key {key!r} exists"))
+        return self._run(self._write(key, value, 0, f"state key {key!r} exists"))
 
     def update(self, key: str, value: bytes, revision: int) -> int:
-        return self._loop.run(self._write(key, value, revision, f"state key {key!r} is not at revision {revision}"))
+        return self._run(self._write(key, value, revision, f"state key {key!r} is not at revision {revision}"))
 
     async def _write(self, key: str, value: bytes, last: int, conflict: str) -> int:
         limit = self._js._nc.max_payload - nats_payload.KV_HEADER_BUDGET
-        value = await nats_payload.encode(self._create_chunk, value, limit, nats_payload.scope(key, last))
+        value = await nats_payload.encode(
+            self._create_chunk, value, limit, nats_payload.scope(key, last), chunked=self._chunked
+        )
         try:
             revision = await (self._kv.update(key, value, last=last) if last else self._kv.create(key, value))
         except KeyWrongLastSequenceError as err:
             await nats_payload.discard(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", value)
             raise StateConflict(conflict) from err
+        if not self._chunked:
+            return revision
         await self._reclaim(key, revision)
         if now := nats_payload.due(self._swept, datetime.datetime.now(datetime.UTC)):
             self._swept = now
@@ -708,9 +775,9 @@ class NatsStateStore:
     def watch(self, key: str, from_revision: int = 1) -> Iterator[StateEntry]:
         subject = f"$KV.{self._bucket}.{key}"
         sequence = max(from_revision, 1)
-        while (msg := self._loop.run(self._next(subject, sequence))) is not None:
+        while (msg := self._run(self._next(subject, sequence))) is not None:
             sequence = msg.seq + 1
-            value = self._loop.run(nats_payload.decode(self._read_chunk, msg.data or b""))
+            value = self._run(nats_payload.decode(self._read_chunk, msg.data or b""))
             yield StateEntry(key=key, value=value, revision=msg.seq)
 
     async def _next(self, subject: str, sequence: int):
@@ -720,15 +787,18 @@ class NatsStateStore:
             return None
 
 
-async def _first_connect(url: str, config: BusConfig) -> Client:
+async def _first_connect(url: str, config: BusConfig, refusals: Refusals | None = None) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
+    options = connect_options(config)
+    if refusals is not None and "error_cb" in options:
+        options["error_cb"] = refusals.recording(options["error_cb"])
     try:
         client = await nats_client.connect(
             url,
             disconnected_cb=lifecycle.disconnected,
             reconnected_cb=lifecycle.reconnected,
-            **connect_options(config),
+            **options,
             **auth_options(config.credentials),
         )
     except NoServersError as error:
@@ -754,8 +824,9 @@ class NatsBus:
         self._views: dict[str, Bus] = {}
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
         self._serve_timing = ServeTiming(SERVE_WORKERS)
+        self._refusals = Refusals()
         try:
-            self._nc = self._loop.run(_first_connect(url, config))
+            self._nc = self._loop.run(_first_connect(url, config, self._refusals))
             self._js = self._nc.jetstream()
             event_stream, dead_stream = EVENT_STREAM, DEAD_STREAM
             if config.provision or not config.scoped:
@@ -850,14 +921,25 @@ class NatsBus:
                 raise ValueError(f"work queue {name!r} already has another policy")
             return queue
 
-    def state(self, bucket: str) -> NatsStateStore:
+    def state(self, bucket: str, fleet: bool = False) -> NatsStateStore:
+        """A root KV state store; a fleet store names grant refusals and refuses values it could not reclaim."""
         if self._config.scoped and not self._config.provision:
             raise PermissionError("select a swarm before opening scoped state")
         with self._lock:
             store = self._buckets.get(bucket)
             if store is None:
-                store = self._buckets[bucket] = NatsStateStore(
-                    self._loop, self._js, bucket, self._config.provision, self._config.replicas
+                store = self._buckets[bucket] = (
+                    NatsStateStore(
+                        self._loop,
+                        self._js,
+                        bucket,
+                        self._config.provision,
+                        self._config.replicas,
+                        self._refusals,
+                        purges(self._config.credentials, bucket),
+                    )
+                    if fleet
+                    else NatsStateStore(self._loop, self._js, bucket, self._config.provision, self._config.replicas)
                 )
             return store
 
