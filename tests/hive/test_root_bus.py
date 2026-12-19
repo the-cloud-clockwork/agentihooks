@@ -151,7 +151,7 @@ def test_a_scoped_signer_writes_the_root_swarms_into_the_bus_env(tmp_path):
 @pytest.mark.feature("hive-root-bus-settings")
 def test_a_credential_past_the_nats_control_line_is_refused_before_writing(tmp_path, monkeypatch):
     limit = root_bus.CONTROL_LINE - root_bus.CONNECT_ROOM
-    monkeypatch.setattr(nats_grant, "mint", lambda signer, member: "x" * (limit + 1))
+    monkeypatch.setattr(nats_grant, "mint", lambda signer, member, **grants: "x" * (limit + 1))
 
     with pytest.raises(auth.HiveError) as refused:
         root_bus.write(tmp_path, _signer({"root": ("alpha", "beta")}), "root")
@@ -161,7 +161,7 @@ def test_a_credential_past_the_nats_control_line_is_refused_before_writing(tmp_p
         "name fewer swarms with --swarm"
     )
     assert not (tmp_path / "root-bus").exists()
-    monkeypatch.setattr(nats_grant, "mint", lambda signer, member: "x" * limit)
+    monkeypatch.setattr(nats_grant, "mint", lambda signer, member, **grants: "x" * limit)
     assert root_bus.write(tmp_path, _signer(ROOT), "root").is_file()
 
 

@@ -16,6 +16,7 @@
     "tests/events/test_state_bus_buckets.py::test_a_store_without_pages_refuses_an_oversize_value_without_writing_one",
     "tests/events/test_state_bus_buckets.py::test_a_timeout_after_a_violation_on_the_bucket_is_a_refusal",
     "tests/events/test_state_bus_buckets.py::test_a_timeout_without_a_violation_on_the_bucket_stays_a_timeout",
+    "tests/events/test_state_bus_buckets.py::test_a_violation_reported_before_the_call_is_not_its_refusal",
     "tests/events/test_state_bus_buckets.py::test_a_credential_without_the_purge_grant_writes_no_pages",
     "tests/hive/test_state_bus_grants.py::test_a_member_reads_every_fleet_bucket_and_writes_only_its_own_hive_record",
     "tests/hive/test_state_bus_grants.py::test_a_member_grant_holds_no_purge_or_chunk_subject_on_the_fleet_buckets",

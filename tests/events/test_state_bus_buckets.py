@@ -164,28 +164,34 @@ def test_a_store_without_pages_refuses_an_oversize_value_without_writing_one() -
     assert written == []
 
 
-class _Loop:
-    def __init__(self, raised: BaseException) -> None:
-        self.raised = raised
-
-    def run(self, coro: Any) -> Any:
-        coro.close()
-        raise self.raised
-
-
-def _store(refusals: nats.Refusals) -> nats.NatsStateStore:
-    store = object.__new__(nats.NatsStateStore)
-    store._loop = _Loop(nats_errors.TimeoutError())  # pyright: ignore[reportAttributeAccessIssue]
-    store._bucket = "routing"
-    store._refusals = refusals
-    return store
-
-
 async def _noted(refusals: nats.Refusals, text: str) -> None:
     async def then(error: Exception) -> None:
         return None
 
     await refusals.recording(then)(Exception(text))
+
+
+class _Loop:
+    """A bus loop whose call reports the given server error while it waits, then times out."""
+
+    def __init__(self, refusals: nats.Refusals, reported: str | None) -> None:
+        self.refusals = refusals
+        self.reported = reported
+
+    def run(self, coro: Any) -> Any:
+        coro.close()
+        if self.reported is not None:
+            asyncio.run(_noted(self.refusals, self.reported))
+        raise nats_errors.TimeoutError
+
+
+def _store(reported: str | None) -> tuple[nats.NatsStateStore, nats.Refusals]:
+    refusals = nats.Refusals()
+    store = object.__new__(nats.NatsStateStore)
+    store._loop = _Loop(refusals, reported)  # pyright: ignore[reportAttributeAccessIssue]
+    store._bucket = "routing"
+    store._refusals = refusals
+    return store, refusals
 
 
 async def _pending() -> None:
@@ -194,9 +200,7 @@ async def _pending() -> None:
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_a_timeout_after_a_violation_on_the_bucket_is_a_refusal() -> None:
-    refusals = nats.Refusals()
-    store = _store(refusals)
-    asyncio.run(_noted(refusals, 'nats: Permissions Violation for Publish to "$KV.routing.cap"'))
+    store, _ = _store('nats: Permissions Violation for Publish to "$KV.routing.cap"')
 
     with pytest.raises(StateRefused, match=r'publish to "\$kv\.routing\.cap"'):
         store._run(_pending())
@@ -208,10 +212,16 @@ def test_a_timeout_after_a_violation_on_the_bucket_is_a_refusal() -> None:
     [None, 'nats: permissions violation for publish to "$kv.routing-other.cap"', "nats: slow consumer"],
 )
 def test_a_timeout_without_a_violation_on_the_bucket_stays_a_timeout(violation: str | None) -> None:
-    refusals = nats.Refusals()
-    store = _store(refusals)
-    if violation is not None:
-        asyncio.run(_noted(refusals, violation))
+    store, _ = _store(violation)
+
+    with pytest.raises(nats_errors.TimeoutError):
+        store._run(_pending())
+
+
+@pytest.mark.feature("fleet-state-buckets-root-kv")
+def test_a_violation_reported_before_the_call_is_not_its_refusal() -> None:
+    store, refusals = _store(None)
+    asyncio.run(_noted(refusals, 'nats: permissions violation for publish to "$kv.routing.cap"'))
 
     with pytest.raises(nats_errors.TimeoutError):
         store._run(_pending())
