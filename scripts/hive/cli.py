@@ -19,6 +19,7 @@ from scripts.hive import auth, bundle_origin, registry, server
 from scripts.swarm_ledger import ledger_ca, ledger_link
 
 LOCK_FILE = "hive.lock"
+START_PAUSE_CAP_S = 10.0
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -354,7 +355,7 @@ def _serve(args: argparse.Namespace) -> int:
     if bool(args.tls_cert) != bool(args.tls_key):
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
-    redis = redis_client()
+    redis = _reached_redis()
     auth.settle_masters(redis, os.environ)
     _signer()
     httpd = server.make_server(
@@ -370,6 +371,31 @@ def _serve(args: argparse.Namespace) -> int:
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
     httpd.serve_forever()
     return 0
+
+
+def _reached_redis() -> "Redis":
+    """Reach Redis at start, retrying with a capped backoff while it refuses inside the controller's Redis grace
+    window, so a Redis restart ends the hive endpoint no sooner than it would end the controller."""
+    import redis
+
+    from scripts.swarm import redis_grace
+
+    deadline = time.monotonic() + redis_grace.grace_seconds(os.environ)
+    pause = 1.0
+    while True:
+        try:
+            return redis_client()
+        except redis.AuthenticationError:
+            raise
+        except (redis.ConnectionError, redis.TimeoutError) as exc:
+            if time.monotonic() >= deadline:
+                raise
+            print(
+                f"hive serve: Redis refused, retrying after {pause:.0f}s inside the Redis grace window: {exc}",
+                file=sys.stderr,
+            )
+            time.sleep(pause)
+            pause = min(pause * 2, START_PAUSE_CAP_S)
 
 
 def _sections(text: str) -> tuple[str, ...]:

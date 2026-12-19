@@ -579,7 +579,7 @@ def test_hosting_takes_the_pod_address_the_leader_publishes(monkeypatch: pytest.
 def test_a_named_replica_stands_by_until_the_leader_releases(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.swarm import controller
+    from scripts.swarm import controller, redis_grace
     from scripts.swarm.store import RedisStore
     from scripts.swarm_v2 import control_service
 
@@ -599,10 +599,11 @@ def test_a_named_replica_stands_by_until_the_leader_releases(
     stop = threading.Event()
     monkeypatch.setattr(controller, "STOPPING", stop)
     lock = replica.ReplicaLock(store.redis, HIVE, "pod-b")
-    monkeypatch.setattr(lock, "beat", lambda lost, stopping: events.append(("beat", lost, stopping)))
+    monkeypatch.setattr(lock, "beat", lambda lost, stopping, **kept: events.append(("beat", lost, stopping, kept)))
     controller._lead(store, environ, lock, wait)
     assert (lock.owner, lock.holder(), waits) == ("pod-b", "pod-b", [replica.POLL_S])
-    assert events == [("serve", environ, store), ("close", ["api"]), ("beat", controller._lost, stop)]
+    grace = {"running": controller.RUNNING, "grace_s": redis_grace.DEFAULT_GRACE_S}
+    assert events == [("serve", environ, store), ("close", ["api"]), ("beat", controller._lost, stop, grace)]
     assert capsys.readouterr().out == (
         "controller: replica pod-b stands by while pod-a leads\ncontroller: replica pod-b leads the passes\n"
     )
@@ -660,7 +661,7 @@ def test_a_standby_stands_by_through_a_redis_outage_and_takes_the_lead_after_it(
 
     monkeypatch.setattr(control_service, "stand_by", lambda given, at: [])
     monkeypatch.setattr(control_service, "close", lambda servers: None)
-    monkeypatch.setattr(lock, "beat", lambda lost, stopping: None)
+    monkeypatch.setattr(lock, "beat", lambda lost, stopping, **kept: None)
     controller._lead(store, {}, lock, wait)
     assert (lock.holder(), waits) == ("pod-b", [replica.POLL_S, replica.POLL_S])
     captured = capsys.readouterr()
@@ -701,7 +702,7 @@ def test_a_standby_started_inside_a_redis_outage_waits_on_the_local_clock(
     monkeypatch.setattr(controller, "sleep", sleep)
     monkeypatch.setattr(control_service, "stand_by", lambda given, at: [])
     monkeypatch.setattr(control_service, "close", lambda servers: None)
-    monkeypatch.setattr(lock, "beat", lambda lost, stopping: None)
+    monkeypatch.setattr(lock, "beat", lambda lost, stopping, **kept: None)
     controller._lead(store, {}, lock)
     assert (lock.holder(), timed, slept) == ("pod-b", [replica.POLL_S], [replica.POLL_S])
     captured = capsys.readouterr()
@@ -916,3 +917,112 @@ def test_a_shared_controller_credential_needs_no_keeping(environ: dict[str, str]
     from scripts.swarm.store import RedisStore
 
     assert controller._keep_credential(environ, RedisStore(_redis())) is None
+
+
+def _beating(
+    monkeypatch: pytest.MonkeyPatch, lock: replica.ReplicaLock, running: threading.Event
+) -> tuple[Callable[[], bool], list[int]]:
+    renewals: list[Callable[[], bool]] = []
+    monkeypatch.setattr(replica, "_repeat", lambda action, stop, every_s, name: renewals.append(action))
+    lost: list[int] = []
+    lock.beat(lambda: lost.append(1), threading.Event(), running=running, grace_s=120.0)
+    return renewals[0], lost
+
+
+@pytest.mark.feature("controller-lead-rides-out-redis-restart")
+def test_the_lead_rides_out_a_redis_restart_and_starts_no_pass_until_it_holds_its_lock_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import redis
+
+    from scripts.swarm import controller
+
+    base, now = _redis(), [0.0]
+    passes: list[float] = []
+    stepped: list[str] = []
+    client = _Refusing(base, down=False)
+    running = threading.Event()
+    monkeypatch.setattr(controller, "RUNNING", running)
+    monkeypatch.setattr(controller, "DRAINING", threading.Event())
+    monkeypatch.setattr(controller, "_pass", lambda store, service, proof_swarm: passes.append(now[0]))
+
+    def step_down() -> None:
+        stepped.append("pass")
+        raise _Ended
+
+    monkeypatch.setattr(controller, "_lost", step_down)
+    lead = replica.ReplicaLock(client, HIVE, "pod-a", clock=lambda: now[0])
+    standby = replica.ReplicaLock(client, HIVE, "pod-b")
+    assert lead.take() is True
+    renew, lost = _beating(monkeypatch, lead, running)
+    client.down = True
+    for at in (10.0, 20.0, 30.0):
+        now[0] = at
+        assert renew() is True
+        with pytest.raises(redis.ConnectionError):
+            controller._finishing("store", None, None, lead)  # type: ignore[arg-type]
+        with pytest.raises(redis.ConnectionError):
+            standby.lead(_no_wait)
+    assert (passes, lost, stepped) == ([], [], [])
+    assert capsys.readouterr().err.count(f"controller: renewing the replica lock failed: {REFUSED}\n") == 3
+    client.down = False
+    now[0] = 35.0
+    assert renew() is True
+    controller._finishing("store", None, None, lead)  # type: ignore[arg-type]
+    assert passes == [35.0]
+    held: list[str] = []
+
+    def lapse(seconds: float) -> None:
+        held.append(standby.holder())
+        base.pexpire(lead.key, 1)
+        time.sleep(0.01)
+
+    standby.lead(lapse)
+    assert (held, standby.holder()) == (["pod-a"], "pod-b")
+    now[0] = 45.0
+    assert renew() is False
+    assert lost == [1]
+    with pytest.raises(_Ended):
+        controller._finishing("store", None, None, lead)  # type: ignore[arg-type]
+    assert (passes, stepped) == ([35.0], ["pass"])
+
+
+@pytest.mark.feature("controller-lead-rides-out-redis-restart")
+def test_the_lead_steps_down_once_when_another_replica_holds_the_lock_after_redis_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base, now = _redis(), [0.0]
+    client = _Refusing(base, down=False)
+    lead = replica.ReplicaLock(client, HIVE, "pod-a", clock=lambda: now[0])
+    assert lead.take() is True
+    renew, lost = _beating(monkeypatch, lead, threading.Event())
+    client.down = True
+    for at in (10.0, 20.0, 30.0):
+        now[0] = at
+        assert renew() is True
+    base.set(lead.key, "pod-b")
+    client.down = False
+    now[0] = 40.0
+    assert (renew(), lost) == (False, [1])
+
+
+@pytest.mark.feature("controller-lead-rides-out-redis-restart")
+@pytest.mark.parametrize(("pass_running", "kept_until"), [(False, 110.0), (True, 10.0)])
+def test_the_lead_ends_as_before_past_the_grace_window_or_once_a_running_pass_could_outlive_its_lock(
+    monkeypatch: pytest.MonkeyPatch, pass_running: bool, kept_until: float
+) -> None:
+    now = [0.0]
+    client = _Refusing(_redis(), down=False)
+    lead = replica.ReplicaLock(client, HIVE, "pod-a", clock=lambda: now[0])
+    assert lead.take() is True
+    running = threading.Event()
+    if pass_running:
+        running.set()
+    renew, lost = _beating(monkeypatch, lead, running)
+    client.down = True
+    at = 0.0
+    while not lost and at < 300.0:
+        at += replica.BEAT_S
+        now[0] = at
+        renew()
+    assert (at - replica.BEAT_S, lost) == (kept_until, [1])
