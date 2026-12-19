@@ -1,0 +1,10 @@
+{
+  "id": "operator-master-up-history-scan",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-up-history-scan",
+  "behaviour": "The previous-master lookup that operator master up runs before launching reads each retired master's execution by its execution id with a single-record read that never counts an identity conflict, never the full executions-plus-archive scan, however many master history rows exist. A known execution id whose seat matches the history row returns the recorded execution; an unknown id, or one whose recorded seat differs from the row's own seat, returns the history row's own record unchanged and leaves the identity conflict counter untouched.",
+  "seam": "scripts.swarm.master_launch._ended and _previous, scripts.swarm.execution.ExecutionRegistry.find, scripts.swarm.store.RedisStore.execution_or_none",
+  "tests": [
+    "tests/swarm/test_master_launch.py::test_the_previous_lookup_reads_each_retired_masters_execution_by_id_not_the_full_scan"
+  ]
+}

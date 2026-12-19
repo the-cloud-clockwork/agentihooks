@@ -673,3 +673,27 @@ def _master_tools(slug: str, store: RedisStore, runtime: Any) -> Tools:
 
 
 tick: Any = import_module("scripts.swarm.tick")
+
+
+def _seat_crons(tick: Any, get: Get) -> list[str]:
+    """Fire the swarm's due seat crons from its seat cron document, paused or running, none while it stops."""
+    from scripts.swarm import seat_crons
+
+    if get("config").state in QUIET_STATES:
+        return []
+    return seat_crons.fire(get("store"), get("slug"), get("now_ms") / 1000)
+
+
+registry.register(
+    CallStep(
+        "seat crons",
+        MASTERS,
+        _held(_seat_crons),
+        needs=RESUMED,
+        reads=CONFIG,
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="seat-crons-swarm-document",
+    )
+)

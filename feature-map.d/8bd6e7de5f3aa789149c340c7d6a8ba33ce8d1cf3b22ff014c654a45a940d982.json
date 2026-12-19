@@ -1,0 +1,10 @@
+{
+  "id": "hub-readiness-skips-an-unreadable-swarm-snapshot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readiness-skip-unopenable-swarm",
+  "behaviour": "A hub readiness pass whose snapshot read for one swarm raises, such as LedgerGone for a deleted ledger, skips that swarm and prints one line naming it and the error, then keeps publishing every later swarm's offers in the same pass.",
+  "seam": "scripts.hub.readiness.Readiness.poll",
+  "tests": [
+    "tests/hub/test_readiness.py::test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers"
+  ]
+}

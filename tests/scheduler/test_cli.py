@@ -222,6 +222,25 @@ def test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm(
     assert timer["targets"] == [{"kind": "inbox", "address": "sid-1"}]
 
 
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_cron_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
+    capsys: pytest.CaptureFixture[str], scheduler: Any
+) -> None:
+    from scripts.swarm import seat_crons
+    from scripts.swarm.store import RedisStore
+
+    code, cron, _ = run(capsys, cli.cron, ["add", "--expr", "*/10 * * * *", "--seat", "master@sw", "doc", "check"])
+    assert code == 0 and cron is not None
+    swarm = seat_crons.document(RedisStore(scheduler.state.redis), "sw")
+    assert [view["id"] for view in commands.entries(swarm, "cron")] == [cron["id"]]
+    assert commands.entries(scheduler, "cron") == []
+    _, listed, _ = run(capsys, cli.cron, ["list"])
+    assert listed is not None and [view["id"] for view in listed] == [cron["id"]]
+    _, removed, _ = run(capsys, cli.cron, ["remove", cron["id"]])
+    assert removed is not None and removed["state"] == "cancelled"
+    assert run(capsys, cli.cron, ["list"])[1] == []
+
+
 @pytest.mark.parametrize(("command", "prog"), [(cli.timer, "timer"), (cli.stopwatch, "stopwatch"), (cli.cron, "cron")])
 def test_help_names_the_command_and_every_target(capsys, command, prog):
     with pytest.raises(SystemExit):

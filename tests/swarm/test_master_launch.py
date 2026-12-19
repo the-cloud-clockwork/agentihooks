@@ -367,6 +367,47 @@ def test_a_history_row_whose_execution_is_gone_stays_the_last_master_as_recorded
     )
 
 
+@pytest.mark.feature("operator-master-up-history-scan")
+def test_the_previous_lookup_reads_each_retired_masters_execution_by_id_not_the_full_scan(
+    up: tuple[RedisStore, object, ResumingRuntime],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import execution as execution_module
+
+    store, _, _ = up
+    for index in range(40):
+        retired_execution(store, seat=f"master-decoy-{index}@sw")
+    known = retired_execution(store, seat="master-known@sw")
+    known_row = json.loads(store.redis.lrange(store.key("sw", "history"), -1, -1)[0])
+    unknown_row = {
+        "name": store.next_name("sw", MASTER, 5),
+        "lane": MASTER,
+        "task": MASTER,
+        "seat": "master-unknown@sw",
+        "started_at": 5,
+        "ended_at": ENDED,
+        "execution_id": "exe-does-not-exist",
+        "harness": "codex",
+    }
+    store.redis.rpush(store.key("sw", "history"), json.dumps(unknown_row))
+
+    def refused(self: object, slug: str) -> list[AgentRecord]:
+        raise AssertionError("the full executions read must not run")
+
+    monkeypatch.setattr(execution_module.ExecutionRegistry, "records", refused)
+
+    assert master_launch._ended(store, "sw", known_row) == store.execution_or_none("sw", known.execution_id)
+    unknown_agent = AgentRecord(**{k: v for k, v in unknown_row.items() if k in master_launch.RECORD_FIELDS})
+    conflicts_before = store.execution_identity_conflicts_total("sw")
+    assert master_launch._ended(store, "sw", unknown_row) == unknown_agent
+    assert store.execution_identity_conflicts_total("sw") == conflicts_before
+    mismatched_row = {**known_row, "seat": "master-other@sw"}
+    mismatched_agent = AgentRecord(**{k: v for k, v in mismatched_row.items() if k in master_launch.RECORD_FIELDS})
+    assert master_launch._ended(store, "sw", mismatched_row) == mismatched_agent
+
+    assert master_launch.last_master(store, "sw") is not None
+
+
 def registered_master(store: RedisStore) -> str:
     """A master still on the registry whose pane is gone."""
     name = store.next_name("sw", MASTER, 10)

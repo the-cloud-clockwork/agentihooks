@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.unit
 
 
+def _hosted() -> dict[str, dict[str, object]]:
+    return {"entries": {}}
+
+
 async def test_one_runner_drains_work_and_refuses_a_second_runner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -34,7 +38,7 @@ async def test_one_runner_drains_work_and_refuses_a_second_runner(
         calls.append("drained")
         stop.set()
 
-    scheduler = SimpleNamespace(run_due=drain, collect_runs=Mock())
+    scheduler = SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())
     monkeypatch.setattr(
         service,
         "asyncio",
@@ -69,7 +73,7 @@ async def test_runner_polls_again_after_the_wait_timeout(monkeypatch: pytest.Mon
         stop.set()
 
     monkeypatch.setattr(service, "asyncio", SimpleNamespace(to_thread=asyncio.to_thread, wait_for=wait_for))
-    await service.run(SimpleNamespace(run_due=drain, collect_runs=Mock()), stop)
+    await service.run(SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock()), stop)
     assert timeouts == [1, 1]
     assert drain.call_count == 2
 
@@ -91,7 +95,7 @@ async def test_runner_survives_a_redis_that_does_not_answer_yet(
             raise getattr(exceptions, failure)("Timeout reading from socket")
         stop.set()
 
-    await service.run(SimpleNamespace(run_due=drain, collect_runs=Mock()), stop)
+    await service.run(SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock()), stop)
     assert passes == [1, 1]
     assert capsys.readouterr().err == "scheduler pass skipped: the state store did not answer\n"
 
@@ -105,7 +109,7 @@ async def test_runner_still_stops_on_any_other_error(monkeypatch: pytest.MonkeyP
         raise KeyError("pending")
 
     with pytest.raises(KeyError):
-        await service.run(SimpleNamespace(run_due=drain, collect_runs=Mock()), asyncio.Event())
+        await service.run(SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock()), asyncio.Event())
 
 
 async def test_a_pass_that_loses_its_dispatch_lock_ends_and_the_next_pass_reacquires_it(monkeypatch, tmp_path, capsys):
@@ -159,7 +163,7 @@ async def test_runner_keeps_dispatching_after_a_pass_without_the_dispatch_lock(
             raise getattr(lease, lost)("the lock moved")
         stop.set()
 
-    await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop)
+    await service.run(cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop)
     assert passes == [1, 1]
     assert capsys.readouterr().err == "scheduler pass ended: the lock moved\n"
 
@@ -657,7 +661,7 @@ def test_a_signalled_runner_finishes_the_dispatch_in_hand_and_exits(
 
     previous = signal.signal(number, unhandled)
     try:
-        asyncio.run(service.run(SimpleNamespace(run_due=run_due, collect_runs=Mock())))
+        asyncio.run(service.run(SimpleNamespace(document=_hosted, run_due=run_due, collect_runs=Mock())))
     finally:
         signal.signal(number, previous)
     assert dispatched == ["finished"]
@@ -996,7 +1000,12 @@ async def test_a_runner_stops_once_its_state_store_stays_silent_past_the_bound(
             stop.set()
         raise exceptions.ConnectionError("Connection refused")
 
-    assert await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop) is True
+    assert (
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
+        is True
+    )
     assert passes == [1, 1, 1]
     assert capsys.readouterr().err.splitlines() == [
         "scheduler pass skipped: the state store did not answer",
@@ -1023,7 +1032,12 @@ async def test_an_answer_restarts_the_silence_bound(monkeypatch: pytest.MonkeyPa
         if len(passes) != 2:
             raise exceptions.ConnectionError("Connection refused")
 
-    assert await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop) is False
+    assert (
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
+        is False
+    )
     assert passes == [1, 1, 1, 1]
 
 
@@ -1054,7 +1068,12 @@ async def test_a_store_that_answers_with_an_error_restarts_the_silence_bound(
             return
         raise exceptions.ConnectionError("Connection refused")
 
-    assert await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop) is False
+    assert (
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
+        is False
+    )
     assert passes == [1, 1, 1, 1]
 
 
@@ -1078,7 +1097,12 @@ async def test_a_runner_outside_a_proof_swarm_keeps_waiting_for_its_state_store(
             stop.set()
         raise exceptions.ConnectionError("Connection refused")
 
-    assert await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop) is False
+    assert (
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
+        is False
+    )
     assert passes == [1, 1, 1, 1]
 
 
@@ -1169,7 +1193,9 @@ async def test_a_refused_credential_stops_the_runner_on_its_first_pass(
         raise getattr(exceptions, refusal)(text)
 
     with pytest.raises(service.Refused, match=f"^{refusal}: "):
-        await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop)
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
     assert passes == [1]
     assert capsys.readouterr().err == f"scheduler stops: the state store refused its credential ({refusal}: {text})\n"
 
@@ -1201,7 +1227,12 @@ async def test_a_store_that_times_out_drops_or_answers_an_error_still_gets_a_new
             return
         raise getattr(exceptions, failure)(text)
 
-    assert await service.run(cast("Scheduler", SimpleNamespace(run_due=drain, collect_runs=Mock())), stop) is False
+    assert (
+        await service.run(
+            cast("Scheduler", SimpleNamespace(document=_hosted, run_due=drain, collect_runs=Mock())), stop
+        )
+        is False
+    )
     assert passes == [1, 1]
     assert capsys.readouterr().err == "scheduler pass skipped: the state store did not answer\n"
 
