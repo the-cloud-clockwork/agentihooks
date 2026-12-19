@@ -44,6 +44,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | master wake | masters | tick | 2 | 60 | ledger state, stopped branch | none | none |
 | prompt stall | masters | slow | 2 | 60 | drained resume | none | none |
 | retire idle master | masters | slow | 2 | 60 | launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
+| seat crons | masters | tick | 2 | 60 | drained resume | coordination, inbox | seat-crons-swarm-document |
 | automated cleanup | observe | tick | 2 | 60 | ledger state | none | none |
 | execution reconcile | observe | tick | 2 | 60 | none | none | none |
 | exits sweep | observe | tick | 10 | 60 | none | none | none |
