@@ -234,8 +234,10 @@ def test_a_cron_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
     swarm = seat_crons.document(RedisStore(scheduler.state.redis), "sw")
     assert [view["id"] for view in commands.entries(swarm, "cron")] == [cron["id"]]
     assert commands.entries(scheduler, "cron") == []
-    assert [view["id"] for view in run(capsys, cli.cron, ["list"])[1]] == [cron["id"]]
-    assert run(capsys, cli.cron, ["remove", cron["id"]])[1]["state"] == "cancelled"
+    _, listed, _ = run(capsys, cli.cron, ["list"])
+    assert listed is not None and [view["id"] for view in listed] == [cron["id"]]
+    _, removed, _ = run(capsys, cli.cron, ["remove", cron["id"]])
+    assert removed is not None and removed["state"] == "cancelled"
     assert run(capsys, cli.cron, ["list"])[1] == []
 
 

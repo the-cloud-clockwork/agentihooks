@@ -100,7 +100,7 @@ def duty_tools(monkeypatch: pytest.MonkeyPatch) -> set[str]:
 def aimed(seat: str = "") -> list[dict[str, Any]]:
     """The open crons on the test scheduler aimed at the seat's inbox, or at the front door and its slave seat."""
     targets = [{"kind": "inbox", "address": one} for one in ([seat] if seat else [SEAT, SLAVE_SEAT])]
-    views: list[dict[str, Any]] = commands.entries(seat_crons.scheduler(), "cron")
+    views: list[dict[str, Any]] = commands.entries(seat_crons.scheduler(SLUG), "cron")
     return [view for view in views if any(target in view["targets"] for target in targets)]
 
 
@@ -118,7 +118,7 @@ def payload(expression: str) -> str:
 
 def by_hand(expression: str, seat: str = SEAT, owner: str = "master@323133-0991") -> str:
     """A cron a master added by hand with agentihooks cron add, owned by the master and aimed at the seat."""
-    made = commands.add_cron(seat_crons.scheduler(), owner, InboxSlot(seat), "by hand", expression=expression)
+    made = commands.add_cron(seat_crons.scheduler(SLUG), owner, InboxSlot(seat), "by hand", expression=expression)
     return made["id"]
 
 
@@ -209,17 +209,17 @@ def test_hand_made_seat_crons_are_adopted_and_their_duplicates_cancelled(env: En
     for view in aimed():
         found.setdefault(view["expression"], []).append(view["id"])
     assert len(found[NUDGE]) == 1 and found[CREW] == [crew]
-    assert seat_crons.scheduler().get(nudge).state == "cancelled"
+    assert seat_crons.scheduler(SLUG).get(nudge).state == "cancelled"
     assert len(found[LOOP]) == 1 and found[LOOP][0] in (loop, extra)
     assert sorted(found) == sorted([*ALWAYS, CREW])
     dropped = extra if found[LOOP] == [loop] else loop
-    assert seat_crons.scheduler().get(dropped).state == "cancelled"
+    assert seat_crons.scheduler(SLUG).get(dropped).state == "cancelled"
     assert ids("master@other") == [other]
 
 
 def code_owned(expression: str, text: str) -> str:
     """A seat cron the code put on the scheduler with a text it no longer holds."""
-    made = commands.add_cron(seat_crons.scheduler(), seat_crons.OWNER, InboxSlot(SEAT), text, expression=expression)
+    made = commands.add_cron(seat_crons.scheduler(SLUG), seat_crons.OWNER, InboxSlot(SEAT), text, expression=expression)
     return made["id"]
 
 
@@ -252,7 +252,7 @@ def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env)
     old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(NUDGE)
     run(SLUG, "start")
     first = ids()
-    assert old not in first and seat_crons.scheduler().get(old).state == "cancelled"
+    assert old not in first and seat_crons.scheduler(SLUG).get(old).state == "cancelled"
     assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api")
     assert hand not in first and payload(NUDGE).startswith(safety_nudge.TEXT)
     assert schedules() == ALWAYS
@@ -266,7 +266,7 @@ def test_a_hand_made_cron_is_adopted_in_place_of_an_older_code_owned_one(env: En
     old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(LOOP, SLAVE_SEAT)
     run(SLUG, "start")
     assert [view["id"] for view in aimed() if view["expression"] == LOOP] == [hand]
-    assert seat_crons.scheduler().get(old).state == "cancelled"
+    assert seat_crons.scheduler(SLUG).get(old).state == "cancelled"
 
 
 @pytest.mark.feature("master-handoff-carries-orders")
@@ -286,7 +286,7 @@ def test_a_hand_made_cron_is_adopted_in_place_of_the_code_owned_one_wherever_it_
     monkeypatch.setattr(seat_crons, "aimed", ordered)
     run(SLUG, "start")
     assert [view["id"] for view in aimed() if view["expression"] == LOOP] == [hand]
-    assert seat_crons.scheduler().get(mine).state == "cancelled"
+    assert seat_crons.scheduler(SLUG).get(mine).state == "cancelled"
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -304,7 +304,7 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
         SeatRegistry(env[0].redis).occupy(SEAT, FRONT, 1)
         join(env, monkeypatch, FRONT)
     assert schedules() == sorted([*ALWAYS, CREW]) and {loop, crew} <= set(ids())
-    assert [seat_crons.scheduler().get(cron).state for cron in old] == ["cancelled", "cancelled"]
+    assert [seat_crons.scheduler(SLUG).get(cron).state for cron in old] == ["cancelled", "cancelled"]
     assert ids("master@other") == [other]
 
 
@@ -410,7 +410,7 @@ def test_a_join_on_an_ended_swarm_cancels_the_seat_crons(env: Env, monkeypatch: 
 @pytest.mark.feature("master-seat-durable-crons")
 def test_ensure_holds_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     created()
-    on = seat_crons.scheduler()
+    on = seat_crons.scheduler(SLUG)
     monkeypatch.setattr(seat_crons, "WAIT_S", 0)
     with held(on.state, on.name("seat-crons-lock"), 0):
         with pytest.raises(Busy):
@@ -476,7 +476,7 @@ def migrated(where: seat_crons.Place) -> None:
 
 def carried() -> dict[str, str]:
     """The workstation's hand placed duty crons, carried to this host's scheduler with their workstation texts."""
-    on = seat_crons.scheduler()
+    on = seat_crons.scheduler(SLUG)
     owner = "master@323133-0991"
     return {
         expression: commands.add_cron(on, owner, InboxSlot(SEAT), text, expression=expression)["id"]
@@ -540,7 +540,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
     for expression in DUTIES:
         text = views[expression]["payload"]
         assert views[expression]["owner"] == seat_crons.OWNER
-        assert seat_crons.scheduler().get(kept[expression]).state == "cancelled"
+        assert seat_crons.scheduler(SLUG).get(kept[expression]).state == "cancelled"
         assert str(Path.home()) in text
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
@@ -693,7 +693,7 @@ def test_the_slave_seat_steps_take_the_seat_crons_lock(env: Env, monkeypatch: py
     from scripts.events.bus import StateStore
 
     created()
-    on = seat_crons.scheduler()
+    on = seat_crons.scheduler(SLUG)
     real_held = seat_crons.held
     captured: list[str] = []
 

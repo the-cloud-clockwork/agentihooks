@@ -93,9 +93,10 @@ def _serve_seats(scheduler: Scheduler) -> None:
     from scripts.scheduler.lease import Busy, LostLock
     from scripts.swarm import seat_crons
 
+    skipped: tuple[type[BaseException], ...] = (*state.unavailable(), *state.refused(), Busy, LostLock)
     try:
         seat_crons.serve(scheduler)
-    except (*state.unavailable(), *state.refused(), Busy, LostLock) as exc:
+    except skipped as exc:
         print(f"scheduler seat crons skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 

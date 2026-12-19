@@ -11,7 +11,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
@@ -185,11 +185,32 @@ def documents(store: RedisStore) -> list[Scheduler]:
     return [document(store, slug) for slug, stored in zip(slugs, found) if stored is not None]
 
 
+Document = dict[str, Any]
+
+
+class Documented(Protocol):
+    """The scheduler calls this module makes, each document typed as the state store holds it."""
+
+    def document(self) -> Document: ...
+
+    def change(self, change: Callable[[Document], None], *, lease: Lease | None = None) -> None: ...
+
+    def update(self, entry_id: str, change: Callable[[Document], None], *, lease: Lease | None = None) -> None: ...
+
+
+def _typed(on: Scheduler) -> Documented:
+    return cast("Documented", on)
+
+
+def _served(slug: str, kept: Document) -> None:
+    kept.setdefault(SERVED, {})[slug] = True
+
+
 def scheduler(slug: str) -> Scheduler:
     """The swarm's seat cron document, its slug named in this host's scheduler document so this host's runner fires
     it while no tick does."""
     host = commands.connect()
-    host.change(lambda kept: kept.setdefault(SERVED, {}).__setitem__(slug, True))
+    _typed(host).change(partial(_served, slug))
     return document(swarm_store(host.state), slug)
 
 
@@ -198,7 +219,7 @@ def _ticked(on: Scheduler) -> float:
 
 
 def _due(on: Scheduler, now: float) -> bool:
-    return Scheduler._has_work(on.document(), now)  # pyright: ignore[reportPrivateUsage]
+    return Scheduler._has_work(_typed(on).document(), now)  # pyright: ignore[reportPrivateUsage]
 
 
 def fire(store: RedisStore, slug: str, now: float) -> list[str]:
@@ -226,13 +247,16 @@ def _seat_slug(row: dict[str, Any]) -> str:
     return slugs.pop() if len(slugs) == 1 else ""
 
 
-def _same(one: dict[str, Any], other: dict[str, Any]) -> bool:
+def _targets(row: Document) -> list[Document]:
+    return [{key: value for key, value in slot.items() if key not in ("id", "signal")} for slot in row["slots"]]
+
+
+def _same(one: Document, other: Document) -> bool:
     fields = ("expression", "timezone", "owner", "payload")
-    targets = commands.describe(one)["targets"] == commands.describe(other)["targets"]
-    return targets and all(one[field] == other[field] for field in fields)
+    return _targets(one) == _targets(other) and all(one[field] == other[field] for field in fields)
 
 
-def _insert(row: dict[str, Any], kept: dict[str, Any]) -> None:
+def _insert(row: Document, kept: Document) -> None:
     entries = kept["entries"]
     if row["id"] in entries:
         return
@@ -243,32 +267,38 @@ def _insert(row: dict[str, Any], kept: dict[str, Any]) -> None:
         twin["due"] = min(twin["due"], row["due"])
 
 
+def _mark(current: Document) -> None:
+    if current["state"] == "active":
+        current["state"] = MOVING
+
+
+def _activate(current: Document) -> None:
+    current["state"] = "active"
+
+
+def _dropped(entry_id: str, slug: str, kept: Document) -> None:
+    kept["entries"].pop(entry_id, None)
+    _served(slug, kept)
+
+
 def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
     """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
     written into the swarm document by id or folded into its twin there, then dropped from the host document. A swarm
     store that refuses the write puts it back to active on the host."""
     from redis.exceptions import AuthenticationError, NoPermissionError
 
-    def mark(current: dict[str, Any]) -> None:
-        if current["state"] == "active":
-            current["state"] = MOVING
-
-    host.update(entry_id, mark, lease=lease)
-    record = host.get(entry_id).record
+    hosted = _typed(host)
+    hosted.update(entry_id, _mark, lease=lease)
+    record: Document = hosted.document()["entries"][entry_id]
     if record["state"] != MOVING:
         return
-    row = {**record, "state": "active"}
+    row: Document = {**record, "state": "active"}
     try:
-        on.change(partial(_insert, row))
+        _typed(on).change(partial(_insert, row))
     except (AuthenticationError, NoPermissionError):
-        host.update(entry_id, lambda current: current.__setitem__("state", "active"), lease=lease)
+        hosted.update(entry_id, _activate, lease=lease)
         raise
-
-    def drop(kept: dict[str, Any]) -> None:
-        kept["entries"].pop(entry_id, None)
-        kept.setdefault(SERVED, {})[slug] = True
-
-    host.change(drop, lease=lease)
+    hosted.change(partial(_dropped, entry_id, slug), lease=lease)
 
 
 def serve(host: Scheduler, now: float | None = None) -> None:
@@ -276,19 +306,21 @@ def serve(host: Scheduler, now: float | None = None) -> None:
     document this host wrote while no tick stamped it for BACKUP_S seconds. A cron with any target other than a seat
     inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
-    hosted = host.document()
-    found = [(slug, row["id"]) for row in hosted["entries"].values() if (slug := _seat_slug(row))]
-    if not found and not hosted.get(SERVED):
+    hosted = _typed(host).document()
+    rows: list[Document] = list(hosted["entries"].values())
+    found: list[tuple[str, str]] = [(slug, str(row["id"])) for row in rows if (slug := _seat_slug(row))]
+    served: dict[str, bool] = hosted.get(SERVED) or {}
+    if not found and not served:
         return
     store = swarm_store(host.state)
-    known = set(store.slugs()) if found else set()
+    known: set[str] = set(store.slugs()) if found else set()
     moving = [(slug, entry_id) for slug, entry_id in found if slug in known]
     if moving:
         with dispatch_lock(host.state, host.name("entries")) as lease:
             for slug, entry_id in moving:
                 _move(host, document(store, slug), slug, entry_id, lease)
-        hosted = host.document()
-    for slug in hosted.get(SERVED, {}):
+        served = _typed(host).document().get(SERVED) or {}
+    for slug in served:
         on = document(store, slug)
         if now - _ticked(on) >= BACKUP_S and _due(on, now):
             with suppress(Busy, LostLock):
