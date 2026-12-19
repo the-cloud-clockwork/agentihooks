@@ -315,3 +315,29 @@ def test_hive_join_pages_a_large_credential_record_through_its_own_user(signer: 
 
     assert store.get("member.m1").value == large[::-1]
     assert state.open_state("hives", environ).create("_index", b'["m1"]')
+
+
+def _root_allow(home: Any) -> list[str]:
+    from scripts.hive import root_bus
+
+    stored = nkey.parse_creds((home / root_bus.FOLDER / root_bus.CREDS_FILE).read_text())[0]
+    return nkey.claims(stored)["nats"]["pub"]["allow"]
+
+
+@pytest.mark.feature("fleet-state-buckets-root-kv")
+def test_the_workstation_root_bus_is_a_state_admin_only_when_its_settings_name_root(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import root_bus
+
+    signed = replace(_offline_signer(), member_swarms={"root": ("rig",)})
+    monkeypatch.setenv(auth.STATE_ADMINS_ENV, "")
+    root_bus.write(tmp_path, signed, "root")
+    assert not root_bus.stale(tmp_path, signed, "root")
+    assert "$KV.hive-credentials.>" not in _root_allow(tmp_path)
+
+    monkeypatch.setenv(auth.STATE_ADMINS_ENV, "root")
+    assert root_bus.stale(tmp_path, signed, "root")
+    root_bus.write(tmp_path, signed, "root")
+    assert not root_bus.stale(tmp_path, signed, "root")
+    assert {"$KV.hive-credentials.>", "$KV.routing.>", "$KV.names.>"} <= set(_root_allow(tmp_path))

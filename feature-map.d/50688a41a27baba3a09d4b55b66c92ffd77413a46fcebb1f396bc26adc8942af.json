@@ -2,7 +2,7 @@
   "id": "fleet-state-buckets-root-kv",
   "origin": "inventory",
   "behaviour": "A state bucket named in AGENTIHOOKS_STATE_BUS_BUCKETS opens its unscoped root NATS KV bucket through one cached bus while every other bucket keeps the global backend, so an empty list changes nothing; fencing and counters are refused in the list and the scheduler ignores it. A permissions violation on the bucket raises StateRefused instead of reading as unavailable, a store without the purge grant refuses a value it would have to page, hive members read the fleet buckets and write only their own hive record (masters and state admins more), hive-join signs its own two bucket user only when a hive bucket is listed, and the list reaches every workload, hive and workstation seat.",
-  "seam": "scripts.events.state backend, open_state, for_store and the error tuples; scripts.events.nats Refusals, purges and NatsBus.state(fleet=True); scripts.hive.nats_grant member_claims, hive_join_claims and hive_join_env; scripts.hive.server._grant and auth.env_text; agentihooks state-bus; the swarm chart stateBusBuckets value",
+  "seam": "scripts.events.state backend, open_state, for_store and the error tuples; scripts.events.nats Refusals, purges and NatsBus.state(fleet=True); scripts.hive.nats_grant member_claims, hive_join_claims and hive_join_env; scripts.hive.server._grant and auth.env_text; agentihooks state-bus; the swarm chart stateBusBuckets value; scripts.hive.root_bus for the workstation root credential",
   "tests": [
     "tests/events/test_state_bus_buckets.py::test_a_listed_bucket_is_on_the_bus_while_the_global_backend_stays_redis",
     "tests/events/test_state_bus_buckets.py::test_listing_fencing_or_counters_is_refused",
@@ -38,6 +38,7 @@
     "tests/events/test_state_bus_cli.py::test_state_bus_set_refuses_pinned_and_unknown_buckets",
     "tests/events/test_state_bus_cli.py::test_a_launched_swarm_seat_inherits_the_state_bus_buckets",
     "tests/test_swarm_chart_state_bus_buckets.py::test_every_swarm_env_workload_and_hive_join_render_the_one_state_bus_buckets_value",
-    "tests/test_ci_hive_nats_grants.py::test_the_ledger_grant_covers_the_fleet_state_buckets_the_ledger_and_api_open"
+    "tests/test_ci_hive_nats_grants.py::test_the_ledger_grant_covers_the_fleet_state_buckets_the_ledger_and_api_open",
+    "tests/hive/test_state_bus_grants.py::test_the_workstation_root_bus_is_a_state_admin_only_when_its_settings_name_root"
   ]
 }

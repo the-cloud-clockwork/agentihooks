@@ -1,5 +1,6 @@
 """The NATS bus settings of the workstation root hive, minted with the hub signer for the hive service alone."""
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,10 +25,15 @@ def env_text(url: str, creds: Path, swarms: tuple[str, ...] | None) -> str:
     return text
 
 
+def _state_admin(member_id: str) -> bool:
+    """Whether this workstation names its root hive a state admin, the setting hive-join reads for joined members."""
+    return member_id in auth.state_admins(os.environ)
+
+
 def write(home: Path, signer: nats_grant.Signer, member_id: str) -> Path:
     """Mint the member credential of member_id, write it and the bus env under home, and return the env path."""
     swarms = nats_grant.require_listed(signer, member_id)
-    minted = nats_grant.mint(signer, member_id)
+    minted = nats_grant.mint(signer, member_id, state_admin=_state_admin(member_id))
     if len(minted) > CONTROL_LINE - CONNECT_ROOM:
         raise auth.HiveError(
             f"the {member_id} credential is {len(minted)} bytes for {len(swarms)} swarms, past the "
@@ -51,7 +57,7 @@ def stale(home: Path, signer: nats_grant.Signer, member_id: str) -> bool:
         return True
     swarms = nats_grant.require_listed(signer, member_id)
     user = nats_grant.member_user(signer, member_id)
-    fresh = nats_grant.member_claims(user.public, swarms, member=member_id)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    fresh = nats_grant.member_claims(user.public, swarms, member=member_id, state_admin=_state_admin(member_id))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return any(granted.get(key) != fresh[key] for key in ("pub", "sub"))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
 
 
