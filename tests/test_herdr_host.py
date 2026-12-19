@@ -460,26 +460,78 @@ def test_renaming_gives_up_when_no_agent_appears(monkeypatch):
     assert herdr_host.rename_agent("w1:p1", "probe-codex", {}, timeout=0) is False
 
 
-def test_answer_waits_for_the_text_then_presses_enter(monkeypatch):
-    calls = []
-    monkeypatch.setattr(herdr_host, "_cli", lambda args, environ: calls.append((args, environ)) or {})
+class PromptPane:
+    """A herdr pane whose screen reads in order on a fake clock that only a sleep moves, and every key sent to it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, screens: list[str]) -> None:
+        self.screens = screens
+        self.now = 0.0
+        self.reads = 0
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+        monkeypatch.setattr(herdr_host, "_cli", lambda args, environ: self.calls.append((args, environ)) or {})
+        monkeypatch.setattr(herdr_host, "_read", self.read)
+        monkeypatch.setattr(herdr_host.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(herdr_host.time, "sleep", self.sleep)
+
+    def read(self, pane_id: str, environ: dict[str, str]) -> str:
+        assert pane_id == "w1:p2"
+        shown = self.screens[min(self.reads, len(self.screens) - 1)]
+        self.reads += 1
+        if shown == "error":
+            raise herdr_host.HerdrError("herdr pane read: busy")
+        return shown
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_answer_waits_for_the_text_then_presses_enter(monkeypatch: pytest.MonkeyPatch) -> None:
+    pane = PromptPane(monkeypatch, ["$ claude", "error", "  ❯ 1. I am using this for local development"])
     assert herdr_host.answer("w1:p2", "local development", {"K": "v"}, 5000)
-    assert calls == [
-        (["pane", "wait-output", "w1:p2", "--match", "local development", "--timeout", "5000"], {"K": "v"}),
-        (["pane", "send-keys", "w1:p2", "Enter"], {"K": "v"}),
-    ]
+    assert pane.reads == 3 and pane.now == 2 * herdr_host.ANSWER_POLL_S
+    assert pane.calls == [(["pane", "send-keys", "w1:p2", "Enter"], {"K": "v"})]
 
 
-def test_answer_presses_nothing_when_the_text_never_shows(monkeypatch):
-    calls = []
-
-    def cli(args, environ):
-        calls.append(args)
-        raise herdr_host.HerdrError("timed out")
-
-    monkeypatch.setattr(herdr_host, "_cli", cli)
+def test_answer_presses_nothing_when_the_text_never_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    pane = PromptPane(monkeypatch, ["$ claude"])
     assert not herdr_host.answer("w1:p2", "local development", {}, 5000)
-    assert [c[1] for c in calls] == ["wait-output"]
+    assert pane.calls == [] and pane.now == 5.0
+
+
+WRAPPED_DIALOG = """\
+─────────────────────────────────────────
+  WARNING: Loading development channels
+
+  --dangerously-load-development-channe
+  ls is for local channel development
+  only. Do not use this option to run
+  channels you have downloaded off the
+  internet.
+
+  Please use --channels to run a list
+  of approved channels.
+
+  Channels: server:inbox
+
+  ❯ 1. I am using this for local
+       development
+    2. Exit
+
+  enter to confirm · esc to cancel
+"""
+
+
+@pytest.mark.feature("herdr-answer-matches-a-wrapped-prompt")
+def test_answer_presses_enter_on_the_channels_dialog_wrapped_in_a_narrow_pane(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import channel
+
+    wrapped = PromptPane(monkeypatch, ["[agenti] account=a routing_left=95%", WRAPPED_DIALOG])
+    assert herdr_host.answer("w1:p2", channel.WARNING, {"K": "v"}, 60_000)
+    assert wrapped.calls == [(["pane", "send-keys", "w1:p2", "Enter"], {"K": "v"})]
+    assert wrapped.now == herdr_host.ANSWER_POLL_S
+    unseen = PromptPane(monkeypatch, [WRAPPED_DIALOG.replace("I am using this for local", "Exit for local")])
+    assert not herdr_host.answer("w1:p2", channel.WARNING, {"K": "v"}, 60_000)
+    assert unseen.calls == [] and unseen.now == 60.0
 
 
 class CodexPane:

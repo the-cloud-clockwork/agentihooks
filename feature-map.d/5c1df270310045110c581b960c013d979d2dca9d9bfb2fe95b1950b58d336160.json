@@ -1,0 +1,12 @@
+{
+  "id": "quick-handoff-close-retries-after-a-failed-terminate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A Stop hook close of a handed-off session whose terminate command fails, times out or cannot run logs the command's return code and output tail and releases this pid and session's close claim, so the next Stop schedules the close again; a quick close whose terminate succeeded and whose relaunch failed logs the relaunch failure and keeps the claim, leaving the successor to the quick tick once the pane is bare; a claim older than CLAIM_HOLD_S, whose attempt was lost or ended nothing, is taken over by the next Stop, which schedules the close again.",
+  "seam": "handoff_close._ran, close_and_relaunch and close in hooks/lifecycle/handoff_close.py, scheduled by handoff_close.on_stop at Stop",
+  "tests": [
+    "tests/quick/test_quick_hooks.py::test_a_failed_quick_close_releases_its_claim_logs_the_failure_and_the_next_stop_closes_again",
+    "tests/quick/test_quick_hooks.py::test_a_claim_older_than_the_hold_is_taken_over_and_a_younger_one_still_holds",
+    "tests/quick/test_quick_hooks.py::test_a_quick_close_whose_relaunch_fails_keeps_its_claim_and_logs_the_relaunch"
+  ]
+}

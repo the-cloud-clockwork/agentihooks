@@ -244,6 +244,7 @@ def test_start_all_starts_command_and_native_engineers_each_their_own_way(
         return Process()
 
     monkeypatch.setattr(launch.subprocess, "Popen", popen)
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
     assert launch.start_all(tmp_path, swarm, {}) == {"eng-1": 0, "eng-2": 0}
     assert [pane for pane, _ in panes.runs] == ["w1:p2"]
     assert [command[:3] for command in started] == [[sys.executable, "-m", "scripts.init_agent"]]
@@ -982,7 +983,7 @@ def test_initial_program_readiness_waits_for_its_process_without_native_binding(
     checks: list[Path] = []
     waits: list[float] = []
     monkeypatch.setattr(tick, "LiveHerdr", Panes(write_pid=False))
-    monkeypatch.setattr(launch, "time", SimpleNamespace(sleep=waits.append))
+    monkeypatch.setattr(launch, "time", SimpleNamespace(sleep=waits.append, monotonic=lambda: 0.0))
     monkeypatch.setattr(launch, "_recorded", lambda *args: pytest.fail("program waited for native binding"))
 
     def alive(folder: Path) -> bool:

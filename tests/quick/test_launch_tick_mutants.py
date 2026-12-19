@@ -607,6 +607,7 @@ def test_start_all_launches_every_engineer_with_its_own_prompt_file_and_command(
 
     monkeypatch.setattr(launch, "_write_opening", fake_write_opening)
     monkeypatch.setattr(launch.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
     base = {"PATH": "/bin"}
     result = launch.start_all(tmp_path, swarm, base)
     assert opened == [launch.Member(tmp_path, swarm, swarm.seats[1]), launch.Member(tmp_path, swarm, swarm.seats[2])]

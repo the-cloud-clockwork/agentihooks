@@ -592,5 +592,14 @@ def test_end_agent_terminates_the_session_by_name_and_keeps_its_pane(
     monkeypatch.setattr(launch.subprocess, "run", run)
     assert launch.end_agent("quick-abc-eng-1") is None
     assert ran == [
-        [launch.sys.executable, "-m", "scripts.terminate_agent", "quick-abc-eng-1", "--type", "any", "--keep-pane"]
+        [
+            launch.sys.executable,
+            "-m",
+            "scripts.terminate_agent",
+            "quick-abc-eng-1",
+            "--type",
+            "any",
+            "--force-shared",
+            "--keep-pane",
+        ]
     ]

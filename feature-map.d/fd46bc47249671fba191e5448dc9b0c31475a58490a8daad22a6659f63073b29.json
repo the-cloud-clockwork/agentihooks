@@ -1,0 +1,10 @@
+{
+  "id": "quick-pane-lookup-prefers-the-newest-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A session without quick seat variables is found by its herdr pane in the newest registered quick swarm with a seat at that pane, so a quick swarm started in the pane of an older, never stopped quick swarm owns the pane: its master's handoff marks its own seat and the Stop hook ends the old session and starts the successor.",
+  "seam": "member._by_pane in scripts/quick/member.py, read by member.find for the quick cli commands and by hooks/lifecycle/handoff_close.quick_pending at Stop",
+  "tests": [
+    "tests/quick/test_cli.py::test_a_new_quick_swarm_in_a_stale_swarms_master_pane_owns_the_pane_and_its_handoff"
+  ]
+}

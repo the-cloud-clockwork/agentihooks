@@ -103,11 +103,12 @@ def start_all(folder: Path, swarm: registry.Swarm, base: Mapping[str, str]) -> d
             codes[name] = process.wait()
         return codes
     finally:
+        deadline = time.monotonic() + BIND_S
         for name, seat in taken.items():
             recorded = codes.get(name) == 0 and (
                 program_ready(folder, seat, sleep=time.sleep)
                 if recipe.kind(seat) == recipe.PROGRAM
-                else _recorded(folder, seat)
+                else bound(folder, seat, sleep=time.sleep, wait_s=max(0.0, deadline - time.monotonic()))
             )
             state = registry.READY if codes.get(name) == 0 and recorded else registry.PENDING
             registry.set_state(folder, name, state)
@@ -217,7 +218,7 @@ def relaunch(
 
 def end_agent(name: str) -> None:
     """End the agent session called ``name`` and keep its herdr pane; whether it ended shows as the pane going bare."""
-    command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--keep-pane"]
+    command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--force-shared", "--keep-pane"]
     with contextlib.suppress(subprocess.TimeoutExpired):
         subprocess.run(command, capture_output=True, check=False, timeout=END_TIMEOUT_S)
 

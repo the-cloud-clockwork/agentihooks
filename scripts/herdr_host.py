@@ -15,6 +15,7 @@ from scripts.swarm.naming import pane_label, repo_name
 from scripts.swarm.pane import ESCAPE, typed_input
 
 PLACEMENTS = ("tab", "split", "workspace")
+ANSWER_POLL_S = 1.0
 
 
 class HerdrError(RuntimeError):
@@ -223,13 +224,23 @@ def rename_agent(pane_id: str, name: str, environ: dict[str, str], timeout: floa
 
 
 def answer(pane_id: str, text: str, environ: dict[str, str], timeout_ms: int) -> bool:
-    """Press Enter on a startup prompt once the pane shows its text; False when it never shows."""
-    try:
-        _cli(["pane", "wait-output", pane_id, "--match", text, "--timeout", str(timeout_ms)], environ)
-        _cli(["pane", "send-keys", pane_id, "Enter"], environ)
-    except (HerdrError, subprocess.TimeoutExpired):
-        return False
-    return True
+    """Press Enter on a startup prompt once the pane shows its text, even wrapped over rows; False when it never shows."""
+    target = " ".join(text.split())
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        try:
+            shown = " ".join(screen(pane_id, environ).split())
+        except (HerdrError, subprocess.TimeoutExpired):
+            shown = ""
+        if target in shown:
+            try:
+                _cli(["pane", "send-keys", pane_id, "Enter"], environ)
+            except (HerdrError, subprocess.TimeoutExpired):
+                return False
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(ANSWER_POLL_S)
 
 
 READY = ("idle", "done")
