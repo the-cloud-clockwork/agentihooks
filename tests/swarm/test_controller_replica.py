@@ -661,7 +661,7 @@ def test_a_standby_stands_by_through_a_redis_outage_and_takes_the_lead_after_it(
 
     monkeypatch.setattr(control_service, "stand_by", lambda given, at: [])
     monkeypatch.setattr(control_service, "close", lambda servers: None)
-    monkeypatch.setattr(lock, "beat", lambda lost, stopping: None)
+    monkeypatch.setattr(lock, "beat", lambda lost, stopping, **kept: None)
     controller._lead(store, {}, lock, wait)
     assert (lock.holder(), waits) == ("pod-b", [replica.POLL_S, replica.POLL_S])
     captured = capsys.readouterr()
@@ -702,7 +702,7 @@ def test_a_standby_started_inside_a_redis_outage_waits_on_the_local_clock(
     monkeypatch.setattr(controller, "sleep", sleep)
     monkeypatch.setattr(control_service, "stand_by", lambda given, at: [])
     monkeypatch.setattr(control_service, "close", lambda servers: None)
-    monkeypatch.setattr(lock, "beat", lambda lost, stopping: None)
+    monkeypatch.setattr(lock, "beat", lambda lost, stopping, **kept: None)
     controller._lead(store, {}, lock)
     assert (lock.holder(), timed, slept) == ("pod-b", [replica.POLL_S], [replica.POLL_S])
     captured = capsys.readouterr()
