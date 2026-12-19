@@ -158,11 +158,10 @@ def render(repo: str, found: dict) -> str:
 
 
 def _gh(args: list[str], repo_dir: str, run: Callable) -> str:
+    where = {"cwd": repo_dir} if Path(repo_dir).is_dir() else github_reads.location(repo_dir)
     for pause in [*(RETRY_S * attempt for attempt in range(1, ATTEMPTS)), None]:
         try:
-            done = github_reads.rest(
-                "swarm.merge_path", args, run, cwd=repo_dir, capture_output=True, text=True, timeout=60
-            )
+            done = github_reads.rest("swarm.merge_path", args, run, **where, capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError) as exc:
             raise SwarmError(f"GitHub API: {exc}") from exc
         if not done.returncode:

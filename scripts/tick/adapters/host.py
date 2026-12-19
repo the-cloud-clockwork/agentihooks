@@ -44,18 +44,29 @@ def _health_apply(slug: str, request: Mapping[str, Any]) -> object:
     return status.apply_findings(request["store"], slug, request["gathered"], request["found"])
 
 
-def _delivery_week(store: "RedisStore", request: Mapping[str, Any]) -> object:
+def _github_repo(store: "RedisStore", slug: str) -> str:
+    from scripts.swarm import release_wait
+    from scripts.swarm.store import SwarmError
+
+    try:
+        return release_wait.repository(store.config(slug))
+    except SwarmError:
+        return ""
+
+
+def _delivery_week(store: "RedisStore", slug: str, request: Mapping[str, Any]) -> object:
     from datetime import UTC, datetime
 
     from scripts.swarm import delivery_week
 
-    return delivery_week.start(store.redis, datetime.fromtimestamp(int(request["now_ms"]) / 1000, UTC))
+    now = datetime.fromtimestamp(int(request["now_ms"]) / 1000, UTC)
+    return delivery_week.start(store.redis, now, repo=_github_repo(store, slug))
 
 
-def _hold_expiry(store: "RedisStore", request: Mapping[str, Any]) -> object:
+def _hold_expiry(store: "RedisStore", slug: str, request: Mapping[str, Any]) -> object:
     from scripts.swarm import hold_expiry
 
-    return hold_expiry.start(store.redis, int(request["now_ms"]))
+    return hold_expiry.start(store.redis, int(request["now_ms"]), repo=_github_repo(store, slug))
 
 
 def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> JobHost:
@@ -76,7 +87,7 @@ def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> Jo
             "snapshot": lambda request: snapshot_job.start(store, slug, request["now_ms"], environ),  # pyright: ignore[reportUnknownMemberType]
             "hive rollout halts": lambda request: rollout_halts.halted(store, slug, environ),
             "instruction expiry": lambda request: ttl.expire_local(int(str(request["now_ms"]))),
-            "delivery week": lambda request: _delivery_week(store, request),
-            "hold expiry": lambda request: _hold_expiry(store, request),
+            "delivery week": lambda request: _delivery_week(store, slug, request),
+            "hold expiry": lambda request: _hold_expiry(store, slug, request),
         },
     )

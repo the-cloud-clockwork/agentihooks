@@ -129,22 +129,22 @@ def github_measure(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> M
     return read
 
 
-def start(redis: Any, now_ms: int, spawn: Callable[[], None] | None = None) -> bool:
+def start(redis: Any, now_ms: int, spawn: Callable[[], None] | None = None, repo: str = "") -> bool:
     """Start the detached evaluation when a hold is due, at most once per start window."""
     if not any(due(state(redis, name), now_ms) for name in HOLDS):
         return False
     if not redis.set(STARTED, now_ms, nx=True, ex=START_EVERY_S):
         return False
-    (spawn or _spawn)()
+    (spawn or (lambda: _spawn(repo)))()
     return True
 
 
-def _spawn() -> None:
+def _spawn(repo: str) -> None:
     log = Path.home() / ".agentihooks" / "logs" / "hold-expiry.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
         subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.hold_expiry", "evaluate"],
+            [sys.executable, "-m", "scripts.swarm.hold_expiry", "evaluate", *(["--repo-dir", repo] if repo else [])],
             stdin=subprocess.DEVNULL,
             stdout=errors,
             stderr=errors,

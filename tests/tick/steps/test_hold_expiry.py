@@ -56,7 +56,7 @@ def test_the_host_job_starts_nothing_once_every_hold_is_judged(monkeypatch: pyte
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     spawned: list[int] = []
-    monkeypatch.setattr(hold_expiry, "_spawn", lambda: spawned.append(1))
+    monkeypatch.setattr(hold_expiry, "_spawn", lambda repo: spawned.append(1))
     for name in hold_expiry.HOLDS:
         store.redis.set(f"{hold_expiry.KEY}:{name}", '{"status": "retired", "activated_ms": 0}')
     host = local_host(store, "sw", {})

@@ -254,20 +254,20 @@ def due(redis: Any, now: datetime) -> bool:
     return not (kept and kept.get("complete")) and not redis.exists(LOCK)
 
 
-def start(redis: Any, now: datetime, spawn: Callable[[], None] | None = None) -> bool:
+def start(redis: Any, now: datetime, spawn: Callable[[], None] | None = None, repo: str = "") -> bool:
     """Start the detached weekly computation when it is due, at most once per start window."""
     if not due(redis, now) or not redis.set(STARTED, now.isoformat(), nx=True, ex=START_EVERY_S):
         return False
-    (spawn or _spawn)()
+    (spawn or (lambda: _spawn(repo)))()
     return True
 
 
-def _spawn() -> None:
+def _spawn(repo: str) -> None:
     log = Path.home() / ".agentihooks" / "logs" / "delivery-week.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as errors:
         subprocess.Popen(
-            [sys.executable, "-m", "scripts.swarm.delivery_week", "finalize"],
+            [sys.executable, "-m", "scripts.swarm.delivery_week", "finalize", *(["--repo-dir", repo] if repo else [])],
             stdin=subprocess.DEVNULL,
             stdout=errors,
             stderr=errors,
