@@ -708,7 +708,7 @@ def _lead(
     finally:
         control_service.close(servers)
     print(f"controller: replica {lock.owner} leads the passes", flush=True)
-    lock.beat(_lost, STOPPING)
+    lock.beat(_lost, STOPPING, running=RUNNING, grace_s=redis_grace.grace_seconds(environ))
 
 
 def _took_the_lead(lock: replica.ReplicaLock, wait: Callable[[float], None]) -> bool:
