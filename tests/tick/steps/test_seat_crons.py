@@ -4,7 +4,6 @@ while the swarm runs or is paused, each due slot once, and none while the swarm 
 from importlib import import_module
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -42,6 +41,8 @@ def test_seat_crons() -> None:
 def test_seat_crons_fire_from_the_swarm_document_while_paused_with_no_host_runner() -> None:
     """A seat cron written to the swarm document is delivered by the tick step alone, once per due slot, while the
     swarm is paused, and not at all once the swarm is stopping."""
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
