@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts import openbao_kv
 from scripts.events import config, nkey, scope, state, subjects
@@ -268,12 +268,13 @@ def member_claims(
     member: str = ANY_HIVE,
     master: bool = False,
     state_admin: bool = False,
-) -> dict:
+) -> dict[str, Any]:
+    base: dict[str, Any] = user_claims()
     fleet = fleet_publish(member, master, state_admin) if swarms is None or swarms else []
     own = [] if member == ANY_HIVE else [*scheduler_publish(member, swarms), *fleet]
     if swarms is None:
         return {
-            **user_claims(),
+            **base,
             "pub": {
                 "allow": [*MEMBER_PUBLISH, f"{subjects.SLOTS}.*.{member}", f"{subjects.EXITS}.*.{member}", *own],
                 "deny": list(MEMBER_DENY),
@@ -292,7 +293,7 @@ def member_claims(
     publish += own
     publish += [subject for swarm in swarms for subject in stop_publish(swarm, member)]
     return {
-        **user_claims(),
+        **base,
         "pub": {"allow": publish, "deny": list(MEMBER_DENY)} if publish else {"deny": [">"]},
         "sub": {
             "allow": [*(f"{subjects.PREFIX}.{swarm}.>" for swarm in swarms), f"{subjects.inbox(user)}.>"],
@@ -322,10 +323,11 @@ def controller_claims() -> dict:
     }
 
 
-def hive_join_claims(user: str) -> dict:
+def hive_join_claims(user: str) -> dict[str, Any]:
     """The hive endpoint's own grant: the hive records and credentials root KV buckets, which it may chunk and purge."""
+    base: dict[str, Any] = user_claims()
     return {
-        **user_claims(),
+        **base,
         "pub": {
             "allow": [
                 "$JS.API.INFO",

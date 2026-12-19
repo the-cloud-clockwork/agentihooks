@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.events import state
 from scripts.hive import auth
@@ -59,9 +59,9 @@ class _TLSHandler(BaseHTTPRequestHandler):
                 pass
 
 
-def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:
+def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict[str, Any]:
     """The member's grant, carrying the endpoint's state bus bucket list whenever the deployment sets one."""
-    granted = _granted(operation, redis, value, redis_url, signer)
+    granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer)
     listed = os.environ.get(state.BUS_BUCKETS_ENV)
     return granted if listed is None else {**granted, "state_bus_buckets": listed}
 

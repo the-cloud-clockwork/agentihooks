@@ -288,7 +288,9 @@ def test_a_member_writes_its_own_hive_record_and_is_refused_on_another(signer: A
     records = state.open_state("hives", environ)
 
     revision = records.create("m1", b'{"name": "m1"}')
-    assert records.get("m1").value == b'{"name": "m1"}'
+    written = records.get("m1")
+    assert written is not None
+    assert written.value == b'{"name": "m1"}'
     with pytest.raises(StateRefused, match=r'permissions violation for publish to "\$kv\.hives\.h2"'):
         records.create("h2", b"{}")
     with pytest.raises(PayloadTooLarge, match="writes no pages"):
@@ -313,7 +315,9 @@ def test_hive_join_pages_a_large_credential_record_through_its_own_user(signer: 
     revision = store.create("member.m1", large)
     store.update("member.m1", large[::-1], revision)
 
-    assert store.get("member.m1").value == large[::-1]
+    paged = store.get("member.m1")
+    assert paged is not None
+    assert paged.value == large[::-1]
     assert state.open_state("hives", environ).create("_index", b'["m1"]')
 
 
