@@ -5,7 +5,6 @@ a dead pod's document is never read."""
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
@@ -31,6 +30,8 @@ def sweep(event: dict[str, Any], delivery_id: str, state: Any) -> None:
 
 
 def _world() -> tuple[Any, RedisStore, Scheduler]:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
