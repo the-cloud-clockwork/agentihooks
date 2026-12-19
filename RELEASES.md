@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1524 · 2026-12-19
+
+### 2026-12-19 · 5fc419b24383 · direct commit · @Nestor Colt
+
+**Name the Redis restart grace changelog fragment after the branch that carries it**
+
+This change simply renames the changelog fragment file for the Redis restart grace period fix so its filename matches the branch it's associated with, keeping no content changes but improving traceability between the changelog entry and the originating branch. This makes it easier to track which branch introduced the fix when reviewing release notes or auditing changes, reducing confusion during future maintenance or backporting efforts.
+
+### 2026-12-19 · e5c865d665c7 · direct commit · @Nestor Colt
+
+**Let the two standby stubs of the replica lock beat take its new running and grace keywords, so the Redis outage standby tests keep asserting what they did**
+
+I've updated the two standby stub methods used in the replica lock heartbeat so they now accept the new "running" and "grace" keyword arguments that were recently added to the real implementation. This keeps the stand-in test doubles in sync with the actual method signature, preventing argument mismatch errors and ensuring the Redis outage standby tests continue to exercise and assert the same behavior as before, without requiring any changes to the tests themselves.
+
+### 2026-12-19 · 9d4e7274b0bc · direct commit · @Nestor Colt
+
+**Keep the idle lead controller through a Redis restart for the controller Redis grace window, starting no pass until it takes its lock again and stepping down once another replica holds it, and retry hive serve's start Redis connection with a capped backoff inside the same window, so a Redis certificate renewal no longer exits the controller with code 75 or crash loops hive-join**
+
+When the controller's Redis connection drops—most often during a certificate renewal—the previously idle leader no longer panics with exit code 75; instead it holds its lock quietly for a configurable grace window, suspends new passes until it can reacquire the lock, and steps down cleanly if another replica wins leadership in the meantime. Alongside this, hive serve's Redis connection startup now retries with a capped backoff for that same window rather than failing immediately, preventing hive-join crash loops. Together these changes make routine Redis certificate rotations a non-event instead of a cluster-disrupting failure.
+
 ## v2.17.1523 · 2026-12-19
 
 ### 2026-12-19 · 5245a8cbb505 · direct commit · @Nestor Colt
