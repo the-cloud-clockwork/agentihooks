@@ -1,4 +1,4 @@
-from copy import deepcopy
+from copy import copy, deepcopy
 from typing import Any
 
 from scripts.swarm import capacity, dispatcher, preempt, quota_notice, timing
@@ -43,20 +43,26 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def isolated(runtime: Any) -> Any:
+    return copy(getattr(runtime.quota_snapshot, "__self__", runtime))
+
+
 def refresh(
     slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int, deadline: Deadline
 ) -> list[str]:
     from scripts.swarm import tick
 
-    with tick.PLACING:
-        if deadline.expired:
-            raise cpu_worker.Expired("quota snapshot deadline ended")
-        if not hasattr(runtime, "quota_snapshot"):
+    if not hasattr(runtime, "quota_snapshot"):
+        with tick.PLACING:
+            if deadline.expired:
+                raise cpu_worker.Expired("quota snapshot deadline ended")
             return capacity.apply(slug, config, store, ledger, runtime, now_ms) + quota_notice.notices(
                 slug, store, now_ms
             )
-        found = gather(slug, config, store, ledger, runtime, now_ms)
-        authority = tick.panic.state(store, slug)
+    if deadline.expired:
+        raise cpu_worker.Expired("quota snapshot deadline ended")
+    found = gather(slug, config, store, ledger, isolated(runtime), now_ms)
+    authority = tick.panic.state(store, slug)
     with timing.step("quota worker") as record:
         reply = cpu_worker.WORKER.run(quota_compute.JOB, found["numeric"], deadline)
         if record is not None:

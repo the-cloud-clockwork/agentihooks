@@ -1,7 +1,9 @@
+import copy
 import importlib.util
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -10,10 +12,10 @@ from typing import Any
 import pytest
 
 from scripts.routing.master_account import MasterAccount
-from scripts.swarm import capacity, master_pin, preempt, quota_notice
+from scripts.swarm import capacity, master_pin, preempt, quota_notice, tick
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.tick import cpu_worker, quota_compute
+from scripts.tick import cpu_worker, quota_compute, quota_path
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 from tests.swarm.test_quota_notice import agent, messages
@@ -179,3 +181,140 @@ def test_real_parent_snapshot_rejects_changed_quota_and_master_authority(
         quota_notice.refresh("sw", config, parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(60))
     assert not parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
     assert messages(parent.store, parent.row) == []
+
+
+class Delegating:
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+
+def inline(job: str, payload: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+    return SimpleNamespace(value=quota_compute.compute(payload), pid=1, cpu_s=0.1)
+
+
+@pytest.mark.feature("quota-first-read-outside-placing")
+def test_the_first_quota_read_leaves_placing_free_and_the_shared_runtime_untouched(
+    real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = real_parent
+    shared = parent.runtime
+    lock = threading.Lock()
+    monkeypatch.setattr(tick, "PLACING", lock)
+    spawned: dict[str, Any] = {
+        "_quota_accounts": [replace(parent.readings[0], sessions=2)],
+        "_quota_previous": {"spawned": True},
+        "_host_spent": lambda since_ms: 1,
+        "_quota_ready_ids": {"eng": ["spawned"]},
+        "_quota_handoffs": {},
+        "_quota_preferred": {},
+        "_quota_held": {"spawned": "held"},
+        "_quota_spawn_owned": True,
+    }
+    placed: list[bool] = []
+    reader = shared.quota_accounts
+
+    def place() -> None:
+        acquired = lock.acquire(timeout=2.0)
+        placed.append(acquired)
+        if acquired:
+            vars(shared).update(spawned)
+            lock.release()
+
+    def read(*args: Any, **kwargs: Any) -> list[capacity.Account]:
+        if not placed:
+            seat = threading.Thread(target=place)
+            seat.start()
+            seat.join()
+        return reader(*args, **kwargs)
+
+    shared.quota_accounts = read
+    before = {name: (id(value), copy.deepcopy(value)) for name, value in vars(shared).items() if name != "_reserving"}
+    seen: dict[str, Any] = {}
+
+    def run(job: str, payload: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        seen.update(vars(shared))
+        return inline(job, payload, deadline)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    config = parent.store.config("sw")
+    quota_path.refresh(
+        "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
+    )
+
+    assert placed == [True]
+    assert set(seen) == set(before) | set(spawned) | {"_reserving"}
+    for name, (identity, value) in before.items():
+        if name not in spawned:
+            assert id(seen[name]) == identity, name
+            assert seen[name] == value, name
+    for name, value in spawned.items():
+        assert seen[name] is value, name
+    assert parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+
+
+@pytest.mark.feature("quota-first-read-outside-placing")
+def test_a_spawn_between_the_quota_sections_drops_that_pass_quota_apply(
+    real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = real_parent
+    shared = parent.runtime
+    vars(shared)["_quota_accounts"] = list(parent.readings)
+    applied: list[Any] = []
+
+    def apply(*args: Any) -> list[str]:
+        applied.append(args)
+        return []
+
+    def run(job: str, payload: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        getattr(shared, "_reserve_account")(parent.readings[0], "eng", "claude")
+        parent.readings[0] = replace(parent.readings[0], sessions=parent.readings[0].sessions + 1)
+        return inline(job, payload, deadline)
+
+    monkeypatch.setattr(capacity, "apply", apply)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    config = parent.store.config("sw")
+    with pytest.raises(RevisionConflict, match="^quota inputs changed while computing$"):
+        quota_path.refresh(
+            "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
+        )
+
+    assert applied == []
+    assert not parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+
+
+@pytest.mark.feature("quota-first-read-outside-placing")
+def test_unchanged_quota_inputs_apply_once_after_the_isolated_first_read(
+    real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = real_parent
+    wrapper = Delegating(Delegating(parent.runtime))
+    gathered: list[tuple[Any, dict[str, Any]]] = []
+    applied: list[Any] = []
+    gather, apply = quota_path.gather, capacity.apply
+
+    def gathering(*args: Any) -> dict[str, Any]:
+        found = gather(*args)
+        gathered.append((args[4], found))
+        return found
+
+    def applying(*args: Any) -> list[str]:
+        applied.append(args[6])
+        return apply(*args)
+
+    monkeypatch.setattr(quota_path, "gather", gathering)
+    monkeypatch.setattr(capacity, "apply", applying)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", inline)
+    config = parent.store.config("sw")
+    quota_path.refresh("sw", config, parent.store, parent.ledger, wrapper, 1000, Deadline.after(60))
+
+    (first_runtime, first), (second_runtime, second) = gathered
+    assert isinstance(first_runtime, HerdrRuntime)
+    assert first_runtime is not parent.runtime
+    assert second_runtime is wrapper
+    assert quota_path.snapshot_authority(first) == quota_path.snapshot_authority(second)
+    assert len(applied) == 1
+    assert applied[0] is second["prepared"]
+    assert parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
