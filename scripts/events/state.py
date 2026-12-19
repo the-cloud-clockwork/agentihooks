@@ -134,12 +134,16 @@ def _refused(chosen: str) -> tuple[type[BaseException], ...]:
     if chosen == "bus":
         from nats.errors import AuthorizationError
 
-        return (AuthorizationError, StateRefused)
+        return (AuthorizationError,)
     from redis.exceptions import AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError
 
     return (AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError)
 
 
 def refused(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
-    """The errors that mean the state store refused the caller's credential, which no later call can clear."""
-    return _merged([_refused(chosen) for chosen in _backends(environ)])
+    """The errors that mean the state store refused the caller's credential, which no later call can clear.
+
+    A listed bucket's grant refusal is one of them; only a store opened through the bucket list raises it.
+    """
+    listed = (StateRefused,) if bus_buckets(environ) else ()
+    return _merged([*(_refused(chosen) for chosen in _backends(environ)), listed])
