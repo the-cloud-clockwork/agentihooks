@@ -207,6 +207,38 @@ def test_a_service_record_renewed_during_the_sweep_is_kept_and_stays_indexed(cli
 
 
 @pytest.mark.feature("hive-credentials-prune")
+def test_the_first_service_credential_creates_the_service_index(client: Any) -> None:
+    assert hive_state.read(auth._store(client), auth.SERVICES) is None
+
+    auth.issue_service(client, "hub-first")
+
+    assert hive_state.read(auth._store(client), auth.SERVICES) == [f"service.{auth._digest('hub-first')}"]
+
+
+@pytest.mark.feature("hive-credentials-prune")
+def test_replicas_issuing_and_renewing_concurrently_keep_every_record_and_index_entry(client: Any) -> None:
+    first = auth.issue_service(client, "hub-a")
+    amend = hive_state.amend
+    raced: list[str] = []
+
+    def concurrent(store: Any, key: str, change: Any, *args: Any) -> Any:
+        if key == auth.SERVICES and not raced:
+            raced.append(key)
+            auth.keep_service(client, first)
+            auth.issue_service(client, "hub-c")
+        return amend(store, key, change, *args)
+
+    with patch.object(hive_state, "amend", concurrent):
+        auth.issue_service(client, "hub-b")
+
+    keys = sorted(f"service.{auth._digest(holder)}" for holder in ("hub-a", "hub-b", "hub-c"))
+    assert raced == [auth.SERVICES]
+    assert sorted(key for key in client.hkeys(CURRENT) if key.startswith("service.")) == keys
+    assert hive_state.read(auth._store(client), auth.SERVICES) == keys
+    assert auth.controller(client, first)
+
+
+@pytest.mark.feature("hive-credentials-prune")
 def test_the_hive_prune_command_counts_by_default_and_removes_only_with_apply(
     client: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

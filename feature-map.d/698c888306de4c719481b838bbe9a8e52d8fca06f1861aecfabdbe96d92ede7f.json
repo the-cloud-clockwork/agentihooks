@@ -15,6 +15,8 @@
     "tests/hive/test_credentials_prune.py::test_the_prune_refuses_a_credential_store_off_redis",
     "tests/hive/test_credentials_prune.py::test_issuing_a_service_credential_removes_the_expired_records_its_index_lists",
     "tests/hive/test_credentials_prune.py::test_a_service_record_renewed_during_the_sweep_is_kept_and_stays_indexed",
+    "tests/hive/test_credentials_prune.py::test_the_first_service_credential_creates_the_service_index",
+    "tests/hive/test_credentials_prune.py::test_replicas_issuing_and_renewing_concurrently_keep_every_record_and_index_entry",
     "tests/hive/test_credentials_prune.py::test_the_hive_prune_command_counts_by_default_and_removes_only_with_apply",
     "tests/hive/test_credentials_prune.py::test_the_hive_help_names_the_prune_command"
   ]
