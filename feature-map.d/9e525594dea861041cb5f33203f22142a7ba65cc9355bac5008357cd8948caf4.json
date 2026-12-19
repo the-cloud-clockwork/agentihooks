@@ -1,0 +1,10 @@
+{
+  "id": "inbox-wake-skips-an-unopenable-swarm-item",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readiness-skip-unopenable-swarm",
+  "behaviour": "An inbox wake flush whose send of one outbox item raises, such as LegacyStateUnowned when that item's swarm inbox state cannot open, prints one line naming the swarm, the item and the error, keeps that item in its wake outbox for the next pass, and still sends and removes the later items of that world and of every later world.",
+  "seam": "scripts.hub.inbox_wake.InboxWake.flush, the inbox wake reactor's poll, reading the fakeredis root and hive wake outboxes and sending through scripts.inbox.bus SeatInbox on the in memory event bus",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_an_item_whose_swarm_state_cannot_open_does_not_stop_later_worlds"
+  ]
+}

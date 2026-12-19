@@ -35,8 +35,7 @@ def test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry(
     item = rig.inbox.send("sender", "eng-1@sw", "work")
     prepare = Mock(side_effect=RuntimeError("consumer unavailable"))
     monkeypatch.setattr(SeatInbox, "provision", prepare)
-    with pytest.raises(RuntimeError, match="consumer unavailable"):
-        rig.reactor.flush()
+    rig.reactor.flush()
     assert rig.inbox.redis.sismember(rig.inbox.key("wake-outbox"), item.id)
     assert rig.reader.fetch(10, 0) == []
     prepare.assert_called_once_with("eng-1@sw")
