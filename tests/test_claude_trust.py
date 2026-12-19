@@ -109,7 +109,7 @@ def test_a_lock_just_inside_the_stale_bound_is_left_to_its_holder(tmp_path: Path
     recent = time.time() - claude_trust.STALE_LOCK_SECONDS + 5
     os.utime(lock, (recent, recent))
 
-    assert claude_trust._reclaim(lock) is False
+    assert claude_trust.reclaim(lock) is False
     assert lock.is_dir()
 
 
@@ -120,9 +120,9 @@ def test_a_lock_past_the_stale_bound_is_removed_and_a_vanished_one_reads_as_free
     old = time.time() - claude_trust.STALE_LOCK_SECONDS - 5
     os.utime(lock, (old, old))
 
-    assert claude_trust._reclaim(lock) is True
+    assert claude_trust.reclaim(lock) is True
     assert not lock.exists()
-    assert claude_trust._reclaim(lock) is True
+    assert claude_trust.reclaim(lock) is True
 
 
 @pytest.mark.feature("claude-trust-lock-reclaim")
@@ -132,7 +132,7 @@ def test_a_lock_exactly_at_the_stale_bound_is_reclaimed(tmp_path: Path, monkeypa
     os.utime(lock, (1000.0, 1000.0))
     monkeypatch.setattr(claude_trust.time, "time", lambda: 1000.0 + claude_trust.STALE_LOCK_SECONDS)
 
-    assert claude_trust._reclaim(lock) is True
+    assert claude_trust.reclaim(lock) is True
     assert not lock.exists()
 
 
@@ -150,4 +150,4 @@ def test_a_stale_lock_another_launch_removed_first_reads_as_free(
 
     monkeypatch.setattr(Path, "rmdir", gone)
 
-    assert claude_trust._reclaim(lock) is True
+    assert claude_trust.reclaim(lock) is True

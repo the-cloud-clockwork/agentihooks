@@ -486,13 +486,13 @@ def test_registration_leaves_a_lock_inside_the_stale_bound_to_its_holder(tmp_pat
     recent = time.time() - claude_trust.STALE_LOCK_SECONDS + 5
     os.utime(lock, (recent, recent))
     reclaims: list[Path] = []
-    original = claude_trust._reclaim
+    original = claude_trust.reclaim
 
     def spy(path: Path) -> bool:
         reclaims.append(path)
         return original(path)
 
-    with mock.patch.object(claude_trust, "_reclaim", spy), mock.patch.object(channel.time, "sleep"):
+    with mock.patch.object(claude_trust, "reclaim", spy), mock.patch.object(channel.time, "sleep"):
         with mock.patch.object(channel.time, "monotonic", side_effect=[0, 2, 3]):
             with pytest.raises(OSError, match="is held"):
                 channel.register({"CLAUDE_CONFIG_DIR": str(tmp_path)})

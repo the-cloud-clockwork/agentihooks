@@ -55,7 +55,7 @@ def register(environ: dict[str, str]) -> None:
             lock.mkdir()
             break
         except FileExistsError:
-            if claude_trust._reclaim(lock):
+            if claude_trust.reclaim(lock):
                 continue
             if time.monotonic() >= deadline:
                 raise OSError(f"{lock} is held") from None

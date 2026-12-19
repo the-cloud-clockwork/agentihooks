@@ -61,7 +61,7 @@ def _write(config: Path, data: dict[str, Any]) -> None:
         raise
 
 
-def _reclaim(lock: Path) -> bool:
+def reclaim(lock: Path) -> bool:
     """Remove a lock directory left past the Claude lockfile stale bound; True when the lock is gone."""
     try:
         age = time.time() - lock.stat().st_mtime
@@ -85,7 +85,7 @@ def _mark(config: Path, directory: Path, lock_timeout: float) -> bool:
             lock.mkdir()
             break
         except FileExistsError:
-            if _reclaim(lock):
+            if reclaim(lock):
                 continue
             if time.monotonic() >= deadline:
                 raise OSError(f"{lock} is held") from None

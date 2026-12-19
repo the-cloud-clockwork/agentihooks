@@ -183,7 +183,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-trust-lock-reclaim",
       "behaviour": "An agent launch that marks its folder trusted in a shared profile home's Claude config reclaims a lock directory left past the Claude lockfile stale bound by a killed launch and marks the folder, while a lock younger than the bound still blocks until the timeout.",
-      "seam": "claude_trust.ensure_trusted through _mark and _reclaim on the Claude config lock directory",
+      "seam": "claude_trust.ensure_trusted through _mark and reclaim on the Claude config lock directory",
       "tests": [
         "tests/test_claude_trust.py::test_an_abandoned_lock_from_a_killed_launch_is_reclaimed_and_the_folder_marked",
         "tests/test_claude_trust.py::test_a_lock_held_by_a_live_holder_still_blocks_the_mark",
@@ -198,7 +198,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-channel-lock-reclaim",
       "behaviour": "Inbox channel registration in a shared profile home's Claude config reclaims a lock directory left past the Claude lockfile stale bound and registers the channel, while a lock younger than the bound still blocks until the timeout.",
-      "seam": "scripts.inbox.channel.register through claude_trust._reclaim on the Claude config lock directory",
+      "seam": "scripts.inbox.channel.register through claude_trust.reclaim on the Claude config lock directory",
       "tests": [
         "tests/inbox/test_channel_server.py::test_registration_reclaims_an_abandoned_native_config_lock",
         "tests/inbox/test_channel_server.py::test_registration_leaves_a_lock_inside_the_stale_bound_to_its_holder"
