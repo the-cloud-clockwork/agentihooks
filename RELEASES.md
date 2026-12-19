@@ -2,6 +2,98 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1523 · 2026-12-19
+
+### 2026-12-19 · 5245a8cbb505 · direct commit · @Nestor Colt
+
+**List the seat crons step's coordination and inbox effects in the declared effects test, which commit 697f22370a registered without naming them there**
+
+This change updates the declared effects test so the seat crons step's coordination and inbox side effects are explicitly listed alongside its registration, closing a gap left when commit 697f22370a added the step but didn't name those effects in this particular test. Without this, the test suite wouldn't fully verify that the step's documented effects match what it actually declares, risking silent drift between behavior and expectations. It's a small one-line addition, but it keeps our effects tracking accurate and trustworthy for anyone relying on this test as documentation.
+
+### 2026-12-19 · 4a41214c8881 · direct commit · @Nestor Colt
+
+**Name the controller GitHub reads changelog fragment after the branch that carries it**
+
+This change renames the changelog fragment file to match the naming convention tied to the branch that introduces it, ensuring the changelog entry for the "Name the controller GitHub reads" feature is properly tracked and associated with its originating branch. No functional code is altered—this is purely a documentation/housekeeping update that keeps the changelog organized and makes it easier to trace which branch introduced which fragment when generating release notes.
+
+### 2026-12-19 · cf9ecab2b74a · direct commit · @Nestor Colt
+
+**Capture the spawned job command in the controller GitHub reads test by replacing subprocess on the job module alone, so no other module imports while subprocess.Popen is a plain function**
+
+This change updates the controller GitHub reads test so it patches subprocess.Popen only on the job module, rather than globally, ensuring the spawned job command is actually captured. Previously, patching subprocess everywhere could break other modules importing subprocess while Popen was swapped for a plain function, causing unreliable or failing behavior. Scoping the patch narrowly keeps the test isolated, makes the captured command assertion trustworthy, and avoids side effects on unrelated imports during test execution.
+
+### 2026-12-19 · b4789d553298 · direct commit · @Nestor Colt
+
+**Hand the tick's weekly delivery report and hold judgement jobs the swarm's GitHub owner and name as --repo-dir and point merge_path's gh reads at an owner and name through GH_REPO while a folder keeps its working directory, so both jobs read GitHub in the controller image whose package folder is no git checkout**
+
+This change updates the weekly delivery report and hold-judgement jobs so they receive the swarm's GitHub owner and repository name directly via --repo-dir, and adjusts merge_path's gh calls to target that owner/name through the GH_REPO environment variable while still using a folder for the working directory. This matters because the controller image's package folder isn't an actual git checkout, so previously these jobs couldn't reliably read repository data from GitHub; now both jobs can correctly query GitHub regardless of the local filesystem state.
+
+### 2026-12-19 · 22d5948749b2 · direct commit · @Nestor Colt
+
+**Import fakeredis inside the paused swarm seat crons tick step test instead of at module level, so importing the test module loads neither fakeredis nor redis, as the suite speed probe requires of every fakeredis test module**
+
+This change moves the fakeredis import from the top of the paused swarm seat crons tick step test file into the body of the specific test function that needs it, rather than loading it when the module itself is imported. It matters because our test suite has a speed probe that checks every fakeredis-dependent test module doesn't pull in fakeredis or redis just by being imported, since that import overhead slows down collection across the whole suite. Keeping the import local ensures this test file complies with that rule while still functioning correctly when the test actually runs.
+
+### 2026-12-19 · 830aead88cf9 · direct commit · @Nestor Colt
+
+**Import fakeredis inside the seat relay test's world builder instead of at module level, so importing the test module loads neither fakeredis nor redis, as the suite speed probe requires of every fakeredis test module**
+
+This change moves the fakeredis import out of the module-level scope in the seat relay test file and places it inside the world builder function instead. Previously, importing the test module would trigger loading of fakeredis (and transitively redis), which violates the suite's speed probe requirement that fakeredis-dependent test modules defer those imports until actually needed. By deferring the import to runtime within the function that builds the test world, the module can now be imported cheaply without pulling in these dependencies, keeping test collection fast and consistent with the project's testing conventions.
+
+### 2026-12-19 · a51eeb17881c · direct commit · @Nestor Colt
+
+**Render the seat crons step into the tick step catalogue page, so the committed catalogue equals the registry again**
+
+This change adds the seat crons step back into the tick step catalogue page so the documentation that gets committed matches what's actually registered in the system. Previously the catalogue page was missing this entry, causing a mismatch between what was documented and the real registry contents. With this fix, anyone reviewing the catalogue now sees an accurate, complete picture of all tick steps, preventing confusion or missed functionality when auditing or extending the system.
+
+### 2026-12-19 · efdaa3e40d4f · direct commit · @Nestor Colt
+
+**Record the seat crons step in the tick goldens: its scheduler document stamp under the run prefix and its interval, last run and step row entries, taken from proof run 50427622937 and differing from the previous goldens only by those keys**
+
+This update refreshes the golden test fixtures for the tick scheduler to reflect the seat crons step, pulling exact values from proof run 50427622937. Specifically, it records the scheduler document stamp under the run prefix, along with the interval, last run, and step row entries for this step, so that only these keys differ from the previous goldens. Keeping the goldens in sync with real run data ensures the scheduler tests stay accurate and prevents false positives or regressions when the seat crons step's behavior or timing is validated going forward.
+
+### 2026-12-19 · f2ec4f748ab8 · direct commit · @Nestor Colt
+
+**Normalise the test run prefix before a dot as well as a colon in the tick characterisation records, so the seat crons scheduler document name, which turns the swarm key's colons into dots, stops carrying each worker's random run hash into the goldens**
+
+This change fixes how test run prefixes are stripped from tick characterisation records by also normalising on a dot, not just a colon. The seat crons scheduler document name replaces colons with dots, so without this fix each worker's random run hash was leaking through into the golden files, causing spurious diffs. Now the prefix is recognised and stripped regardless of which separator character appears, keeping golden outputs stable and deterministic across worker runs.
+
+### 2026-12-19 · 2cb824c05737 · direct commit · @Nestor Colt
+
+**Skip a swarm whose readiness snapshot read fails and an inbox wake outbox item whose send fails, printing one skipped line for each and keeping the failed item in its outbox, so one broken swarm no longer ends the readiness pass or the wake flush for later swarms, items and hive worlds**
+
+This change makes the readiness check and the inbox wake flush more resilient: if a swarm's readiness snapshot can't be read, or a queued wake item fails to send, that single swarm or item is now skipped with a printed notice instead of aborting the entire pass. The failed wake item stays in its outbox so it can be retried later rather than being silently dropped. This matters because previously one bad swarm or one failed send could halt processing for every other swarm, item, and hive world in the batch, so the fix keeps the system moving and makes failures visible without losing data.
+
+### 2026-12-19 · 8c166733ff51 · direct commit · @Nestor Colt
+
+**Run the quota notice step's first quota read outside the host placement lock on a shallow copy of the runtime that owns quota_snapshot, so placing steps stop waiting behind it while the second read, the authority comparison and the apply stay under the lock unchanged**
+
+This change moves the quota notice step's initial quota read so it happens outside the host placement lock, using a shallow copy of the runtime that holds the quota snapshot. Previously, that first read held the lock unnecessarily, forcing other steps trying to place work to wait behind it. The second read, the authority comparison, and the actual apply still run under the lock as before, preserving correctness. The result is reduced lock contention and faster placement throughput, since placing steps no longer stall behind a read that doesn't need exclusive access.
+
+### 2026-12-19 · 0b6d86f6a834 · direct commit · @Nestor Colt
+
+**Type the seat cron document calls through a Documented protocol and typed helpers, name the runner's skipped exceptions in a typed tuple, and give the tests their slug and non optional reads, so every changed file stays within its type error budget**
+
+This change tightens type safety around the seat cron job: document calls now go through a Documented protocol with typed helper functions instead of loose dynamic calls, the cron runner's list of exceptions it's allowed to skip is now a named, typed tuple rather than an inline list, and the tests get explicit slug typing and non-optional reads where values are guaranteed to exist. None of this alters runtime behavior, but it keeps each touched file under its allowed type error budget, making future mistakes easier to catch and the codebase safer to refactor.
+
+### 2026-12-19 · 8af9c877391f · direct commit · @Nestor Colt
+
+**Order the seat crons tick step after drained resume, the writer of the pass config it reads, as the other masters steps that read config do, so the tick pass graph builds instead of refusing an unordered reader and writer**
+
+This change fixes the ordering of the seat crons tick step so it runs after the drained resume step, which is the one that actually writes the pass config it depends on. Previously the tick step wasn't explicitly ordered relative to that writer, which caused the pass graph builder to reject the setup since it refuses to proceed when a reader and writer of the same config aren't properly sequenced. Aligning it with how other master steps already order their config reads resolves the build failure and keeps the pass graph consistent.
+
+### 2026-12-19 · 697f22370a12 · direct commit · @Nestor Colt
+
+**Keep each swarm's seat crons in one swarm keyed scheduler document that a new seat crons tick step fires while the swarm runs or is paused, with host runners moving their own seat crons into it before claiming them and firing it only while no tick served it for ten minutes, so seat crons stop depending on the host that wrote them and no due slot is lost or delivered twice during the rollout**
+
+This change consolidates each swarm's seat crons into a single swarm-scoped scheduler document instead of leaving them tied to the host that originally created them. A new seat crons tick step now fires on a regular cadence while the swarm is running or paused, and host runners migrate their own seat crons into this shared document before claiming and executing them. To prevent duplicate or missed firings during the transition, the tick only runs when no other tick has serviced that swarm's crons in the last ten minutes. This removes host dependency for seat cron reliability and guarantees every due slot fires exactly once even as runners roll over.
+
+### 2026-12-18 · 604892f9b718 · direct commit · @Nestor Colt
+
+**Read each retired master's execution by its id in master up's previous master lookup instead of scanning every execution and the archive once per history row, so a forced master up finishes inside the fallback's 240 second limit (ports pull request 15375)**
+
+When a master is forced to restart, the system previously had to look up each retired master by scanning through every execution record and the archive for every row in its history—a slow process that could exceed the 240 second fallback window as history grew. This change instead looks up each retired master directly by its execution id, avoiding the repeated full scans. As a result, forced master restarts now reliably complete within the time limit, even on systems with large execution histories.
+
 ## v2.17.1522 · 2026-12-19
 
 ### 2026-12-18 · ce331cf981b7 · direct commit · @Nestor Colt
