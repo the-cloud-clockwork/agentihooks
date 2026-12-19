@@ -2,6 +2,62 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1522 · 2026-12-19
+
+### 2026-12-18 · ce331cf981b7 · direct commit · @Nestor Colt
+
+**Wait in quick up for each engineer's session to bind on one shared BIND_S deadline before marking it pending, so an engineer that starts after init-agent returns binds instead of being ended and relaunched by its own Stop hook**
+
+This change fixes a race condition in quick-up where an engineer session that starts slightly after init-agent completes could fail to bind in time, causing its own Stop hook to kill and relaunch it unnecessarily. Now, each engineer's session wait is coordinated against one shared BIND_S deadline before being marked pending, giving late-starting sessions the same binding window as others. This avoids wasteful restarts and makes startup timing more predictable and reliable across engineers.
+
+### 2026-12-18 · 60148167b3eb · direct commit · @Nestor Colt
+
+**Answer a startup prompt by reading the pane's screen once a second and matching its text with whitespace runs collapsed, so the development channels dialog that Claude wraps over two rows in a pane narrower than 46 columns gets its Enter**
+
+This update fixes a startup prompt detection issue where the development channels dialog from Claude would wrap across two rows when the pane width was under 46 columns, causing the automated response to fail. Now the system reads the pane's screen content once per second and collapses whitespace runs before matching, so wrapped text is correctly recognized and the Enter key is sent as expected. This ensures reliable automated handling of the prompt regardless of pane width, preventing stalled or broken startup flows in narrower terminal windows.
+
+### 2026-12-18 · fe3daf165aa2 · direct commit · @Nestor Colt
+
+**Log an empty dict instead of None in the failing stop test, so the logged pair matches its declared tuple type**
+
+In the failing stop test, the logged value was passed as None even though the code declares it as a tuple pairing with a dict. This change replaces that None with an empty dict so the logged data actually matches its declared type. It's a small fix, but it keeps the test's logging consistent with expectations and avoids confusion or type mismatches if the logged value is inspected or asserted on later.
+
+### 2026-12-18 · 3d71adb8adc8 · direct commit · @Nestor Colt
+
+**Pass --force-shared to terminate-agent in the handoff close and the quick seat end, so a session that launched sub agents is ended instead of refused as shared**
+
+This change updates the handoff close flow and the quick seat end flow so both now pass a --force-shared flag when calling terminate-agent. Previously, ending a session that had launched sub-agents would be refused because it looked like a shared session, forcing manual intervention. With this fix, those sessions are properly terminated instead of blocked, making seat handoffs and quick-end actions reliable even when sub-agents are involved, reducing stuck sessions and the need for manual cleanup.
+
+### 2026-12-18 · 10c9738e6ed5 · direct commit · @Nestor Colt
+
+**Return early from the quick pane lookup when there is no pane, so the reversed folder loop types as Path again**
+
+This update adds an early return in the quick pane lookup function when no pane is found, preventing it from falling through into code that iterated folders in reverse order. That fallthrough was causing a type mismatch, forcing the loop variable to be inferred as something other than Path. By exiting immediately when there's no matching pane, the reversed folder loop now correctly resolves back to the Path type, fixing the type inconsistency without changing any other behavior.
+
+### 2026-12-18 · a87deb6016b9 · direct commit · @Nestor Colt
+
+**Let a Stop take over a handoff close claim older than three minutes, so a lost close attempt or one that ended nothing is scheduled again**
+
+If a handoff close attempt claimed a job but then stalled or failed silently, that job could get stuck forever waiting on a close that never finished. Now, a Stop is allowed to take over a close claim once it's older than three minutes, treating it as abandoned and rescheduling the close so the job isn't left in limbo. This adds a safety net against lost or dead handoff attempts without risking interference with ones still actively in progress.
+
+### 2026-12-18 · 4545c303369d · direct commit · @Nestor Colt
+
+**Release the handoff close claim when the terminate command fails and log both failed steps, so the next Stop closes the session again**
+
+This change fixes a bug where, if the terminate command failed while closing a session handoff, the close claim was left locked but the session never actually finished—so no later Stop event would retry closing it, leaving the session stuck in limbo. Now, when termination fails, the claim is released and both the termination failure and the original closing failure are logged, ensuring the next Stop event can pick it up and attempt to close the session again instead of silently losing it.
+
+### 2026-12-18 · 88da9a534e25 · direct commit · @Nestor Colt
+
+**Find a quick seat by pane in the newest registered quick swarm so a new master in a stale swarm's pane hands off**
+
+This change adds logic to locate a quick seat by matching its pane within the most recently registered quick swarm, allowing a new master process running inside a pane that belongs to an older, stale swarm to correctly hand off control. Previously, lookups could resolve to outdated swarm data, causing handoff failures or incorrect ownership. By prioritizing the newest registered swarm when searching for a matching pane, this ensures the handoff happens reliably and prevents stale state from interfering with master transitions.
+
+### 2026-12-18 · 22dab0a27611 · direct commit · @Nestor Colt
+
+**Stamp each worker rejection fixture with its own file time so the build context always resends it**
+
+This change updates each worker rejection fixture with its own fresh file timestamp whenever the build context runs, instead of relying on a shared or stale modification time. Previously, outdated timestamps could cause the build system to skip resending a fixture that had actually changed, leading to workers testing against old data. Now every fixture is explicitly stamped individually, ensuring the build context reliably detects it as updated and resends it each time, keeping test runs consistent and avoiding silent failures caused by caching.
+
 ## v2.17.1521 · 2026-12-18
 
 ### 2026-12-18 · 98a01763f1f3 · direct commit · @Nestor Colt
