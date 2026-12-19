@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth, cli, hive_state
 
 pytestmark = pytest.mark.unit
@@ -98,7 +99,8 @@ def test_the_apply_removes_only_dead_records_and_keeps_every_live_one_byte_ident
 
     assert out.splitlines()[:-1] == _lines("", (1, 1, 1, 1, 1, 1), 2)
     assert {key: client.hget(CURRENT, key) for key in kept} == before
-    assert auth.member(client, live)["agents"] == {}
+    stripped = auth.member(client, live)
+    assert stripped is not None and stripped["agents"] == {}
     gone = seeded["gone"]["id"]
     assert not [key for key in client.hkeys(CURRENT) if key.startswith(f"agent.{gone}.")]
     assert not client.hexists(CURRENT, f"agent.{live}.{auth._digest('hive.old')}")
@@ -193,13 +195,13 @@ def test_a_service_record_renewed_during_the_sweep_is_kept_and_stays_indexed(cli
     dead = f"service.{auth._digest('hub-dead')}"
     _write(client, dead, {"digest": "x", "expires": time.time() - 1})
     store = auth._store(client)
-    delete = type(store).delete
+    delete = RedisStateStore.delete
 
-    def renewed(self: Any, key: str, revision: int) -> int:
+    def renewed(self: RedisStateStore, key: str, revision: int) -> int:
         _write(client, key, {"digest": "x", "expires": time.time() + 300})
         return delete(self, key, revision)
 
-    with patch.object(type(store), "delete", renewed):
+    with patch.object(RedisStateStore, "delete", renewed):
         auth.issue_service(client, "hub-new")
 
     assert hive_state.read(store, dead)["expires"] > time.time()

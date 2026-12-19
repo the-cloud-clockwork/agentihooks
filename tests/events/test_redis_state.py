@@ -69,7 +69,8 @@ def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision() -> 
     assert not client.hexists("fixture:state:probe:current", "doc")
     assert not client.exists("fixture:state:probe:history:doc")
     assert states.get("doc") is None
-    assert states.get("other").value == b"kept"
+    other = states.get("other")
+    assert other is not None and other.value == b"kept"
     assert states.create("doc", b"again") == deleted + 1
 
 
@@ -88,6 +89,7 @@ def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
     with pytest.raises(StateConflict):
         states.delete("doc" if stale else "absent", first if stale else latest)
 
-    assert states.get("doc").value == b"second"
+    doc = states.get("doc")
+    assert doc is not None and doc.value == b"second"
     assert client.get("fixture:state:probe:revision") == str(latest)
     assert client.llen("fixture:state:probe:history:doc") == 2
