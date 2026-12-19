@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -147,14 +148,58 @@ def test_initial_launch_keeps_failed_or_unbound_native_engineers_pending(
                 assert registry.bind(tmp_path, "eng-1", "w1:p2", "new-session") is not None
             return code
 
+    naps: list[float] = []
     monkeypatch.setattr(launch.subprocess, "Popen", Process)
+    monkeypatch.setattr(launch, "time", SimpleNamespace(sleep=naps.append, monotonic=lambda: 0.0))
     assert launch.start_all(tmp_path, swarm, {}) == {"eng-1": code}
+    assert sum(naps) == (launch.BIND_S if code == 0 and not binds else 0)
     saved = registry.load(tmp_path)
     assert saved is not None
     assert saved.seats[0] == swarm.seats[0]
     assert saved.seats[1].state == expected
     assert saved.seats[1].session_id == ("new-session" if binds else "")
     assert (saved.seats[1].auth, saved.seats[1].account) == ("default", "")
+
+
+@pytest.mark.feature("quick-up-waits-for-engineer-bind")
+def test_quick_up_keeps_engineers_launching_until_they_bind_on_one_shared_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swarm = registry.Swarm(
+        "quick-proof",
+        str(tmp_path),
+        (
+            registry.Seat(1, "master", "w1:p1", "claude", "quick-proof-master", session_id="master-session"),
+            registry.Seat(2, "eng-1", "w1:p2", "claude", "quick-proof-eng-1", auth="default"),
+            registry.Seat(3, "eng-2", "w1:p3", "claude", "quick-proof-eng-2", auth="default"),
+        ),
+    )
+    paths.create(tmp_path, [seat.seat for seat in swarm.seats])
+    registry.save(tmp_path, swarm)
+    clock = SimpleNamespace(now=0.0)
+
+    def nap(seconds: float) -> None:
+        clock.now += seconds
+        if clock.now == 3 * launch.POLL_S:
+            assert registry.bind(tmp_path, "eng-1", "w1:p2", "late-session") is not None
+
+    class Process:
+        def __init__(self, command: list[str], env: dict[str, str]) -> None:
+            pass
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(launch.subprocess, "Popen", Process)
+    monkeypatch.setattr(launch, "time", SimpleNamespace(sleep=nap, monotonic=lambda: clock.now))
+    assert launch.start_all(tmp_path, swarm, {}) == {"eng-1": 0, "eng-2": 0}
+    saved = registry.load(tmp_path)
+    assert saved is not None
+    assert [(seat.state, seat.session_id) for seat in saved.seats[1:]] == [
+        (registry.READY, "late-session"),
+        (registry.PENDING, ""),
+    ]
+    assert clock.now == launch.BIND_S
 
 
 @pytest.mark.feature("quick-native-authentication")
@@ -249,6 +294,7 @@ def test_initial_launch_skips_seats_it_cannot_take_and_still_launches_later_engi
             return 0
 
     monkeypatch.setattr(launch.subprocess, "Popen", Process)
+    monkeypatch.setattr(launch, "time", SimpleNamespace(sleep=lambda seconds: None, monotonic=lambda: 0.0))
     assert launch.start_all(tmp_path, swarm, {}) == {"eng-3": 0}
     assert [command[-2:] for command in launched] == [["--auth", "named:alpha"]]
     saved = registry.load(tmp_path)

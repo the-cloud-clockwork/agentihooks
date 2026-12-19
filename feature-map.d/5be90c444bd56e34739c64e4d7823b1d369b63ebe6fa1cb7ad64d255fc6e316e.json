@@ -1,0 +1,10 @@
+{
+  "id": "quick-up-waits-for-engineer-bind",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "quick up keeps each native engineer seat launching after its init-agent returns until the engineer's session binds to it on its first prompt, all engineers sharing one BIND_S deadline, so a session that starts seconds after init-agent returns ends ready and is never ended and relaunched by its own Stop hook; an engineer that does not bind by the deadline ends pending.",
+  "seam": "launch.start_all in scripts/quick/launch.py, run by agentihooks quick up through cli._up, waiting with launch.bound",
+  "tests": [
+    "tests/quick/test_authentication_successors.py::test_quick_up_keeps_engineers_launching_until_they_bind_on_one_shared_deadline"
+  ]
+}

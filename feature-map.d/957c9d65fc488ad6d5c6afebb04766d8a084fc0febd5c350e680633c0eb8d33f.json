@@ -1,0 +1,10 @@
+{
+  "id": "handoff-close-ends-a-session-that-launched-sub-agents",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The Stop hook close of a handed-off session, quick or plain, and the forced end of a quick seat's agent run terminate-agent with --force-shared, so a session whose sub agents registered session records under its pid is ended instead of refused as shared by other session UUIDs.",
+  "seam": "handoff_close.close_command in hooks/lifecycle/handoff_close.py and launch.end_agent in scripts/quick/launch.py, checked by terminate_agent.validate",
+  "tests": [
+    "tests/test_handoff_close.py::test_the_handoff_close_forces_past_the_sub_agent_sessions_registered_on_its_pid"
+  ]
+}
