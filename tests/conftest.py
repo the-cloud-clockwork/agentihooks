@@ -743,8 +743,8 @@ def _delivery_jobs_never_spawn(request: Any, monkeypatch: Any) -> None:
     from scripts.swarm import delivery_week, hold_expiry
 
     if not getattr(request.module, "DELIVERY_SPAWN", False):
-        monkeypatch.setattr(delivery_week, "_spawn", lambda: None)
-        monkeypatch.setattr(hold_expiry, "_spawn", lambda: None)
+        monkeypatch.setattr(delivery_week, "_spawn", lambda repo: None)
+        monkeypatch.setattr(hold_expiry, "_spawn", lambda repo: None)
 
 
 @pytest.fixture(autouse=True)

@@ -208,7 +208,7 @@ def test_a_hand_made_safety_nudge_is_replaced_by_the_masters_own_timer(env: Any)
     assert run(SLUG, "start") == 0
     [nudge] = [view for view in aimed(SEAT) if view["expression"] == NUDGE]
     assert nudge["owner"] == seat_crons.SAFETY_OWNER
-    assert seat_crons.scheduler().get(hand).state == "cancelled"
+    assert seat_crons.scheduler(SLUG).get(hand).state == "cancelled"
     _seated_slave(store)
     _cron(store, SEAT, nudge["owner"])
     assert _crons_at(store, SEAT) == ["seat cron"]

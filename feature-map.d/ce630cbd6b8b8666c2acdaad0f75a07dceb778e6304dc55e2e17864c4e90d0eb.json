@@ -1,0 +1,11 @@
+{
+  "id": "swarm-controller-github-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-github-reads",
+  "behaviour": "The tick's detached weekly delivery report and 48 hour hold judgement read GitHub by the swarm's repository owner and name. The host adapter resolves it from the swarm config through release_wait.repository and spawns python -m scripts.swarm.delivery_week finalize or python -m scripts.swarm.hold_expiry evaluate with --repo-dir owner/name, so the jobs no longer run gh inside the installed package folder of the controller image, which is no git checkout. merge_path._gh runs gh inside repo_dir when it is a folder and otherwise points gh at it through GH_REPO with no working folder, so an absolute or relative checkout path keeps its behaviour. A swarm with no GitHub repository spawns the jobs with no --repo-dir, as before.",
+  "seam": "scripts.tick.adapters.host._github_repo, the repo argument of scripts.swarm.delivery_week.start and scripts.swarm.hold_expiry.start, and scripts.swarm.merge_path._gh",
+  "tests": [
+    "tests/swarm/test_controller_github_reads.py::test_a_tick_start_spawns_the_job_with_the_swarms_github_repository",
+    "tests/swarm/test_controller_github_reads.py::test_a_window_read_by_owner_and_name_points_every_gh_call_at_it_and_a_path_keeps_its_folder"
+  ]
+}

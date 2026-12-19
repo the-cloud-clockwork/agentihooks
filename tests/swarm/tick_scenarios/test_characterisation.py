@@ -79,7 +79,7 @@ def canonical(value: Any, roots: tuple[str, ...]) -> Any:
     if isinstance(value, str):
         for root in roots:
             value = value.replace(root, "<fixture>")
-        value = re.sub(r"test-[0-9a-f]+(?=:)", "test-run", value)
+        value = re.sub(r"test-[0-9a-f]+(?=[:.])", "test-run", value)
         if value.startswith(("{", "[")):
             try:
                 decoded = json.loads(value)

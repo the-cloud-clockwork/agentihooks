@@ -255,8 +255,7 @@ def test_failed_arrival_publication_stays_in_the_durable_outbox(rig, monkeypatch
     item = rig.inbox.send("sender", "worker", "request during bus outage")
     publish = rig.bus.events.publish
     monkeypatch.setattr(rig.bus.events, "publish", lambda *args: (_ for _ in ()).throw(ConnectionError("disconnected")))
-    with pytest.raises(ConnectionError, match="disconnected"):
-        rig.reactor.flush()
+    rig.reactor.flush()
     assert rig.inbox.redis.smembers(rig.inbox.key("wake-outbox")) == {item.id}
     monkeypatch.setattr(rig.bus.events, "publish", publish)
     rig.reactor.flush()
@@ -513,22 +512,52 @@ def test_an_item_readdressed_to_another_swarm_publishes_its_wake_there(rig):
     assert rig.inbox.redis.scard(rig.inbox.key("wake-outbox")) == 0
 
 
-def test_outbox_keeps_an_invalid_swarm_address_for_a_later_repair(rig):
+def test_outbox_keeps_an_invalid_swarm_address_for_a_later_repair(rig, capsys):
     item = rig.inbox.send("sender", "eng-1@sw.part@elsewhere", "invalid swarm address")
-    with pytest.raises(ValueError, match="invalid event subject token"):
-        rig.reactor.flush()
+    rig.reactor.flush()
     assert rig.inbox.redis.smembers(rig.inbox.key("wake-outbox")) == {item.id}
+    assert f"hub: inbox wake swarm=sw.part@elsewhere item={item.id} skipped: ValueError" in capsys.readouterr().err
 
 
 def test_an_item_that_fails_every_pass_does_not_hold_back_the_rest(rig):
     bad = rig.inbox.send("sender", "eng-1@sw.part@elsewhere", "invalid swarm address")
     for number in range(3):
         rig.inbox.send("sender", "eng-1@sw", f"request {number}")
-    for now in range(2000, 2050):
-        rig.clock.now = now
-        with pytest.raises(ValueError, match="invalid event subject token"):
-            rig.reactor.flush()
+    rig.reactor.flush()
     assert rig.inbox.redis.smembers(rig.inbox.key("wake-outbox")) == {bad.id}
+
+
+@pytest.mark.feature("inbox-wake-skips-an-unopenable-swarm-item")
+def test_an_item_whose_swarm_state_cannot_open_does_not_stop_later_worlds(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.events.nats_state import LegacyStateUnowned
+    from scripts.hive import scope
+    from scripts.inbox.store import InboxStore
+
+    opened = rig.bus.for_swarm
+
+    def for_swarm(swarm: str) -> object:
+        if swarm == "legacy":
+            raise LegacyStateUnowned("legacy state requires explicit key ownership: swarm 'legacy' bucket 'inbox'")
+        return opened(swarm)
+
+    monkeypatch.setattr(rig.bus, "for_swarm", for_swarm)
+    monkeypatch.setattr(scope, "member", lambda: True)
+    hive = InboxStore(rig.inbox.redis, world="hive")
+    healthy = hive.send("sender", "eng-1@sw", "after the poison")
+    monkeypatch.setattr(scope, "member", lambda: False)
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    poison = rig.inbox.send("sender", "eng-1@legacy", "poison")
+    rig.reactor.flush()
+    assert rig.inbox.redis.smembers(rig.inbox.key("wake-outbox")) == {poison.id}
+    assert rig.inbox.redis.smembers(hive.key("wake-outbox")) == set()
+    [delivery] = rig.bus.events.consumer("poison-proof", "swarm.sw.inbox.*").fetch(10, 0)
+    assert delivery.event.data["id"] == healthy.id
+    assert (
+        f"hub: inbox wake swarm=legacy item={poison.id} skipped: LegacyStateUnowned: "
+        "legacy state requires explicit key ownership: swarm 'legacy' bucket 'inbox'"
+    ) in capsys.readouterr().err.splitlines()
 
 
 def test_an_outbox_id_whose_message_is_gone_is_dropped_without_failing_the_pass(rig, monkeypatch):

@@ -25,11 +25,11 @@ class Readiness:
                 return
             self._source = readiness.Source()
         for slug in self._source.slugs():
-            view = self._source.snapshot(slug)
-            if not guard():
-                return
-            now = self._clock()
             try:
+                view = self._source.snapshot(slug)
+                if not guard():
+                    return
+                now = self._clock()
                 placed = readiness.publish(self._bus, view, now)
                 offered = len(readiness.offers(view, now))
             except Exception as exc:

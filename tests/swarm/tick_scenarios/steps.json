@@ -89,6 +89,9 @@
   "seat alarm": [
    "running"
   ],
+  "seat crons": [
+   "running"
+  ],
   "slave-seats": [
    "running"
   ],

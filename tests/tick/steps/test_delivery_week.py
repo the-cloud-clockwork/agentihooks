@@ -56,7 +56,7 @@ def test_the_host_job_starts_the_detached_computation_once(monkeypatch: pytest.M
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     spawned: list[int] = []
-    monkeypatch.setattr(delivery_week, "_spawn", lambda: spawned.append(1))
+    monkeypatch.setattr(delivery_week, "_spawn", lambda repo: spawned.append(1))
     host = local_host(store, "sw", {})
     assert host.run({"job": "delivery week", "now_ms": NOW}, deadline=Deadline.after(5)) is True
     assert host.run({"job": "delivery week", "now_ms": NOW}, deadline=Deadline.after(5)) is False

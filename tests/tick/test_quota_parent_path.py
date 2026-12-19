@@ -35,7 +35,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def gathered(*args: Any) -> dict[str, Any]:
         assert args == ("quota", "same", store, ledger, runtime, 1000)
-        assert getattr(lock, "_is_owned")()
+        assert getattr(lock, "_is_owned")() is ("gather" in events)
         events.append("gather")
         return copy.deepcopy(
             {
@@ -51,7 +51,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def snapshot(*args: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         assert args == ("same", [], 1.0, {}, {})
-        assert getattr(lock, "_is_owned")()
+        assert getattr(lock, "_is_owned")() is (events.count("gather") == 2)
         return copy.deepcopy(state["numeric"]), copy.deepcopy(state["details"])
 
     def accept(decision: Any, details: Any) -> Any:

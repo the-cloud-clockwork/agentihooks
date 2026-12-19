@@ -136,9 +136,12 @@ class Entry:
 
 
 class Scheduler:
-    def __init__(self, state: "StateStore | None" = None, *, machine: str | None = None) -> None:
+    def __init__(
+        self, state: "StateStore | None" = None, *, machine: str | None = None, namespace: str | None = None
+    ) -> None:
         self._state = state
         self.machine = machine or socket.gethostname()
+        self.namespace = namespace
         self._wake_reaper: WakeReaper | None = None
 
     @property
@@ -152,6 +155,8 @@ class Scheduler:
     def key(self, suffix: str) -> str:
         from scripts.swarm_ledger import ledger_link
 
+        if self.namespace:
+            return f"{self.namespace}:{suffix}"
         if not ledger_link.local_mode(os.environ):
             from scripts.swarm.keyspace import ROOT
 

@@ -69,15 +69,21 @@ class InboxWake:
                     continue
                 swarm = item.address.partition("@")[2] if is_seat(item.address) else inbox.names.slug_of(item.address)
                 if swarm:
-                    message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
-                    mail = SeatInbox(self.bus, swarm)
-                    if is_seat(item.address):
-                        mail.provision(item.address)
                     try:
-                        mail.send(item.address, message)
-                    except SentElsewhere:
-                        # A readdressed item keeps its id, so only its wake is published for the new address.
-                        self._wake(swarm, item)
+                        message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
+                        mail = SeatInbox(self.bus, swarm)
+                        if is_seat(item.address):
+                            mail.provision(item.address)
+                        try:
+                            mail.send(item.address, message)
+                        except SentElsewhere:
+                            self._wake(swarm, item)
+                    except Exception as exc:
+                        print(
+                            f"hub: inbox wake swarm={swarm} item={item.id} skipped: {type(exc).__name__}: {exc}",
+                            file=sys.stderr,
+                        )
+                        continue
                 inbox.redis.srem(key, item_id)
 
     def _wake(self, swarm: str, item) -> None:

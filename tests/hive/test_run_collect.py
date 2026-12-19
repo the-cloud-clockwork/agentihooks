@@ -222,7 +222,9 @@ async def test_every_runner_pass_collects_after_dispatching(monkeypatch: pytest.
         calls.append("dispatched")
         stop.set()
 
-    scheduler = SimpleNamespace(run_due=drain, collect_runs=lambda: calls.append("collected"))
+    scheduler = SimpleNamespace(
+        document=lambda: {"entries": {}}, run_due=drain, collect_runs=lambda: calls.append("collected")
+    )
 
     await service.run(cast(Any, scheduler), stop)
 
