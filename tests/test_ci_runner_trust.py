@@ -144,6 +144,29 @@ def test_repository_workflows_are_graded():
     assert ci_runner_trust.main(["--root", str(root)]) == 0
 
 
+@pytest.mark.feature("runner-trust-home-lab-consumer-discovery")
+def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_reusable_workflow() -> None:
+    folder = Path(__file__).resolve().parents[1] / ".github/workflows"
+    pools = ("anton-oss-light", "anton-oss-batch", "anton-oss-queue", "anton-oss")
+    workflows = {path.name: yaml.safe_load(path.read_text()) or {} for path in folder.glob("*.y*ml")}
+    jobs = [
+        (f"{file}/{name}", job)
+        for file, workflow in workflows.items()
+        for name, job in (workflow.get("jobs") or {}).items()
+    ]
+    passed = {key: json.dumps(job.get("with") or {}) for key, job in jobs if "uses" in job}
+    assert [
+        key for key, text in passed.items() if any(f'"{pool}"' in text or f"'{pool}'" in text for pool in pools)
+    ] == []
+    consumers: dict[str, set[str]] = {}
+    for key, job in jobs:
+        named = {pool for pool in pools if "uses" not in job and f"'{pool}'" in str(job.get("runs-on", ""))}
+        consumers.setdefault(key.partition("/")[0], set()).update(named)
+    consumers = {file: named for file, named in consumers.items() if named}
+    assert set().union(*consumers.values()) == set(pools)
+    assert len(consumers) >= 34
+
+
 REPOSITORY = "the-cloud-clockwork/agentihooks"
 COMMIT = "c" * 40
 BASE = "b" * 40
