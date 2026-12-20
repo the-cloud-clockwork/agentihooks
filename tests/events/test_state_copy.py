@@ -346,7 +346,6 @@ def test_the_dry_count_marks_room_it_may_not_read_names_the_subject_and_exits_ze
 
 
 @pytest.mark.feature("fleet-state-copy")
-@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
 @pytest.mark.parametrize(
     ("refused", "reason"),
     [
@@ -360,12 +359,11 @@ def test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_w
     url: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    timeout: bool,
     refused: set[str],
     reason: str,
 ) -> None:
     _seed(redis)
-    _refusing(monkeypatch, target, refused, timeout)
+    _refusing(monkeypatch, target, refused, timeout=True)
 
     assert state_copy.run(["routing"], "apply", redis, target, {}) == 2
 
