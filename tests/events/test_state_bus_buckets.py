@@ -6,7 +6,6 @@ from typing import Any
 
 import nats.errors as nats_errors
 import pytest
-import redis.exceptions as redis_errors
 
 from scripts.events import config, factory, nats, nats_payload, scheduler_state, state
 from scripts.events.bus import PayloadTooLarge, StateConflict, StateRefused
@@ -107,6 +106,8 @@ def test_for_store_keeps_an_unlisted_bucket_on_the_redis_store(buses: list) -> N
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_an_empty_list_keeps_every_error_tuple_unchanged() -> None:
+    import redis.exceptions as redis_errors
+
     for environ in ({}, {state.BUS_BUCKETS_ENV: ""}, {state.BUS_BUCKETS_ENV: " , "}):
         assert state.unavailable(environ) == (redis_errors.RedisError, OSError, StateConflict)
         assert state.unanswered(environ) == (redis_errors.ConnectionError, redis_errors.TimeoutError, OSError)
@@ -120,6 +121,8 @@ def test_an_empty_list_keeps_every_error_tuple_unchanged() -> None:
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_a_non_empty_list_widens_the_error_tuples_to_both_backends() -> None:
+    import redis.exceptions as redis_errors
+
     environ = {state.BUS_BUCKETS_ENV: "routing"}
 
     assert {redis_errors.RedisError, nats_errors.Error, RuntimeError} <= set(state.unavailable(environ))
