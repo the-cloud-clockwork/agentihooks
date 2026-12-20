@@ -159,7 +159,10 @@ def test_verify_compares_digests_and_counts_every_gap_without_printing_values(
     [
         ({state.BUS_BUCKETS_ENV: "routing"}, f"routing: its switch is on ({state.BUS_BUCKETS_ENV} lists it)"),
         ({state.BACKEND_ENV: "bus"}, f"routing: {state.BACKEND_ENV}=bus puts every state store on the bus"),
-        ({state.BUS_BUCKETS_ENV: "routing,fencing"}, "cannot list fencing; those buckets stay on Redis"),
+        (
+            {state.BUS_BUCKETS_ENV: "routing,fencing"},
+            f"{state.BUS_BUCKETS_ENV} cannot list fencing; those buckets stay on Redis",
+        ),
     ],
 )
 def test_a_store_whose_switch_is_on_is_refused_with_its_reason(
