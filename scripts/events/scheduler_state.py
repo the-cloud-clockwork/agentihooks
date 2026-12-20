@@ -57,9 +57,9 @@ def open_scheduler_state(bucket: str) -> StateStore:
             return _bus(replace(config, scoped=False)).state(bucket)
     from scripts.swarm.store import redis_client
 
-    from .redis_state import RedisStateStore
+    from .redis_state import AtomicStateStore
 
-    return RedisStateStore(redis_client(), bucket)
+    return AtomicStateStore(redis_client(), bucket)
 
 
 def live(document: dict[str, Any], now: float) -> dict[str, Any]:

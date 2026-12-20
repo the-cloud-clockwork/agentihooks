@@ -16,7 +16,8 @@
     "curl": "7.88.1-10+deb12u14",
     "procps": "2:4.0.2-3",
     "jq": "1.6-2.1+deb12u1",
-    "tini": "0.19.0-1+b3"
+    "tini": "0.19.0-1+b3",
+    "vim": "2:9.0.1378-2+deb12u2"
   },
   "requirements_sha256": "ad77c35a64a5aace14880c9ce2878b79a8e874564d9667a2b322459ce41a307d",
   "tools": {

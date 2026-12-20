@@ -1,0 +1,10 @@
+{
+  "id": "hive-set-refuses-another-hives-name",
+  "origin": "inventory",
+  "behaviour": "agentihooks hive set refuses an id that is not a known hive record but is the name another hive member holds, naming the member id to pass instead, and writes no record or index entry for it; a known record and a genuinely new id are set as before, and a process talking Redis as a hive member (the worker start's hive set --keep) skips the check, since its Redis user cannot read the member records.",
+  "seam": "scripts.hive.cli.main on a set command over fakeredis, scripts.hive.machine.named_member",
+  "tests": [
+    "tests/hive/test_drain_history.py::test_hive_set_refuses_the_name_another_hive_holds_and_still_sets_member_ids_and_new_ids",
+    "tests/hive/test_drain_history.py::test_a_hive_setting_its_own_record_without_the_hive_redis_url_never_reads_the_member_records"
+  ]
+}

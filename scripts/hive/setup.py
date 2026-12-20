@@ -11,6 +11,13 @@ from scripts.hive.config import TOKEN_PREFIXES
 
 NOT_SETTINGS = (auth.ENV_FILE, "hive-container.env")
 TICK_ONLY = frozenset({"SWARM_SECRET", "AGENTIHOOKS_LEDGER_AGENT_TOKEN"})
+HOST_ONLY = {
+    "ANTON_HOST": "workstation ssh target",
+    "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN": "local test opt in",
+    "VOICE_ENABLED": "local desktop audio",
+    "VOICE_API_KEY": "local desktop audio",
+    "VOICE_SERVICE_URL": "local desktop audio",
+}
 
 
 def names(home: Path) -> list[str]:
@@ -44,6 +51,10 @@ def _reason(name: str, value: str) -> str:
     if value.startswith(("/", "~")):
         return "host path"
     return "host local address" if _local(value) else ""
+
+
+def host_only(name: str, value: str) -> str:
+    return _reason(name, value) or HOST_ONLY.get(name, "")
 
 
 def entries(environ: Mapping[str, str], home: Path) -> tuple[dict[str, str], dict[str, str]]:

@@ -1,0 +1,11 @@
+{
+  "id": "hive-link-health",
+  "origin": "inventory",
+  "behaviour": "Each beat publishes one timed Redis ping and the consecutive slow count. A non-ephemeral hive has one slow hive link finding after three readings above 100 ms or a beat gap over thirty seconds. The quiet window takes over after an hour.",
+  "seam": "scripts.hive.daemon.beat, scripts.hive.registry.beat, scripts.swarm.status.findings and scripts.swarm.ledger_events.findings_pass",
+  "tests": [
+    "tests/hive/test_daemon.py::test_initial_beat_creates_a_complete_registry_record",
+    "tests/swarm/test_hive_write_health.py::test_three_slow_beats_raise_one_link_finding_and_a_fast_beat_clears_it",
+    "tests/swarm/test_hive_write_health.py::test_late_beats_and_slow_links_count_once_until_the_quiet_window"
+  ]
+}

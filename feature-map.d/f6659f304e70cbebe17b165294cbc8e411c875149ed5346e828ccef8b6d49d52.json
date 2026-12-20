@@ -1,0 +1,12 @@
+{
+  "id": "process-timer-normal-deadline",
+  "origin": "inventory",
+  "behaviour": "Reaching the local deadline without a ring leaves the scheduler available. An early ring returns before close, and a store failure during the wait or cleanup starts cooldown.",
+  "seam": "scripts.scheduler.process_timer.wait, scripts.scheduler.process_timer._scheduled",
+  "tests": [
+    "tests/scheduler/test_wait_outage.py::test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldown",
+    "tests/scheduler/test_wait_outage.py::test_an_early_ring_releases_the_wait_before_close_and_only_a_failed_close_starts_cooldown",
+    "tests/scheduler/test_wait_outage.py::test_a_timeout_raised_inside_the_timer_starts_cooldown",
+    "tests/scheduler/test_wait_outage.py::test_a_late_timer_gets_five_fresh_seconds_to_retire"
+  ]
+}

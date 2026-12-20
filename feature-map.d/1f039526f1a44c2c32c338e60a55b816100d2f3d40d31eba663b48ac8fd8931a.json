@@ -1,0 +1,19 @@
+{
+  "id": "hive-command-freshness",
+  "origin": "inventory",
+  "behaviour": "The hive refuses reap and retire commands older than a live heartbeat, protects newly recorded names and reopened sessions, and permits fresh cleanup after a new judgement.",
+  "seam": "scripts.hive.orders.Consumer.poll_commands and Consumer.command, scripts.swarm.runtime.HerdrRuntime._order",
+  "tests": [
+    "tests/hive/test_orders.py::test_a_reap_rechecks_the_name_after_an_agent_is_adopted",
+    "tests/hive/test_orders.py::test_a_fifteen_minute_old_command_expires_without_touching_the_session",
+    "tests/hive/test_orders.py::test_a_fresh_stray_or_ended_generation_can_still_be_reaped",
+    "tests/hive/test_orders.py::test_command_age_uses_the_stream_clock_at_execution",
+    "tests/hive/test_orders.py::test_a_refused_reap_allows_a_fresh_judgement_with_the_same_id",
+    "tests/hive/test_orders.py::test_a_retire_cannot_follow_a_reopened_session_or_another_name",
+    "tests/hive/test_orders.py::test_launch_cleanup_consumes_refusal_before_a_later_reap",
+    "tests/hive/test_reports.py::test_retire_reaches_the_holder_of_an_unfinished_execution_without_a_host_target",
+    "tests/hive/test_reports.py::test_retire_of_a_legacy_record_only_reaches_the_listed_launch",
+    "tests/hive/test_orders.py::test_a_multi_execution_reap_checks_all_generations_before_touching_any_target",
+    "tests/hive/test_controller_launch.py::test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution"
+  ]
+}

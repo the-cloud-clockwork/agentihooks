@@ -270,6 +270,7 @@ def test_kind_proof_checks_the_bundle_system_tools_install_into_the_worker_home(
     assert len(tools) == 1
     assert tools[0].endswith("' &")
     for check in (
+        "vim --version",
         "node --version",
         "npm --version",
         "uv --version",

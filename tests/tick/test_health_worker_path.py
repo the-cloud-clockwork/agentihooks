@@ -46,6 +46,7 @@ DETECTORS = (
     "early_ends",
     "hive_writes",
     "quiet_hives",
+    "slow_links",
     "restore_wait",
 )
 

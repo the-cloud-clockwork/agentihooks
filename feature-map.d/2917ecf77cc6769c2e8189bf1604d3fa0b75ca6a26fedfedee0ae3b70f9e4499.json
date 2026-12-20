@@ -1,0 +1,10 @@
+{
+  "id": "seat-brief-store-outage",
+  "origin": "inventory",
+  "behaviour": "A delivered seat brief reports a store outage and clears the first read guard for that session only. A missing brief or unrelated failure keeps it blocked.",
+  "seam": "scripts.seat_brief.main, scripts.gates.first_read.mark and FirstRead.matches",
+  "tests": [
+    "tests/gates/test_first_read.py::test_only_a_delivered_store_outage_brief_clears_the_seat",
+    "tests/gates/test_first_read.py::test_an_unrelated_brief_failure_does_not_clear_the_guard"
+  ]
+}

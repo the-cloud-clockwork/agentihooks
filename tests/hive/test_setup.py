@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -257,3 +258,14 @@ def test_the_cli_reports_a_refusal(monkeypatch, capsys):
     monkeypatch.setattr(setup, "publish", refuse)
     assert cli.main(["setup"]) == 1
     assert capsys.readouterr().err == "hive setup refused: sealed\n"
+
+
+@pytest.mark.feature("hive-compare-real-gaps")
+def test_setup_still_publishes_the_names_compare_treats_as_host_only(tmp_path: Path) -> None:
+    home, environ = workstation(tmp_path)
+    with (home / ".env").open("a") as env:
+        env.write("".join(f"{name}=file-value\n" for name in setup.HOST_ONLY))
+    environ |= {name: live_value(name) for name in setup.HOST_ONLY}
+    kept, left_out = setup.entries(environ, home)
+    assert set(setup.HOST_ONLY) <= set(kept)
+    assert left_out == REASONS

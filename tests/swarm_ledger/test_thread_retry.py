@@ -30,27 +30,39 @@ def quiet_watch(monkeypatch):
 
 @pytest.mark.parametrize("loop", ["follow_shared", "watch_ledgers"])
 def test_a_thread_recovers_after_the_first_redis_connect_fails_on_name_resolution(
-    quiet_watch, monkeypatch, capsys, loop
-):
-    connects, slept = [], []
+    quiet_watch: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], loop: str
+) -> None:
+    import time
+    from types import SimpleNamespace
+    from typing import NoReturn
 
-    def timer(*args, **kwargs):
-        connects.append(1)
+    clock = [time.monotonic()]
+    connects: list[float] = []
+    slept: list[float] = []
+    backoff: list[float] = []
+
+    def timer(*args: object, **kwargs: object) -> NoReturn:
+        connects.append(clock[0])
         if len(connects) == 1:
             raise UNRESOLVED
         raise Stop
 
+    def wait(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += 61
+
     monkeypatch.setattr(ledger_server, "SCHEDULER_UNAVAILABLE", threading.Event())
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
+    monkeypatch.setattr(process_timer, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(process_timer, "Event", lambda: SimpleNamespace(wait=wait))
     monkeypatch.setattr(process_timer, "Timer", timer)
     with pytest.raises(Stop):
-        ledger_server.retrying(getattr(ledger_server, loop), sleep=slept.append)()
-    assert connects == [1, 1]
-    assert slept == [1.0]
+        ledger_server.retrying(getattr(ledger_server, loop), sleep=backoff.append)()
+    assert len(connects) == 2 and connects[1] - connects[0] == 61
+    assert slept == pytest.approx([ledger_server.FOLLOW_S if loop == "follow_shared" else 2.0])
+    assert not backoff
     assert not ledger_server.SCHEDULER_UNAVAILABLE.is_set()
-    assert capsys.readouterr().err == (
-        f"{loop} stopped, retrying in 1s: Error -3 connecting to swarm-internal.homeofanton.com:6379."
-        " Temporary failure in name resolution.\n"
-    )
+    assert "stopped, retrying" not in capsys.readouterr().err
 
 
 def test_the_retry_backoff_doubles_up_to_thirty_seconds():

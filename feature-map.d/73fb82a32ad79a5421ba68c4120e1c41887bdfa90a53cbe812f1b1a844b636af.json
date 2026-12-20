@@ -1,0 +1,11 @@
+{
+  "id": "progress-sheet-seat-cron-retired",
+  "origin": "regression",
+  "ordered_at": "2026-12-07",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-progress-sheet-cron-retired",
+  "behaviour": "The progress sheet seat cron is retired: swarm start and the front door master's orchestrator join never add it, even while the progress sheet script exists in the swarm's master duty folder, and cancel a live cron on its schedule aimed at the front door or slave seat, whoever made it.",
+  "seam": "agentihooks swarm <slug> start and agentihooks api join --role orchestrator, observed through the open crons aimed at master@<slug> and slave@<slug>",
+  "tests": [
+    "tests/swarm/test_seat_crons.py::test_a_present_progress_sheet_script_adds_no_progress_sheet_cron_and_cancels_a_live_one"
+  ]
+}

@@ -11,6 +11,11 @@ permalink: /docs/pillars/hives/
 A hive is one machine that runs swarm agents: a workstation, a VM or a Kubernetes pod. Each hive joins the swarm
 once, beats every fifteen seconds, and takes every agent type its `excluded` setting allows.
 
+If the scheduler takes more than five seconds to create a process timer or the store fails, the process waits
+on its local clock for the remaining interval. It uses local waits for the next sixty seconds.
+After `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` without a successful heartbeat (default 120 seconds), the daemon
+closes both Redis clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
+
 For a first hive, follow the [single machine quick start](../getting-started/single-machine-quick-start.md) or the
 [Kubernetes quick start](../getting-started/kubernetes-quick-start.md), then [add a hive](../getting-started/add-hive-quick-start.md)
 with one invite.
@@ -576,6 +581,11 @@ own hive key:
 | Sessions report, including the executions it runs | `<root>:hive:<id>:sessions` | The controller's launch slot refresh, and every launch reservation's account count; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
 
 ### Which keys a process uses
+
+At startup the daemon adds `AGENTIHOOKS_DEPLOYMENT=distributed` to a member's `hive.env` if no mode is saved.
+This also covers members joined before the setting was saved. The root hive and existing settings stay unchanged.
+A new herdr session loads the files in the hive home through `hooks.config`, including `hive.env`, so it selects
+the member's Redis URL and scheduler keys. An explicit process setting takes precedence.
 
 A process counts as the member only while it talks Redis as that member: `AGENTIHOOKS_HIVE_ID` is set and the
 Redis URL it resolves is `AGENTIHOOKS_HIVE_REDIS_URL`. `hive add` delivers both in `hive.env`; a process resolves the
@@ -4408,13 +4418,13 @@ reasons share the same path:
 | Reason | When |
 |---|---|
 | `its hive no longer lists it` | All of: the hub admitted the worker before its hive recorded a host target; the hive that admitted the worker has a report; six minutes or more have passed since the launch; the report's `names` omits the worker. The last holds only while `names` lists other agents, or when the hive process started after the launch. |
-| `its hive stopped reporting` | The worker's hive publishes no report and its registry beat is more than ten minutes old, the worker's own heartbeat is also older than ten minutes, and no declared wait holds. For a worker already `finished`, a hive beat older than 90 seconds is enough. |
+| `its hive stopped reporting` | The worker's hive publishes no report and its registry beat is more than an hour old, the worker's own heartbeat is older than ten minutes, and no declared wait holds. Before that hour the worker stays recorded and `suspect`. For a worker already `finished`, a hive beat older than 90 seconds is enough. |
 
 The report keeps the claim when it cannot prove the pane gone:
 
 | Report | Outcome |
 |---|---|
-| No report for the hive | The worker is not gone; the ten minute lost window applies instead. |
+| No report for the hive | The worker is not gone; the one hour quiet hive window applies instead. |
 | `observed_at` before the worker's launch | The snapshot predates the worker, so it cannot retire it. |
 | `pane_ids` is `null` or missing | An unreadable listing is an outage, never an empty one; neither the pane id nor the namespace is compared. |
 | An empty `pane_ids` list | Every pane is gone; the worker is retired. |
@@ -6064,6 +6074,15 @@ what the latest heartbeat reported.
   tab panels.
 
 The panel lists no ephemeral hive that has been quiet for an hour.
+
+### Slow hive links
+
+Each beat times one Redis PING. The hive record reports the round trip in milliseconds as `link_rtt_ms`
+and counts consecutive pings above 100 ms in `link_slow_beats`. A ping of 100 ms or less resets the count.
+
+A non-ephemeral hive raises one `slow hive link` finding after three slow beats or more than 30 seconds
+without a heartbeat. Headroom updates keep the heartbeat fresh during long launches. After an hour
+without a heartbeat the `quiet hive` finding takes over.
 
 ### Quiet hives
 

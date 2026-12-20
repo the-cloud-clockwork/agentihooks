@@ -67,6 +67,7 @@ TODAY = {
 }
 EDGES = (
     ("reap", "orphans"),
+    ("recover master", "strays"),
     ("page relay", "live agents"),
     ("live agents", "stall watch"),
     ("live agents", "overrun pass"),
@@ -93,6 +94,15 @@ def test_registry_waves_reproduce_todays_constraints() -> None:
     for before, after in EDGES:
         assert waves[before] < waves[after], (before, after)
     assert waves["settle"] == max(waves.values())
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+def test_strays_waits_on_recover_master_in_the_flat_pass_graph() -> None:
+    from scripts.tick import sites
+
+    edged = registry.site_edges(registry.steps(), sites.TICK_SITES)
+    strays = next(step for step in edged if step.name == "strays")
+    assert "recover master" in strays.needs
 
 
 @pytest.mark.feature("swarm-tick-declared-edges")

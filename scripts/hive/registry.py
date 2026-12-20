@@ -17,6 +17,8 @@ from scripts.swarm.keyspace import ROOT
 from scripts.swarm_v2.keyspace import INSTALLATION_FILE
 
 UI_ROLES = ("master", "qa", "frontend")
+BEAT_SECONDS = 15
+LINK_SLOW_MS = 100
 LIVE_MS = 90_000
 BEAT_WINDOW_MS = 300_000
 QUIET_MS = 3_600_000
@@ -338,6 +340,9 @@ def update(
 def beat(client: Any, hive_id: str, fields: dict[str, Any]) -> None:
     def write(stored: dict[str, Any] | None) -> dict[str, Any]:
         merged = _healed(client, hive_id, {**_seeded(hive_id), **(stored or {}), **fields})
+        if "link_rtt_ms" in fields:
+            slow = fields["link_rtt_ms"] > LINK_SLOW_MS
+            merged["link_slow_beats"] = (stored or {}).get("link_slow_beats", 0) + 1 if slow else 0
         registered = merged.get("registered_repos")
         return {**merged, "repos": sorted({*merged["repos"], *registered})} if registered else merged
 

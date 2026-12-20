@@ -43,7 +43,6 @@ class Place:
     """Where one swarm's seat crons point: its slug and the payload files its duty crons need on this host."""
 
     slug: str
-    sheet: Path
     email: Path
     stall: Path
     readings: Path
@@ -71,10 +70,6 @@ def _file(path: Path) -> list[str]:
     return [] if path.is_file() else [str(path)]
 
 
-def _sheet(place: Place) -> list[str]:
-    return _file(place.sheet)
-
-
 def _stall(place: Place) -> list[str]:
     return _file(place.stall)
 
@@ -93,7 +88,7 @@ def _email(place: Place) -> list[str] | None:
     return [] if enabled is True else [f"an enabled {place.email}"]
 
 
-RETIRED = ("7,37 * * * *",)
+RETIRED = ("7,37 * * * *", "11,41 * * * *")
 SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
     SeatCron(
@@ -107,12 +102,6 @@ CRONS = (
         "owner is gone and decide every follow up. Act on each. Only the operator's words clear an order. " + QUIET,
         _always,
         adopts=True,
-    ),
-    SeatCron(
-        "11,41 * * * *",
-        "Progress sheet (seat cron): cd {folder} and run {python} {sheet} run; it rewrites the operator progress sheet. "
-        "Act on anything it shows stalled. " + QUIET,
-        _sheet,
     ),
     SeatCron(
         "13,43 * * * *",
@@ -154,13 +143,12 @@ CRONS = (
 
 
 def place(config: SwarmConfig, home: Path) -> Place:
-    """The payload files a swarm's duty crons need on this host: the sheet script, stall plan and readings and resource
-    readings in the master duty folder of the swarm under the agentihooks home, and the progress email skill's own
-    state folder under the home and the swarm repo name."""
+    """The payload files a swarm's duty crons need on this host: the stall plan and readings and resource readings in
+    the master duty folder of the swarm under the agentihooks home, and the progress email skill's own state folder
+    under the home and the swarm repo name."""
     duties = home / ".agentihooks" / "swarm" / config.slug / "master"
     return Place(
         config.slug,
-        duties / "progress-sheet" / "progress_sheet.py",
         home / EMAIL_ROOT / Path(config.repo).name / "state.json",
         duties / "stall-plan.md",
         duties / "stall-readings.log",
@@ -170,18 +158,18 @@ def place(config: SwarmConfig, home: Path) -> Place:
 
 def document(store: RedisStore, slug: str) -> Scheduler:
     """The one scheduler document holding the swarm's seat crons, on the swarm store, whichever host opens it."""
-    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.redis_state import AtomicStateStore
 
-    return Scheduler(RedisStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
+    return Scheduler(AtomicStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
 
 
 def documents(store: RedisStore) -> list[Scheduler]:
     """The seat cron document of every swarm the store indexes that holds one."""
-    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.redis_state import AtomicStateStore
 
     slugs = store.slugs()
     names = [document(store, slug).name("entries") for slug in slugs]
-    found = RedisStateStore(store.redis, BUCKET).get_many(names)
+    found = AtomicStateStore(store.redis, BUCKET).get_many(names)
     return [document(store, slug) for slug, stored in zip(slugs, found) if stored is not None]
 
 
@@ -358,13 +346,10 @@ def lacking(cron: SeatCron, where: Place) -> list[str] | None:
 def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
-        folder=where.sheet.parent,
-        sheet=where.sheet,
         email=where.email.parent,
         stall=where.stall,
         readings=where.readings,
         resources=where.resources,
-        python=sys.executable,
     )
 
 
@@ -386,8 +371,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     keeps, on its schedule, the first live cron a master made by hand on its seat when it adopts those, else the first
     the code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
     lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
-    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check cron on either seat and
-    the retired slave report cron the code aimed at the slave seat are cancelled."""
+    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check or progress sheet cron
+    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled."""
     where = place(config, home)
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)

@@ -5,8 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from redis.exceptions import ResponseError
+from redis.exceptions import ConnectionError, ResponseError, TimeoutError
 
+from scripts.events.bus import StateConflict
 from scripts.hive import registry
 
 
@@ -26,13 +27,18 @@ class RecoveryWait:
 class WriteFailures:
     active: dict[str, Failure] = field(default_factory=dict)
     dirty: bool = False
+    transport: ConnectionError | TimeoutError | None = None
 
     def step(self, name: str, action: Callable[[], None], recovery: RecoveryWait | None = None) -> bool:
+        self.transport = None
         try:
             action()
-        except ResponseError as exc:
+        except (ResponseError, StateConflict, ConnectionError, TimeoutError) as exc:
             self.settle(name, exc)
-            print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)
+            if isinstance(exc, (ConnectionError, TimeoutError)):
+                self.transport = exc
+            else:
+                print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)
             if recovery is not None:
                 recovery.stop.wait(max(0, recovery.deadline - time.monotonic()))
             return False
@@ -57,7 +63,7 @@ class WriteFailures:
             return
         try:
             registry.beat(redis, local_id, {"daemon_write_failures": list(self.active.values())})
-        except ResponseError as exc:
+        except (ResponseError, StateConflict) as exc:
             print(f"hive failure report failed ({_detail(exc)}); retrying next beat", file=sys.stderr)
         else:
             self.dirty = False

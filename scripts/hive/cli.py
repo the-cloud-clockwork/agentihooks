@@ -625,10 +625,17 @@ def _local_agents(redis: "Redis", reported: set[tuple[str, str]]) -> dict[str, l
 
 def _registry(args: argparse.Namespace) -> None:
     if args.command == "set":
-        from scripts.hive import master_notice
+        from scripts.hive import machine, master_notice, scope
         from scripts.swarm.store import RedisStore
 
         client = redis_client()
+        if (
+            not scope.member()
+            and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
+            and registry.show(client, args.id) is None
+            and (owner := machine.named_member(client, args.id)) not in (None, args.id)
+        ):
+            raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
         drain = registry.Drain(registry.drain_owner(), args.reason)
         record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain)
         if any(setting.startswith("draining=") for setting in args.settings):

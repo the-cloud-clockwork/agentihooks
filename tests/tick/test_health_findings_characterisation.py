@@ -38,6 +38,7 @@ DETECTORS = (
     "early_ends",
     "hive_writes",
     "quiet_hives",
+    "slow_links",
     "restore_wait",
 )
 TASKS = [{"id": "t1", "title": "one", "state": "claimed", "claimed_by": WORKER}]
