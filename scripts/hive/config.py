@@ -29,6 +29,8 @@ PER_HIVE_SETTINGS = frozenset(
         "HIVE_NAME",
         "HIVE_READY_FILE",
         "AGENTIHOOKS_HIVE_REDIS_URL",
+        "REDIS_URL",
+        "AGENTIHOOKS_SWARM_REDIS_URL",
         "AGENTIHOOKS_BUS_CREDENTIALS",
         "AGENTIHOOKS_BUS_BIND",
         "AGENTIHOOKS_BUS",
@@ -38,6 +40,7 @@ PER_HIVE_SETTINGS = frozenset(
         "AGENTIHOOKS_DEPLOYMENT",
     }
 )
+SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / "env.defaults.json"
 
 
 def snapshot(
@@ -91,6 +94,7 @@ def _installed(path: Path) -> dict:
 def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
     from hooks.context.credential_guard import dotenv_keys
     from scripts import openbao_kv
+    from scripts.hive import setup
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
     files = [home / ".env", *sorted(state.glob("*.env"))]
@@ -101,7 +105,29 @@ def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
         if not version:
             raise registry.HiveError("the shared settings catalog is missing")
         names.update(key for key in catalog if environ.get(key))
-    return sorted(names - PER_HIVE_SETTINGS)
+    profile = _profile_env(home)
+    values = {**environ, **profile}
+    defaults = _json_object(SHIPPED_DEFAULTS)
+    gaps = {
+        name
+        for name in names | profile.keys()
+        if not setup.host_only(name, values.get(name, "")) and not _shipped(name, values, defaults)
+    }
+    return sorted(gaps - PER_HIVE_SETTINGS)
+
+
+def _profile_env(home: Path) -> dict[str, str]:
+    env = _json_object(home / ".claude" / "settings.json").get("env")
+    return {str(name): str(value) for name, value in env.items()} if isinstance(env, dict) else {}
+
+
+def _shipped(name: str, values: Mapping[str, str], defaults: Mapping[str, Any]) -> bool:
+    return name in defaults and values.get(name) == str(defaults[name])
+
+
+def _json_object(path: Path) -> dict[str, Any]:
+    found = _installed(path)
+    return found if isinstance(found, dict) else {}
 
 
 def _deps() -> list[str]:

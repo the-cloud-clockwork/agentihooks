@@ -26,7 +26,27 @@ def test_unread_seat_requires_brief() -> None:
     assert gate.matches(call)
     decision = gate.decide(call, ME, None)
     assert decision.allowed is False
-    assert decision.reason == "Run agentihooks seat brief before using other tools in this seated session."
+    assert decision.reason == (
+        "Run agentihooks seat brief before using other tools in this seated session. Run it alone, with no pipe, "
+        "redirect or chained command; the profile binding canary also passes only alone, exactly as its instruction "
+        "writes it."
+    )
+
+
+@pytest.mark.feature("first-read-gate")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/usr/bin/python3 -c 'import sys; sys.path.insert(0, '\"'\"'/repo'\"'\"'); from scripts.profiles.binding import "
+        'main; sys.exit(main(sys.argv[2]))\' --canary e7d285961bfe02a965604168; echo "exit=$?"',
+        "agentihooks seat brief 2>&1 | head -c 20000",
+    ],
+)
+def test_a_decorated_canary_or_brief_is_refused_with_the_bare_form_named(command: str) -> None:
+    call = Call(tool="Bash", tool_input={"command": command}, session="session-one")
+    decision = first_read.FirstRead().decide(call, ME, None)
+    assert decision.allowed is False
+    assert "Run it alone, with no pipe, redirect or chained command" in decision.reason
 
 
 @pytest.mark.feature("first-read-gate")
@@ -499,3 +519,50 @@ def test_spaced_header_beyond_quick_seat_does_not_mark(header: str) -> None:
     _mark_brief("loose", f"{header}\nHandoff:\nnone\n")
     assert not first_read.marker_path("loose").exists()
     assert _gated("loose")
+
+
+@pytest.mark.feature("seat-brief-store-outage")
+@pytest.mark.parametrize("error", ["unreachable", "connection"])
+def test_only_a_delivered_store_outage_brief_clears_the_seat(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    from scripts import seat_brief
+    from scripts.swarm.store import RedisStore, Unreachable
+
+    def down() -> RedisStore:
+        raise (Unreachable if error == "unreachable" else ConnectionError)("store down")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-0001")
+    monkeypatch.setattr(seat_brief.sources, "connect", down)
+    assert _gated("waiting")
+    assert seat_brief.main(["brief"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == seat_brief.UNREACHABLE + "\n"
+    assert captured.err == "seat brief: store down\n"
+    _mark_brief("waiting", captured.err)
+    assert _gated("waiting")
+    _mark_brief("waiting", captured.out + captured.err)
+    assert first_read.marker_path("waiting").is_file()
+    assert not _gated("waiting")
+    assert _gated("never-read")
+
+
+@pytest.mark.feature("seat-brief-store-outage")
+def test_an_unrelated_brief_failure_does_not_clear_the_guard(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import seat_brief
+    from scripts.swarm.store import RedisStore, SwarmError
+
+    def invalid() -> RedisStore:
+        raise SwarmError("invalid seat")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-0001")
+    monkeypatch.setattr(seat_brief.sources, "connect", invalid)
+    assert seat_brief.main(["brief"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    _mark_brief("invalid", captured.err)
+    assert _gated("invalid")

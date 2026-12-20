@@ -54,21 +54,20 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
     import fakeredis
     from redis.exceptions import NoPermissionError
 
+    from scripts.scheduler import process_timer
+
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     server = fakeredis.FakeServer()
     redis = fakeredis.FakeRedis(server=server, decode_responses=True)
     waiter = fakeredis.FakeRedis(server=server, decode_responses=True)
-    open_pipeline = waiter.pipeline
-
-    def refuse_revision(key: str) -> None:
-        raise NoPermissionError(f"write refused for {key}")
-
-    def pipeline() -> Any:
-        pipe = open_pipeline()
-        monkeypatch.setattr(pipe, "incr", refuse_revision)
-        return pipe
-
-    monkeypatch.setattr(waiter, "pipeline", pipeline)
     revision = RedisStateStore(waiter, bucket())._revision
+
+    def refuse_revision(script: str, count: int, *args: object) -> None:
+        assert count == 5 and args[1] == revision
+        raise NoPermissionError(f"write refused for {revision}")
+
+    evaluate = Mock(side_effect=refuse_revision)
+    monkeypatch.setattr(waiter, "eval", evaluate)
     stop, waits = member_loop
     beats: list[str] = []
     helpers: list[threading.Event] = []
@@ -91,6 +90,7 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
         assert beats == ["member", "member"]
         assert helpers == [stop, stop]
         assert connect.call_count == 1
+        evaluate.assert_called_once()
         assert len(waits) == 1 and 0 < waits[0] <= daemon.BEAT_SECONDS
         assert agent.poll() is None
         error = capsys.readouterr().err
@@ -398,18 +398,21 @@ def test_failure_reports_keep_exact_counts_and_clear_only_the_recovered_step(
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
+@pytest.mark.parametrize("failure", ["NoPermissionError", "StateConflict"])
 def test_refused_failure_publication_retries_the_same_fields_then_stops(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
 ) -> None:
     from redis.exceptions import NoPermissionError
 
+    from scripts.events.bus import StateConflict
     from scripts.hive import daemon_failures
 
     redis = object()
     failures = daemon_failures.WriteFailures()
     assert not failures.step("beat", Mock(side_effect=NoPermissionError("member:quota")))
     capsys.readouterr()
-    publish = Mock(side_effect=[NoPermissionError("refused member:record"), None])
+    error = StateConflict if failure == "StateConflict" else NoPermissionError
+    publish = Mock(side_effect=[error("refused member:record"), None])
     monkeypatch.setattr(daemon_failures.registry, "beat", publish)
     expected = (
         redis,
@@ -420,7 +423,7 @@ def test_refused_failure_publication_retries_the_same_fields_then_stops(
     publish.assert_called_once_with(*expected)
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "hive failure report failed (NoPermissionError: refused member:record); retrying next beat\n"
+    assert captured.err == f"hive failure report failed ({failure}: refused member:record); retrying next beat\n"
     failures.publish(redis, "member")
     assert [call.args for call in publish.call_args_list] == [expected, expected]
     failures.publish(redis, "member")

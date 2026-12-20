@@ -1,0 +1,12 @@
+{
+  "id": "process-timer-local-wait",
+  "origin": "inventory",
+  "behaviour": "A failed process timer waits locally for the remainder of the interval. Creation has a five second budget and failures keep subsequent waits local for sixty seconds, including the ledger writer serve loop.",
+  "seam": "scripts.scheduler.process_timer.wait, scripts.swarm_ledger.ledger_server.scheduled_wait",
+  "tests": [
+    "tests/scheduler/test_wait_outage.py::test_failed_timer_waits_only_the_time_left",
+    "tests/scheduler/test_wait_outage.py::test_failed_create_skips_the_store_for_sixty_seconds",
+    "tests/scheduler/test_wait_outage.py::test_a_stalled_create_cannot_hold_the_caller",
+    "tests/scheduler/test_wait_outage.py::test_ledger_serve_loop_survives_a_conflicting_scheduler"
+  ]
+}

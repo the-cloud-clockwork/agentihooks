@@ -93,6 +93,9 @@ REFUSED = Ack(FAILED, {}, "refused")
 FOREIGN = Ack(FAILED, {}, "identity")
 UNKNOWN_ACTION = Ack(FAILED, {}, "unknown_action")
 COMMAND_BATCH = 32
+COMMAND_LIVE_MS = registry.LIVE_MS
+EXPIRED = Ack(FAILED, {}, "expired")
+RECORDED = Ack(FAILED, {}, "recorded")
 SENT = {"sent": "1"}
 OPENING, DIGEST, SEEDS = prompt.CARRIED, "hive_opening_digest", "hive_seeds"
 ORIGIN = "hive_origin"
@@ -263,7 +266,7 @@ class Consumer:
             with self.store.redis.pipeline() as pipe:
                 if not self.store.redis.hexists(receipt, "ack"):
                     try:
-                        ack = self.command(order)
+                        ack = self.command(order, int(item.partition("-")[0]))
                     except Exception as exc:
                         ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
                     pipe.hset(receipt, "ack", ack.encode())
@@ -301,9 +304,112 @@ class Consumer:
         ]
         ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
 
-    def command(self, order: CommandOrder) -> Ack:
+    def _expired(self, sent_at: int | None) -> bool:
+        if sent_at is None:
+            return False
+        seconds, micros = self.store.redis.time()
+        return seconds * 1000 + micros // 1000 - sent_at > COMMAND_LIVE_MS
+
+    def _reap_name(self, order: CommandOrder, sent_at: int | None) -> Ack:
+        from scripts.swarm.execution import TERMINAL_STATES
+
+        name = order.name
+        prefix = f"reap:{name}:"
+        if order.id.startswith(prefix):
+            return self._reap_targets(order, order.id[len(prefix) :].split(","), sent_at)
+        if order.execution_id:
+            return self._reap_targets(order, [f"{order.execution_id}:{order.generation}"], sent_at)
+        with self.store.redis.pipeline(transaction=False) as pipe:
+            for slug in self.store.slugs():
+                pipe.hget(self.store.key(slug, "agents"), name)
+            rows = pipe.execute()
+        if self._expired(sent_at):
+            return EXPIRED
+        if any(raw and json.loads(raw).get("state") not in TERMINAL_STATES for raw in rows):
+            return RECORDED
+        return _done(self.runtime.herdr.reap_name(name))
+
+    def _reap_targets(self, order: CommandOrder, identities: list[str], sent_at: int | None) -> Ack:
+        from scripts.swarm.execution import TERMINAL_STATES
+
+        slug = order.slug or self.store.names.slug_of(order.name)
+        if not slug:
+            return FOREIGN
+        targets: list[AgentRecord] = []
+        for identity in identities:
+            execution, separator, generation = identity.partition(":")
+            agent = self.store.execution_or_none(slug, execution)
+            if agent is None or agent.name != order.name or (separator and generation != str(agent.generation)):
+                return FOREIGN
+            if (agent.runtime_target.get("host_id") or agent.hive) != self.hive:
+                return FOREIGN
+            targets.append(agent)
+        recorded = {
+            current.execution_id
+            for current in self.store.execution_registry.agents(slug)
+            if current.name == order.name and current.state not in TERMINAL_STATES
+        }
+        if any(agent.execution_id in recorded for agent in targets):
+            return RECORDED
+        for agent in targets:
+            if self._expired(sent_at):
+                return EXPIRED
+            target = replace(order, slug=slug, execution_id=agent.execution_id, generation=agent.generation)
+            self._fence_launch(target)
+            ack = self.reap_execution(target, agent)
+            if ack.status != DONE:
+                return ack
+        return Ack(DONE, {})
+
+    def _fence_launch(self, order: CommandOrder) -> None:
+        receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
+        with self.store.redis.pipeline() as pipe:
+            pipe.hset(receipt, "retired", "1")
+            pipe.expire(receipt, RECEIPT_SECONDS)
+            pipe.execute()
+
+    def _retire(self, order: CommandOrder, agent: AgentRecord, sent_at: int | None) -> Ack:
+        if order.name and order.name != agent.name:
+            return FOREIGN
+        if self._expired(sent_at):
+            return EXPIRED
+        if sent_at is not None and agent.launched_at > sent_at:
+            return RECORDED
+        if order.execution_id:
+            self._fence_launch(order)
+        outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
+        if outcome.ok:
+            return Ack(DONE, agent.runtime_target)
+        return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)
+
+    def _listed_retire(self, order: CommandOrder, sent_at: int | None) -> Ack:
+        if not (order.launched_at or order.pane_id):
+            return FOREIGN
+        for agent in self.store.execution_registry.agents(order.slug):
+            if agent.name != order.name or agent.execution_id:
+                continue
+            if (agent.launched_at or agent.started_at, agent.pane_id) != (order.launched_at, order.pane_id):
+                return FOREIGN
+            if self._hosts(order, agent):
+                return self._retire(order, agent, sent_at)
+        return FOREIGN
+
+    def _hosts(self, order: CommandOrder, agent: AgentRecord) -> bool:
+        from scripts.hive.reports import Reports
+
+        host = agent.runtime_target.get("host_id") if agent.runtime_target else agent.hive
+        if host or order.action != "retire":
+            return host == self.hive
+        report = Reports(self.store.redis).read(self.hive)
+        return bool(report and agent.name in report["names"])
+
+    def command(self, order: CommandOrder, sent_at: int | None = None) -> Ack:
+        if order.action in ("reap", "retire") and self._expired(sent_at):
+            return EXPIRED
         if order.action == "reap":
-            return _done(self.runtime.herdr.reap_name(order.name))
+            return self._reap_name(order, sent_at)
+        if order.action == "retire" and not order.execution_id:
+            return self._listed_retire(order, sent_at)
         try:
             agent = self.store.execution_registry.get(order.slug, order.execution_id)
         except SwarmError:
@@ -312,24 +418,15 @@ class Consumer:
             return self.reap_execution(order, agent)
         if order.action == "resume":
             return self.resume(order)
-        if (
-            agent.generation != order.generation
-            or (agent.runtime_target.get("host_id") if agent.runtime_target else agent.hive) != self.hive
-        ):
+        if agent.generation != order.generation or not self._hosts(order, agent):
             return FOREIGN
         if order.action == "name":
             return _done(self.runtime.herdr.name_pane(agent))
         if order.action == "retire":
-            receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
-            with self.store.redis.pipeline() as pipe:
-                pipe.hset(receipt, "retired", "1")
-                pipe.expire(receipt, RECEIPT_SECONDS)
-                pipe.execute()
-            outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
-        elif order.action == "nudge":
-            outcome = self.runtime.command(agent, order.text)
-        else:
+            return self._retire(order, agent, sent_at)
+        if order.action != "nudge":
             return UNKNOWN_ACTION
+        outcome = self.runtime.command(agent, order.text)
         if outcome.ok:
             return Ack(DONE, agent.runtime_target)
         return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)
@@ -412,14 +509,19 @@ class Consumer:
     def reap_execution(self, order: CommandOrder, agent: AgentRecord) -> Ack:
         receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
         raw = self.store.redis.hget(receipt, "ack")
-        if raw is None:
+        ack = Ack(**json.loads(raw)) if raw is not None else None
+        if ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
+            live = replace(
+                agent, generation=order.generation, runtime_target=ack.target, pane_id=ack.execution["pane_id"]
+            )
+        elif order.action == "reap" and (ack is None or ack.failure in ("expired", "restarted", "retired")):
+            if not all(agent.runtime_target.get(field) for field in ("process_namespace", "pid", "pid_start")):
+                return Ack(DONE, {})
+            live = agent
+        else:
             return FOREIGN
-        ack = Ack(**json.loads(raw))
-        if ack.status != "live" or ack.target.get("host_id") != self.hive:
-            return FOREIGN
-        live = replace(agent, generation=order.generation, runtime_target=ack.target, pane_id=ack.execution["pane_id"])
         outcome = self.runtime.terminate(live)
-        return Ack(DONE if outcome.ok else FAILED, ack.target, "" if outcome.ok else outcome.detail)
+        return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)
 
     def apply(self, order: LaunchOrder) -> Ack | None:
         cleanup = self.store.redis.hget(self.orders.receipt(order), "cleanup")

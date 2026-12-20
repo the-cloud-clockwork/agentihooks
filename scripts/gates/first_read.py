@@ -11,7 +11,11 @@ from typing import Any, TypeGuard
 
 from scripts.gates.base import Call, Decision, Gate, Who
 
-REASON = "Run agentihooks seat brief before using other tools in this seated session."
+REASON = (
+    "Run agentihooks seat brief before using other tools in this seated session. Run it alone, with no pipe, "
+    "redirect or chained command; the profile binding canary also passes only alone, exactly as its instruction "
+    "writes it."
+)
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
@@ -155,10 +159,10 @@ def _opening(call: Call, who: Who) -> bool:
 
 
 def _brief_output(response: str) -> bool:
-    from scripts.seat_brief import CHECKPOINT_HEADER, NO_SEAT
+    from scripts.seat_brief import CHECKPOINT_HEADER, NO_SEAT, UNREACHABLE
 
     first = CODEX_TRUNCATION.sub("", response).partition("\n")[0]
-    return BRIEF_HEADER.fullmatch(first) is not None or first in (NO_SEAT, CHECKPOINT_HEADER)
+    return BRIEF_HEADER.fullmatch(first) is not None or first in (NO_SEAT, CHECKPOINT_HEADER, UNREACHABLE)
 
 
 def _text_succeeded(response: str) -> bool:

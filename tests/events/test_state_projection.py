@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.events.bus import StateConflict, StateEntry
-from scripts.events.redis_state import RedisStateStore
+from scripts.events.redis_state import AtomicStateStore, RedisStateStore
 
 pytestmark = pytest.mark.unit
 
@@ -23,10 +23,11 @@ def projected(states: RedisStateStore, key: str) -> StateEntry:
     return present(states.get_projection(key))
 
 
-def test_projection_and_document_commit_at_the_same_revision() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_projection_and_document_commit_at_the_same_revision(store_type: type[RedisStateStore]) -> None:
     from fakeredis import FakeRedis
 
-    states = RedisStateStore(FakeRedis(decode_responses=True), "probe", projection=project)
+    states = store_type(FakeRedis(decode_responses=True), "probe", projection=project)
     first = states.create("one", b"first")
     assert present(states.get("one")).value == b"first"
     assert projected(states, "one").value == b"view:first"
@@ -42,24 +43,26 @@ def test_projection_and_document_commit_at_the_same_revision() -> None:
     assert states.get_projection("missing") is None
 
 
-def test_an_unprojected_write_invalidates_only_its_own_projection() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_an_unprojected_write_invalidates_only_its_own_projection(store_type: type[RedisStateStore]) -> None:
     from fakeredis import FakeRedis
 
     redis = FakeRedis(decode_responses=True)
-    states = RedisStateStore(redis, "probe", projection=project)
+    states = store_type(redis, "probe", projection=project)
     first = states.create("one", b"first")
     states.create("two", b"other")
-    RedisStateStore(redis, "probe").update("one", b"new", first)
+    store_type(redis, "probe").update("one", b"new", first)
     assert states.get_projection("one") is None
     assert projected(states, "two").value == b"view:other"
     assert present(states.get("one")).value == b"new"
 
 
-def test_an_older_writer_invalidates_views_until_a_new_writer_clears_them() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_an_older_writer_invalidates_views_until_a_new_writer_clears_them(store_type: type[RedisStateStore]) -> None:
     from fakeredis import FakeRedis
 
     redis = FakeRedis(decode_responses=True)
-    states = RedisStateStore(redis, "probe", projection=project)
+    states = store_type(redis, "probe", projection=project)
     states.create("one", b"first")
     other = states.create("two", b"other")
     assert projected(states, "one").value == b"view:first"
@@ -90,11 +93,12 @@ class Counting:
         return getattr(self.redis, name)
 
 
-def test_a_lost_watch_keeps_every_other_projection_in_use() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_a_lost_watch_keeps_every_other_projection_in_use(store_type: type[RedisStateStore]) -> None:
     from fakeredis import FakeRedis
 
     redis = FakeRedis(decode_responses=True)
-    rival = RedisStateStore(redis, "probe", projection=project)
+    rival = store_type(redis, "probe", projection=project)
     rival.create("two", b"other")
     third = rival.create("three", b"kept")
     raced: list[int] = []
@@ -104,7 +108,7 @@ def test_a_lost_watch_keeps_every_other_projection_in_use() -> None:
             raced.append(rival.update("three", b"raced", third))
         return project(value)
 
-    states = RedisStateStore(redis, "probe", projection=racing)
+    states = store_type(redis, "probe", projection=racing)
     first = states.create("one", b"first")
     assert raced
     assert first > raced[0]
@@ -114,14 +118,15 @@ def test_a_lost_watch_keeps_every_other_projection_in_use() -> None:
     assert redis.get(states._revision) == redis.get(states._published) == str(first)
 
 
-def test_a_write_raises_its_revision_inside_its_one_transaction() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_a_write_raises_its_revision_inside_its_one_transaction(store_type: type[RedisStateStore]) -> None:
     from fakeredis import FakeRedis
 
     redis = Counting(FakeRedis(decode_responses=True))
-    states = RedisStateStore(redis, "probe", projection=project)
+    states = store_type(redis, "probe", projection=project)
     first = states.create("one", b"first")
     second = states.update("one", b"second", first)
     assert second == first + 1
-    assert redis.pipelines == 2
-    assert redis.direct == []
+    assert redis.pipelines == (2 if store_type is RedisStateStore else 0)
+    assert redis.direct == ([] if store_type is RedisStateStore else ["eval", "eval"])
     assert projected(states, "one").revision == second

@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import random
 import socket
 import time
 import uuid
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from hooks._redis import redis_key
 from scripts.events.bus import StateConflict
+from scripts.events.state import WRITE_DEADLINE
 from scripts.scheduler.lease import Lease, check, dispatch_lock, verify_lease
 from scripts.scheduler.model import Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, restore
@@ -22,21 +24,20 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 BUCKET = "scheduler"
 WRITE_TRIES = 64
+CHANGE_SECONDS = 30
 PROCESS_OWNER = "process"
 ABANDONED_S = 3600
-ABANDONED = ("ready", "fired", "cancelled", "stopped", "stale")
+FINISHED = ("fired", "cancelled", "stopped")
+ABANDONED = ("ready", *FINISHED, "stale")
 T = TypeVar("T")
 
 
 def abandoned(entry: dict[str, Any], now: float) -> bool:
-    """A process timer no waiter holds: finished or never started, and due ABANDONED_S or more before now."""
+    """Finished schedules and abandoned process timers whose due time passed at least an hour ago."""
     due = entry.get("due")
-    return (
-        entry.get("owner") == PROCESS_OWNER
-        and entry.get("state") in ABANDONED
-        and due is not None
-        and now - due >= ABANDONED_S
-    )
+    state = entry.get("state")
+    expired = state in (ABANDONED if entry.get("owner") == PROCESS_OWNER else FINISHED)
+    return expired and due is not None and now - due >= ABANDONED_S
 
 
 @dataclass(frozen=True)
@@ -182,7 +183,9 @@ class Scheduler:
 
     def change(self, change: Callable[[dict], T], *, lease: Lease | None = None) -> T:
         key = self.name("entries")
-        for _ in range(WRITE_TRIES):
+        deadline = min(WRITE_DEADLINE.get(), time.monotonic() + CHANGE_SECONDS)
+        pause = 0.05
+        while time.monotonic() < deadline:
             document, revision = self._read()
             if lease is not None:
                 check(document, lease)
@@ -191,6 +194,9 @@ class Scheduler:
             after = json.dumps(document, sort_keys=True)
             if after == before:
                 return result
+            if time.monotonic() >= deadline:
+                break
+            token = WRITE_DEADLINE.set(deadline)
             try:
                 if revision is None:
                     self.state.create(key, after.encode())
@@ -198,7 +204,12 @@ class Scheduler:
                     self.state.update(key, after.encode(), revision)
                 return result
             except StateConflict:
-                continue
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(remaining, random.uniform(0, pause)))
+                    pause = min(2.0, pause * 2)
+            finally:
+                WRITE_DEADLINE.reset(token)
         raise StateConflict(f"scheduler state {key!r} kept changing")
 
     def read(self, suffix: str) -> str:
@@ -286,6 +297,7 @@ class Scheduler:
         def insert(document: dict[str, Any]) -> None:
             for old_id in [key for key, row in document["entries"].items() if abandoned(row, now)]:
                 document["entries"].pop(old_id)
+                document["retired"].pop(old_id, None)
             document["entries"][entry_id] = entry
 
         self.change(insert)
@@ -363,7 +375,7 @@ class Scheduler:
         self.change(lambda document: document["retired"].__setitem__(entry_id, True))
 
     def _reap(self, lease: Lease, now: float | None = None) -> None:
-        """Drop retired entries, and process timers left finished or never started for longer than ABANDONED_S."""
+        """Drop retired entries, expired results and abandoned process timers."""
         now = time.time() if now is None else now
 
         def reap(document: dict[str, Any]) -> None:

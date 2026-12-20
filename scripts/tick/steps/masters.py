@@ -428,6 +428,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]
         adopted = tick.placed_record(fresh, runtime.recover(name))
     store.put_agent(slug, adopted)
+    store.names.note(name, retired_at=0)
     for agent in agents:
         if agent.name not in live and agent.state != "finished":
             store.drop_agent(slug, agent.name)

@@ -84,7 +84,7 @@ def test_the_safety_nudge_seat_cron_stays_with_the_master_while_its_slave_is_liv
 @pytest.mark.feature("slave-takes-seat-crons")
 def test_the_front_door_slave_prompt_names_the_crons_aimed_at_its_seat() -> None:
     built = prompt.build_slave("sw", "/repo", SLAVE_NAME, {"id": "slave", "title": "slave of master sw-master-1"})
-    assert "The standing seat crons aimed at your seat: Master loop, Progress sheet," in built
+    assert "The standing seat crons aimed at your seat: Master loop, Progress email due check," in built
     assert "Safety Nudge" not in built
 
 

@@ -1,20 +1,22 @@
 import pytest
 
-from scripts.events.redis_state import RedisStateStore
+from scripts.events.redis_state import AtomicStateStore, RedisStateStore
 
 pytestmark = pytest.mark.unit
 
 
-def test_a_guarded_transaction_aborts_when_the_bucket_changes():
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_a_guarded_transaction_aborts_when_the_bucket_changes(store_type: type[RedisStateStore]) -> None:
     import fakeredis
     from redis.exceptions import WatchError
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    states = RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     states.create("doc", b"1")
     with client.pipeline() as pipe:
         states.guard(pipe)
         entry = states.get("doc")
+        assert entry is not None
         states.update("doc", b"2", entry.revision)
         pipe.multi()
         pipe.set("probe", "1")
@@ -23,7 +25,8 @@ def test_a_guarded_transaction_aborts_when_the_bucket_changes():
     assert client.get("probe") is None
 
 
-def test_writes_keep_current_and_only_one_prior_revision() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_writes_keep_current_and_only_one_prior_revision(store_type: type[RedisStateStore]) -> None:
     import base64
     import json
 
@@ -32,7 +35,7 @@ def test_writes_keep_current_and_only_one_prior_revision() -> None:
     from scripts.events.bus import StateConflict
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    states = RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     revision = states.create("doc", b"first")
     revision = states.update("doc", b"second", revision)
     revision = states.update("doc", b"third", revision)
@@ -54,11 +57,12 @@ def test_writes_keep_current_and_only_one_prior_revision() -> None:
 
 
 @pytest.mark.feature("hive-credentials-prune")
-def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision() -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision(store_type: type[RedisStateStore]) -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    states = RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     revision = states.update("doc", b"second", states.create("doc", b"first"))
     states.create("other", b"kept")
 
@@ -76,13 +80,16 @@ def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision() -> 
 
 @pytest.mark.feature("hive-credentials-prune")
 @pytest.mark.parametrize("stale", [True, False])
-def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(stale: bool) -> None:
+@pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
+def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
+    store_type: type[RedisStateStore], stale: bool
+) -> None:
     import fakeredis
 
     from scripts.events.bus import StateConflict
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    states = RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     first = states.create("doc", b"first")
     latest = states.update("doc", b"second", first)
 

@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -42,11 +39,9 @@ CREW = "9,39 * * * *"
 STALL = "5,35 * * * *"
 RESOURCES = "27,57 * * * *"
 ALWAYS = sorted([LOOP, NUDGE])
-DUTIES = sorted([SHEET, EMAIL, STALL, RESOURCES])
+DUTIES = sorted([EMAIL, STALL, RESOURCES])
 DECLARED = frozenset({"jq", "top", "kubectl"})
 WORKSTATION = {
-    SHEET: "Progress sheet cron: cd ~/scratchpad/agentihooks/sw-master/progress-sheet and run "
-    "/home/iamroot/dev/tcc-ecosystem/.venv/bin/python progress_sheet.py run.",
     EMAIL: "Progress email due check: from ~/dev/tcc-ecosystem/agentihooks run bash /home/iamroot/dev/tcc-ecosystem/"
     "agentihooks-bundle/profiles/master/.claude/skills/swarm-progress-notification-email/scripts/due_check.sh "
     "/home/iamroot/.swarm-progress-notification-email/agentihooks.",
@@ -55,11 +50,6 @@ WORKSTATION = {
     RESOURCES: "Resource check: 1) Workstation: top sampled over a few seconds, docker stats. 3) Compare with the "
     "previous check's numbers kept in the master seat scratch folder resource-check file.",
 }
-STUB = (
-    "import json, os, sys\n"
-    "from pathlib import Path\n"
-    "Path('receipt.json').write_text(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}))\n"
-)
 HOOKS = {name: getattr(seat_crons, name) for name in ("on_start", "on_stop", "on_join")}
 env, run = test_cli.env, test_cli.run
 
@@ -311,35 +301,30 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
 @pytest.mark.feature("master-seat-durable-crons")
 def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
     created()
-    script = duties(env).sheet
-    script.parent.mkdir(parents=True)
-    script.write_text("")
     state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
     state.parent.mkdir(parents=True)
     state.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
     assert run(SLUG, "start") == 0
-    assert schedules() == sorted([LOOP, NUDGE, SHEET, EMAIL])
+    assert schedules() == sorted([LOOP, NUDGE, EMAIL])
 
 
-@pytest.mark.feature("master-seat-durable-crons")
-def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.feature("progress-sheet-seat-cron-retired")
+@pytest.mark.parametrize("via", ["start", "join"])
+def test_a_present_progress_sheet_script_adds_no_progress_sheet_cron_and_cancels_a_live_one(
+    env: Env, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
     created()
-    run(SLUG, "start")
-    assert SHEET not in schedules()
-    script = duties(env).sheet
+    script = Path.home() / ".agentihooks" / "swarm" / SLUG / "master" / "progress-sheet" / "progress_sheet.py"
     script.parent.mkdir(parents=True)
     script.write_text("")
-    run(SLUG, "start")
-    assert schedules() == sorted([*ALWAYS, SHEET])
-    assert payload(SHEET).startswith(
-        f"Progress sheet (seat cron): cd {script.parent} and run {sys.executable} {script} run"
-    )
-    assert payload(SHEET).endswith("Act on anything it shows stalled. Write nothing to the operator.")
-    script.unlink()
-    capsys.readouterr()
-    run(SLUG, "start")
-    assert schedules() == sorted([*ALWAYS, SHEET])
-    assert f"keep the {SHEET} cron without {script}" in capsys.readouterr().err
+    live = [code_owned(SHEET, "Progress sheet (seat cron): run it"), by_hand(SHEET, SLAVE_SEAT, seat_crons.OWNER)]
+    if via == "start":
+        assert run(SLUG, "start") == 0
+    else:
+        SeatRegistry(env[0].redis).occupy(SEAT, FRONT, 1)
+        join(env, monkeypatch, FRONT)
+    assert schedules() == ALWAYS
+    assert [seat_crons.scheduler(SLUG).get(cron).state for cron in live] == ["cancelled", "cancelled"]
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -464,11 +449,10 @@ def duties(env: Env) -> seat_crons.Place:
 
 
 def migrated(where: seat_crons.Place) -> None:
-    """The duty payloads activation copies to a new host: the sheet script, the stall plan, the resource readings and
-    an enabled email state."""
-    for path in (where.sheet, where.stall, where.resources, where.email):
+    """The duty payloads activation copies to a new host: the stall plan, the resource readings and an enabled email
+    state."""
+    for path in (where.stall, where.resources, where.email):
         path.parent.mkdir(parents=True, exist_ok=True)
-    where.sheet.write_text("")
     where.stall.write_text("1. Measure done tasks against added tasks.\n")
     where.resources.write_text("")
     where.email.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
@@ -489,7 +473,6 @@ def test_place_resolves_the_duty_payloads_under_the_agentihooks_home(env: Env) -
     created()
     where = seat_crons.place(env[0].config(SLUG), Path("/fresh"))
     folder = Path("/fresh/.agentihooks/swarm/sw/master")
-    assert where.sheet == folder / "progress-sheet" / "progress_sheet.py"
     assert (where.stall, where.readings) == (folder / "stall-plan.md", folder / "stall-readings.log")
     assert where.resources == folder / "resource-check.log"
     assert where.email == Path("/fresh/.swarm-progress-notification-email/repo/state.json")
@@ -513,7 +496,7 @@ def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
     assert schedules() == sorted([*ALWAYS, *DUTIES])
     assert {view["expression"]: view["id"] for view in aimed() if view["expression"] in kept} == kept
     where = duties(env)
-    for expression, lacked in ((SHEET, where.sheet), (EMAIL, f"an enabled {where.email}"), (STALL, where.stall)):
+    for expression, lacked in ((EMAIL, f"an enabled {where.email}"), (STALL, where.stall)):
         assert f"warning: the master seat crons of sw keep the {expression} cron without {lacked}" in err
     assert f"warning: the master seat crons of sw keep the {RESOURCES} cron without {where.resources}" in err
 
@@ -544,23 +527,6 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         assert str(Path.home()) in text
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
-
-
-@pytest.mark.feature("master-seat-duties-portable")
-def test_the_placed_sheet_command_runs_the_per_swarm_script_with_the_released_interpreter(env: Env) -> None:
-    created()
-    where = duties(env)
-    where.sheet.parent.mkdir(parents=True)
-    where.sheet.write_text(STUB)
-    run(SLUG, "start")
-    found = re.search(r"cd (\S+) and run (\S+) (\S+) run;", payload(SHEET))
-    assert found is not None
-    folder, python, script = found.groups()
-    assert (Path(folder), python, Path(script)) == (where.sheet.parent, sys.executable, where.sheet)
-    subprocess.run([python, script, "run"], cwd=folder, check=True, timeout=60)
-    receipt = json.loads((where.sheet.parent / "receipt.json").read_text())
-    assert receipt["argv"] == ["run"]
-    assert Path(receipt["cwd"]).resolve() == where.sheet.parent.resolve()
 
 
 @pytest.mark.feature("master-seat-duties-portable")

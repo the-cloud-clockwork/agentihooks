@@ -1,0 +1,11 @@
+{
+  "id": "scheduler-atomic-state",
+  "origin": "inventory",
+  "behaviour": "Scheduler writes compare the target field revision in a single Redis script. Changes to other fields do not cause conflicts. History, row encoding and projections remain readable by existing clients and all non-scheduler stores keep their existing transaction path.",
+  "seam": "scripts.events.redis_state.AtomicStateStore and scripts.events.scheduler_state.open_scheduler_state",
+  "tests": [
+    "tests/events/test_atomic_scheduler_state.py::test_another_writer_changing_the_bucket_cannot_starve_one_document",
+    "tests/events/test_atomic_scheduler_state.py::test_atomic_writes_preserve_row_bytes_projections_and_deletion",
+    "tests/events/test_atomic_scheduler_state.py::test_only_scheduler_constructors_choose_the_atomic_store"
+  ]
+}

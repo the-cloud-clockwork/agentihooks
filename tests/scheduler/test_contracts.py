@@ -1,11 +1,16 @@
 import logging
 import re
+import time
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from tests.scheduler import leases
+
+if TYPE_CHECKING:
+    from scripts.scheduler.core import Scheduler
 
 pytestmark = pytest.mark.unit
 
@@ -19,14 +24,14 @@ def scheduler():
     return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
 
 
-def test_default_clock_and_machine_namespace(monkeypatch):
+def test_default_clock_and_machine_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     from hooks._redis import redis_key
     from scripts.scheduler import core
     from scripts.scheduler.slots import InboxSlot
 
-    monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: 100))
+    monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: 100, monotonic=time.monotonic, sleep=time.sleep))
     monkeypatch.setattr(core, "socket", SimpleNamespace(gethostname=lambda: "default-machine"))
     redis = fakeredis.FakeRedis(decode_responses=True)
     scheduler = core.Scheduler(RedisStateStore(redis, "scheduler"))
@@ -322,11 +327,13 @@ def test_timer_refuses_invalid_entries(scheduler, options, message):
         scheduler.timer(**values)
 
 
-def test_stopwatch_default_clock_and_negative_limit(monkeypatch, scheduler):
+def test_stopwatch_default_clock_and_negative_limit(monkeypatch: pytest.MonkeyPatch, scheduler: "Scheduler") -> None:
     from scripts.scheduler import core
 
     clock = [100]
-    monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr(
+        core, "time", SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic, sleep=time.sleep)
+    )
     watch = scheduler.stopwatch(owner="operator", payload="limit", limit=10)
     watch.start(now=100)
     clock[0] = 104
@@ -339,10 +346,12 @@ def test_stopwatch_default_clock_and_negative_limit(monkeypatch, scheduler):
         scheduler.stopwatch(owner="operator", payload="limit", limit=-1)
 
 
-def test_cron_requires_five_fields_and_uses_the_default_clock(monkeypatch, scheduler):
+def test_cron_requires_five_fields_and_uses_the_default_clock(
+    monkeypatch: pytest.MonkeyPatch, scheduler: "Scheduler"
+) -> None:
     from scripts.scheduler import core
 
-    monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: 0))
+    monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: 0, monotonic=time.monotonic, sleep=time.sleep))
     assert scheduler.cron(owner="operator", payload="tick", expression="* * * * *").record["due"] == 60
     with pytest.raises(ValueError, match="^a cron expression needs five fields$"):
         scheduler.cron(owner="operator", payload="tick", expression="* * * * * *")

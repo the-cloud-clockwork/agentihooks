@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from io import StringIO
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -17,6 +18,25 @@ SETTINGS = (
 )
 REQUIRED = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL")
 SCOPED = "AGENTIHOOKS_BUS_SCOPED"
+
+
+def persist_deployment(home: Path) -> bool:
+    from scripts.swarm.probe import ROOT
+
+    path = home / auth.ENV_FILE
+    if not path.is_file():
+        return False
+    text = path.read_text()
+    saved = dotenv_values(stream=StringIO(text), interpolate=False)
+    member = saved.get("AGENTIHOOKS_HIVE_ID")
+    if not member or member == ROOT or "AGENTIHOOKS_DEPLOYMENT" in saved:
+        return False
+    with path.open("r+") as stream:
+        stream.seek(0, 2)
+        if not text.endswith("\n"):
+            stream.write("\n")
+        stream.write("AGENTIHOOKS_DEPLOYMENT=distributed\n")
+    return True
 
 
 def save(home: Path, url: str, grant: dict, settings: Mapping[str, str]) -> Path:

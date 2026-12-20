@@ -1245,3 +1245,152 @@ def test_failed_master_cleanup_retries_after_restart_and_expiry_without_spawning
         {"pane_id": "w5M:p3VA"},
     )
     assert launch.herdr.spawn.call_count == 1
+
+
+@pytest.mark.feature("hive-command-freshness")
+def test_a_reap_rechecks_the_name_after_an_agent_is_adopted(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import Ack, CommandOrder
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+
+    name = "master@323133-1638"
+    order = CommandOrder(f"reap:{name}", "reap", name=name)
+    setup.orders.command("host", order)
+    setup.store.create(SwarmConfig("adopted", "agentihooks", 1, 0))
+    setup.store.put_agent("adopted", AgentRecord(name, "master", ""))
+    assert setup.consumer.poll_commands() == 1
+    setup.runtime.herdr.reap_name.assert_not_called()
+    assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "recorded")
+    assert not setup.redis.xrange(setup.orders.commands("host"))
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("action", ["reap", "retire"])
+def test_a_fifteen_minute_old_command_expires_without_touching_the_session(setup: SimpleNamespace, action: str) -> None:
+    from scripts.hive.orders import Ack, CommandOrder
+    from scripts.swarm import lease
+
+    agent = setup.agent
+    order = CommandOrder("late", action, "fixture", agent.name, agent.execution_id, agent.generation)
+    if action == "reap":
+        order = CommandOrder("late", "reap", name="unrecorded")
+    sent = lease.now_ms(setup.store) - 900_000
+    setup.redis.xadd(setup.orders.commands("host"), {"order": order.encode()}, id=f"{sent}-17")
+    assert setup.consumer.poll_commands() == 1
+    setup.runtime.herdr.reap_name.assert_not_called()
+    setup.runtime.terminate.assert_not_called()
+    receipt = setup.orders.launch_receipt("host", "fixture", agent.execution_id, agent.generation)
+    assert not setup.redis.hexists(receipt, "retired")
+    assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "expired")
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("state", [None, "ended", "finished"])
+def test_a_fresh_stray_or_ended_generation_can_still_be_reaped(setup: SimpleNamespace, state: str | None) -> None:
+    from scripts.hive.orders import Ack, CommandOrder
+    from scripts.swarm.store import AgentRecord
+
+    name = "engineer@323133-0007"
+    if state:
+        setup.store.put_agent("fixture", AgentRecord(name, "eng", "old", state=state))
+    order = CommandOrder(f"reap:{name}", "reap", name=name)
+    setup.orders.command("host", order)
+    setup.runtime.herdr.reap_name.return_value = True
+    assert setup.consumer.poll_commands() == 1
+    setup.runtime.herdr.reap_name.assert_called_once_with(name)
+    assert setup.orders.command_ack("host", order.id) == Ack("done", {})
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("age,expected", [(90_000, "done"), (90_001, "failed")])
+def test_command_age_uses_the_stream_clock_at_execution(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, age: int, expected: str
+) -> None:
+    from scripts.hive import registry
+    from scripts.hive.orders import COMMAND_LIVE_MS, CommandOrder
+    from scripts.swarm import lease
+
+    assert COMMAND_LIVE_MS == registry.LIVE_MS == 90_000
+    order = CommandOrder("edge", "reap", name="gone")
+    setup.redis.xadd(setup.orders.commands("host"), {"order": order.encode()}, id="1000000-1")
+    server = 1_000_000 + age
+    monkeypatch.setattr(setup.redis, "time", lambda: (server // 1000, (server % 1000) * 1000 + 999))
+    monkeypatch.setattr(lease, "now_ms", lambda store: server + (900_000 if expected == "done" else -900_000))
+    setup.runtime.herdr.reap_name.return_value = True
+    assert setup.consumer.poll_commands() == 1
+    assert setup.orders.command_ack("host", order.id).status == expected
+    assert setup.runtime.herdr.reap_name.called is (expected == "done")
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("reason", ["recorded", "expired"])
+def test_a_refused_reap_allows_a_fresh_judgement_with_the_same_id(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    from scripts.hive.orders import Ack, CommandOrder
+    from scripts.hive.reports import Reports
+    from scripts.swarm.runtime import HerdrRuntime
+
+    runtime = HerdrRuntime()
+    monkeypatch.setattr(runtime, "hive", Reports(setup.redis))
+    order = CommandOrder("again", "reap", name="stray")
+    receipt = setup.orders.command_receipt("host", order.id)
+    setup.redis.hset(receipt, mapping={"sent": "1", "ack": Ack("failed", {}, reason).encode()})
+    assert not runtime._order("host", order, order.name)
+    assert reason in runtime.refusals[order.name]["refusal"]
+    assert not setup.redis.exists(receipt)
+    assert not runtime._order("host", order, order.name)
+    setup.runtime.herdr.reap_name.return_value = True
+    assert setup.consumer.poll_commands() == 1
+    assert runtime._order("host", order, order.name)
+    setup.runtime.herdr.reap_name.assert_called_once_with(order.name)
+
+
+@pytest.mark.feature("hive-command-freshness")
+def test_a_retire_cannot_follow_a_reopened_session_or_another_name(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import Ack, CommandOrder
+    from scripts.swarm import lease
+
+    agent = setup.agent
+    order = CommandOrder("retire", "retire", "fixture", agent.name, agent.execution_id, agent.generation)
+    assert setup.consumer.command(replace(order, name="another")) == Ack("failed", {}, "identity")
+    now = lease.now_ms(setup.store)
+    setup.redis.xadd(setup.orders.commands("host"), {"order": order.encode()}, id=f"{now - 1000}-0")
+    setup.store.put_agent("fixture", replace(agent, launched_at=now))
+    assert setup.consumer.poll_commands() == 1
+    setup.runtime.terminate.assert_not_called()
+    assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "recorded")
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("reason", ["recorded", "expired"])
+def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamespace, reason: str) -> None:
+    from scripts.hive.launch import HiveLaunch
+    from scripts.hive.orders import Ack
+
+    launch = HiveLaunch(setup.store, "fixture", setup.held, Mock())
+    receipt = setup.orders.command_receipt("host", f"reap:{setup.agent.name}:{setup.order.execution_id}")
+    setup.redis.hset(receipt, mapping={"sent": "1", "ack": Ack("failed", {}, reason).encode()})
+    launch.reap(setup.order, setup.agent)
+    assert not setup.redis.exists(receipt)
+    assert not setup.redis.xrange(setup.orders.commands("host"))
+    launch.reap(setup.order, setup.agent)
+    assert len(setup.redis.xrange(setup.orders.commands("host"))) == 1
+
+
+@pytest.mark.feature("hive-command-freshness")
+def test_a_multi_execution_reap_checks_all_generations_before_touching_any_target(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import FOREIGN, RECORDED, CommandOrder
+
+    old = setup.agent
+    setup.store.put_agent("fixture", replace(old, state="ended"))
+    active = setup.store.start_execution("fixture", replace(old, execution_id="", generation=0), old.execution_id)
+    prefix = f"reap:{old.name}:{old.execution_id}:{old.generation},"
+    order = CommandOrder(f"{prefix}{active.execution_id}:{active.generation}", "reap", name=old.name)
+    assert setup.consumer.command(order) == RECORDED
+    assert setup.consumer.command(replace(order, id=f"{prefix}{active.execution_id}:999")) == FOREIGN
+    assert setup.consumer.command(replace(order, id=f"{prefix}unknown:1")) == FOREIGN
+    setup.runtime.terminate.assert_not_called()
+    setup.runtime.herdr.reap_name.assert_not_called()
+    for agent in (old, active):
+        receipt = setup.orders.launch_receipt("host", "fixture", agent.execution_id, agent.generation)
+        assert not setup.redis.hexists(receipt, "retired")

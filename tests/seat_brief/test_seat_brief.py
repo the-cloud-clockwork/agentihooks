@@ -286,7 +286,7 @@ def test_a_store_failure_prints_the_error_and_exits_one(
 
     monkeypatch.setattr(sources, "connect", down)
 
-    assert seat_brief.main(["brief"], SEATED) == 1
+    assert seat_brief.main(["notes"], SEATED) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -304,7 +304,7 @@ def test_a_redis_error_while_reading_prints_the_error_and_exits_one(
 
     monkeypatch.setattr(sources, "connect", refused)
 
-    assert seat_brief.main(["brief"], SEATED) == 1
+    assert seat_brief.main(["notes"], SEATED) == 1
 
     assert capsys.readouterr().err == "seat brief: Connection refused\n"
 

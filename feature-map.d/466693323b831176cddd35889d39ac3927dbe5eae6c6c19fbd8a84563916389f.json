@@ -1,0 +1,9 @@
+{
+  "id": "process-timer-missing-row",
+  "origin": "inventory",
+  "behaviour": "If the scheduled row disappears before start or during a wait, the local clock finishes the remaining interval and the next wait still tries the scheduler.",
+  "seam": "scripts.scheduler.process_timer.wait, Timer._rang and Timer.__init__",
+  "tests": [
+    "tests/scheduler/test_wait_outage.py::test_a_timer_that_vanishes_cannot_shorten_a_process_wait"
+  ]
+}

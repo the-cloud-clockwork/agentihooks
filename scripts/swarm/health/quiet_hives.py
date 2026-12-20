@@ -9,10 +9,10 @@ KIND = "quiet hive"
 THRESHOLD = f"no heartbeat for {registry.QUIET_MS // MINUTE_MS} minutes"
 
 
-def findings(redis: Any, now_ms: int) -> list[Finding]:
+def findings(redis: Any, now_ms: int, hives: list[dict[str, Any]] | None = None) -> list[Finding]:
     """Return a finding for each non ephemeral hive whose last heartbeat is older than the registry quiet window."""
     found: list[Finding] = []
-    for record in registry.hives(redis):
+    for record in registry.hives(redis) if hives is None else hives:
         if record.get("ephemeral") == "yes" or not registry.quiet(record, now_ms):
             continue
         minutes: int = (now_ms - record["heartbeat_at"]) // MINUTE_MS

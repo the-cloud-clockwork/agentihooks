@@ -336,3 +336,74 @@ def test_join_places_the_ca_delivered_by_the_hub(invitation, monkeypatch):
     assert len(placed) == 1
     assert placed[0][:2] == (home, "delivered CA")
     assert placed[0][2] is os.environ
+
+
+@pytest.mark.feature("member-hive-session-deployment")
+@pytest.mark.parametrize("newline", ["", "\n"])
+def test_a_fresh_herdr_session_loads_the_member_deployment_after_daemon_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, newline: str
+) -> None:
+    import subprocess
+    import sys
+    from typing import NoReturn
+
+    from scripts.hive import daemon, join
+
+    home = tmp_path / "member"
+    member = "fixture-member"
+    url = "redis://member.example.test/0"
+    original = f"AGENTIHOOKS_HIVE_ID={member}\nAGENTIHOOKS_HIVE_REDIS_URL={url}{newline}"
+    path = auth.write_private(home / auth.ENV_FILE, original)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
+    monkeypatch.setenv("SWARM_HIVE_ID", "root")
+    daemon._persist_deployment()
+    assert path.read_text() == original
+    monkeypatch.delenv("SWARM_HIVE_ID")
+    monkeypatch.setattr(daemon, "fill_operator_env", lambda: None)
+    monkeypatch.setattr(daemon, "carry_lab", lambda environ: None)
+    monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
+
+    def connecting() -> NoReturn:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(connecting)
+    assert path.read_text() == original.rstrip("\n") + "\nAGENTIHOOKS_DEPLOYMENT=distributed\n"
+    assert path.stat().st_mode & 0o777 == 0o600
+    modified = path.stat().st_mtime_ns
+    assert not join.persist_deployment(home)
+    assert path.stat().st_mtime_ns == modified
+    command = (
+        "import os; import hooks.config; from scripts.swarm import store; from scripts.scheduler.core import bucket; "
+        "print(os.environ['AGENTIHOOKS_DEPLOYMENT'], store.redis_url(os.environ), bucket())"
+    )
+    env = {"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(home)}
+    result = subprocess.check_output([sys.executable, "-c", command], env=env, text=True)
+    assert result.strip() == f"distributed {url} scheduler-{member}"
+    env["AGENTIHOOKS_DEPLOYMENT"] = "local"
+    result = subprocess.check_output([sys.executable, "-c", command], env=env, text=True)
+    assert result.split()[0] == "local"
+    assert result.split()[-1] == "scheduler"
+
+
+@pytest.mark.feature("member-hive-session-deployment")
+@pytest.mark.parametrize(
+    "saved",
+    [
+        "",
+        "AGENTIHOOKS_HIVE_ID=root\n",
+        "AGENTIHOOKS_HIVE_ID=\n",
+        "AGENTIHOOKS_HIVE_ID=member\nAGENTIHOOKS_DEPLOYMENT=compose\n",
+        "AGENTIHOOKS_HIVE_ID=member\nAGENTIHOOKS_DEPLOYMENT=local\n",
+    ],
+)
+def test_deployment_migration_skips_root_and_explicit_modes(tmp_path: Path, saved: str) -> None:
+    from scripts.hive import join
+
+    path = tmp_path / auth.ENV_FILE
+    assert not join.persist_deployment(tmp_path)
+    assert not path.exists()
+    path.write_text(saved + "AGENTIHOOKS_HIVE_REDIS_URL=redis://example.test/0\n")
+    before = path.read_bytes()
+    assert not join.persist_deployment(tmp_path)
+    assert path.read_bytes() == before

@@ -457,6 +457,7 @@ def test_a_lost_hive_marks_its_executions_unknown_not_dead(remote):
 
 
 LOST = 10 * 60_000
+QUIET = 60 * 60_000
 NOW = 10**9
 
 
@@ -497,12 +498,13 @@ def test_an_unreadable_hive_record_holds_its_workers(remote):
 @pytest.mark.parametrize(
     ("age", "beat", "until", "retired"),
     [
-        (LOST + 1, None, None, True),
-        (LOST + 1, LOST + 1, None, True),
-        (LOST + 1, LOST, None, False),
-        (LOST + 1, None, NOW, True),
-        (LOST + 1, None, NOW + 1, False),
-        (LOST, None, None, False),
+        (QUIET + 1, None, None, True),
+        (QUIET + 1, LOST + 1, None, True),
+        (QUIET + 1, LOST, None, False),
+        (QUIET + 1, None, NOW, True),
+        (QUIET + 1, None, NOW + 1, False),
+        (QUIET, None, None, False),
+        (LOST + 1, None, None, False),
         (None, None, None, False),
     ],
 )
@@ -544,6 +546,80 @@ def test_tick_retires_workers_of_a_hive_that_stopped_reporting(remote, age, beat
         assert actions == ([] if reopened else [f"could not retire {remote.agent.name}, retrying next tick"])
         assert [(a.name, a.state) for a in remote.store.agents("fixture")] == [(remote.agent.name, SUSPECT)]
         assert remote.store.claimant("fixture", "task") == remote.agent.name
+
+
+def _silent_pass(remote: SimpleNamespace, rows: dict[str, dict[str, str]], ledger: Mock) -> list[str]:
+    from scripts.swarm import idle
+    from scripts.tick.steps import agents as agent_steps
+
+    _beat_hive(remote, LOST + 1)
+    idle.beat(remote.redis, "fixture", remote.agent.name, idle.WORKING, NOW - LOST - 1)
+    return agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, NOW)
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+def test_a_worker_outlives_its_hive_going_silent_and_is_not_reaped_once_the_hive_lists_it_again(
+    remote: SimpleNamespace,
+) -> None:
+    from scripts.hive.orders import Orders
+    from scripts.swarm import idle, tick
+    from scripts.swarm.tick import SUSPECT
+    from scripts.tick.steps import agents as agent_steps
+
+    agent, store, runtime = remote.agent, remote.store, remote.runtime
+    store.claim("fixture", "task", agent.name, 60000)
+    rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
+    runtime.retire = Mock(return_value=True)
+    runtime.reap_name = Mock(return_value=True)
+    parsed = tick.parse(agent.name)
+    assert parsed is not None
+    config = SimpleNamespace(code=parsed.code)
+
+    silent = _silent_pass(remote, rows, Mock())
+
+    assert silent == [f"suspect {agent.name}: its runtime did not answer"]
+    assert [(a.name, a.state) for a in store.agents("fixture")] == [(agent.name, SUSPECT)]
+    assert agent_steps._strays("fixture", config, store, runtime) == []
+
+    _publish(remote)
+    _beat_hive(remote, 0)
+    later = NOW + 60_000
+    idle.beat(remote.redis, "fixture", agent.name, idle.WORKING, later)
+    back = agent_steps._reap("fixture", store, Mock(), runtime, rows, later)
+
+    assert back == []
+    assert agent.name in runtime.live_names()
+    assert agent_steps._strays("fixture", config, store, runtime) == []
+    assert [(a.name, a.state) for a in store.agents("fixture")] == [(agent.name, "working")]
+    assert store.claimant("fixture", "task") == agent.name
+    assert not store.names.entry(agent.name)["retired_at"]
+    runtime.retire.assert_not_called()
+    runtime.reap_name.assert_not_called()
+    assert remote.redis.xlen(Orders(remote.redis).commands(HIVE)) == 0
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+def test_a_worker_its_silent_hive_reports_gone_on_return_is_still_retired(remote: SimpleNamespace) -> None:
+    from scripts.tick.steps import agents as agent_steps
+
+    agent, store = remote.agent, remote.store
+    store.claim("fixture", "task", agent.name, 60000)
+    rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
+    ledger = Mock()
+    ledger.update_task.return_value = {"state": "open", "claimed_by": ""}
+    remote.runtime.retire = Mock(return_value=True)
+    _silent_pass(remote, rows, ledger)
+
+    _publish(remote)
+    report = json.loads(remote.redis.get(remote.reports.key(HIVE)))
+    report.update(pane_ids=[], process_namespace="theirs")
+    remote.redis.set(remote.reports.key(HIVE), json.dumps(report))
+    _beat_hive(remote, 0)
+    actions = agent_steps._reap("fixture", store, ledger, remote.runtime, rows, NOW + 60_000)
+
+    assert actions == [f"retired {agent.name}: its hive pane is gone, task task reopened"]
+    assert store.agents("fixture") == []
+    assert store.names.entry(agent.name)["retired_at"]
 
 
 @pytest.mark.parametrize(
@@ -595,7 +671,7 @@ def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(
     monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=True))
     remote.agent = replace(remote.agent, state=SUSPECT)
     remote.store.put_agent("fixture", remote.agent)
-    _beat_hive(remote, LOST + 1)
+    _beat_hive(remote, QUIET + 1)
     remote.store.claim("fixture", "task", remote.agent.name, 60000)
     pr_url = "https://github.com/o/r/pull/1"
     row = {"state": "pr", "claimed_by": remote.agent.name, "pr_url": pr_url, "awaiting": ready.AWAITING}
@@ -624,7 +700,7 @@ def test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request
     monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=False))
     remote.agent = replace(remote.agent, state=SUSPECT)
     remote.store.put_agent("fixture", remote.agent)
-    _beat_hive(remote, LOST + 1)
+    _beat_hive(remote, QUIET + 1)
     remote.store.claim("fixture", "task", remote.agent.name, 60000)
     pr_url = "https://github.com/o/r/pull/1"
     ready.save(remote.store, "fixture", "task", {"url": pr_url, "agent": remote.agent.name})
@@ -1034,6 +1110,60 @@ def test_retire_goes_through_a_hive_order(remote):
     assert Orders(remote.redis).command(HIVE, order) == Ack("done", agent.runtime_target)
 
 
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("remote", [{"target": {}}], indirect=True)
+def test_retire_reaches_the_holder_of_an_unfinished_execution_without_a_host_target(remote: SimpleNamespace) -> None:
+    from scripts.hive.orders import Consumer
+    from scripts.swarm_v2.runtime.base import LOCAL, Outcome, Status
+
+    _publish(remote)
+    agent = remote.agent
+    assert remote.runtime.remote(agent) == ""
+    assert agent.state == "working"
+    assert not remote.runtime.retire(agent)
+    (sent,) = _sent(remote.redis)
+    assert (sent["action"], sent["execution_id"], sent["generation"]) == (
+        "retire",
+        agent.execution_id,
+        agent.generation,
+    )
+    hive = Mock()
+    hive.terminate.return_value = Outcome("terminate", Status.OK, LOCAL)
+    assert Consumer(remote.redis, HIVE, hive).poll_commands() == 1
+    retired = hive.terminate.call_args.args[0]
+    assert (retired.name, retired.execution_id, retired.generation) == (
+        agent.name,
+        agent.execution_id,
+        agent.generation,
+    )
+    hive.herdr.reap_name.assert_not_called()
+    assert remote.runtime.retire(agent)
+
+
+@pytest.mark.feature("hive-command-freshness")
+@pytest.mark.parametrize("replaced", [True, False])
+def test_retire_of_a_legacy_record_only_reaches_the_listed_launch(remote: SimpleNamespace, replaced: bool) -> None:
+    from scripts.hive.orders import Consumer
+    from scripts.swarm.store import AgentRecord
+    from scripts.swarm_v2.runtime.base import LOCAL, Outcome, Status
+
+    agent = AgentRecord("master@abcdef-1234", "master", "master", seat="master@fixture", pane_id=PANE, started_at=15)
+    remote.store.put_agent("fixture", agent)
+    remote.agent = agent
+    _publish(remote)
+    assert not remote.runtime.retire(agent)
+    (sent,) = _sent(remote.redis)
+    assert (sent["action"], sent["pane_id"], sent["launched_at"]) == ("retire", PANE, 15)
+    if replaced:
+        remote.store.put_agent("fixture", replace(agent, started_at=16))
+    hive = Mock()
+    hive.terminate.return_value = Outcome("terminate", Status.OK, LOCAL)
+    assert Consumer(remote.redis, HIVE, hive).poll_commands() == 1
+    assert hive.terminate.call_count == (0 if replaced else 1)
+    hive.herdr.reap_name.assert_not_called()
+    assert remote.runtime.retire(agent) is not replaced
+
+
 @pytest.mark.feature("hive-retire-absence")
 @pytest.mark.parametrize("evidence", ["heartbeat", "member"])
 @pytest.mark.parametrize("remote", [{"launched_at": 5_000}], indirect=True)
@@ -1231,7 +1361,21 @@ def test_a_hive_takes_a_nudge_order_exactly_when_the_controller_sends_it_there(
     assert runtime.command.called is accepted
 
 
-def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
+@pytest.mark.feature("swarm-nudges-hub-admitted-workers-through-their-hive")
+def test_a_nudge_the_hive_cannot_type_answers_failed_with_the_runtime_reason(remote: SimpleNamespace) -> None:
+    from scripts.hive.orders import FAILED, Ack, Consumer
+    from scripts.swarm.runtime import _command
+    from scripts.swarm_v2.runtime.base import LOCAL, Outcome, Status
+
+    agent = remote.agent
+    runtime = Mock()
+    runtime.command.return_value = Outcome("command", Status.REFUSED, LOCAL, detail="pane gone")
+    ack = Consumer(remote.redis, HIVE, runtime).command(_command("nudge", agent, "check your task"))
+    assert ack == Ack(FAILED, agent.runtime_target, "pane gone")
+    assert runtime.command.call_args.args[1] == "check your task"
+
+
+def test_pane_naming_and_stray_reaping_are_hive_orders(remote: SimpleNamespace) -> None:
     from scripts.hive.orders import Consumer, Orders
 
     _publish(remote)
@@ -1246,9 +1390,11 @@ def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
     hive.herdr.reap_name.return_value = True
     assert Consumer(remote.redis, HIVE, hive).poll_commands() == 2
     assert hive.herdr.name_pane.call_args.args[0].execution_id == agent.execution_id
-    hive.herdr.reap_name.assert_called_once_with(agent.name)
+    hive.herdr.reap_name.assert_not_called()
+    hive.terminate.assert_not_called()
     assert runtime.name_pane(agent) is True
-    assert runtime.reap_name(agent.name) is True
+    assert runtime.reap_name(agent.name) is False
+    assert "recorded" in runtime.refusal(agent)["refusal"]
     assert not remote.redis.exists(
         Orders(remote.redis).command_receipt(HIVE, f"reap:{agent.name}:{agent.execution_id}:{agent.generation}")
     )
@@ -1256,23 +1402,33 @@ def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
     assert len(remote.redis.xrange(Orders(remote.redis).commands(HIVE))) == 1
 
 
-def test_a_failed_name_reap_does_not_answer_a_reap_of_the_same_name_for_a_new_execution(remote):
-    from scripts.hive.orders import Consumer, Orders
+def test_a_failed_name_reap_does_not_answer_a_reap_of_the_same_name_for_a_new_execution(
+    remote: SimpleNamespace,
+) -> None:
+    from scripts.hive.orders import Ack, Consumer, Orders
+    from scripts.swarm_v2.runtime.base import LOCAL, Outcome, Status
 
     _publish(remote)
     runtime, agent = remote.runtime, remote.agent
-    stream = Orders(remote.redis).commands(HIVE)
+    orders = Orders(remote.redis)
+    stream = orders.commands(HIVE)
     assert runtime.reap_name(agent.name) is False
     hive = Mock()
-    hive.herdr.reap_name.return_value = False
+    hive.terminate.return_value = Outcome("terminate", Status.OK, LOCAL)
     assert Consumer(remote.redis, HIVE, hive).poll_commands() == 1
-    remote.agent = replace(agent, execution_id="execution-two", generation=agent.generation + 1)
+    first = f"reap:{agent.name}:{agent.execution_id}:{agent.generation}"
+    assert orders.command_ack(HIVE, first) == Ack("failed", {}, "recorded")
+    remote.store.put_agent("fixture", replace(agent, state="ended"))
+    next_launch = replace(agent, execution_id="", generation=0, runtime_target={**agent.runtime_target, "pid": 45})
+    remote.agent = remote.store.start_execution("fixture", next_launch, agent.execution_id)
+    remote.store.put_agent("fixture", replace(remote.agent, state="ended"))
     _publish(remote)
     assert runtime.reap_name(agent.name) is False
     assert len(remote.redis.xrange(stream)) == 1
-    hive.herdr.reap_name.return_value = True
     assert Consumer(remote.redis, HIVE, hive).poll_commands() == 1
-    assert hive.herdr.reap_name.call_count == 2
+    hive.herdr.reap_name.assert_not_called()
+    hive.terminate.assert_called_once()
+    assert hive.terminate.call_args.args[0].execution_id == remote.agent.execution_id
     assert runtime.reap_name(agent.name) is True
 
 
@@ -1534,7 +1690,7 @@ def test_the_hive_retires_with_the_task_scratch_homes(remote, monkeypatch):
     assert hive.terminate.call_args.args[1] == ("/scratch/home",)
 
 
-def test_hive_command_acknowledgements_are_exact(remote):
+def test_hive_command_acknowledgements_are_exact(remote: SimpleNamespace) -> None:
     from scripts.hive.orders import Ack, CommandOrder, Consumer, Orders
 
     agent, orders = remote.agent, Orders(remote.redis)
@@ -1551,7 +1707,8 @@ def test_hive_command_acknowledgements_are_exact(remote):
     Consumer(remote.redis, HIVE, hive).poll_commands()
     assert orders.command(HIVE, unknown) == Ack("failed", {}, "unknown_action")
     assert orders.command(HIVE, named) == Ack("failed", {}, "refused")
-    assert orders.command(HIVE, reaped) == Ack("done", {})
+    assert orders.command(HIVE, reaped) == Ack("failed", {}, "recorded")
+    hive.herdr.reap_name.assert_not_called()
     assert orders.command(HIVE, failing) == Ack("failed", {}, "error: RuntimeError")
 
 

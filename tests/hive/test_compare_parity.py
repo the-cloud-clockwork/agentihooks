@@ -326,3 +326,79 @@ def test_runtime_service_names_do_not_become_shared_settings(
         {"SWARM_HIVE_001_SERVICE_HOST": "fixture", "TERM": "fixture"},
     )
     assert found["settings"] == []
+
+
+@pytest.mark.feature("hive-compare-real-gaps")
+def test_per_host_redis_urls_are_not_settings_gaps(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local = "REDIS_URL=fixture\nAGENTIHOOKS_SWARM_REDIS_URL=fixture\nBRAIN_URL=fixture\n"
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": local})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {".env": "BRAIN_URL=fixture\n"})
+    assert base["settings"] == ["BRAIN_URL"]
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-real-gaps")
+def test_host_only_names_are_not_settings_gaps(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import setup
+
+    named = "".join(f"{name}=fixture\n" for name in setup.HOST_ONLY)
+    environ = {"HOST_PATH_KEY": "/fixture/path", "HOST_LOCAL_KEY": "http://localhost:4000"}
+    base = publish_host(
+        redis,
+        tmp_path,
+        "root",
+        monkeypatch,
+        [],
+        {".env": f"{named}HOST_PATH_KEY=fixture\nHOST_LOCAL_KEY=fixture\nBRAIN_URL=fixture\n"},
+        environ,
+    )
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {".env": "BRAIN_URL=fixture\n"})
+    assert base["settings"] == ["BRAIN_URL"]
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+    assert "/fixture/path" not in json.dumps(base)
+
+
+@pytest.mark.feature("hive-compare-real-gaps")
+def test_a_name_at_its_shipped_default_is_not_a_gap_and_a_changed_one_is(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert config.SHIPPED_DEFAULTS.is_file()
+    defaults = tmp_path / "env.defaults.json"
+    defaults.write_text(json.dumps({"SHIPPED_KEY": "fixture-default", "CHANGED_KEY": "fixture-default"}))
+    monkeypatch.setattr(config, "SHIPPED_DEFAULTS", defaults)
+    environ = {"SHIPPED_KEY": "fixture-default", "CHANGED_KEY": "fixture-changed"}
+    base = publish_host(
+        redis, tmp_path, "root", monkeypatch, [], {".env": "SHIPPED_KEY=fixture\nCHANGED_KEY=fixture\n"}, environ
+    )
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["settings"] == ["CHANGED_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert "  settings missing CHANGED_KEY\n" in output
+    assert "SHIPPED_KEY" not in output
+    assert "fixture-changed" not in json.dumps(base) + output
+    assert "fixture-default" not in json.dumps(base) + output
+
+
+@pytest.mark.feature("hive-compare-real-gaps")
+def test_profile_settings_env_names_count_on_both_sides(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile = json.dumps({"env": {"PROFILE_KEY": "fixture-profile"}})
+    base = publish_host(
+        redis, tmp_path, "root", monkeypatch, [], {".env": "PROFILE_KEY=fixture\n", ".claude/settings.json": profile}
+    )
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {".claude/settings.json": profile})
+    publish_host(redis, tmp_path, "plain", monkeypatch, [], {})
+    assert base["settings"] == member["settings"] == ["PROFILE_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert "member\tequal\t" in output
+    assert "  settings missing PROFILE_KEY\n" in output
+    assert "fixture-profile" not in json.dumps(member) + output
