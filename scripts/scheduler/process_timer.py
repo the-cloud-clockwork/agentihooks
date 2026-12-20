@@ -42,7 +42,13 @@ class Timer:
         self.cancelled = Event()
         scheduler = Scheduler(state)
         self.entry = scheduler.timer(owner=PROCESS_OWNER, payload=json.dumps({"delay": delay}), delay=delay)
-        self.entry.start()
+        try:
+            self.entry.start()
+        except KeyError as exc:
+            if exc.args != (self.entry.id,):
+                raise
+            self.closed = True
+            return
         try:
             service.ensure_running()
         except BaseException:
@@ -72,7 +78,11 @@ class Timer:
     def close(self) -> None:
         if self.closed:
             return
-        self.entry.scheduler.retire(self.entry.id)
+        try:
+            self.entry.scheduler.retire(self.entry.id)
+        except KeyError as exc:
+            if exc.args != (self.entry.id,):
+                raise
         self.closed = True
 
     def __enter__(self) -> "Timer":
@@ -102,8 +112,9 @@ def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, 
                 event_state.WRITE_DEADLINE.set(end)
                 created.set_result(None)
                 try:
-                    timer.wait(max(0.0, end - time.monotonic()))
-                    finished.set_result(True)
+                    if not timer.closed:
+                        timer.wait(max(0.0, end - time.monotonic()))
+                    finished.set_result(not timer.closed)
                 finally:
                     event_state.WRITE_DEADLINE.set(time.monotonic() + CREATE_SECONDS)
         except (StateConflict, *event_state.unanswered({event_state.BACKEND_ENV: scheduler_state.backend()})):

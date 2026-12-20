@@ -192,8 +192,16 @@ def test_closing_a_timer_twice_retires_its_entry_once(state, monkeypatch):
 def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
     state: RedisStateStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from types import SimpleNamespace
+
     from scripts.swarm import controller
 
+    clock = [time.monotonic()]
+    fallback = Mock()
+    fallback.is_set.return_value = False
+    monkeypatch.setattr(process_timer, "Event", lambda: fallback)
+    monkeypatch.setattr(process_timer, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     timer_state = state
     real_timer = process_timer.Timer
     timers: list[process_timer.Timer] = []
@@ -216,6 +224,7 @@ def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
         if len(timers) == 1:
             result.entry.scheduler.run_due(now=result.entry.record["due"] + ABANDONED_S + 1)
             assert result.entry.scheduler.records() == []
+            clock[0] += 0.5
         return result
 
     monkeypatch.setattr(process_timer.service, "ensure_running", Mock(return_value=True))
@@ -230,6 +239,7 @@ def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
     assert timers[0].closed
     assert timers[1].entry.state == "cancelled"
     local_wait.assert_not_called()
+    fallback.wait.assert_called_once_with(2.0)
     assert "waiting on the local clock" not in capsys.readouterr().err
 
 

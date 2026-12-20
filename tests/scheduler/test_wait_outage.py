@@ -27,6 +27,7 @@ def test_failed_timer_waits_only_the_time_left(
     from unittest.mock import MagicMock
 
     timer = MagicMock()
+    timer.return_value.__enter__.return_value.closed = False
     clock = [10.0]
     local = Mock()
 
@@ -117,6 +118,7 @@ def test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldow
     release = threading.Event()
     closed = threading.Event()
     timer = MagicMock()
+    timer.return_value.__enter__.return_value.closed = False
     store = Mock()
     left: list[float] = []
 
@@ -157,6 +159,7 @@ def test_an_early_ring_releases_the_wait_before_close_and_only_a_failed_close_st
     cooled = threading.Event()
     original = process_timer._cooldown
     timer = MagicMock()
+    timer.return_value.__enter__.return_value.closed = False
 
     def cooldown() -> None:
         original()
@@ -191,9 +194,45 @@ def test_a_timeout_raised_inside_the_timer_starts_cooldown(monkeypatch: pytest.M
     from unittest.mock import MagicMock
 
     timer = MagicMock()
+    timer.return_value.__enter__.return_value.closed = False
     timer.return_value.__enter__.return_value.wait.side_effect = TimeoutError("store timed out")
     monkeypatch.setattr(process_timer, "Timer", timer)
     process_timer.wait(0.1)
     assert process_timer._retry_at > time.monotonic()
     process_timer.wait(0.1)
     assert timer.call_count == 1
+
+
+@pytest.mark.feature("process-timer-missing-row")
+@pytest.mark.parametrize("vanish", ["create", "start"])
+def test_a_timer_that_vanishes_cannot_shorten_a_process_wait(monkeypatch: pytest.MonkeyPatch, vanish: str) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+
+    bus = open_bus(BusConfig())
+    state = bus.state("scheduler")
+    scheduler = core.Scheduler(state)
+    removed: list[str] = []
+
+    def forget() -> None:
+        removed.extend(scheduler.document()["entries"])
+        scheduler.change(lambda document: document["entries"].clear())
+
+    if vanish == "create":
+        create = state.create
+
+        def create_then_drop(key: str, value: bytes) -> int:
+            revision = create(key, value)
+            forget()
+            return revision
+
+        monkeypatch.setattr(state, "create", create_then_drop)
+    monkeypatch.setattr(process_timer.service, "ensure_running", forget)
+    try:
+        started = time.monotonic()
+        process_timer.wait(0.2, state)
+        assert 0.2 <= time.monotonic() - started < 1
+        assert len(removed) == 1
+        assert process_timer._retry_at == 0
+    finally:
+        bus.close()
