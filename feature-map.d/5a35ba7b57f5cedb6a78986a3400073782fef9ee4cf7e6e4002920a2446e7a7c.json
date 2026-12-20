@@ -1,0 +1,9 @@
+{
+  "id": "hive-member-rejoins-the-index",
+  "origin": "inventory",
+  "behaviour": "A member hive daemon whose beat finds its hive missing from the hive index refreshes its membership through the hub, which indexes it again, and a beat that finds its record gone writes back the name and settings the record held at the previous beat instead of defaults.",
+  "seam": "scripts.hive.daemon.beat through scripts.hive.registry.beat and scripts.hive.cli.refresh_env",
+  "tests": [
+    "tests/hive/test_member_rejoin.py::test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_settings"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "hive-sweep-keeps-a-returning-hive",
+  "origin": "inventory",
+  "behaviour": "The tick's hive sweep deletes a quiet ephemeral hive's state record only through a compare and swap on the record it reads after the agent scan, and only while that record is still quiet past the window, still draining and still holds the drain the sweep acted on; a hive that beat or was undrained during the scan keeps its record, its index entry and its keys, and the sweep logs that it kept it.",
+  "seam": "scripts.hive.sweep.sweep through scripts.hive.purge.claim and scripts.hive.purge.forget",
+  "tests": [
+    "tests/tick/steps/test_hive_sweep.py::test_a_hive_that_rejoins_during_the_hosted_scan_is_not_purged"
+  ]
+}

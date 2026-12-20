@@ -147,6 +147,7 @@ SETTINGS = {
     "max-agents": ("max_agents", _cap),
     "capabilities": ("capabilities", _capabilities),
 }
+CHART = (*(field for field, _ in SETTINGS.values() if field != "draining"), "base", "registered_repos")
 
 
 def parse(pairs: list[str]) -> dict:
@@ -158,6 +159,11 @@ def parse(pairs: list[str]) -> dict:
         field, read = SETTINGS[setting]
         fields[field] = read(setting, value)
     return fields
+
+
+def settings(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The identity and settings hive set and hive create gave a record, without its drain."""
+    return {field: record[field] for field in CHART if field in record}
 
 
 def _check(record: dict) -> None:
@@ -337,16 +343,20 @@ def update(
     return record
 
 
-def beat(client: Any, hive_id: str, fields: dict[str, Any]) -> None:
+def beat(client: Any, hive_id: str, fields: dict[str, Any], restore: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Writes a heartbeat; a record that is gone is created from ``restore`` before the defaults fill the rest."""
+
     def write(stored: dict[str, Any] | None) -> dict[str, Any]:
-        merged = _healed(client, hive_id, {**_seeded(hive_id), **(stored or {}), **fields})
+        held = dict(restore or {}) if stored is None else stored
+        merged = _healed(client, hive_id, {**_seeded(hive_id), **held, **fields})
         if "link_rtt_ms" in fields:
             slow = fields["link_rtt_ms"] > LINK_SLOW_MS
             merged["link_slow_beats"] = (stored or {}).get("link_slow_beats", 0) + 1 if slow else 0
         registered = merged.get("registered_repos")
         return {**merged, "repos": sorted({*merged["repos"], *registered})} if registered else merged
 
-    _amend(client, hive_id, write)
+    written: dict[str, Any] = _amend(client, hive_id, write)
+    return written
 
 
 def register(client: Any, hive_id: str, name: str, repos: list[str]) -> None:

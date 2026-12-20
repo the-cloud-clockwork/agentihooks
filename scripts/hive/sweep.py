@@ -1,5 +1,6 @@
 """The tick's hive sweep: an ephemeral hive quiet past the registry window is drained, then its records removed."""
 
+from functools import partial
 from typing import Any
 
 from scripts.hive import hive_state, master_notice, purge, registry
@@ -11,6 +12,17 @@ REASON = "quiet past the hive sweep window"
 def swept(record: dict[str, Any], now_ms: int) -> bool:
     """An ephemeral hive that hosts no operator interface and has gone quiet is due for removal."""
     return record.get("ephemeral") == "yes" and record.get("ui") != "yes" and registry.quiet(record, now_ms)
+
+
+def latest_drain(record: dict[str, Any]) -> Any:
+    """The newest drain flag change the record keeps, or None when it keeps none."""
+    drains: list[Any] = record.get("drains") or [None]
+    return drains[-1]
+
+
+def still_due(record: dict[str, Any], now_ms: int, drain: Any) -> bool:
+    """The hive is still quiet past the window and still held by the drain the sweep acted on."""
+    return swept(record, now_ms) and record.get("draining") == "yes" and latest_drain(record) == drain
 
 
 def indexed(redis: Any) -> list[str]:
@@ -27,13 +39,17 @@ def sweep(store: Any, now_ms: int) -> list[str]:
         if record is None or not swept(record, now_ms):
             continue
         if record.get("draining") != "yes":
-            drained = registry.update(store.redis, hive_id, ["draining=yes"], drain=registry.Drain(OWNER, REASON))
-            master_notice.drained(store, hive_id, drained)
+            record = registry.update(store.redis, hive_id, ["draining=yes"], drain=registry.Drain(OWNER, REASON))
+            master_notice.drained(store, hive_id, record)
             lines.append(f"drained quiet ephemeral hive {hive_id}")
         if running := purge.hosted(store, hive_id):
             lines.append(f"kept quiet hive {hive_id} while {len(running)} agent records still run on it")
             continue
-        lines += purge.forget(store.redis, hive_id)
+        due = partial(still_due, now_ms=now_ms, drain=latest_drain(record))
+        if not purge.claim(store.redis, hive_id, due):
+            lines.append(f"kept hive {hive_id}: it beat or its drain changed while the sweep scanned its agents")
+            continue
+        lines += purge.forget(store.redis, hive_id, claimed=True)
     return lines
 
 

@@ -166,3 +166,30 @@ def test_a_hive_is_quiet_only_once_a_beat_is_older_than_the_window(beat: int | N
     """A hive without a heartbeat is never quiet; every positive beat ages past the window."""
     record = {} if beat is None else {"heartbeat_at": beat}
     assert registry.quiet(record, NOW_MS) is expected
+
+
+@pytest.mark.feature("hive-sweep-keeps-a-returning-hive")
+@pytest.mark.parametrize("rejoin", ["beat", "undrain"])
+def test_a_hive_that_rejoins_during_the_hosted_scan_is_not_purged(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, rejoin: str
+) -> None:
+    """A hive that beats or is undrained while the sweep scans its agents keeps its record and its index entry."""
+    _hive(store, "proof", "yes", QUIET_AT)
+    scan = purge.hosted
+
+    def rejoined(swarms: RedisStore, hive: str) -> list[tuple[str, AgentRecord]]:
+        if rejoin == "beat":
+            registry.beat(store.redis, hive, {"heartbeat_at": NOW_MS})
+        else:
+            registry.update(store.redis, hive, ["draining=no"], drain=registry.Drain("worker", "the worker started"))
+        return scan(swarms, hive)
+
+    monkeypatch.setattr(purge, "hosted", rejoined)
+    assert sweep.sweep(store, NOW_MS) == [
+        "drained quiet ephemeral hive proof",
+        "kept hive proof: it beat or its drain changed while the sweep scanned its agents",
+    ]
+    kept = registry.show(store.redis, "proof")
+    assert kept is not None and kept["ephemeral"] == "yes"
+    assert "proof" in hive_state.index(store.redis)
+    assert store.redis.exists(f"{registry.key('proof')}:sessions") == 1

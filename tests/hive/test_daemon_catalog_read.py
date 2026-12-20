@@ -49,10 +49,12 @@ def _drive(
         finished.append(now_ms)
         real_finished(client, hive_id, now_ms)
 
-    def record_beat(client: Any, hive_id: str, fields: dict[str, Any]) -> None:
+    def record_beat(
+        client: Any, hive_id: str, fields: dict[str, Any], restore: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         if "heartbeat_at" in fields:
             heartbeats.append(fields["heartbeat_at"])
-        real_beat(client, hive_id, fields)
+        return real_beat(client, hive_id, fields, restore)
 
     def record_poll(consumer: Consumer, *args: Any, **kwargs: Any) -> Any:
         polls.append(consumer)

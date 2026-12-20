@@ -1,5 +1,6 @@
 """The registry step of hive remove: the agents a hive still runs, and deleting every registry record it holds."""
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from scripts.hive import hive_state, registry
@@ -33,8 +34,22 @@ def recorded(redis: Any, hive: str) -> bool:
     return hive_state.read(hive_state.records(redis, hive), hive) is not None
 
 
-def forget(redis: Any, hive: str) -> list[str]:
-    """Delete every registry record of ``hive`` and unindex it, keeping its agents' wait histories under the swarm."""
+def claim(redis: Any, hive: str, due: Callable[[dict[str, Any]], bool]) -> bool:
+    """Delete the state record of ``hive`` at the revision it read, only while ``due`` still holds for that record."""
+    held: list[bool] = [False]
+
+    def change(record: dict[str, Any] | None) -> object:
+        held[0] = record is not None and due(record)
+        return None if held[0] else hive_state.KEEP
+
+    hive_state.amend(hive_state.records(redis, hive), hive, change)
+    return held[0]
+
+
+def forget(redis: Any, hive: str, claimed: bool = False) -> list[str]:
+    """Delete every registry record of ``hive`` and unindex it, keeping its agents' wait histories under the swarm.
+
+    A ``claimed`` hive already lost its state record to ``claim``; a record found now is a hive that came back."""
     found: list[str] = keys(redis, hive)
     prefix = f"{registry.key(hive)}:swarm:"
     histories: dict[str, dict[str, str]] = {
@@ -47,7 +62,9 @@ def forget(redis: Any, hive: str) -> list[str]:
             pipe.hset(target, mapping=history)
         pipe.delete(*found)
         deleted: int = pipe.execute()[-1]
-    if recorded(redis, hive):
+    if claimed:
+        deleted += 1
+    elif recorded(redis, hive):
         registry.forget(redis, hive)
         deleted += 1
     hive_state.indexed(redis, hive, False)
