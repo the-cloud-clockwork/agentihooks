@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.doctor import hive_pools
@@ -196,3 +198,22 @@ def test_hive_set_without_a_reason_records_the_hive_set_command_and_its_help_nam
     with pytest.raises(SystemExit):
         cli.main(["set", "--help"])
     assert "--reason REASON  Why the draining setting changes, kept in its history" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-set-refuses-another-hives-name")
+def test_hive_set_refuses_the_name_another_hive_holds_and_still_sets_member_ids_and_new_ids(
+    client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import auth, cli, hive_state
+
+    monkeypatch.setattr(cli, "redis_client", lambda: client)
+    member = auth.mint(client, "swarm-hive-003", "redis://hive.example:6380/2")["id"]
+
+    assert cli.main(["set", "--reason", "release roll", "swarm-hive-003", "draining=yes"]) == 1
+
+    assert f"swarm-hive-003 is the name of hive {member}; pass that id" in capsys.readouterr().err
+    assert registry.show(client, "swarm-hive-003") is None
+    assert "swarm-hive-003" not in hive_state.index(client)
+    assert cli.main(["set", "--keep", "--reason", "the worker started", member, "draining=no"]) == 0
+    assert cli.main(["set", "fresh-hive", "excluded=master"]) == 0
+    assert [registry.show(client, hive_id) is not None for hive_id in (member, "fresh-hive")] == [True, True]
