@@ -320,9 +320,9 @@ def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
     uses = job.get("uses")
     if isinstance(uses, str) and _hosted_shared(uses):
         return True
-    if uses and uses.lower() != SHARED:
-        return False
-    runner = (job.get("with") or cast(dict[Any, Any], {})).get("runs_on") if uses else job.get("runs-on")
+    if uses:
+        return uses.lower() == SHARED and _hosted((job.get("with") or cast(dict[Any, Any], {})).get("runs_on"))
+    runner = job.get("runs-on")
     return _hosted(runner) or _selector(runner, actors)
 
 

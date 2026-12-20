@@ -1,0 +1,10 @@
+{
+  "id": "runner-trust-shared-workflow-hosted-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2941",
+  "behaviour": "The runner trust gate accepts a call to the org shared reusable workflow only when its runs_on input names a GitHub hosted runner. A home lab label, or the protected actor selector that resolves to one, passed into that unrestricted shared workflow is red, because the called workflow places its job on that runner without the protected actor guard.",
+  "seam": "scripts.ci_runner_trust._trusted_runner through check",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_a_home_lab_label_never_passes_into_a_shared_reusable_workflow"
+  ]
+}

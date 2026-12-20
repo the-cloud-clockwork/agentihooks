@@ -1714,10 +1714,22 @@ SHARED_SEMGREP = "The-Cloud-Clockwork/.github/.github/workflows/semgrep-reusable
 POLICY = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
 
 
-@pytest.mark.parametrize("runner", ["ubuntu-latest", selector("anton-oss-light"), selector("anton-oss")])
-def test_shared_workflow_call_passes_with_a_hosted_or_trusted_runner_input(runner):
-    candidate = {"on": {"pull_request": {}}, "jobs": {"scan": {"uses": SHARED_SEMGREP, "with": {"runs_on": runner}}}}
+def test_shared_workflow_call_passes_with_a_hosted_runner_input():
+    candidate = {
+        "on": {"pull_request": {}},
+        "jobs": {"scan": {"uses": SHARED_SEMGREP, "with": {"runs_on": "ubuntu-latest"}}},
+    }
     assert ci_runner_trust.check({"test.yml": candidate}, POLICY) == []
+
+
+@pytest.mark.feature("runner-trust-shared-workflow-hosted-only")
+@pytest.mark.parametrize("pool", ["anton-oss-light", "anton-oss", "anton-oss-batch"])
+def test_a_home_lab_label_never_passes_into_a_shared_reusable_workflow(pool: str) -> None:
+    for runner in (pool, selector(pool)):
+        call = {"uses": SHARED_SEMGREP, "with": {"runs_on": runner}}
+        candidate = {"on": {"push": {}}, "jobs": {"scan": call}}
+        problems = ci_runner_trust.check({"test.yml": candidate}, POLICY)
+        assert len(problems) == 1 and "test.yml/scan" in problems[0]
 
 
 @pytest.mark.parametrize(
