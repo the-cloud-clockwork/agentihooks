@@ -15,6 +15,7 @@ pytestmark = pytest.mark.unit
 
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
 FOUND = (
+    "manifestos/DEVELOPMENT-MANIFESTO.md",
     "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
     "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
     "roles/expert/.claude/rules/expert-role.md",

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -7,6 +8,10 @@ from hooks import config
 from hooks.context import profile_chain
 from scripts.profiles import manifestos, sources
 from scripts.targets._common import build_persona, read_manifestos
+from tests.test_profile_render import world as world
+
+SHIPPED = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
+PACKAGE = ["CI-MANIFESTO.md", "DELIVERY-REQUIREMENTS-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
 
 
 def _bundle(tmp_path: Path) -> Path:
@@ -238,7 +243,9 @@ def test_global_install_appends_only_the_chain_manifestos(monkeypatch, tmp_path)
     assert "dev.md" not in text and "solo.md" not in text and "roles:" not in text
 
 
-def test_list_prints_the_role_by_manifesto_matrix(monkeypatch, tmp_path, capsys):
+def test_list_prints_the_role_by_manifesto_matrix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = _scoped(tmp_path)
     _clean_env(monkeypatch)
     roles = tmp_path / "roles"
@@ -250,11 +257,11 @@ def test_list_prints_the_role_by_manifesto_matrix(monkeypatch, tmp_path, capsys)
     assert manifestos.main(["list", "--bundle", str(root)]) == 0
 
     assert capsys.readouterr().out == (
-        "manifesto  Master  cicd  engineer  planner  qa\n"
-        "core.md    x       x     x         x        x\n"
-        "dev.md     -       -     x         x        -\n"
-        "guard.md   -       x     -         -        -\n"
-        "solo.md    x       -     -         -        -\n"
+        "manifesto  layer   Master  cicd  engineer  planner  qa\n"
+        "core.md    bundle  x       x     x         x        x\n"
+        "dev.md     bundle  -       -     x         x        -\n"
+        "guard.md   bundle  -       x     -         -        -\n"
+        "solo.md    bundle  x       -     -         -        -\n"
     )
 
 
@@ -296,14 +303,16 @@ def test_manifestos_read_as_utf8_under_a_latin1_locale(monkeypatch, tmp_path):
     assert config.manifesto_body(path) == "café\n"
 
 
-def test_matrix_pads_the_header_to_the_longest_manifesto_name(monkeypatch, tmp_path):
+def test_matrix_pads_the_header_to_the_longest_manifesto_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     roles = tmp_path / "roles"
     (roles / "qa").mkdir(parents=True)
     monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", roles)
     path = tmp_path / "a-long-manifesto-name.md"
     path.write_text("# Long\n")
 
-    assert manifestos.matrix([path]) == "manifesto                 qa\na-long-manifesto-name.md  x\n"
+    assert (
+        manifestos.matrix([path], {}) == "manifesto                 layer   qa\na-long-manifesto-name.md  bundle  x\n"
+    )
 
 
 def test_list_requires_a_command(capsys):
@@ -317,7 +326,9 @@ def test_list_requires_a_command(capsys):
     )
 
 
-def test_list_help_names_the_command_and_the_bundle_option(monkeypatch, capsys):
+def test_list_help_names_the_command_and_the_bundle_option(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setenv("COLUMNS", "200")
     with pytest.raises(SystemExit):
         manifestos.main(["--help"])
@@ -327,7 +338,7 @@ def test_list_help_names_the_command_and_the_bundle_option(monkeypatch, capsys):
     listing = capsys.readouterr().out.splitlines()
 
     assert top[0] == "usage: agentihooks manifestos [-h] {list} ..."
-    assert "    list      Print which package roles receive each bundle manifesto" in top
+    assert "    list      Print the layer and the package roles of each manifesto" in top
     assert "  --bundle BUNDLE  Bundle to read (default: the linked bundle)" in listing
 
 
@@ -391,3 +402,156 @@ def test_claude_persona_appends_manifestos_for_the_bundle_and_chain(monkeypatch,
     install._install_claude_persona(dirs, ["package:cicd"], bundle)
 
     assert calls == [(bundle, dirs, None, None)]
+
+
+def _package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> Path:
+    folder = tmp_path / "package-manifestos"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text(f"# Package {name}\n")
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", folder)
+    return folder
+
+
+def test_the_shipped_package_layer_resolves_with_no_bundle_by_role(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clean_env(monkeypatch)
+    monkeypatch.delenv("AGENTIHOOKS_BUNDLE_ROOT", raising=False)
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", SHIPPED)
+
+    assert _names(config._resolve_manifesto_paths()) == PACKAGE
+    assert _names(config._resolve_manifesto_paths(role="master")) == PACKAGE
+    assert _names(config._resolve_manifesto_paths(role="engineer")) == ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
+    assert _names(config._resolve_manifesto_paths(role="cicd")) == PACKAGE[:2]
+    assert _names(manifestos.paths(None, [_role("qa")])) == ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
+
+
+def test_a_bundle_stem_replaces_the_package_manifesto_and_another_stem_adds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clean_env(monkeypatch)
+    folder = _package(tmp_path, monkeypatch, "CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md")
+    root = tmp_path / "bundle"
+    (root / "manifestos").mkdir(parents=True)
+    (root / "manifestos" / "development-manifesto.md").write_text("# Bundle development\n")
+    (root / "manifestos" / "OWN.md").write_text("# Own\n")
+
+    paths = config._resolve_manifesto_paths(root)
+
+    assert paths == [
+        str(folder / "CI-MANIFESTO.md"),
+        str(root / "manifestos" / "development-manifesto.md"),
+        str(root / "manifestos" / "OWN.md"),
+    ]
+
+
+def test_the_skip_setting_and_a_profile_exclude_drop_a_package_manifesto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clean_env(monkeypatch)
+    _package(tmp_path, monkeypatch, "CI-MANIFESTO.md", "DELIVERY-REQUIREMENTS-MANIFESTO.md")
+    monkeypatch.setenv("AGENTIHOOKS_SKIP_MANIFESTO", "ci-manifesto")
+    drop = _profile(tmp_path, "drop", "manifestos:\n  exclude: [DELIVERY-REQUIREMENTS-MANIFESTO]\n")
+
+    assert _names(config._resolve_manifesto_paths()) == ["DELIVERY-REQUIREMENTS-MANIFESTO.md"]
+    assert manifestos.paths(None, [drop]) == []
+
+
+def test_the_manifesto_folder_and_path_settings_replace_only_the_bundle_layers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clean_env(monkeypatch)
+    folder = _package(tmp_path, monkeypatch, "CI-MANIFESTO.md")
+    root = _bundle(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "solo.md").write_text("# Solo\n")
+    monkeypatch.setenv("MANIFESTOS_DIR", str(other))
+
+    assert config._resolve_manifesto_paths(root) == [str(folder / "CI-MANIFESTO.md"), str(other / "solo.md")]
+
+    explicit = tmp_path / "ci-manifesto.md"
+    explicit.write_text("# Explicit\n")
+    monkeypatch.setenv("CI_MANIFESTO_PATH", str(explicit))
+
+    assert config._resolve_manifesto_paths(root) == [str(explicit)]
+
+
+def test_the_home_fallbacks_still_load_after_the_package_layer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _clean_env(monkeypatch)
+    monkeypatch.delenv("AGENTIHOOKS_BUNDLE_ROOT", raising=False)
+    folder = _package(tmp_path, monkeypatch, "CI-MANIFESTO.md")
+    legacy = Path.home() / "dev" / "tcc-ecosystem" / "documents" / "anton" / "ANTON-CORE-CI-MANIFESTO.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# Legacy\n")
+
+    assert config._resolve_manifesto_paths() == [str(legacy), str(folder / "CI-MANIFESTO.md")]
+
+    old = Path.home() / "dev" / "tcc-ecosystem" / "agentihooks-bundle" / "manifestos"
+    old.mkdir(parents=True)
+    (old / "old.md").write_text("# Old\n")
+
+    assert config._resolve_manifesto_paths() == [str(folder / "CI-MANIFESTO.md"), str(old / "old.md")]
+
+
+def test_list_prints_the_layer_of_each_manifesto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _clean_env(monkeypatch)
+    _package(tmp_path, monkeypatch, "pkg.md")
+    root = tmp_path / "bundle"
+    (root / "manifestos").mkdir(parents=True)
+    (root / "manifestos" / "core.md").write_text("# Core\n")
+    roles = tmp_path / "roles"
+    (roles / "qa").mkdir(parents=True)
+    monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", roles)
+
+    assert manifestos.main(["list", "--bundle", str(root)]) == 0
+
+    assert capsys.readouterr().out == ("manifesto  layer    qa\ncore.md    bundle   x\npkg.md     package  x\n")
+
+
+@pytest.mark.feature("package-manifestos-built-in")
+def test_the_doctrine_index_labels_package_manifesto_sections_with_their_layer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.profiles import doctrine
+
+    folder = _package(tmp_path, monkeypatch, "CI-MANIFESTO.md")
+    (folder / "CI-MANIFESTO.md").write_text("# CI Manifesto\n\n## 2. Code Only\n\nBody.\n")
+    bundle = tmp_path / "ANTON-CORE-CI-MANIFESTO.md"
+    bundle.write_text("# Core CI Manifesto\n\n## 2. Code Only\n\nBody.\n")
+
+    docs, _ = doctrine.catalogue(doctrine.Layers({}, [], {}, [bundle, folder / "CI-MANIFESTO.md"], {}, []))
+
+    assert [(doc.id, doc.description) for doc in docs] == [
+        ("ANTON-CORE-CI-MANIFESTO#preamble", "Core CI Manifesto"),
+        ("ANTON-CORE-CI-MANIFESTO#2", "2. Code Only"),
+        ("CI-MANIFESTO#preamble", "package: CI Manifesto"),
+        ("CI-MANIFESTO#2", "package: 2. Code Only"),
+    ]
+
+
+@pytest.mark.feature("package-manifestos-built-in")
+def test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import render
+
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", SHIPPED)
+    world["install"]._save_state({})
+
+    homes = {role: render.render_claude(role) for role in ("master", "engineer", "cicd")}
+    carried = {
+        role: [name for name in PACKAGE if f"<!-- manifesto: {name} -->" in (out / "CLAUDE.md").read_text()]
+        for role, out in homes.items()
+        if out is not None
+    }
+
+    assert carried == {
+        "master": PACKAGE,
+        "engineer": ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"],
+        "cicd": PACKAGE[:2],
+    }

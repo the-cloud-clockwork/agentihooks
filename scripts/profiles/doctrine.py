@@ -11,10 +11,11 @@ import shlex
 import shutil
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
+from hooks import config
 from hooks.context import profile_chain
 
 KEY = "disclosure"
@@ -30,6 +31,7 @@ FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
 SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)*")
 MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
 SUMMARY = 16
+PACKAGE_LABEL = "package: "
 CLASSES = ("start", "role", "path", "index")
 
 
@@ -252,7 +254,10 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
     aliases: dict[str, str] = {}
     for path in layers.manifestos:
         _, body = _front(path.read_bytes().decode())
-        docs += _documents(path.stem, "#", _numbered(body))
+        layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
+        docs += [
+            replace(doc, description=layer + doc.description) for doc in _documents(path.stem, "#", _numbered(body))
+        ]
         aliases.update({alias: path.stem for alias in _aliases(path.stem, body) if alias not in aliases})
     for name, path in layers.skills.items():
         _check_skill(path)

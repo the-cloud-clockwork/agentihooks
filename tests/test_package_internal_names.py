@@ -15,11 +15,16 @@ LEAKS = re.compile(
 )
 
 
+CITATIONS = re.compile(r"\bmanifesto\b|§", re.IGNORECASE)
+
+
 def internal_names(root: Path) -> dict[str, list[str]]:
+    """Every line naming something internal; the package manifestos may name manifestos and cite their sections."""
     found = {}
     for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        cited = path.relative_to(root).parts[0] == "manifestos"
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
-            if LEAKS.search(line):
+            if LEAKS.search(CITATIONS.sub(" ", line) if cited else line):
                 found.setdefault(str(path.relative_to(root)), []).append(f"{number}: {line.strip()}")
     return found
 
@@ -69,6 +74,18 @@ def test_package_scan_turns_red_on_a_planted_name(tmp_path, planted):
     (tree / "skills" / "planted.md").write_text(f"# Notes\n\nWritten for {planted}.\n")
 
     assert internal_names(tree)["skills/planted.md"] == [f"3: Written for {planted}."]
+
+
+def test_a_package_manifesto_may_cite_sections_but_names_nothing_internal(tmp_path: Path) -> None:
+    tree = tmp_path / "package"
+    shutil.copytree(PACKAGE, tree, ignore=shutil.ignore_patterns("__pycache__"))
+    (tree / "manifestos" / "planted.md").write_text("# Notes\n\nSee the CI Manifesto §2.1.\n\nWritten for anton.\n")
+    (tree / "skills" / "cited.md").write_text("# Notes\n\nSee the CI Manifesto.\n")
+
+    found = internal_names(tree)
+
+    assert found["manifestos/planted.md"] == ["5: Written for anton."]
+    assert found["skills/cited.md"] == ["3: See the CI Manifesto."]
 
 
 @pytest.mark.parametrize(

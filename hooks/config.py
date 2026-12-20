@@ -679,6 +679,17 @@ def _manifesto_files(directory: Path) -> list[Path]:
     return [path for path in directory.glob("*.md") if path.name.casefold() != "readme.md"]
 
 
+PACKAGE_MANIFESTOS = Path(__file__).resolve().parents[1] / "profiles" / "package" / "manifestos"
+
+
+def _merge_layers(layers: list[list[Path]]) -> list[Path]:
+    merged: list[Path] = []
+    for files in layers:
+        overridden = {path.stem.casefold() for path in files}
+        merged = [path for path in merged if path.stem.casefold() not in overridden] + files
+    return sorted(merged, key=lambda item: item.name.casefold())
+
+
 def _resolve_manifesto_paths(
     bundle_root: str | Path | None = None,
     role: str | None = None,
@@ -686,12 +697,15 @@ def _resolve_manifesto_paths(
     user_root: str | Path | None = None,
     shared_root: str | Path | None = None,
 ) -> list[str]:
+    from hooks.context.profile_chain import layer_root
+
+    package = _manifesto_files(PACKAGE_MANIFESTOS) if PACKAGE_MANIFESTOS.is_dir() else []
+    skip = _manifesto_skip_names()
     explicit = os.getenv("CI_MANIFESTO_PATH")
     if explicit:
         path = Path(explicit).expanduser()
-        return [str(path)] if path.is_file() else []
-    from hooks.context.profile_chain import layer_root
-
+        picked = [item for item in package if item.stem.casefold() not in skip and _receives(item, role, choice or {})]
+        return [str(item) for item in _merge_layers([picked, [path] if path.is_file() else []])]
     manifests_dir = os.getenv("MANIFESTOS_DIR")
     root = bundle_root or os.getenv("AGENTIHOOKS_BUNDLE_ROOT")
     directory = (
@@ -707,21 +721,14 @@ def _resolve_manifesto_paths(
     shared_directory = (
         layer_root(Path(shared_root).expanduser()) / "manifestos" if shared_root and not manifests_dir else None
     )
-    skip = _manifesto_skip_names()
     layers = [layer for layer in (directory, shared_directory, user_directory) if layer and layer.is_dir()]
-    if layers:
-        merged: list[Path] = []
-        for layer in layers:
-            files = _manifesto_files(layer)
-            overridden = {path.stem.casefold() for path in files}
-            merged = [path for path in merged if path.stem.casefold() not in overridden] + files
-        return [
-            str(path)
-            for path in sorted(merged, key=lambda item: item.name.casefold())
-            if path.stem.casefold() not in skip and _receives(path, role, choice or {})
-        ]
     legacy = Path.home() / "dev" / "tcc-ecosystem" / "documents" / "anton" / "ANTON-CORE-CI-MANIFESTO.md"
-    return [str(legacy)] if legacy.is_file() and legacy.stem.casefold() not in skip else []
+    bundled = [_manifesto_files(layer) for layer in layers] or [[legacy] if legacy.is_file() else []]
+    return [
+        str(path)
+        for path in _merge_layers([package, *bundled])
+        if path.stem.casefold() not in skip and _receives(path, role, choice or {})
+    ]
 
 
 def _resolve_manifesto_path() -> str:
