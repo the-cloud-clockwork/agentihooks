@@ -1284,30 +1284,34 @@ def test_scheduler_wait_returns_within_its_bound_when_the_timer_never_rings(monk
 
 
 @pytest.mark.parametrize("phase", ["construct", "wait", "retire", "wait-and-retire"])
-def test_scheduler_deadline_covers_the_complete_timer_lifecycle(monkeypatch, phase, capsys):
+def test_scheduler_deadline_covers_the_complete_timer_lifecycle(
+    monkeypatch: pytest.MonkeyPatch, phase: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     import signal
-    from unittest.mock import MagicMock, Mock
+    from types import FrameType
+    from unittest.mock import Mock
 
-    from scripts.scheduler import process_timer
+    real_sleep = time.sleep
+    finished: list[str] = []
 
-    real_sleep, finished = time.sleep, []
-    context = MagicMock()
-
-    def unowned_alarm(_signum, _frame):
+    def unowned_alarm(_signum: int, _frame: FrameType | None) -> None:
         raise AssertionError("the exporter did not install its deadline handler")
 
-    def stall(at):
+    def stall(at: str) -> None:
         if phase == at or phase == "wait-and-retire" and at in ("wait", "retire"):
             real_sleep(0.1)
             finished.append(at)
 
-    def construct(*args, **kwargs):
+    def blocking_wait(delay: float, timeout: float) -> None:
+        assert delay == trace_flush.POLL_SEC
+        assert timeout == trace_flush.POLL_LIMIT_SEC
         stall("construct")
-        return context
+        try:
+            stall("wait")
+        finally:
+            stall("retire")
 
-    context.__enter__.return_value.wait.side_effect = lambda timeout=None: stall("wait")
-    context.__exit__.side_effect = lambda *args: stall("retire")
-    monkeypatch.setattr(process_timer, "Timer", construct)
+    monkeypatch.setattr(trace_flush, "timer_wait", blocking_wait)
     monkeypatch.setattr(trace_flush, "POLL_LIMIT_SEC", 0.01)
     sleep = Mock()
     monkeypatch.setattr(trace_flush.time, "sleep", sleep)

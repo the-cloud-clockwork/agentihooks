@@ -26,13 +26,14 @@ def state(redis):
 
 
 @pytest.fixture(autouse=True)
-def quick_polls(monkeypatch):
+def quick_polls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     monkeypatch.setattr(process_timer, "POLL_S", 0.01)
 
     class BoundedEvent(threading.Event):
         polls = 0
 
-        def wait(self, timeout=None):
+        def wait(self, timeout: float | None = None) -> bool:
             self.polls += 1
             if self.polls > MAX_POLLS:
                 pytest.fail(f"still polling after {MAX_POLLS} polls")
