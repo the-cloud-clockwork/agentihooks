@@ -138,7 +138,7 @@ class NatsTarget:
         self._config = replace(config, scoped=False)
         self._loop = asyncio.new_event_loop()
         self._client = Client()
-        auth = nats_bus.auth_options(config.credentials)  # pyright: ignore[reportUnknownMemberType]
+        auth: dict[str, Any] = nats_bus.auth_options(config.credentials)  # pyright: ignore[reportUnknownMemberType]
         options: dict[str, Any] = {**nats_bus.connect_options(config), **auth}
         self._loop.run_until_complete(self._client.connect(config.url or nats_bus.DEFAULT_URL, **options))
         self._js = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
