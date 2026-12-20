@@ -26,7 +26,27 @@ def test_unread_seat_requires_brief() -> None:
     assert gate.matches(call)
     decision = gate.decide(call, ME, None)
     assert decision.allowed is False
-    assert decision.reason == "Run agentihooks seat brief before using other tools in this seated session."
+    assert decision.reason == (
+        "Run agentihooks seat brief before using other tools in this seated session. Run it alone, with no pipe, "
+        "redirect or chained command; the profile binding canary also passes only alone, exactly as its instruction "
+        "writes it."
+    )
+
+
+@pytest.mark.feature("first-read-gate")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/usr/bin/python3 -c 'import sys; sys.path.insert(0, '\"'\"'/repo'\"'\"'); from scripts.profiles.binding import "
+        'main; sys.exit(main(sys.argv[2]))\' --canary e7d285961bfe02a965604168; echo "exit=$?"',
+        "agentihooks seat brief 2>&1 | head -c 20000",
+    ],
+)
+def test_a_decorated_canary_or_brief_is_refused_with_the_bare_form_named(command: str) -> None:
+    call = Call(tool="Bash", tool_input={"command": command}, session="session-one")
+    decision = first_read.FirstRead().decide(call, ME, None)
+    assert decision.allowed is False
+    assert "Run it alone, with no pipe, redirect or chained command" in decision.reason
 
 
 @pytest.mark.feature("first-read-gate")
