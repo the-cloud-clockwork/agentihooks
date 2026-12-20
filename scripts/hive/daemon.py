@@ -197,15 +197,21 @@ def _index_hive(redis: "Redis", local_id: str) -> None:
 
 
 def _rejoin(redis: "Redis", local_id: str) -> None:
+    from redis.exceptions import ConnectionError
+
     from scripts.hive import auth, cli, hive_state
 
     if local_id in hive_state.index(redis):
         return
     try:
         with cli.refresh_lock(os.environ):
+            if local_id in hive_state.index(redis):
+                return
             cli.refresh_env(os.environ)
-    except auth.HiveError as exc:
+    except (auth.HiveError, OSError) as exc:
         print(f"hive {local_id} is missing from the hive index and its refresh failed ({exc})", file=sys.stderr)
+        return
+    raise ConnectionError(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
 
 
 def _refresh_launch_slots(redis: "Redis", executions: dict) -> None:

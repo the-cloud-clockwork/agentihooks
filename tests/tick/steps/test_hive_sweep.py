@@ -173,7 +173,8 @@ def test_a_hive_is_quiet_only_once_a_beat_is_older_than_the_window(beat: int | N
 def test_a_hive_that_rejoins_during_the_hosted_scan_is_not_purged(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, rejoin: str
 ) -> None:
-    """A hive that beats or is undrained while the sweep scans its agents keeps its record and its index entry."""
+    """A hive that beats or is undrained while the sweep scans its agents keeps its record, its index entry and no
+    drain of the sweep's own."""
     _hive(store, "proof", "yes", QUIET_AT)
     scan = purge.hosted
 
@@ -185,11 +186,33 @@ def test_a_hive_that_rejoins_during_the_hosted_scan_is_not_purged(
         return scan(swarms, hive)
 
     monkeypatch.setattr(purge, "hosted", rejoined)
-    assert sweep.sweep(store, NOW_MS) == [
-        "drained quiet ephemeral hive proof",
-        "kept hive proof: it beat or its drain changed while the sweep scanned its agents",
-    ]
-    kept = registry.show(store.redis, "proof")
-    assert kept is not None and kept["ephemeral"] == "yes"
+    lines = sweep.sweep(store, NOW_MS)
+    assert lines[0] == "drained quiet ephemeral hive proof"
+    assert lines[1] == (
+        "kept and undrained hive proof: it beat again while the sweep scanned its agents"
+        if rejoin == "beat"
+        else "kept hive proof: its record changed while the sweep scanned its agents"
+    )
+    held = registry.show(store.redis, "proof")
+    assert held is not None and (held["ephemeral"], held["draining"]) == ("yes", "no")
+    expected = (sweep.OWNER, sweep.RETURNED) if rejoin == "beat" else ("worker", "the worker started")
+    assert (held["drains"][-1]["owner"], held["drains"][-1]["reason"]) == expected
     assert "proof" in hive_state.index(store.redis)
     assert store.redis.exists(f"{registry.key('proof')}:sessions") == 1
+
+
+@pytest.mark.feature("hive-sweep-keeps-a-returning-hive")
+def test_a_claimed_purge_keeps_the_index_of_a_hive_whose_record_came_back(store: RedisStore) -> None:
+    """A hive that rejoins between the claim and the purge stays indexed; one whose record is still gone is unindexed."""
+    _hive(store, "proof", "yes", QUIET_AT)
+    assert purge.claim(store.redis, "proof", lambda record: False) is False
+    assert purge.recorded(store.redis, "proof") is True
+    assert purge.claim(store.redis, "proof", lambda record: True) is True
+    assert purge.recorded(store.redis, "proof") is False
+    registry.beat(store.redis, "proof", {"heartbeat_at": NOW_MS})
+    purge.forget(store.redis, "proof", claimed=True)
+    assert purge.recorded(store.redis, "proof") is True
+    assert "proof" in hive_state.index(store.redis)
+    assert purge.claim(store.redis, "proof", lambda record: True) is True
+    purge.forget(store.redis, "proof", claimed=True)
+    assert "proof" not in hive_state.index(store.redis)

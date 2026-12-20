@@ -67,5 +67,6 @@ def forget(redis: Any, hive: str, claimed: bool = False) -> list[str]:
     elif recorded(redis, hive):
         registry.forget(redis, hive)
         deleted += 1
-    hive_state.indexed(redis, hive, False)
+    if not (claimed and recorded(redis, hive)):
+        hive_state.indexed(redis, hive, False)
     return [f"deleted {deleted} registry records of {hive}"]

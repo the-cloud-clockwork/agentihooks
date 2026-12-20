@@ -7,6 +7,7 @@ from scripts.hive import hive_state, master_notice, purge, registry
 
 OWNER = "tick"
 REASON = "quiet past the hive sweep window"
+RETURNED = "the hive beat again during the hive sweep"
 
 
 def swept(record: dict[str, Any], now_ms: int) -> bool:
@@ -23,6 +24,18 @@ def latest_drain(record: dict[str, Any]) -> Any:
 def still_due(record: dict[str, Any], now_ms: int, drain: Any) -> bool:
     """The hive is still quiet past the window and still held by the drain the sweep acted on."""
     return swept(record, now_ms) and record.get("draining") == "yes" and latest_drain(record) == drain
+
+
+def kept(redis: Any, hive_id: str, now_ms: int) -> str:
+    """Keep a hive that changed during the scan, and lift the sweep's own drain once the hive beats again."""
+    record = registry.show(redis, hive_id)
+    if record is None:
+        return f"kept hive {hive_id}: its record was removed while the sweep scanned its agents"
+    drain: dict[str, Any] = latest_drain(record) or {}
+    if record.get("draining") == "yes" and drain.get("owner") == OWNER and not registry.quiet(record, now_ms):
+        registry.update(redis, hive_id, ["draining=no"], drain=registry.Drain(OWNER, RETURNED))
+        return f"kept and undrained hive {hive_id}: it beat again while the sweep scanned its agents"
+    return f"kept hive {hive_id}: its record changed while the sweep scanned its agents"
 
 
 def indexed(redis: Any) -> list[str]:
@@ -47,7 +60,7 @@ def sweep(store: Any, now_ms: int) -> list[str]:
             continue
         due = partial(still_due, now_ms=now_ms, drain=latest_drain(record))
         if not purge.claim(store.redis, hive_id, due):
-            lines.append(f"kept hive {hive_id}: it beat or its drain changed while the sweep scanned its agents")
+            lines.append(kept(store.redis, hive_id, now_ms))
             continue
         lines += purge.forget(store.redis, hive_id, claimed=True)
     return lines
