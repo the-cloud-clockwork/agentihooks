@@ -1,26 +1,75 @@
-"""The swarm key value stores' backend: AGENTIHOOKS_STATE_BACKEND picks Redis (the default) or the configured event bus."""
+"""The swarm key value stores' backend: AGENTIHOOKS_STATE_BACKEND picks Redis (the default) or the configured event bus.
 
+A bucket named in AGENTIHOOKS_STATE_BUS_BUCKETS is on the bus whatever the global backend, in its unscoped root KV bucket.
+"""
+
+import atexit
 import os
 from collections.abc import Mapping
-from typing import Any
+from dataclasses import replace
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, cast
 
-from .bus import StateConflict, StateStore
+from .bus import StateConflict, StateRefused, StateStore
+from .config import BusConfig
+
+if TYPE_CHECKING:
+    from .bus import Bus
+    from .nats import NatsBus
 
 BACKEND_ENV = "AGENTIHOOKS_STATE_BACKEND"
+BUS_BUCKETS_ENV = "AGENTIHOOKS_STATE_BUS_BUCKETS"
 BACKENDS = ("bus", "redis")
+PINNED = ("fencing", "counters")
+FLEET_BUCKETS = (
+    "metrics-interval",
+    "fleet-checkpoint",
+    "routing",
+    "names",
+    "operator-words",
+    "hives",
+    "hive-credentials",
+)
 
 
-def backend(environ: Mapping[str, str] = os.environ) -> str:
+def bus_buckets(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
+    listed = frozenset(name.strip() for name in (environ.get(BUS_BUCKETS_ENV) or "").split(",") if name.strip())
+    if pinned := sorted(listed.intersection(PINNED)):
+        raise ValueError(f"{BUS_BUCKETS_ENV} cannot list {', '.join(pinned)}; those buckets stay on Redis")
+    return listed
+
+
+def backend(environ: Mapping[str, str] = os.environ, bucket: str | None = None) -> str:
+    if bucket in bus_buckets(environ):
+        return "bus"
     chosen = environ.get(BACKEND_ENV) or "redis"
     if chosen not in BACKENDS:
         raise ValueError(f"unknown state backend {chosen!r}; known: {', '.join(BACKENDS)}")
     return chosen
 
 
+@lru_cache
+def _root(config: BusConfig) -> "Bus":
+    from .factory import open_bus
+
+    bus = open_bus(config)
+    atexit.register(bus.close)
+    return bus
+
+
+def _listed(bucket: str, env: Mapping[str, str]) -> StateStore:
+    config = BusConfig.from_environ(env)
+    bus = _root(replace(config, scoped=False))
+    if config.backend != "nats":
+        return bus.state(bucket)
+    return cast("NatsBus", bus).state(bucket, fleet=True)
+
+
 def open_state(bucket: str, environ: Mapping[str, str] | None = None) -> StateStore:
     env = os.environ if environ is None else environ
+    if bucket in bus_buckets(env):
+        return _listed(bucket, env)
     if backend(env) == "bus":
-        from .config import BusConfig
         from .factory import open_bus
 
         return open_bus(BusConfig.from_environ(env)).state(bucket)
@@ -33,15 +82,25 @@ def open_state(bucket: str, environ: Mapping[str, str] | None = None) -> StateSt
 
 def for_store(store: Any, bucket: str, environ: Mapping[str, str] | None = None) -> StateStore:
     env = os.environ if environ is None else environ
-    if backend(env) == "redis":
+    if backend(env, bucket) == "redis":
         from .redis_state import RedisStateStore
 
         return RedisStateStore(store.redis, bucket)
     return open_state(bucket, env)
 
 
-def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
-    if backend(environ) == "bus":
+def _backends(environ: Mapping[str, str]) -> tuple[str, ...]:
+    """The backends a call with no bucket may reach: the global one, and the bus too while any bucket is listed."""
+    chosen = backend(environ)
+    return ("redis", "bus") if chosen == "redis" and bus_buckets(environ) else (chosen,)
+
+
+def _merged(groups: list[tuple[type[BaseException], ...]]) -> tuple[type[BaseException], ...]:
+    return tuple(dict.fromkeys(error for group in groups for error in group))
+
+
+def _unavailable(chosen: str) -> tuple[type[BaseException], ...]:
+    if chosen == "bus":
         from nats.errors import Error
 
         return (Error, OSError, RuntimeError, StateConflict)
@@ -50,9 +109,12 @@ def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseExcep
     return (RedisError, OSError, StateConflict)
 
 
-def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
-    """The errors that mean the state store refused the call or never answered it."""
-    if backend(environ) == "bus":
+def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
+    return _merged([_unavailable(chosen) for chosen in _backends(environ)])
+
+
+def _unanswered(chosen: str) -> tuple[type[BaseException], ...]:
+    if chosen == "bus":
         from nats.errors import ConnectionClosedError, NoServersError
         from nats.errors import TimeoutError as BusTimeout
 
@@ -63,12 +125,25 @@ def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseExcept
     return (Refused, RedisTimeout, OSError)
 
 
-def refused(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
-    """The errors that mean the state store refused the caller's credential, which no later call can clear."""
-    if backend(environ) == "bus":
+def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
+    """The errors that mean the state store refused the call or never answered it."""
+    return _merged([_unanswered(chosen) for chosen in _backends(environ)])
+
+
+def _refused(chosen: str) -> tuple[type[BaseException], ...]:
+    if chosen == "bus":
         from nats.errors import AuthorizationError
 
         return (AuthorizationError,)
     from redis.exceptions import AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError
 
     return (AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError)
+
+
+def refused(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
+    """The errors that mean the state store refused the caller's credential, which no later call can clear.
+
+    A listed bucket's grant refusal is one of them; only a store opened through the bucket list raises it.
+    """
+    listed = (StateRefused,) if bus_buckets(environ) else ()
+    return _merged([*(_refused(chosen) for chosen in _backends(environ)), listed])

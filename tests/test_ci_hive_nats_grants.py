@@ -94,7 +94,7 @@ def _antoncore(
 MATCH = [
     "The hive member NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
     "The controller NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
-    "The ledger NATS grants match antoncore: 10 publish and 2 subscribe subjects.",
+    "The ledger NATS grants match antoncore: 15 publish and 2 subscribe subjects.",
     "The antoncore swarm-ci-lab-scheduler user grants the lab scheduler's 3 publish and 1 subscribe subjects.",
 ]
 
@@ -445,12 +445,20 @@ def test_the_controller_grants_render_the_controller_claims():
 
 def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     from scripts.events import nats
-    from scripts.hive import buckets, execution_events, presence
+    from scripts.hive import buckets, execution_events, hive_state, presence
     from scripts.hub import hive_loss, lease, pulls, reconciler, runner, slots, timers
     from scripts.inbox import migration
+    from scripts.routing import settings
     from scripts.scheduler import core
+    from scripts.swarm import metrics, metrics_fleet, name_state
 
     opened = {
+        metrics.BUCKET,
+        metrics_fleet.CHECKPOINTS,
+        settings.BUCKET,
+        name_state.BUCKET,
+        hive_state.RECORDS,
+        hive_state.CREDENTIALS,
         *buckets.NAMES,
         *slots.BUCKETS,
         core.BUCKET,
@@ -561,6 +569,27 @@ def test_the_ledger_grant_covers_the_inbox_bucket_the_seat_inbox_writes_and_purg
     assert {f"$KV.{bucket}.>" for bucket in opened} <= publish
     assert {f"$JS.API.STREAM.PURGE.KV_{bucket}" for bucket in opened} <= publish
     assert not {">", "$JS.API.>", "$KV.>", "$JS.API.STREAM.PURGE.*"} & publish
+
+
+@pytest.mark.feature("fleet-state-buckets-root-kv")
+def test_the_ledger_grant_covers_the_fleet_state_buckets_the_ledger_and_api_open() -> None:
+    from hooks.context import operator_words
+    from scripts.hive import hive_state
+    from scripts.routing import settings
+    from scripts.swarm import name_state
+
+    opened = {
+        settings.BUCKET,
+        name_state.BUCKET,
+        operator_words.BUCKET,
+        hive_state.RECORDS,
+        hive_state.CREDENTIALS,
+    }
+    assert set(grants.LEDGER_STATE_BUCKETS) == opened
+    publish = set(grants.LEDGER_PUBLISH)
+    assert {f"$KV.{bucket}.>" for bucket in opened} <= publish
+    assert not {f"$JS.API.STREAM.PURGE.KV_{bucket}" for bucket in opened} & publish
+    assert {"$JS.API.STREAM.INFO.>", "$JS.API.STREAM.MSG.GET.*", "$JS.API.CONSUMER.>"} <= publish
 
 
 def _lab_antoncore(tmp_path: Path, permissions: dict[str, Any] | None) -> Path:

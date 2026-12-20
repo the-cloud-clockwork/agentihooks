@@ -168,7 +168,7 @@ def test_redis_credentials_stay_outside_the_member_readable_keyspace(on_redis, c
     assert client.smembers(auth.INDEX) == {grant["id"]}
 
 
-def test_a_legacy_redis_member_still_authenticates(on_redis, client):
+def test_a_legacy_redis_member_keeps_its_ledger_but_its_map_token_no_longer_authenticates(on_redis, client):
     ledger = "legacy-ledger"
     token = "hive.m1.secret"
     client.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "old", "ledger": auth._digest(ledger)})
@@ -177,7 +177,7 @@ def test_a_legacy_redis_member_still_authenticates(on_redis, client):
     client.set(f"{auth.PREFIX}:controller", auth._digest("boss"))
 
     assert auth.ledger_member(client, ledger) == "m1"
-    assert auth.agent_member(client, token, "alpha", "engineer@1") == "m1"
+    assert auth.agent_member(client, token, "alpha", "engineer@1") is None
     assert auth.controller(client, "boss")
     assert auth.member(client, "m1")["name"] == "old"
 
@@ -318,7 +318,7 @@ def test_a_service_credential_expires_at_its_recorded_instant(bus, client, monke
 
 @pytest.mark.parametrize(("redis_backend", "source"), [(True, "Redis"), (False, "the hive state store")])
 def test_a_refusal_names_the_backend_that_refused(monkeypatch, redis_backend, source):
-    monkeypatch.setattr(hive_state, "on_redis", lambda: redis_backend)
+    monkeypatch.setattr(hive_state, "on_redis", lambda bucket=hive_state.RECORDS: redis_backend)
 
     assert str(auth._refused(RuntimeError("down"), "the new member")) == f"{source} refused the new member (down)"
 
@@ -379,7 +379,7 @@ def test_agent_tokens_leave_the_member_record_and_revision_unchanged(backend, re
         assert auth.agent_member(client, token, "alpha", name) == "m1"
         assert auth.agent_member(client, token, "other", name) is None
         assert auth.agent_member(client, token, "alpha", "someone@else") is None
-    assert auth.agent_member(client, legacy, "alpha", "engineer@old") == "m1"
+    assert auth.agent_member(client, legacy, "alpha", "engineer@old") is None
 
 
 @pytest.mark.parametrize("backend", ["bus", "on_redis"])
@@ -453,7 +453,7 @@ def test_revocation_during_independent_issuance_refuses_the_token(backend, reque
 
 
 @pytest.mark.parametrize("backend", ["bus", "on_redis"])
-def test_an_independent_token_authenticates_without_loading_the_member(backend, request, client, monkeypatch):
+def test_a_token_recorded_only_under_its_own_per_token_key_is_refused(backend, request, client, monkeypatch):
     request.getfixturevalue(backend)
     token = "hive.m1.independent"
     store = auth._store(client)
@@ -463,13 +463,9 @@ def test_an_independent_token_authenticates_without_loading_the_member(backend, 
     )
 
     def no_member(*args):
-        raise AssertionError("independent tokens must not read the growing member map")
+        raise AssertionError("agent tokens must not read the member map")
 
     monkeypatch.setattr(auth, "member", no_member)
-    assert auth.agent_member(client, token, "alpha", "engineer@1") == "m1"
-    assert auth.agent_member(client, token, "other", "engineer@1") is None
-    assert auth.agent_member(client, token, "alpha", "engineer@2") is None
-    hive_state.amend(store, "ledger.d", lambda _: None)
     assert auth.agent_member(client, token, "alpha", "engineer@1") is None
 
 
@@ -485,12 +481,12 @@ def test_an_independent_token_cannot_use_another_members_ledger_mapping(backend,
     assert auth.agent_member(client, token, "alpha", "engineer@1") is None
 
 
-def test_an_independent_token_reads_a_legacy_redis_ledger_mapping(on_redis, client):
-    token = "hive.m1.independent"
+def test_an_agent_record_reads_a_ledger_mapping_held_only_in_the_legacy_redis_key(on_redis, client):
     client.set(f"{auth.PREFIX}:ledger:d", "m1")
-    hive_state.amend(
-        auth._store(client),
-        f"agent.m1.{auth._digest(token)}",
-        lambda _: {"ledger": "d", "scope": ["alpha", "engineer@1"]},
-    )
+    hive_state.amend(auth._store(client), "holder.m1", lambda _: "d")
+
+    token = auth.issue_agent(client, "m1", "alpha", "engineer@1")
+
+    assert auth._store(client).get("ledger.d") is None
     assert auth.agent_member(client, token, "alpha", "engineer@1") == "m1"
+    assert auth.agent_member(client, token, "alpha", "engineer@2") is None

@@ -303,7 +303,7 @@ def sweeping_store(scoped):
         )
         store._write_raw = mock.AsyncMock(return_value=1)
         return store, lambda: nats_state.ScopedStateStore._write(store, "k", b"small", 0), store._history
-    store = SimpleNamespace(_js=js, _bucket="b", _swept=None, _key_history=mock.AsyncMock(), **common)
+    store = SimpleNamespace(_js=js, _bucket="b", _swept=None, _chunked=True, _key_history=mock.AsyncMock(), **common)
     store._kv = SimpleNamespace(create=mock.AsyncMock(return_value=1))
     return store, lambda: nats.NatsStateStore._write(store, "k", b"small", 0, "conflict"), store._key_history
 

@@ -80,14 +80,24 @@ def test_a_failed_mint_forgets_the_holder_record(client):
     assert auth.hive_state.read(auth._store(client), "holder.0123456789abcdef") is None
 
 
-def test_a_token_missing_its_record_reads_the_member_map_only_with_legacy_credentials_on(client, monkeypatch):
+@pytest.mark.parametrize("legacy", ["on", "off"])
+def test_a_token_held_only_in_the_member_map_is_refused_without_reading_the_map(client, monkeypatch, legacy):
     grant = auth.mint(client, "laptop", "redis://hive.example:6380/2")
     unknown = f"hive.{grant['id']}.unknown"
-    monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", "off")
+    mapped = {"name": "laptop", "ledger": auth._digest(grant["ledger_credential"]), "agents": {}}
+    mapped["agents"][auth._digest(unknown)] = [SLUG, WORKER]
+    auth.hive_state.amend(auth._store(client), f"member.{grant['id']}", lambda _: mapped)
+    monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", legacy)
 
     with patch.object(auth, "member", side_effect=AssertionError("read the member map")):
         assert auth.agent_member(client, unknown, SLUG, WORKER) is None
-    monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", "on")
-    with patch.object(auth, "member", return_value={"agents": {auth._digest(unknown): [SLUG, WORKER]}}) as read:
-        assert auth.agent_member(client, unknown, SLUG, WORKER) == grant["id"]
-    read.assert_called_once_with(client, grant["id"])
+
+
+def test_a_token_held_only_in_a_per_token_record_is_refused(client):
+    grant = auth.mint(client, "laptop", "redis://hive.example:6380/2")
+    token = f"hive.{grant['id']}.old"
+    digest = auth._digest(grant["ledger_credential"])
+    record = {"ledger": digest, "scope": [SLUG, WORKER]}
+    auth.hive_state.amend(auth._store(client), f"agent.{grant['id']}.{auth._digest(token)}", lambda _: record)
+
+    assert auth.agent_member(client, token, SLUG, WORKER) is None

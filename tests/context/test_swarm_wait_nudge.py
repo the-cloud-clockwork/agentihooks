@@ -284,6 +284,63 @@ def test_a_monitor_command_alias_cannot_start_an_independent_github_watch(worker
         nudge.check_github_watch({"tool_name": "Monitor", "tool_input": {"cmd": "gh run watch 123"}})
 
 
+CHECK_LOOPS = [
+    ("Monitor", "r=1; while true; do gh run view $r --json status,conclusion,jobs; sleep 60; done"),
+    ("Monitor", "until gh pr checks 15184 | grep -qv pending; do sleep 45; done"),
+    ("Bash", "while :; do gh api repos/o/r/commits/abc/check-runs; sleep 30; done"),
+    ("Bash", "while true; do\n  gh pr checks 15184\n  sleep 30\ndone"),
+    ("Monitor", "bash -lc 'while true; do gh pr view 1 --json statusCheckRollup; sleep 60; done'"),
+    ("Monitor", "until [ \"$(gh run list -L 1 --json status --jq '.[0].status')\" = completed ]; do sleep 30; done"),
+    ("Bash", "while true; do agentihooks swarm rig merge state https://github.com/o/r/pull/1; sleep 60; done"),
+]
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize(("tool", "command"), CHECK_LOOPS)
+@pytest.mark.parametrize("name", [NAME, "ci@abc123-0001"])
+def test_a_worker_cannot_loop_over_check_status(
+    worker: object, monkeypatch: pytest.MonkeyPatch, tool: str, command: str, name: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on") as blocked:
+        nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
+    assert "agentihooks swarm rig wait --on checks <pr url>" in str(blocked.value)
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize(("tool", "command"), CHECK_LOOPS)
+def test_the_master_and_sessions_outside_the_swarm_can_loop_over_check_status(
+    worker: object, monkeypatch: pytest.MonkeyPatch, tool: str, command: str
+) -> None:
+    payload = {"tool_name": tool, "tool_input": {"command": command}}
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001")
+    assert nudge.check_github_watch(payload) is None
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", NAME)
+    assert nudge.check_github_watch(payload) is None
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr checks 15184",
+        "gh run view 1 --log-failed",
+        "gh run view 1 --job 2",
+        "agentihooks swarm rig merge state https://github.com/o/r/pull/1",
+        "gh run view 1 --json status,conclusion,jobs",
+        "gh pr checks 15184 | while read name state rest; do echo $name; done",
+        "while true; do gh run view 1 --log-failed; sleep 60; done",
+        "while pgrep -f build; do sleep 30; done",
+        "while true; do agentihooks swarm rig merge queue https://github.com/o/r/pull/1; sleep 60; done",
+        'git commit -m "until the run\'s done"',
+    ],
+)
+@pytest.mark.parametrize("tool", ["Bash", "Monitor"])
+def test_a_worker_keeps_single_check_reads_and_other_loops(worker: object, tool: str, command: str) -> None:
+    assert nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}}) is None
+
+
 @pytest.mark.parametrize("tool_input", [{}, {"command": ""}, {"command": None, "cmd": ""}])
 def test_empty_monitor_commands_are_allowed(worker, tool_input):
     assert nudge.check_github_watch({"tool_name": "Monitor", "tool_input": tool_input}) is None

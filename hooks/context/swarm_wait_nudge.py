@@ -12,6 +12,11 @@ SHELL_WAIT_RE = re.compile(
     r"(?:^|[;&|({\n])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*(?:sleep\s+\S|(?:until|while)\s[^;\n]*[;\n]\s*do\b"
     r"|gh\s+run\s+watch\b|gh\s+pr\s+checks\b[^;&|\n]*--watch)"
 )
+LOOP_RE = re.compile(
+    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
+)
+CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
+LOG_VIEWS = frozenset({"--log", "--log-failed"})
 
 
 def is_wait(tool_name: str | None, tool_input: dict) -> bool:
@@ -81,6 +86,34 @@ def _full_run_view(tokens: list[str]) -> bool:
     )
 
 
+def _check_read(tokens: list[str]) -> bool:
+    from pathlib import Path
+
+    if tokens and Path(tokens[0]).name == "agentihooks":
+        return tokens[1:2] == ["swarm"] and tokens[3:5] == ["merge", "state"]
+    args = _gh_args(tokens)
+    if args[:2] == ["pr", "checks"]:
+        return True
+    if args[:2] == ["pr", "view"]:
+        return any("statusCheckRollup" in arg for arg in args[2:])
+    if args[:2] in (["run", "view"], ["run", "list"]):
+        return not any(arg.split("=")[0] in LOG_VIEWS for arg in args[2:])
+    return args[:1] == ["api"] and any(CHECK_PATH_RE.search(arg) for arg in args[1:])
+
+
+def _loop_commands(loop: str) -> list[list[str]]:
+    from hooks.context.shell_commands import commands
+
+    try:
+        return commands(loop)
+    except ValueError:
+        return []
+
+
+def _check_loop(command: str) -> bool:
+    return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
+
+
 def check_github_watch(payload: dict) -> None:
     from hooks.context.shell_commands import commands
     from hooks.hook_manager import BlockAction
@@ -97,6 +130,13 @@ def check_github_watch(payload: dict) -> None:
             "Independent GitHub watches spend the shared GitHub hourly quota. "
             f"Use agentihooks swarm {slug} wait --on checks <pr url> or <run url>. "
             "The swarm tick resolves these waits centrally."
+        )
+    if lane_of(name) in WORKERS and command and _check_loop(command):
+        raise BlockAction(
+            "A loop over GitHub check status polls what the swarm already waits on. "
+            f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
+            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
         )
     if any(_full_run_view(tokens) for tokens in found):
         raise BlockAction(

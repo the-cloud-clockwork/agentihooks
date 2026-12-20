@@ -174,11 +174,12 @@ def fill_operator_env() -> None:
 def _index_hive(redis: "Redis", local_id: str) -> None:
     from redis.exceptions import NoPermissionError
 
+    from scripts.events.bus import StateRefused
     from scripts.hive import hive_state
 
     try:
         hive_state.indexed(redis, local_id, True)
-    except NoPermissionError:
+    except (NoPermissionError, StateRefused):
         pass
 
 

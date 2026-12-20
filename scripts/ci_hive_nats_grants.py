@@ -34,6 +34,7 @@ LEDGER_USER = "swarm-ledger"
 LEDGER_SOURCE = "scripts/ci_hive_nats_grants.py"
 # The ledger signs in with the antoncore users file credential, so its grant lives here rather than in nats_grant.
 LEDGER_BUCKETS = ("inbox",)
+LEDGER_STATE_BUCKETS = ("routing", "names", "operator-words", "hives", "hive-credentials")
 LEDGER_PUBLISH = (
     "swarm.>",
     "legacy.swarm.>",
@@ -45,6 +46,7 @@ LEDGER_PUBLISH = (
     "$JS.API.CONSUMER.>",
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in LEDGER_BUCKETS),
+    *(f"$KV.{bucket}.>" for bucket in LEDGER_STATE_BUCKETS),
 )
 LEDGER_SUBSCRIBE = ("swarm.>", "_INBOX.>")
 EVERYTHING = frozenset({">"})

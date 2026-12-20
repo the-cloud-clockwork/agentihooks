@@ -107,6 +107,8 @@ app.kubernetes.io/component: {{ .component }}
 {{ include "swarm.ledgerCa" . }}
 - name: SWARM_HIVE_ID
   value: {{ .Values.hive.id | default (include "swarm.fullname" .) | quote }}
+- name: AGENTIHOOKS_STATE_BUS_BUCKETS
+  value: {{ .Values.stateBusBuckets | default "" | quote }}
 {{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}

@@ -88,6 +88,12 @@ agentihooks hive install          # user service that runs agentihooks hive run
   exits holds the restart until it exits.
 - `agentihooks hive refresh` mints a new Redis credential; `agentihooks hive revoke <id>` deletes a member's
   ledger credential and Redis user.
+- `agentihooks hive prune-credentials` counts the dead records of the Redis hive credential store: member agent
+  maps, per-token agent records, agent records whose ledger credential no longer maps to their member, expired
+  service records, and ledger mappings held only in legacy keys. `--apply` deletes them and writes those mappings,
+  keeping any record that changed since the scan and every legacy key, and adds the live service records to the
+  store's `services` index. It prints counts only. Issuing a hub or controller service credential deletes the expired
+  records that index lists.
 - `agentihooks hive remove <name>` reverses `hive create` in one run; the name may also be the member id. It runs
   its steps in order and prints each one: drain sets `draining=yes`, so placement puts no new agent or master there,
   sends every live agent on the hive one inbox order to hand off and reports the agents that did; member revokes the

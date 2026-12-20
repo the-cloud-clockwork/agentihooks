@@ -17,6 +17,7 @@ from typing import Any
 
 from scripts.events import state
 from scripts.swarm.keyspace import ROOT
+from scripts.swarm.name_state import BUCKET as NAMES_BUCKET
 from scripts.swarm.name_state import KEEP, NameState, NamingError, row, state_key
 
 PREFIX = f"{ROOT}:names"
@@ -272,7 +273,7 @@ def _unless_held(value):
 
 
 def registry():
-    if state.backend() != "redis":
+    if state.backend(bucket=NAMES_BUCKET) != "redis":
         return NameRegistry(None)
     from hooks._redis import get_redis
 

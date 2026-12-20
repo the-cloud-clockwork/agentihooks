@@ -94,7 +94,12 @@ def test_member_credentials_hold_no_grant_on_the_hub_owned_account_buckets():
     claims = member_claims("member", ("rig",), member="m1")
     for granted in (claims["pub"]["allow"], MEMBER_PUBLISH):
         assert not [value for value in granted if "account-slots" in value or "hive-slot-accounts" in value]
-    assert not [value for value in claims["pub"]["allow"] if value.startswith("$KV.") or ".KV_" in value]
+    fleet = set(nats_grant.fleet_publish("m1"))
+    assert not [
+        value
+        for value in claims["pub"]["allow"]
+        if (value.startswith("$KV.") or ".KV_" in value) and value not in fleet
+    ]
 
 
 def test_controller_claims_purge_only_the_kv_stream_of_each_bucket_it_writes():
@@ -241,6 +246,13 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
     for stream in ("AGENTIHOOKS_726967_STATE_scheduler-m1", stream_name("rig", "STATE_scheduler-m1")):
         expected.update(f"$JS.API.STREAM.{verb}.{stream}" for verb in ("INFO", "MSG.GET", "CREATE"))
     expected.update(nats_grant.stop_publish("rig", "m1"))
+    fleet = ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
+    expected.update(
+        f"$JS.API.{verb}.KV_{bucket}"
+        for bucket in fleet
+        for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
+    )
+    expected.add("$KV.hives.m1")
     claims = nkey.claims(jwt)["nats"]
     assert set(claims) == {"type", "version", "pub", "sub", "subs", "data", "payload"}
     assert claims["pub"]["deny"] == list(nats_grant.MEMBER_DENY)
