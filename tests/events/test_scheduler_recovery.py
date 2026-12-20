@@ -24,9 +24,10 @@ def history(count: int) -> dict[str, Any]:
         {
             "active": timer("active", "active"),
             "pending": timer("pending", "pending"),
-            "operator": timer("operator", owner="operator"),
+            "operator": timer("operator", "ready", "operator"),
             "recent": timer("recent", due=9_000),
-            "retired": timer("retired", "cancelled", "operator"),
+            "retired": timer("retired", "cancelled", "operator", due=9_000),
+            "expired": timer("expired", owner="agentihooks-gc"),
         }
     )
     return {"entries": entries, "retired": {"retired": True}, "lease": {"token": "holder", "expires": 20_000}}
@@ -63,7 +64,7 @@ def test_live_keeps_live_and_operator_timers_and_drops_retired_and_abandoned_one
         "entries": {
             "active": timer("active", "active"),
             "pending": timer("pending", "pending"),
-            "operator": timer("operator", owner="operator"),
+            "operator": timer("operator", "ready", "operator"),
             "recent": timer("recent", due=9_000),
         },
         "retired": {},

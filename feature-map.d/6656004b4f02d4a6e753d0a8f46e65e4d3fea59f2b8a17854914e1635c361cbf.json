@@ -1,0 +1,10 @@
+{
+  "id": "scheduler-finished-rows",
+  "origin": "inventory",
+  "behaviour": "An insert, an idle pass or recovery removes fired, cancelled and stopped rows one hour after their due time regardless of owner. Recent results and unstarted user timers remain available.",
+  "seam": "scripts.scheduler.core.abandoned, Scheduler._new and Scheduler.run_due, scripts.scheduler.commands.show_stopwatch",
+  "tests": [
+    "tests/scheduler/test_bounded_history.py::test_finished_rows_leave_no_payload_for_any_owner",
+    "tests/scheduler/test_bounded_history.py::test_a_finished_stopwatch_can_be_read_until_the_age_limit"
+  ]
+}
