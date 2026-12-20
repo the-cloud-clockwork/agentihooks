@@ -5,13 +5,14 @@ from scripts.events import redis_state
 pytestmark = pytest.mark.unit
 
 
-def test_history_trim_is_bounded_and_preserves_current_documents() -> None:
+@pytest.mark.parametrize("store_type", [redis_state.RedisStateStore, redis_state.AtomicStateStore])
+def test_history_trim_is_bounded_and_preserves_current_documents(store_type: type[redis_state.RedisStateStore]) -> None:
     import fakeredis
 
     from scripts.events import state_history
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    states = redis_state.RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     revision = states.create("doc", b"current")
     history = "fixture:state:probe:history:doc"
     current = client.hget("fixture:state:probe:current", "doc")
@@ -42,21 +43,25 @@ def test_trim_refuses_invalid_bounds(cursor: int, limit: int) -> None:
     assert str(error.value) == "limit must be between 1 and 128 and cursor must be nonnegative"
 
 
-def test_trim_preserves_a_concurrent_state_write(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("store_type", [redis_state.RedisStateStore, redis_state.AtomicStateStore])
+def test_trim_preserves_a_concurrent_state_write(
+    store_type: type[redis_state.RedisStateStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
     import fakeredis
 
     from scripts.events import state_history
 
     client = fakeredis.FakeRedis()
-    states = redis_state.RedisStateStore(client, "probe", prefix="fixture")
+    states = store_type(client, "probe", prefix="fixture")
     revision = states.create("doc", b"prior")
     history = "fixture:state:probe:history:doc"
     client.lpush(history, b"old", b"older")
     evaluate = client.eval
 
-    def concurrent_write(script: str, numkeys: int, key: bytes, keep: int) -> int:
-        states.update("doc", b"new", revision)
-        return evaluate(script, numkeys, key, keep)
+    def concurrent_write(script: str, numkeys: int, *args: bytes | int) -> int:
+        if numkeys == 1:
+            states.update("doc", b"new", revision)
+        return evaluate(script, numkeys, *args)
 
     monkeypatch.setattr(client, "eval", concurrent_write)
     assert state_history.trim_page(client, "fixture") == (0, 0)

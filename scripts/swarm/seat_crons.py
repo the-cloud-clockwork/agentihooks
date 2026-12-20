@@ -170,18 +170,18 @@ def place(config: SwarmConfig, home: Path) -> Place:
 
 def document(store: RedisStore, slug: str) -> Scheduler:
     """The one scheduler document holding the swarm's seat crons, on the swarm store, whichever host opens it."""
-    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.redis_state import AtomicStateStore
 
-    return Scheduler(RedisStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
+    return Scheduler(AtomicStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
 
 
 def documents(store: RedisStore) -> list[Scheduler]:
     """The seat cron document of every swarm the store indexes that holds one."""
-    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.redis_state import AtomicStateStore
 
     slugs = store.slugs()
     names = [document(store, slug).name("entries") for slug in slugs]
-    found = RedisStateStore(store.redis, BUCKET).get_many(names)
+    found = AtomicStateStore(store.redis, BUCKET).get_many(names)
     return [document(store, slug) for slug, stored in zip(slugs, found) if stored is not None]
 
 

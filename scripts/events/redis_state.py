@@ -155,3 +155,67 @@ class RedisStateStore:
             entry = _entry(key, raw)
             if entry.revision >= from_revision:
                 yield entry
+
+
+class AtomicStateStore(RedisStateStore):
+    def _write(self, key: str, value: bytes | None, revision: int | None, conflict: str) -> int:
+        script = """
+local found = redis.call('HGET', KEYS[1], ARGV[1])
+if ARGV[2] == '' then
+    if found then return -1 end
+elseif not found or string.match(found, '"revision"%s*:%s*(%d+)') ~= ARGV[2] then
+    return -1
+end
+local published = redis.call('GET', KEYS[3])
+local consistent = redis.call('GET', KEYS[2]) == published
+local number = redis.call('INCR', KEYS[2])
+local written = string.format('%d', number)
+if number >= 9007199254740992 then written = redis.call('GET', KEYS[2]) end
+local function row(value)
+    return '{"revision": ' .. written .. ', "value": "' .. value .. '"}'
+end
+if ARGV[4] == '1' or published then
+    if not consistent then redis.call('DEL', KEYS[4]) end
+    if ARGV[4] == '1' and ARGV[7] == 'write' then
+        redis.call('HSET', KEYS[4], ARGV[1], row(ARGV[5]))
+    else
+        redis.call('HDEL', KEYS[4], ARGV[1])
+    end
+    redis.call('SET', KEYS[3], written)
+end
+if ARGV[7] == 'delete' then
+    redis.call('HDEL', KEYS[1], ARGV[1])
+    redis.call('DEL', KEYS[5])
+else
+    local entry = row(ARGV[3])
+    redis.call('HSET', KEYS[1], ARGV[1], entry)
+    redis.call('RPUSH', KEYS[5], entry)
+    redis.call('LTRIM', KEYS[5], -tonumber(ARGV[6]), -1)
+end
+return written
+"""
+        view = self.projection(value) if self.projection is not None and value is not None else b""
+        written = int(
+            self.redis.eval(
+                script,
+                5,
+                self._current,
+                self._revision,
+                self._published,
+                self._projected,
+                self._history + key,
+                key,
+                "" if revision is None else str(revision),
+                base64.b64encode(value or b""),
+                int(self.projection is not None),
+                base64.b64encode(view),
+                HISTORY,
+                "delete" if value is None else "write",
+            )
+        )
+        if written < 0:
+            raise StateConflict(conflict)
+        return written
+
+    def delete(self, key: str, revision: int) -> int:
+        return self._write(key, None, revision, f"state key {key!r} is not at revision {revision}")

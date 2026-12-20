@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
+    from scripts.scheduler import Scheduler
 
 REPO = Path(__file__).resolve().parent
 LINKS = ("guard-daemon.sh", "guard-config.json")
@@ -106,10 +107,10 @@ def _remove_units(home: Path) -> bool:
     return running
 
 
-def _stranded_scheduler():
+def _stranded_scheduler() -> "Scheduler | None":
     import redis
 
-    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.redis_state import AtomicStateStore
     from scripts.scheduler import Scheduler
     from scripts.scheduler.core import BUCKET
     from scripts.swarm.store import DEFAULT_URL, redis_url
@@ -117,7 +118,7 @@ def _stranded_scheduler():
     if redis_url(os.environ) == DEFAULT_URL:
         return None
     client = redis.Redis.from_url(DEFAULT_URL, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
-    return Scheduler(RedisStateStore(client, BUCKET))
+    return Scheduler(AtomicStateStore(client, BUCKET))
 
 
 def _retire(payload: str) -> bool:

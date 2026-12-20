@@ -57,18 +57,13 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
     server = fakeredis.FakeServer()
     redis = fakeredis.FakeRedis(server=server, decode_responses=True)
     waiter = fakeredis.FakeRedis(server=server, decode_responses=True)
-    open_pipeline = waiter.pipeline
-
-    def refuse_revision(key: str) -> None:
-        raise NoPermissionError(f"write refused for {key}")
-
-    def pipeline() -> Any:
-        pipe = open_pipeline()
-        monkeypatch.setattr(pipe, "incr", refuse_revision)
-        return pipe
-
-    monkeypatch.setattr(waiter, "pipeline", pipeline)
     revision = RedisStateStore(waiter, bucket())._revision
+
+    def refuse_revision(script: str, count: int, *args: object) -> None:
+        assert count == 5 and args[1] == revision
+        raise NoPermissionError(f"write refused for {revision}")
+
+    monkeypatch.setattr(waiter, "eval", refuse_revision)
     stop, waits = member_loop
     beats: list[str] = []
     helpers: list[threading.Event] = []
