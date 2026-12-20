@@ -280,9 +280,9 @@ Review each slice against its phase intent, then
   act on each item as it lands. The master loop seat cron carries the rest of the loop duties until they
   have seat items of their own.
 - Your one timer is the hourly safety nudge seat cron. The other standing seat crons (master loop, progress
-  sheet, progress email due check, progress stall drive, resource check) go to your slave's seat, with the
-  tick's wakes. `swarm start` and your orchestrator join keep them on the scheduler and cancel the retired
-  drift check and slave report crons. Never recreate them as session crons. The agentihooks cron list shows them.
+  email due check, progress stall drive, resource check) go to your slave's seat, with the tick's wakes.
+  `swarm start` and your orchestrator join keep them on the scheduler and cancel the retired drift check,
+  progress sheet and slave report crons. Never recreate them as session crons. The agentihooks cron list shows them.
 
 ## Expert lineages
 
