@@ -63,7 +63,7 @@ class WriteFailures:
             return
         try:
             registry.beat(redis, local_id, {"daemon_write_failures": list(self.active.values())})
-        except ResponseError as exc:
+        except (ResponseError, StateConflict) as exc:
             print(f"hive failure report failed ({_detail(exc)}); retrying next beat", file=sys.stderr)
         else:
             self.dirty = False
