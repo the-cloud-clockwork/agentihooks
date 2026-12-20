@@ -204,7 +204,7 @@ def test_hive_set_without_a_reason_records_the_hive_set_command_and_its_help_nam
 def test_hive_set_refuses_the_name_another_hive_holds_and_still_sets_member_ids_and_new_ids(
     client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.hive import auth, cli, hive_state
+    from scripts.hive import auth, cli, hive_state, machine, scope
 
     monkeypatch.setattr(cli, "redis_client", lambda: client)
     member = auth.mint(client, "swarm-hive-003", "redis://hive.example:6380/2")["id"]
@@ -214,6 +214,8 @@ def test_hive_set_refuses_the_name_another_hive_holds_and_still_sets_member_ids_
     assert f"swarm-hive-003 is the name of hive {member}; pass that id" in capsys.readouterr().err
     assert registry.show(client, "swarm-hive-003") is None
     assert "swarm-hive-003" not in hive_state.index(client)
-    assert cli.main(["set", "--keep", "--reason", "the worker started", member, "draining=no"]) == 0
     assert cli.main(["set", "fresh-hive", "excluded=master"]) == 0
+    monkeypatch.setattr(scope, "member", lambda environ=None: member)
+    monkeypatch.setattr(machine, "named_member", lambda redis, label: pytest.fail("a member read the member records"))
+    assert cli.main(["set", "--keep", "--reason", "the worker started", member, "draining=no"]) == 0
     assert [registry.show(client, hive_id) is not None for hive_id in (member, "fresh-hive")] == [True, True]
