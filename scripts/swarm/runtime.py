@@ -1437,21 +1437,28 @@ class HerdrRuntime:
             return self._order(host, _command("retire", agent), agent.name)
         if live_binding.managed(agent):
             return self._retire_managed(agent)
-        if self._listed_elsewhere(agent.name):
-            return self.reap_name(agent.name)
+        if holder := self._listed_elsewhere(agent.name):
+            order = _command("retire", agent)
+            if not agent.execution_id:
+                launch = agent.launched_at or agent.started_at
+                order = replace(
+                    order, id=f"retire:{agent.name}:{launch}:{agent.pane_id}", launched_at=launch, pane_id=agent.pane_id
+                )
+            return self._order(holder, order, agent.name)
         pid = agent.profile_decision.get("validation", {}).get("pid") or self._binding_pids.get(agent.name)
         if not pid and (launch := launches.find(agent.name, self.home)) is not None:
             return self.retire_process(agent, launch.pid, homes, launch.start_time)
         return self.retire_process(agent, pid, homes)
 
-    def _listed_elsewhere(self, name: str) -> bool:
-        """True when no local session holds the name and another hive's report lists it."""
+    def _listed_elsewhere(self, name: str) -> str:
+        """The other hive holding this name when no local session holds it."""
         from scripts.swarm.commands import hive_id
         from scripts.terminate_agent import sessions
 
         if self.hive is None or any(s.name == name for s in sessions()):
-            return False
-        return self.hive.holder(name) not in ("", hive_id())
+            return ""
+        holder: str = self.hive.holder(name)
+        return holder if holder != hive_id() else ""
 
     def retire_pane(self, agent: AgentRecord, homes: tuple = ()) -> bool:
         found = None

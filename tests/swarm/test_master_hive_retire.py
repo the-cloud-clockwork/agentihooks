@@ -75,8 +75,8 @@ def test_controller_retires_a_handed_off_workstation_master_and_launches_its_suc
     store.put_agent("sw", replace(boss, state="finished"))
     tick("sw", store, tasks(), controller, 7)
     tick("sw", store, tasks(), controller, 8)
-    assert controller.orders == [(WORKSTATION, "reap", boss.name)]
-    assert controller.delegated == [boss.name]
+    assert controller.orders == [(WORKSTATION, "retire", boss.name)]
+    assert controller.delegated == []
     assert [a.name for a in masters(store)] == ["master@a1b2c3-0002"]
     assert controller.live == {"master@a1b2c3-0002"}
 
@@ -91,7 +91,7 @@ def test_an_unacknowledged_hive_reap_leaves_a_retire_failure_naming_the_hive(
     tick("sw", store, tasks(), controller, 7)
     (row,) = retire_watch.rows(store, "sw")
     assert (row["agent"], row["process"]) == (boss.name, 0)
-    assert row["refusal"] == f"reap ordered on hive {WORKSTATION}, waiting for its acknowledgement"
+    assert row["refusal"] == f"retire ordered on hive {WORKSTATION}, waiting for its acknowledgement"
     assert [a.name for a in masters(store)] == [boss.name]
 
 

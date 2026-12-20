@@ -612,8 +612,6 @@ def test_a_failed_receipt_other_than_expiry_sends_no_reap(setup):
 
 
 def test_a_stale_launch_finishing_after_its_name_was_reaped_is_reaped_by_its_execution(setup: SimpleNamespace) -> None:
-    from unittest.mock import call
-
     from scripts.hive.orders import Ack, Consumer
 
     request = request_for(setup)
@@ -621,7 +619,6 @@ def test_a_stale_launch_finishing_after_its_name_was_reaped_is_reaped_by_its_exe
     setup.launcher.orders.finish("remote", "0-0", first, Ack("failed", {}, "expired"))
     assert not setup.launcher.wait(first).ok
     hive = Mock()
-    hive.herdr.reap_name.return_value = True
     consumer = Consumer(setup.store.redis, "remote", hive)
     assert consumer.poll_commands() == 1
     stale = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
@@ -629,7 +626,13 @@ def test_a_stale_launch_finishing_after_its_name_was_reaped_is_reaped_by_its_exe
     setup.launcher.orders.finish("remote", "0-1", stale, Ack("failed", {}, "expired"))
     assert not setup.launcher.wait(stale).ok
     assert consumer.poll_commands() == 1
-    assert hive.herdr.reap_name.call_args_list == [call(request.name), call(request.name)]
+    hive.herdr.reap_name.assert_not_called()
+    hive.terminate.assert_not_called()
+    for previous in (first, stale):
+        receipt = setup.launcher.orders.receipt(previous)
+        assert setup.store.redis.hget(receipt, "retired") == "1"
+        ack = setup.launcher.orders.command_ack("remote", f"reap:{request.name}:{previous.execution_id}")
+        assert ack == Ack("done", {})
     sent = [f"reap:{request.name}:{order.execution_id}" for order in (first, stale)]
     receipts = [setup.launcher.orders.command_receipt("remote", order_id) for order_id in sent]
     assert [setup.store.redis.hexists(receipt, "ack") for receipt in receipts] == [True, True]
@@ -757,8 +760,10 @@ def test_expired_unacknowledged_order_is_retired_and_its_seat_relaunched(setup):
     assert (launched.name, launched.seat) == (other.name, request.task["seat"])
 
 
+@pytest.mark.feature("hive-command-freshness")
 def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(setup: SimpleNamespace) -> None:
-    from scripts.hive.orders import Consumer
+    from scripts.hive.orders import Ack, Consumer
+    from scripts.swarm_v2.runtime.base import Outcome, Status
 
     request = request_for(setup)
     first = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
@@ -775,13 +780,25 @@ def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(
         f"reap:{request.name}:{first.execution_id}",
         f"reap:{request.name}:{later.execution_id}",
     ]
+    current = setup.launcher.orders_for("task")
+    assert current.execution_id not in {first.execution_id, later.execution_id}
+    for pid, previous in enumerate((first, later), 21):
+        target = {"host_id": "remote", "pid": pid, "pid_start": 100 + pid, "process_namespace": "host"}
+        live = Ack("live", target, execution={"pane_id": f"pane-{pid}"})
+        setup.launcher.orders.finish("remote", f"0-{pid}", previous, live)
     hive = Mock()
-    hive.herdr.reap_name.return_value = True
+    hive.terminate.return_value = Outcome("terminate", Status.OK, "local")
     assert Consumer(setup.store.redis, "remote", hive).poll_commands() == 2
+    reaped = [call.args[0] for call in hive.terminate.call_args_list]
+    assert [(row.name, row.execution_id, row.generation, row.runtime_target["pid"]) for row in reaped] == [
+        (request.name, first.execution_id, first.generation, 21),
+        (request.name, later.execution_id, later.generation, 22),
+    ]
     hive.herdr.reap_name.assert_not_called()
     for previous in (first, later):
         ack = setup.launcher.orders.command_ack("remote", f"reap:{request.name}:{previous.execution_id}")
-        assert ack is not None and (ack.status, ack.failure) == ("failed", "recorded")
+        assert ack == Ack("done", {})
+    assert setup.store.execution_registry.get("fixture", current.execution_id).state == "launching"
 
 
 def test_unexpired_unacknowledged_order_is_never_retired(setup):

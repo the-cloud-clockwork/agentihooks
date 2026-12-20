@@ -1256,7 +1256,7 @@ def test_a_reap_rechecks_the_name_after_an_agent_is_adopted(setup: SimpleNamespa
     order = CommandOrder(f"reap:{name}", "reap", name=name)
     setup.orders.command("host", order)
     setup.store.create(SwarmConfig("adopted", "agentihooks", 1, 0))
-    setup.store.put_agent("adopted", AgentRecord(name, "master", "", hive="host"))
+    setup.store.put_agent("adopted", AgentRecord(name, "master", ""))
     assert setup.consumer.poll_commands() == 1
     setup.runtime.herdr.reap_name.assert_not_called()
     assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "recorded")
@@ -1291,7 +1291,7 @@ def test_a_fresh_stray_or_ended_generation_can_still_be_reaped(setup: SimpleName
 
     name = "engineer@323133-0007"
     if state:
-        setup.store.put_agent("fixture", AgentRecord(name, "eng", "old", state=state, hive="host"))
+        setup.store.put_agent("fixture", AgentRecord(name, "eng", "old", state=state))
     order = CommandOrder(f"reap:{name}", "reap", name=name)
     setup.orders.command("host", order)
     setup.runtime.herdr.reap_name.return_value = True
@@ -1373,3 +1373,22 @@ def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamesp
     assert not setup.redis.xrange(setup.orders.commands("host"))
     launch.reap(setup.order, setup.agent)
     assert len(setup.redis.xrange(setup.orders.commands("host"))) == 1
+
+
+@pytest.mark.feature("hive-command-freshness")
+def test_a_multi_execution_reap_checks_all_generations_before_touching_any_target(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import FOREIGN, RECORDED, CommandOrder
+
+    old = setup.agent
+    setup.store.put_agent("fixture", replace(old, state="ended"))
+    active = setup.store.start_execution("fixture", replace(old, execution_id="", generation=0), old.execution_id)
+    prefix = f"reap:{old.name}:{old.execution_id}:{old.generation},"
+    order = CommandOrder(f"{prefix}{active.execution_id}:{active.generation}", "reap", name=old.name)
+    assert setup.consumer.command(order) == RECORDED
+    assert setup.consumer.command(replace(order, id=f"{prefix}{active.execution_id}:999")) == FOREIGN
+    assert setup.consumer.command(replace(order, id=f"{prefix}unknown:1")) == FOREIGN
+    setup.runtime.terminate.assert_not_called()
+    setup.runtime.herdr.reap_name.assert_not_called()
+    for agent in (old, active):
+        receipt = setup.orders.launch_receipt("host", "fixture", agent.execution_id, agent.generation)
+        assert not setup.redis.hexists(receipt, "retired")
