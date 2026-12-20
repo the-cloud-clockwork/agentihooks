@@ -631,6 +631,7 @@ def _registry(args: argparse.Namespace) -> None:
         client = redis_client()
         if (
             not scope.member()
+            and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
             and registry.show(client, args.id) is None
             and (owner := machine.named_member(client, args.id)) not in (None, args.id)
         ):
