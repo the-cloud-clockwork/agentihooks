@@ -208,6 +208,7 @@ def _swarm_exports(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_BUS_BIND",
         "AGENTIHOOKS_BUS_SCOPED",
         "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_STATE_BUS_BUCKETS",
         "AGENTIHOOKS_SLOT_HIVE",
         "AGENTIHOOKS_SLOT_EXECUTION",
     )

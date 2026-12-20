@@ -6,6 +6,7 @@ Swarm entries are mirrored into the shared swarm key value store, where a hosted
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -23,6 +24,7 @@ BUCKET = "operator-words"
 NAMES_KEY = "names"
 AMEND_TRIES = 8
 _SHARED = []
+_REFUSED: list[str] = []
 
 
 def _dir():
@@ -83,13 +85,23 @@ def _append(connection, swarm, name, at, words):
     )
 
 
+def _refused(error: Exception) -> None:
+    if not _REFUSED:
+        _REFUSED.append(str(error))
+        logging.getLogger(__name__).warning("the bus refused the shared operator words store: %s", error)
+
+
 def _shared():
     from scripts.events import state
+    from scripts.events.bus import StateRefused
 
     if not _SHARED:
         errors = state.unavailable()
         try:
             _SHARED.append(state.open_state(BUCKET))
+        except StateRefused as refused:
+            _refused(refused)
+            return None
         except errors:
             return None
     return _SHARED[0]
@@ -97,14 +109,30 @@ def _shared():
 
 def _shared_call(action, default):
     from scripts.events import state
+    from scripts.events.bus import StateRefused
 
     shared = _shared()
     if shared is None:
         return default
     try:
         return action(shared)
+    except StateRefused as refused:
+        _refused(refused)
+        return default
     except state.unavailable():
         return default
+
+
+def _writes_shared() -> bool:
+    """Whether this process may write the shared store; a bus credential that grants no operator words write skips it."""
+    from scripts.events import state
+
+    if state.backend(bucket=BUCKET) != "bus":
+        return True
+    from scripts.events.config import BusConfig
+    from scripts.events.nats import publishes
+
+    return publishes(BusConfig.from_environ().credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
 
 
 def _rows_key(name):
@@ -134,6 +162,9 @@ def _amend(shared, key, change):
 
 
 def _mirror(swarm, name, at, words):
+    if not _writes_shared():
+        return False
+
     def push(shared):
         _amend(shared, NAMES_KEY, lambda names: names if name in names else [*names, name])
         row = {"swarm": swarm, "at": at, "words": words}

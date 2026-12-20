@@ -259,6 +259,8 @@ def _retire(args: argparse.Namespace) -> str:
         return _drain(args.wait)
     if args.command == "holders":
         return auth.backfill_holders(redis_client())
+    if args.command == "prune-credentials":
+        return auth.prune_credentials(redis_client(), args.apply)
     return "\n".join(_remove(args))
 
 
@@ -357,7 +359,7 @@ def _serve(args: argparse.Namespace) -> int:
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = _reached_redis()
     auth.settle_masters(redis, os.environ)
-    _signer()
+    _open_hive_buckets(_signer())
     httpd = server.make_server(
         redis,
         args.redis_url or redis_url(os.environ),
@@ -371,6 +373,15 @@ def _serve(args: argparse.Namespace) -> int:
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
     httpd.serve_forever()
     return 0
+
+
+def _open_hive_buckets(signer: "Signer | None") -> None:
+    """Sign the hive endpoint its own bus user when a hive bucket is listed on the bus; otherwise change nothing."""
+    from scripts.events import state
+    from scripts.hive import hive_state, nats_grant
+
+    if signer is not None and state.bus_buckets().intersection((hive_state.RECORDS, hive_state.CREDENTIALS)):
+        os.environ.update(nats_grant.hive_join_env(signer))
 
 
 def _reached_redis() -> "Redis":
@@ -450,6 +461,11 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("refresh", help="Mint a new Redis credential for this hive through its hive endpoint")
     sub.add_parser("revoke", help="Delete a member's ledger credential and Redis user").add_argument("id")
     sub.add_parser("holders", help="Write the holder record of every member minted before holder records")
+    pruned = sub.add_parser(
+        "prune-credentials", help="Count, and with --apply remove, the dead records of the Redis hive credential store"
+    ).add_mutually_exclusive_group()
+    pruned.add_argument("--dry-run", dest="apply", action="store_false", default=False, help="count only (the default)")
+    pruned.add_argument("--apply", dest="apply", action="store_true", help="remove the records counted")
     removed = sub.add_parser(
         "remove", help="Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore"
     )
@@ -765,7 +781,7 @@ def _run(args: argparse.Namespace) -> int:
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the Redis credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
-        elif args.command in ("revoke", "remove", "drain", "holders"):
+        elif args.command in ("revoke", "remove", "drain", "holders", "prune-credentials"):
             print(_retire(args))
         elif args.command in ("run", "install"):
             return _daemon(args.command)

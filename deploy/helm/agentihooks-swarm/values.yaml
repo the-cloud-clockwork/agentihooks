@@ -1,5 +1,9 @@
 deployment: distributed
 
+# Fleet state buckets that live in their root NATS KV bucket instead of Redis, comma separated; empty keeps them on
+# Redis. Rendered on every swarm.env workload and hive-join, which hands it to every hive in its refresh grant.
+stateBusBuckets: ""
+
 # Render only the worker hive, so one release per hive installs into its own namespace beside a swarm elsewhere.
 hiveOnly: false
 
@@ -17,6 +21,8 @@ hive:
     tlsSecretName: ""
     # Hive member ids whose Redis login gets the keys master commands write; every other member keeps the worker keys.
     masterMembers: []
+    # Hive member ids whose bus credential writes every fleet state bucket, hive credentials included.
+    stateAdminMembers: []
     # Hand this release's ledger CA to refreshing members; off for hives that trust another ledger.
     serveLedgerCa: true
     redisSecret:

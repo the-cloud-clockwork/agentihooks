@@ -76,7 +76,7 @@ def scheduler_keys(deployment: str) -> dict[str, str]:
 def store_keys(store: Store) -> list[str]:
     from scripts.hive import hive_state
 
-    with mock.patch.object(hive_state, "on_redis", lambda: True):
+    with mock.patch.object(hive_state, "on_redis", lambda bucket=hive_state.RECORDS: True):
         opened = store.open()
     return [opened._current, opened._revision, f"{opened._history}probe", opened._projected, opened._published]
 

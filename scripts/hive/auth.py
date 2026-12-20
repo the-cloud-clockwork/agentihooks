@@ -1,5 +1,6 @@
 """Hive credentials: a member is minted with a ledger credential in the hive state store and a Redis ACL user."""
 
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -8,7 +9,7 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,8 @@ from urllib.parse import urlsplit, urlunsplit
 from scripts import openbao_kv
 from scripts.auth import switch
 from scripts.events import state
-from scripts.events.bus import StateStore
+from scripts.events.bus import StateConflict, StateStore
+from scripts.events.redis_state import RedisStateStore, _entry
 from scripts.hive import hive_state, redis_acl
 from scripts.swarm.keyspace import ROOT
 
@@ -80,6 +82,7 @@ WORKER_KEYS = (
 INDEX = hive_state.LEGACY_INDEX
 MASTERS = "masters"
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
+STATE_ADMINS_ENV = "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 MASTER_FAMILIES = (
     "swarm",
@@ -98,6 +101,7 @@ NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
 CONTROLLER_ENV_FILE = "controller/credential.env"
 SERVICE_TTL_S = 300
+SERVICES = "services"
 NO_HOLDER = ""
 CONTROLLER_HOLDER = "controller-"
 
@@ -148,7 +152,7 @@ def _store(client):
 
 
 def _legacy(client, read):
-    return lambda: read(client) if hive_state.on_redis() else None
+    return lambda: read(client) if hive_state.on_redis(hive_state.CREDENTIALS) else None
 
 
 def _legacy_member(member_id: str):
@@ -167,11 +171,11 @@ def _legacy_member(member_id: str):
 
 
 def _refusals() -> tuple[type[BaseException], ...]:
-    return (*state.unavailable(), redis_acl.Refused)
+    return (*state.unavailable(), *state.refused(), redis_acl.Refused)
 
 
 def _refused(exc: BaseException, what: str) -> StoreRefused:
-    source = "Redis" if hive_state.on_redis() else "the hive state store"
+    source = "Redis" if hive_state.on_redis(hive_state.CREDENTIALS) else "the hive state store"
     return StoreRefused(f"{source} refused {what}", str(exc))
 
 
@@ -270,16 +274,25 @@ def masters(client: Any) -> frozenset[str]:
     return frozenset(hive_state.read(_store(client), MASTERS) or ())
 
 
-def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
-    """The master capable member ids the deployment names, or None when it names no list at all."""
-    listed = environ.get(MASTERS_ENV)
+def _member_ids(environ: Mapping[str, str], name: str) -> tuple[str, ...] | None:
+    listed = environ.get(name)
     if listed is None:
         return None
-    named = tuple(sorted({name.strip() for name in listed.split(",") if name.strip()}))
-    for name in named:
-        if not MEMBER_ID.fullmatch(name):
-            raise HiveError(f"{MASTERS_ENV} takes hive member ids, not {name!r}")
+    named = tuple(sorted({member.strip() for member in listed.split(",") if member.strip()}))
+    for member in named:
+        if not MEMBER_ID.fullmatch(member):
+            raise HiveError(f"{name} takes hive member ids, not {member!r}")
     return named
+
+
+def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The master capable member ids the deployment names, or None when it names no list at all."""
+    return _member_ids(environ, MASTERS_ENV)
+
+
+def state_admins(environ: Mapping[str, str]) -> frozenset[str]:
+    """The member ids the deployment lets write every fleet state bucket on the bus, hive credentials included."""
+    return frozenset(_member_ids(environ, STATE_ADMINS_ENV) or ())
 
 
 def settle_masters(redis: Any, environ: Mapping[str, str]) -> None:
@@ -353,6 +366,155 @@ def backfill_holders(redis: object) -> str:
     return f"wrote the holder record of {', '.join(written)}" if written else "wrote no holder record"
 
 
+Rows = list[tuple[str, int]]
+
+
+def _rows(store: RedisStateStore, match: str) -> Iterator[tuple[str, int, Any]]:
+    """Every credential store field matching match, with its revision and decoded value, None for a tombstone."""
+    for key, raw in store.redis.hscan_iter(store.watch_key, match=match, count=1000):
+        entry = _entry(key, raw)
+        yield key, entry.revision, json.loads(entry.value) if entry.value else None
+
+
+def _lapsed(held: Any, now: float) -> bool:
+    return not held or held.get("expires", float("inf")) <= now
+
+
+def _sweep_services(store: RedisStateStore, kept: str, now: float) -> None:
+    """Delete the lapsed service records the service index lists and index kept, so records stop piling up."""
+    removed: set[str] = set()
+    for key in hive_state.read(store, SERVICES) or ():
+        entry = store.get(key)
+        if entry is None:
+            removed.add(key)
+            continue
+        if key == kept or not _lapsed(json.loads(entry.value) if entry.value else None, now):
+            continue
+        try:
+            store.delete(key, entry.revision)
+        except StateConflict:
+            continue
+        removed.add(key)
+    hive_state.amend(store, SERVICES, lambda current: sorted((set(current or ()) - removed) | {kept}))
+
+
+def _indexed(store: RedisStateStore, present: set[str], apply: bool) -> int:
+    """Add the present service records to the service index, so a later service credential issue sweeps them."""
+    added = present - set(hive_state.read(store, SERVICES) or ())
+    if apply and added:
+        hive_state.amend(store, SERVICES, lambda current: sorted(set(current or ()) | present))
+    return len(added)
+
+
+def _removed(store: RedisStateStore, rows: Rows) -> int:
+    """Delete each row at the revision it was read at; a row that changed since is kept."""
+    removed = 0
+    for key, revision in rows:
+        try:
+            store.delete(key, revision)
+        except StateConflict:
+            continue
+        removed += 1
+    return removed
+
+
+def _stripped(current: Any) -> object:
+    return {**current, "agents": {}} if current and current.get("agents") else hive_state.KEEP
+
+
+@dataclasses.dataclass
+class _Prune:
+    members: list[str] = dataclasses.field(default_factory=list)
+    entries: int = 0
+    per_token: Rows = dataclasses.field(default_factory=list)
+    foreign: Rows = dataclasses.field(default_factory=list)
+    services: Rows = dataclasses.field(default_factory=list)
+    live: Rows = dataclasses.field(default_factory=list)
+    ledgers: list[str] = dataclasses.field(default_factory=list)
+
+
+def _owner(redis: object, store: RedisStateStore, owners: dict[str, object], digest: str) -> object:
+    if digest not in owners:
+        owners[digest] = hive_state.read(
+            store, f"ledger.{digest}", _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
+        )
+    return owners[digest]
+
+
+def _planned(redis: Any, store: RedisStateStore, now: float) -> _Prune:
+    """What the prune removes: member agent maps, agent records no live ledger holds, expired service records."""
+    plan = _Prune()
+    owners: dict[str, object] = {}
+    for key, revision, value in _rows(store, "*"):
+        family, _, rest = key.partition(".")
+        if family == "member" and value and value.get("agents"):
+            plan.members.append(key)
+            plan.entries += len(value["agents"])
+        elif family == "agent" and not (value and "tokens" in value):
+            plan.per_token.append((key, revision))
+        elif family == "agent" and _owner(redis, store, owners, value["ledger"]) != rest.partition(".")[0]:
+            plan.foreign.append((key, revision))
+        elif family == "service":
+            (plan.services if _lapsed(value, now) else plan.live).append((key, revision))
+    legacy = f"{PREFIX}:ledger:"
+    for name in redis.scan_iter(match=f"{legacy}*", count=1000):
+        digest = name.removeprefix(legacy)
+        if store.get(f"ledger.{digest}") is None:
+            plan.ledgers.append(digest)
+    return plan
+
+
+def _materialized(redis: Any, store: RedisStateStore, digests: list[str]) -> int:
+    """Write each legacy only ledger mapping into the store, never over a field written since."""
+    written = 0
+    for digest in digests:
+        held = redis.get(f"{PREFIX}:ledger:{digest}")
+        if held is None:
+            continue
+        try:
+            store.create(f"ledger.{digest}", json.dumps(held).encode())
+        except StateConflict:
+            continue
+        written += 1
+    return written
+
+
+def prune_credentials(redis: Any, apply: bool) -> str:
+    """Counts, and with apply removes, the dead records of the Redis credential store; legacy keys stay."""
+    store = _store(redis)
+    if not isinstance(store, RedisStateStore):
+        raise HiveError("prune-credentials runs only while the hive credentials are on Redis")
+    start = redis.get(store.revision_key)
+    plan = _planned(redis, store, time.time())
+    planned = (len(plan.members), len(plan.per_token), len(plan.foreign), len(plan.services), len(plan.ledgers))
+    done = planned
+    if apply:
+        for key in plan.members:
+            hive_state.amend(store, key, _stripped)
+        done = (
+            len(plan.members),
+            _removed(store, plan.per_token),
+            _removed(store, plan.foreign),
+            _removed(store, plan.services),
+            _materialized(redis, store, plan.ledgers),
+        )
+    present = {key for key, _, _ in _rows(store, "service.*")} if apply else {key for key, _ in plan.live}
+    indexed = _indexed(store, present, apply)
+    verb = "" if apply else "would "
+    return "\n".join(
+        (
+            f"{verb}strip the agents map of {done[0]} member records ({plan.entries} entries)",
+            f"{verb}remove {done[1]} per-token agent records",
+            f"{verb}remove {done[2]} agent records whose ledger credential maps to no member of theirs",
+            f"{verb}remove {done[3]} expired service records",
+            f"{verb}write {done[4]} ledger mappings held only in legacy keys",
+            f"{verb}index {indexed} live service records",
+            f"kept {sum(planned) - sum(done)} records that changed during the run",
+            f"store revision {start} -> {redis.get(store.revision_key)}",
+        )
+    )
+
+
 def _unheld(redis: object, store: StateStore, member_id: str) -> str | None:
     """The ledger digest for a member with no holder record: backfilled and logged until refusal is enforced."""
     if switch.holders_enforced(os.environ):
@@ -388,22 +550,12 @@ def issue_agent(redis: object, member_id: str, slug: str, name: str) -> str:
 def agent_member(redis: object, token: str, slug: str, name: str) -> str | None:
     member_id = token.removeprefix("hive.").partition(".")[0]
     store = _store(redis)
-    held = _digest(token)
     scoped = hive_state.read(store, _agent_key(member_id, slug, name))
-    if held not in _tokens(scoped):
-        scoped = hive_state.read(store, f"agent.{member_id}.{held}")
-    if scoped is not None:
-        if scoped["scope"] != [slug, name]:
-            return None
-        digest = scoped["ledger"]
-        current = hive_state.read(
-            store, f"ledger.{digest}", _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
-        )
-        return member_id if current == member_id else None
-    if not switch.legacy(os.environ):
+    if _digest(token) not in _tokens(scoped) or scoped["scope"] != [slug, name]:
         return None
-    scope = (member(redis, member_id) or {}).get("agents", {}).get(_digest(token))
-    return member_id if scope == [slug, name] else None
+    digest = scoped["ledger"]
+    current = hive_state.read(store, f"ledger.{digest}", _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}")))
+    return member_id if current == member_id else None
 
 
 def issue_controller(redis: object, holder: str = NO_HOLDER) -> str:
@@ -414,9 +566,11 @@ def issue_controller(redis: object, holder: str = NO_HOLDER) -> str:
     return credential
 
 
-def issue_service(redis, holder: str) -> str:
+def issue_service(redis: Any, holder: str) -> str:
     credential = f"{holder}.{secrets.token_urlsafe()}"
     keep_service(redis, credential)
+    if isinstance(store := _store(redis), RedisStateStore):
+        _sweep_services(store, _service_key(holder), time.time())
     return credential
 
 
@@ -533,6 +687,8 @@ def env_text(url: str, grant: dict) -> str:
         bus += "AGENTIHOOKS_BUS_SCOPED=1\n"
     if grant.get("bus_swarms"):
         bus += f"AGENTIHOOKS_BUS_SWARMS={','.join(grant['bus_swarms'])}\n"
+    if "state_bus_buckets" in grant:
+        bus += f"{state.BUS_BUCKETS_ENV}={grant['state_bus_buckets']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"AGENTIHOOKS_HIVE_URL={url}\n"

@@ -39,6 +39,7 @@ DELEGATED_CLIS = {
     "ci-lab-scheduler": "scripts.ci_lab.contract:scheduler",
     "ci-lab-worker": "scripts.ci_lab.contract:worker",
     "ci": "scripts.ci_lab.evidence:ci",
+    "state-bus": "scripts.events.state_bus_cli",
 }
 
 

@@ -13,6 +13,10 @@ class StateConflict(Exception):
     pass
 
 
+class StateRefused(Exception):
+    """The bus refused this credential a state bucket subject; no retry clears it until the grant changes."""
+
+
 class PayloadTooLarge(ValueError):
     """The bus refused a message larger than its server limit; sending it again can never succeed."""
 

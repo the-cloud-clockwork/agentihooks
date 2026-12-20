@@ -1,0 +1,12 @@
+{
+  "id": "swarm-worker-check-polling-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "A swarm engineer or CI seat cannot run a Bash or Monitor command whose while or until loop reads GitHub check status: gh pr checks, gh pr view with statusCheckRollup, gh run view or gh run list without --log or --log-failed, gh api on check-runs, check-suites, actions runs or a commit status, or agentihooks swarm <slug> merge state. The refusal points the seat at agentihooks swarm <slug> wait --on checks <pr url> or <run url>, which the swarm ends when the checks finish or turn red. Single reads, log reads inside a loop, a loop that pipes check output into read and loops over anything else stay allowed, and master seats and sessions outside a swarm are not refused.",
+  "seam": "hooks.context.swarm_wait_nudge.check_github_watch",
+  "tests": [
+    "tests/context/test_swarm_wait_nudge.py::test_a_worker_cannot_loop_over_check_status",
+    "tests/context/test_swarm_wait_nudge.py::test_the_master_and_sessions_outside_the_swarm_can_loop_over_check_status",
+    "tests/context/test_swarm_wait_nudge.py::test_a_worker_keeps_single_check_reads_and_other_loops"
+  ]
+}

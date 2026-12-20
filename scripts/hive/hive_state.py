@@ -22,8 +22,8 @@ KEEP = object()
 _OPENED: dict[str, StateStore] = {}
 
 
-def on_redis() -> bool:
-    return state.backend() == "redis"
+def on_redis(bucket: str = RECORDS) -> bool:
+    return state.backend(bucket=bucket) == "redis"
 
 
 def _bus(bucket: str) -> StateStore:
@@ -37,7 +37,7 @@ def records(client: Any, hive_id: str) -> StateStore:
 
 
 def credentials(client, prefix: str) -> StateStore:
-    return RedisStateStore(client, "credentials", prefix) if on_redis() else _bus(CREDENTIALS)
+    return RedisStateStore(client, "credentials", prefix) if on_redis(CREDENTIALS) else _bus(CREDENTIALS)
 
 
 def read(store: StateStore, key: str, legacy: Callable[[], object] = lambda: None) -> Any:
