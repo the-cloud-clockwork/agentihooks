@@ -571,7 +571,9 @@ def test_a_worker_outlives_its_hive_going_silent_and_is_not_reaped_once_the_hive
     rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
     runtime.retire = Mock(return_value=True)
     runtime.reap_name = Mock(return_value=True)
-    config = SimpleNamespace(code=tick.parse(agent.name).code)
+    parsed = tick.parse(agent.name)
+    assert parsed is not None
+    config = SimpleNamespace(code=parsed.code)
 
     silent = _silent_pass(remote, rows, Mock())
 
