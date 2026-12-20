@@ -305,7 +305,10 @@ class Consumer:
         ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
 
     def _expired(self, sent_at: int | None) -> bool:
-        return sent_at is not None and lease.now_ms(self.store) - sent_at > COMMAND_LIVE_MS
+        if sent_at is None:
+            return False
+        seconds, micros = self.store.redis.time()
+        return seconds * 1000 + micros // 1000 - sent_at > COMMAND_LIVE_MS
 
     def _reap_name(self, name: str, sent_at: int | None) -> Ack:
         from scripts.swarm.execution import TERMINAL_STATES

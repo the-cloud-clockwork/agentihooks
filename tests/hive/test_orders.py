@@ -1312,7 +1312,9 @@ def test_command_age_uses_the_stream_clock_at_execution(
     assert COMMAND_LIVE_MS == registry.LIVE_MS == 90_000
     order = CommandOrder("edge", "reap", name="gone")
     setup.redis.xadd(setup.orders.commands("host"), {"order": order.encode()}, id="1000000-1")
-    monkeypatch.setattr(lease, "now_ms", lambda store: 1_000_000 + age)
+    server = 1_000_000 + age
+    monkeypatch.setattr(setup.redis, "time", lambda: (server // 1000, (server % 1000) * 1000 + 999))
+    monkeypatch.setattr(lease, "now_ms", lambda store: server + (900_000 if expected == "done" else -900_000))
     setup.runtime.herdr.reap_name.return_value = True
     assert setup.consumer.poll_commands() == 1
     assert setup.orders.command_ack("host", order.id).status == expected
