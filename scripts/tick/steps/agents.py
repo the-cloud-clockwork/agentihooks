@@ -186,7 +186,7 @@ def _unbound_past_window(slug: str, store: Any, agent: AgentRecord, now_ms: int)
 def _hive_lost(slug: Any, store: Any, agent: Any, now_ms: Any) -> bool:
     if agent.state == "finished":
         return tick.reports.Reports(store.redis).lost(agent, now_ms, tick.registry.LIVE_MS)
-    if not tick.reports.Reports(store.redis).lost(agent, now_ms, tick.reports.LOST_MS):
+    if not tick.reports.Reports(store.redis).lost(agent, now_ms, tick.registry.QUIET_MS):
         return False
     beat = tick.idle_state.heartbeat(store.redis, slug, agent.name)
     wait = _holding_wait(store, slug, tick.idle_state.wait(store.redis, slug, agent.name), now_ms)
@@ -695,7 +695,14 @@ STEPS = (
         feature="swarm-tick-agents-reap",
     ),
     CallStep("recover outages", "agents", _recover_outages, LISTED, ROWS),
-    CallStep("strays", "agents", _strays_step, frozenset({"drained resume"}), pass_domains("config"), lane=SLOW),
+    CallStep(
+        "strays",
+        "agents",
+        _strays_step,
+        frozenset({"recover master", "drained resume"}),
+        pass_domains("config"),
+        lane=SLOW,
+    ),
     CallStep("failed panes", "agents", _failed_panes, lane=SLOW),
     CallStep(
         "orphans",

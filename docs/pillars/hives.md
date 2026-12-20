@@ -4418,13 +4418,13 @@ reasons share the same path:
 | Reason | When |
 |---|---|
 | `its hive no longer lists it` | All of: the hub admitted the worker before its hive recorded a host target; the hive that admitted the worker has a report; six minutes or more have passed since the launch; the report's `names` omits the worker. The last holds only while `names` lists other agents, or when the hive process started after the launch. |
-| `its hive stopped reporting` | The worker's hive publishes no report and its registry beat is more than ten minutes old, the worker's own heartbeat is also older than ten minutes, and no declared wait holds. For a worker already `finished`, a hive beat older than 90 seconds is enough. |
+| `its hive stopped reporting` | The worker's hive publishes no report and its registry beat is more than an hour old, the worker's own heartbeat is older than ten minutes, and no declared wait holds. Before that hour the worker stays recorded and `suspect`. For a worker already `finished`, a hive beat older than 90 seconds is enough. |
 
 The report keeps the claim when it cannot prove the pane gone:
 
 | Report | Outcome |
 |---|---|
-| No report for the hive | The worker is not gone; the ten minute lost window applies instead. |
+| No report for the hive | The worker is not gone; the one hour quiet hive window applies instead. |
 | `observed_at` before the worker's launch | The snapshot predates the worker, so it cannot retire it. |
 | `pane_ids` is `null` or missing | An unreadable listing is an outage, never an empty one; neither the pane id nor the namespace is compared. |
 | An empty `pane_ids` list | Every pane is gone; the worker is retired. |

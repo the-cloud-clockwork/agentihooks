@@ -457,6 +457,7 @@ def test_a_lost_hive_marks_its_executions_unknown_not_dead(remote):
 
 
 LOST = 10 * 60_000
+QUIET = 60 * 60_000
 NOW = 10**9
 
 
@@ -497,12 +498,13 @@ def test_an_unreadable_hive_record_holds_its_workers(remote):
 @pytest.mark.parametrize(
     ("age", "beat", "until", "retired"),
     [
-        (LOST + 1, None, None, True),
-        (LOST + 1, LOST + 1, None, True),
-        (LOST + 1, LOST, None, False),
-        (LOST + 1, None, NOW, True),
-        (LOST + 1, None, NOW + 1, False),
-        (LOST, None, None, False),
+        (QUIET + 1, None, None, True),
+        (QUIET + 1, LOST + 1, None, True),
+        (QUIET + 1, LOST, None, False),
+        (QUIET + 1, None, NOW, True),
+        (QUIET + 1, None, NOW + 1, False),
+        (QUIET, None, None, False),
+        (LOST + 1, None, None, False),
         (None, None, None, False),
     ],
 )
@@ -544,6 +546,78 @@ def test_tick_retires_workers_of_a_hive_that_stopped_reporting(remote, age, beat
         assert actions == ([] if reopened else [f"could not retire {remote.agent.name}, retrying next tick"])
         assert [(a.name, a.state) for a in remote.store.agents("fixture")] == [(remote.agent.name, SUSPECT)]
         assert remote.store.claimant("fixture", "task") == remote.agent.name
+
+
+def _silent_pass(remote: SimpleNamespace, rows: dict[str, dict[str, str]], ledger: Mock) -> list[str]:
+    from scripts.swarm import idle
+    from scripts.tick.steps import agents as agent_steps
+
+    _beat_hive(remote, LOST + 1)
+    idle.beat(remote.redis, "fixture", remote.agent.name, idle.WORKING, NOW - LOST - 1)
+    return agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, NOW)
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+def test_a_worker_outlives_its_hive_going_silent_and_is_not_reaped_once_the_hive_lists_it_again(
+    remote: SimpleNamespace,
+) -> None:
+    from scripts.hive.orders import Orders
+    from scripts.swarm import idle, tick
+    from scripts.swarm.tick import SUSPECT
+    from scripts.tick.steps import agents as agent_steps
+
+    agent, store, runtime = remote.agent, remote.store, remote.runtime
+    store.claim("fixture", "task", agent.name, 60000)
+    rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
+    runtime.retire = Mock(return_value=True)
+    runtime.reap_name = Mock(return_value=True)
+    config = SimpleNamespace(code=tick.parse(agent.name).code)
+
+    silent = _silent_pass(remote, rows, Mock())
+
+    assert silent == [f"suspect {agent.name}: its runtime did not answer"]
+    assert [(a.name, a.state) for a in store.agents("fixture")] == [(agent.name, SUSPECT)]
+    assert agent_steps._strays("fixture", config, store, runtime) == []
+
+    _publish(remote)
+    _beat_hive(remote, 0)
+    later = NOW + 60_000
+    idle.beat(remote.redis, "fixture", agent.name, idle.WORKING, later)
+    back = agent_steps._reap("fixture", store, Mock(), runtime, rows, later)
+
+    assert back == []
+    assert agent.name in runtime.live_names()
+    assert agent_steps._strays("fixture", config, store, runtime) == []
+    assert [(a.name, a.state) for a in store.agents("fixture")] == [(agent.name, "working")]
+    assert store.claimant("fixture", "task") == agent.name
+    assert not store.names.entry(agent.name)["retired_at"]
+    runtime.retire.assert_not_called()
+    runtime.reap_name.assert_not_called()
+    assert remote.redis.xlen(Orders(remote.redis).commands(HIVE)) == 0
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+def test_a_worker_its_silent_hive_reports_gone_on_return_is_still_retired(remote: SimpleNamespace) -> None:
+    from scripts.tick.steps import agents as agent_steps
+
+    agent, store = remote.agent, remote.store
+    store.claim("fixture", "task", agent.name, 60000)
+    rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
+    ledger = Mock()
+    ledger.update_task.return_value = {"state": "open", "claimed_by": ""}
+    remote.runtime.retire = Mock(return_value=True)
+    _silent_pass(remote, rows, ledger)
+
+    _publish(remote)
+    report = json.loads(remote.redis.get(remote.reports.key(HIVE)))
+    report.update(pane_ids=[], process_namespace="theirs")
+    remote.redis.set(remote.reports.key(HIVE), json.dumps(report))
+    _beat_hive(remote, 0)
+    actions = agent_steps._reap("fixture", store, ledger, remote.runtime, rows, NOW + 60_000)
+
+    assert actions == [f"retired {agent.name}: its hive pane is gone, task task reopened"]
+    assert store.agents("fixture") == []
+    assert store.names.entry(agent.name)["retired_at"]
 
 
 @pytest.mark.parametrize(
@@ -595,7 +669,7 @@ def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(
     monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=True))
     remote.agent = replace(remote.agent, state=SUSPECT)
     remote.store.put_agent("fixture", remote.agent)
-    _beat_hive(remote, LOST + 1)
+    _beat_hive(remote, QUIET + 1)
     remote.store.claim("fixture", "task", remote.agent.name, 60000)
     pr_url = "https://github.com/o/r/pull/1"
     row = {"state": "pr", "claimed_by": remote.agent.name, "pr_url": pr_url, "awaiting": ready.AWAITING}
@@ -624,7 +698,7 @@ def test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request
     monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=False))
     remote.agent = replace(remote.agent, state=SUSPECT)
     remote.store.put_agent("fixture", remote.agent)
-    _beat_hive(remote, LOST + 1)
+    _beat_hive(remote, QUIET + 1)
     remote.store.claim("fixture", "task", remote.agent.name, 60000)
     pr_url = "https://github.com/o/r/pull/1"
     ready.save(remote.store, "fixture", "task", {"url": pr_url, "agent": remote.agent.name})

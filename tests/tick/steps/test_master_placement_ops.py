@@ -96,6 +96,7 @@ def _store(
         handoff=_given(lambda slug, task: "handoff text"),
         peer=_given(lambda slug: "peer"),
         key=lambda slug, kind: f"{slug}/{kind}",
+        names=SimpleNamespace(note=lambda name, **fields: None),
     )
 
 
@@ -531,6 +532,19 @@ def test_recover_master_adopts_a_live_master_of_this_swarm_code() -> None:
         ("drop_agent", ("sw", gone.name)),
         ("occupy", (SEAT, name, NOW)),
     ]
+
+
+@pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")
+@pytest.mark.usefixtures("placed")
+def test_recover_master_clears_the_retirement_of_the_name_it_adopts() -> None:
+    calls = Calls()
+    name = "master@abc123-0007"
+    store = _store(calls)
+    noted = Calls()
+    store.names = SimpleNamespace(note=noted.fn("note"))
+    said = masters._recover_master("sw", SimpleNamespace(code=CODE), store, _runtime(calls, {name}), NOW)
+    assert said == [f"adopted live master {name}"]
+    assert noted == [("note", (name,), {"retired_at": 0})]
 
 
 @pytest.mark.feature("swarm-tick-master-placement")
