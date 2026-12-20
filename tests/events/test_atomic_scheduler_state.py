@@ -90,7 +90,8 @@ def test_atomic_writes_preserve_row_bytes_projections_and_deletion(decoded: bool
     assert store.get_projection("one") is None
     kept = legacy.get_projection("two")
     assert kept is not None and kept.value == b"view:"
-    assert int(client.get(store._published)) == second + 1
+    published = client.get(store._published)
+    assert published is not None and int(published) == second + 1
     assert not client.exists(store._history + "one")
 
 

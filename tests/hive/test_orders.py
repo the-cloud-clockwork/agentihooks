@@ -1323,13 +1323,15 @@ def test_command_age_uses_the_stream_clock_at_execution(
 
 @pytest.mark.feature("hive-command-freshness")
 @pytest.mark.parametrize("reason", ["recorded", "expired"])
-def test_a_refused_reap_allows_a_fresh_judgement_with_the_same_id(setup: SimpleNamespace, reason: str) -> None:
+def test_a_refused_reap_allows_a_fresh_judgement_with_the_same_id(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
     from scripts.hive.orders import Ack, CommandOrder
     from scripts.hive.reports import Reports
     from scripts.swarm.runtime import HerdrRuntime
 
     runtime = HerdrRuntime()
-    runtime.hive = Reports(setup.redis)
+    monkeypatch.setattr(runtime, "hive", Reports(setup.redis))
     order = CommandOrder("again", "reap", name="stray")
     receipt = setup.orders.command_receipt("host", order.id)
     setup.redis.hset(receipt, mapping={"sent": "1", "ack": Ack("failed", {}, reason).encode()})

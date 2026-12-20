@@ -253,9 +253,13 @@ def test_wait_passes_its_bound_to_the_timer(state: RedisStateStore, monkeypatch:
         close(timer)
         closed.set()
 
+    def record_bound(timer: process_timer.Timer, timeout: float | None = None) -> None:
+        assert timeout is not None
+        bounds.append(timeout)
+
     monkeypatch.setattr(process_timer.service, "ensure_running", _starts())
     monkeypatch.setattr(process_timer.Timer, "close", finish)
-    monkeypatch.setattr(process_timer.Timer, "wait", lambda timer, timeout=None: bounds.append(timeout))
+    monkeypatch.setattr(process_timer.Timer, "wait", record_bound)
     process_timer.wait(2, state=state, timeout=3)
     assert closed.wait(2)
     assert len(bounds) == 1 and 0 < bounds[0] <= 3
