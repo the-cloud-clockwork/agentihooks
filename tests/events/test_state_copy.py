@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -47,8 +49,7 @@ def _seed(redis: Any) -> None:
     RedisStateStore(redis, "metrics-interval").create("rig", b"1000")
     RedisStateStore(redis, "fleet-checkpoint").create("rig", b"{}")
     RedisStateStore(redis, "hive-alpha").create("alpha", b'{"id": "alpha"}')
-    RedisStateStore(redis, "hive-odd.").create("odd.", b'{"id": "odd."}')
-    RedisStateStore(redis, "hive-_index").create("_index", b'["alpha", "odd."]')
+    RedisStateStore(redis, "hive-_index").create("_index", b'["alpha"]')
     credentials = RedisStateStore(redis, "credentials", auth.PREFIX)
     credentials.create("member.0123456789abcdef", b'{"dummy": true}')
     credentials.create("holder.0123456789abcdef", PAGED)
@@ -79,12 +80,13 @@ def test_the_dry_count_reports_keys_bytes_mapped_names_and_room_and_writes_nothi
     redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _seed(redis)
+    RedisStateStore(redis, "hive-odd.").create("odd.", b'{"id": "odd."}')
 
     assert state_copy.run(["hives", "hive-credentials"], "count", redis, target, {}) == 0
 
     hives, credentials = capsys.readouterr().out.splitlines()
-    assert hives.startswith("hives: redis keys 3, bytes 46, mapped names 1, ttl ms 0; nats bucket absent, keys 0")
-    assert "to write 3 keys, 46 bytes" in hives
+    assert hives.startswith("hives: redis keys 3, bytes 38, mapped names 1, ttl ms 0; nats bucket absent, keys 0")
+    assert "to write 3 keys, 38 bytes" in hives
     assert hives.endswith("free unlimited, fits yes")
     assert f"to write 2 keys, {len(PAGED) + 15} bytes; stream used 0 limit {1 << 28}" in credentials
     assert f"free {1 << 28}, fits yes" in credentials
@@ -102,13 +104,13 @@ def test_apply_copies_every_store_and_a_rerun_writes_nothing(
 
     lines = capsys.readouterr().out.splitlines()
     assert "routing: wrote 1 of 1 keys, 0 unchanged, 0 only in nats kept" in lines
-    assert "hives: wrote 3 of 3 keys, 0 unchanged, 0 only in nats kept" in lines
+    assert "hives: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
     assert "hive-credentials: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
     assert _bus_value(url, "hive-credentials", "holder.0123456789abcdef") == PAGED
-    assert _bus_value(url, "hives", state_copy.nats_key("odd.")) == b'{"id": "odd."}'
     assert _bus_value(url, "names", "name." + "a" * 64) == b'"dummy"'
     assert redis.hgetall(RedisStateStore(redis, "routing").watch_key) == before
     written = _streams(url)
+    assert sorted(written) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS)
 
     assert state_copy.run(list(state.FLEET_BUCKETS), "apply", redis, target, {}) == 0
     assert state_copy.run(list(state.FLEET_BUCKETS), "count", redis, target, {}) == 0
@@ -147,7 +149,8 @@ def test_verify_compares_digests_and_counts_every_gap_without_printing_values(
         "routing: differs; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 1",
         "names: differs; redis keys 2, nats keys 2, missing 1, only in nats 1, differing 0",
     ]
-    assert "dummy" not in out
+    for shown in ("dummy", base64.b64encode(b'"dummy"').decode(), b'"dummy"'.hex()):
+        assert shown not in out
 
 
 @pytest.mark.feature("fleet-state-copy")
@@ -156,6 +159,7 @@ def test_verify_compares_digests_and_counts_every_gap_without_printing_values(
     [
         ({state.BUS_BUCKETS_ENV: "routing"}, f"routing: its switch is on ({state.BUS_BUCKETS_ENV} lists it)"),
         ({state.BACKEND_ENV: "bus"}, f"routing: {state.BACKEND_ENV}=bus puts every state store on the bus"),
+        ({state.BUS_BUCKETS_ENV: "routing,fencing"}, "cannot list fencing; those buckets stay on Redis"),
     ],
 )
 def test_a_store_whose_switch_is_on_is_refused_with_its_reason(
@@ -213,7 +217,8 @@ def test_a_store_with_a_redis_expiry_is_refused_rather_than_copied_without_it(
     redis.pexpire(routing.watch_key, 60_000)
 
     assert state_copy.run(["routing"], "count", redis, target, {}) == 0
-    assert "ttl ms 0;" not in capsys.readouterr().out
+    shown = re.search(r"ttl ms (\d+);", capsys.readouterr().out)
+    assert shown is not None and 0 < int(shown[1]) <= 60_000
     assert state_copy.run(["routing"], "apply", redis, target, {}) == 2
 
     assert "routing: its Redis store expires in" in capsys.readouterr().err
@@ -239,3 +244,16 @@ def test_hive_records_of_every_redis_store_land_in_one_bucket_and_a_shared_key_i
     assert state_copy.run(["hives"], "apply", redis, target, {}) == 2
     hashes = state_copy.redis_hashes(redis, "hives")
     assert f"hives: key 'alpha' is held by both {hashes[0]} and {hashes[2]}" in capsys.readouterr().err
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_apply_refuses_a_store_holding_a_name_nats_refuses_and_writes_nothing(
+    redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    RedisStateStore(redis, "hive-alpha").create("alpha", b"{}")
+    RedisStateStore(redis, "hive-odd.").create("odd.", b"{}")
+
+    assert state_copy.run(["hives"], "apply", redis, target, {}) == 2
+
+    assert "hives: 1 keys have names NATS refuses and its bus readers ask for the raw name" in capsys.readouterr().err
+    assert _streams(url) == {}

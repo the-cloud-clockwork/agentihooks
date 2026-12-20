@@ -138,10 +138,12 @@ class NatsTarget:
         self._config = replace(config, scoped=False)
         self._loop = asyncio.new_event_loop()
         self._client = Client()
-        options: dict[str, Any] = {**nats_bus.connect_options(config), **nats_bus.auth_options(config.credentials)}
+        auth = nats_bus.auth_options(config.credentials)  # pyright: ignore[reportUnknownMemberType]
+        options: dict[str, Any] = {**nats_bus.connect_options(config), **auth}
         self._loop.run_until_complete(self._client.connect(config.url or nats_bus.DEFAULT_URL, **options))
-        self._js = self._client.jetstream()
+        self._js = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
         self._writer: nats_bus.NatsBus | None = None
+        self._provisioned: set[str] = set()
 
     def entries(self, bucket: str) -> dict[str, bytes] | None:
         return self._loop.run_until_complete(_entries(self._js, bucket))
@@ -150,8 +152,11 @@ class NatsTarget:
         return self._loop.run_until_complete(_room(self._js, bucket))
 
     def write(self, bucket: str, key: str, value: bytes) -> None:
+        if self._config.provision and bucket not in self._provisioned:
+            self._loop.run_until_complete(nats_bus.provision_state(self._js, bucket, self._config.replicas))
+            self._provisioned.add(bucket)
         if self._writer is None:
-            self._writer = nats_bus.open_bus(self._config)
+            self._writer = nats_bus.open_bus(replace(self._config, provision=False))
         store = self._writer.state(bucket, fleet=True)
         entry = store.get(key)
         if entry is None:
@@ -190,6 +195,11 @@ def count(bucket: str, source: Source, target: NatsTarget) -> str:
 def apply(bucket: str, source: Source, target: NatsTarget) -> str:
     if source.ttl_ms > 0:
         raise Refused(f"{bucket}: its Redis store expires in {source.ttl_ms} ms and its NATS bucket keeps no expiry")
+    if source.mapped:
+        raise Refused(
+            f"{bucket}: {source.mapped} keys have names NATS refuses and its bus readers ask for the raw name, "
+            "so a mapped copy would be unreachable"
+        )
     held = target.entries(bucket) or {}
     pending = {key: value for key, value in source.values.items() if held.get(key) != value}
     for key in sorted(pending):
@@ -216,8 +226,8 @@ def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
 def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
     status = 0
     for bucket in buckets:
-        reason = switched(bucket, environ)
         try:
+            reason = switched(bucket, environ)
             if reason is not None:
                 raise Refused(reason)
             source = read_redis(redis, bucket)
@@ -226,7 +236,7 @@ def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: 
                 status = max(status, int(not same))
             else:
                 line = apply(bucket, source, target) if mode == "apply" else count(bucket, source, target)
-        except Refused as refusal:
+        except (Refused, ValueError) as refusal:
             print(f"state-copy: refused {refusal}", file=sys.stderr)
             status = 2
             continue
@@ -241,14 +251,14 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--apply", action="store_true", help="Copy every key NATS lacks or holds another value for")
     chosen.add_argument("--verify", action="store_true", help="Compare key sets and value digests; exit 1 on a gap")
     args = parser.parse_args(argv)
-    from scripts.swarm.store import redis_client
+    from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
     redis = redis_client()
     config = BusConfig.from_environ()
     if config.backend != "nats":
         print(f"state-copy: {BACKEND_ENV} is {config.backend!r}; the copy needs the nats bus", file=sys.stderr)
         return 2
-    buckets = list(state.FLEET_BUCKETS) if args.store == "all" else [args.store]
+    buckets: list[str] = list(state.FLEET_BUCKETS) if args.store == "all" else [args.store]
     mode = "apply" if args.apply else "verify" if args.verify else "count"
     target = NatsTarget(config)
     try:
