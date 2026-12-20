@@ -2,6 +2,200 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1526 · 2026-12-20
+
+### 2026-12-20 · 173014663fc8 · direct commit · @Nestor Colt
+
+**Cover a hive nudge that fails to type so the command tail failure line stays measured**
+
+Cover a hive nudge that fails to type so the command tail failure line stays measured
+
+### 2026-12-20 · 3abec80facaf · direct commit · @Nestor Colt
+
+**Stub the process timer cooldown in the exporter scheduler reconnect test so its first failure no longer forces 60 s of real waits**
+
+Stub the process timer cooldown in the exporter scheduler reconnect test so its first failure no longer forces 60 s of real waits
+
+### 2026-12-20 · fe348a8b76aa · direct commit · @Nestor Colt
+
+**Count only real gaps in hive compare's settings section: per host Redis URLs, host only names and names at their shipped default are left out, and profile settings env names count on every hive**
+
+Count only real gaps in hive compare's settings section: per host Redis URLs, host only names and names at their shipped default are left out, and profile settings env names count on every hive
+
+### 2026-12-20 · edec3388fe1b · direct commit · @Nestor Colt
+
+**Skip the hive set name check when a hive sets its own record, so a member start without the hive Redis URL never reads the member records**
+
+Skip the hive set name check when a hive sets its own record, so a member start without the hive Redis URL never reads the member records
+
+### 2026-12-20 · 3348ec2f4194 · direct commit · @Nestor Colt
+
+**Retire the progress sheet seat cron so swarm start and the front door join cancel a live one and never add it**
+
+Retire the progress sheet seat cron so swarm start and the front door join cancel a live one and never add it
+
+### 2026-12-20 · 249dced34c85 · direct commit · @Nestor Colt
+
+**Narrow the parsed agent name before reading its code in the silent hive regression test**
+
+Narrow the parsed agent name before reading its code in the silent hive regression test
+
+### 2026-12-20 · e4bc6c45d766 · direct commit · @Nestor Colt
+
+**Tell a seated session refused by the first read gate to run its brief or profile canary alone**
+
+Tell a seated session refused by the first read gate to run its brief or profile canary alone
+
+### 2026-12-20 · 6f75b9ded53d · direct commit · @Nestor Colt
+
+**Keep a live agent recorded while its hive is only silent, and run the stray reap after the master recovery**
+
+Keep a live agent recorded while its hive is only silent, and run the stray reap after the master recovery
+
+### 2026-12-20 · bab99df9cfd6 · direct commit · @Nestor Colt
+
+**Skip the hive set name check in a process that talks Redis as a hive member, whose Redis user cannot read the member records**
+
+Skip the hive set name check in a process that talks Redis as a hive member, whose Redis user cannot read the member records
+
+### 2026-12-20 · e9cbcb72ff2d · direct commit · @Nestor Colt
+
+**Refuse agentihooks hive set on an id that is the name another hive holds, so it no longer creates a stray hive record under that name**
+
+Refuse agentihooks hive set on an id that is the name another hive holds, so it no longer creates a stray hive record under that name
+
+### 2026-12-20 · 3a3c2c2c816d · direct commit · @Nestor Colt
+
+**Install vim in the worker base image at its locked Debian version, so every hive worker pod has vim on its path**
+
+Install vim in the worker base image at its locked Debian version, so every hive worker pod has vim on its path
+
+### 2026-12-20 · f283501fab66 · direct commit · @Nestor Colt
+
+**Start the timer cooldown once when creation times out**
+
+Start the timer cooldown once when creation times out
+
+### 2026-12-20 · 73ab3d3e6c4e · direct commit · @Nestor Colt
+
+**Keep the reported holder fallback specific to retirement**
+
+Keep the reported holder fallback specific to retirement
+
+### 2026-12-20 · b8c7ebdace64 · direct commit · @Nestor Colt
+
+**Narrow optional results and inject the hive at the test boundary**
+
+Narrow optional results and inject the hive at the test boundary
+
+### 2026-12-20 · 900254184ef0 · direct commit · @Nestor Colt
+
+**Target expired launches by execution and direct retirement to the holder hive**
+
+Target expired launches by execution and direct retirement to the holder hive
+
+### 2026-12-20 · 1593a6244a63 · direct commit · @Nestor Colt
+
+**Give late timer cleanup its own five second deadline**
+
+Give late timer cleanup its own five second deadline
+
+### 2026-12-20 · 553530d30e58 · direct commit · @Nestor Colt
+
+**Use the heartbeat for slow links and reconnect after a missing heartbeat**
+
+Use the heartbeat for slow links and reconnect after a missing heartbeat
+
+### 2026-12-20 · c44459f9d5ef · direct commit · @Nestor Colt
+
+**Measure queued hive command age on the Redis clock**
+
+Measure queued hive command age on the Redis clock
+
+### 2026-12-20 · b110e6d376ec · direct commit · @Nestor Colt
+
+**Keep the daemon alive when publishing a failure report also conflicts**
+
+Keep the daemon alive when publishing a failure report also conflicts
+
+### 2026-12-20 · be02d1132724 · direct commit · @Nestor Colt
+
+**Name the outage changelog fragment for the linear branch**
+
+Name the outage changelog fragment for the linear branch
+
+### 2026-12-20 · 062e28b6ff5d · direct commit · @Nestor Colt
+
+**Compare only the scheduler document revision in one Redis script**
+
+Compare only the scheduler document revision in one Redis script
+
+### 2026-12-20 · 263451436d41 · direct commit · @Nestor Colt
+
+**Isolate process timer cooldown from the exporter alarm tests**
+
+Isolate process timer cooldown from the exporter alarm tests
+
+### 2026-12-20 · c729d1cfc86a · direct commit · @Nestor Colt
+
+**Cover activation clocks and recovered hive write reports in the outage tests**
+
+Cover activation clocks and recovered hive write reports in the outage tests
+
+### 2026-12-20 · 7af488b0b7fd · direct commit · @Nestor Colt
+
+**Report consecutive slow Redis pings and late hive beats**
+
+Report consecutive slow Redis pings and late hive beats
+
+### 2026-12-20 · 06f6ecb8fff6 · direct commit · @Nestor Colt
+
+**Exercise scheduler deadlines and local waits in the existing clock and ledger tests**
+
+Exercise scheduler deadlines and local waits in the existing clock and ledger tests
+
+### 2026-12-20 · b49067e4e468 · direct commit · @Nestor Colt
+
+**Persist distributed mode for sessions on joined member hives**
+
+Persist distributed mode for sessions on joined member hives
+
+### 2026-12-20 · 478e7440e2ee · direct commit · @Nestor Colt
+
+**Let a delivered outage notice satisfy the seat brief guard**
+
+Let a delivered outage notice satisfy the seat brief guard
+
+### 2026-12-20 · 500caa195a27 · direct commit · @Nestor Colt
+
+**Remove expired scheduler results for every owner**
+
+Remove expired scheduler results for every owner
+
+### 2026-12-20 · bf987bacef2b · direct commit · @Nestor Colt
+
+**Finish the local wait when a scheduler timer disappears**
+
+Finish the local wait when a scheduler timer disappears
+
+### 2026-12-20 · 31eca97918cb · direct commit · @Nestor Colt
+
+**Refuse stale hive cleanup orders and recheck recorded agents before reaping**
+
+Refuse stale hive cleanup orders and recheck recorded agents before reaping
+
+### 2026-12-20 · 84522003df2e · direct commit · @Nestor Colt
+
+**End healthy timer waits at their deadline without waiting for cleanup**
+
+End healthy timer waits at their deadline without waiting for cleanup
+
+### 2026-12-20 · 4cbac452f1e3 · direct commit · @Nestor Colt
+
+**Keep hive heartbeats and ledger waits running through scheduler outages**
+
+Keep hive heartbeats and ledger waits running through scheduler outages
+
 ## v2.17.1525 · 2026-12-20
 
 ### 2026-12-20 · d4a794b005dc · direct commit · @Nestor Colt
