@@ -1,10 +1,10 @@
-"""Which bundle manifestos a profile chain receives, and the role by manifesto matrix."""
+"""Which package and bundle manifestos a profile chain receives, and the layer and role by manifesto matrix."""
 
 from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -59,21 +59,32 @@ def roles() -> list[str]:
     return sorted(path.name for path in profile_chain.PACKAGE_ROLES.iterdir() if path.is_dir() and path.name[0] != "_")
 
 
-def matrix(found: list[Path]) -> str:
+def layers(bundle: Path | None, shared: Path | None = None, user: Path | None = None) -> dict[Path, str]:
+    """The manifesto folder of each layer, package first; a folder not named here is the bundle layer."""
+    known = {config.PACKAGE_MANIFESTOS.resolve(): "package"}
+    for name, root in (("bundle", bundle), ("shared", shared), ("user", user)):
+        if root is not None:
+            known[(profile_chain.layer_root(Path(root).expanduser()) / "manifestos").resolve()] = name
+    return known
+
+
+def matrix(found: list[Path], known: Mapping[Path, str]) -> str:
     columns = roles()
     width = max(len("manifesto"), *(len(path.name) for path in found))
-    lines = ["  ".join(["manifesto".ljust(width), *columns])]
-    for path in found:
+    named = [known.get(path.parent.resolve(), "bundle") for path in found]
+    span = max(len("layer"), *(len(name) for name in named))
+    lines = ["  ".join(["manifesto".ljust(width), "layer".ljust(span), *columns])]
+    for path, name in zip(found, named):
         allowed = config.manifesto_roles(path)
         cells = [("x" if allowed is None or role.casefold() in allowed else "-").ljust(len(role)) for role in columns]
-        lines.append("  ".join([path.name.ljust(width), *cells]).rstrip())
+        lines.append("  ".join([path.name.ljust(width), name.ljust(span), *cells]).rstrip())
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks manifestos")
     commands = parser.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser("list", help="Print which package roles receive each bundle manifesto")
+    listing = commands.add_parser("list", help="Print the layer and the package roles of each manifesto")
     listing.add_argument("--bundle", type=Path, help="Bundle to read (default: the linked bundle)")
     args = parser.parse_args(argv)
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
@@ -95,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"No manifestos in {folder}", file=sys.stderr)
         return 1
-    sys.stdout.write(matrix(found))
+    sys.stdout.write(matrix(found, layers(bundle, shared, user)))
     return 0
 
 

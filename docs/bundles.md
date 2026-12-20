@@ -136,7 +136,7 @@ For MCP servers: agentihooks + bundle `.claude/.mcp.json` + shared bundle `.clau
 `~/.claude/CLAUDE.md` is assembled from up to three sources, in this order:
 
 ```
-[ bundle .claude/CLAUDE.md ]  ->  [ profile CLAUDE.md (one per chained profile) ]  ->  [ all enabled bundle manifestos ]
+[ bundle .claude/CLAUDE.md ]  ->  [ profile CLAUDE.md (one per chained profile) ]  ->  [ all enabled package and bundle manifestos ]
 ```
 
 An **optional** `<bundle>/.claude/CLAUDE.md` (and the shared bundle's, then the user bundle's, after it) holds directives every profile should
@@ -164,11 +164,23 @@ Re-running `agentihooks init` replaces the block in place — it never stacks. I
 bundle has no `.claude/CLAUDE.md`, or no profile in the chain has a `CLAUDE.md` to
 prepend onto, the step is a no-op.
 
-Every `*.md` file under the linked bundle's `manifestos/` directory, and under the shared and user bundles' `manifestos/` directories, is appended
-in filename order; `README.md` is excluded. Set
-`AGENTIHOOKS_SKIP_MANIFESTO=uno,dos,tres` to omit named manifestos. Names may
-include or omit `.md`. `CI_MANIFESTO_PATH` remains a single-file compatibility
-override, and `MANIFESTOS_DIR` can replace the bundle directory. A later bundle's manifesto replaces an earlier one with the same file stem (root, then shared, then user); `MANIFESTOS_DIR` and `CI_MANIFESTO_PATH` bypass the shared and user bundles.
+Manifestos load in layers. The package layer comes first: agentihooks ships
+`profiles/package/manifestos/` with the Development manifesto
+(`DEVELOPMENT-MANIFESTO.md`), the CI manifesto (`CI-MANIFESTO.md`) and the
+Delivery Requirements manifesto (`DELIVERY-REQUIREMENTS-MANIFESTO.md`), written
+for any repository with an integration branch and a release branch, so a
+session with no bundle linked still receives them. Every `*.md` file under the
+linked bundle's `manifestos/` directory, then the shared and user bundles'
+`manifestos/` directories, follows; `README.md` is excluded. A later layer's
+manifesto replaces an earlier one with the same file stem, case ignored
+(package, then root, then shared, then user); a manifesto of another stem adds
+to the list. The result is appended in filename order. Set
+`AGENTIHOOKS_SKIP_MANIFESTO=uno,dos,tres` to omit named manifestos, package ones
+included. Names may include or omit `.md`. `MANIFESTOS_DIR` replaces the bundle
+directories and `CI_MANIFESTO_PATH` replaces them with a single file; neither
+replaces the package layer. In the doctrine index, every section of a package
+manifesto carries the `package:` label, so it stays apart from a bundle
+manifesto of another stem that covers the same ground.
 
 `deps.json` is read from the root bundle, then the shared bundle, then the user bundle; a later entry replaces an earlier one with the same `id`, and the dependency stamp is invalidated by a change to any of the files.
 
@@ -196,9 +208,10 @@ manifestos:
 ```
 
 `CI_MANIFESTO_ENABLED: "false"` in a chain profile's settings `env` renders no
-manifestos for that chain. `agentihooks init` applies the same filter to the
-installed profile chain. `agentihooks manifestos list [--bundle PATH]` prints the
-roles each manifesto declares, before profile overrides.
+manifestos for that chain, package ones included. `agentihooks init` applies
+the same filter to the installed profile chain. `agentihooks manifestos list
+[--bundle PATH]` prints each manifesto's layer (`package`, `bundle`, `shared` or
+`user`) and the roles it declares, before profile overrides.
 
 ## Profile Resolution Order
 

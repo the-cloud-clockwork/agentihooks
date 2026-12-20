@@ -8,6 +8,8 @@ nav_order: 9
 
 AgentiHooks ships a package rule, `delivery-tiers`, that every installed profile loads. It tells agents where each CI check runs and what a red result means at each stage, so a slow check never holds a pull request and a red integration branch never stops the swarm.
 
+The control catalog, levels, thresholds and `delivery.yaml` declaration the tiers refer to are in the Delivery Requirements manifesto, `profiles/package/manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md`, which agentihooks ships to the `cicd` and `master` roles. A bundle adds its own platform setup beside it.
+
 ## The three tiers
 
 | Tier | Trigger | What runs | What it gates |

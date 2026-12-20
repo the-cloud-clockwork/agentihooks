@@ -528,6 +528,15 @@ def _production_redis_key_guard(monkeypatch):
     assert redis_key_guard.written[before:] == [], "this test wrote a production swarm Redis key"
 
 
+@pytest.fixture(autouse=True)
+def _no_package_manifestos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the package manifesto layer empty, so a fixture bundle's manifestos are the whole list; a test of the
+    package layer points it back at the shipped folder."""
+    from hooks import config
+
+    monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", tmp_path / "_package_manifestos")
+
+
 @pytest.fixture
 def ledger_port():
     with ledger_guard.reserve_port() as hold:
