@@ -1,0 +1,9 @@
+{
+  "id": "scheduler-change-deadline",
+  "origin": "inventory",
+  "behaviour": "A contested scheduler change retries with jittered backoff and stops at its monotonic deadline.",
+  "seam": "scripts.scheduler.core.Scheduler.change",
+  "tests": [
+    "tests/scheduler/test_state_protocol.py::test_a_scheduler_write_that_never_settles_is_refused"
+  ]
+}

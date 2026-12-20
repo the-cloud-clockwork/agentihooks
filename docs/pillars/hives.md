@@ -11,6 +11,11 @@ permalink: /docs/pillars/hives/
 A hive is one machine that runs swarm agents: a workstation, a VM or a Kubernetes pod. Each hive joins the swarm
 once, beats every fifteen seconds, and takes every agent type its `excluded` setting allows.
 
+If the scheduler takes more than five seconds to create a process timer or the store fails, the process waits
+on its local clock for the remaining interval. It uses local waits for the next sixty seconds.
+After `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` without a successful heartbeat (default 120 seconds), the daemon
+closes both Redis clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
+
 For a first hive, follow the [single machine quick start](../getting-started/single-machine-quick-start.md) or the
 [Kubernetes quick start](../getting-started/kubernetes-quick-start.md), then [add a hive](../getting-started/add-hive-quick-start.md)
 with one invite.

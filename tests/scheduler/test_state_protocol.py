@@ -1,5 +1,6 @@
 import ast
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -92,26 +93,34 @@ def test_a_change_that_leaves_the_sorted_document_alone_writes_nothing(state):
     assert (state.get(key).value, state.get(key).revision) == (b'{"retired": {}, "entries": {}}', written)
 
 
-def test_a_scheduler_write_that_never_settles_is_refused(state, monkeypatch):
+@pytest.mark.feature("scheduler-change-deadline")
+def test_a_scheduler_write_that_never_settles_is_refused(state: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
     from scripts.events.bus import StateConflict
     from scripts.scheduler import core
 
     scheduler = core.Scheduler(state, machine="proof")
     key = scheduler.name("entries")
-    attempts = []
+    attempts: list[str] = []
+    sleeps: list[float] = []
 
-    def conflict(name, value):
+    def conflict(name: str, value: bytes) -> None:
         attempts.append(name)
         raise StateConflict("raced")
 
+    monkeypatch.setattr(core, "time", SimpleNamespace(monotonic=lambda: sum(sleeps), sleep=sleeps.append))
+    monkeypatch.setattr(core.random, "uniform", lambda start, end: end)
+    monkeypatch.setattr(core, "CHANGE_SECONDS", 0.3)
     monkeypatch.setattr(state, "create", conflict)
     with pytest.raises(StateConflict) as changing:
         scheduler.change(lambda document: document["entries"].__setitem__("a", {}))
     assert str(changing.value) == f"scheduler state {key!r} kept changing"
+    assert sleeps == pytest.approx([0.05, 0.1, 0.15])
     with pytest.raises(StateConflict) as putting:
         scheduler.put("wake", "d1")
     assert str(putting.value) == f"scheduler state {scheduler.name('wake')!r} kept changing"
-    assert attempts == [key] * core.WRITE_TRIES + [scheduler.name("wake")] * core.WRITE_TRIES
+    assert attempts == [key] * 3 + [scheduler.name("wake")] * core.WRITE_TRIES
 
 
 def test_a_conflicting_put_retries_on_the_new_revision(state, monkeypatch):

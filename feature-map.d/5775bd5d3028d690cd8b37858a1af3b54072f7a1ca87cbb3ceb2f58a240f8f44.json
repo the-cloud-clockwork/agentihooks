@@ -1,0 +1,10 @@
+{
+  "id": "hive-beat-reconnect",
+  "origin": "inventory",
+  "behaviour": "A hive replaces both clients and restarts its helpers when no beat succeeds within the configured deadline. The deadline also caps reconnect backoff.",
+  "seam": "scripts.hive.daemon.run, scripts.hive.daemon._back_off",
+  "tests": [
+    "tests/hive/test_outage.py::test_a_stalled_hive_replaces_both_clients_and_helpers",
+    "tests/hive/test_outage.py::test_backoff_never_exceeds_the_reconnect_setting"
+  ]
+}

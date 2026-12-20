@@ -14,6 +14,7 @@ from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
+from scripts.events.bus import StateConflict
 from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
@@ -35,6 +36,8 @@ TTL_SECONDS = BEAT_SECONDS * 3
 # A launch inside a beat can run for minutes, so headroom and the heartbeat publish on their own thread well
 # inside their stale windows.
 HEADROOM_SECONDS = 10
+RECONNECT_ENV = "AGENTIHOOKS_HIVE_RECONNECT_SECONDS"
+RECONNECT_SECONDS = 120
 RETRY_SECONDS = (1, 2, 4, 8, 16, 30)
 CONNECT_TIMEOUT_S = 3
 READ_TIMEOUT_S = 5
@@ -280,7 +283,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
     while not stop.is_set():
         try:
             scheduled_wait(HEADROOM_SECONDS, state=timer_state(waiter), timeout=HEADROOM_SECONDS + WAKE_SLACK_S)
-        except (RedisError, OSError) as exc:
+        except (RedisError, OSError, StateConflict) as exc:
             _headroom_wait_failed(exc, stop)
             continue
         if stop.is_set():
@@ -291,7 +294,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
-        except (RedisError, ValueError, KeyError) as exc:
+        except (RedisError, ValueError, KeyError, StateConflict) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
         try:
@@ -327,22 +330,23 @@ def _headroom_wait_failed(exc: Exception, stop: threading.Event) -> None:
 
 def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
     """Only the hive that hosts the operator's interface runs the master herdr client, so only it publishes."""
-    from redis.exceptions import ConnectionError, RedisError, TimeoutError
+    from redis.exceptions import RedisError
 
     from scripts.hive import herdr_stats
 
     while not stop.is_set():
         try:
             scheduled_wait(herdr_stats.EVERY_S, state=timer_state(waiter), timeout=herdr_stats.EVERY_S + WAKE_SLACK_S)
-        except (ConnectionError, TimeoutError) as exc:
+        except (RedisError, OSError, StateConflict) as exc:
             print(f"hive herdr stats wait failed ({type(exc).__name__}: {exc})", file=sys.stderr)
-            return
+            stop.wait(herdr_stats.EVERY_S)
+            continue
         if stop.is_set():
             return
         try:
             if (registry.show(redis, local_id) or {}).get("ui") == "yes":
                 herdr_stats.publish(redis, local_id, int(time.time() * 1000))
-        except (RedisError, ValueError, KeyError) as exc:
+        except (RedisError, ValueError, KeyError, StateConflict) as exc:
             print(f"hive herdr stats publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
@@ -350,6 +354,23 @@ def refresh_ready() -> None:
     """Keep the rollout readiness marker fresh once a successful beat has created it; never create it."""
     if (marker := os.environ.get("HIVE_READY_FILE")) and (path := Path(marker)).is_file():
         path.touch()
+
+
+def _reconnect_seconds() -> int:
+    try:
+        return max(1, int(os.environ.get(RECONNECT_ENV, RECONNECT_SECONDS)))
+    except ValueError:
+        return RECONNECT_SECONDS
+
+
+def _check_deadline(deadline: float, now: float, redis: "Redis", waiter: "Redis", stop: threading.Event) -> None:
+    from redis.exceptions import TimeoutError
+
+    if now >= deadline:
+        stop.set()
+        redis.close()
+        waiter.close()
+        raise TimeoutError("hive heartbeat deadline expired")
 
 
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
@@ -361,6 +382,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
+    reconnect = _reconnect_seconds()
     carry_lab(os.environ)
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
@@ -373,31 +395,44 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
             redis, waiter = connect()
             local_id = hive_id()
             helpers = {}
+            deadline = None
             while True:
                 started = time.monotonic()
+                if deadline is None:
+                    deadline = started + reconnect
+                _check_deadline(deadline, started, redis, waiter, stop)
                 _keep_helpers(helpers, (redis, waiter, local_id, stop))
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
                 recovery_worker, recovery_at = master_login_recovery.start(os.environ, recovery_worker, recovery_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
-                if writes.step("beat", lambda: beat(redis, local_id)):
-                    if marker := os.environ.get("HIVE_READY_FILE"):
-                        Path(marker).touch()
+                beaten = writes.step("beat", lambda: beat(redis, local_id))
+                if writes.transport is not None:
+                    raise writes.transport
+                if beaten and (marker := os.environ.get("HIVE_READY_FILE")):
+                    Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))
                 if not dispatch.busy() and _moved(loaded):
                     return
-                elapsed = time.monotonic() - started
-                delay = max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed))
+                now = time.monotonic()
+                if beaten:
+                    deadline = now + reconnect
+                _check_deadline(deadline, now, redis, waiter, stop)
+                elapsed = now - started
+                remaining = deadline - now
+                delay = min(remaining, max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed)))
+                timeout = min(remaining, max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2))
                 writes.step(
                     "timer",
-                    lambda: scheduled_wait(
-                        delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
-                    ),
-                    RecoveryWait(stop, started + BEAT_SECONDS),
+                    lambda: scheduled_wait(delay, state=timer_state(waiter), timeout=timeout),
+                    RecoveryWait(stop, min(deadline, started + BEAT_SECONDS)),
                 )
+                if writes.transport is not None:
+                    raise writes.transport
                 writes.publish(redis, local_id)
-                failures = 0
+                if beaten:
+                    failures = 0
         except lost as exc:
             stop.set()
             _back_off(exc, failures)
@@ -426,7 +461,7 @@ def _keep_helpers(helpers: dict, args: tuple) -> None:
 
 
 def _back_off(exc: Exception, failures: int) -> None:
-    delay = RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
+    delay = min(_reconnect_seconds(), RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)])
     print(f"hive Redis connection lost ({type(exc).__name__}: {exc}); reconnecting in {delay}s", file=sys.stderr)
     time.sleep(delay)
 

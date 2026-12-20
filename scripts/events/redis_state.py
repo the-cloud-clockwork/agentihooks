@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from .bus import StateConflict, StateEntry
+from .state import WRITE_DEADLINE
 
 HISTORY = 2
 WRITE_TRIES = 16
@@ -97,7 +98,8 @@ class RedisStateStore:
                     pipe.execute()
                     return written
                 except WatchError:
-                    continue
+                    if WRITE_DEADLINE.get() != float("inf"):
+                        break
         raise StateConflict(f"state key {key!r} kept changing")
 
     def delete(self, key: str, revision: int) -> int:

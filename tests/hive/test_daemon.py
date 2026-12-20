@@ -1018,16 +1018,25 @@ def test_herdr_stats_keep_their_cadence_through_a_failed_publish(redis, monkeypa
     assert capsys.readouterr().err.count("hive herdr stats publish failed (RedisError: down)") == 2
 
 
-@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError"])
-def test_herdr_stats_log_and_end_when_their_wait_loses_the_connection(monkeypatch, capsys, error):
+@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "StateConflict"])
+def test_herdr_stats_resume_when_their_wait_loses_the_connection(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
+) -> None:
     from redis import exceptions
 
+    from scripts.events.bus import StateConflict
     from scripts.hive import herdr_stats
 
-    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=getattr(exceptions, error)("lost")))
-    monkeypatch.setattr(herdr_stats, "publish", Mock())
-    PUBLISH_HERDR_STATS(object(), "waiter", "machine", threading.Event())
-    herdr_stats.publish.assert_not_called()
+    failure = StateConflict if error == "StateConflict" else getattr(exceptions, error)
+    stop = threading.Event()
+    recovery = Mock(side_effect=lambda delay: stop.set())
+    monkeypatch.setattr(stop, "wait", recovery)
+    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=failure("lost")))
+    publish = Mock()
+    monkeypatch.setattr(herdr_stats, "publish", publish)
+    PUBLISH_HERDR_STATS(object(), "waiter", "machine", stop)
+    recovery.assert_called_once_with(herdr_stats.EVERY_S)
+    publish.assert_not_called()
     assert capsys.readouterr().err == f"hive herdr stats wait failed ({error}: lost)\n"
 
 
@@ -1610,7 +1619,9 @@ def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
 
 
 @pytest.mark.wall_clock
-def test_a_stalled_wait_socket_reconnects_and_beats_within_one_beat_interval(monkeypatch, capsys, stalled):
+def test_a_stalled_wait_socket_falls_back_and_beats_within_one_beat_interval(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
+) -> None:
     import time
 
     import fakeredis
@@ -1633,12 +1644,16 @@ def test_a_stalled_wait_socket_reconnects_and_beats_within_one_beat_interval(mon
     from scripts.scheduler import process_timer
 
     monkeypatch.setattr(process_timer.service, "ensure_running", lambda: None)
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     _stall_run(monkeypatch, connect, beat)
     assert beats[1] - beats[0] < daemon.BEAT_SECONDS + 0.25
-    assert capsys.readouterr().err.endswith("); reconnecting in 1s\n")
+    assert process_timer._retry_at > beats[1]
+    assert capsys.readouterr().err == ""
 
 
-def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(monkeypatch, capsys):
+def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     import time
     from types import SimpleNamespace
 
@@ -1671,6 +1686,10 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(monkey
     monkeypatch.setattr(daemon, "time", SimpleNamespace(monotonic=monotonic, time=time.time, sleep=Mock()))
     monkeypatch.setattr(daemon, "publish_headroom", Mock())
     monkeypatch.setattr(daemon, "timer_state", lambda waiter: RedisStateStore(waiter, "scheduler"))
+    from scripts.scheduler import core
+
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
+    monkeypatch.setattr(core, "time", SimpleNamespace(monotonic=monotonic, time=time.time))
     monkeypatch.setattr(process_timer, "time", SimpleNamespace(monotonic=monotonic))
     monkeypatch.setattr(process_timer, "Event", lambda: SimpleNamespace(is_set=lambda: False, wait=never_wakes))
     monkeypatch.setattr(process_timer, "RECHECK_S", 0.05)

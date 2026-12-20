@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import random
 import socket
 import time
 import uuid
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from hooks._redis import redis_key
 from scripts.events.bus import StateConflict
+from scripts.events.state import WRITE_DEADLINE
 from scripts.scheduler.lease import Lease, check, dispatch_lock, verify_lease
 from scripts.scheduler.model import Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, restore
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 BUCKET = "scheduler"
 WRITE_TRIES = 64
+CHANGE_SECONDS = 30
 PROCESS_OWNER = "process"
 ABANDONED_S = 3600
 ABANDONED = ("ready", "fired", "cancelled", "stopped", "stale")
@@ -182,7 +185,9 @@ class Scheduler:
 
     def change(self, change: Callable[[dict], T], *, lease: Lease | None = None) -> T:
         key = self.name("entries")
-        for _ in range(WRITE_TRIES):
+        deadline = min(WRITE_DEADLINE.get(), time.monotonic() + CHANGE_SECONDS)
+        pause = 0.05
+        while time.monotonic() < deadline:
             document, revision = self._read()
             if lease is not None:
                 check(document, lease)
@@ -191,6 +196,9 @@ class Scheduler:
             after = json.dumps(document, sort_keys=True)
             if after == before:
                 return result
+            if time.monotonic() >= deadline:
+                break
+            token = WRITE_DEADLINE.set(deadline)
             try:
                 if revision is None:
                     self.state.create(key, after.encode())
@@ -198,7 +206,12 @@ class Scheduler:
                     self.state.update(key, after.encode(), revision)
                 return result
             except StateConflict:
-                continue
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(remaining, random.uniform(0, pause)))
+                    pause = min(2.0, pause * 2)
+            finally:
+                WRITE_DEADLINE.reset(token)
         raise StateConflict(f"scheduler state {key!r} kept changing")
 
     def read(self, suffix: str) -> str:

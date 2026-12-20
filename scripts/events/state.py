@@ -6,6 +6,7 @@ A bucket named in AGENTIHOOKS_STATE_BUS_BUCKETS is on the bus whatever the globa
 import atexit
 import os
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from .bus import Bus
     from .nats import NatsBus
 
+WRITE_DEADLINE: ContextVar[float] = ContextVar("write_deadline", default=float("inf"))
 BACKEND_ENV = "AGENTIHOOKS_STATE_BACKEND"
 BUS_BUCKETS_ENV = "AGENTIHOOKS_STATE_BUS_BUCKETS"
 BACKENDS = ("bus", "redis")

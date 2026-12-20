@@ -1,0 +1,10 @@
+{
+  "id": "hive-recoverable-writes",
+  "origin": "inventory",
+  "behaviour": "A conflicting scheduler write or lost connection is recorded and recovered without terminating the heartbeat.",
+  "seam": "scripts.hive.daemon_failures.WriteFailures.step, scripts.hive.daemon.run",
+  "tests": [
+    "tests/hive/test_outage.py::test_failed_step_publishes_and_waits_until_its_deadline",
+    "tests/hive/test_outage.py::test_daemon_beats_twice_when_the_scheduler_conflicts"
+  ]
+}
