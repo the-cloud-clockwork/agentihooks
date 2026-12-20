@@ -373,11 +373,24 @@ def _check_deadline(deadline: float, now: float, redis: "Redis", waiter: "Redis"
         raise TimeoutError("hive heartbeat deadline expired")
 
 
+def _persist_deployment() -> None:
+    from scripts.hive import join
+    from scripts.swarm.probe import ROOT as ROOT_HIVE
+
+    if os.environ.get("SWARM_HIVE_ID") == ROOT_HIVE:
+        return
+    try:
+        join.persist_deployment(registry.home())
+    except OSError as exc:
+        print(f"hive could not save the member deployment ({exc.strerror})", file=sys.stderr)
+
+
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
 
+    _persist_deployment()
     writes = WriteFailures()
     lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)

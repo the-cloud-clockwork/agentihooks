@@ -1,0 +1,10 @@
+{
+  "id": "member-hive-session-deployment",
+  "origin": "inventory",
+  "behaviour": "The hive daemon adds distributed mode to a saved member missing its deployment setting so fresh herdr sessions use the member Redis URL and scheduler namespace. Root and explicit modes stay unchanged.",
+  "seam": "scripts.hive.daemon.run and scripts.hive.join.persist_deployment through hooks.config, scripts.swarm.store.redis_url and scripts.scheduler.core.bucket",
+  "tests": [
+    "tests/hive/test_join.py::test_a_fresh_herdr_session_loads_the_member_deployment_after_daemon_start",
+    "tests/hive/test_join.py::test_deployment_migration_skips_root_and_explicit_modes"
+  ]
+}

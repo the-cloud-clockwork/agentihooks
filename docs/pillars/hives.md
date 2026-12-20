@@ -582,6 +582,11 @@ own hive key:
 
 ### Which keys a process uses
 
+At startup the daemon adds `AGENTIHOOKS_DEPLOYMENT=distributed` to a member's `hive.env` if no mode is saved.
+This also covers members joined before the setting was saved. The root hive and existing settings stay unchanged.
+A new herdr session loads the files in the hive home through `hooks.config`, including `hive.env`, so it selects
+the member's Redis URL and scheduler keys. An explicit process setting takes precedence.
+
 A process counts as the member only while it talks Redis as that member: `AGENTIHOOKS_HIVE_ID` is set and the
 Redis URL it resolves is `AGENTIHOOKS_HIVE_REDIS_URL`. `hive add` delivers both in `hive.env`; a process resolves the
 hive Redis URL only when `AGENTIHOOKS_DEPLOYMENT` is `compose` or `distributed`. Any other process, the
