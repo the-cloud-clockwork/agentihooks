@@ -1,6 +1,6 @@
 {
   "id": "hive-compare-delivered-settings",
-  "origin": "inventory",
+  "origin": "regression",
   "behaviour": "A member hive's published settings also count every name the root hive's published settings list holds that is set and non empty in the member's own environment, tested by presence only; names in no base list are never published, an unreadable base list leaves the publish as before without raising, the root hive's own publish is unchanged and the per hive, host only, shipped default and profile env rules still apply.",
   "seam": "Published configuration snapshots and hive compare output and exit status",
   "tests": [

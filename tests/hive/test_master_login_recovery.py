@@ -19,7 +19,7 @@ REAL_SETTINGS = config._settings
 @pytest.fixture(autouse=True)
 def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recovery, "_snapshot", (0.0, {}))
-    monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
+    monkeypatch.setattr(config, "_settings", lambda environ, home, state, shared=frozenset(): [])
     monkeypatch.setattr(config_probes, "sections", lambda environ: {name: [] for name in config_probes.PROBES})
 
 

@@ -436,7 +436,9 @@ def test_an_environment_name_no_base_list_holds_is_never_published(
 
 
 @pytest.mark.feature("hive-compare-delivered-settings")
-@pytest.mark.parametrize("base", ["unpublished", "redis down", "not json", "not an object", "not a list"])
+@pytest.mark.parametrize(
+    "base", ["unpublished", "redis down", "not json", "not an object", "not a list", "not only names"]
+)
 def test_an_unreadable_base_list_publishes_todays_settings_without_raising(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
 ) -> None:
@@ -444,9 +446,11 @@ def test_an_unreadable_base_list_publishes_todays_settings_without_raising(
 
     key = f"{registry.key('root')}:config"
     raw = {
+        "redis down": json.dumps({"settings": ["DELIVERED_KEY"]}),
         "not json": "{",
         "not an object": '["DELIVERED_KEY"]',
-        "not a list": json.dumps({"settings": "DELIVERED_KEY"}),
+        "not a list": json.dumps({"settings": {"DELIVERED_KEY": 1}}),
+        "not only names": json.dumps({"settings": ["DELIVERED_KEY", 1]}),
     }
     if base in raw:
         redis.set(key, raw[base])
