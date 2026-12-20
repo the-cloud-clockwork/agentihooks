@@ -1361,6 +1361,20 @@ def test_a_hive_takes_a_nudge_order_exactly_when_the_controller_sends_it_there(
     assert runtime.command.called is accepted
 
 
+@pytest.mark.feature("swarm-nudges-hub-admitted-workers-through-their-hive")
+def test_a_nudge_the_hive_cannot_type_answers_failed_with_the_runtime_reason(remote: SimpleNamespace) -> None:
+    from scripts.hive.orders import FAILED, Ack, Consumer
+    from scripts.swarm.runtime import _command
+    from scripts.swarm_v2.runtime.base import LOCAL, Outcome, Status
+
+    agent = remote.agent
+    runtime = Mock()
+    runtime.command.return_value = Outcome("command", Status.REFUSED, LOCAL, detail="pane gone")
+    ack = Consumer(remote.redis, HIVE, runtime).command(_command("nudge", agent, "check your task"))
+    assert ack == Ack(FAILED, agent.runtime_target, "pane gone")
+    assert runtime.command.call_args.args[1] == "check your task"
+
+
 def test_pane_naming_and_stray_reaping_are_hive_orders(remote: SimpleNamespace) -> None:
     from scripts.hive.orders import Consumer, Orders
 
