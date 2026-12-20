@@ -32,24 +32,34 @@ def unwritable_cache(monkeypatch):
 
 
 def test_the_watch_loop_keeps_passing_when_the_scheduler_lock_folder_cannot_be_created(
-    unwritable_cache, monkeypatch, capsys
-):
-    passes, slept = [], []
+    unwritable_cache: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import time
+    from types import SimpleNamespace
 
-    def sleep(seconds):
+    passes: list[int] = []
+    slept: list[float] = []
+    clock = [time.monotonic()]
+
+    def sleep(seconds: float) -> None:
         slept.append(seconds)
+        clock[0] += seconds
         if len(slept) == 3:
             raise Stop
 
     monkeypatch.setattr(ledger_server, "sample_streams", lambda: passes.append(1))
     monkeypatch.setattr(ledger_server, "reloading", lambda *args: False)
     monkeypatch.setattr(ledger_server, "metrics_journal", lambda *args: None)
-    monkeypatch.setattr(ledger_server.time, "sleep", sleep)
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
+    monkeypatch.setattr(process_timer, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(process_timer, "Event", lambda: SimpleNamespace(wait=sleep))
     with pytest.raises(Stop):
         ledger_server.watch_ledgers()
     assert passes == [1, 1, 1]
     assert slept == [2.0, 2.0, 2.0]
-    assert capsys.readouterr().err.count("scheduler wait unavailable, sleeping instead") == 1
+    assert process_timer._retry_at == clock[0] - 6 + process_timer.COOLDOWN_SECONDS
+    assert not ledger_server.SCHEDULER_UNAVAILABLE.is_set()
+    assert "scheduler wait unavailable" not in capsys.readouterr().err
 
 
 def test_a_working_scheduler_wait_is_the_only_wait(monkeypatch):
