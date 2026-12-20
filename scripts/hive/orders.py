@@ -397,7 +397,7 @@ class Consumer:
     def _hosts(self, order: CommandOrder, agent: AgentRecord) -> bool:
         from scripts.hive.reports import Reports
 
-        host = agent.runtime_target.get("host_id") or agent.hive
+        host = agent.runtime_target.get("host_id") if agent.runtime_target else agent.hive
         if host or order.action != "retire":
             return host == self.hive
         report = Reports(self.store.redis).read(self.hive)
