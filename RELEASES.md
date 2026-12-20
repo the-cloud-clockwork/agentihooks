@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1527 · 2026-12-20
+
+### 2026-12-20 · 58d94cfde46f · direct commit · @Nestor Colt
+
+**Call every inherited handoff decision a claim to verify in the package development manifesto and list it in the seat knowledge check**
+
+This change updates the package development manifesto so that every inherited handoff decision is explicitly treated as a claim that needs verification, rather than being accepted at face value. It's now also added to the seat knowledge check list, ensuring team members are tested on this principle. This matters because it reinforces a culture of scrutiny over assumptions, reducing the risk of errors or outdated decisions being silently carried forward when ownership of work changes hands.
+
+### 2026-12-20 · 0e25af584e21 · direct commit · @Nestor Colt
+
+**Discover every home lab runner consumer from the workflow folder and refuse a home lab label passed into any reusable workflow input**
+
+This change scans the entire workflow folder to automatically find every job that consumes the home lab runner, rather than relying on a hand-maintained list, so new workflows are covered without extra setup. It also adds a check that blocks the home lab label from being passed in through any reusable workflow input, closing a loophole where someone could sneak self-hosted execution into a workflow indirectly. Together these changes make it harder for a risky runner label to slip past review undetected.
+
+### 2026-12-20 · 94727df8fa3b · direct commit · @Nestor Colt
+
+**Refuse guarded remote reusable workflow calls and match the shared workflow path and ref exactly**
+
+This change tightens how the system validates remote reusable workflow calls by requiring the shared workflow path and ref to match exactly, and by explicitly rejecting calls to guarded workflows that aren't meant to be invoked remotely. Previously, looser matching could let a workflow slip through if the path or ref was close but not identical, or allow a protected workflow to be called when it shouldn't be. This closes that gap, reducing the risk of unauthorized or unintended workflow execution and making enforcement of workflow access rules more reliable and predictable.
+
+### 2026-12-20 · 325584d7615e · direct commit · @Nestor Colt
+
+**Accept only a hosted runner input on the org shared reusable workflow so no home lab label reaches an unrestricted workflow**
+
+This change restricts the shared reusable workflow at the organization level to only accept hosted runner inputs, preventing any home lab or self-hosted labels from being passed through to a workflow that isn't locked down. It matters because reusable workflows triggered broadly could otherwise expose internal, unrestricted runners to inputs from untrusted callers, so enforcing a hosted-only input closes off that risk and keeps self-hosted infrastructure isolated from shared workflow calls.
+
+### 2026-12-20 · ae14ce6d3655 · direct commit · @Nestor Colt
+
+**Ship the Development, CI and Delivery Requirements manifestos as a package layer that loads before every bundle, list each manifesto's layer and label package sections in the doctrine index**
+
+This change packages the Development, CI, and Delivery Requirements manifestos into a dedicated layer that automatically loads before any other bundle, ensuring these foundational standards are always available first rather than depending on load order elsewhere. It also updates the doctrine index to explicitly list each manifesto's layer and label package sections, making it easier to locate and verify where each set of requirements lives. This matters because it guarantees consistent enforcement of core development, CI, and delivery practices across the project while improving discoverability and maintainability of the doctrine structure.
+
 ## v2.17.1526 · 2026-12-20
 
 ### 2026-12-20 · 173014663fc8 · direct commit · @Nestor Colt
