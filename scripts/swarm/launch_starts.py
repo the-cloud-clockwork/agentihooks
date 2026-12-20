@@ -10,7 +10,7 @@ from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.hive import execution_stop
-from scripts.swarm.prompt import SEATS
+from scripts.swarm.prompt import SEATS  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm.store import AgentRecord
 
 STARTED = "execution.started"
@@ -34,7 +34,8 @@ def _unacknowledged(agent: AgentRecord) -> dict[str, Any]:
     """A seat's row from its own record; a worker's row stays null so its missing acknowledgement shows."""
     if agent.lane not in SEATS:
         return {"agent": agent.name, "hive": None, "launched_at": None, "source": None}
-    hive = agent.hive or agent.runtime_target.get("host_id") or None
+    target: dict[str, Any] = agent.runtime_target  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    hive: str | None = agent.hive or target.get("host_id") or None
     return {"agent": agent.name, "hive": hive, "launched_at": agent.launched_at or None, "source": SEAT_RECORD}
 
 
