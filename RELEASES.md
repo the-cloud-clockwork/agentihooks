@@ -2,6 +2,86 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1525 · 2026-12-20
+
+### 2026-12-20 · d4a794b005dc · direct commit · @Nestor Colt
+
+**Import redis.exceptions inside the two error tuple tests of the state bus buckets test instead of at module level, so importing the test module loads neither fakeredis nor redis, as the suite speed probe requires of every fakeredis test module**
+
+This change moves the `redis.exceptions` import out of the module level and into the two individual test functions that check error tuples within the state bus buckets test file. Previously, importing the test module would trigger loading of `redis` (and potentially `fakeredis`) even for tests that didn't need them, slowing down test collection. By deferring the import to only where it's actually used, the module now satisfies the suite's speed probe requirement that fakeredis test modules avoid importing these heavier dependencies unless strictly necessary.
+
+### 2026-12-19 · cf85344f7181 · direct commit · @Nestor Colt
+
+**Narrow the optional store reads and type the patched delete as RedisStateStore in the prune and delete tests, so both files stay within their type baseline**
+
+This change tightens type-checking in the prune and delete test files by narrowing optional store reads before use and explicitly typing the patched delete call as RedisStateStore instead of a looser or implicit type. It's a small, low-risk cleanup, but it matters because it keeps both test files compliant with our static type baseline, preventing type-checker regressions from creeping in unnoticed and keeping CI green without masking real issues with broad suppressions.
+
+### 2026-12-19 · 409921776e25 · direct commit · @Nestor Colt
+
+**Pin the services index: the first service credential creates it, and replicas issuing and renewing concurrently keep every record and index entry**
+
+This change makes the services index a stable, explicitly pinned structure rather than something implicitly created on the fly: the first service that requests a credential now creates the index, and once it exists, multiple replicas can issue and renew credentials at the same time without losing records or corrupting index entries. Previously concurrent writes risked dropping entries or leaving the index inconsistent when several replicas acted simultaneously. This matters because it keeps credential tracking reliable under real-world load where services scale horizontally and renew on overlapping schedules, avoiding subtle data loss that would otherwise be hard to detect and recover from.
+
+### 2026-12-19 · df3c41a7ac22 · direct commit · @Nestor Colt
+
+**Prune the Redis hive credential store before its copy to NATS, delete expired service records through a services index, and drop the per-token and member map agent token fallbacks**
+
+This change cleans up stale data before it causes problems downstream. The Redis hive credential store now gets pruned before being copied over to NATS, so old or invalid credentials don't get carried forward into the new system. Expired service records are now deleted properly using a dedicated services index, making that cleanup more reliable and efficient instead of relying on ad hoc checks. Finally, the old fallback logic that let agent tokens be resolved through per-token lookups or member maps has been removed, tightening up how agent authentication works and eliminating legacy code paths that were only there for backward compatibility.
+
+### 2026-12-19 · 768bcb676d86 · direct commit · @Nestor Colt
+
+**Type the member, hive-join and refresh grant dictionaries and the paged store reads in the state bus tests, so the touched hive files stay within their type baseline**
+
+This change adds explicit type annotations to the member, hive-join, and refresh grant dictionaries, as well as the paged store reads used in the state bus tests. These areas were touched by recent edits, and without proper typing they would have pushed the affected hive files past the project's allowed type-error baseline. By typing them now, we keep the codebase's gradual typing effort on track and prevent regressions in type coverage, without changing any runtime behavior.
+
+### 2026-12-19 · 0cdf0931901a · direct commit · @Nestor Colt
+
+**Keep the member stream create pin to its own scheduler stream and pin the fleet state consumer creates beside it**
+
+This change pins the member stream creation and the fleet state consumer creation to the same dedicated scheduler stream rather than letting them run wherever the scheduler happens to assign them. By keeping these two related setup steps tied together on one stream, we avoid race conditions or ordering issues that could arise if they ran on separate threads, ensuring the consumer is always created in proper sequence relative to the stream it depends on, which improves startup reliability.
+
+### 2026-12-19 · b28c88474052 · direct commit · @Nestor Colt
+
+**Grant no fleet state subjects to a member listed with no swarms, keep the redis command map forcing both hive stores onto Redis, and pin the member and ledger grants that now carry the fleet state buckets**
+
+This change updates permission grants so that a member configured with no swarms receives no fleet state subjects at all, preventing accidental access to state buckets they shouldn't see. It also keeps the redis command map hard-wired so both hive stores continue routing through Redis, and pins down the member and ledger grant definitions that now explicitly include the fleet state buckets. Together these fixes close a gap where empty-swarm members could inherit unintended permissions and ensure storage backend behavior stays consistent and predictable.
+
+### 2026-12-19 · 2a48c8fb51aa · direct commit · @Nestor Colt
+
+**Keep the bus refused tuple exactly the authorization error while no bucket is listed, adding the grant refusal only alongside a bucket list, so the scheduler credential stop keeps its tuple**
+
+This change fixes how the bus reports access refusals: when there's no bucket list to go along with the authorization error, it now returns that error exactly as-is rather than wrapping or altering it, and only appends the grant refusal information when a bucket list is actually present. This keeps the scheduler's credential-stop logic working with the expected tuple shape, preventing mismatches that could break downstream handling of permission failures.
+
+### 2026-12-19 · 18bb8e3d1fd1 · direct commit · @Nestor Colt
+
+**Attach the bus refusal recorder to the connected client's error callback after the first connect, so the connect options stay exactly the configured ones, and give the chunk sweep fake store the new pages flag**
+
+We moved the bus refusal recorder so it now hooks into the client's error callback only after the initial connection succeeds, instead of being wired in through the connect options. This keeps the connect options exactly as configured, without extra callbacks slipping in and altering expected behavior during connection setup. Additionally, the fake store used in chunk sweep tests now includes the new pages flag, keeping it aligned with recent store changes and preventing test mismatches or failures caused by missing fields.
+
+### 2026-12-19 · 08888a5bb700 · direct commit · @Nestor Colt
+
+**Report the permissions violation during the faked bus call in the refusal tests, add the stale violation case, and let the root bus mint fakes take the grant flags**
+
+This update improves the permission refusal tests by capturing and reporting the actual violation raised during a faked bus call, rather than assuming failure silently, making test failures easier to diagnose. It also adds a new test case covering a "stale violation" scenario, ensuring previously recorded permission errors don't leak into later checks. Additionally, the root bus's faked-call constructor now accepts grant flags directly, letting tests configure permission state more precisely when simulating calls, improving coverage and reliability of the permission system.
+
+### 2026-12-19 · f521ed316b92 · direct commit · @Nestor Colt
+
+**Mint the workstation root hive bus credential with the fleet state admin grants when AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS names root, since root_bus mints it on the workstation rather than through hive-join**
+
+This change fixes credential minting so that when AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS lists root, the workstation's root hive bus credential is minted with the fleet state admin grants included. Previously, root's credential was created locally via root_bus on the workstation rather than through the normal hive-join flow, so it missed out on the admin grants other members received. This ensures root gets consistent, correctly-scoped permissions on the hive bus regardless of how its credential is provisioned, closing a gap that could have left root under-privileged for fleet administration tasks.
+
+### 2026-12-19 · 762393ad498a · direct commit · @Nestor Colt
+
+**Open fleet state buckets listed in AGENTIHOOKS_STATE_BUS_BUCKETS as unscoped root NATS KV with per role grants, shipped empty so every bucket stays on Redis**
+
+This change adds support for opening fleet state buckets listed in AGENTIHOOKS_STATE_BUS_BUCKETS as unscoped root NATS KV stores, each with per-role access grants, instead of relying solely on Redis. The environment variable ships empty by default, so no buckets are actually migrated yet and all existing behavior continues to run on Redis unchanged. This lays the groundwork for a controlled, opt-in rollout of NATS-backed state storage, letting us test and migrate individual buckets one at a time without risking a disruptive switch across the whole fleet.
+
+### 2026-12-19 · e0297fa50162 · direct commit · @Nestor Colt
+
+**Refuse swarm engineer and CI seats a while or until loop over GitHub check status reads and point them at agentihooks swarm <slug> wait --on checks <url>**
+
+Direct commit e0297fa50162.
+
 ## v2.17.1524 · 2026-12-19
 
 ### 2026-12-19 · 5fc419b24383 · direct commit · @Nestor Colt
