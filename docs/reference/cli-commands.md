@@ -1061,8 +1061,10 @@ with agentihooks seat notes.`
 out, a page at a time within the same budget; each page ends with `Page N of M` and
 the command for the next one. A note larger than a page prints alone on its page;
 only that page passes the budget. `seat handoff` and `seat recap` print those parts
-whole. A session with no seat prints one line saying so and exits 0; a store
-failure or a page that does not exist prints the error and exits 1.
+whole. A session with no seat prints one line saying so and exits 0. If the swarm store is unavailable,
+`seat brief` reports the outage, prints the error to stderr and exits 0. The first read guard accepts that
+notice for the session that ran the brief. Run the brief again when the store recovers to read the notes.
+A missing page, a file read error or a store failure in the other seat commands still exits 1.
 
 ```bash
 agentihooks seat brief

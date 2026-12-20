@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from scripts.seat_brief import sources
-from scripts.swarm.store import SwarmError, store_errors
+from scripts.swarm.store import SwarmError, Unreachable, store_errors
 
 NO_SEAT = "seat brief: this session holds no swarm or quick swarm seat, so there are no seat notes to read."
+UNREACHABLE = "seat brief: the swarm store is unreachable. Run agentihooks seat brief again when it recovers."
 NONE = "none"
 LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes")
 DEFAULT_MAX_BYTES = 16000
@@ -199,7 +200,10 @@ def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
     try:
         output = args.read(args, environ)
     except (SwarmError, OSError, ValueError, *store_errors()) as exc:
+        unavailable = argv == ["brief"] and isinstance(exc, (Unreachable, *store_errors()))
+        if unavailable:
+            print(UNREACHABLE, flush=True)
         print(f"seat brief: {exc}", file=sys.stderr)
-        return 1
+        return 0 if unavailable else 1
     print(output)
     return 0
