@@ -12,26 +12,50 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from nats.aio.client import Client
+from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
 
 from . import nats as nats_bus
 from . import nats_batch, nats_payload, state
-from .config import BACKEND_ENV, BusConfig
+from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
 
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
+VIOLATION = re.compile(r'permissions violation for \w+ to "([^"]+)"', re.IGNORECASE)
 
 
 class Refused(RuntimeError):
     pass
+
+
+class Unreadable(RuntimeError):
+    def __init__(self, subject: str) -> None:
+        super().__init__(
+            f"NATS refused {subject} to this login; reading it needs a login that may publish {subject}, "
+            f"such as the controller's, named by {CREDENTIALS_ENV}"
+        )
+
+
+class Violations:
+    def __init__(self) -> None:
+        self.subjects: list[str] = []
+
+    def recording(self, then: Callable[[Exception], Awaitable[None]] | None) -> Callable[[Exception], Awaitable[None]]:
+        async def record(error: Exception) -> None:
+            if found := VIOLATION.search(str(error)):
+                self.subjects.append(found[1])
+            if then is not None:
+                await then(error)
+
+        return record
 
 
 def nats_key(key: str) -> str:
@@ -92,14 +116,15 @@ def read_redis(redis: Any, bucket: str) -> Source:
 
 @dataclass(frozen=True)
 class Room:
-    used: int
-    limit: int
-    account_used: int
-    account_limit: int
+    used: int | None
+    limit: int | None
+    account_used: int | None
+    account_limit: int | None
+    refused: tuple[str, ...] = ()
 
     def free(self) -> int | None:
         pairs = ((self.limit, self.used), (self.account_limit, self.account_used))
-        spare = [limit - used for limit, used in pairs if limit >= 0]
+        spare = [limit - used for limit, used in pairs if limit is not None and used is not None and limit >= 0]
         return min(spare) if spare else None
 
 
@@ -122,15 +147,17 @@ async def _entries(js: JetStreamContext, bucket: str) -> dict[str, bytes] | None
     return {key: await nats_payload.decode(read, value) for key, value in held.items() if not key.startswith(CHUNKS)}
 
 
-async def _room(js: JetStreamContext, bucket: str) -> Room:
+async def _account(js: JetStreamContext) -> tuple[int, int]:
     account = await js.account_info()
+    return account.storage, account.limits.max_storage
+
+
+async def _stream(js: JetStreamContext, bucket: str) -> tuple[int, int]:
     try:
         info = await js.stream_info(f"KV_{bucket}")
     except NotFoundError:
-        limit = nats_bus.STATE_LIMITS.get(bucket, {}).get("max_bytes", -1)
-        return Room(0, limit, account.storage, account.limits.max_storage)
-    limit = -1 if info.config.max_bytes is None else info.config.max_bytes
-    return Room(info.state.bytes, limit, account.storage, account.limits.max_storage)
+        return 0, nats_bus.STATE_LIMITS.get(bucket, {}).get("max_bytes", -1)
+    return info.state.bytes, -1 if info.config.max_bytes is None else info.config.max_bytes
 
 
 class NatsTarget:
@@ -140,16 +167,43 @@ class NatsTarget:
         self._client = Client()
         auth = nats_bus.auth_options(config.credentials)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         options: dict[str, Any] = {**nats_bus.connect_options(config), **auth}
+        self.violations = Violations()
+        options["error_cb"] = self.violations.recording(options.get("error_cb"))
         self._loop.run_until_complete(self._client.connect(config.url or nats_bus.DEFAULT_URL, **options))
         self._js = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
         self._writer: nats_bus.NatsBus | None = None
         self._provisioned: set[str] = set()
+        self._account_refused: Unreadable | None = None
+
+    def _read[T](self, read: Coroutine[Any, Any, T]) -> T:
+        seen = len(self.violations.subjects)
+        try:
+            return self._loop.run_until_complete(read)
+        except NatsError as error:
+            named = VIOLATION.search(str(error))
+            recorded = self.violations.subjects[seen:]
+            if named is None and not (isinstance(error, asyncio.TimeoutError) and recorded):
+                raise
+            raise Unreadable(named[1] if named else recorded[-1]) from error
+
+    def _reading(self, read: Coroutine[Any, Any, tuple[int, int]]) -> tuple[int, int] | Unreadable:
+        try:
+            return self._read(read)
+        except Unreadable as refusal:
+            return refusal
 
     def entries(self, bucket: str) -> dict[str, bytes] | None:
-        return self._loop.run_until_complete(_entries(self._js, bucket))
+        return self._read(_entries(self._js, bucket))
 
     def room(self, bucket: str) -> Room:
-        return self._loop.run_until_complete(_room(self._js, bucket))
+        stream = self._reading(_stream(self._js, bucket))
+        account = self._account_refused or self._reading(_account(self._js))
+        if isinstance(account, Unreadable):
+            self._account_refused = account
+        refused = tuple(dict.fromkeys(str(part) for part in (stream, account) if isinstance(part, Unreadable)))
+        used, limit = (None, None) if isinstance(stream, Unreadable) else stream
+        account_used, account_limit = (None, None) if isinstance(account, Unreadable) else account
+        return Room(used, limit, account_used, account_limit, refused)
 
     def write(self, bucket: str, key: str, value: bytes) -> None:
         if self._config.provision and bucket not in self._provisioned:
@@ -175,20 +229,39 @@ def _digests(values: Mapping[str, bytes]) -> dict[str, str]:
     return {key: hashlib.sha256(value).hexdigest() for key, value in values.items()}
 
 
+def _shown(value: int | None) -> str:
+    return "not readable" if value is None else str(value)
+
+
 def count(bucket: str, source: Source, target: NatsTarget) -> str:
-    held = target.entries(bucket)
+    unread: tuple[str, ...] = ()
+    try:
+        held = target.entries(bucket)
+    except Unreadable as refusal:
+        held, unread = None, (str(refusal),)
     room = target.room(bucket)
+    refused = tuple(dict.fromkeys((*unread, *room.refused)))
     pending = {key: value for key, value in source.values.items() if (held or {}).get(key) != value}
     size = sum(len(value) for value in pending.values())
     free = room.free()
+    nats = (
+        "nats keys not readable; to write unknown"
+        if unread
+        else f"nats bucket {'present' if held is not None else 'absent'}, keys {len(held or {})}, "
+        f"only in nats {len((held or {}).keys() - source.values.keys())}; "
+        f"to write {len(pending)} keys, {size} bytes"
+    )
+    fits = (
+        "free unknown, fits unknown"
+        if refused
+        else f"free {'unlimited' if free is None else free}, fits {'yes' if free is None or size <= free else 'no'}"
+    )
     return (
         f"{bucket}: redis keys {len(source.values)}, bytes {sum(len(value) for value in source.values.values())}, "
-        f"mapped names {source.mapped}, ttl ms {source.ttl_ms}; "
-        f"nats bucket {'present' if held is not None else 'absent'}, keys {len(held or {})}, "
-        f"only in nats {len((held or {}).keys() - source.values.keys())}; "
-        f"to write {len(pending)} keys, {size} bytes; stream used {room.used} limit {room.limit}, "
-        f"account used {room.account_used} limit {room.account_limit}, "
-        f"free {'unlimited' if free is None else free}, fits {'yes' if free is None or size <= free else 'no'}"
+        f"mapped names {source.mapped}, ttl ms {source.ttl_ms}; {nats}; "
+        f"stream used {_shown(room.used)} limit {_shown(room.limit)}, "
+        f"account used {_shown(room.account_used)} limit {_shown(room.account_limit)}, {fits}"
+        + "".join(f"; not readable: {reason}" for reason in refused)
     )
 
 
@@ -200,7 +273,13 @@ def apply(bucket: str, source: Source, target: NatsTarget) -> str:
             f"{bucket}: {source.mapped} keys have names NATS refuses and its bus readers ask for the raw name, "
             "so a mapped copy would be unreachable"
         )
-    held = target.entries(bucket) or {}
+    try:
+        held = target.entries(bucket) or {}
+    except Unreadable as refusal:
+        raise Refused(f"{bucket}: its NATS keys cannot be read, so nothing is copied blind; {refusal}") from refusal
+    room = target.room(bucket)
+    if room.refused:
+        raise Refused(f"{bucket}: its room cannot be read, so nothing is copied blind; {'; '.join(room.refused)}")
     pending = {key: value for key, value in source.values.items() if held.get(key) != value}
     for key in sorted(pending):
         target.write(bucket, key, pending[key])
@@ -212,7 +291,10 @@ def apply(bucket: str, source: Source, target: NatsTarget) -> str:
 
 def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
     want = _digests(source.values)
-    have = _digests(target.entries(bucket) or {})
+    try:
+        have = _digests(target.entries(bucket) or {})
+    except Unreadable as refusal:
+        return False, f"{bucket}: unknown; redis keys {len(want)}, nats keys not readable; not readable: {refusal}"
     missing = len(want.keys() - have.keys())
     extra = len(have.keys() - want.keys())
     differing = sum(want[key] != have[key] for key in want.keys() & have.keys())

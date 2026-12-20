@@ -2,17 +2,18 @@ import asyncio
 import base64
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import fakeredis
 import nats as nats_py
 import pytest
+from nats import errors as nats_errors
 
 from scripts import cli_delegates
 from scripts.events import nats, state, state_copy
-from scripts.events.config import BusConfig
+from scripts.events.config import CREDENTIALS_ENV, BusConfig
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
 from scripts.swarm import store
@@ -260,3 +261,142 @@ def test_apply_refuses_a_store_holding_a_name_nats_refuses_and_writes_nothing(
 
     assert "hives: 1 keys have names NATS refuses and its bus readers ask for the raw name" in capsys.readouterr().err
     assert _streams(url) == {}
+
+
+ACCOUNT_INFO = "$js.api.info"
+ROUTING_INFO = "$js.api.stream.info.kv_routing"
+
+
+def _named(subject: str) -> str:
+    return (
+        f"NATS refused {subject} to this login; reading it needs a login that may publish {subject}, "
+        f"such as the controller's, named by {CREDENTIALS_ENV}"
+    )
+
+
+class _Refusing:
+    def __init__(
+        self, js: Any, report: Callable[[Exception], Awaitable[None]], refused: set[str], timeout: bool
+    ) -> None:
+        self._js = js
+        self._report = report
+        self._refused = refused
+        self._timeout = timeout
+        self.asked: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._js, name)
+
+    async def _refuse(self, subject: str) -> None:
+        self.asked.append(subject)
+        if subject not in self._refused:
+            return
+        error = nats_errors.Error(f'nats: permissions violation for publish to "{subject}"')
+        if not self._timeout:
+            raise error
+        await self._report(error)
+        raise nats_errors.TimeoutError
+
+    async def account_info(self) -> Any:
+        await self._refuse(ACCOUNT_INFO)
+        return await self._js.account_info()
+
+    async def stream_info(self, name: str, *args: Any) -> Any:
+        await self._refuse(f"$js.api.stream.info.{name.lower()}")
+        return await self._js.stream_info(name, *args)
+
+
+def _refusing(
+    monkeypatch: pytest.MonkeyPatch, target: state_copy.NatsTarget, refused: set[str], timeout: bool
+) -> _Refusing:
+    fake = _Refusing(getattr(target, "_js"), target.violations.recording(None), refused, timeout)
+    monkeypatch.setattr(target, "_js", fake)
+    return fake
+
+
+@pytest.mark.feature("fleet-state-copy")
+@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
+def test_the_dry_count_marks_room_it_may_not_read_names_the_subject_and_exits_zero(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timeout: bool,
+) -> None:
+    _seed(redis)
+    fake = _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, timeout)
+
+    assert state_copy.run(["routing", "hive-credentials"], "count", redis, target, {}) == 0
+
+    routing, credentials = capsys.readouterr().out.splitlines()
+    assert routing == (
+        "routing: redis keys 1, bytes 12, mapped names 0, ttl ms 0; nats keys not readable; to write unknown; "
+        "stream used not readable limit not readable, account used not readable limit not readable, "
+        f"free unknown, fits unknown; not readable: {_named(ROUTING_INFO)}; not readable: {_named(ACCOUNT_INFO)}"
+    )
+    assert credentials.startswith("hive-credentials: redis keys 2, ")
+    assert f"nats bucket absent, keys 0, only in nats 0; to write 2 keys, {len(PAGED) + 15} bytes; " in credentials
+    assert credentials.endswith(
+        f"stream used 0 limit {1 << 28}, account used not readable limit not readable, free unknown, fits unknown; "
+        f"not readable: {_named(ACCOUNT_INFO)}"
+    )
+    assert fake.asked.count(ACCOUNT_INFO) == 1
+    assert _streams(url) == {}
+
+
+@pytest.mark.feature("fleet-state-copy")
+@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
+@pytest.mark.parametrize(
+    ("refused", "reason"),
+    [
+        ({ACCOUNT_INFO}, f"routing: its room cannot be read, so nothing is copied blind; {_named(ACCOUNT_INFO)}"),
+        ({ROUTING_INFO}, f"routing: its NATS keys cannot be read, so nothing is copied blind; {_named(ROUTING_INFO)}"),
+    ],
+)
+def test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_writes_nothing(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timeout: bool,
+    refused: set[str],
+    reason: str,
+) -> None:
+    _seed(redis)
+    _refusing(monkeypatch, target, refused, timeout)
+
+    assert state_copy.run(["routing"], "apply", redis, target, {}) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"state-copy: refused {reason}" in captured.err
+    assert _streams(url) == {}
+
+
+@pytest.mark.feature("fleet-state-copy")
+@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
+def test_verify_names_the_subject_it_may_not_read_instead_of_failing_with_a_traceback(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timeout: bool,
+) -> None:
+    _seed(redis)
+    assert state_copy.run(["routing"], "apply", redis, target, {}) == 0
+    capsys.readouterr()
+    _refusing(monkeypatch, target, {ACCOUNT_INFO}, timeout)
+
+    assert state_copy.run(["routing"], "verify", redis, target, {}) == 0
+    assert (
+        capsys.readouterr().out == "routing: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0\n"
+    )
+
+    _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, timeout)
+
+    assert state_copy.run(["routing"], "verify", redis, target, {}) == 1
+    assert capsys.readouterr().out == (
+        f"routing: unknown; redis keys 1, nats keys not readable; not readable: {_named(ROUTING_INFO)}\n"
+    )
