@@ -93,6 +93,9 @@ REFUSED = Ack(FAILED, {}, "refused")
 FOREIGN = Ack(FAILED, {}, "identity")
 UNKNOWN_ACTION = Ack(FAILED, {}, "unknown_action")
 COMMAND_BATCH = 32
+COMMAND_LIVE_MS = registry.LIVE_MS
+EXPIRED = Ack(FAILED, {}, "expired")
+RECORDED = Ack(FAILED, {}, "recorded")
 SENT = {"sent": "1"}
 OPENING, DIGEST, SEEDS = prompt.CARRIED, "hive_opening_digest", "hive_seeds"
 ORIGIN = "hive_origin"
@@ -263,7 +266,7 @@ class Consumer:
             with self.store.redis.pipeline() as pipe:
                 if not self.store.redis.hexists(receipt, "ack"):
                     try:
-                        ack = self.command(order)
+                        ack = self.command(order, int(item.partition("-")[0]))
                     except Exception as exc:
                         ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
                     pipe.hset(receipt, "ack", ack.encode())
@@ -301,9 +304,44 @@ class Consumer:
         ]
         ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
 
-    def command(self, order: CommandOrder) -> Ack:
+    def _expired(self, sent_at: int | None) -> bool:
+        return sent_at is not None and lease.now_ms(self.store) - sent_at > COMMAND_LIVE_MS
+
+    def _reap_name(self, name: str, sent_at: int | None) -> Ack:
+        from scripts.swarm.execution import TERMINAL_STATES
+
+        with self.store.redis.pipeline(transaction=False) as pipe:
+            for slug in self.store.slugs():
+                pipe.hget(self.store.key(slug, "agents"), name)
+            rows = pipe.execute()
+        if self._expired(sent_at):
+            return EXPIRED
+        if any(raw and json.loads(raw).get("state") not in TERMINAL_STATES for raw in rows):
+            return RECORDED
+        return _done(self.runtime.herdr.reap_name(name))
+
+    def _retire(self, order: CommandOrder, agent: AgentRecord, sent_at: int | None) -> Ack:
+        if order.name and order.name != agent.name:
+            return FOREIGN
+        if self._expired(sent_at):
+            return EXPIRED
+        if sent_at is not None and agent.launched_at > sent_at:
+            return RECORDED
+        receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
+        with self.store.redis.pipeline() as pipe:
+            pipe.hset(receipt, "retired", "1")
+            pipe.expire(receipt, RECEIPT_SECONDS)
+            pipe.execute()
+        outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
+        if outcome.ok:
+            return Ack(DONE, agent.runtime_target)
+        return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)
+
+    def command(self, order: CommandOrder, sent_at: int | None = None) -> Ack:
+        if order.action in ("reap", "retire") and self._expired(sent_at):
+            return EXPIRED
         if order.action == "reap":
-            return _done(self.runtime.herdr.reap_name(order.name))
+            return self._reap_name(order.name, sent_at)
         try:
             agent = self.store.execution_registry.get(order.slug, order.execution_id)
         except SwarmError:
@@ -320,16 +358,10 @@ class Consumer:
         if order.action == "name":
             return _done(self.runtime.herdr.name_pane(agent))
         if order.action == "retire":
-            receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
-            with self.store.redis.pipeline() as pipe:
-                pipe.hset(receipt, "retired", "1")
-                pipe.expire(receipt, RECEIPT_SECONDS)
-                pipe.execute()
-            outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
-        elif order.action == "nudge":
-            outcome = self.runtime.command(agent, order.text)
-        else:
+            return self._retire(order, agent, sent_at)
+        if order.action != "nudge":
             return UNKNOWN_ACTION
+        outcome = self.runtime.command(agent, order.text)
         if outcome.ok:
             return Ack(DONE, agent.runtime_target)
         return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)

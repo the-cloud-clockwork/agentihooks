@@ -778,7 +778,10 @@ def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(
     hive = Mock()
     hive.herdr.reap_name.return_value = True
     assert Consumer(setup.store.redis, "remote", hive).poll_commands() == 2
-    assert [args for args, _ in hive.herdr.reap_name.call_args_list] == [(request.name,), (request.name,)]
+    hive.herdr.reap_name.assert_not_called()
+    for previous in (first, later):
+        ack = setup.launcher.orders.command_ack("remote", f"reap:{request.name}:{previous.execution_id}")
+        assert ack is not None and (ack.status, ack.failure) == ("failed", "recorded")
 
 
 def test_unexpired_unacknowledged_order_is_never_retired(setup):

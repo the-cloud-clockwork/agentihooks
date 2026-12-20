@@ -1231,7 +1231,7 @@ def test_a_hive_takes_a_nudge_order_exactly_when_the_controller_sends_it_there(
     assert runtime.command.called is accepted
 
 
-def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
+def test_pane_naming_and_stray_reaping_are_hive_orders(remote: SimpleNamespace) -> None:
     from scripts.hive.orders import Consumer, Orders
 
     _publish(remote)
@@ -1241,6 +1241,7 @@ def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
     assert runtime.reap_name("engineer@nobody-0001") is True
     actions = [json.loads(f["order"])["action"] for _, f in remote.redis.xrange(Orders(remote.redis).commands(HIVE))]
     assert actions == ["name", "reap"]
+    remote.store.put_agent("fixture", replace(agent, state="finished"))
     hive = Mock()
     hive.herdr.name_pane.return_value = True
     hive.herdr.reap_name.return_value = True
@@ -1256,12 +1257,15 @@ def test_pane_naming_and_stray_reaping_are_hive_orders(remote):
     assert len(remote.redis.xrange(Orders(remote.redis).commands(HIVE))) == 1
 
 
-def test_a_failed_name_reap_does_not_answer_a_reap_of_the_same_name_for_a_new_execution(remote):
+def test_a_failed_name_reap_does_not_answer_a_reap_of_the_same_name_for_a_new_execution(
+    remote: SimpleNamespace,
+) -> None:
     from scripts.hive.orders import Consumer, Orders
 
     _publish(remote)
     runtime, agent = remote.runtime, remote.agent
     stream = Orders(remote.redis).commands(HIVE)
+    remote.store.drop_agent("fixture", agent.name)
     assert runtime.reap_name(agent.name) is False
     hive = Mock()
     hive.herdr.reap_name.return_value = False
@@ -1534,13 +1538,13 @@ def test_the_hive_retires_with_the_task_scratch_homes(remote, monkeypatch):
     assert hive.terminate.call_args.args[1] == ("/scratch/home",)
 
 
-def test_hive_command_acknowledgements_are_exact(remote):
+def test_hive_command_acknowledgements_are_exact(remote: SimpleNamespace) -> None:
     from scripts.hive.orders import Ack, CommandOrder, Consumer, Orders
 
     agent, orders = remote.agent, Orders(remote.redis)
     unknown = CommandOrder("explode", "explode", "fixture", agent.name, agent.execution_id, agent.generation)
     named = CommandOrder("name", "name", "fixture", agent.name, agent.execution_id, agent.generation)
-    reaped = CommandOrder("reap", "reap", name=agent.name)
+    reaped = CommandOrder("reap", "reap", name="stray")
     failing = CommandOrder("fail", "retire", "fixture", agent.name, agent.execution_id, agent.generation)
     for order in (unknown, named, reaped, failing):
         orders.command(HIVE, order)

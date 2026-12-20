@@ -1,0 +1,15 @@
+{
+  "id": "hive-command-freshness",
+  "origin": "inventory",
+  "behaviour": "The hive refuses reap and retire commands older than a live heartbeat, protects newly recorded names and reopened sessions, and permits fresh cleanup after a new judgement.",
+  "seam": "scripts.hive.orders.Consumer.poll_commands and Consumer.command, scripts.swarm.runtime.HerdrRuntime._order",
+  "tests": [
+    "tests/hive/test_orders.py::test_a_reap_rechecks_the_name_after_an_agent_is_adopted",
+    "tests/hive/test_orders.py::test_a_fifteen_minute_old_command_expires_without_touching_the_session",
+    "tests/hive/test_orders.py::test_a_fresh_stray_or_ended_generation_can_still_be_reaped",
+    "tests/hive/test_orders.py::test_command_age_uses_the_stream_clock_at_execution",
+    "tests/hive/test_orders.py::test_a_refused_reap_allows_a_fresh_judgement_with_the_same_id",
+    "tests/hive/test_orders.py::test_a_retire_cannot_follow_a_reopened_session_or_another_name",
+    "tests/hive/test_orders.py::test_launch_cleanup_consumes_refusal_before_a_later_reap"
+  ]
+}
