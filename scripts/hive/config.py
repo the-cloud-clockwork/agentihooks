@@ -229,13 +229,14 @@ def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
     if local_id == BASE_HIVE:
         return frozenset()
     try:
-        found = read(redis, BASE_HIVE)
+        found: object = read(redis, BASE_HIVE)
     except (RedisError, ValueError):
         return frozenset()
-    names = found.get("settings") if isinstance(found, dict) else None
-    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+    settings = cast(dict[str, object], found).get("settings") if isinstance(found, dict) else None
+    if not isinstance(settings, list):
         return frozenset()
-    return frozenset(names)
+    names = cast(list[object], settings)
+    return frozenset(cast(list[str], names)) if all(isinstance(name, str) for name in names) else frozenset()
 
 
 def read(redis: "Redis", hive_id: str) -> dict | None:
