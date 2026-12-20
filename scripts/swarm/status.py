@@ -14,7 +14,7 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, master_hive_findings, placement_waits, reports
+from scripts.hive import admission, master_hive_findings, placement_waits, registry, reports
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -58,6 +58,7 @@ from scripts.swarm.health import (
     prompt_backlog,
     quiet_hives,
     restore_wait,
+    slow_links,
     spawn_stall,
     standing,
     step_starvation,
@@ -168,6 +169,7 @@ def gather_findings(
     waiting = frozenset(checks.waiting(rows, tasks, limits, pending))
     green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
+    hives = registry.hives(store.redis)
     detected = (
         live_binding.findings(store, slug)
         + retire_watch.findings(store, slug)
@@ -189,8 +191,9 @@ def gather_findings(
         + master_hive_findings.findings(store, slug, config, now_ms())
         + standing.findings(store.redis, slug, now_ms())
         + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
-        + hive_writes.findings(store.redis)
-        + quiet_hives.findings(store.redis, now_ms())
+        + hive_writes.findings(store.redis, hives)
+        + quiet_hives.findings(store.redis, now_ms(), hives)
+        + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)

@@ -1338,7 +1338,12 @@ def test_cli_help_describes_run_and_install():
     assert "  Write and enable the hive user service\n" in help_text
 
 
-def test_initial_beat_creates_a_complete_registry_record(redis, monkeypatch):
+@pytest.mark.feature("hive-link-health")
+def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    ping = Mock(wraps=redis.ping)
+    ticks = iter([1_000_000_000, 1_150_000_000])
+    monkeypatch.setattr(redis, "ping", ping)
+    monkeypatch.setattr(daemon, "perf_counter_ns", lambda: next(ticks))
     monkeypatch.setattr(updater, "installed_version", lambda: "1.4.2")
     monkeypatch.setattr(
         daemon,
@@ -1352,6 +1357,7 @@ def test_initial_beat_creates_a_complete_registry_record(redis, monkeypatch):
         },
     )
     daemon.beat(redis, "machine")
+    ping.assert_called_once_with()
     record = registry.show(redis, "machine")
     assert record is not None
     assert record == {
@@ -1372,6 +1378,8 @@ def test_initial_beat_creates_a_complete_registry_record(redis, monkeypatch):
         "capabilities": [],
         "heartbeat_at": record["heartbeat_at"],
         "beat_at": record["beat_at"],
+        "link_rtt_ms": 150,
+        "link_slow_beats": 1,
         "version": "1.4.2",
         "members": {registry.member_name(): {"heartbeat_at": record["heartbeat_at"], "draining": "no"}},
     }

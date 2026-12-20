@@ -6075,6 +6075,15 @@ what the latest heartbeat reported.
 
 The panel lists no ephemeral hive that has been quiet for an hour.
 
+### Slow hive links
+
+Each beat times one Redis PING. The hive record reports the round trip in milliseconds as `link_rtt_ms`
+and counts consecutive pings above 100 ms in `link_slow_beats`. A ping of 100 ms or less resets the count.
+
+A non-ephemeral hive raises one `slow hive link` finding after three slow beats or more than 30 seconds
+without a completed beat. A headroom update alone does not clear a late beat. After an hour without a
+heartbeat the `quiet hive` finding takes over.
+
 ### Quiet hives
 
 A hive is quiet once its last heartbeat is older than an hour (`registry.QUIET_MS`).

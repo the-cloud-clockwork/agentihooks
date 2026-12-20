@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
-BEAT_SECONDS = 15
+BEAT_SECONDS = registry.BEAT_SECONDS
 JOINED: set[str] = set()
 CONFIG_READS: dict[str, Exception | None] = {}
 TTL_SECONDS = BEAT_SECONDS * 3
@@ -77,6 +78,9 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
     fields["master_login_enabled"] = "no" if master_claude_login.unusable() else "yes"
     fields["version"] = updater.installed_version()
+    ping_started = perf_counter_ns()
+    redis.ping()
+    fields["link_rtt_ms"] = (perf_counter_ns() - ping_started) / 1_000_000
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
     if local_id not in JOINED:
