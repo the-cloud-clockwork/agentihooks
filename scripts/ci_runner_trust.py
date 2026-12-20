@@ -308,12 +308,17 @@ def _selector(runner: object, policy: object) -> bool:
     return isinstance(runner, str) and any(_compact(runner) in selectors(policy, pool) for pool in POOLS)
 
 
-def _hosted_shared(uses: str) -> bool:
-    """Match a hosted only shared workflow, owner and repository without case, path and ref exactly."""
+def _remote(uses: str) -> str:
+    """Return a remote workflow reference with owner and repository lowered and path and ref exact, or ''."""
     parts = uses.split("/", 2)
     if len(parts) != 3:
-        return False
-    return f"{parts[0].lower()}/{parts[1].lower()}/{parts[2]}" in HOSTED_SHARED
+        return ""
+    return f"{parts[0].lower()}/{parts[1].lower()}/{parts[2]}"
+
+
+def _hosted_shared(uses: str) -> bool:
+    """Match a hosted only shared workflow, owner and repository without case, path and ref exactly."""
+    return _remote(uses) in HOSTED_SHARED
 
 
 def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
@@ -321,7 +326,7 @@ def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
     if isinstance(uses, str) and _hosted_shared(uses):
         return True
     if uses:
-        return uses.lower() == SHARED and _hosted((job.get("with") or cast(dict[Any, Any], {})).get("runs_on"))
+        return _remote(uses) == SHARED and _hosted((job.get("with") or cast(dict[Any, Any], {})).get("runs_on"))
     runner = job.get("runs-on")
     return _hosted(runner) or _selector(runner, actors)
 
@@ -409,7 +414,7 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
                 continue
             if _trusted_runner(job, actors):
                 continue
-            if file in targeted or not _guarded(job, jobs):
+            if file in targeted or uses or not _guarded(job, jobs):
                 problems.append(
                     f"{file}/{name}: runner trust requires protected actors, triggering actor, same repository and no target event"
                 )
