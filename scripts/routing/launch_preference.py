@@ -43,8 +43,13 @@ def remember(harness: str, mode: Mode, environ: Mapping[str, str], now: float | 
 
 
 def remember_if(condition: bool, harness: str, mode: Mode, environ: Mapping[str, str]) -> None:
-    if condition:
-        remember(harness, mode, environ)
+    from scripts.routing import quota_pool
+
+    if not condition or not quota_pool.enabled(environ):
+        return
+    if mode == "bare" and preferred(harness, environ) == "bare":
+        return
+    remember(harness, mode, environ)
 
 
 def preferred(

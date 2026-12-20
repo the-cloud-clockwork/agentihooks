@@ -273,3 +273,98 @@ def test_cmd_claude_resolves_and_remembers_claude_on_an_automatic_pool_route(
 
     assert resolve_calls == [("claude", install.os.environ)]
     assert remember_calls == [(True, "claude", "pool", install.os.environ)]
+
+
+def _fall_back_to_bare(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pool: str | None
+) -> tuple[dict[str, str], list[str]]:
+    from scripts import claude_quota_balancer as balancer
+    from scripts import install
+
+    probes: list[str] = []
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        probes.append("pool")
+        raise balancer.RoutingError("no capacity")
+
+    def execvpe(executable: str, command: list[str], environ: dict[str, str]) -> None:
+        raise RuntimeError("exec intercepted")
+
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path / ".agentihooks")}
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_HOME", environ["AGENTIHOOKS_HOME"])
+    monkeypatch.delenv("AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC", raising=False)
+    if pool is None:
+        monkeypatch.delenv("AGENTIHOOKS_QUOTA_POOL", raising=False)
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_QUOTA_POOL", pool)
+    monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
+    monkeypatch.setattr(install.shutil, "which", lambda name: "/usr/bin/claude")
+    monkeypatch.setattr(balancer, "route_requires_fable", lambda *args, **kwargs: False)
+    monkeypatch.setattr(balancer, "select_launch_credential", refuse)
+    monkeypatch.setattr(install.os, "execvpe", execvpe)
+    return environ, probes
+
+
+def _stored_at(environ: dict[str, str]) -> object:
+    import json
+
+    return json.loads(launch_preference.path(environ).read_text(encoding="utf-8"))["claude"]["at"]
+
+
+@pytest.mark.feature("bare-fallback-keeps-its-first-timestamp")
+def test_a_bare_fallback_with_the_pool_off_writes_no_preference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import install
+
+    environ, probes = _fall_back_to_bare(monkeypatch, tmp_path, "false")
+    with pytest.raises(RuntimeError, match="exec intercepted"):
+        install.cmd_claude([])
+    assert probes == []
+    assert not launch_preference.path(environ).exists()
+
+
+@pytest.mark.feature("bare-fallback-keeps-its-first-timestamp")
+def test_a_native_default_failure_keeps_the_first_bare_timestamp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import time
+
+    from scripts import install
+
+    environ, probes = _fall_back_to_bare(monkeypatch, tmp_path, None)
+    first = time.time() - 60
+    launch_preference.remember("claude", "bare", environ, now=first)
+    with pytest.raises(RuntimeError, match="exec intercepted"):
+        install.cmd_claude([])
+    assert probes == []
+    assert _stored_at(environ) == first
+
+
+@pytest.mark.feature("bare-fallback-keeps-its-first-timestamp")
+def test_a_lapsed_bare_preference_probes_the_pool_and_restarts_the_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import time
+
+    from scripts import install
+
+    environ, probes = _fall_back_to_bare(monkeypatch, tmp_path, None)
+    lapsed = time.time() - launch_preference.session_bands.FRESH_SECONDS - 60
+    launch_preference.remember("claude", "bare", environ, now=lapsed)
+    started = time.time()
+    with pytest.raises(RuntimeError, match="exec intercepted"):
+        install.cmd_claude([])
+    assert probes == ["pool"]
+    stored = _stored_at(environ)
+    assert isinstance(stored, float) and stored >= started
+    assert launch_preference.preferred("claude", environ) == "bare"
+
+
+@pytest.mark.feature("bare-fallback-keeps-its-first-timestamp")
+def test_remember_if_writes_nothing_with_the_pool_off(tmp_path: Path) -> None:
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path), "AGENTIHOOKS_QUOTA_POOL": "false"}
+    launch_preference.remember_if(True, "claude", "bare", environ)
+    launch_preference.remember_if(True, "claude", "pool", environ)
+    assert not launch_preference.path(environ).exists()

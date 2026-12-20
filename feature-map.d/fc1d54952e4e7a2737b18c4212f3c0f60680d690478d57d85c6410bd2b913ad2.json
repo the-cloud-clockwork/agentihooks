@@ -1,0 +1,12 @@
+{
+  "id": "bare-fallback-keeps-its-first-timestamp",
+  "origin": "inventory",
+  "behaviour": "An automatic Claude launch that falls back to the bare login writes the bare launch preference only when the quota pool is on and no fresh bare record exists, so a launch with AGENTIHOOKS_QUOTA_POOL off writes no preference, a failed native default launch inside the window keeps the first fallback's timestamp, and once that window lapses the next launch probes the pool again before it restarts the window.",
+  "seam": "scripts.routing.launch_preference.remember_if through scripts.install.cmd_claude",
+  "tests": [
+    "tests/routing/test_launch_preference.py::test_a_bare_fallback_with_the_pool_off_writes_no_preference",
+    "tests/routing/test_launch_preference.py::test_a_native_default_failure_keeps_the_first_bare_timestamp",
+    "tests/routing/test_launch_preference.py::test_a_lapsed_bare_preference_probes_the_pool_and_restarts_the_window",
+    "tests/routing/test_launch_preference.py::test_remember_if_writes_nothing_with_the_pool_off"
+  ]
+}
