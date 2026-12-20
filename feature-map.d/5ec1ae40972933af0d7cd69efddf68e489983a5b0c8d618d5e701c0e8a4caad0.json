@@ -1,0 +1,13 @@
+{
+  "id": "hive-compare-delivered-settings",
+  "origin": "inventory",
+  "behaviour": "A member hive's published settings also count every name the root hive's published settings list holds that is set and non empty in the member's own environment, tested by presence only; names in no base list are never published, an unreadable base list leaves the publish as before without raising, the root hive's own publish is unchanged and the per hive, host only, shipped default and profile env rules still apply.",
+  "seam": "Published configuration snapshots and hive compare output and exit status",
+  "tests": [
+    "tests/hive/test_compare_parity.py::test_a_member_counts_base_settings_its_environment_delivers",
+    "tests/hive/test_compare_parity.py::test_an_environment_name_no_base_list_holds_is_never_published",
+    "tests/hive/test_compare_parity.py::test_an_unreadable_base_list_publishes_todays_settings_without_raising",
+    "tests/hive/test_compare_parity.py::test_the_base_hive_publish_ignores_its_own_earlier_list",
+    "tests/hive/test_compare_parity.py::test_part_one_exclusions_still_apply_to_names_the_base_list_adds"
+  ]
+}

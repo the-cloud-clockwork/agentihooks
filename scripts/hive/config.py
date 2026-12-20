@@ -44,7 +44,7 @@ SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / 
 
 
 def snapshot(
-    environ: Mapping[str, str], home: Path, state: Path, repos: list[str]
+    environ: Mapping[str, str], home: Path, state: Path, repos: list[str], shared: frozenset[str] = frozenset()
 ) -> dict[str, list[str] | dict[str, str]]:
     from scripts.hive import config_inventory
     from scripts.hive.daemon import origin
@@ -54,7 +54,7 @@ def snapshot(
     identity = origin(Path(bundle)) if bundle else ""
     return {
         "accounts": sorted(name for name, value in environ.items() if name.startswith(TOKEN_PREFIXES) and value),
-        "settings": _settings(environ, home, state),
+        "settings": _settings(environ, home, state, shared),
         "bundle": [identity] if identity else [],
         **config_inventory.collect(home, state, installed),
         "mcp": config_inventory.mcp(home, installed),
@@ -91,7 +91,7 @@ def _installed(path: Path) -> dict:
         return {}
 
 
-def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
+def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
     from hooks.context.credential_guard import dotenv_keys
     from scripts import openbao_kv
     from scripts.hive import setup
@@ -105,6 +105,7 @@ def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
         if not version:
             raise registry.HiveError("the shared settings catalog is missing")
         names.update(key for key in catalog if environ.get(key))
+    names.update(name for name in shared if bool(environ.get(name)))
     profile = _profile_env(home)
     values = {**environ, **profile}
     defaults = _json_object(SHIPPED_DEFAULTS)
@@ -213,9 +214,25 @@ def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
     remaining = redis.ttl(_key(local_id))
     if remaining > REFRESH_SECONDS and (remaining <= REFRESH_SECONDS * 2 or not unhealthy(read(redis, local_id) or {})):
         return
-    found = snapshot(os.environ, Path.home(), registry.home(), _repositories(redis, repos))
+    found = snapshot(
+        os.environ, Path.home(), registry.home(), _repositories(redis, repos), _base_settings(redis, local_id)
+    )
     expiry = REFRESH_SECONDS * 2 if unhealthy(found) else TTL_SECONDS
     redis.set(_key(local_id), json.dumps(found), ex=expiry)
+
+
+def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
+    from redis.exceptions import RedisError
+
+    from scripts.swarm.probe import ROOT as BASE_HIVE
+
+    if local_id == BASE_HIVE:
+        return frozenset()
+    try:
+        names = (read(redis, BASE_HIVE) or {}).get("settings", [])
+    except (RedisError, ValueError, AttributeError):
+        return frozenset()
+    return frozenset(name for name in names if isinstance(name, str)) if isinstance(names, list) else frozenset()
 
 
 def read(redis: "Redis", hive_id: str) -> dict | None:
