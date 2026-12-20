@@ -1,0 +1,11 @@
+{
+  "id": "package-manifestos-built-in",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cul-manifesto-layer",
+  "behaviour": "Agentihooks ships the Development, CI and Delivery Requirements manifestos as a package layer that loads before the root, shared and user bundles, so a profile home rendered with no bundle linked still carries them by role: master all three, engineer the CI and Development manifestos, cicd the CI and Delivery Requirements manifestos; a bundle manifesto of the same file stem replaces a package one, and the doctrine index labels each package manifesto section with its layer.",
+  "seam": "hooks.config._resolve_manifesto_paths over scripts.profiles.render.render_claude, whose rendered CLAUDE.md marks each manifesto it carries",
+  "tests": [
+    "tests/test_manifesto_resolution.py::test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos",
+    "tests/test_manifesto_resolution.py::test_the_doctrine_index_labels_package_manifesto_sections_with_their_layer"
+  ]
+}

@@ -359,7 +359,7 @@ A session-level escape hatch the operator activates by saying **`disable control
 
 While bypass mode is ACTIVE:
 
-- Branch creation (CI Manifesto §8) — `git checkout -b`, `git switch -c`, `git branch <name>`
+- Branch creation (CI Manifesto §8, the signal vocabulary of the package CI manifesto `profiles/package/manifestos/CI-MANIFESTO.md`) — `git checkout -b`, `git switch -c`, `git branch <name>`
 - PR creation into non-protected bases — `gh pr create` with no per-session counter cap; `--base dev` already needs no signal
 - Hotfix-category prod ops (§5) — `:latest`/`:prod`/`:stable` image push, tag, build
 - Force push to non-main branches — `git push --force`, `-f`, `--force-with-lease`

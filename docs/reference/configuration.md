@@ -561,6 +561,19 @@ duplicating them into its own environment file.
 
 ---
 
+## Manifestos
+
+Manifestos load from the package layer (`profiles/package/manifestos/`, shipped with agentihooks), then the linked root, shared and user bundles; a later file with the same stem replaces an earlier one. With no bundle linked the package manifestos come first, followed by any manifestos found in the legacy home folders. See [Bundles](../bundles.md).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CI_MANIFESTO_ENABLED` | `true` | `false` in a chain profile's settings `env` renders no manifestos, package ones included. |
+| `AGENTIHOOKS_SKIP_MANIFESTO` | unset | Comma separated manifesto names, with or without `.md`, left out of every layer. |
+| `MANIFESTOS_DIR` | unset | Folder that replaces the bundle manifesto folders. The package layer still loads first. |
+| `CI_MANIFESTO_PATH` | unset | Single file that replaces the bundle manifesto folders. The package layer still loads first; a package manifesto of the same stem is replaced. |
+
+---
+
 
 ## Guardrails
 
