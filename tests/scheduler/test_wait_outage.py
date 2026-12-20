@@ -71,8 +71,10 @@ def test_failed_create_skips_the_store_for_sixty_seconds(monkeypatch: pytest.Mon
 def test_a_stalled_create_cannot_hold_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     release = threading.Event()
     ended = threading.Event()
+    workers: list[threading.Thread] = []
 
     def stall(*args: object, **kwargs: object) -> None:
+        workers.append(threading.current_thread())
         release.wait(5)
         ended.set()
         raise StateConflict("lost")
@@ -85,9 +87,15 @@ def test_a_stalled_create_cannot_hold_the_caller(monkeypatch: pytest.MonkeyPatch
         process_timer.wait(0.1)
         assert 0.09 <= time.monotonic() - started < 1
         assert not ended.is_set()
+        expiry = process_timer._retry_at
+        assert expiry > time.monotonic()
     finally:
         release.set()
         assert ended.wait(1)
+        (worker,) = workers
+        worker.join(timeout=1)
+    assert not worker.is_alive()
+    assert process_timer._retry_at == expiry
 
 
 @pytest.mark.feature("process-timer-local-wait")

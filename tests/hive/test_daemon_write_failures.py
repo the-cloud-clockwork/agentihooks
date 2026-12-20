@@ -54,6 +54,9 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
     import fakeredis
     from redis.exceptions import NoPermissionError
 
+    from scripts.scheduler import process_timer
+
+    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     server = fakeredis.FakeServer()
     redis = fakeredis.FakeRedis(server=server, decode_responses=True)
     waiter = fakeredis.FakeRedis(server=server, decode_responses=True)
@@ -63,7 +66,8 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
         assert count == 5 and args[1] == revision
         raise NoPermissionError(f"write refused for {revision}")
 
-    monkeypatch.setattr(waiter, "eval", refuse_revision)
+    evaluate = Mock(side_effect=refuse_revision)
+    monkeypatch.setattr(waiter, "eval", evaluate)
     stop, waits = member_loop
     beats: list[str] = []
     helpers: list[threading.Event] = []
@@ -86,6 +90,7 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
         assert beats == ["member", "member"]
         assert helpers == [stop, stop]
         assert connect.call_count == 1
+        evaluate.assert_called_once()
         assert len(waits) == 1 and 0 < waits[0] <= daemon.BEAT_SECONDS
         assert agent.poll() is None
         error = capsys.readouterr().err

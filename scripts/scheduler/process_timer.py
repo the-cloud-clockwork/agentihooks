@@ -98,7 +98,7 @@ def _cooldown() -> None:
 
 
 def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, started: float) -> bool:
-    created: Future[None] = Future()
+    created: Future[bool] = Future()
     finished: Future[bool] = Future()
     end = started + (delay if timeout is None else timeout)
     create_by = min(started + CREATE_SECONDS, end)
@@ -111,26 +111,27 @@ def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, 
                     if time.monotonic() >= create_by:
                         raise TimeoutError("scheduler timer creation timed out")
                     event_state.WRITE_DEADLINE.set(end)
-                    created.set_result(None)
+                    created.set_result(True)
                     if not timer.closed:
                         timer.wait(max(0.0, end - time.monotonic()))
                     finished.set_result(not timer.closed)
                 finally:
                     event_state.WRITE_DEADLINE.set(time.monotonic() + CREATE_SECONDS)
         except (StateConflict, *event_state.unanswered({event_state.BACKEND_ENV: scheduler_state.backend()})):
+            if not created.done():
+                created.set_result(False)
+                return
             _cooldown()
             if not finished.done():
                 finished.set_result(False)
         except BaseException as exc:
             if finished.done():
                 raise
-            finished.set_exception(exc)
-        finally:
-            if not created.done():
-                created.set_result(None)
+            (finished if created.done() else created).set_exception(exc)
 
     Thread(target=copy_context().run, args=(run,), daemon=True).start()
-    if not wait_for((created,), timeout=max(0.0, create_by - time.monotonic())).done:
+    ready = wait_for((created,), timeout=max(0.0, create_by - time.monotonic()))
+    if not ready.done or not created.result():
         _cooldown()
         return False
     if wait_for((finished,), timeout=max(0.0, end - time.monotonic())).done:
