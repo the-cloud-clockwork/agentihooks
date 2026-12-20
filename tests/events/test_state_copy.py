@@ -263,8 +263,9 @@ def test_apply_refuses_a_store_holding_a_name_nats_refuses_and_writes_nothing(
     assert _streams(url) == {}
 
 
-ACCOUNT_INFO = "$js.api.info"
-ROUTING_INFO = "$js.api.stream.info.kv_routing"
+ACCOUNT_INFO = "$JS.API.INFO"
+ROUTING_INFO = "$JS.API.STREAM.INFO.KV_routing"
+MODES = pytest.mark.parametrize("mode", ["violation-then-timeout", "permission-error"])
 
 
 def _named(subject: str) -> str:
@@ -275,13 +276,11 @@ def _named(subject: str) -> str:
 
 
 class _Refusing:
-    def __init__(
-        self, js: Any, report: Callable[[Exception], Awaitable[None]], refused: set[str], timeout: bool
-    ) -> None:
+    def __init__(self, js: Any, report: Callable[[Exception], Awaitable[None]], refused: set[str], mode: str) -> None:
         self._js = js
         self._report = report
         self._refused = refused
-        self._timeout = timeout
+        self._mode = mode
         self.asked: list[str] = []
 
     def __getattr__(self, name: str) -> Any:
@@ -291,10 +290,11 @@ class _Refusing:
         self.asked.append(subject)
         if subject not in self._refused:
             return
-        error = nats_errors.Error(f'nats: permissions violation for publish to "{subject}"')
-        if not self._timeout:
+        error = nats_errors.Error(f'nats: permissions violation for publish to "{subject.lower()}"')
+        if self._mode == "permission-error":
             raise error
-        await self._report(error)
+        if self._mode == "violation-then-timeout":
+            await self._report(error)
         raise nats_errors.TimeoutError
 
     async def account_info(self) -> Any:
@@ -302,30 +302,31 @@ class _Refusing:
         return await self._js.account_info()
 
     async def stream_info(self, name: str, *args: Any) -> Any:
-        await self._refuse(f"$js.api.stream.info.{name.lower()}")
+        await self._refuse(f"$JS.API.STREAM.INFO.{name}")
         return await self._js.stream_info(name, *args)
 
 
 def _refusing(
-    monkeypatch: pytest.MonkeyPatch, target: state_copy.NatsTarget, refused: set[str], timeout: bool
+    monkeypatch: pytest.MonkeyPatch, target: state_copy.NatsTarget, refused: set[str], mode: str
 ) -> _Refusing:
-    fake = _Refusing(getattr(target, "_js"), target.violations.recording(None), refused, timeout)
+    report = getattr(getattr(target, "_client"), "_error_cb")
+    fake = _Refusing(getattr(target, "_js"), report, refused, mode)
     monkeypatch.setattr(target, "_js", fake)
     return fake
 
 
 @pytest.mark.feature("fleet-state-copy")
-@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
+@MODES
 def test_the_dry_count_marks_room_it_may_not_read_names_the_subject_and_exits_zero(
     redis: Any,
     target: state_copy.NatsTarget,
     url: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    timeout: bool,
+    mode: str,
 ) -> None:
     _seed(redis)
-    fake = _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, timeout)
+    fake = _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, mode)
 
     assert state_copy.run(["routing", "hive-credentials"], "count", redis, target, {}) == 0
 
@@ -342,7 +343,22 @@ def test_the_dry_count_marks_room_it_may_not_read_names_the_subject_and_exits_ze
         f"not readable: {_named(ACCOUNT_INFO)}"
     )
     assert fake.asked.count(ACCOUNT_INFO) == 1
+    assert fake.asked.count(ROUTING_INFO) == 1
+    assert target.violations.subjects == (
+        [] if mode == "permission-error" else [ROUTING_INFO.lower(), ACCOUNT_INFO.lower()]
+    )
     assert _streams(url) == {}
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_timeout_without_a_permissions_violation_is_raised_not_named_a_refusal(
+    redis: Any, target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(redis)
+    _refusing(monkeypatch, target, {ACCOUNT_INFO}, "plain-timeout")
+
+    with pytest.raises(nats_errors.TimeoutError):
+        state_copy.run(["routing"], "count", redis, target, {})
 
 
 @pytest.mark.feature("fleet-state-copy")
@@ -363,7 +379,7 @@ def test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_w
     reason: str,
 ) -> None:
     _seed(redis)
-    _refusing(monkeypatch, target, refused, timeout=True)
+    _refusing(monkeypatch, target, refused, "violation-then-timeout")
 
     assert state_copy.run(["routing"], "apply", redis, target, {}) == 2
 
@@ -374,25 +390,25 @@ def test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_w
 
 
 @pytest.mark.feature("fleet-state-copy")
-@pytest.mark.parametrize("timeout", [True, False], ids=["violation-then-timeout", "permission-error"])
+@MODES
 def test_verify_names_the_subject_it_may_not_read_instead_of_failing_with_a_traceback(
     redis: Any,
     target: state_copy.NatsTarget,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    timeout: bool,
+    mode: str,
 ) -> None:
     _seed(redis)
     assert state_copy.run(["routing"], "apply", redis, target, {}) == 0
     capsys.readouterr()
-    _refusing(monkeypatch, target, {ACCOUNT_INFO}, timeout)
+    _refusing(monkeypatch, target, {ACCOUNT_INFO}, mode)
 
     assert state_copy.run(["routing"], "verify", redis, target, {}) == 0
     assert (
         capsys.readouterr().out == "routing: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0\n"
     )
 
-    _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, timeout)
+    _refusing(monkeypatch, target, {ACCOUNT_INFO, ROUTING_INFO}, mode)
 
     assert state_copy.run(["routing"], "verify", redis, target, {}) == 1
     assert capsys.readouterr().out == (

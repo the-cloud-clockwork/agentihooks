@@ -29,6 +29,7 @@ from .redis_state import RedisStateStore
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
+ACCOUNT_INFO = "$JS.API.INFO"
 VIOLATION = re.compile(r'permissions violation for \w+ to "([^"]+)"', re.IGNORECASE)
 
 
@@ -173,9 +174,12 @@ class NatsTarget:
         self._js = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
         self._writer: nats_bus.NatsBus | None = None
         self._provisioned: set[str] = set()
-        self._account_refused: Unreadable | None = None
+        self._refused: dict[str, Unreadable] = {}
 
-    def _read[T](self, read: Coroutine[Any, Any, T]) -> T:
+    def _read[T](self, read: Coroutine[Any, Any, T], subject: str, *more: str) -> T:
+        if refusal := self._refused.get(subject):
+            read.close()
+            raise refusal
         seen = len(self.violations.subjects)
         try:
             return self._loop.run_until_complete(read)
@@ -184,22 +188,26 @@ class NatsTarget:
             recorded = self.violations.subjects[seen:]
             if named is None and not (isinstance(error, asyncio.TimeoutError) and recorded):
                 raise
-            raise Unreadable(named[1] if named else recorded[-1]) from error
+            reported = named[1] if named else recorded[-1]
+            refused = next((one for one in (subject, *more) if one.lower() == reported.lower()), reported)
+            self._refused[refused] = Unreadable(refused)
+            raise self._refused[refused] from error
 
-    def _reading(self, read: Coroutine[Any, Any, tuple[int, int]]) -> tuple[int, int] | Unreadable:
+    def _reading(self, read: Coroutine[Any, Any, tuple[int, int]], subject: str) -> tuple[int, int] | Unreadable:
         try:
-            return self._read(read)
+            return self._read(read, subject)
         except Unreadable as refusal:
             return refusal
 
     def entries(self, bucket: str) -> dict[str, bytes] | None:
-        return self._read(_entries(self._js, bucket))
+        stream = f"KV_{bucket}"
+        return self._read(
+            _entries(self._js, bucket), f"$JS.API.STREAM.INFO.{stream}", f"$JS.API.CONSUMER.CREATE.{stream}"
+        )
 
     def room(self, bucket: str) -> Room:
-        stream = self._reading(_stream(self._js, bucket))
-        account = self._account_refused or self._reading(_account(self._js))
-        if isinstance(account, Unreadable):
-            self._account_refused = account
+        stream = self._reading(_stream(self._js, bucket), f"$JS.API.STREAM.INFO.KV_{bucket}")
+        account = self._reading(_account(self._js), ACCOUNT_INFO)
         refused = tuple(dict.fromkeys(str(part) for part in (stream, account) if isinstance(part, Unreadable)))
         used, limit = (None, None) if isinstance(stream, Unreadable) else stream
         account_used, account_limit = (None, None) if isinstance(account, Unreadable) else account
