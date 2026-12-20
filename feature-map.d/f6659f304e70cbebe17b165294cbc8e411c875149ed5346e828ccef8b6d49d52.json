@@ -6,6 +6,7 @@
   "tests": [
     "tests/scheduler/test_wait_outage.py::test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldown",
     "tests/scheduler/test_wait_outage.py::test_an_early_ring_releases_the_wait_before_close_and_only_a_failed_close_starts_cooldown",
-    "tests/scheduler/test_wait_outage.py::test_a_timeout_raised_inside_the_timer_starts_cooldown"
+    "tests/scheduler/test_wait_outage.py::test_a_timeout_raised_inside_the_timer_starts_cooldown",
+    "tests/scheduler/test_wait_outage.py::test_a_late_timer_gets_five_fresh_seconds_to_retire"
   ]
 }

@@ -236,3 +236,42 @@ def test_a_timer_that_vanishes_cannot_shorten_a_process_wait(monkeypatch: pytest
         assert process_timer._retry_at == 0
     finally:
         bus.close()
+
+
+@pytest.mark.feature("process-timer-normal-deadline")
+def test_a_late_timer_gets_five_fresh_seconds_to_retire(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.events.state import WRITE_DEADLINE
+
+    bus = open_bus(BusConfig())
+    state = bus.state("scheduler")
+    active = core.Scheduler(state)
+    now = [10.0]
+    local = Mock()
+    deadlines: list[float] = []
+    close = process_timer.Timer.close
+
+    def late() -> None:
+        now[0] += 6
+
+    def retire(timer: process_timer.Timer) -> None:
+        deadlines.append(WRITE_DEADLINE.get() - now[0])
+        close(timer)
+
+    clock = SimpleNamespace(monotonic=lambda: now[0], time=lambda: now[0])
+    monkeypatch.setattr(process_timer, "time", clock)
+    monkeypatch.setattr(core, "time", clock)
+    monkeypatch.setattr(process_timer, "Event", lambda: local)
+    monkeypatch.setattr(process_timer.service, "ensure_running", late)
+    monkeypatch.setattr(process_timer.Timer, "close", retire)
+    try:
+        process_timer.wait(10, state)
+        assert deadlines == [5]
+        local.wait.assert_called_once_with(4)
+        document = active.document()
+        (entry,) = document["entries"].values()
+        assert entry["state"] == "cancelled"
+        assert document["retired"] == {entry["id"]: True}
+    finally:
+        bus.close()

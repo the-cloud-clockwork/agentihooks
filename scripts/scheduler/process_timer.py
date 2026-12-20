@@ -107,11 +107,11 @@ def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, 
         try:
             event_state.WRITE_DEADLINE.set(create_by)
             with Timer(delay, state=state) as timer:
-                if time.monotonic() >= create_by:
-                    raise TimeoutError("scheduler timer creation timed out")
-                event_state.WRITE_DEADLINE.set(end)
-                created.set_result(None)
                 try:
+                    if time.monotonic() >= create_by:
+                        raise TimeoutError("scheduler timer creation timed out")
+                    event_state.WRITE_DEADLINE.set(end)
+                    created.set_result(None)
                     if not timer.closed:
                         timer.wait(max(0.0, end - time.monotonic()))
                     finished.set_result(not timer.closed)
