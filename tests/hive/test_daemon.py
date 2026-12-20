@@ -1464,6 +1464,8 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
 ) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
+    report = Mock()
+    monkeypatch.setattr(registry, "beat", report)
     outcomes = iter([ConnectionError] * 6 + [None, None, TimeoutError, None])
     connections, sleeps, waits = [], [], []
 
@@ -1496,6 +1498,7 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     with pytest.raises(KeyboardInterrupt):
         daemon.run(connect)
+    report.assert_called_once_with(connections[8], "local", {"daemon_write_failures": []})
     assert sleeps == [1, 2, 4, 8, 16, 30, 30, 30, 1]
     lines = capsys.readouterr().err.splitlines()
     assert lines[0] == "hive Redis connection lost (ConnectionError: refused); reconnecting in 1s"
