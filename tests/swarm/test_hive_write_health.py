@@ -76,4 +76,5 @@ def test_late_beats_and_slow_links_count_once_until_the_quiet_window() -> None:
     assert slow_links.findings([{**both, "ephemeral": "yes"}], now) == []
     assert slow_links.findings([{**both, "heartbeat_at": now - registry.QUIET_MS - 1}], now) == []
     touched = {**hive, "heartbeat_at": now, "beat_at": now - 31_000}
-    assert len(slow_links.findings([touched], now)) == 1
+    assert slow_links.findings([touched], now) == []
+    assert len(slow_links.findings([{**late, "beat_at": now}], now)) == 1

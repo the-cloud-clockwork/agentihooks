@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from pathlib import Path
 from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 BEAT_SECONDS = registry.BEAT_SECONDS
+HEARTBEAT_WRITTEN: ContextVar[bool] = ContextVar("heartbeat_written", default=False)
 JOINED: set[str] = set()
 CONFIG_READS: dict[str, Exception | None] = {}
 TTL_SECONDS = BEAT_SECONDS * 3
@@ -86,6 +88,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     if local_id not in JOINED:
         fields["daemon_write_failures"] = []
     registry.beat(redis, local_id, fields)
+    HEARTBEAT_WRITTEN.set(True)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)
     with redis.pipeline() as pipe:
@@ -423,6 +426,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 recovery_worker, recovery_at = master_login_recovery.start(os.environ, recovery_worker, recovery_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
+                HEARTBEAT_WRITTEN.set(False)
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
@@ -433,7 +437,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 if not dispatch.busy() and _moved(loaded):
                     return
                 now = time.monotonic()
-                if beaten:
+                if beaten or HEARTBEAT_WRITTEN.get():
                     deadline = now + reconnect
                 _check_deadline(deadline, now, redis, waiter, stop)
                 elapsed = now - started

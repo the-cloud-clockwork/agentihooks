@@ -13,7 +13,7 @@ def findings(hives: list[dict[str, Any]], now_ms: int) -> list[Finding]:
     for record in hives:
         if record.get("ephemeral") == "yes" or registry.quiet(record, now_ms):
             continue
-        last = record.get("beat_at") or record.get("heartbeat_at", 0)
+        last = record.get("heartbeat_at", 0)
         slow = record.get("link_slow_beats", 0)
         if last and now_ms - last > LATE_MS:
             measure = now_ms - last

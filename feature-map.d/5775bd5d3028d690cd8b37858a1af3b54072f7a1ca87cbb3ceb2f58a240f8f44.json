@@ -5,6 +5,7 @@
   "seam": "scripts.hive.daemon.run, scripts.hive.daemon._back_off",
   "tests": [
     "tests/hive/test_outage.py::test_a_stalled_hive_replaces_both_clients_and_helpers",
-    "tests/hive/test_outage.py::test_backoff_never_exceeds_the_reconnect_setting"
+    "tests/hive/test_outage.py::test_backoff_never_exceeds_the_reconnect_setting",
+    "tests/hive/test_outage.py::test_a_write_failure_after_the_heartbeat_keeps_the_connection"
   ]
 }

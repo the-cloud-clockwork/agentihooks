@@ -6081,8 +6081,8 @@ Each beat times one Redis PING. The hive record reports the round trip in millis
 and counts consecutive pings above 100 ms in `link_slow_beats`. A ping of 100 ms or less resets the count.
 
 A non-ephemeral hive raises one `slow hive link` finding after three slow beats or more than 30 seconds
-without a completed beat. A headroom update alone does not clear a late beat. After an hour without a
-heartbeat the `quiet hive` finding takes over.
+without a heartbeat. Headroom updates keep the heartbeat fresh during long launches. After an hour
+without a heartbeat the `quiet hive` finding takes over.
 
 ### Quiet hives
 

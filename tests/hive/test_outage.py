@@ -112,3 +112,36 @@ def test_daemon_beats_twice_when_the_scheduler_conflicts(monkeypatch: pytest.Mon
     assert beat.call_count == 2
     assert store.create.called
     assert time.monotonic() - started < 2 * daemon.BEAT_SECONDS
+
+
+@pytest.mark.feature("hive-beat-reconnect")
+def test_a_write_failure_after_the_heartbeat_keeps_the_connection(
+    monkeypatch: pytest.MonkeyPatch, isolated: None
+) -> None:
+    client = Mock()
+    clock = [0.0]
+    connect = Mock(side_effect=[(client, client), KeyboardInterrupt])
+    join = Mock(side_effect=exceptions.ResponseError("late refusal"))
+    backoff = Mock()
+
+    def wait(delay: float, state: object, timeout: float) -> None:
+        clock[0] += 15
+        if clock[0] >= 60:
+            raise KeyboardInterrupt
+
+    monkeypatch.setenv(daemon.RECONNECT_ENV, "30")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "local")
+    monkeypatch.setattr(daemon, "time", SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
+    monkeypatch.setattr(daemon, "_keep_helpers", Mock())
+    monkeypatch.setattr(daemon, "_back_off", backoff)
+    monkeypatch.setattr(daemon, "_executions", Mock(return_value={}))
+    monkeypatch.setattr(daemon, "fence", Mock(return_value=False))
+    monkeypatch.setattr(daemon, "observe", Mock(return_value={"slots": [], "interactive": {}, "repos": []}))
+    monkeypatch.setattr(daemon, "adopt_caps", Mock())
+    monkeypatch.setattr(daemon.registry, "join", join)
+    monkeypatch.setattr(daemon, "scheduled_wait", wait)
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(connect)
+    connect.assert_called_once_with()
+    backoff.assert_not_called()
+    assert join.call_count == 4
