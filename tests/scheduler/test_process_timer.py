@@ -198,6 +198,15 @@ def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
     real_timer = process_timer.Timer
     timers: list[process_timer.Timer] = []
     local_wait = Mock()
+    retired = threading.Event()
+    close = real_timer.close
+
+    def finish(timer: process_timer.Timer) -> None:
+        close(timer)
+        if len(timers) == 2 and timer is timers[1]:
+            retired.set()
+
+    monkeypatch.setattr(real_timer, "close", finish)
 
     def timer(delay: float, *, state: object = None) -> process_timer.Timer:
         assert state is None
@@ -217,17 +226,28 @@ def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
     controller._tick_wait(3.5)
 
     assert len(timers) == 2
+    assert retired.wait(2)
+    assert timers[0].closed
     assert timers[1].entry.state == "cancelled"
-    local_wait.assert_called_once_with(2.5)
-    assert capsys.readouterr().err.count("waiting on the local clock") == 1
+    local_wait.assert_not_called()
+    assert "waiting on the local clock" not in capsys.readouterr().err
 
 
-def test_wait_passes_its_bound_to_the_timer(state, monkeypatch):
-    bounds = []
+def test_wait_passes_its_bound_to_the_timer(state: RedisStateStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    bounds: list[float] = []
+    closed = threading.Event()
+    close = process_timer.Timer.close
+
+    def finish(timer: process_timer.Timer) -> None:
+        close(timer)
+        closed.set()
+
     monkeypatch.setattr(process_timer.service, "ensure_running", _starts())
+    monkeypatch.setattr(process_timer.Timer, "close", finish)
     monkeypatch.setattr(process_timer.Timer, "wait", lambda timer, timeout=None: bounds.append(timeout))
     process_timer.wait(2, state=state, timeout=3)
-    assert bounds == [3]
+    assert closed.wait(2)
+    assert len(bounds) == 1 and 0 < bounds[0] <= 3
 
 
 def test_interruption_cancels_the_timer(state, monkeypatch):
@@ -310,11 +330,21 @@ def test_member_grants_still_refuse_shared_scheduler_writes(redis):
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
-async def test_wait_helpers_consume_and_close_a_fired_timer(state, monkeypatch, asynchronous):
-    timers = []
+async def test_wait_helpers_consume_and_close_a_fired_timer(
+    state: RedisStateStore, monkeypatch: pytest.MonkeyPatch, asynchronous: bool
+) -> None:
+    timers: list[process_timer.Timer] = []
     original = process_timer.Timer
+    closed = threading.Event()
+    close = original.close
 
-    def timer(delay, **given):
+    def finish(timer: process_timer.Timer) -> None:
+        close(timer)
+        closed.set()
+
+    monkeypatch.setattr(original, "close", finish)
+
+    def timer(delay: float, **given: object) -> process_timer.Timer:
         assert given.get("state") is None
         result = original(delay, state=state)
         timers.append(result)
@@ -327,6 +357,7 @@ async def test_wait_helpers_consume_and_close_a_fired_timer(state, monkeypatch, 
         await process_timer.async_wait(2)
     else:
         process_timer.wait(2)
+    assert closed.wait(2)
     assert len(timers) == 1
     assert timers[0].entry.record["delay"] == 2
     assert timers[0].entry.state == "cancelled"

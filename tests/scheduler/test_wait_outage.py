@@ -20,7 +20,7 @@ def reset_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("process-timer-local-wait")
 @pytest.mark.parametrize("error", [StateConflict, OSError, exceptions.TimeoutError, exceptions.ConnectionError])
-@pytest.mark.parametrize("stage", ["create", "wait", "close"])
+@pytest.mark.parametrize("stage", ["create", "wait"])
 def test_failed_timer_waits_only_the_time_left(
     monkeypatch: pytest.MonkeyPatch, error: type[Exception], stage: str
 ) -> None:
@@ -37,7 +37,6 @@ def test_failed_timer_waits_only_the_time_left(
     action = {
         "create": timer,
         "wait": timer.return_value.__enter__.return_value.wait,
-        "close": timer.return_value.__exit__,
     }
     action[stage].side_effect = fail
     monkeypatch.setattr(process_timer, "Timer", timer)
@@ -106,3 +105,95 @@ def test_ledger_serve_loop_survives_a_conflicting_scheduler(monkeypatch: pytest.
     assert 0.04 <= time.monotonic() - started < 1
     assert store.create.called
     assert not ledger_server.SCHEDULER_UNAVAILABLE.is_set()
+
+
+@pytest.mark.feature("process-timer-normal-deadline")
+@pytest.mark.parametrize("timeout", [0.2, None])
+def test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldown(
+    monkeypatch: pytest.MonkeyPatch, timeout: float | None
+) -> None:
+    from unittest.mock import MagicMock
+
+    release = threading.Event()
+    closed = threading.Event()
+    timer = MagicMock()
+    store = Mock()
+    left: list[float] = []
+
+    def never_rings(bound: float) -> None:
+        left.append(bound)
+        release.wait(3)
+
+    def closing(*args: object) -> None:
+        closed.set()
+
+    timer.return_value.__enter__.return_value.wait.side_effect = never_rings
+    timer.return_value.__exit__.side_effect = closing
+    monkeypatch.setattr(process_timer, "Timer", timer)
+    started = time.monotonic()
+    try:
+        process_timer.wait(0.2, store, timeout)
+        assert 0.18 <= time.monotonic() - started < 1
+        assert 0 < left[0] < 0.2
+        assert process_timer._retry_at == 0
+    finally:
+        release.set()
+        assert closed.wait(1)
+    process_timer.wait(0.2, store, timeout)
+    assert timer.call_count == 2
+    assert timer.call_args.kwargs["state"] is store
+    assert process_timer._retry_at == 0
+
+
+@pytest.mark.feature("process-timer-normal-deadline")
+@pytest.mark.parametrize("failure", [False, True])
+def test_an_early_ring_releases_the_wait_before_close_and_only_a_failed_close_starts_cooldown(
+    monkeypatch: pytest.MonkeyPatch, failure: bool
+) -> None:
+    from unittest.mock import MagicMock
+
+    closing = threading.Event()
+    release = threading.Event()
+    cooled = threading.Event()
+    original = process_timer._cooldown
+    timer = MagicMock()
+
+    def cooldown() -> None:
+        original()
+        cooled.set()
+
+    def slow_close(*args: object) -> None:
+        closing.set()
+        release.wait(3)
+        if failure:
+            raise exceptions.TimeoutError("close failed")
+
+    timer.return_value.__exit__.side_effect = slow_close
+    monkeypatch.setattr(process_timer, "Timer", timer)
+    monkeypatch.setattr(process_timer, "_cooldown", cooldown)
+    started = time.monotonic()
+    try:
+        process_timer.wait(2)
+        assert closing.wait(1)
+        assert time.monotonic() - started < 1
+        assert process_timer._retry_at == 0
+    finally:
+        release.set()
+    if failure:
+        assert cooled.wait(1)
+        assert process_timer._retry_at > time.monotonic()
+    else:
+        assert not cooled.is_set()
+
+
+@pytest.mark.feature("process-timer-normal-deadline")
+def test_a_timeout_raised_inside_the_timer_starts_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    timer = MagicMock()
+    timer.return_value.__enter__.return_value.wait.side_effect = TimeoutError("store timed out")
+    monkeypatch.setattr(process_timer, "Timer", timer)
+    process_timer.wait(0.1)
+    assert process_timer._retry_at > time.monotonic()
+    process_timer.wait(0.1)
+    assert timer.call_count == 1

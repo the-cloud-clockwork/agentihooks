@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from concurrent.futures import Future
+from concurrent.futures import wait as wait_for
 from contextvars import copy_context
 from threading import Event, Thread
 from typing import TYPE_CHECKING
@@ -52,6 +53,7 @@ class Timer:
         try:
             return self.entry.state in DONE
         except KeyError:
+            self.closed = True
             return True
 
     def wait(self, timeout: float | None = None) -> None:
@@ -80,9 +82,14 @@ class Timer:
         self.close()
 
 
-def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, started: float) -> None:
+def _cooldown() -> None:
+    global _retry_at
+    _retry_at = time.monotonic() + COOLDOWN_SECONDS
+
+
+def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, started: float) -> bool:
     created: Future[None] = Future()
-    finished: Future[None] = Future()
+    finished: Future[bool] = Future()
     end = started + (delay if timeout is None else timeout)
     create_by = min(started + CREATE_SECONDS, end)
 
@@ -95,33 +102,40 @@ def _scheduled(delay: float, state: "StateStore | None", timeout: float | None, 
                 event_state.WRITE_DEADLINE.set(end)
                 created.set_result(None)
                 try:
-                    timer.wait(delay if timeout is None else timeout)
+                    timer.wait(max(0.0, end - time.monotonic()))
+                    finished.set_result(True)
                 finally:
                     event_state.WRITE_DEADLINE.set(time.monotonic() + CREATE_SECONDS)
+        except (StateConflict, *event_state.unanswered({event_state.BACKEND_ENV: scheduler_state.backend()})):
+            _cooldown()
+            if not finished.done():
+                finished.set_result(False)
         except BaseException as exc:
-            (finished if created.done() else created).set_exception(exc)
-        else:
-            finished.set_result(None)
+            if finished.done():
+                raise
+            finished.set_exception(exc)
+        finally:
+            if not created.done():
+                created.set_result(None)
 
     Thread(target=copy_context().run, args=(run,), daemon=True).start()
-    created.result(timeout=max(0.0, create_by - time.monotonic()))
-    finished.result(timeout=max(0.0, end - time.monotonic()))
+    if not wait_for((created,), timeout=max(0.0, create_by - time.monotonic())).done:
+        _cooldown()
+        return False
+    if wait_for((finished,), timeout=max(0.0, end - time.monotonic())).done:
+        return finished.result()
+    return True
 
 
 def wait(delay: float, state: "StateStore | None" = None, timeout: float | None = None) -> None:
-    global _retry_at
     if delay < 0:
         raise ValueError("delay must not be negative")
     started = time.monotonic()
     duration = delay if timeout is None else min(delay, timeout)
     if duration <= 0:
         return
-    if started >= _retry_at:
-        try:
-            _scheduled(delay, state, timeout, started)
-            return
-        except (StateConflict, *event_state.unanswered({event_state.BACKEND_ENV: scheduler_state.backend()})):
-            _retry_at = time.monotonic() + COOLDOWN_SECONDS
+    if started >= _retry_at and _scheduled(delay, state, timeout, started):
+        return
     Event().wait(max(0.0, started + duration - time.monotonic()))
 
 
