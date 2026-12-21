@@ -37,11 +37,11 @@ def api_documents(chart: Path, replicas: int, *extra: str) -> dict[str, dict]:
 
 @pytest.mark.feature("api-single-replica-rollout")
 @pytest.mark.parametrize("replicas", [1, 2, 3])
-def test_api_rollout_uses_no_surge_only_for_one_replica(replicas: int) -> None:
+def test_api_rollout_surges_before_draining_only_for_one_replica(replicas: int) -> None:
     spec = api_documents(CHART, replicas)["Deployment"]["spec"]
     assert spec["replicas"] == replicas
     if replicas == 1:
-        assert spec["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
+        assert spec["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
         assert type(spec["strategy"]["rollingUpdate"]["maxSurge"]) is int
         assert type(spec["strategy"]["rollingUpdate"]["maxUnavailable"]) is int
     else:
@@ -96,15 +96,15 @@ def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: p
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: 1
+      maxUnavailable: 0
   {{- end }}
 """
     assert source.count(block) == 1
     changes = {
         "ungated": block.replace("  {{- if eq $replicas 1 }}\n", "").replace("  {{- end }}\n", ""),
-        "surge": block.replace("maxSurge: 0", "maxSurge: 1"),
-        "unavailable": block.replace("maxUnavailable: 1", "maxUnavailable: 0"),
+        "surge": block.replace("maxSurge: 1", "maxSurge: 0"),
+        "unavailable": block.replace("maxUnavailable: 0", "maxUnavailable: 1"),
         "inverted": block.replace("if eq", "if ne"),
         "removed": "",
     }
@@ -112,7 +112,7 @@ def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: p
     monkeypatch.setitem(globals(), "CHART", chart)
     with pytest.raises((AssertionError, KeyError)):
         for replicas in (1, 2, 3):
-            test_api_rollout_uses_no_surge_only_for_one_replica(replicas)
+            test_api_rollout_surges_before_draining_only_for_one_replica(replicas)
     result = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parents[1] / "chart_api.py"), str(chart)],
         capture_output=True,

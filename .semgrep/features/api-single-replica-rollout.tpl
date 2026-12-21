@@ -18,8 +18,8 @@ replicas: {{ $replicas }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
-    maxSurge: 0
-    maxUnavailable: 1
+    maxSurge: 1
+    maxUnavailable: 0
 {{- end }}
 
 # ruleid: feature-api-single-replica-rollout
@@ -27,8 +27,18 @@ replicas: {{ $replicas }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+{{- if eq $replicas 1 }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
     maxSurge: 0
     maxUnavailable: 1
+{{- end }}
 
 # ruleid: feature-api-single-replica-rollout
 replicas: {{ $replicas }}
@@ -46,6 +56,6 @@ replicas: {{ $replicas }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
-    maxSurge: 0
-    maxUnavailable: 1
+    maxSurge: 1
+    maxUnavailable: 0
 {{- end }}
