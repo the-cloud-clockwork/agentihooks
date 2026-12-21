@@ -98,13 +98,10 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{- define "swarm.stateBusBuckets" -}}
-{{- $sources := list (.Values.stateBusBuckets | default "") -}}
 {{- $cutover := .Values.stateBusCutover | default dict -}}
-{{- if $cutover.enabled -}}
-{{- $sources = append $sources ($cutover.buckets | default "") -}}
-{{- end -}}
+{{- if and $cutover.enabled (not .Values.hiveOnly) -}}
 {{- $listed := list -}}
-{{- range $source := $sources -}}
+{{- range $source := (list (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
 {{- range $name := splitList "," $source -}}
 {{- $name = trim $name -}}
 {{- if and $name (not (has $name $listed)) -}}
@@ -113,6 +110,9 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 {{- join "," $listed -}}
+{{- else -}}
+{{- .Values.stateBusBuckets | default "" -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "swarm.env" -}}

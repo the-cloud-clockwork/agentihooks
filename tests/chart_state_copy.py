@@ -128,10 +128,38 @@ def test_the_hook_copies_before_the_sync_with_the_controller_login_and_reads_onl
     assert container["resources"]["limits"] == {"memory": "1Gi"}
 
 
-def test_a_hive_only_release_renders_no_hook() -> None:
-    objects = render(*CUTOVER, "--set", "hiveOnly=true", "--set", "workers.replicas=0")
+def test_a_hive_only_release_renders_no_hook_or_cutover_bucket() -> None:
+    objects = render(
+        *CUTOVER,
+        "--set",
+        "hiveOnly=true",
+        "--set",
+        "workers.replicas=0",
+        "--set",
+        "worker.enabled=true",
+        "--set-json",
+        'worker.command=["true"]',
+    )
 
     assert hook(objects) == {}
+    found = switches(objects)
+    assert found, found
+    assert all(values == {"hives"} for values in found.values()), found
+
+
+def test_a_cutover_left_off_passes_a_messy_stateBusBuckets_through_unchanged() -> None:
+    objects = render("--set", "stateBusBuckets=hives\\, hives\\,routing")
+
+    found = switches(objects)
+    assert found, found
+    assert all(values == {"hives, hives,routing"} for values in found.values()), found
+
+
+def test_the_hook_job_is_the_only_new_resource_allowed_the_administrator_redis_secret() -> None:
+    import chart_redis
+
+    assert HOOK.endswith(chart_redis.EXEMPT_ADMIN_SECRET_SUFFIXES)
+    assert not CONTROLLER.endswith(chart_redis.EXEMPT_ADMIN_SECRET_SUFFIXES)
 
 
 def test_a_cutover_without_buckets_an_admin_redis_or_the_controller_login_is_refused() -> None:
@@ -147,6 +175,8 @@ if __name__ == "__main__":
     test_a_cutover_left_off_renders_no_hook_and_the_plain_switch_list()
     test_a_cutover_adds_its_buckets_once_to_every_workload_and_the_hook()
     test_the_hook_copies_before_the_sync_with_the_controller_login_and_reads_only_the_controller()
-    test_a_hive_only_release_renders_no_hook()
+    test_a_hive_only_release_renders_no_hook_or_cutover_bucket()
+    test_a_cutover_left_off_passes_a_messy_stateBusBuckets_through_unchanged()
+    test_the_hook_job_is_the_only_new_resource_allowed_the_administrator_redis_secret()
     test_a_cutover_without_buckets_an_admin_redis_or_the_controller_login_is_refused()
     print("The state cutover hook renders only when enabled, before the sync, with the controller login: passed")

@@ -5,6 +5,9 @@ import yaml
 from chart_secrets import containers, references
 
 URL_ENV = "AGENTIHOOKS_SWARM_REDIS_URL"
+# hive-join reads other members' keys and the state-copy cutover hook pages hive-credentials with HSCAN and
+# PTTL: both need the administrator credential no role grants.
+EXEMPT_ADMIN_SECRET_SUFFIXES = ("-hive-join", "-state-copy")
 ROLES = {
     ("StatefulSet", "-ledger"): "ledger",
     ("Deployment", "-controller"): "controller",
@@ -31,7 +34,9 @@ def problems(documents: list, redis: dict) -> list[str]:
     for document, pod, container in containers(documents):
         role = role_of(document)
         where = f"{document['kind']} {document['metadata']['name']} container {container['name']}"
-        if references(pod, container, admin) and not document["metadata"]["name"].endswith("-hive-join"):
+        if references(pod, container, admin) and not document["metadata"]["name"].endswith(
+            EXEMPT_ADMIN_SECRET_SUFFIXES
+        ):
             found.append(f"{where} references the administrator Redis Secret {admin}")
         reference = url_reference(container)
         if role is None or reference is None:
