@@ -514,6 +514,7 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         ids = [step["id"] for step in contract["jobs"][job]["steps"] if step.get("run") == COMMAND]
         assert ids == ["command"], job
     assert calls["state_cleanup"] == {"value": "${{ jobs.execute_state.outputs.state_cleanup }}"}
+    assert calls["service_redis"] == {"value": "${{ jobs.execute_services.outputs.service_redis }}"}
     assert set(calls) == names | {
         "state_notes",
         "state_env",
@@ -521,6 +522,9 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "state_scope",
         "state_soft",
         "state_cleanup",
+        "service_otel",
+        "service_pgvector",
+        "service_redis",
     }
 
 

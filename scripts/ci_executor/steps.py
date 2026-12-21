@@ -164,12 +164,23 @@ def _run(step: RunStep, seen: set[str], held: frozenset[str], services: frozense
     return keys | {"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path}
 
 
+def _service_tokens(services: tuple[Service, ...]) -> frozenset[str]:
+    """Every value expression token a recipe's declared services allow: a name for its id or network, and
+    name.port for each of its own declared container ports."""
+    return frozenset(
+        {
+            *(entry.name for entry in services),
+            *(f"{entry.name}.{port.rpartition(':')[2]}" for entry in services for port in entry.ports),
+        }
+    )
+
+
 def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
     checkouts = {"source": Revision.HEAD}
     steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
     seen: set[str] = set()
     held = _held(recipe.authority)
-    services = frozenset(entry.name for entry in recipe.services)
+    services = _service_tokens(recipe.services)
     for step in recipe.steps:
         if isinstance(step, CheckoutStep):
             path = _path(step.path)

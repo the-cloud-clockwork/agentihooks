@@ -13,7 +13,6 @@ from typing import Any
 OTEL_COLLECTOR = "otel-collector"
 PGVECTOR = "pgvector"
 REDIS = "redis"
-NAMES = (OTEL_COLLECTOR, PGVECTOR, REDIS)
 SHAPES: dict[str, dict[str, Any]] = {
     OTEL_COLLECTOR: {
         "image": "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.96.0",
@@ -66,11 +65,11 @@ class Service:
 
 
 def service(name: str) -> Service:
-    """The one carried shape for name, with every field already pinned."""
+    """The one carried shape for name, with every field already pinned and its own copy of the pinned env."""
     if name not in SHAPES:
         raise ValueError(f"{name} is not a carried service")
     shape = SHAPES[name]
-    return Service(name, shape["image"], shape["ports"], shape["env"], shape["options"])
+    return Service(name, shape["image"], shape["ports"], dict(shape["env"]), shape["options"])
 
 
 def check_services(services: tuple[Service, ...]) -> dict[str, dict[str, Any]]:

@@ -2,8 +2,8 @@
   "id": "protected-execution-service-containers",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2954",
-  "behaviour": "Protected recipes carry three native job service shapes, an OpenTelemetry collector, pgvector and Redis, each a pinned image, port mapping, env and health check with no field open to a caller, and a step may read back a declared service's id, network or a port the same way a live job does today.",
-  "seam": "A recipe's declared services to the job.services mapping a native container starts from; a step's value expression to the one declared service it may read back.",
+  "behaviour": "Protected recipes carry three native job service shapes, an OpenTelemetry collector, pgvector and Redis, each a pinned image, port mapping, env and health check with no field open to a caller, and a step may read back a declared service's id, network or one of its own declared container ports the same way a live job does today.",
+  "seam": "A recipe's declared services to the job.services mapping a native container starts from; a step's value expression to the one declared service, and one of its own declared ports, that it may read back.",
   "tests": [
     "tests/test_ci_execution_services.py::test_the_three_carried_services_render_with_their_pinned_shape",
     "tests/test_ci_execution_services.py::test_an_uncarried_service_name_is_refused",
@@ -12,8 +12,11 @@
     "tests/test_ci_execution_services.py::test_check_services_renders_every_declared_service_by_name",
     "tests/test_ci_execution_services.py::test_services_recipe_carries_all_three_containers_and_reads_them_back",
     "tests/test_ci_execution_services.py::test_a_job_service_reference_must_name_a_declared_service",
+    "tests/test_ci_execution_services.py::test_a_job_service_reference_is_refused_in_a_step_condition",
+    "tests/test_ci_execution_services.py::test_a_job_service_reference_is_refused_in_job_level_env",
     "tests/test_ci_execution_services.py::test_a_job_service_reference_must_be_a_whole_expression",
     "tests/test_ci_execution_services.py::test_a_job_service_port_reference_is_accepted_when_declared",
+    "tests/test_ci_execution_services.py::test_a_job_service_port_reference_is_refused_outside_its_declared_ports",
     "tests/test_ci_execution_services.py::test_services_recipe_plants_are_red"
   ]
 }

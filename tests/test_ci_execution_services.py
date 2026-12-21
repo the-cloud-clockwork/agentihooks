@@ -109,6 +109,28 @@ def test_a_job_service_reference_must_name_a_declared_service() -> None:
 
 
 @pytest.mark.feature("protected-execution-service-containers")
+def test_a_job_service_reference_is_refused_in_a_step_condition() -> None:
+    from scripts.ci_executor import StepState
+
+    conditioned = Recipe(
+        "reviewed",
+        (RunStep("true", state=StepState("gate", "job.services.redis.id")),),
+        services=(service(REDIS),),
+    )
+    with pytest.raises(ValueError, match="Unsupported operand"):
+        render_steps(conditioned)
+
+
+@pytest.mark.feature("protected-execution-service-containers")
+def test_a_job_service_reference_is_refused_in_job_level_env() -> None:
+    job_env = Recipe(
+        "reviewed", (RunStep("true"),), env={"ID": "${{ job.services.redis.id }}"}, services=(service(REDIS),)
+    )
+    with pytest.raises(ValueError, match="Unsupported value expression"):
+        render_job(job_env)
+
+
+@pytest.mark.feature("protected-execution-service-containers")
 def test_a_job_service_reference_must_be_a_whole_expression() -> None:
     decorated = Recipe(
         "reviewed",
@@ -128,6 +150,17 @@ def test_a_job_service_port_reference_is_accepted_when_declared() -> None:
     )
     step = render_steps(with_port)[-1]
     assert step["env"]["PORT"] == "${{ job.services.redis.ports.6379 }}"
+
+
+@pytest.mark.feature("protected-execution-service-containers")
+def test_a_job_service_port_reference_is_refused_outside_its_declared_ports() -> None:
+    undeclared_port = Recipe(
+        "reviewed",
+        (RunStep("true", {"PORT": "${{ job.services.redis.ports.1234 }}"}),),
+        services=(service(REDIS),),
+    )
+    with pytest.raises(ValueError, match="Unsupported value expression"):
+        render_steps(undeclared_port)
 
 
 @pytest.mark.feature("protected-execution-service-containers")
