@@ -106,6 +106,10 @@ def read_redis(redis: Any, bucket: str) -> Source:
     values: dict[str, bytes] = {}
     holders: dict[str, str] = {}
     mapped = ttl_ms = 0
+    if bucket == NAMES:
+        from scripts.swarm.naming import NameRegistry
+
+        values = {key: json.dumps(value).encode() for key, value in NameRegistry(redis).legacy_rows(redis).items()}
     for current in redis_hashes(redis, bucket):
         ttl_ms = max(ttl_ms, int(redis.pttl(current)))
         for key, raw in redis.hscan_iter(current):
@@ -115,11 +119,6 @@ def read_redis(redis: Any, bucket: str) -> Source:
             holders[name] = current
             mapped += name != key
             values[name] = base64.b64decode(json.loads(raw)["value"])
-    if bucket == NAMES:
-        from scripts.swarm.naming import NameRegistry
-
-        for key, value in NameRegistry(redis).legacy_rows(redis).items():
-            values.setdefault(key, json.dumps(value).encode())
     return Source(values, mapped, ttl_ms)
 
 

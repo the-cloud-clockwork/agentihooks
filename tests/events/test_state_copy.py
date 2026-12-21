@@ -625,5 +625,6 @@ def test_a_swarm_whose_names_live_only_in_the_legacy_keys_keeps_every_row_alias_
         assert registry.names("old") == [{"name": name, **(name_state.row(raw) or {})} for name, raw in rows.items()]
         assert registry.resolve("engineer-old") == naming.build("engineer", "c0ffee", 1)
         assert registry.aliases(naming.build("engineer", "c0ffee", 1)) == ["engineer-old"]
+        assert registry.next("old", "eng") == naming.build("engineer", "c0ffee", 4)
     finally:
         bus.close()
