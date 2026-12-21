@@ -4,7 +4,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, QUEUE_POOLS
+from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, LEVELS, QUEUE_POOLS
 
 PROFILES: dict[str, dict[str, str]] = {
     "read": {"contents": "read"},
@@ -52,7 +52,7 @@ ADMISSION_BINDINGS = sorted(
 )
 ADMISSION_SCOPE = {"permission-contents": "read", "permission-members": "read", "permission-pull-requests": "read"}
 MINT = "actions/create-github-app-token@"
-MENTION = re.compile(r"\bsecrets\b|\bgithub\.token\b")
+MENTION = re.compile(r"\bsecrets\b|\bgithub\.token\b", re.IGNORECASE)
 EXACT = re.compile(r"\$\{\{ (?:secrets\.([A-Za-z_][A-Za-z0-9_]*)|github\.token) \}\}")
 Route = tuple[str | int, ...]
 
@@ -172,11 +172,23 @@ def _named(value: object) -> str | None:
     return match.group(1) if match else None
 
 
-def _minted(step: Mapping[Any, Any]) -> bool:
+def _minted(step: Mapping[Any, Any], held: Authority | None) -> bool:
     inputs = _mapping(step.get("with"))
-    scope = {str(value) for key, value in inputs.items() if str(key).startswith("permission-")}
+    scope = {
+        str(key).removeprefix("permission-"): value
+        for key, value in inputs.items()
+        if str(key).startswith("permission-")
+    }
     pair = (_named(inputs.get("client-id", inputs.get("app-id"))), _named(inputs.get("private-key")))
-    return bool(scope) and scope <= {"read", "write"} and pair in APPS.items()
+    granted = held.permissions if held else {}
+    return (
+        bool(scope)
+        and all(
+            isinstance(level, str) and level in LEVELS and LEVELS[level] <= LEVELS.get(granted.get(name, ""), 0)
+            for name, level in scope.items()
+        )
+        and pair in APPS.items()
+    )
 
 
 def _admission_problems(job: Mapping[Any, Any], bindings: list[Binding]) -> list[str]:
@@ -202,8 +214,10 @@ def _execution_problems(name: str, job: Mapping[Any, Any], held: Authority | Non
     problems: list[str] = []
     if (held is None or held.privileged) and not _behind_guard(job):
         problems.append(f"{name}: secret or write authority runs only behind the trusted admission guard")
-    if not all(_minted(step) for step in _steps(job) if str(step.get("uses", "")).startswith(MINT)):
-        problems.append(f"{name}: an execution App token comes from an existing App pair and names its permissions")
+    if not all(_minted(step, held) for step in _steps(job) if str(step.get("uses", "")).startswith(MINT)):
+        problems.append(
+            f"{name}: an execution App token comes from an existing App pair and names permissions within its profile"
+        )
     return problems
 
 

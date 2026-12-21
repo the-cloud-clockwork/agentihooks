@@ -13,7 +13,7 @@ from scripts.ci_executor.authority import SECRETS, TOKEN, contract_problems, pro
 from scripts.ci_runner_trust import EXECUTOR_FILE
 
 PUBLIC = "anton-oss"
-REFERENCE = re.compile(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)")
+REFERENCE = re.compile(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

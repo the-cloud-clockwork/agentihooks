@@ -26,6 +26,7 @@
     "tests/test_ci_execution_state.py::test_step_state_plants_are_red",
     "tests/test_ci_execution_state.py::test_consumers_of_an_executor_caller_read_only_declared_outputs",
     "tests/test_ci_execution_state.py::test_matrix_and_state_recipe_callers_keep_their_declared_reads",
+    "tests/test_ci_execution_state.py::test_callers_of_the_installed_contract_read_no_outputs_and_select_no_recipe",
     "tests/test_ci_execution_state.py::test_the_fixture_is_the_candidate_with_hosted_admission_and_runners",
     "tests/test_ci_execution_state.py::test_the_fixture_and_proof_workflows_are_the_generated_ones",
     "tests/test_ci_execution_state.py::test_the_proof_verify_step_reads_every_expected_observation",

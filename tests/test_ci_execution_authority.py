@@ -18,7 +18,7 @@ APP = {name: "${{ secrets." + name + " }}" for name in ci_runner_trust.EXECUTOR_
 SONAR = {name: "${{ secrets." + name + " }}" for name in ("SONAR_HOST_URL", "SONAR_TOKEN")}
 SHAPE = f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR_CALL} with a class pool and the App secrets"
 GUARD = "publish: secret or write authority runs only behind the trusted admission guard"
-MINTED = "publish: an execution App token comes from an existing App pair and names its permissions"
+MINTED = "publish: an execution App token comes from an existing App pair and names permissions within its profile"
 LOGIN = {
     "uses": "docker/login-action@v3",
     "with": {"registry": "ghcr.io", "username": "${{ github.actor }}", "password": "${{ secrets.GITHUB_TOKEN }}"},
@@ -72,7 +72,11 @@ def call(recipe: str, secrets: object, permissions: object = None) -> list[str]:
     }
     if permissions is not None:
         job["permissions"] = permissions
-    return ci_runner_trust.check({"tests.yml": {"on": {"push": {}}, "jobs": {"unit": job}}}, ACTORS)
+    workflows = {
+        ci_runner_trust.EXECUTOR_FILE: ci_executor.candidate_contract(),
+        "tests.yml": {"on": {"push": {}}, "jobs": {"unit": job}},
+    }
+    return ci_runner_trust.check(workflows, ACTORS)
 
 
 @pytest.mark.feature("protected-execution-permission-profiles")
@@ -414,6 +418,24 @@ def test_allowed_execution_authority_passes(job: dict[str, Any]) -> None:
                 {**MINT, "with": {**MINT["with"], "permission-actions": "admin"}},
             ),
             MINTED,
+        ),
+        (
+            guarded(
+                {"actions": "read", "contents": "read"},
+                {**MINT, "with": {**MINT["with"], "permission-contents": "write", "permission-workflows": "write"}},
+            ),
+            MINTED,
+        ),
+        (
+            guarded(
+                {"actions": "read", "contents": "read"},
+                {**MINT, "with": {**MINT["with"], "permission-actions": "write"}},
+            ),
+            MINTED,
+        ),
+        (
+            guarded({"contents": "read"}, {"run": "echo ${{ SECRETS.TCC_CI_APP_PRIVATE_KEY }}"}),
+            "publish: secrets reach only a step env or input by exact reference at steps.0.run",
         ),
     ],
 )

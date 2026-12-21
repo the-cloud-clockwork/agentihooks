@@ -84,7 +84,9 @@ def test_a_stale_table_entry_is_red():
 
 def test_an_unknown_class_is_red() -> None:
     problems = classes({"b.yml": workflow()}, {"b.yml/build": "huge"})
-    assert problems == ["b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch, admitted"]
+    assert problems == [
+        "b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch, queue, admitted"
+    ]
 
 
 @pytest.mark.parametrize(

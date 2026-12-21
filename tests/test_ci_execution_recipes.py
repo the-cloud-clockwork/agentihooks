@@ -133,6 +133,22 @@ def test_local_actions_require_the_declared_admitted_or_protected_checkout(sourc
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
+@pytest.mark.parametrize(
+    ("revision", "checkout", "message"),
+    [
+        ("BASE", "source", "Local actions need an explicit admitted or protected revision"),
+        ("PROTECTED", "source", "The local action source was not checked out at its declared revision"),
+        ("HEAD", "undeclared", "The local action source was not checked out at its declared revision"),
+    ],
+)
+def test_local_actions_reach_each_revision_refusal(revision: str, checkout: str, message: str) -> None:
+    api = import_module("scripts.ci_executor")
+    action = api.ActionStep("./tests/fixtures/ci_executor/local", {}, api.Revision[revision], checkout)
+    with pytest.raises(ValueError, match=message):
+        render_steps(api.Recipe("reviewed", (action,)))
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
 def test_exact_candidate_contract_is_accepted_by_all_runner_validators() -> None:
     contract = candidate_contract()
     table = {

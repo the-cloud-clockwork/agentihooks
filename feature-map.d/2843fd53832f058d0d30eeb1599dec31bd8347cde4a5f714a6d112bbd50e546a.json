@@ -10,6 +10,7 @@
     "tests/test_ci_execution_recipes.py::test_recipe_preserves_explicit_checkout_sources_and_action_inputs",
     "tests/test_ci_execution_recipes.py::test_second_checkout_cannot_replace_the_execution_or_policy_root",
     "tests/test_ci_execution_recipes.py::test_local_actions_require_the_declared_admitted_or_protected_checkout",
+    "tests/test_ci_execution_recipes.py::test_local_actions_reach_each_revision_refusal",
     "tests/test_ci_execution_recipes.py::test_exact_candidate_contract_is_accepted_by_all_runner_validators",
     "tests/test_ci_execution_recipes.py::test_candidate_requires_its_announced_digest",
     "tests/test_ci_execution_recipes.py::test_candidate_provenance_plants_are_red",

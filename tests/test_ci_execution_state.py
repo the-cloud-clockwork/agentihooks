@@ -103,6 +103,11 @@ def _run(name: str, condition: str = "", **state: Any) -> Any:
     return api.RunStep("true", state=api.StepState(name, condition, **state))
 
 
+def _graded(caller: dict[str, Any], executor: dict[str, Any] | None = None) -> list[str]:
+    installed = candidate_contract() if executor is None else executor
+    return ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: installed, "caller.yml": caller})
+
+
 def _caller(read: str, **caller: Any) -> dict[str, Any]:
     call = {
         "uses": ci_runner_trust.EXECUTOR_CALL,
@@ -559,7 +564,7 @@ def test_step_state_plants_are_red(plant: str) -> None:
     ],
 )
 def test_consumers_of_an_executor_caller_read_only_declared_outputs(read: str, red: bool) -> None:
-    problems = ci_runner_trust.check({"caller.yml": _caller(read)})
+    problems = _graded(_caller(read))
     assert bool(problems) is red
     assert all("does not declare" in problem for problem in problems)
 
@@ -567,22 +572,38 @@ def test_consumers_of_an_executor_caller_read_only_declared_outputs(read: str, r
 @pytest.mark.feature("protected-execution-step-state")
 def test_matrix_and_state_recipe_callers_keep_their_declared_reads() -> None:
     matrix = {"strategy": {"fail-fast": False, "matrix": {"leg": ["a", "b"]}}}
-    assert ci_runner_trust.check({"caller.yml": _caller("${{ needs.select.outputs.legs }}", **matrix)}) == []
+    assert _graded(_caller("${{ needs.select.outputs.legs }}", **matrix)) == []
     state = _caller("${{ needs.select.outputs.state_env }}")
     state["jobs"]["select"]["with"]["recipe"] = "state"
-    assert ci_runner_trust.check({"caller.yml": state}) == []
+    assert _graded(state) == []
     other = _caller("${{ needs.other.outputs.undeclared }}")
     other["jobs"]["consume"]["needs"] = "select"
-    assert ci_runner_trust.check({"caller.yml": other}) == []
+    assert _graded(other) == []
     lone = _caller("${{ needs.select.outputs.undeclared }}")
     lone["jobs"]["consume"]["needs"] = "select"
-    assert ci_runner_trust.check({"caller.yml": lone})
+    assert _graded(lone)
     unneeded = _caller("${{ needs.select.outputs.undeclared }}")
     del unneeded["jobs"]["consume"]["needs"]
-    assert ci_runner_trust.check({"caller.yml": unneeded}) == []
+    assert _graded(unneeded) == []
     dated = _caller("${{ needs.select.outputs.shards }}")
     dated["jobs"]["consume"]["env"] = {"WHEN": date(2026, 12, 5)}
-    assert ci_runner_trust.check({"caller.yml": dated}) == []
+    assert _graded(dated) == []
+
+
+@pytest.mark.feature("protected-execution-step-state")
+def test_callers_of_the_installed_contract_read_no_outputs_and_select_no_recipe() -> None:
+    installed = ci_runner_trust.executor_contract()
+    assert _graded(_caller("${{ needs.select.result }}"), installed) == []
+    assert _graded(_caller("${{ needs.select.outputs.shards }}"), installed) == [
+        "caller.yml/consume: reads output shards of select, which the protected executor does not declare"
+    ]
+    selecting = _caller("${{ needs.select.result }}")
+    selecting["jobs"]["select"]["with"]["recipe"] = "command"
+    assert _graded(selecting, installed) == [
+        "caller.yml/select: protected execution takes a recipe only once the installed executor declares one"
+    ]
+    assert ci_runner_trust.check({"caller.yml": selecting}) == _graded(selecting, installed)
+    assert _graded(selecting) == []
 
 
 @pytest.mark.feature("protected-execution-step-state")
