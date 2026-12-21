@@ -28,6 +28,7 @@ from . import nats_batch, nats_payload, state
 from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
 
+NAMES = "names"
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -114,6 +115,11 @@ def read_redis(redis: Any, bucket: str) -> Source:
             holders[name] = current
             mapped += name != key
             values[name] = base64.b64decode(json.loads(raw)["value"])
+    if bucket == NAMES:
+        from scripts.swarm.naming import NameRegistry
+
+        for key, value in NameRegistry(redis).legacy_rows(redis).items():
+            values.setdefault(key, json.dumps(value).encode())
     return Source(values, mapped, ttl_ms)
 
 
