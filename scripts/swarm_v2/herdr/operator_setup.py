@@ -12,7 +12,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import yaml
@@ -53,6 +53,7 @@ REFRESH_SECONDS = 900
 OWNER = "swarm-terminal"
 LIVE = ("active", "pending")
 STATE_KEYS = {"due", "seen", "synced", "jump"}
+HIVE_KEYS = ("hive_outages", "hive_machines")
 REDIS_PATH = "k8s/agentihooks-swarm"
 REDIS_FIELD = "redis_password"
 REDIS_USER = "swarm"
@@ -223,7 +224,7 @@ def setup(root: Path, environ: Mapping[str, str], antoncore: str | None = None) 
         print(message, file=sys.stderr, flush=True)
         alarm(root, environ, message)
         return 1
-    Placement(root / FOLDER).state.unlink(missing_ok=True)
+    reset_sync(Placement(root / FOLDER))
     print(json.dumps(report), flush=True)
     return 0
 
@@ -301,12 +302,22 @@ def service(
     return Service(Upkeep(terminal), connect or (lambda: publications.connect(transport(environ, placed))))
 
 
-def _saved(placement: Placement) -> dict | None:
+def _saved(placement: Placement) -> dict[str, Any] | None:
     try:
         saved = json.loads(placement.state.read_text())
     except (OSError, ValueError):
         return None
     return saved if isinstance(saved, dict) and saved.keys() >= STATE_KEYS else None
+
+
+def reset_sync(placement: Placement) -> None:
+    saved = _saved(placement)
+    if saved is None:
+        placement.state.unlink(missing_ok=True)
+        return
+    fresh: dict[str, Any] = {"due": True, "seen": {}, "synced": None, "jump": None}
+    fresh.update((key, saved[key]) for key in HIVE_KEYS if key in saved)
+    _stage(placement.state, json.dumps(fresh).encode()).replace(placement.state)
 
 
 def sync_pass(running: Service, root: Path, out=None) -> None:

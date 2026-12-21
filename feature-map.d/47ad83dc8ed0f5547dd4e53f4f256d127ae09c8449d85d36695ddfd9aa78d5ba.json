@@ -1,0 +1,11 @@
+{
+  "id": "swarm-launches-seat-records",
+  "origin": "inventory",
+  "behaviour": "The launches command reports a seat lane agent (master, slave, dispatcher, expert) with no acknowledged start from its own agent record, its hive or runtime target host and its launched_at, marked source seat record. A worker with no acknowledged start keeps null hive and launch time whatever its record holds, and an acknowledged start is reported from the start event, marked source acknowledged start.",
+  "seam": "scripts.swarm.launch_starts.command over execution_stop.started and the seat lanes of scripts.swarm.prompt.SEATS",
+  "tests": [
+    "tests/swarm/test_launch_starts.py::test_launches_show_an_unacknowledged_seat_from_its_record",
+    "tests/swarm/test_launch_starts.py::test_launches_keep_an_unacknowledged_worker_null_despite_its_record",
+    "tests/swarm/test_launch_starts.py::test_launches_report_an_acknowledged_worker_from_its_start_not_its_record"
+  ]
+}

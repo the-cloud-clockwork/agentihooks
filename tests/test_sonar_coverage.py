@@ -191,9 +191,10 @@ def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
 
 
 @pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
-def test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool() -> None:
+def test_pr_sonar_and_dev_analysis_both_stay_off_the_light_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
-    assert classes["test.yml/sonar"] == "light"
+    assert classes["test.yml/sonar"] == "standard"
+    assert classes["test.yml/sonar-prepare"] == "standard"
     assert classes["test.yml/sonar-after-unit"] == "standard"
 
 

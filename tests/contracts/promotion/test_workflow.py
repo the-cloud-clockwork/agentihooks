@@ -23,6 +23,7 @@ NON_GATING: dict[str, str] = {
     "gate-required.yml": "follows every Tests run and reports Gate Required only for pull request runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
     "hive-worker.yml": "proves the worker hive chart and image in kind and publishes the image",
+    "runner-reachability.yml": "probes from each public runner pool that protected endpoints refuse it",
     "swarm-image.yml": "builds and pushes the dev swarm image",
     "swarm-node-base.yml": "copies the locked worker base into the org registry",
     "swarm-node-image.yml": "builds, qualifies and publishes the worker image and moves its dev tag; a release tags it",

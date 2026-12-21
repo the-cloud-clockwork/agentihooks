@@ -402,3 +402,97 @@ def test_profile_settings_env_names_count_on_both_sides(
     assert "member\tequal\t" in output
     assert "  settings missing PROFILE_KEY\n" in output
     assert "fixture-profile" not in json.dumps(member) + output
+
+
+@pytest.mark.feature("hive-compare-delivered-settings")
+def test_a_member_counts_base_settings_its_environment_delivers(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = publish_host(
+        redis, tmp_path, "root", monkeypatch, [], {".env": "DELIVERED_KEY=fixture\nEMPTY_KEY=fixture\n"}
+    )
+    member = publish_host(
+        redis, tmp_path, "member", monkeypatch, [], {}, {"DELIVERED_KEY": "fixture-delivered", "EMPTY_KEY": ""}
+    )
+    assert base["settings"] == ["DELIVERED_KEY", "EMPTY_KEY"]
+    assert member["settings"] == ["DELIVERED_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert "  settings missing EMPTY_KEY\n" in output
+    assert "DELIVERED_KEY" not in output
+    assert "fixture-delivered" not in json.dumps(member) + output
+
+
+@pytest.mark.feature("hive-compare-delivered-settings")
+def test_an_environment_name_no_base_list_holds_is_never_published(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": "DELIVERED_KEY=fixture\n"})
+    environ = {"DELIVERED_KEY": "fixture", "UNLISTED_KEY": "fixture", "bad name=": "fixture"}
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {}, environ)
+    assert member["settings"] == ["DELIVERED_KEY"]
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-delivered-settings")
+@pytest.mark.parametrize(
+    "base", ["unpublished", "redis down", "not json", "not an object", "not a list", "not only names"]
+)
+def test_an_unreadable_base_list_publishes_todays_settings_without_raising(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    key = f"{registry.key('root')}:config"
+    raw = {
+        "redis down": json.dumps({"settings": ["DELIVERED_KEY"]}),
+        "not json": "{",
+        "not an object": '["DELIVERED_KEY"]',
+        "not a list": json.dumps({"settings": {"DELIVERED_KEY": 1}}),
+        "not only names": json.dumps({"settings": ["DELIVERED_KEY", 1]}),
+    }
+    if base in raw:
+        redis.set(key, raw[base])
+    if base == "redis down":
+        reader = redis.get
+
+        def get(name: str) -> Any:
+            if name == key:
+                raise RedisConnectionError("fixture")
+            return reader(name)
+
+        monkeypatch.setattr(redis, "get", get)
+    environ = {"DELIVERED_KEY": "fixture"}
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {".env": "OWN_KEY=fixture\n"}, environ)
+    assert member["settings"] == ["OWN_KEY"]
+
+
+@pytest.mark.feature("hive-compare-delivered-settings")
+def test_the_base_hive_publish_ignores_its_own_earlier_list(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis.set(f"{registry.key('root')}:config", json.dumps({"settings": ["EARLIER_KEY"]}))
+    base = publish_host(
+        redis, tmp_path, "root", monkeypatch, [], {".env": "OWN_KEY=fixture\n"}, {"EARLIER_KEY": "fixture"}
+    )
+    assert base["settings"] == ["OWN_KEY"]
+
+
+@pytest.mark.feature("hive-compare-delivered-settings")
+def test_part_one_exclusions_still_apply_to_names_the_base_list_adds(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = tmp_path / "env.defaults.json"
+    defaults.write_text(json.dumps({"SHIPPED_KEY": "fixture-default"}))
+    monkeypatch.setattr(config, "SHIPPED_DEFAULTS", defaults)
+    listed = ["REDIS_URL", "AGENTIHOOKS_HIVE_URL", "ANTON_HOST", "HOST_LOCAL_KEY", "SHIPPED_KEY", "PROFILE_KEY", "KEPT"]
+    redis.set(f"{registry.key('root')}:config", json.dumps({"settings": listed}))
+    environ = {name: "fixture" for name in listed} | {
+        "HOST_LOCAL_KEY": "http://localhost:4000",
+        "SHIPPED_KEY": "fixture-default",
+        "PROFILE_KEY": "",
+    }
+    profile = json.dumps({"env": {"PROFILE_KEY": "fixture-profile"}})
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {".claude/settings.json": profile}, environ)
+    assert member["settings"] == ["KEPT", "PROFILE_KEY"]

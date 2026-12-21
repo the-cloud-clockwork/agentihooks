@@ -1,5 +1,5 @@
 """agentihooks swarm <slug> launches: each current agent's acknowledged hive and launch time, read through the public
-events reader."""
+events reader, or a seat's own record when its launch has no acknowledgement."""
 
 import argparse
 import json
@@ -10,9 +10,12 @@ from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.hive import execution_stop
+from scripts.swarm.prompt import SEATS  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm.store import AgentRecord
 
 STARTED = "execution.started"
+ACKNOWLEDGED = "acknowledged start"
+SEAT_RECORD = "seat record"
 
 
 def _data(event: Envelope) -> dict[str, Any]:
@@ -27,13 +30,23 @@ def _own(event: Envelope, slug: str, agent: AgentRecord) -> bool:
     return found == (STARTED, slug, agent.execution_id, agent.generation, agent.name, agent.task)
 
 
+def _unacknowledged(agent: AgentRecord) -> dict[str, Any]:
+    """A seat's row from its own record; a worker's row stays null so its missing acknowledgement shows."""
+    if agent.lane not in SEATS:
+        return {"agent": agent.name, "hive": None, "launched_at": None, "source": None}
+    target: dict[str, Any] = agent.runtime_target  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    hive: str | None = agent.hive or target.get("host_id") or None
+    return {"agent": agent.name, "hive": hive, "launched_at": agent.launched_at or None, "source": SEAT_RECORD}
+
+
 def _row(bus: Bus, slug: str, agent: AgentRecord) -> dict[str, Any]:
-    """The agent's report row, with null hive and launch time when its own execution has no acknowledgement."""
+    """The agent's report row from its own execution's acknowledgement, else from _unacknowledged."""
     event = execution_stop.started(bus, slug, agent.name, agent.generation)
     if event is None or not _own(event, slug, agent):
-        return {"agent": agent.name, "hive": None, "launched_at": None}
+        return _unacknowledged(agent)
     data = _data(event)
-    return {"agent": agent.name, "hive": data.get("hive"), "launched_at": data.get("launched_at", event.time)}
+    launched_at = data.get("launched_at", event.time)
+    return {"agent": agent.name, "hive": data.get("hive"), "launched_at": launched_at, "source": ACKNOWLEDGED}
 
 
 def command(store: Any, args: argparse.Namespace) -> None:

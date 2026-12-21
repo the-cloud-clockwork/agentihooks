@@ -257,13 +257,23 @@ def test_a_part_that_never_answers_200_is_named_after_every_try(serve: Serve, tm
     assert _files(tmp_path / "stats") == []
 
 
-@pytest.mark.parametrize(("kind", "digests"), [("torn", True), ("torn", False), ("cut", True)])
-def test_a_torn_or_cut_archive_is_fetched_again(serve: Serve, tmp_path: Path, kind: str, digests: bool) -> None:
+@pytest.mark.parametrize("kind", ["torn", "cut"])
+def test_a_torn_or_cut_archive_is_fetched_again(serve: Serve, tmp_path: Path, kind: str) -> None:
     service = Service([("mutation-stats-0", 1)], {"mutation-stats-0": [kind]})
-    service.digests = digests
     assert _download(serve(service), tmp_path / "stats") == []
     assert service.fetched == ["mutation-stats-0", "mutation-stats-0"]
     assert (tmp_path / "stats" / "collected-mutation-stats-0").read_text() == "mutation-stats-0"
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+def test_an_artifact_listed_without_a_digest_is_never_fetched_or_extracted(serve: Serve, tmp_path: Path) -> None:
+    service = Service([("mutation-stats-0", 1)])
+    service.digests = False
+    pauses: list[float] = []
+    assert _download(serve(service), tmp_path / "stats", pauses) == ["mutation-stats-0"]
+    assert service.fetched == []
+    assert pauses == [fetch.PAUSE] * (fetch.TRIES - 1)
+    assert _files(tmp_path / "stats") == []
 
 
 def test_an_intact_archive_that_differs_from_its_listed_digest_is_refused_on_every_try(

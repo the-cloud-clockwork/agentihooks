@@ -1,0 +1,10 @@
+{
+  "id": "review-record-queue-independence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2935",
+  "behaviour": "scripts/swarm/merge_queue.py, which the queue admission and squash merge path run, never imports scripts.review: an open or unread reviewer finding never holds the queue through that module.",
+  "seam": "the import set of scripts/swarm/merge_queue.py",
+  "tests": [
+    "tests/swarm/test_merge_queue_module.py::test_the_merge_queue_module_never_imports_scripts_review"
+  ]
+}

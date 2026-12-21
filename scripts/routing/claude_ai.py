@@ -44,8 +44,9 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
         target = login._rebuild(folder, claude_home(environ), LINKED)
         account = login._read(login.home(number) / login.CONFIG).get(login.ACCOUNT)
         login._write(target / login.CONFIG, {**login._read(claude_json(environ)), login.ACCOUNT: account})
-    if environ.get(binding.REPORT):
-        binding.rehome(Path(environ[binding.REPORT]), target)
+    report = environ.get(binding.REPORT)
+    if report and binding.pending(Path(report)):
+        binding.rehome(Path(report), target)
     return target
 
 

@@ -31,6 +31,8 @@ def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) 
         return f"{key}: only the protected executor job takes its runner from admission"
     if runner == "ubuntu-latest":
         return None
+    if cls == "queue":
+        return f"{key}: queue runners require protected executor admission"
     if cls in UNROUTED:
         return f"{key}: runs-on must be ubuntu-latest for a {cls} job"
     if not isinstance(runner, str) or _compact(runner) not in selectors(policy, LABELS[cls]):
@@ -39,6 +41,15 @@ def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) 
 
 
 def check(workflows: dict[str, dict[str, Any]], table: dict[str, str], policy: dict[str, Any]) -> list[str]:
+    from scripts.ci_executor import is_candidate
+
+    candidate_jobs = {
+        f"{file}/{name}"
+        for file, workflow in workflows.items()
+        if file == EXECUTOR_FILE and is_candidate(workflow)
+        for name, job in workflow["jobs"].items()
+        if job.get("runs-on") == ADMITTED_RUNNER
+    }
     problems = [
         f"{file}/{name}: runner classes cannot resolve local workflow {job['uses']}"
         for file, workflow in workflows.items()
@@ -59,6 +70,8 @@ def check(workflows: dict[str, dict[str, Any]], table: dict[str, str], policy: d
             problems.append(f"{key}: runner class {cls} is not one of {', '.join(CLASSES)}")
         elif key in PINNED_HOSTED and cls != "hosted":
             problems.append(f"{key}: runner class must be hosted")
+        elif cls == ADMITTED and key in candidate_jobs:
+            continue
         elif problem := _runner_problem(key, cls, job.get("runs-on"), policy):
             problems.append(problem)
     problems += [f"{key}: runner class names no job" for key in table if key not in jobs]

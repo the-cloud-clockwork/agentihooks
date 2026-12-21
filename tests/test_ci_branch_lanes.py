@@ -158,6 +158,21 @@ def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
     assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
 
 
+@pytest.mark.feature("branch-lanes-caller-recipe-exemption")
+def test_a_caller_naming_a_recipe_the_installed_executor_lacks_gets_no_lane_exemption() -> None:
+    from scripts.ci_executor import recipe
+
+    secrets = (*ci_runner_trust.EXECUTOR_SECRETS, *sorted(recipe("toolchain").authority.secrets))
+    caller = {
+        "uses": ci_runner_trust.EXECUTOR_CALL,
+        "with": {"pool": "light", "command": "make", "recipe": "toolchain"},
+        "secrets": {name: "${{ secrets." + name + " }}" for name in secrets},
+    }
+    assert ci_runner_trust.executor_call(caller)
+    assert "recipe" not in ci_runner_trust.executor_contract()["on"]["workflow_call"]["inputs"]
+    assert lanes.problems(_workflow(call=caller)) == [f"job call {UNLANED}"]
+
+
 @pytest.mark.feature("branch-lanes-protected-executor")
 @pytest.mark.parametrize(
     ("change", "unlaned", "private"),

@@ -143,6 +143,8 @@ def script(argv: Sequence[str], exports: Mapping[str, str], pid_file: Path, dire
         f"if cd -- {shlex.quote(directory)}; then",
         f"    {shlex.join([sys.executable, '-I', '-c', runner, str(pid_file), *argv])} || true",
         "fi",
+        "unset AGENTIHOOKS_PROFILE_REPORT",
+        "unset AGENTIHOOKS_PROFILE",
         "exec /bin/bash -l",
     ]
     return "\n".join(lines) + "\n"

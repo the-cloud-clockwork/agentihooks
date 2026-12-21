@@ -68,6 +68,7 @@ def test_failed_create_skips_the_store_for_sixty_seconds(monkeypatch: pytest.Mon
 
 
 @pytest.mark.feature("process-timer-local-wait")
+@pytest.mark.wall_clock
 def test_a_stalled_create_cannot_hold_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
     release = threading.Event()
     ended = threading.Event()
@@ -99,6 +100,7 @@ def test_a_stalled_create_cannot_hold_the_caller(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.feature("process-timer-local-wait")
+@pytest.mark.wall_clock
 def test_ledger_serve_loop_survives_a_conflicting_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import scheduler_state
     from scripts.swarm_ledger import ledger_server
@@ -117,6 +119,7 @@ def test_ledger_serve_loop_survives_a_conflicting_scheduler(monkeypatch: pytest.
 
 
 @pytest.mark.feature("process-timer-normal-deadline")
+@pytest.mark.wall_clock
 @pytest.mark.parametrize("timeout", [0.2, None])
 def test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldown(
     monkeypatch: pytest.MonkeyPatch, timeout: float | None
@@ -156,6 +159,7 @@ def test_a_quiet_timer_reaches_its_deadline_without_putting_the_store_on_cooldow
 
 
 @pytest.mark.feature("process-timer-normal-deadline")
+@pytest.mark.wall_clock
 @pytest.mark.parametrize("failure", [False, True])
 def test_an_early_ring_releases_the_wait_before_close_and_only_a_failed_close_starts_cooldown(
     monkeypatch: pytest.MonkeyPatch, failure: bool
@@ -212,6 +216,7 @@ def test_a_timeout_raised_inside_the_timer_starts_cooldown(monkeypatch: pytest.M
 
 
 @pytest.mark.feature("process-timer-missing-row")
+@pytest.mark.wall_clock
 @pytest.mark.parametrize("vanish", ["create", "start"])
 def test_a_timer_that_vanishes_cannot_shorten_a_process_wait(monkeypatch: pytest.MonkeyPatch, vanish: str) -> None:
     from scripts.events.config import BusConfig

@@ -71,6 +71,10 @@ def refused(report: Path) -> bool:
     return json.loads(report.read_text())["state"] == "failed"
 
 
+def pending(report: Path) -> bool:
+    return json.loads(report.read_text())["state"] == "pending"
+
+
 def process(proc: Path = Path("/proc"), start: int | None = None) -> tuple[int, str, dict[str, str], str]:
     from hooks.context.account_sessions import account_from_names, codex_account_from_names
 

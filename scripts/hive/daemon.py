@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 BEAT_SECONDS = registry.BEAT_SECONDS
 HEARTBEAT_WRITTEN: ContextVar[bool] = ContextVar("heartbeat_written", default=False)
 JOINED: set[str] = set()
+RESTORE: dict[str, dict[str, Any]] = {}
 CONFIG_READS: dict[str, Exception | None] = {}
 TTL_SECONDS = BEAT_SECONDS * 3
 # A launch inside a beat can run for minutes, so headroom and the heartbeat publish on their own thread well
@@ -87,8 +88,10 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["heartbeat_at"] = beat_ms
     if local_id not in JOINED:
         fields["daemon_write_failures"] = []
-    registry.beat(redis, local_id, fields)
+    RESTORE[local_id] = registry.settings(registry.beat(redis, local_id, fields, RESTORE.get(local_id)))
     HEARTBEAT_WRITTEN.set(True)
+    if member:
+        _rejoin(redis, local_id)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)
     with redis.pipeline() as pipe:
@@ -191,6 +194,24 @@ def _index_hive(redis: "Redis", local_id: str) -> None:
         hive_state.indexed(redis, local_id, True)
     except (NoPermissionError, StateRefused):
         pass
+
+
+def _rejoin(redis: "Redis", local_id: str) -> None:
+    from redis.exceptions import ConnectionError
+
+    from scripts.hive import auth, cli, hive_state
+
+    try:
+        if local_id in hive_state.index(redis):
+            return
+        with cli.refresh_lock(os.environ):
+            if local_id in hive_state.index(redis):
+                return
+            cli.refresh_env(os.environ)
+    except (auth.HiveError, OSError, LookupError, ValueError, TypeError) as exc:
+        print(f"hive {local_id} is missing from the hive index and its refresh failed ({exc})", file=sys.stderr)
+        return
+    raise ConnectionError(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
 
 
 def _refresh_launch_slots(redis: "Redis", executions: dict) -> None:

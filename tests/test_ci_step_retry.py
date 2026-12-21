@@ -266,6 +266,13 @@ def test_the_upload_is_tried_three_times_overwriting_and_only_the_last_failure_i
         assert upload["with"] == _UPLOAD_WITH
 
 
+def test_every_upload_attempt_runs_the_results_api_backend_that_lists_a_digest() -> None:
+    steps = _upload_action()["runs"]["steps"]
+    uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+    assert len(uploads) == 3
+    assert all(upload["uses"] == "actions/upload-artifact@v4" for upload in uploads)
+
+
 def test_a_path_matching_nothing_is_decided_once_before_any_attempt():
     steps = _upload_action()["runs"]["steps"]
     files = steps[0]

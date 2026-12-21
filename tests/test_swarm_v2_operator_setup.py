@@ -865,14 +865,23 @@ def test_setup_flushes_each_line_it_prints(tmp_path, monkeypatch):
     assert (out.flushed, err.flushed) == (1, 1)
 
 
-def test_a_successful_setup_drops_the_saved_sync_state_and_a_refused_one_keeps_it(tmp_path, monkeypatch):
+def test_a_successful_setup_resets_the_sync_state_keeping_its_hive_machines_and_a_refused_one_keeps_it(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(operator_setup, "LedgerClient", lambda: pytest.fail("no ledger without a transport"))
     state = tmp_path / "home" / "swarm-terminal" / "sync-state.json"
     state.parent.mkdir(parents=True)
-    state.write_text("{}")
+    hives = {
+        "hive_outages": {"swarm-hive-003": {"target": "ssh://worker@hive:2225", "since_ms": 7}},
+        "hive_machines": {
+            "swarm-hive-003": {"target": "ssh://worker@hive:2225", "host_keys": ["[hive]:2225 key"], "failed_at": None}
+        },
+    }
+    written = {"due": False, "seen": {"execution": 3}, "synced": 12.5, "jump": None, **hives}
+    state.write_text(json.dumps(written))
 
     assert run_main(["setup"], {}, Who(), tmp_path / "home")[0] == 1
-    assert state.exists()
+    assert json.loads(state.read_text()) == written
 
     monkeypatch.setattr(
         openbao_kv.urllib.request, "urlopen", Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate())})
@@ -882,6 +891,10 @@ def test_a_successful_setup_drops_the_saved_sync_state_and_a_refused_one_keeps_i
         "OPENBAO_TOKEN": "fixture-token",
         "AGENTIHOOKS_ANTONCORE_DIR": str(antoncore(tmp_path)),
     }
+    assert run_main(["setup"], environ, Who(), tmp_path / "home")[0] == 0
+    assert json.loads(state.read_text()) == {"due": True, "seen": {}, "synced": None, "jump": None, **hives}
+
+    state.write_text("{}")
     assert run_main(["setup"], environ, Who(), tmp_path / "home")[0] == 0
     assert not state.exists()
 

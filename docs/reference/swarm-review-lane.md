@@ -504,6 +504,104 @@ when `hive run` starts and finds its grant differs from a fresh mint. See
 [Upgrading to the stop stream](swarm-bus-scope.md#upgrading-to-the-stop-stream)
 for the same steps.
 
+## Review records, author reads and the queue
+
+A reviewer posts findings and the author marks them read with two commands.
+Both run as an agent of the swarm: the name in `AGENTIHOOKS_AGENT_NAME` must
+be a live agent record of `<slug>`, or the command fails with
+`review: <name> is not an agent of swarm <slug>`. Both take the forge from the
+origin remote of the current folder, so run them from a checkout of the
+change's repository.
+
+### Post findings
+
+```bash
+agentihooks review post https://github.com/<owner>/<repo>/pull/<n> \
+  --slug <slug> \
+  --finding '<first finding>' \
+  --finding '<next finding>'
+```
+
+The command reads the change request's current head commit from the forge,
+then posts each finding as a plain comment, on GitHub with
+`gh pr comment`, so the pull request's review decision does not change. Each
+finding is stored against that exact head with an id counted per head (`f1`,
+`f2`, ...), the comment link, the poster and its task, state `open`, an empty
+answer and no readers. The record's 30 day lifetime is refreshed on every
+later write, so it is 30 days from the most recent post, read or answer, not
+from the first post. Each finding also adds one to the post count of the
+poster's task, which `swarm done` reads; see
+[Add and inspect a review task](#add-and-inspect-a-review-task). The command
+prints the head's record:
+
+```json
+{"url": "https://github.com/<owner>/<repo>/pull/<n>", "head": "<sha>",
+ "findings": [{"id": "f1", "body": "...", "comment": "https://github.com/<owner>/<repo>/pull/<n>#issuecomment-<id>",
+   "by": "reviewer@<code>-0001", "task": "<task>", "state": "open", "answer": "", "read_by": []}]}
+```
+
+A command with no non empty `--finding` is refused with
+`a review posts at least one finding`. A link whose forge target differs is
+refused with `does not match forge target`.
+
+`post` also takes two other link forms, each resolved to a pull request
+before it posts. A release tag link
+(`.../releases/tag/<tag>`) resolves to the pull request that released it. A
+merge queue group commit link (`.../commit/<sha>`) asks the forge for the
+pull requests merged into that commit (falling back to the one pull request
+number the tick recorded only when the forge names none), and the finding is
+posted on each one, stored at that member pull request's own live head, not
+the group commit, so it is read the same way as any other pull's finding;
+only the first pull request's post counts toward the poster's task, so
+`swarm done` still needs one finding, not one per group member. The finding
+attaches to each member's head at post time, which can be later than the
+head the group itself tested if a member moved since the group formed.
+
+### Read or answer findings
+
+The author marks the findings read, or answered with a reply:
+
+```bash
+agentihooks review read https://github.com/<owner>/<repo>/pull/<n> --slug <slug>
+agentihooks review read https://github.com/<owner>/<repo>/pull/<n> --slug <slug> \
+  --finding f1 --answer '<reply>'
+```
+
+| Rule | Behaviour |
+|---|---|
+| Head | `read` resolves the change request's current head and marks only findings stored on that head. |
+| Selection | With no `--finding`, every finding on the head is marked; an id not on the head is refused with `no finding <id> on head <sha> of <url>`. |
+| State | Without `--answer` a finding becomes `read`; with it, `answered` and the answer stored. The caller's name is added once to `read_by`. Each call rewrites state and answer, so a later plain `read` on an already answered finding clears its answer back to empty. |
+| No review | A head with no findings is refused with `no review on head <sha> of <url>`. |
+| Own findings | A reviewer cannot mark its own findings: `a reviewer cannot mark its own findings read: <ids>`. |
+
+`read` takes a release tag link the same way `post` does, resolving it to the
+released pull request first. It takes no merge queue group commit link: a
+group post's per-member findings are stored at each member pull request's own
+live head, so read them the normal way, on that pull request's own url.
+
+A push after the review moves the head. The findings stay on the old head's
+record, `read` then answers `no review on head <new sha>`, and the old
+findings can no longer be marked. Read them before pushing again, or ask for a
+new review of the new head.
+
+### What the queue checks
+
+`swarm merge queue` admits a pull request after the claimant's intent check
+and a fresh last group run, and the squash merge path in
+`scripts/swarm/merge_queue.py` reads GitHub's review decision. Neither path
+reads the review record store: an open or unread finding does not hold the
+queue, and an author's `swarm done` does not check that its findings were
+read. `scripts/swarm/merge_queue.py` never imports `scripts.review` itself;
+`tests/swarm/test_merge_queue_module.py` pins that module's own import set,
+so a future change that imports the record store into it has to update this
+page. (The intent check the queue admits through is wired separately from
+`scripts/swarm/cli.py` into `scripts.review.gate`, a different module that
+only repeats the intent check and never reads the record store either.) The
+reviewer's own `swarm done` is the only step that reads the record, through
+the post count of its task; `scripts/tick/steps/review.py` also reads and
+writes a merge group's own record, separately from a reviewer's findings.
+
 ## Limits
 
 The `reviewer` package role runs the `swarm-reviewer` skill. Its conditions
