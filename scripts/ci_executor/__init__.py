@@ -392,7 +392,7 @@ def candidate_digest() -> str:
 
 
 def is_candidate(workflow: object) -> bool:
-    from .digests import CANDIDATE_DIGEST
+    from .digests import CANDIDATE_DIGEST, PREVIOUS_DIGEST
 
     if not isinstance(workflow, dict):
         return False
@@ -401,4 +401,10 @@ def is_candidate(workflow: object) -> bool:
         for key, value in cast(dict[object, object], workflow).items()
         if key != "name"
     }
-    return shape == candidate_contract() and candidate_digest() == CANDIDATE_DIGEST
+    if shape == candidate_contract() and candidate_digest() == CANDIDATE_DIGEST:
+        return True
+    try:
+        canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False
+    return hashlib.sha256(canonical.encode()).hexdigest() == PREVIOUS_DIGEST

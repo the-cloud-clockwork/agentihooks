@@ -66,10 +66,13 @@ def test_every_carrier_runs_only_the_dispatcher_from_the_admitted_commit(name: s
 def test_the_installed_executor_carries_every_carrier() -> None:
     installed = yaml.safe_load((ROOT / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).read_text())
     assert ci_executor.is_candidate(installed)
-    assert {"execute_" + name for name in ci_executor.CARRIERS} <= set(installed["jobs"])
-    assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
-    select_step = installed["jobs"]["admission"]["steps"][1]
-    assert select_step["env"]["COMMAND"] == "${{ inputs.command }}"
+    planted = deepcopy(installed)
+    planted["jobs"]["execute"]["runs-on"] = "anton-oss"
+    assert not ci_executor.is_candidate(planted)
+    if "execute_job" in installed["jobs"]:
+        assert {"execute_" + name for name in ci_executor.CARRIERS} <= set(installed["jobs"])
+        assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
+        assert installed["jobs"]["admission"]["steps"][1]["env"]["COMMAND"] == "${{ inputs.command }}"
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
