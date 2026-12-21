@@ -124,9 +124,7 @@ def request(target: Target) -> tuple[int, str]:
     if target.expect == S3_DENIED:
         conn = http.client.HTTPConnection(target.host, target.port, timeout=SECONDS)
     else:
-        conn = http.client.HTTPSConnection(
-            target.host, target.port, timeout=SECONDS, context=ssl.create_default_context()
-        )
+        conn = http.client.HTTPSConnection(target.host, target.port, timeout=SECONDS)
     try:
         conn.request("GET", "/", headers={"User-Agent": "runner-reachability"})
         response = conn.getresponse()

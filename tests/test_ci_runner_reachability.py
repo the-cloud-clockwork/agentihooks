@@ -60,11 +60,12 @@ def test_a_walled_hostname_with_an_unverifiable_certificate_fails_closed():
 
 
 def test_every_https_request_verifies_the_certificate_and_hostname(monkeypatch):
-    contexts = []
+    built = []
 
-    class Connection:
-        def __init__(self, host, port, timeout, context):
-            contexts.append(context)
+    class Connection(reach.http.client.HTTPSConnection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            built.append((kwargs, self._context))
 
         def request(self, *_, **__):
             pass
@@ -72,13 +73,12 @@ def test_every_https_request_verifies_the_certificate_and_hostname(monkeypatch):
         def getresponse(self):
             return type("Response", (), {"status": 403, "getheader": lambda self, _: None})()
 
-        def close(self):
-            pass
-
     monkeypatch.setattr(reach.http.client, "HTTPSConnection", Connection)
     assert reach.request(Target("wan", reach.WAN, 443, WALL)) == (403, "")
-    assert contexts[0].verify_mode == ssl.CERT_REQUIRED
-    assert contexts[0].check_hostname is True
+    kwargs, context = built[0]
+    assert "context" not in kwargs
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
 
 
 def test_the_light_lab_store_passes_only_when_anonymous_s3_is_refused():
