@@ -79,7 +79,7 @@ spec:
             - name: AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS
               value: {{ join "," ($join.stateAdminMembers | default list) | quote }}
             - name: AGENTIHOOKS_STATE_BUS_BUCKETS
-              value: {{ .Values.stateBusBuckets | default "" | quote }}
+              value: {{ include "swarm.stateBusBuckets" . | quote }}
             {{- if $join.redisSecret.name }}
             - name: AGENTIHOOKS_SWARM_REDIS_URL
               valueFrom:

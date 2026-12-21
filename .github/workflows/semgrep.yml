@@ -383,6 +383,9 @@ jobs:
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py
 
+      - name: The state cutover hook renders only when enabled, before the sync, with the controller login
+        run: python tests/chart_state_copy.py
+
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}

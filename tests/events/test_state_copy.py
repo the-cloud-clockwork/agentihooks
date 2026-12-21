@@ -414,3 +414,171 @@ def test_verify_names_the_subject_it_may_not_read_instead_of_failing_with_a_trac
     assert capsys.readouterr().out == (
         f"routing: unknown; redis keys 1, nats keys not readable; not readable: {_named(ROUTING_INFO)}\n"
     )
+
+
+SWITCH = state.BUS_BUCKETS_ENV
+FIVE = "metrics-interval,fleet-checkpoint,routing,names,operator-words"
+CONTROLLER = "agentihooks-swarm-controller"
+
+
+class Deployments:
+    def __init__(self, status: int, containers: list[dict[str, Any]]) -> None:
+        self.status, self.containers = status, containers
+        self.paths: list[tuple[str, str]] = []
+
+    def send(self, method: str, path: str) -> tuple[int, Any]:
+        self.paths.append((method, path))
+        return self.status, {"spec": {"template": {"spec": {"containers": self.containers}}}}
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_cutover_copies_every_store_off_the_live_switch_and_verifies_each_one_it_switches_on(
+    redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _seed(redis)
+
+    assert state_copy.cutover(list(state.FLEET_BUCKETS), redis, target, {SWITCH: FIVE}, "") == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[0] for line in lines] == [
+        *(bucket for bucket in FIVE.split(",") for _ in range(2)),
+        "hives",
+        "hive-credentials",
+    ]
+    assert "operator-words: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0" in lines
+    assert "hive-credentials: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
+    assert _bus_value(url, "hive-credentials", "holder.0123456789abcdef") == PAGED
+    assert sorted(_streams(url)) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS)
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_cutover_whose_switch_is_already_live_writes_nothing_even_when_redis_moved_on(
+    redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert state_copy.cutover(list(state.FLEET_BUCKETS), redis, target, {}, "") == 0
+    assert capsys.readouterr().out == "state-copy: nothing to cut over; the live switch lists no store\n"
+    assert _streams(url) == {}
+    _seed(redis)
+    state_copy.cutover(list(state.FLEET_BUCKETS), redis, target, {SWITCH: FIVE}, "")
+    written = _streams(url)
+    capsys.readouterr()
+    RedisStateStore(redis, "routing").update("settings", b'{"dummy": 2}', 1)
+
+    assert state_copy.cutover(list(state.FLEET_BUCKETS), redis, target, {SWITCH: FIVE}, FIVE) == 0
+
+    assert capsys.readouterr().out == f"state-copy: nothing to cut over; the live switch lists {FIVE}\n"
+    assert _streams(url) == written
+    assert _bus_value(url, "routing", "settings") == b'{"dummy": 1}'
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_cutover_keeps_a_store_already_live_on_the_bus_and_copies_only_the_rest(
+    redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _seed(redis)
+
+    assert state_copy.cutover(["routing", "names"], redis, target, {SWITCH: "routing,names"}, "routing") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "routing: kept, its switch is already on",
+        "names: wrote 1 of 1 keys, 0 unchanged, 0 only in nats kept",
+        "names: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0",
+    ]
+    assert sorted(_streams(url)) == ["KV_names"]
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_cutover_fails_on_a_verify_gap_and_refuses_a_pinned_live_list(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _seed(redis)
+    monkeypatch.setattr(state_copy, "apply", lambda bucket, source, target: f"{bucket}: skipped")
+
+    assert state_copy.cutover(["routing"], redis, target, {SWITCH: "routing"}, "") == 1
+    assert "routing: differs; redis keys 1, nats keys 0, missing 1, only in nats 0, differing 0" in (
+        capsys.readouterr().out
+    )
+
+    assert state_copy.cutover(["routing"], redis, target, {SWITCH: "routing"}, "fencing") == 2
+    assert f"state-copy: refused {SWITCH} cannot list fencing; those buckets stay on Redis" in capsys.readouterr().err
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize(
+    ("containers", "found"),
+    [
+        (
+            [
+                {"name": "jump"},
+                {"name": "controller", "env": [{"name": "X", "value": "y"}, {"name": SWITCH, "value": FIVE}]},
+            ],
+            FIVE,
+        ),
+        ([{"name": "controller", "env": [{"name": "X", "value": "y"}]}], ""),
+        ([{"name": "controller"}], ""),
+    ],
+)
+def test_the_live_switch_is_the_named_containers_value_in_its_deployment(
+    containers: list[dict[str, Any]], found: str
+) -> None:
+    api = Deployments(200, containers)
+
+    assert state_copy.live_switch(api, "swarm", f"{CONTROLLER}/controller") == found
+    assert api.paths == [("GET", f"/apis/apps/v1/namespaces/swarm/deployments/{CONTROLLER}")]
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize(
+    ("status", "containers", "workload", "reason"),
+    [
+        (404, [], f"{CONTROLLER}/controller", f"the API server answered 404 for swarm/{CONTROLLER}"),
+        (200, [{"name": "jump"}], f"{CONTROLLER}/controller", f"swarm/{CONTROLLER} runs no container controller"),
+        (
+            200,
+            [{"name": "controller", "env": [{"name": SWITCH, "valueFrom": {"configMapKeyRef": {}}}]}],
+            f"{CONTROLLER}/controller",
+            f"swarm/{CONTROLLER} takes {SWITCH} from a reference",
+        ),
+        (200, [], CONTROLLER, f"--cutover takes DEPLOYMENT/CONTAINER, not '{CONTROLLER}'"),
+    ],
+)
+def test_a_live_switch_it_cannot_read_is_refused_with_its_reason(
+    status: int, containers: list[dict[str, Any]], workload: str, reason: str
+) -> None:
+    with pytest.raises(state_copy.Refused, match=f"^{re.escape(reason)}$"):
+        state_copy.live_switch(Deployments(status, containers), "swarm", workload)
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_the_cutover_command_reads_the_live_switch_in_cluster_and_refuses_when_it_cannot(
+    redis: Any, url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_v2.kubernetes import client
+
+    _seed(redis)
+    api = Deployments(200, [{"name": "controller", "env": [{"name": SWITCH, "value": ""}]}])
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setattr(client, "ACCOUNT", tmp_path)
+    monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(lambda environ: api))
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", url)
+    monkeypatch.setenv(SWITCH, "routing")
+    monkeypatch.delenv(CREDENTIALS_ENV, raising=False)
+
+    assert state_copy.main(["routing", "--cutover", f"{CONTROLLER}/controller"]) == 2
+    assert "state-copy: refused the cutover, its live switch is unread: " in capsys.readouterr().err
+    assert api.paths == []
+    assert _streams(url) == {}
+
+    (tmp_path / "namespace").write_text("swarm\n")
+
+    assert state_copy.main(["routing", "--cutover", f"{CONTROLLER}/controller"]) == 0
+    assert api.paths == [("GET", f"/apis/apps/v1/namespaces/swarm/deployments/{CONTROLLER}")]
+    assert capsys.readouterr().out.splitlines() == [
+        "routing: wrote 1 of 1 keys, 0 unchanged, 0 only in nats kept",
+        "routing: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0",
+    ]
+    assert _bus_value(url, "routing", "settings") == b'{"dummy": 1}'
