@@ -22,7 +22,7 @@ jobs:
           - 4318:4318
           - 4317:4317
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
 
@@ -41,7 +41,7 @@ jobs:
 
       - name: Set up Python
         if: steps.key.outputs.hit != 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 

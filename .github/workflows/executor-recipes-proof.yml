@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -47,17 +47,17 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.12'
-    - uses: astral-sh/setup-uv@v10.2.0
+    - uses: astral-sh/setup-uv@v10.4.2
       with:
         version: 0.12.23
         enable-cache: false
-    - uses: azure/setup-helm@v4
+    - uses: azure/setup-helm@v5
       with:
         version: v3.18.6
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@v4
       with:
         driver: docker-container
         driver-opts: 'network=host
@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -97,7 +97,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
         filter: blob:none
@@ -109,7 +109,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: head
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 2
         repository: ${{ needs.admission.outputs.repository }}
@@ -120,7 +120,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.base }}
       working-directory: base
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         sparse-checkout: 'scripts
 
@@ -164,7 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -174,7 +174,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: the-cloud-clockwork/agentihooks
         ref: ${{ job.workflow_sha }}
