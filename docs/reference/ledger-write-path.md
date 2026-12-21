@@ -391,10 +391,11 @@ The chart's `api` block deploys the API service. It renders only when `api.enabl
 | Value | Default | Meaning |
 |---|---|---|
 | `api.enabled` | `false` | Deploy the API Deployment, Service and NetworkPolicy |
-| `api.replicas` | `1` | Replica count; at least 1 |
+| `api.replicas` | `2` | Replica count; at least 1 |
+| `api.rollout.maxSurge`, `.maxUnavailable` | `0`, `1` | The Deployment's rolling update for every replica count. The default needs no room beyond the replica count and keeps `replicas - 1` pods serving; set `1`, `0` where the node has room for a surge pod |
 | `api.port` | `8766` | Container and Service port, named `http` |
 | `api.env`, `api.secretEnv` | `{}`, `[]` | Settings for the API container only, added after `ledger.env` and `ledger.secretEnv` |
-| `api.podDisruptionBudget.enabled`, `.maxUnavailable` | `false`, `1` | A PodDisruptionBudget, rendered only with more than one replica |
+| `api.podDisruptionBudget.enabled`, `.maxUnavailable` | `true`, `1` | A PodDisruptionBudget, rendered only with more than one replica |
 | `api.publicRoute.host` | `""` | The public host; when set, the chart adds the Traefik `IngressRoute` for write methods |
 | `api.publicRoute.priority` | `1000` | Traefik route priority among IngressRoutes on the host; the route matches only write methods and `OPTIONS`, so reads keep the ledger's Ingress |
 | `api.publicRoute.entryPoints` | `[]` | Traefik entry points |
@@ -419,9 +420,6 @@ ledger:
       key: url
 api:
   enabled: true
-  replicas: 2
-  podDisruptionBudget:
-    enabled: true
   publicRoute:
     host: swarm.example.com
     entryPoints: [websecure]

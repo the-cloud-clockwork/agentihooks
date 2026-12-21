@@ -9,7 +9,8 @@ import yaml
 CHART = Path(__file__).resolve().parents[2] / "deploy/helm/agentihooks-swarm"
 
 
-def api_documents(chart: Path, replicas: int, *extra: str) -> dict[str, dict]:
+def api_documents(chart: Path, replicas: int | None, *extra: str) -> dict[str, dict]:
+    count = [] if replicas is None else ["--set", f"api.replicas={replicas}"]
     result = subprocess.run(
         [
             "helm",
@@ -20,8 +21,7 @@ def api_documents(chart: Path, replicas: int, *extra: str) -> dict[str, dict]:
             "api.enabled=true",
             "--set",
             "ledger.env.AGENTIHOOKS_SWARM_DATABASE_URL=postgresql://ledger@db/ledger",
-            "--set",
-            f"api.replicas={replicas}",
+            *count,
             *extra,
         ],
         capture_output=True,
@@ -37,15 +37,36 @@ def api_documents(chart: Path, replicas: int, *extra: str) -> dict[str, dict]:
 
 @pytest.mark.feature("api-single-replica-rollout")
 @pytest.mark.parametrize("replicas", [1, 2, 3])
-def test_api_rollout_surges_before_draining_only_for_one_replica(replicas: int) -> None:
+def test_api_rollout_uses_no_surge_for_every_replica_count(replicas: int) -> None:
     spec = api_documents(CHART, replicas)["Deployment"]["spec"]
     assert spec["replicas"] == replicas
-    if replicas == 1:
-        assert spec["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
-        assert type(spec["strategy"]["rollingUpdate"]["maxSurge"]) is int
-        assert type(spec["strategy"]["rollingUpdate"]["maxUnavailable"]) is int
-    else:
-        assert "strategy" not in spec
+    assert spec["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
+    assert type(spec["strategy"]["rollingUpdate"]["maxSurge"]) is int
+    assert type(spec["strategy"]["rollingUpdate"]["maxUnavailable"]) is int
+
+
+@pytest.mark.feature("api-single-replica-rollout")
+def test_api_default_runs_two_pods_and_keeps_one_serving_through_a_rollout_and_a_drain() -> None:
+    docs = api_documents(CHART, None)
+    spec = docs["Deployment"]["spec"]
+    rolling = spec["strategy"]["rollingUpdate"]
+    budget = docs["PodDisruptionBudget"]["spec"]
+    assert spec["replicas"] == 2
+    assert rolling == {"maxSurge": 0, "maxUnavailable": 1}
+    assert spec["replicas"] + rolling["maxSurge"] == 2
+    assert spec["replicas"] - rolling["maxUnavailable"] >= 1
+    assert budget == {"maxUnavailable": 1, "selector": spec["selector"]}
+    assert spec["replicas"] - budget["maxUnavailable"] >= 1
+
+
+@pytest.mark.feature("api-single-replica-rollout")
+@pytest.mark.parametrize("replicas", [1, 2])
+def test_api_rollout_opts_in_to_surge_before_draining(replicas: int) -> None:
+    surge = ["--set", "api.rollout.maxSurge=1", "--set", "api.rollout.maxUnavailable=0"]
+    spec = api_documents(CHART, replicas, *surge)["Deployment"]["spec"]
+    assert spec["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
+    assert type(spec["strategy"]["rollingUpdate"]["maxSurge"]) is int
+    assert type(spec["strategy"]["rollingUpdate"]["maxUnavailable"]) is int
 
 
 @pytest.mark.feature("api-single-replica-rollout")
@@ -86,33 +107,33 @@ def test_api_rollout_keeps_probes_scheduling_resources_and_budget(replicas: int)
 
 
 @pytest.mark.feature("api-single-replica-rollout")
-@pytest.mark.parametrize("plant", ["ungated", "surge", "unavailable", "inverted", "removed"])
+@pytest.mark.parametrize("plant", ["gated", "surge", "unavailable", "swapped", "removed"])
 def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plant: str) -> None:
     chart = tmp_path / "chart"
     shutil.copytree(CHART, chart, copy_function=shutil.copyfile)
     template = chart / "templates/api.yaml"
     source = template.read_text()
-    block = """  {{- if eq $replicas 1 }}
-  strategy:
+    surge = "{{ int .Values.api.rollout.maxSurge }}"
+    unavailable = "{{ int .Values.api.rollout.maxUnavailable }}"
+    block = f"""  strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-  {{- end }}
+      maxSurge: {surge}
+      maxUnavailable: {unavailable}
 """
     assert source.count(block) == 1
     changes = {
-        "ungated": block.replace("  {{- if eq $replicas 1 }}\n", "").replace("  {{- end }}\n", ""),
-        "surge": block.replace("maxSurge: 1", "maxSurge: 0"),
-        "unavailable": block.replace("maxUnavailable: 0", "maxUnavailable: 1"),
-        "inverted": block.replace("if eq", "if ne"),
+        "gated": "  {{- if eq $replicas 1 }}\n" + block + "  {{- end }}\n",
+        "surge": block.replace(surge, "1"),
+        "unavailable": block.replace(unavailable, "0"),
+        "swapped": block.replace(surge, "SURGE").replace(unavailable, surge).replace("SURGE", unavailable),
         "removed": "",
     }
     template.write_text(source.replace(block, changes[plant]))
     monkeypatch.setitem(globals(), "CHART", chart)
     with pytest.raises((AssertionError, KeyError)):
         for replicas in (1, 2, 3):
-            test_api_rollout_surges_before_draining_only_for_one_replica(replicas)
+            test_api_rollout_uses_no_surge_for_every_replica_count(replicas)
     result = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parents[1] / "chart_api.py"), str(chart)],
         capture_output=True,
@@ -120,4 +141,4 @@ def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: p
         check=False,
     )
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "singleton strategy" in result.stderr or "multiple replica strategy" in result.stderr
+    assert "rollout strategy" in result.stderr
