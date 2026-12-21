@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1532 · 2026-12-21
+
+### 2026-12-22 · e90c3a856b46 · direct commit · @Nestor Colt
+
+**Run the API at two replicas by default and roll every replica count with the api.rollout values, defaulting to zero surge and one unavailable so a rollout needs no room beyond the replica count and one pod keeps serving, with a disruption budget on by default and one surge as an opt in.**
+
+This change sets the API to run with two replicas by default and makes replica counts and rollout behavior configurable together through the api.rollout values. Rollouts now default to zero surge and one pod unavailable, meaning updates no longer require extra capacity beyond the normal replica count while still keeping at least one pod serving traffic throughout the rollout. A pod disruption budget is now enabled by default to protect availability during voluntary disruptions, and operators who want faster rollouts can opt in to one surge pod instead. This reduces resource overhead during deploys while keeping the service resilient by default.
+
 ## v2.17.1531 · 2026-12-21
 
 ### 2026-12-21 · 9b99a9355799 · direct commit · @Nestor Colt
