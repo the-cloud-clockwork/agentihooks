@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1531 · 2026-12-21
+
+### 2026-12-21 · 9b99a9355799 · direct commit · @Nestor Colt
+
+**Read a bus state store's wide bulk read through one wildcard consumer and page narrower ones under the payload limit**
+
+This change updates how we pull large batches of data from the bus state store: instead of issuing many narrow queries, we now try a single wide wildcard read first, and only fall back to paging through narrower queries, respecting the payload size limit, if that wide read isn't feasible. This reduces the number of round trips for big reads in the common case while still guaranteeing we never exceed payload limits on larger datasets, improving throughput without risking oversized responses.
+
 ## v2.17.1530 · 2026-12-21
 
 ### 2026-12-21 · 09017ea4b6af · direct commit · @Nestor Colt
