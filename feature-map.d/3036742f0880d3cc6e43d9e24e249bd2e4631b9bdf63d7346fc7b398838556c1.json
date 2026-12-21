@@ -2,9 +2,9 @@
   "id": "review-record-queue-independence",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2935",
-  "behaviour": "The merge queue admission and squash merge path never reads the review record store: an open or unread reviewer finding never holds the queue, and the record store is read only by the reviewer's own swarm done.",
+  "behaviour": "scripts/swarm/merge_queue.py, which the queue admission and squash merge path run, never imports scripts.review: an open or unread reviewer finding never holds the queue through that module.",
   "seam": "the import set of scripts/swarm/merge_queue.py",
   "tests": [
-    "tests/swarm/test_merge_queue_module.py::test_the_merge_queue_module_never_imports_the_review_record_store"
+    "tests/swarm/test_merge_queue_module.py::test_the_merge_queue_module_never_imports_scripts_review"
   ]
 }
