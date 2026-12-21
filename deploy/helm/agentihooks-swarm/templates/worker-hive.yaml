@@ -66,7 +66,6 @@
 {{- if $storage.tmp }}
 {{- $tmpVolume = dict "hostPath" (dict "path" (printf "%s/%s" $storage.tmp $folder) "type" "Directory") }}
 {{- end }}
-{{- $_ := set $workers "nodeSelector" (merge (dict "kubernetes.io/hostname" $node) ($workers.nodeSelector | default dict)) }}
 {{- end }}
 {{- if ne (len $workers.homeVolume) 1 }}
 {{- fail "workers.homeVolume needs exactly one volume source; set emptyDir: null beside a hostPath or persistentVolumeClaim" }}
@@ -122,17 +121,8 @@ spec:
         {{- end }}
     spec:
       {{- toYaml $security | nindent 6 }}
-      {{- with $workers.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with $workers.affinity }}
-      affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with $workers.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
+      {{- with include "swarm.hivePlacement" (dict "workers" $workers) }}
+      {{- . | nindent 6 }}
       {{- end }}
       {{- with $workers.priorityClassName }}
       priorityClassName: {{ . | quote }}
@@ -344,12 +334,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       restartPolicy: OnFailure
-      nodeSelector:
-        kubernetes.io/hostname: {{ $node | quote }}
-      {{- with $workers.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "swarm.hivePlacement" (dict "workers" $workers "nodeOnly" true) | nindent 6 }}
       containers:
         - name: storage
           image: {{ $root.Values.hiveStorage.image }}

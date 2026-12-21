@@ -29,6 +29,13 @@
 {{- else if ne (toString .Chart.AppVersion) "dev" }}
 {{- fail "appVersion must be a release version such as 2.17.467, or dev for an unreleased chart" }}
 {{- end }}
+{{- $placed := $workers }}
+{{- if eq (int $workers.replicas) 0 }}
+{{- $placed = deepCopy (omit $workers "hives") }}
+{{- range $key, $value := omit (first $workers.hives) "name" }}
+{{- $_ := set $placed $key $value }}
+{{- end }}
+{{- end }}
 {{- $deployments := list }}
 {{- if gt (int $workers.replicas) 0 }}
 {{- $deployments = append $deployments (printf "%s-worker-hive" (include "swarm.fullname" .)) }}
@@ -139,6 +146,9 @@ spec:
       restartPolicy: Never
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: true
+      {{- with include "swarm.hivePlacement" (dict "workers" $placed "nodeOnly" true) }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- include "swarm.podSecurityContext" $ | nindent 6 }}
       containers:
         - name: rollout

@@ -246,3 +246,27 @@ claim:{{ .persistentVolumeClaim.claimName }}
 {{- define "swarm.workerProgressDeadlineSeconds" -}}
 600
 {{- end }}
+
+{{- define "swarm.hivePlacement" -}}
+{{- $workers := .workers -}}
+{{- $selector := deepCopy ($workers.nodeSelector | default dict) -}}
+{{- with toString ($workers.node | default "") -}}
+{{- $selector = merge (dict "kubernetes.io/hostname" .) $selector -}}
+{{- end -}}
+{{- $affinity := $workers.affinity | default dict -}}
+{{- if .nodeOnly -}}
+{{- $affinity = pick $affinity "nodeAffinity" -}}
+{{- end -}}
+{{- with $selector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $workers.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

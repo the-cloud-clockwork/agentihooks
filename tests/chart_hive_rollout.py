@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import shutil
 import subprocess
 import tempfile
@@ -389,6 +390,78 @@ def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none
     assert all("--sync-window-schedule" not in command for command in hooks().values())
 
 
+PLACEMENT = {
+    "nodeSelector": {"anton.io/workload": "swarm"},
+    "affinity": {
+        "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+                "nodeSelectorTerms": [
+                    {"matchExpressions": [{"key": "anton.io/workload", "operator": "In", "values": ["swarm"]}]}
+                ]
+            }
+        },
+        "podAntiAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": [
+                {
+                    "labelSelector": {"matchLabels": {"app.kubernetes.io/component": "worker-hive"}},
+                    "topologyKey": "kubernetes.io/hostname",
+                }
+            ]
+        },
+    },
+    "tolerations": [{"key": "anton.io/workload", "operator": "Equal", "value": "swarm", "effect": "NoSchedule"}],
+}
+
+
+def placed_render(*settings: str) -> list[dict]:
+    placement = [
+        arg for key, value in PLACEMENT.items() for arg in ("--set-json", f"workers.{key}={json.dumps(value)}")
+    ]
+    command = ["helm", "template", "proof", str(CHART), "--namespace", "hive", *placement]
+    for setting in ("workers.rollout.enabled=true", "workers.credentialSecret.name=member", *settings):
+        command.extend(["--set", setting])
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    return [item for item in yaml.safe_load_all(result.stdout) if item]
+
+
+def node_placement(item: dict) -> dict:
+    pod = item["spec"]["template"]["spec"]
+    return {key: pod.get(key) for key in ("nodeSelector", "affinity", "tolerations")}
+
+
+def test_every_hive_job_lands_on_its_hive_worker_node() -> None:
+    hive = ("workers.replicas=1", "workers.node=worker-001", "workers.credentialSecret.key=credential")
+    listed = (
+        "workers.replicas=0",
+        "workers.hives[0].name=first",
+        "workers.hives[0].node=worker-001",
+        "workers.hives[0].credentialSecret.name=first",
+        "workers.hives[0].credentialSecret.key=credential",
+    )
+    paths = {
+        "hive only": (("hiveOnly=true", *hive), "storage"),
+        "full install": (("hiveOnly=false", *hive), "storage"),
+        "listed hive": (("hiveOnly=true", "workers.credentialSecret.key=credential", *listed), "storage-first"),
+    }
+    selector = {**PLACEMENT["nodeSelector"], "kubernetes.io/hostname": "worker-001"}
+    for path, (settings, storage) in paths.items():
+        objects = placed_render("hiveStorage.default.homes=/homes", *settings)
+        worker = next(item for item in objects if "-worker-hive" in item["metadata"]["name"])
+        assert node_placement(worker) == {**PLACEMENT, "nodeSelector": selector}, path
+        jobs = {
+            item["metadata"]["name"].removeprefix("proof-agentihooks-swarm-"): item
+            for item in objects
+            if item["kind"] == "Job"
+        }
+        assert set(jobs) == {"rollout-acquire", "rollout-release", "rollout-abandon", storage}, path
+        expected = {**node_placement(worker), "affinity": {"nodeAffinity": PLACEMENT["affinity"]["nodeAffinity"]}}
+        for name, job in jobs.items():
+            assert node_placement(job) == expected, (path, name)
+            assert "priorityClassName" not in job["spec"]["template"]["spec"], (path, name)
+    for job in (item for item in render() if item["kind"] == "Job"):
+        assert node_placement(job) == {"nodeSelector": None, "affinity": None, "tolerations": None}
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -407,4 +480,5 @@ if __name__ == "__main__":
     test_worker_sandbox_profiles_require_a_pair()
     test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()
     test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()
+    test_every_hive_job_lands_on_its_hive_worker_node()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")
