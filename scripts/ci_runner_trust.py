@@ -380,9 +380,10 @@ def _call_problems(key: str, job: dict[Any, Any], inherited: object, recipes: bo
 
     if not executor_call(job):
         return [f"{key}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"]
-    if "recipe" in job["with"] and not recipes:
+    called: dict[Any, Any] = job["with"]
+    if "recipe" in called and not recipes:
         return [f"{key}: protected execution takes a recipe only once the installed executor declares one"]
-    held = recipe(cast(dict[Any, Any], job["with"]).get("recipe", "command")).authority
+    held = recipe(called.get("recipe", "command")).authority
     granted = job.get("permissions", inherited)
     needed = held.permissions or PROFILES["read"]
     if covers(granted, needed):
