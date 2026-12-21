@@ -288,16 +288,16 @@ def test_launcher_exports_the_binding_to_the_native_child(tmp_path, monkeypatch,
     assert json.loads(output.read_text()) == {key: env[key] for key in keys}
 
 
-@pytest.mark.parametrize("args", [["--resume", "conversation"], ["--agent", "codex", "--", "resume", "conversation"]])
-def test_native_resume_flags_need_the_original_profile(tmp_path, monkeypatch, capsys, args):
+@pytest.mark.parametrize(
+    ("agent", "resume", "flags"), [("claude", "conversation", []), ("codex", "", ["resume", "conversation"])]
+)
+def test_native_resume_flags_run_on_the_installed_default_profile(agent: str, resume: str, flags: list[str]) -> None:
+    import argparse
+
     from scripts import init_agent
 
-    monkeypatch.setattr(init_agent.agent_choice, "choose", lambda requested, *a: (requested or "claude", "explicit"))
-    assert init_agent.main(["--dir", str(tmp_path), *args], {}) == 2
-    assert (
-        capsys.readouterr().err
-        == "agentihooks init-agent: unsupported continuation: original required profile is missing; pass --profile\n"
-    )
+    args = argparse.Namespace(handoff="", resume=resume, profile=None, overlay=[], bundle_revision="")
+    assert init_agent._prepare_profile(args, agent, flags, {}) == flags
 
 
 def test_inherited_validation_report_cannot_validate_a_new_unprofiled_launch(tmp_path, monkeypatch, capsys):

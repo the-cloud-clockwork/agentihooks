@@ -520,7 +520,7 @@ def test_process_binding_reads_only_allowed_fields_from_real_ancestor_shape(
         binding.process(tmp_path / "absent", 3)
 
 
-@pytest.mark.parametrize("args", [["--handoff"], ["--resume", "conversation"]])
+@pytest.mark.parametrize("args", [["--handoff"], ["--handoff", "--resume", "conversation"]])
 def test_continuation_without_required_profile_refuses_before_spawn(tmp_path, monkeypatch, capsys, args):
     from scripts import init_agent
 
