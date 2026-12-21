@@ -390,6 +390,47 @@ def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none
     assert all("--sync-window-schedule" not in command for command in hooks().values())
 
 
+def test_a_closed_window_fails_the_acquire_job_on_its_first_pod_and_other_failures_still_retry() -> None:
+    jobs = {
+        item["metadata"]["name"].rsplit("-", 1)[-1]: item["spec"]
+        for item in render(
+            "workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=2h10m"
+        )
+        if item["kind"] == "Job"
+    }
+    acquire = jobs["acquire"]
+    assert acquire["podFailurePolicy"] == {
+        "rules": [
+            {
+                "action": "FailJob",
+                "onExitCodes": {
+                    "containerName": acquire["template"]["spec"]["containers"][0]["name"],
+                    "operator": "In",
+                    "values": [ROLLOUT.WINDOW_CLOSED_EXIT],
+                },
+            }
+        ]
+    }
+    assert ROLLOUT.WINDOW_CLOSED_EXIT not in (0, 1, 2)
+    assert {name: job["backoffLimit"] for name, job in jobs.items()} == {"acquire": 3, "release": 3, "abandon": 3}
+    assert {job["template"]["spec"]["restartPolicy"] for job in jobs.values()} == {"Never"}
+    assert "podFailurePolicy" not in jobs["release"]
+    assert "podFailurePolicy" not in jobs["abandon"]
+
+
+def test_every_hive_hook_job_replaces_its_last_run_by_name() -> None:
+    jobs = [
+        item["metadata"]
+        for item in render("workers.node=node-one", "hiveStorage.default.homes=/homes")
+        if item["kind"] == "Job"
+    ]
+    assert len(jobs) == 4
+    for metadata in jobs:
+        assert metadata["name"]
+        assert "generateName" not in metadata
+        assert metadata["annotations"]["argocd.argoproj.io/hook-delete-policy"] == "BeforeHookCreation,HookSucceeded"
+
+
 PLACEMENT = {
     "nodeSelector": {"anton.io/workload": "swarm"},
     "affinity": {
@@ -480,5 +521,7 @@ if __name__ == "__main__":
     test_worker_sandbox_profiles_require_a_pair()
     test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()
     test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()
+    test_a_closed_window_fails_the_acquire_job_on_its_first_pod_and_other_failures_still_retry()
+    test_every_hive_hook_job_replaces_its_last_run_by_name()
     test_every_hive_job_lands_on_its_hive_worker_node()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")
