@@ -3,7 +3,7 @@
   "origin": "regression",
   "semgrep_rule": "feature-api-single-replica-rollout",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-api-single-replica-rollout",
-  "behaviour": "A singleton API Deployment replaces its pod with numeric one surge and zero unavailable, so the old pod keeps serving until the new one is ready, while multiple replicas retain the Kubernetes default update policy. Probes, TLS, scheduling inputs, resources, selectors and disruption budget remain intact.",
+  "behaviour": "The API Deployment runs two replicas by default and rolls every replica count with the numeric api.rollout values, by default zero surge and one unavailable, so a rollout needs no room beyond the replica count and two replicas keep one pod serving; a deployment with room for a surge pod may set one surge and zero unavailable. A disruption budget of one unavailable renders by default with more than one replica. Probes, TLS, scheduling inputs, resources and selectors remain intact.",
   "seam": "helm template API apps/v1 Deployment spec, tests.chart_api.problems, and the explicit Helm proof tests/ci_charts/api_rollout.py",
   "tests": [
     "tests/test_swarm_chart_api.py::test_api_rollout_checker_accepts_only_the_replica_policy",

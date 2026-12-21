@@ -2,9 +2,9 @@ rules:
   - id: feature-api-single-replica-rollout
     languages: [generic]
     severity: ERROR
-    message: Keep the API singleton rolling update conditional with numeric one surge and zero unavailable, so the old pod serves until the new one is ready, leaving multiple replicas on Kubernetes defaults.
+    message: Render the API rolling update for every replica count from the numeric api.rollout.maxSurge and api.rollout.maxUnavailable values, whose zero surge and one unavailable default fits a node with room for the replica count alone.
     paths:
       include:
         - /deploy/helm/agentihooks-swarm/templates/api.yaml
         - api-single-replica-rollout.tpl
-    pattern-regex: 'replicas: \{\{ \$replicas \}\}(?!\s*\{\{- if eq \$replicas 1 \}\}\s*strategy:\s*type: RollingUpdate\s*rollingUpdate:\s*maxSurge: 1\s*maxUnavailable: 0\s*\{\{- end \}\})'
+    pattern-regex: 'replicas: \{\{ \$replicas \}\}(?!\s*strategy:\s*type: RollingUpdate\s*rollingUpdate:\s*maxSurge: \{\{ int \.Values\.api\.rollout\.maxSurge \}\}\s*maxUnavailable: \{\{ int \.Values\.api\.rollout\.maxUnavailable \}\}\s)'
