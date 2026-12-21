@@ -137,7 +137,7 @@ The `sonar` job needs `select`, `admission`, `lab-verdict`, `unit`,
 `unit-selected` and `sonar-prepare`. It requests a standard runner after both coverage
 producer job families finish. The inactive family may skip; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
-test plan artifacts before this point. Dev analysis keeps its standard runner.
+test plan artifacts before this point.
 Runner queue time and scan time still count toward the pull request latency
 limit and must be measured together. `Take each shard's coverage as it lands` runs
 `.github/coverage/arrivals.py` from `actions/github-script` with
