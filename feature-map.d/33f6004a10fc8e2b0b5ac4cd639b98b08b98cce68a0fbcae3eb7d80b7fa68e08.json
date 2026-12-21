@@ -15,6 +15,7 @@
     "tests/test_ci_execution_carriers.py::test_the_committed_dispatcher_carries_every_job_composite",
     "tests/test_ci_execution_carriers.py::test_the_dispatcher_passes_a_job_only_the_secrets_it_declares",
     "tests/test_ci_execution_carriers.py::test_the_dispatcher_refuses_undeclared_secrets_outputs_and_names",
+    "tests/test_ci_execution_carriers.py::test_the_dispatcher_command_writes_checks_and_refuses",
     "tests/test_ci_execution_carriers.py::test_a_fork_outsider_or_modified_workflow_never_gets_a_home_lab_label",
     "tests/test_ci_execution_carriers.py::test_an_organization_member_gets_the_home_lab_label",
     "tests/test_ci_execution_carriers.py::test_a_hosted_admission_skips_every_privileged_carrier",

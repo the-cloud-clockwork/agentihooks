@@ -3,7 +3,7 @@ import re
 import sys
 from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from .authority import SECRETS, Authority
 from .services import OTEL_COLLECTOR, PGVECTOR, REDIS
@@ -39,27 +39,26 @@ SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
 
 def minutes(command: str) -> int:
     try:
-        context: object = json.loads(command)
+        context: Any = json.loads(command)
     except ValueError as error:
         raise ValueError("A carried job context is a JSON object") from error
     if not isinstance(context, dict):
         raise ValueError("A carried job context is a JSON object")
-    fields = cast(dict[str, Any], context)
-    job = fields.get("job")
+    job = context.get("job")
     if not isinstance(job, str) or not JOB.fullmatch(job):
         raise ValueError("A carried job context names its workflow and job")
-    bound = fields.get("minutes")
+    bound = context.get("minutes")
     if type(bound) is not int or not 1 <= bound <= MINUTES:
         raise ValueError(f"A carried job runs from 1 to {MINUTES} minutes")
     return bound
 
 
 def _step_id(job: str) -> str:
-    return "job_" + re.sub(r"[^A-Za-z0-9_]", "_", job)
+    return "job_" + re.sub(r"[^a-z0-9_]", "_", job)
 
 
 def _declared(action: Mapping[str, Any], key: str) -> list[str]:
-    return [str(name) for name in cast(Mapping[str, Any], action.get(key) or {})]
+    return [str(name) for name in action.get(key) or {}]
 
 
 def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) -> dict[str, Any]:
@@ -116,18 +115,16 @@ def discover(root: Path) -> dict[str, dict[str, Any]]:
     import yaml
 
     return {
-        path.parent.relative_to(root / JOBS).as_posix(): cast(dict[str, Any], yaml.safe_load(path.read_text()) or {})
+        path.parent.relative_to(root / JOBS).as_posix(): yaml.safe_load(path.read_text()) or {}
         for path in sorted((root / JOBS).glob("*/*/action.yml"))
     }
 
 
 def text(root: Path) -> str:
-    import yaml
-
     from . import OUTPUTS
+    from .fixture import text as rendered
 
-    document = dispatcher(discover(root), OUTPUTS)
-    return yaml.safe_dump(document, sort_keys=False, width=sys.maxsize)
+    return rendered(dispatcher(discover(root), OUTPUTS))
 
 
 def main(argv: list[str] | None = None) -> int:

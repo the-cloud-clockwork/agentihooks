@@ -1,4 +1,5 @@
 import json
+import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,9 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 DISPATCH = "./source/.github/actions/protected-job"
 CONTEXT = json.dumps({"job": "test/unit", "minutes": 30, "matrix": {"shard": 1}})
+OBJECT = "A carried job context is a JSON object"
+NAMED = "A carried job context names its workflow and job"
+BOUNDED = "A carried job runs from 1 to 120 minutes"
 LABELS = frozenset({"anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue"})
 
 
@@ -101,28 +105,31 @@ def test_admission_bounds_the_callers_minutes() -> None:
     assert select("job", {"COMMAND": CONTEXT}) == "recipe=job\nbase=\nminutes=30\n"
     assert select("job_sonar", {"COMMAND": json.dumps({"job": "test/sonar", "minutes": 120})}).endswith("minutes=120\n")
     assert select("command", {"COMMAND": "not json"}) == "recipe=command\nbase=\n"
+    assert select("job", {"COMMAND": json.dumps({"job": "test/unit", "minutes": 1})}).endswith("minutes=1\n")
+    with pytest.raises(KeyError):
+        select("job", {})
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
 @pytest.mark.parametrize(
-    "command",
+    ("command", "message"),
     [
-        "",
-        "make test",
-        "[]",
-        json.dumps({"minutes": 10}),
-        json.dumps({"job": "unit", "minutes": 10}),
-        json.dumps({"job": "../etc/passwd", "minutes": 10}),
-        json.dumps({"job": "test/unit"}),
-        json.dumps({"job": "test/unit", "minutes": 0}),
-        json.dumps({"job": "test/unit", "minutes": 121}),
-        json.dumps({"job": "test/unit", "minutes": "10"}),
-        json.dumps({"job": "test/unit", "minutes": True}),
-        json.dumps({"job": "test/unit", "minutes": 1.5}),
+        ("", OBJECT),
+        ("make test", OBJECT),
+        ("[]", OBJECT),
+        (json.dumps({"minutes": 10}), NAMED),
+        (json.dumps({"job": "unit", "minutes": 10}), NAMED),
+        (json.dumps({"job": "../etc/passwd", "minutes": 10}), NAMED),
+        (json.dumps({"job": "test/unit"}), BOUNDED),
+        (json.dumps({"job": "test/unit", "minutes": 0}), BOUNDED),
+        (json.dumps({"job": "test/unit", "minutes": 121}), BOUNDED),
+        (json.dumps({"job": "test/unit", "minutes": "10"}), BOUNDED),
+        (json.dumps({"job": "test/unit", "minutes": True}), BOUNDED),
+        (json.dumps({"job": "test/unit", "minutes": 1.5}), BOUNDED),
     ],
 )
-def test_admission_refuses_a_context_without_a_job_or_a_bounded_budget(command: str) -> None:
-    with pytest.raises(ValueError):
+def test_admission_refuses_a_context_without_a_job_or_a_bounded_budget(command: str, message: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         select("job", {"COMMAND": command})
 
 
@@ -161,21 +168,67 @@ def test_the_dispatcher_passes_a_job_only_the_secrets_it_declares() -> None:
     assert document["outputs"]["analysis"] == {
         "value": "${{ steps.job_test_lint.outputs.analysis || steps.job_test_sonar.outputs.analysis }}"
     }
+    assert document["runs"]["steps"][0] == {
+        "name": "Refuse a job no composite carries",
+        "if": '${{ !contains(fromJSON(\'["test/lint","test/sonar"]\'), fromJSON(inputs.context).job) }}',
+        "shell": "bash",
+        "env": {"JOB": "${{ fromJSON(inputs.context).job }}"},
+        "run": 'echo "::error::No protected job composite carries $JOB"\nexit 1',
+    }
+    every = {"inputs": {"context": {}, **{secret: {} for secret in authority.SECRETS}}}
+    held = carriers.dispatcher({"test/all": every}, ci_executor.OUTPUTS)["runs"]["steps"][1]["with"]
+    assert set(held) == {"context", *authority.SECRETS}
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
 @pytest.mark.parametrize(
-    "jobs",
+    ("jobs", "message"),
     [
-        {"test/unit": {"inputs": {"context": {}, "MY_TOKEN": {}}}},
-        {"test/unit": {"outputs": {"undeclared": {}}}},
-        {"test/a-b": {}, "test/a_b": {}},
-        {"Test/Unit": {}},
+        (
+            {"test/unit": {"inputs": {"context": {}, "MY_TOKEN": {}}}},
+            "test/unit: a job composite takes its context and named secrets only",
+        ),
+        (
+            {"test/unit": {"outputs": {"undeclared": {}}}},
+            "test/unit: output undeclared is not one the protected executor returns",
+        ),
+        ({"test/a-b": {}, "test/a_b": {}}, "Carried jobs need distinct workflow and job names"),
+        ({"Test/Unit": {}}, "Carried jobs need distinct workflow and job names"),
     ],
 )
-def test_the_dispatcher_refuses_undeclared_secrets_outputs_and_names(jobs: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
+def test_the_dispatcher_refuses_undeclared_secrets_outputs_and_names(jobs: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         carriers.dispatcher(jobs, ci_executor.OUTPUTS)
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+def test_the_dispatcher_command_writes_checks_and_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    job = tmp_path / ".github/jobs/test/unit/action.yml"
+    job.parent.mkdir(parents=True)
+    job.write_text(yaml.safe_dump({"inputs": {"context": {}, "SONAR_TOKEN": {}}, "outputs": {"analysis": {}}}))
+    monkeypatch.chdir(tmp_path)
+    assert carriers.main(["--write"]) == 0
+    assert carriers.main(["--write"]) == 0
+    written = (tmp_path / carriers.DISPATCHER).read_text()
+    assert written == carriers.text(tmp_path)
+    assert yaml.safe_load(written)["runs"]["steps"][1]["with"]["SONAR_TOKEN"] == "${{ inputs.SONAR_TOKEN }}"
+    (tmp_path / carriers.DISPATCHER).unlink()
+    monkeypatch.setattr("sys.argv", ["carriers", "--write"])
+    assert carriers.main() == 0
+    assert (tmp_path / carriers.DISPATCHER).read_text() == written
+    capsys.readouterr()
+    assert carriers.main([]) == 0
+    assert capsys.readouterr().out == "The dispatcher carries every job composite\n"
+    (tmp_path / carriers.DISPATCHER).write_text(written + "\n")
+    assert carriers.main([]) == 1
+    assert capsys.readouterr().out == f"{carriers.DISPATCHER} is stale; run --write\n"
+    assert (tmp_path / carriers.DISPATCHER).read_text() == written + "\n"
+    with pytest.raises(
+        ValueError, match="^Run with --write to regenerate the dispatcher, or with no arguments to check it$"
+    ):
+        carriers.main(["--check"])
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
