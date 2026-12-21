@@ -1927,6 +1927,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Lab check | `lab-check.yml`, job `post` | every run |
 | Ledger server load | `ledger-load.yml` | runs under its own name |
 | Lost runner | `lost-runner.yml` | every run |
+| Protected execution proof | `protected-execution-proof.yml` | every run |
 | Queue retry | `queue-retry.yml`, job `retry` | every run, at most five minutes; queued pulls resume after dequeue |
 | Runner reachability | `runner-reachability.yml` | every run except a push to `dev` |
 | Startup stages | `startup-stages.yml` | `workflow_dispatch` runs |

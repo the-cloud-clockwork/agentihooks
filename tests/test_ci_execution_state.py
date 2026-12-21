@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
-CANDIDATE = "360293c5cba16ee71d336dff0bc7c1c92cda8589088067782aa7b648443c7b48"
+CANDIDATE = "d6f74cde7437425f1a403c8691c596f5615e6b14eca21112de92a7f760f53e4e"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
     "toolchain": "8630d9b65bff0c2fb9554ef46e30cf2bb87ac3652e8a16a249e59cb59a43114c",
@@ -148,7 +148,11 @@ def test_every_command_step_keeps_its_failure_semantics() -> None:
         job = contract["jobs"][name]
         commands = [step for step in job["steps"] if step.get("run") == COMMAND]
         assert len(commands) == 1, name
-        assert commands[0]["env"] == {"COMMAND": "${{ inputs.command }}"}, name
+        secrets = sorted(recipe("command" if name == "execute" else name.removeprefix("execute_")).authority.secrets)
+        expected = {"COMMAND": "${{ inputs.command }}"} | {
+            secret: "${{ secrets." + secret + " }}" for secret in secrets
+        }
+        assert commands[0]["env"] == expected, name
         assert not {"if", "continue-on-error", "timeout-minutes"} & set(commands[0]), name
         assert "continue-on-error" not in job, name
 
@@ -484,7 +488,19 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
     contract = candidate_contract()
     calls = contract["on"]["workflow_call"]["outputs"]
     jobs = _declared(contract)
-    assert jobs == ["execute", "execute_toolchain", "execute_comparison", "execute_composites", "execute_state"]
+    assert jobs == [
+        "execute",
+        "execute_toolchain",
+        "execute_comparison",
+        "execute_composites",
+        "execute_state",
+        "execute_transfers",
+        "execute_registry",
+        "execute_credentials",
+        "execute_long",
+        "execute_coverage",
+        "execute_queue_check",
+    ]
     names = {name for outputs in PRODUCERS.values() for name in outputs}
     assert len(PRODUCERS) == 18
     assert names == set(_api().OUTPUTS)

@@ -36,9 +36,9 @@ def test_installed_deadlines_and_parallel_callers_are_preserved() -> None:
         },
         "jobs": {
             name: {
-                "uses": ci_runner_trust.EXECUTOR,
+                "uses": ci_runner_trust.EXECUTOR_CALL,
                 "with": {"pool": "standard", "command": "python -V"},
-                "secrets": "inherit",
+                "secrets": {sec: "${{ secrets." + sec + " }}" for sec in ci_runner_trust.EXECUTOR_SECRETS},
                 "strategy": {"fail-fast": False, "max-parallel": 2, "matrix": {"part": [1, 2]}},
                 "concurrency": {
                     "group": name + "-${{ github.run_id }}-${{ matrix.part }}",
