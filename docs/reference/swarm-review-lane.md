@@ -542,6 +542,14 @@ A command with no non empty `--finding` is refused with
 `a review posts at least one finding`. A link whose forge target differs is
 refused with `does not match forge target`.
 
+`post` also takes two other link forms, each resolved to a pull request
+before it posts. A release tag link
+(`.../releases/tag/<tag>`) resolves to the pull request that released it. A
+merge queue group commit link (`.../commit/<sha>`) resolves to every pull
+request the tick recorded for that group, and the finding is posted on each
+one; only the first pull request's post counts toward the poster's task, so
+`swarm done` still needs one finding, not one per group member.
+
 ### Read or answer findings
 
 The author marks the findings read, or answered with a reply:
@@ -560,6 +568,11 @@ agentihooks review read https://github.com/<owner>/<repo>/pull/<n> --slug <slug>
 | No review | A head with no findings is refused with `no review on head <sha> of <url>`. |
 | Own findings | A reviewer cannot mark its own findings: `a reviewer cannot mark its own findings read: <ids>`. |
 
+`read` takes a release tag link the same way `post` does, resolving it to the
+released pull request first. It takes no merge queue group commit link: a
+group post stores its finding on each member pull request's own record, not
+on the group, so read it on that pull request's own url.
+
 A push after the review moves the head. The findings stay on the old head's
 record, `read` then answers `no review on head <new sha>`, and the old
 findings can no longer be marked. Read them before pushing again, or ask for a
@@ -568,10 +581,14 @@ new review of the new head.
 ### What the queue checks
 
 `swarm merge queue` admits a pull request after the claimant's intent check
-and a fresh last group run, and the squash merge path reads GitHub's review
-decision. Neither reads the review record: an open or unread finding does not
-hold the queue, and an author's `swarm done` does not check that its findings
-were read. The reviewer's own `swarm done` is the only step that reads the
+and a fresh last group run, and the squash merge path in
+`scripts/swarm/merge_queue.py` reads GitHub's review decision. Neither path
+imports `scripts.review` or its record store: an open or unread finding does
+not hold the queue, and an author's `swarm done` does not check that its
+findings were read.
+`tests/swarm/test_merge_queue_module.py` pins the module's import set so a
+future change that wires a review check into the queue has to update this
+page. The reviewer's own `swarm done` is the only step that reads the
 record, through the post count of its task.
 
 ## Limits
