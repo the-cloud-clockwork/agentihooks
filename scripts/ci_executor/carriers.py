@@ -49,7 +49,7 @@ def minutes(command: str) -> int:
     if not isinstance(job, str) or not JOB.fullmatch(job):
         raise ValueError("A carried job context names its workflow and job")
     bound = context.get("minutes")
-    if type(bound) is not int or not 1 <= bound <= MINUTES:
+    if isinstance(bound, bool) or not isinstance(bound, int) or not 1 <= bound <= MINUTES:
         raise ValueError(f"A carried job runs from 1 to {MINUTES} minutes")
     return bound
 
