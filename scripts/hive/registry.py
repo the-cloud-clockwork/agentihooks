@@ -5,7 +5,7 @@ import os
 import re
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -341,6 +341,22 @@ def update(
     if hive_id != scope.member():
         _index(client, hive_id)
     return record
+
+
+def undrain_claimed(client: Any, hive_id: str, owner: str, reason: str, still: Callable[[dict[str, Any]], bool]) -> bool:
+    """Lifts a hive's drain and records who lifted it and why, only while ``still`` holds for the record the write
+    lands on; a race that redrains the hive first is seen by a retried ``still`` and leaves that redrain in place."""
+    lifted: list[bool] = [False]
+
+    def write(stored: dict[str, Any] | None) -> object:
+        if stored is None or not still(_settle(hive_id, stored)):
+            lifted[0] = False
+            return hive_state.KEEP
+        lifted[0] = True
+        return _drained({**_seeded(hive_id), **stored, "draining": "no"}, stored, Drain(owner, reason))
+
+    _amend(client, hive_id, write)
+    return lifted[0]
 
 
 def beat(client: Any, hive_id: str, fields: dict[str, Any], restore: Mapping[str, Any] | None = None) -> dict[str, Any]:

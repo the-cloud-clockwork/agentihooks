@@ -27,14 +27,17 @@ def still_due(record: dict[str, Any], now_ms: int, drain: Any) -> bool:
 
 
 def kept(redis: Any, hive_id: str, now_ms: int) -> str:
-    """Keep a hive that changed during the scan, and lift the sweep's own drain once the hive beats again."""
-    record = registry.show(redis, hive_id)
-    if record is None:
-        return f"kept hive {hive_id}: its record was removed while the sweep scanned its agents"
-    drain: dict[str, Any] = latest_drain(record) or {}
-    if record.get("draining") == "yes" and drain.get("owner") == OWNER and not registry.quiet(record, now_ms):
-        registry.update(redis, hive_id, ["draining=no"], drain=registry.Drain(OWNER, RETURNED))
+    """Keep a hive that changed during the scan, and lift the sweep's own drain once the hive beats again; the lift
+    is itself re-checked against the record it writes, so a race that redrains the hive first is never undone."""
+
+    def live(record: dict[str, Any]) -> bool:
+        drain: dict[str, Any] = latest_drain(record) or {}
+        return record.get("draining") == "yes" and drain.get("owner") == OWNER and not registry.quiet(record, now_ms)
+
+    if registry.undrain_claimed(redis, hive_id, OWNER, RETURNED, live):
         return f"kept and undrained hive {hive_id}: it beat again while the sweep scanned its agents"
+    if registry.show(redis, hive_id) is None:
+        return f"kept hive {hive_id}: its record was removed while the sweep scanned its agents"
     return f"kept hive {hive_id}: its record changed while the sweep scanned its agents"
 
 

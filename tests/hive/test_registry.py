@@ -365,6 +365,37 @@ def test_a_new_hive_keeps_a_heartbeat_written_while_it_was_checked(redis, monkey
     assert registry.show(redis, "box") == {**HEADED, "heartbeat_at": 900}
 
 
+def test_undrain_claimed_rechecks_the_record_it_commits_and_a_winning_redrain_stays(redis, monkeypatch):
+    """A redrain that lands between the read and the write is seen by the retried check, not the stale one."""
+    registry.update(redis, "box", ["draining=yes"], drain=registry.Drain("tick", "quiet past the sweep window"))
+    _race_once(
+        monkeypatch,
+        "drains",
+        [{"at": 1, "draining": "yes", "owner": "operator", "reason": "release", "deadline_at": 0}],
+    )
+
+    def live(record: dict) -> bool:
+        return record["draining"] == "yes" and record["drains"][-1]["owner"] == "tick"
+
+    assert registry.undrain_claimed(redis, "box", "tick", "it beat again", live) is False
+    record = _record(redis, "box")
+    assert record is not None and record["draining"] == "yes"
+    assert record["drains"][-1]["owner"] == "operator"
+
+
+def test_undrain_claimed_lifts_the_drain_and_records_who_lifted_it(redis):
+    registry.update(redis, "box", ["draining=yes"], drain=registry.Drain("tick", "quiet past the sweep window"))
+    assert registry.undrain_claimed(redis, "box", "tick", "it beat again", lambda record: True) is True
+    record = _record(redis, "box")
+    assert record is not None and record["draining"] == "no"
+    assert record["drains"][-1]["owner"] == "tick" and record["drains"][-1]["reason"] == "it beat again"
+
+
+def test_undrain_claimed_does_nothing_to_a_hive_with_no_record(redis):
+    assert registry.undrain_claimed(redis, "ghost", "tick", "it beat again", lambda record: True) is False
+    assert _record(redis, "ghost") is None
+
+
 def test_a_setting_is_checked_again_against_a_concurrent_change(redis, monkeypatch):
     registry.update(redis, "box", ["ui=yes"])
     _race_once(monkeypatch, "ui", "no")
