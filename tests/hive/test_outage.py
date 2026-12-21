@@ -93,6 +93,7 @@ def test_backoff_never_exceeds_the_reconnect_setting(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.feature("hive-recoverable-writes")
+@pytest.mark.wall_clock
 def test_daemon_beats_twice_when_the_scheduler_conflicts(monkeypatch: pytest.MonkeyPatch, isolated: None) -> None:
     from scripts.scheduler import core, process_timer
 

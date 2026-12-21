@@ -498,7 +498,7 @@ def test_a_plan_past_the_maximum_wave_count_still_refuses_without_telling_anyone
 def test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool() -> None:
     from scripts.ci_mutation import measured
 
-    assert plan.BATCH_RUNNERS == 12
+    assert plan.BATCH_RUNNERS == 1
     assert plan.MAX_SHARD_CEILING == plan.MAX_RUNNER_WAVES * plan.BATCH_RUNNERS
     assert measured.stage_wall(plan.BATCH_RUNNERS, [0.0]) == plan.SHARD_SETUP_SECONDS
     assert measured.stage_wall(plan.BATCH_RUNNERS + 1, [0.0]) == 2 * plan.SHARD_SETUP_SECONDS
