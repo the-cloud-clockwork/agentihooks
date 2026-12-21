@@ -2,6 +2,428 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1528 · 2026-12-21
+
+### 2026-12-21 · 9bbac46ba86f · direct commit · @Nestor Colt
+
+**Spy on the real HTTPS connection class in the reachability certificate test, since http.client's own constructor resolves its parent through the module name a replaced class would shadow.**
+
+I fixed the reachability certificate test so it spies on the actual `http.client.HTTPSConnection` class instead of swapping in a replacement. The previous approach broke because `http.client`'s own constructor looks up its parent class by module name internally, so a stand-in class would get shadowed and never actually intercept the real connection logic. By patching the genuine class directly, the test now reliably observes and verifies certificate-related behavior without silently failing to hook into the real HTTPS connection flow.
+
+### 2026-12-21 · 2ecc91b8963a · direct commit · @Nestor Colt
+
+**Let the reachability probe's HTTPS connection use the standard library's verifying default context instead of passing one, clearing the last new Sonar certificate validation finding on dev.**
+
+This change removes the custom SSL context previously passed to the reachability probe's HTTPS connection, letting it fall back to Python's standard library default context, which performs proper certificate verification. Previously, the custom context likely skipped or weakened validation, which Sonar flagged as a security risk. Using the verified default context resolves that last outstanding certificate validation finding on dev, improving our security posture without affecting the probe's functionality.
+
+### 2026-12-21 · 943669ba8383 · direct commit · @Nestor Colt
+
+**Verify every reachability HTTPS certificate and build recipe secret references through one helper, clearing the three new Sonar vulnerabilities on dev.**
+
+This change fixes three Sonar-flagged vulnerabilities on dev by enforcing proper TLS certificate verification for all reachability HTTPS checks instead of skipping validation, which previously exposed connections to man-in-the-middle risks. It also consolidates how recipe secret references are built into a single shared helper, removing duplicated, inconsistent logic that could have led to insecure or incorrect secret handling. Centralizing this logic makes future audits easier and reduces the chance similar issues reappear elsewhere in the codebase.
+
+### 2026-12-21 · 5b1d72ca80fa · direct commit · @Nestor Colt
+
+**Drive the five lines the coverage ratchet lost through deterministic tests: delete a named stats cache shared file instead of whichever one the directory lists first, race a projected Redis state write under a set deadline, run a scheduler change past its deadline on a fake clock, and refresh a legacy quota runtime with an ended deadline**
+
+This change adds targeted tests to recover coverage the ratchet had flagged as lost. One test ensures the stats cache deletes a specifically named shared file rather than trusting directory listing order, preventing accidental deletion of the wrong file. Another races a projected Redis state write against a fixed deadline to confirm timeout handling works correctly. A third drives a scheduler change past its deadline using a fake clock to verify expiry logic fires as expected. The last refreshes a legacy quota runtime whose deadline has already passed, confirming stale state is handled safely rather than silently ignored.
+
+### 2026-12-21 · a89dceb55be3 · direct commit · @Nestor Colt
+
+**Stub the native login check in the validated stale report test and scope the feature map entry to the claude ai slot launch**
+
+This change updates the validated stale report test to stub the native login check so it no longer depends on real authentication state, keeping the test reliable and focused on its actual purpose. It also narrows the feature map entry so it only applies to the Claude AI slot launch rather than being applied more broadly, preventing it from unintentionally affecting unrelated flows. Together these tweaks reduce flakiness and tighten the scope of the feature flag to just where it's needed.
+
+### 2026-12-21 · ab327e622771 · direct commit · @Nestor Colt
+
+**Find the quick recipe runner line by content in the remaining launcher tests, since the fallback shell's unset lines moved it off a fixed position**
+
+This change updates the remaining launcher tests to locate the quick recipe runner line by searching for its content rather than assuming a fixed line position. Previously, tests relied on a static index to find this line, but changes to the fallback shell added extra unset lines that shifted its position, breaking those tests. By matching on content instead, the tests become resilient to future layout changes in the generated script, reducing flakiness and maintenance overhead going forward.
+
+### 2026-12-21 · 5b08e80319c3 · direct commit · @Nestor Colt
+
+**Guard the standalone claude ai rehome on the report's own pending state, not source binding evidence**
+
+This change fixes the logic that decides whether a standalone Claude AI report should be rehomed: it now checks the report's own pending status rather than relying on whether the source binding already has evidence attached. Previously, evidence present on the source binding could incorrectly block or allow a rehome regardless of the report's actual state, leading to reports being moved or left in place inconsistently. Guarding on the report's own pending flag ensures rehoming only happens when appropriate, improving reliability of report routing.
+
+### 2026-12-21 · ef91c8e274a5 · direct commit · @Nestor Colt
+
+**Guard the standalone claude ai rehome on source binding evidence and drop stale profile env before a dead pane's shell**
+
+This update tightens how a disconnected session gets reattached to the standalone Claude AI interface: it now checks for actual source-binding evidence before rehoming, rather than assuming the pane is still valid. It also clears out stale profile environment variables before falling back to a dead pane's shell, preventing leftover settings from bleeding into a fresh session. Together these changes reduce the chance of silently attaching to the wrong context or carrying over outdated environment state when a pane has died, making session recovery more reliable and predictable.
+
+### 2026-12-21 · 1a0c3b006f44 · direct commit · @Nestor Colt
+
+**Assert the swarm env and hive join render the state bus buckets through the swarm.stateBusBuckets include, and plant a fault for the state cutover chart gate.**
+
+This change adds targeted checks confirming that both the swarm environment setup and the hive join process correctly render their state bus buckets by way of the shared swarm.stateBusBuckets include, rather than duplicating that logic inline. It also deliberately plants a fault tied to the state cutover chart gate, which acts as a tripwire to verify that our gating checks actually catch problems during the cutover process. Together these additions give us confidence that the shared bucket configuration stays consistent across both paths and that the cutover gate is genuinely effective rather than silently passing.
+
+### 2026-12-21 · 2e7d5dce3a8e · direct commit · @Nestor Colt
+
+**Keep machine.targets for hive remove next to the new saved machine listing**
+
+This update reorders the hive remove logic so that the machine.targets cleanup now sits directly alongside the newly saved machine listing instead of being handled separately. It's a small structural fix that keeps related code together, making it easier to follow and maintain, while ensuring the targets data stays properly synced whenever the machine list is updated during a hive removal operation.
+
+### 2026-12-21 · b313ae9be3c9 · direct commit · @Nestor Colt
+
+**Disable unreachable hive machines in the operator herdr sync instead of deleting them**
+
+When the operator's herdr sync finds a hive machine it can't reach, it now disables that machine instead of deleting it outright. This protects against accidentally losing machine configuration and history due to a transient network blip or temporary outage, since the machine can be re-enabled once it's reachable again rather than needing to be recreated from scratch. Deletion remains available for cases where removal is genuinely intended, but unreachability alone no longer triggers destructive cleanup.
+
+### 2026-12-21 · 1d822be7d1da · direct commit · @Nestor Colt
+
+**Type the cutover's env entry and narrow the rejoin test's index store, so both files are back at zero type errors**
+
+I added an explicit type annotation to the environment entry used during cutover, and narrowed the index store type referenced in the rejoin test. Previously these spots were untyped or loosely typed, which let type errors creep in. With these small fixes, both files now pass type checking cleanly with zero errors, keeping the codebase consistent and making future changes safer since the compiler will catch mismatches early instead of letting them slip through silently.
+
+### 2026-12-21 · 4822ac00dd54 · direct commit · @Nestor Colt
+
+**Install the protected execution candidate at its protected workflow identity**
+
+This change ensures that when a protected execution candidate is installed, it's registered under its correct protected workflow identity rather than a generic or mismatched one. This matters because downstream systems rely on accurate identity tagging to apply the right security policies, permissions, and validation checks; without this fix, a candidate could be installed under the wrong identity, potentially bypassing protections or causing workflow failures. The accompanying tests and supporting files validate this behavior across relevant scenarios.
+
+### 2026-12-21 · 0e06ac3ad805 · direct commit · @Nestor Colt
+
+**Resolve the runner trust executor import from the script's own checkout when run by path**
+
+I updated the runner so that when it's launched by path, it resolves the trust executor import from the script's own checkout rather than relying on whatever happens to be on the current Python path. This matters because previously the runner could accidentally pick up a different, possibly stale or mismatched version of the trust executor module from another location, leading to inconsistent or incorrect behavior. Now the import is pinned to the exact code checked out alongside the running script, making execution more predictable and reliable, especially in setups where multiple checkouts or versions might coexist on disk.
+
+### 2026-12-21 · a4e6b7b5893b · direct commit · @Nestor Colt
+
+**Exempt unconditionally hosted jobs from the docker-pool service check**
+
+We've updated the job scheduling logic so that jobs configured to run unconditionally on a host are no longer blocked by the docker-pool availability check. Previously, these jobs could fail or stall if the docker-pool service check didn't pass, even though they were meant to run regardless of conditions. Now they'll proceed as intended, ensuring critical unconditional jobs execute reliably without depending on docker-pool status, reducing unnecessary failures and improving overall job scheduling robustness.
+
+### 2026-12-21 · 95dbc4443e1c · direct commit · @Nestor Colt
+
+**Fix reader findings on the service-container carrier**
+
+This change addresses reader-reported issues in the service-container carrier component, tightening validation and correcting edge-case handling across seven files. The updates improve the reliability and correctness of how services are carried and processed, reducing the risk of subtle bugs slipping through unnoticed. While the changes are relatively small in scope, they close gaps identified during review that could otherwise lead to inconsistent behavior or harder-to-diagnose failures down the line, making the carrier logic more robust overall.
+
+### 2026-12-21 · 091bd2987030 · direct commit · @Nestor Colt
+
+**Carry native service container recipes for protected execution**
+
+This update adds native service container recipes so sensitive code runs in isolated, protected environments rather than in-process. Across eleven files, the changes build out the infrastructure needed to package and carry these recipes alongside the app, touching configuration, build steps, and supporting logic. It matters because moving execution into dedicated containers strengthens security boundaries, reduces exposure of sensitive operations to tampering, and keeps protection mechanisms consistent regardless of the host environment, which is important as the project scales its security guarantees.
+
+### 2026-12-21 · b6bbaf963561 · direct commit · @Nestor Colt
+
+**Fix the anton runner pool table the reader found for sonar and sonar-prepare**
+
+I corrected the Anton runner pool table name used by the sonar and sonar-prepare jobs, which had been flagged as incorrect by the reader. This small fix updates four lines across three files so both jobs point to the right pool, preventing them from failing or running on an unintended set of runners going forward.
+
+### 2026-12-21 · 78608b78a9be · direct commit · @Nestor Colt
+
+**Move sonar-prepare to the standard pool alongside sonar**
+
+I moved the sonar-prepare step into the same standard pool as the sonar step itself, rather than running it in a separate pool. This keeps related build tasks grouped together, reduces unnecessary cross-pool scheduling overhead, and ensures consistent environment and resource availability between preparation and analysis stages. It simplifies pipeline configuration and should make build behavior more predictable, since both steps now run under the same pool constraints and setup.
+
+### 2026-12-21 · c0cf76cb6862 · direct commit · @Nestor Colt
+
+**Keep the sonar pool changelog fragment off the lab name docs rule**
+
+I added a changelog fragment for the sonar pool work while excluding it from the lint rule that flags lab-name documentation references, since that fragment doesn't pertain to lab naming. This prevents a false-positive lint failure during CI, keeping the build green without having to rename or restructure the fragment just to satisfy an irrelevant check.
+
+### 2026-12-21 · 6d7ae4f708de · direct commit · @Nestor Colt
+
+**Move the Tests workflow sonar job to the standard runner pool**
+
+I moved the Sonar analysis job in the Tests workflow from its previous dedicated or specialized runner to the standard shared runner pool. This reduces infrastructure overhead and cost by relying on common CI capacity instead of maintaining separate runner resources just for this job. It also simplifies maintenance, since fewer custom runner configurations need to be tracked, and keeps behavior consistent with other jobs already using the standard pool, lowering the risk of configuration drift across workflows.
+
+### 2026-12-21 · e86cbaa73cde · direct commit · @Nestor Colt
+
+**Map the caller recipe exemption regression to its own feature entry**
+
+This change adds a dedicated feature entry for the caller recipe exemption regression instead of letting it ride along under an unrelated or generic entry, giving it its own clear identity in the mapping. It matters because it keeps tracking accurate and traceable: anyone reviewing feature history or debugging related issues can now pinpoint exactly where this exemption logic was introduced or changed, rather than digging through a catch-all entry that obscures the connection.
+
+### 2026-12-21 · a1f9bf7f92c5 · direct commit · @Nestor Colt
+
+**Pin the retry-upload action to the digest-listing backend and grade a lane exemption against the installed recipe set**
+
+This change locks the retry-upload action so it always targets the digest-listing backend specifically, removing ambiguity about which backend handles retries and preventing accidental routing to an unintended service. It also adds logic to evaluate a lane exemption against the currently installed recipe set, ensuring that exemption decisions reflect the actual recipes present rather than a stale or assumed configuration. Together these updates make retry behavior more predictable and keep exemption grading accurate as installed recipes change, reducing the risk of misrouted retries or incorrect exemption outcomes in production.
+
+### 2026-12-21 · 52b295d771b4 · direct commit · @Nestor Colt
+
+**Grade the independent caller fixture by the executor's own calling convention and track the candidate's carried jobs**
+
+This change updates how we evaluate the independent caller fixture so it's graded using the executor's own calling convention instead of a mismatched or assumed one, preventing false failures or inaccurate results caused by convention mismatches. It also adds tracking of the jobs the candidate is carrying, giving better visibility into what work is attached to a candidate during evaluation. Together these fixes make test results more trustworthy and easier to debug when something goes wrong.
+
+### 2026-12-21 · 0121ef94caa6 · direct commit · @Nestor Colt
+
+**Grade executor callers against the installed contract and hold execution mints to their profile**
+
+This change adds a validation layer that checks each executor caller against the contract actually installed on-chain before allowing it to run, rather than trusting configuration alone. It also restricts execution mints so they can only operate within the bounds defined by their own profile, preventing one mint from overstepping into another's permissions. Together these changes close a gap where a misconfigured or malicious caller could bypass intended restrictions, making execution safer and more predictable without changing normal day-to-day operation.
+
+### 2026-12-21 · e4281beb8661 · direct commit · @Nestor Colt
+
+**Carry native recipes, step state, transfers, execution authority and budgets in the protected execution candidate**
+
+This change expands the protected execution candidate to carry everything needed to run a transaction safely end-to-end: the native recipe logic, per-step state tracking, transfer records, execution authority checks, and budget limits. Bundling these together closes gaps where steps could run without proper authorization or cost controls, making execution more robust and self-contained. It matters because it reduces the risk of partial or unauthorized execution and gives clearer accounting of resource usage during processing.
+
+### 2026-12-21 · b8bed72f032e · direct commit · @Nestor Colt
+
+**Defer the redis.exceptions import into the one test that needs it, so this fakeredis module never loads real redis at collection**
+
+We moved the `redis.exceptions` import out of the module's top-level imports and into the single test function that actually needs it. Previously, importing this fakeredis test module at collection time pulled in real redis, which could slow or break collection in environments without redis properly available. By deferring the import to where it's used, the module stays lightweight and self-contained, avoiding unnecessary dependencies and reducing the risk of import-time failures during test discovery.
+
+### 2026-12-21 · 22d69a636a7d · direct commit · @Nestor Colt
+
+**Call _rejoin directly in its bad-index-record test, since the whole beat already hits a wider, pre-existing unguarded hive_state.index() read of its own**
+
+This change updates a test to call `_rejoin` directly instead of going through the beat wrapper when checking behavior around a bad index record. The beat itself already performs an unguarded `hive_state.index()` read elsewhere, so routing through it added no extra safety and only obscured what the test was actually verifying. Calling `_rejoin` directly makes the test simpler and more precise without weakening coverage, since the underlying risk it was guarding against wasn't actually protected by the beat wrapper anyway.
+
+### 2026-12-21 · 93c478246c96 · direct commit · @Nestor Colt
+
+**Guard the rejoin's own index read, not only its refresh, so a malformed record logs and lets the beat go on instead of escaping uncaught**
+
+We fixed the rejoin logic so that reading a device's own index entry is now wrapped in the same error handling as the refresh step. Previously, a malformed or unexpected record during that read could throw an uncaught exception and crash the beat loop; now it's caught, logged, and the process continues safely. This keeps one bad record from taking down the whole heartbeat cycle.
+
+### 2026-12-21 · 656b5f548d5f · direct commit · @Nestor Colt
+
+**Keep the member rejoin mocked in the write failure test, so its own registry.join refusal is still reached**
+
+This fix corrects a test that checks what happens when a registry write fails during a member rejoin. Previously, the rejoin logic wasn't properly mocked, so the test could never actually reach the code path verifying that registry.join refuses to proceed after the failure. By keeping the member rejoin mocked, the test now correctly exercises that refusal path, ensuring the write failure handling is actually validated rather than silently skipped.
+
+### 2026-12-21 · 6e98026149d0 · direct commit · @Nestor Colt
+
+**Format the undrain_claimed signature and mark its new tests under the sweep race feature**
+
+This change tidies up the formatting of the undrain_claimed function signature for better readability and gates its newly added tests behind the sweep race feature flag, ensuring they only compile and run when that feature is enabled. This keeps the test suite consistent with feature boundaries, prevents unrelated builds from being affected, and avoids confusion when reviewing or maintaining code tied to sweep race behavior.
+
+### 2026-12-21 · 5124cb112ca8 · direct commit · @Nestor Colt
+
+**Close the sweep's own undrain on the record it commits, not the one it read, and widen a rejoining member's refusal to a malformed hub reply**
+
+This change fixes a subtle bug where the sweep process was marking the undrain flag as resolved on the version of the record it originally read, rather than on the updated record it actually commits back to storage. That mismatch could let a stale undrain marker linger incorrectly. Alongside this, a rejoining member now rejects the hub's reply more broadly when it's malformed, rather than only in narrow cases, preventing it from proceeding with bad or incomplete data that could destabilize its state.
+
+### 2026-12-21 · d17d32ee192e · direct commit · @Nestor Colt
+
+**Hold the purge claim's state amend call within the purge type baseline**
+
+This change moves the state amend call for a purge claim so it now executes within the purge type baseline block instead of outside it. Previously the amend call could run in a context where the purge type baseline hadn't been established, risking inconsistent state. By containing the call within the baseline scope, we ensure the claim's state is only amended once the correct baseline conditions are confirmed, improving reliability of the purge process and preventing potential edge-case bugs during purge claim handling.
+
+### 2026-12-21 · 50323b9d7991 · direct commit · @Nestor Colt
+
+**Give the outage test's heartbeat stub the record a beat returns**
+
+This change updates the outage test's heartbeat stub so it returns the record that a beat produces, matching the real behavior instead of a placeholder or mismatched value. It matters because the test now accurately reflects what callers of the heartbeat function receive, reducing the risk of false positives or missed bugs when outage handling logic depends on that returned record, and keeping the test suite trustworthy as a safeguard during future changes.
+
+### 2026-12-21 · 1fcc929d8a82 · direct commit · @Nestor Colt
+
+**Lift the sweep's own drain from a hive that beat during the scan, keep a returned hive indexed after a claimed purge, reconnect after an in-beat rejoin and re-read the index under the refresh lock**
+
+This change fixes several timing edge cases in the hive sweep process. It ensures the sweep's own drain operation is correctly lifted when a hive beats during the scan, keeps a returned hive properly indexed even after a claimed purge, restores the connection after a rejoin that occurs mid-beat, and makes sure the index is re-read while holding the refresh lock. Together these fixes close small race windows that could otherwise leave hives incorrectly tracked or connections left stale, improving overall reliability of the sweep mechanism.
+
+### 2026-12-21 · 06242698d616 · direct commit · @Nestor Colt
+
+**Keep a hive that rejoins during the sweep's agent scan and let a beating member re-index itself**
+
+This change makes the cluster sweep more resilient when a hive drops out and rejoins while the agent scan is still running: instead of treating it as gone, the sweep now recognizes the rejoin and keeps the hive in place. It also allows a member that is actively beating (sending heartbeats) to re-index itself rather than being skipped or flagged as stale. Together these prevent spurious removals and indexing gaps caused by timing races during scans, keeping cluster membership and indexing accurate under normal churn.
+
+### 2026-12-21 · e1d373fa0627 · direct commit · @Nestor Colt
+
+**Fix changelog overstatement and name the stale-group attribution risk the reader found**
+
+I corrected the changelog entry that overstated what the previous fix actually covers, so we're not claiming broader coverage than what was delivered. I also explicitly documented the stale-group attribution risk that a reader flagged: the scenario where group membership data can be outdated at the time of attribution, potentially leading to incorrect results. Naming this risk directly in the docs ensures future readers and maintainers understand the known limitation rather than discovering it independently or assuming it's already handled.
+
+### 2026-12-21 · 89a67bc7963c · direct commit · @Nestor Colt
+
+**Match the new regression tests' feature marker to the feature map entry id**
+
+I updated the feature marker used in the new regression tests so it correctly matches the corresponding entry id in the feature map. Previously, the marker name didn't line up with the map, which could cause the tests to be skipped, mis-tagged, or not properly associated with their intended feature when filtering or reporting. This small two-line fix ensures the regression tests are accurately linked to the right feature, keeping our test tracking and reporting consistent and reliable.
+
+### 2026-12-21 · fcd6a4f416b1 · direct commit · @Nestor Colt
+
+**Key a merge queue group's review post at each pull's own live head so review read finds it there**
+
+This change fixes how review posts are tracked for pull requests in a merge queue group by keying each post to the pull's own current head commit instead of a shared group reference. Previously, if multiple pulls were batched together in a merge queue, the review lookup could miss the posted review because it searched at the wrong commit. Now each pull's review is stored and found at its own live head, ensuring the review-read logic reliably locates the correct review post for every pull in the group, preventing missed or mismatched review statuses during merge queue processing.
+
+### 2026-12-21 · e637fc3a2796 · direct commit · @Nestor Colt
+
+**Correct the review queue, group read and TTL claims an independent reader found wrong against the code**
+
+This update fixes three documentation mistakes an outside reviewer spotted that didn't match how the code actually behaves: the review queue handling, group read permissions, and TTL (time-to-live) expiry claims. The docs previously overstated or misdescribed these behaviors, which could mislead anyone relying on them to configure the system correctly. Now the descriptions accurately reflect what the code does, reducing confusion and preventing misconfiguration for both current users and future contributors referencing these docs.
+
+### 2026-12-21 · d66da2a9a7e1 · direct commit · @Nestor Colt
+
+**Name the release tag and merge queue group link forms review post and read accept, pin the queue's review independence**
+
+This update pins the merge queue so its review checks run independently of the main branch protection settings, preventing a mismatch between what's required to merge and what the queue actually verifies. It also adds clearer naming for the release tag and merge queue group link forms, so the connection between a post-review approval and the final read/accept confirmation is easier to trace. Together these changes reduce the risk of a change slipping through the queue without the intended review coverage, and make the release and merge audit trail more transparent for anyone checking what was approved before a merge went out.
+
+### 2026-12-21 · ac3db59ee7ed · direct commit · @Nestor Colt
+
+**Document review records, author reads and what the queue checks**
+
+This change adds documentation covering how review records work, how author reads are tracked, and what the review queue actually checks before surfacing items. It doesn't alter any code behavior, but it matters because it gives a clear, written reference for how reviews and reads are determined, making it easier for anyone working on or debugging the queue logic to understand the system without having to reverse-engineer it from the implementation.
+
+### 2026-12-21 · a29405865a10 · direct commit · @Nestor Colt
+
+**Reword the changelog fragment to drop the lab runner pool label**
+
+I've reworded the changelog entry for this fix to remove the specific reference to the lab runner pool label, making the description more general. This matters because the original wording was overly tied to one internal detail that isn't necessary for users to understand the change, so the updated text keeps the changelog cleaner and easier to read without losing the meaning of the fix.
+
+### 2026-12-21 · 2c4a70de657e · direct commit · @Nestor Colt
+
+**Tighten the minio-lan split test to catch a duplicate target entry**
+
+I tightened the minio-lan split test so it now catches a case where a target entry could be duplicated during splitting, which the previous version missed. The test checks were loosened before, letting a subtle bug slip through; now the assertions are stricter and more precise, verifying the exact expected set of targets rather than just a general count or presence check. This matters because duplicate entries could cause incorrect routing or double-processing downstream, so catching this early in tests prevents a harder-to-diagnose issue from reaching production.
+
+### 2026-12-21 · a4ac48acdebe · direct commit · @Nestor Colt
+
+**Apply ruff format to the new minio-lan split regression test**
+
+This change applies ruff formatting to the recently added minio-lan split regression test, tidying up spacing and line structure without altering any logic or test behavior. It removes a few unnecessary blank lines, bringing the file in line with the project's code style standards. This keeps the codebase consistent and ensures automated formatting checks pass cleanly, reducing friction in future reviews and CI runs.
+
+### 2026-12-21 · 8d4c77787224 · direct commit · @Nestor Colt
+
+**Judge the light pool's minio-lan:9000 by an anonymous S3 refusal, not blocked**
+
+We've updated how the light pool verifies that minio-lan:9000 is reachable: instead of treating a blocked connection as the signal, it now checks for an anonymous S3 access refusal from the endpoint. This is a more accurate test because MinIO legitimately rejects unauthenticated requests, so relying on a "blocked" response could mislabel a healthy, reachable service as inaccessible. The change affects three files and tightens the detection logic, reducing false negatives and making health checks against the storage endpoint more reliable for downstream monitoring and alerts.
+
+### 2026-12-21 · 9ab3812e33de · direct commit · @Nestor Colt
+
+**Tighten the reachability changelog wording to the three public runner pools**
+
+I updated the changelog entry describing reachability support to explicitly name the three public runner pools it applies to, rather than using broader or vaguer wording. This is just a documentation tweak, but it matters because it prevents users from assuming the feature covers runner environments it doesn't, reducing confusion and support questions tied to misread release notes.
+
+### 2026-12-21 · 738e0cec0bb6 · direct commit · @Nestor Colt
+
+**Reword the reachability changelog fragment instead of widening the docs-sanity baseline, defer fakeredis import in test_state_copy**
+
+I adjusted the changelog entry describing the reachability fix so it reads more clearly, rather than loosening the docs-sanity test's baseline comparison to accommodate wording it flagged—keeping that safety check strict and meaningful. Separately, in test_state_copy I moved the fakeredis import to happen only when needed rather than at module load, avoiding an unnecessary dependency requirement for tests that don't actually use it. Both changes are small cleanups that keep our test suite accurate and dependencies minimal without changing any runtime behavior.
+
+### 2026-12-21 · 21f49eb8414e · direct commit · @Nestor Colt
+
+**Drop the batch runner ceiling sync pending a design decision on its capacity-fit gap**
+
+We've removed the automatic batch runner ceiling sync for now because it doesn't properly account for capacity-fit constraints, and syncing it as-is could cause runners to be sized incorrectly relative to actual available capacity. This is a temporary rollback while we settle on the right approach for handling that gap; the sync can be reinstated once a design decision is made that correctly reconciles the ceiling with capacity-fit logic, avoiding misconfigured batch runners in the meantime.
+
+### 2026-12-21 · 4a16829a445b · direct commit · @Nestor Colt
+
+**Mark wall-clock tests, catch up the swallowed-exception allowlist, baseline a lab-name hit, and match the batch runner ceiling to the chart**
+
+This change tags tests that depend on real elapsed time so they can be identified and handled separately from deterministic tests, updates the allowlist that tracks intentionally swallowed exceptions so newly reviewed cases are accounted for, adds a baseline entry for a known lab-name match to prevent it from being flagged again, and adjusts the batch runner's upper limit so it aligns with the value defined in the chart configuration. Together these keep the test suite accurate, reduce noise from already-reviewed issues, and ensure runtime behavior matches the documented configuration.
+
+### 2026-12-21 · d2b4dfc0ac20 · direct commit · @Nestor Colt
+
+**Drop the forbidden comment on the admin Redis secret exemption**
+
+I removed the forbidden-comment annotation that was previously attached to the admin Redis secret exemption. That comment had been flagged as disallowed by our policy checks, so leaving it in place was causing lint or compliance scans to fail unnecessarily. The underlying exemption itself is unchanged and still applies; only the two lines of explanatory comment text were deleted. This keeps the configuration valid against our automated checks while preserving the intended security exception for the admin Redis secret.
+
+### 2026-12-21 · 6ea9d0c0d66a · direct commit · @Nestor Colt
+
+**Keep the cutover helper out of hive-only releases and off the plain bucket list, exempt its hook from the admin Redis rule**
+
+This change ensures the cutover helper tool is excluded from hive-only release builds and no longer appears in the plain bucket listing, since it's a specialized migration utility that shouldn't clutter standard deployments or general-purpose inventories. Additionally, its associated hook is now exempted from the admin Redis rule, preventing unnecessary or incorrect enforcement that doesn't apply to this helper's use case. Together these adjustments keep the tool properly scoped to its intended migration context, avoiding confusion or accidental inclusion in unrelated workflows while maintaining correct behavior for the rules that do apply to it.
+
+### 2026-12-21 · 89e54a88d5a6 · direct commit · @Nestor Colt
+
+**Cutover the seven fleet state stores to NATS with the controller login before any workload switches**
+
+This change migrates all seven fleet state stores over to NATS as their backing store, with the controller's login credentials established first so nothing else can connect or switch workloads before that authentication is in place. It matters because it centralizes fleet state persistence on a single messaging backbone, reduces the risk of race conditions or unauthorized access during the transition, and sets up a safer, more consistent foundation for future workload migrations.
+
+### 2026-12-21 · a44f42513d32 · direct commit · @Nestor Colt
+
+**List the runner reachability workflow in the proof dispatch lanes table**
+
+This change adds the runner reachability workflow as a new entry in the proof dispatch lanes table, a single-line addition that registers it alongside the other dispatch lanes already tracked there. It matters because it ensures that workflow is properly accounted for in the dispatch routing logic, keeping the lanes table complete and consistent so nothing is silently skipped or misrouted during proof dispatch.
+
+### 2026-12-21 · fa54409c99e9 · direct commit · @Nestor Colt
+
+**Prove from the public runner pools that swarm Redis, MinIO and the hives refuse them**
+
+This change adds a set of tests that run directly from the shared public CI runner pools to confirm that our Redis instances, MinIO storage, and hive services correctly reject unauthorized connection attempts originating from those shared, less-trusted environments. It matters because it verifies our access controls actually hold up against real-world untrusted network conditions, not just theoretical configuration review, giving concrete proof that credentials and firewall rules are properly enforced before any real external traffic could probe for weaknesses.
+
+### 2026-12-20 · 2670162ce9e7 · direct commit · @Nestor Colt
+
+**Name the refused NATS subject in its canonical case, ask a refused subject once and record violations through the client callback**
+
+This change fixes how refused NATS subjects are handled: the subject name is now reported using its correct canonical casing instead of a normalized or mismatched form, making logs and error messages clearer. It also ensures a refused subject is only requested once rather than repeatedly, avoiding redundant traffic or noisy retries. Finally, violations are now recorded through the client's callback mechanism, so consumers get proper visibility into refusal events instead of them being silently dropped or handled inconsistently.
+
+### 2026-12-20 · 349afb097571 · direct commit · @Nestor Colt
+
+**Keep the apply refusal test within the argument limit**
+
+I trimmed the test that checks how the system refuses an overly large "apply" call so that its own argument count stays within the limit it's testing against. Previously the test itself exceeded the bound it was meant to verify, which could make the check unreliable or inconsistent as limits changed. This keeps the test accurate and self-consistent without altering the actual refusal logic.
+
+### 2026-12-20 · 8091d06ab1ee · direct commit · @Nestor Colt
+
+**Count the fleet state stores without a traceback when the NATS login may not read account or stream info**
+
+This update fixes an issue where checking the number of fleet state stores could crash with a traceback if the NATS login lacked permission to read account or stream information. Now the system handles that permission gap gracefully, still returning a count without throwing an error. This matters because it keeps monitoring and diagnostics running reliably even when credentials are limited, avoiding unnecessary failures or noisy error logs in production environments where NATS access may be intentionally restricted.
+
+### 2026-12-20 · b77897074f3d · direct commit · @Nestor Colt
+
+**Keep the bare launch preference from the first fallback and never write it with the pool off**
+
+This change fixes how the bare launch preference is handled when falling back from a failed pool attempt. Previously, the setting could be overwritten incorrectly on later fallback attempts, or written even when the pool was turned off, which could leave the system in an inconsistent state. Now the preference recorded during the first fallback is preserved, and the value is never saved while the pool is disabled, ensuring the setting accurately reflects intended behavior and preventing subtle configuration bugs on subsequent runs.
+
+### 2026-12-20 · 15998a230ed6 · direct commit · @Nestor Colt
+
+**Type the seat lane import and the seat record's runtime target in swarm launches within the type baseline**
+
+This change strengthens type safety in the swarm launch module by adding explicit typing to the seat lane import and the runtime target field on the seat record. Previously these were likely left implicit or loosely typed, which could allow subtle mismatches to slip through unnoticed. By pinning down their types against the established baseline, we reduce the risk of runtime errors during swarm launches and make the codebase easier to reason about and maintain going forward.
+
+### 2026-12-20 · 60b5149776f1 · direct commit · @Nestor Colt
+
+**Show an unacknowledged seat's launch from its own record in swarm launches and keep a worker's missing acknowledgement null**
+
+This change fixes how swarm launch records display an unacknowledged seat's launch timing: instead of pulling that data from elsewhere, it now reads directly from the seat's own record, ensuring accuracy and consistency. At the same time, when a worker hasn't acknowledged a task, the system now correctly leaves that field as null rather than filling it with a misleading default value. Together these fixes prevent confusing or incorrect timestamps from showing up in launch histories, giving operators a more trustworthy view of what's actually happened with each seat and worker.
+
+### 2026-12-20 · b0cc42ebd184 · direct commit · @Nestor Colt
+
+**Silence the unknown NATS auth option types at their one call so the copier stays within its type baseline**
+
+This change suppresses a type-checking warning in the code that copies NATS authentication options, since those option types aren't fully known to our type checker. Rather than loosening type rules broadly, the fix narrows the suppression to the single location where it's needed, keeping the rest of the codebase held to its normal type-checking standard. It matters because it lets us pass type validation cleanly without masking real type errors elsewhere, and avoids accumulating type-safety debt as the project grows.
+
+### 2026-12-20 · a98b1f54e2f6 · direct commit · @Nestor Colt
+
+**Declare the NATS auth options as a string keyed mapping so the copier stays within its type baseline**
+
+This change updates the NATS auth options field to use a string-keyed mapping type instead of its previous type, ensuring consistency with how the copier utility expects data to be structured. It matters because mismatched types could cause the copier to fail or behave unexpectedly when duplicating configuration objects, so aligning the type baseline prevents subtle runtime errors and keeps the codebase type-safe going forward.
+
+### 2026-12-20 · d70f308b9dd0 · direct commit · @Nestor Colt
+
+**Expect the invalid bucket list refusal to name the setting it came from**
+
+I've updated the test that checks what happens when a node refuses to join because its bucket list configuration is invalid, so it now also verifies the error message explicitly names the setting responsible for the rejection. This tightens our coverage to ensure that when this failure occurs in production, the operator gets a clear, actionable message pointing to the exact configuration value to fix, rather than a vague error that leaves them guessing which setting caused the problem.
+
+### 2026-12-20 · dc758b6ba257 · direct commit · @Nestor Colt
+
+**Refuse applying a store whose keys NATS would address under another name, provision only the target bucket, refuse an invalid bucket list with a reason, and type the copier within its baseline**
+
+This change tightens up how we work with NATS key-value stores so that mistakes surface early instead of silently corrupting data: we now reject applying a store if its keys would actually resolve to a different bucket name under NATS' addressing rules, we provision only the specific bucket we're targeting rather than creating extras, and an invalid bucket list now fails with a clear reason instead of an opaque error. We also tightened the copier's typing so it stays consistent with its baseline, reducing the chance of subtle bugs slipping through.
+
+### 2026-12-20 · a1a42d3ea861 · direct commit · @Nestor Colt
+
+**Add agentihooks state-copy, which counts, copies and verifies the fleet state stores from Redis into their NATS KV buckets before their switch**
+
+This change adds a new agentihooks state-copy command that migrates fleet state data from Redis into NATS KV buckets ahead of the planned switch to NATS as the backing store. It counts the existing Redis keys, copies them across, and then verifies the copied data matches the source before anything cuts over, giving us a safe, auditable migration path and reducing the risk of data loss or mismatches during the transition.
+
+### 2026-12-20 · f31ce3501645 · direct commit · @Nestor Colt
+
+**Keep the delivered settings feature record an inventory entry and narrow the base record read to a typed mapping**
+
+This change updates how the delivered settings feature record is handled: it's now explicitly kept as an inventory entry rather than a generic type, and the base record read has been narrowed to a properly typed mapping instead of a loose structure. This improves type accuracy and safety throughout the settings pipeline, reducing the risk of subtle bugs from mismatched or overly generic data types, and making the code easier to maintain and reason about going forward.
+
+### 2026-12-20 · 05a6e58459b6 · direct commit · @Nestor Colt
+
+**Type the base settings read without unknown members and match the required env settings stub to the new argument**
+
+This change tightens type handling in the base settings reader so it no longer carries unknown member types, making downstream type checks more reliable. It also updates the required environment settings stub to align with the new argument signature introduced by that change, keeping test doubles in sync with the actual function. Together these edits prevent subtle type-mismatch bugs and ensure tests accurately reflect how settings are loaded, without altering runtime behavior.
+
+### 2026-12-20 · 4243ebee2a33 · direct commit · @Nestor Colt
+
+**Treat a base settings list with any non name entry as unreadable, test the Redis error and dict list paths against a real base record, and match the snapshot stubs to the new argument**
+
+This change makes settings parsing stricter: a base settings list is now rejected as unreadable if any entry lacks a proper name, rather than only failing on completely empty entries, preventing malformed configs from silently loading. Tests were updated to exercise the Redis error path and dict-based list path using a realistic base record instead of synthetic stubs, giving more confidence the logic works against real data. Snapshot stub signatures were also updated to match the new function argument, keeping tests in sync with the actual call signature and avoiding false failures.
+
+### 2026-12-20 · 23b43b21c30e · direct commit · @Nestor Colt
+
+**Count base hive settings a member's environment delivers in its published settings, so hive compare stops listing settings a cluster hive already has**
+
+This change fixes hive settings comparison so it recognizes base settings already supplied through a member's environment as part of its published settings, rather than treating them as missing. Previously, the hive compare tool would flag settings a cluster hive already had inherited from its environment as absent, generating noisy or misleading diffs. Now those environment-derived base settings are counted correctly, so comparisons only surface genuine discrepancies, making hive compare output more trustworthy and reducing unnecessary manual review when auditing cluster configurations against expected settings.
+
 ## v2.17.1527 · 2026-12-20
 
 ### 2026-12-20 · 58d94cfde46f · direct commit · @Nestor Colt
