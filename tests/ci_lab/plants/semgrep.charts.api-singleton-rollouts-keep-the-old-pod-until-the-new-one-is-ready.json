@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/charts/api-singleton-rollouts-keep-the-old-pod-until-the-new-one-is-ready",
+  "reason": "A singleton API drops its surge: its parsed Deployment must start the new pod before the old one stops",
+  "edits": [
+    {
+      "path": "deploy/helm/agentihooks-swarm/templates/api.yaml",
+      "before": "      maxSurge: 1\n",
+      "after": "      maxSurge: 0\n"
+    }
+  ]
+}
