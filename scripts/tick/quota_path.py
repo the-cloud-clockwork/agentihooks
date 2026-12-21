@@ -33,14 +33,26 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
         details["autoscale"] = {
-            key: value for key, value in details["autoscale"].items() if key not in {"host", "reason"}
+            key: value for key, value in details["autoscale"].items() if key not in {"host", "reason", "pending_raise"}
         }
+    numeric = dict(found["numeric"])
+    if "observations" in numeric:
+        numeric["observations"] = [
+            {key: value for key, value in row.items() if key != "observed_at"} for row in numeric["observations"]
+        ]
     return {
-        "numeric": found["numeric"],
+        "numeric": numeric,
         "heads": found["heads"],
         "reservations": found["reservations"],
         "details": details,
     }
+
+
+def read_at(decision: dict[str, Any], numeric: dict[str, Any]) -> dict[str, Any]:
+    if "accounts" not in decision:
+        return decision
+    rows = [capacity.record(capacity.Account(**row)) for row in numeric["observations"]]
+    return {**decision, "accounts": rows}
 
 
 def isolated(runtime: Any) -> Any:
@@ -78,7 +90,7 @@ def refresh(
         deadline.live()
         timing.keep()
         prepared = fresh["prepared"]
-        prepared["decision"] = runtime.quota_accept(reply.value, fresh["details"])
+        prepared["decision"] = runtime.quota_accept(read_at(reply.value, fresh["numeric"]), fresh["details"])
         return capacity.apply(slug, config, store, ledger, runtime, now_ms, prepared) + quota_notice.notices(
             slug, store, now_ms
         )

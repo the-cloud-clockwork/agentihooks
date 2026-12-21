@@ -1,6 +1,7 @@
 import copy
 import os
 from contextlib import nullcontext
+from dataclasses import replace
 from threading import Event, RLock
 from types import SimpleNamespace
 from typing import Any
@@ -462,3 +463,87 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
     assert "host" not in authority["details"]["autoscale"]
     assert "reason" not in authority["details"]["autoscale"]
     assert "prepared" not in authority
+
+
+CODEX_READING = capacity.Account(
+    "codex", "nestorcolt_gmail_personal", "OPEN", 0, 80.0, 60.0, cap=3, observed_at=1797888969.315
+)
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_refreshed_reading_time_applies_the_reply_with_the_fresh_reading_time(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["numeric"]["observations"] = [capacity.record(CODEX_READING)]
+    refreshed = capacity.record(replace(CODEX_READING, observed_at=1797888981.414))
+    accepted: list[Any] = []
+    applied: list[Any] = []
+
+    def run(*args: Any) -> Any:
+        parent.state["numeric"]["observations"] = [copy.deepcopy(refreshed)]
+        return SimpleNamespace(value={"capacity": 2, "accounts": [capacity.record(CODEX_READING)]}, pid=1, cpu_s=0.1)
+
+    def accept(decision: Any, details: Any) -> Any:
+        accepted.append(copy.deepcopy(decision))
+        return decision
+
+    def apply(*args: Any) -> list[str]:
+        applied.append(args[6]["decision"])
+        return ["capacity changed"]
+
+    monkeypatch.setattr(parent.runtime, "quota_accept", accept)
+    monkeypatch.setattr(capacity, "apply", apply)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert accepted == [{"capacity": 2, "accounts": [refreshed]}]
+    assert applied == [{"capacity": 2, "accounts": [refreshed]}]
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_pending_raise_moved_by_an_admission_applies_the_fresh_pending_raise(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["details"]["autoscale"] = {
+        "ceilings": {"eng": 2, "ci": 1, "plan": 0},
+        "pending_raise": {"target": 33, "ticks": 1, "since": 900},
+    }
+
+    def run(*args: Any) -> Any:
+        parent.state["details"]["autoscale"]["pending_raise"] = {"target": 32, "ticks": 1, "since": 900}
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+    assert parent.state["details"]["autoscale"]["pending_raise"]["target"] == 32
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("changed", ["sessions", "week_left", "ceilings"])
+def test_quota_authority_ignores_reading_time_and_pending_raise_but_not_real_changes(changed: str) -> None:
+    def found(reading: capacity.Account, ceilings: int, target: int) -> dict[str, Any]:
+        return {
+            "numeric": {"observations": [capacity.record(reading)]},
+            "details": {
+                "host": {"room": 2},
+                "autoscale": {"ceilings": {"eng": ceilings}, "pending_raise": {"target": target, "ticks": 1}},
+            },
+            "heads": "generation-1",
+            "reservations": [],
+        }
+
+    first = found(CODEX_READING, 2, 33)
+    later = replace(CODEX_READING, observed_at=1797888981.414)
+    assert quota_path.snapshot_authority(found(later, 2, 32)) == quota_path.snapshot_authority(first)
+
+    if changed == "sessions":
+        moved = found(replace(later, sessions=1), 2, 32)
+    elif changed == "week_left":
+        moved = found(replace(later, week_left=40.0), 2, 32)
+    else:
+        moved = found(later, 3, 32)
+    assert quota_path.snapshot_authority(moved) != quota_path.snapshot_authority(first)
