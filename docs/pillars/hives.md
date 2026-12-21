@@ -5948,7 +5948,8 @@ latest opening of the schedule, in its time zone, still has at least the budget 
 waiting, writes nothing and fails with `the hive sync window <schedule> <time zone> of <seconds>s has no room left for
 a <budget>s rollout; no lease was taken`, so the SyncFail hook runs. A retried acquire Job that already holds the
 Lease checks the same room: once it has none it frees the Lease as the SyncFail hook does and fails with `...; the held
-lease was freed`. Either failure exits with code 75, which the Job's `podFailurePolicy` turns into a failed Job at
+lease was freed`. A Lease marked release failed stays held, and the message ends `...; the lease <namespace>/<name> is
+still held by <owner> with agentihooks.io/release-failed=<mark>` instead. Each of these failures exits with code 75, which the Job's `podFailurePolicy` turns into a failed Job at
 once, so a closed window costs one pod per sync attempt; any other failure still retries up to 3 times inside the Job.
 A hook image older than this exit code exits 1 instead and still takes those retries. With a `podFailurePolicy`,
 Kubernetes replaces an evicted or deleted acquire pod only once that pod has ended, not while it is terminating.
