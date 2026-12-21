@@ -39,11 +39,12 @@ SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
 
 def minutes(command: str) -> int:
     try:
-        context: Any = json.loads(command)
+        loaded: Any = json.loads(command)
     except ValueError as error:
         raise ValueError("A carried job context is a JSON object") from error
-    if not isinstance(context, dict):
+    if not isinstance(loaded, dict):
         raise ValueError("A carried job context is a JSON object")
+    context: dict[str, object] = loaded
     job = context.get("job")
     if not isinstance(job, str) or not JOB.fullmatch(job):
         raise ValueError("A carried job context names its workflow and job")
@@ -58,7 +59,8 @@ def _step_id(job: str) -> str:
 
 
 def _declared(action: Mapping[str, Any], key: str) -> list[str]:
-    return [str(name) for name in action.get(key) or {}]
+    declared: Mapping[str, object] = action.get(key) or {}
+    return [str(name) for name in declared]
 
 
 def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) -> dict[str, Any]:
@@ -114,10 +116,11 @@ def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) 
 def discover(root: Path) -> dict[str, dict[str, Any]]:
     import yaml
 
-    return {
-        path.parent.relative_to(root / JOBS).as_posix(): yaml.safe_load(path.read_text()) or {}
-        for path in sorted((root / JOBS).glob("*/*/action.yml"))
-    }
+    found: dict[str, dict[str, Any]] = {}
+    for path in sorted((root / JOBS).glob("*/*/action.yml")):
+        action: dict[str, Any] = yaml.safe_load(path.read_text()) or {}
+        found[path.parent.relative_to(root / JOBS).as_posix()] = action
+    return found
 
 
 def text(root: Path) -> str:
