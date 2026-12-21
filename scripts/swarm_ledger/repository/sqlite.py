@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -599,31 +599,61 @@ class SQLiteLedgerRepository:
         cached = self._cache.get(self._key(slug))
         if cached is not None and cached.generation >= row[0]:
             return cached
+        with request_metrics.locked(self._loading(slug)):
+            return self._loaded(connection, slug)
+
+    def _loading(self, slug: str) -> threading.Lock:
         with self._guard:
-            loading = self._loads.setdefault(self._key(slug), threading.Lock())
-        with request_metrics.locked(loading):
-            cached = self._cache.get(self._key(slug))
-            if cached is not None and cached.generation >= row[0]:
-                return cached
-            if cached is None and self.copies is not None:
-                with request_metrics.step("copy_adopt"):
-                    cached = self.copies.adopt(slug, row[0])
-            with request_metrics.step("copy_refresh"):
-                state, writer = self._refreshed(connection, slug, cached, row[0])
-            whole = state is None
-            if whole:
-                with request_metrics.step("copy_load"):
-                    state = load(connection, slug)
-            with request_metrics.step("copy_document"):
-                if "events" in state["_meta"]:
-                    state["_meta"] = {**state["_meta"], "events": read_events(connection, slug)}
-                fragments = document(state, None if whole else cached.fragments)
-                entry = Entry(row[0], None, fragments.value, fragments, writer)
-                self._remember(slug, entry)
-                self._keep(connection, slug, entry, whole)
+            return self._loads.setdefault(self._key(slug), threading.Lock())
+
+    def _loaded(self, connection: sqlite3.Connection, slug: str) -> Entry:
+        row = connection.execute(GENERATION, (slug,)).fetchone()
+        if row is None:
+            raise Missing(slug)
+        cached = self._cache.get(self._key(slug))
+        if cached is not None and cached.generation >= row[0]:
+            return cached
+        if cached is None and self.copies is not None:
+            with request_metrics.step("copy_adopt"):
+                cached = self.copies.adopt(slug, row[0])
+        with request_metrics.step("copy_refresh"):
+            state, writer = self._refreshed(connection, slug, cached, row[0])
+        whole = state is None
+        if whole:
+            with request_metrics.step("copy_load"):
+                state = load(connection, slug)
+        with request_metrics.step("copy_document"):
+            if "events" in state["_meta"]:
+                state["_meta"] = {**state["_meta"], "events": read_events(connection, slug)}
+            fragments = document(state, None if whole else cached.fragments)
+            entry = Entry(row[0], None, fragments.value, fragments, writer)
+            self._remember(slug, entry)
+            self._keep(connection, slug, entry, whole)
         if whole:
             heap.release()
         return entry
+
+    def _prepare(self, slug: str) -> Entry:
+        with self.connect() as connection, request_metrics.locked(self._loading(slug)), connection:
+            connection.execute(BEGIN)
+            return self._loaded(connection, slug)
+
+    @contextmanager
+    def _prepared(self, slug: str, *, write: bool = False) -> Iterator[tuple[sqlite3.Connection, Entry]]:
+        while True:
+            entry = self._prepare(slug)
+            with self.connect() as connection, connection:
+                if write:
+                    request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
+                else:
+                    connection.execute(BEGIN)
+                row = connection.execute(GENERATION, (slug,)).fetchone()
+                if row is None:
+                    raise Missing(slug)
+                if row[0] != entry.generation:
+                    continue
+                yield connection, entry
+                return
 
     def _keep(self, connection: sqlite3.Connection, slug: str, entry: Entry, whole: bool) -> None:
         if self.copies is not None:
@@ -688,26 +718,19 @@ class SQLiteLedgerRepository:
             return connection.execute(STORED, (slug,)).fetchone() is not None
 
     def get_document(self, slug: str) -> dict:
-        self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug).mutable()
+        return self.current(slug).mutable()
 
     def current(self, slug: str) -> Entry:
         """The stored entry: its generation, text and a parsed copy that callers only read."""
         self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug)
+        with self._prepared(slug) as (_, entry):
+            return entry
 
-    def encoded_view(self, slug: str, view) -> str | bytes:
+    def encoded_view(self, slug: str, view: Callable[[dict], str | bytes]) -> str | bytes:
         """view(state) of the stored ledger, built once per generation and keyed by view, so view is a module
         level function that never changes the state it reads. Builds run one at a time under VIEW_BUILD, since each
         holds a whole encoded copy of a ledger, so a view must not call encoded_view."""
-        self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            entry = self._entry(connection, slug)
+        entry = self.current(slug)
         if view not in entry.views:
             with VIEW_BUILD:
                 if view not in entry.views:
@@ -728,9 +751,7 @@ class SQLiteLedgerRepository:
         row change after generation since, else view(fragments, parts) of the stored ledger, built once per part
         set as encoded_view builds."""
         self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            entry = self._entry(connection, slug)
+        with self._prepared(slug) as (connection, entry):
             paths = (
                 refresh.changed_paths(connection, slug, since, entry.generation, CHANGES_KEPT)
                 if 0 < since <= entry.generation
@@ -823,11 +844,9 @@ class SQLiteLedgerRepository:
         from . import mutation
 
         self._adopt(slug)
-        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection:
-            with connection:
-                request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
+        with request_metrics.locked(self.domain.LOCK.ledger(slug)):
+            with self._prepared(slug, write=True) as (connection, entry):
                 with request_metrics.step("apply_locked"):
-                    entry = self._entry(connection, slug)
                     state = entry.for_write()
                     rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
                     written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
@@ -941,8 +960,8 @@ class SQLiteLedgerRepository:
                 self._cache.pop(self._key(slug), None)
                 raise ValueError(f"imported ledger {slug} does not export to its source document")
 
-    def _export(self, connection, slug: str) -> dict:
-        state = json.loads(self._entry(connection, slug).text)
+    def _export(self, connection: sqlite3.Connection, slug: str, entry: Entry | None = None) -> dict:
+        state = json.loads((self._entry(connection, slug) if entry is None else entry).text)
         if "seeds" in state["_meta"]:
             state["_meta"]["seeds"] = read_seeds(connection, slug)
         return state
@@ -950,9 +969,8 @@ class SQLiteLedgerRepository:
     def export_document(self, slug: str) -> dict:
         """The complete stored document, seeds included: the explicit interchange read."""
         self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._export(connection, slug)
+        with self._prepared(slug) as (connection, entry):
+            return self._export(connection, slug, entry)
 
     def rebuild(self, slug: str) -> dict:
         self._adopt(slug)
