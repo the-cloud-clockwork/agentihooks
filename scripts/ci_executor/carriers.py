@@ -37,14 +37,17 @@ CARRIERS: dict[str, Authority] = {
 SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
 
 
+class _Context(dict[str, object]):
+    pass
+
+
 def minutes(command: str) -> int:
     try:
-        loaded: Any = json.loads(command)
+        context: object = json.loads(command, object_pairs_hook=_Context)
     except ValueError as error:
         raise ValueError("A carried job context is a JSON object") from error
-    if not isinstance(loaded, dict):
+    if not isinstance(context, _Context):
         raise ValueError("A carried job context is a JSON object")
-    context: dict[str, object] = loaded
     job = context.get("job")
     if not isinstance(job, str) or not JOB.fullmatch(job):
         raise ValueError("A carried job context names its workflow and job")
@@ -59,8 +62,7 @@ def _step_id(job: str) -> str:
 
 
 def _declared(action: Mapping[str, Any], key: str) -> list[str]:
-    declared: Mapping[str, object] = action.get(key) or {}
-    return [str(name) for name in declared]
+    return [str(name) for name in action.get(key) or ()]
 
 
 def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) -> dict[str, Any]:
