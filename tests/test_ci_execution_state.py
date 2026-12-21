@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
-CANDIDATE = "d6f74cde7437425f1a403c8691c596f5615e6b14eca21112de92a7f760f53e4e"
+CANDIDATE = "8f61afd74d703f1bb1d944fcfb6f2d50cc0334c2736fcf2e057672428c26d17b"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
     "toolchain": "8630d9b65bff0c2fb9554ef46e30cf2bb87ac3652e8a16a249e59cb59a43114c",
@@ -46,7 +46,7 @@ PRODUCERS = {
         "lab_mutation",
     ),
     "test.yml/select": ("key", "queued", "base", "source", "scope", "legs", "count", "sonar"),
-    "test.yml/split": ("source", "reused", "branch", "run", "commit", "queue_312", "queue_legs"),
+    "test.yml/split": ("source", "reused", "branch", "run", "commit", "queue_312", "queue_legs", "requeue", "restored"),
     "test.yml/unit": ("reused",),
     "test.yml/unit-lost": ("matrix",),
     "test.yml/sonar": ("analysis",),
@@ -144,7 +144,7 @@ def test_candidate_changes_only_by_declared_state_outputs_and_the_state_recipe()
 @pytest.mark.feature("protected-execution-step-state")
 def test_every_command_step_keeps_its_failure_semantics() -> None:
     contract = candidate_contract()
-    for name in _declared(contract):
+    for name in [name for name in _declared(contract) if name.removeprefix("execute_") not in _api().CARRIERS]:
         job = contract["jobs"][name]
         commands = [step for step in job["steps"] if step.get("run") == COMMAND]
         assert len(commands) == 1, name
@@ -501,6 +501,7 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "execute_long",
         "execute_coverage",
         "execute_queue_check",
+        *("execute_" + carrier for carrier in _api().CARRIERS),
     ]
     names = {name for outputs in PRODUCERS.values() for name in outputs}
     assert len(PRODUCERS) == 18
@@ -511,7 +512,11 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         for job in jobs:
             assert contract["jobs"][job]["outputs"][name] == "${{ steps.command.outputs." + name + " }}", (job, name)
     for job in jobs:
-        ids = [step["id"] for step in contract["jobs"][job]["steps"] if step.get("run") == COMMAND]
+        ids = [
+            step["id"]
+            for step in contract["jobs"][job]["steps"]
+            if step.get("run") == COMMAND or step.get("uses") == "./source/.github/actions/protected-job"
+        ]
         assert ids == ["command"], job
     assert calls["state_cleanup"] == {"value": "${{ jobs.execute_state.outputs.state_cleanup }}"}
     assert calls["service_redis"] == {"value": "${{ jobs.execute_services.outputs.service_redis }}"}

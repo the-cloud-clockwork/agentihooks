@@ -2,10 +2,12 @@
 
 The fixture is the candidate with only its admission decision replaced by a hosted one that admits ubuntu-latest and
 the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
-sequence as a producer, a failing producer, a two leg matrix with one failing leg and a skipped caller, then compares
+sequence as a producer, a failing producer, a two leg matrix with one failing leg, a skipped caller, a carried job
+that moves an artifact and a cache, a stray job no composite carries and an overdue job, then compares
 every returned output and result with the expected ones. Regenerate both workflows with --write .github/workflows.
 """
 
+import json
 import os
 import re
 import sys
@@ -33,6 +35,10 @@ PRODUCER = (
     '"$(head -c 16384 /dev/zero | tr \'\\0\' x)" >> "$GITHUB_OUTPUT"'
 )
 FAILING = "printf 'failed=true\\n' >> \"$GITHUB_OUTPUT\"\nexit 1"
+CARRIED = "admitted context"
+CARRIER = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 10, "forwarded": CARRIED})
+STRAY = json.dumps({"job": "protected-execution-proof/stray", "minutes": 10})
+OVERDUE = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 121, "forwarded": CARRIED})
 LEGS = {
     "pass": "printf 'legs=pass\\n' >> \"$GITHUB_OUTPUT\"",
     "fail": "exit 1",
@@ -55,6 +61,12 @@ EXPECTED = {
     ("matrix", "legs"): "pass",
     ("skipped", "result"): "skipped",
     ("skipped", "legs"): "",
+    ("carrier", "result"): "success",
+    ("carrier", "forwarded"): CARRIED,
+    ("carrier", "collected"): CARRIED,
+    ("carrier", "hit"): "true",
+    ("stray", "result"): "failure",
+    ("overdue", "result"): "failure",
 }
 
 
@@ -101,7 +113,7 @@ def proof_workflow() -> dict[str, Any]:
     }
     legs = [{"leg": leg, "command": command} for leg, command in LEGS.items()]
     checkout = {
-        "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_executor/\n",
+        "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_runner_trust.py\n/scripts/ci_executor/\n",
         "sparse-checkout-cone-mode": False,
         "persist-credentials": False,
     }
@@ -120,8 +132,11 @@ def proof_workflow() -> dict[str, Any]:
                 **_call("command", "${{ matrix.command }}"),
             },
             "skipped": {"if": "${{ false }}", **_call("state", PRODUCER)},
+            "carrier": {"needs": "matrix", "if": "${{ !cancelled() }}", **_call("job", CARRIER)},
+            "stray": {"needs": "carrier", "if": "${{ !cancelled() }}", **_call("job", STRAY)},
+            "overdue": {"needs": "stray", "if": "${{ !cancelled() }}", **_call("job", OVERDUE)},
             "verify": {
-                "needs": ["state", "failed", "matrix", "skipped"],
+                "needs": ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"],
                 "if": "${{ !cancelled() }}",
                 "runs-on": HOSTED,
                 "timeout-minutes": 5,

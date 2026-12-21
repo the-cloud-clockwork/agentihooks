@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci_executor import is_candidate
+from scripts.ci_executor import CARRIERS, is_candidate
 from scripts.ci_runner_trust import ADMITTED_RUNNER, EXECUTOR_FILE
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
@@ -186,6 +186,7 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_long"),
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
+    *(("protected-execution-fixture.yml", "execute_" + carrier) for carrier in CARRIERS),
     ("protected-execution-proof.yml", "verify"),
     (EXECUTOR_FILE, "admission"),
 }

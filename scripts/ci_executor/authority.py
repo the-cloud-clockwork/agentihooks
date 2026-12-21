@@ -45,7 +45,7 @@ TRUSTED = (
 )
 ADMISSION_OUTPUTS = {
     **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
-    **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")},
+    **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
 }
 ADMISSION_BINDINGS = sorted(
     (secret, f"steps.token.with.{target}") for secret, target in zip(EXECUTOR_SECRETS, ("client-id", "private-key"))

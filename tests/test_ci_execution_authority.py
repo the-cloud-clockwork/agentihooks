@@ -246,7 +246,12 @@ def test_candidate_recipes_carry_exactly_their_declared_authority() -> None:
     )
     assert jobs["execute_toolchain"]["if"] == "${{ needs.admission.outputs.recipe == 'toolchain' }}"
     assert contract["on"]["workflow_call"]["secrets"] == {
-        name: {"required": False} for name in (*ci_runner_trust.EXECUTOR_SECRETS, *SONAR)
+        name: {"required": False}
+        for name in (
+            *ci_runner_trust.EXECUTOR_SECRETS,
+            *SONAR,
+            *(secret for held in ci_executor.CARRIERS.values() for secret in held.secrets),
+        )
     }
     assert jobs["execute_credentials"]["steps"][-1]["env"] == {"COMMAND": "${{ inputs.command }}", **SONAR}
     assert jobs["execute_registry"]["steps"][2] == LOGIN

@@ -1,0 +1,50 @@
+name: Protected carrier proof
+description: Reads the carried context and moves one payload through an artifact and a cache inside the protected executor.
+inputs:
+  context:
+    required: true
+outputs:
+  forwarded:
+    value: ${{ steps.payload.outputs.forwarded }}
+  collected:
+    value: ${{ steps.received.outputs.collected }}
+  hit:
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: payload
+      shell: bash
+      env:
+        FORWARDED: ${{ fromJSON(inputs.context).forwarded }}
+      run: |
+        mkdir -p carrier-proof/sent
+        printf '%s' "$FORWARDED" > carrier-proof/sent/payload
+        echo "forwarded=$FORWARDED" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: carrier-proof-${{ github.run_id }}-${{ github.run_attempt }}
+        path: carrier-proof/sent
+        retention-days: 1
+        if-no-files-found: error
+    - uses: actions/download-artifact@v8.0.2
+      with:
+        name: carrier-proof-${{ github.run_id }}-${{ github.run_attempt }}
+        path: carrier-proof/received
+    - uses: actions/cache/save@v4
+      with:
+        key: carrier-proof-${{ github.run_id }}-${{ github.run_attempt }}
+        path: carrier-proof/sent
+    - shell: bash
+      run: rm -rf carrier-proof/sent
+    - id: restore
+      uses: actions/cache/restore@v4
+      with:
+        key: carrier-proof-${{ github.run_id }}-${{ github.run_attempt }}
+        path: carrier-proof/sent
+        fail-on-cache-miss: true
+    - id: received
+      shell: bash
+      run: |
+        cmp carrier-proof/sent/payload carrier-proof/received/payload
+        echo "collected=$(cat carrier-proof/received/payload)" >> "$GITHUB_OUTPUT"
