@@ -244,7 +244,7 @@ configured review cap.
 
 ## Add and inspect a review task
 
-Use the API for writes. A review task must specify both `--lane review` and
+Use the API for every write. A review task must specify both `--lane review` and
 `--kind review`. The lane accepts only review tasks, and the review kind is
 accepted only on that lane. Selecting the lane does not fill in the kind during
 task creation.
