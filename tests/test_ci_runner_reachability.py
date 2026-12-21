@@ -61,19 +61,17 @@ def test_a_walled_hostname_with_an_unverifiable_certificate_fails_closed():
 
 def test_every_https_request_verifies_the_certificate_and_hostname(monkeypatch):
     built = []
+    connection = reach.http.client.HTTPSConnection
+    construct = connection.__init__
 
-    class Connection(reach.http.client.HTTPSConnection):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            built.append((kwargs, self._context))
+    def spy(self, *args, **kwargs):
+        construct(self, *args, **kwargs)
+        built.append((kwargs, self._context))
 
-        def request(self, *_, **__):
-            pass
-
-        def getresponse(self):
-            return type("Response", (), {"status": 403, "getheader": lambda self, _: None})()
-
-    monkeypatch.setattr(reach.http.client, "HTTPSConnection", Connection)
+    response = type("Response", (), {"status": 403, "getheader": lambda self, _: None})()
+    monkeypatch.setattr(connection, "__init__", spy)
+    monkeypatch.setattr(connection, "request", lambda *_, **__: None)
+    monkeypatch.setattr(connection, "getresponse", lambda _: response)
     assert reach.request(Target("wan", reach.WAN, 443, WALL)) == (403, "")
     kwargs, context = built[0]
     assert "context" not in kwargs
