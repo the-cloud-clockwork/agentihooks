@@ -1,11 +1,12 @@
 {
   "id": "hive-member-rejoins-the-index",
   "origin": "inventory",
-  "behaviour": "A member hive daemon whose beat finds its hive missing from the hive index, read again under the refresh lock, refreshes its membership through the hub, which indexes it again, then reconnects on the refreshed Redis credential; a refresh that fails is named on stderr and the beat goes on. A beat that finds its record gone writes back the name and settings the record held at the daemon's previous beat instead of defaults.",
-  "seam": "scripts.hive.daemon.beat through scripts.hive.registry.beat and scripts.hive.cli.refresh_env",
+  "behaviour": "A member hive daemon whose beat finds its hive missing from the hive index, read again under the refresh lock, refreshes its membership through the hub, which indexes it again, then reconnects on the refreshed Redis credential; a refresh that fails, or a read of the index itself that fails on a malformed record, is named on stderr and the beat goes on. A beat that finds its record gone writes back the name and settings the record held at the daemon's previous beat instead of defaults.",
+  "seam": "scripts.hive.daemon.beat through scripts.hive.daemon._rejoin, scripts.hive.registry.beat and scripts.hive.cli.refresh_env",
   "tests": [
     "tests/hive/test_member_rejoin.py::test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_settings",
     "tests/hive/test_member_rejoin.py::test_a_failed_rejoin_says_why_and_the_beat_goes_on",
+    "tests/hive/test_member_rejoin.py::test_a_bad_index_record_fails_the_rejoin_read_and_the_beat_goes_on",
     "tests/hive/test_member_rejoin.py::test_a_member_indexed_by_another_refresh_while_it_waited_for_the_lock_refreshes_nothing"
   ]
 }

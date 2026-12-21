@@ -201,14 +201,14 @@ def _rejoin(redis: "Redis", local_id: str) -> None:
 
     from scripts.hive import auth, cli, hive_state
 
-    if local_id in hive_state.index(redis):
-        return
     try:
+        if local_id in hive_state.index(redis):
+            return
         with cli.refresh_lock(os.environ):
             if local_id in hive_state.index(redis):
                 return
             cli.refresh_env(os.environ)
-    except (auth.HiveError, OSError, LookupError, ValueError) as exc:
+    except (auth.HiveError, OSError, LookupError, ValueError, TypeError) as exc:
         print(f"hive {local_id} is missing from the hive index and its refresh failed ({exc})", file=sys.stderr)
         return
     raise ConnectionError(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
