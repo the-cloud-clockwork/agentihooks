@@ -1,0 +1,14 @@
+{
+  "id": "branch-guard-push-global-options",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-push-global-options",
+  "behaviour": "Protected branch and tag pushes remain refused when Git global options precede push, force pushes retain their bypass policy, and ordinary branch pushes, reads and prose remain allowed.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_push_global_options.py::test_protected_push_refused",
+    "tests/context/test_branch_guard_push_global_options.py::test_ordinary_push_and_reads_allowed",
+    "tests/context/test_branch_guard_push_global_options.py::test_other_commands_allowed",
+    "tests/context/test_branch_guard_push_global_options.py::test_push_floors_hold_under_bypass",
+    "tests/context/test_branch_guard_push_global_options.py::test_force_push_keeps_bypass"
+  ]
+}
