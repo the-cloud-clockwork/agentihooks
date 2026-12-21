@@ -124,11 +124,9 @@ def request(target: Target) -> tuple[int, str]:
     if target.expect == S3_DENIED:
         conn = http.client.HTTPConnection(target.host, target.port, timeout=SECONDS)
     else:
-        context = ssl.create_default_context()
-        if target.host == WAN:
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
-        conn = http.client.HTTPSConnection(target.host, target.port, timeout=SECONDS, context=context)
+        conn = http.client.HTTPSConnection(
+            target.host, target.port, timeout=SECONDS, context=ssl.create_default_context()
+        )
     try:
         conn.request("GET", "/", headers={"User-Agent": "runner-reachability"})
         response = conn.getresponse()
@@ -153,6 +151,8 @@ def probe(target: Target, reach: Connect = connect, ask: Request = request) -> O
     if reached == "connected" and target.expect != BLOCKED:
         try:
             return judge(target, ask(target))
+        except ssl.SSLCertVerificationError as error:
+            return Outcome("INFO" if target.expect == OPEN else "FAIL", type(error).__name__)
         except (OSError, http.client.HTTPException) as error:
             reached = type(error).__name__
     if reached == "connected":

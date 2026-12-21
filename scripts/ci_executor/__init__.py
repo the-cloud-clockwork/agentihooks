@@ -103,6 +103,10 @@ JUDGE = 'printf \'state_soft=%s/%s\\n\' "$OUTCOME" "$CONCLUSION" >> "$GITHUB_OUT
 CLEANUP = 'printf \'state_cleanup=%s\\n\' "${STATE_EXPORTED:-missing}" >> "$GITHUB_OUTPUT"\n'
 
 
+def secret(name: str) -> str:
+    return "${{ secrets." + name + " }}"
+
+
 def _state_recipe(command: RunStep, relay: dict[str, str]) -> Recipe:
     return Recipe(
         "state",
@@ -282,7 +286,7 @@ def recipe(name: str) -> Recipe:
                     {
                         "registry": "ghcr.io",
                         "username": "${{ github.actor }}",
-                        "password": "${{ secrets.GITHUB_TOKEN }}",
+                        "password": secret("GITHUB_TOKEN"),
                     },
                 ),
                 command,
@@ -295,7 +299,7 @@ def recipe(name: str) -> Recipe:
             (
                 RunStep(
                     command.run,
-                    {**command.env, **{name: "${{ secrets." + name + " }}" for name in SONAR}},
+                    {**command.env, **{name: secret(name) for name in SONAR}},
                     state=command.state,
                 ),
             ),

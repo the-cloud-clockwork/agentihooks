@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
-from scripts.ci_executor import candidate_contract, candidate_digest, is_candidate
+from scripts.ci_executor import (
+    ActionStep,
+    RunStep,
+    candidate_contract,
+    candidate_digest,
+    is_candidate,
+    recipe,
+    secret,
+)
 from scripts.ci_executor.__main__ import main as select_main
 from scripts.ci_executor.__main__ import select
 from scripts.ci_executor.digests import CANDIDATE_DIGEST
@@ -45,6 +53,17 @@ def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
         job = workflow["jobs"][name]
         assert job["runs-on"] == "ubuntu-latest"
         assert job["steps"][:-1] == render_steps(recipe(name))[:-1]
+
+
+def test_registry_login_and_credentials_read_secrets_only_as_workflow_expressions() -> None:
+    login = recipe("registry").steps[0]
+    credentials = recipe("credentials").steps[0]
+    assert isinstance(login, ActionStep) and isinstance(credentials, RunStep)
+    assert login.inputs["password"] == secret("GITHUB_TOKEN") == "${{ secrets.GITHUB_TOKEN }}"
+    assert {name: credentials.env[name] for name in ("SONAR_HOST_URL", "SONAR_TOKEN")} == {
+        "SONAR_HOST_URL": "${{ secrets.SONAR_HOST_URL }}",
+        "SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}",
+    }
 
 
 @pytest.mark.feature("protected-execution-native-recipes")

@@ -1,3 +1,5 @@
+import ssl
+
 import pytest
 
 from scripts import ci_runner_reachability as reach
@@ -45,6 +47,38 @@ def test_a_walled_hostname_that_drops_the_request_counts_as_unreachable():
     assert reach.probe(target(WALL), lambda *_: "connected", refused) == reach.Outcome(
         "PASS", "unreachable (ConnectionResetError)"
     )
+
+
+def test_a_walled_hostname_with_an_unverifiable_certificate_fails_closed():
+    def unverified(_):
+        raise ssl.SSLCertVerificationError("hostname mismatch")
+
+    assert reach.probe(target(WALL), lambda *_: "connected", unverified) == reach.Outcome(
+        "FAIL", "SSLCertVerificationError"
+    )
+    assert reach.probe(target(OPEN), lambda *_: "connected", unverified).verdict == "INFO"
+
+
+def test_every_https_request_verifies_the_certificate_and_hostname(monkeypatch):
+    contexts = []
+
+    class Connection:
+        def __init__(self, host, port, timeout, context):
+            contexts.append(context)
+
+        def request(self, *_, **__):
+            pass
+
+        def getresponse(self):
+            return type("Response", (), {"status": 403, "getheader": lambda self, _: None})()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(reach.http.client, "HTTPSConnection", Connection)
+    assert reach.request(Target("wan", reach.WAN, 443, WALL)) == (403, "")
+    assert contexts[0].verify_mode == ssl.CERT_REQUIRED
+    assert contexts[0].check_hostname is True
 
 
 def test_the_light_lab_store_passes_only_when_anonymous_s3_is_refused():
