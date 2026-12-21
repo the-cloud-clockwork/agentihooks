@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth, cli, daemon, hive_state, purge, registry
 
 pytestmark = pytest.mark.unit
@@ -89,6 +90,7 @@ def test_a_bad_index_record_fails_the_rejoin_read_and_the_beat_goes_on(
     import json
 
     store = hive_state.records(redis, hive_state.INDEX)
+    assert isinstance(store, RedisStateStore)
     row = json.dumps({"revision": 1, "value": base64.b64encode(b"not json").decode()})
     redis.hset(store.watch_key, hive_state.INDEX, row)
     daemon._rejoin(redis, "machine")

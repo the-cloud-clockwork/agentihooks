@@ -351,7 +351,9 @@ def live_switch(api: Api, namespace: str, workload: str) -> str:
     found = next((one for one in containers if one["name"] == container), None)
     if found is None:
         raise Refused(f"{namespace}/{deployment} runs no container {container}")
-    entry = next((one for one in found.get("env", []) if one["name"] == state.BUS_BUCKETS_ENV), {})
+    entry: dict[str, Any] = next(
+        (one for one in found.get("env", []) if one["name"] == state.BUS_BUCKETS_ENV), dict[str, Any]()
+    )
     if "valueFrom" in entry:
         raise Refused(f"{namespace}/{deployment} takes {state.BUS_BUCKETS_ENV} from a reference")
     return entry.get("value", "")
