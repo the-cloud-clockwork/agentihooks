@@ -4,6 +4,10 @@ inputs:
   python-version:
     description: Interpreter version setup-python resolved
     required: true
+  root:
+    description: Checkout prefix holding the key files, ending in a slash; the workspace root when empty
+    required: false
+    default: ""
 outputs:
   key:
     description: Cache key of the shared test environment
@@ -16,7 +20,7 @@ runs:
       shell: bash
       env:
         KEY_PREFIX: venv-${{ runner.os }}-${{ inputs.python-version }}
-        KEY_INPUTS: ${{ hashFiles('pyproject.toml', '.github/test-excludes.txt') }}-${{ hashFiles('.github/test-constraints.txt') }}-${{ hashFiles('.github/test-requirements.lock') }}
+        KEY_INPUTS: ${{ hashFiles(format('{0}pyproject.toml', inputs.root), format('{0}.github/test-excludes.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-constraints.txt', inputs.root)) }}-${{ hashFiles(format('{0}.github/test-requirements.lock', inputs.root)) }}
       run: |
         date=$(date -u +%F)
         echo "key=$KEY_PREFIX-$date-$KEY_INPUTS" >> "$GITHUB_OUTPUT"

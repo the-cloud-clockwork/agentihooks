@@ -17,7 +17,8 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from scripts import ci_runner_trust
+from scripts import ci_executor, ci_runner_trust
+from scripts.ci_executor import authority
 
 pytestmark = pytest.mark.unit
 
@@ -359,7 +360,7 @@ CALL = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.ym
 
 def caller(uses: str = CALL, **inputs: object) -> dict[Any, Any]:
     called = {"pool": "standard", "command": "pytest -q", **inputs}
-    return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": "inherit"}}}
+    return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": dict(SECRETS)}}}
 
 
 SECRETS = {
@@ -563,8 +564,8 @@ def test_unknown_and_untrusted_events_fall_back_to_hosted(event: str) -> None:
         ({"workflow_ref": ""}, "light", f"the executor runs as an unnamed workflow, not {ci_runner_trust.EXECUTOR}"),
         ({"repository": "someone/agentihooks"}, "light", "someone/agentihooks is not a protected repository"),
         ({"repository": ""}, "light", "an unnamed repository is not a protected repository"),
-        ({}, "queue", "pool 'queue' is not light, standard or batch"),
-        ({}, "anton-oss", "pool 'anton-oss' is not light, standard or batch"),
+        ({}, "queue", "the queue pool requires merge group provenance"),
+        ({}, "anton-oss", "pool 'anton-oss' is not light, standard, batch or queue"),
         ({"sha": "c" * 39}, "light", "the run names no full commit"),
         ({"sha": "C" * 40}, "light", "the run names no full commit"),
         ({"sha": "c" * 41}, "light", "the run names no full commit"),
@@ -864,6 +865,57 @@ def test_the_admission_runs_from_its_sparse_policy_checkout_alone(tmp_path: Path
     assert result.stdout == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
 
+def texts(node: object) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [text for value in cast(dict[Any, Any], node).values() for text in texts(value)]
+    if isinstance(node, list):
+        return [text for value in cast(list[Any], node) for text in texts(value)]
+    return []
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.parametrize("candidate", [False, True])
+def test_the_admission_token_never_leaves_the_admission_job(candidate: bool) -> None:
+    contract = ci_executor.candidate_contract() if candidate else ci_runner_trust.executor_contract()
+    admission = contract["jobs"]["admission"]
+    assert [text for text in texts(admission["outputs"]) if "token" in text] == []
+    assert [text for text in texts(contract) if "steps.token." in text] == ["${{ steps.token.outputs.token }}"]
+    admit = next(step for step in admission["steps"] if step.get("id") == "admit")
+    assert admit["env"]["GH_TOKEN"] == "${{ steps.token.outputs.token }}"
+    token = next(step for step in admission["steps"] if step.get("id") == "token")
+    assert {key: value for key, value in token["with"].items() if key.startswith("permission-")} == {
+        "permission-contents": "read",
+        "permission-members": "read",
+        "permission-pull-requests": "read",
+    }
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
+def test_the_installed_execution_token_is_read_only_and_holds_no_secret() -> None:
+    contract = ci_runner_trust.executor_contract()
+    assert contract["permissions"] == {"contents": "read"}
+    assert [name for name, job in contract["jobs"].items() if "permissions" in job] == []
+    assert [text for text in texts(contract["jobs"]["execute"]) if "secrets" in text or "github.token" in text] == []
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
+    fork = source(payload={"pull_request": pull(7, "nestorcolt", head="someone/agentihooks")})
+    assert decide(fork) == (ci_runner_trust.HOSTED, f"pull request 7 comes from outside {REPOSITORY}")
+    assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
+    contract = ci_executor.candidate_contract()
+    held = {
+        name: authority.authority_of(job, contract["permissions"])
+        for name, job in contract["jobs"].items()
+        if name != "admission"
+    }
+    privileged = sorted(name for name, value in held.items() if value is None or value.privileged)
+    assert privileged == ["execute_credentials", "execute_registry"]
+    assert all(contract["jobs"][name]["if"].endswith(f" && {authority.TRUSTED} }}}}") for name in privileged)
+
+
 @pytest.mark.feature("runner-trust-executor-contract")
 @pytest.mark.parametrize(
     ("path", "value"),
@@ -933,7 +985,7 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
         caller(runs_on="anton-oss"),
         caller(ref="${{ github.event.pull_request.head.sha }}"),
         caller(trusted=True),
-        caller(pool="queue"),
+        caller(pool="unknown"),
         caller(pool="${{ inputs.pool }}"),
         caller(run="pytest -q"),
         caller(timeout=10),
@@ -950,6 +1002,7 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
         caller(pool=["light"]),
         caller(pool={"light": "standard"}),
         secreted(None),
+        secreted("inherit"),
         secreted("inherited"),
         secreted({"TCC_CI_CLIENT_ID": SECRETS["TCC_CI_CLIENT_ID"]}),
         secreted({**SECRETS, "TCC_CI_CLIENT_ID": "${{ secrets.OTHER_CLIENT_ID }}"}),
@@ -974,6 +1027,86 @@ def test_a_malformed_protected_execution_call_hides_no_other_problem(called: obj
         f"tests.yml/unit: protected execution is called only at {CALL} with a class pool and the App secrets",
         "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event",
     ]
+
+
+CEILING = "tests.yml/unit: protected execution needs the caller to grant contents read"
+
+
+def granted(job: dict[str, object], workflow: dict[str, object]) -> list[str]:
+    called = caller()
+    called["jobs"]["unit"].update(job)
+    called.update(workflow)
+    return ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": called}, ACTORS)
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
+@pytest.mark.parametrize(
+    ("job", "workflow"),
+    [
+        ({}, {}),
+        ({"permissions": {"contents": "read"}}, {}),
+        ({"permissions": {"contents": "write"}}, {}),
+        ({"permissions": {"actions": "read", "contents": "read"}}, {}),
+        ({"permissions": "read-all"}, {}),
+        ({"permissions": "write-all"}, {}),
+        ({}, {"permissions": {"contents": "read"}}),
+        ({}, {"permissions": "read-all"}),
+    ],
+)
+def test_a_caller_granting_the_executor_profile_passes(job: dict[str, object], workflow: dict[str, object]) -> None:
+    assert granted(job, workflow) == []
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
+@pytest.mark.parametrize(
+    ("job", "workflow"),
+    [
+        ({"permissions": {}}, {}),
+        ({"permissions": {"actions": "read"}}, {}),
+        ({"permissions": {"contents": "none"}}, {}),
+        ({"permissions": {}}, {"permissions": {"contents": "read"}}),
+        ({}, {"permissions": {}}),
+        ({}, {"permissions": {"pull-requests": "write"}}),
+        ({"permissions": "none-all"}, {}),
+        ({"permissions": ["contents"]}, {}),
+    ],
+)
+def test_a_caller_below_the_executor_profile_is_red(job: dict[str, object], workflow: dict[str, object]) -> None:
+    assert granted(job, workflow) == [CEILING]
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
+def test_a_malformed_call_reports_its_shape_before_its_ceiling() -> None:
+    assert granted({"permissions": {}, "secrets": "inherit"}, {}) == [
+        f"tests.yml/unit: protected execution is called only at {CALL} with a class pool and the App secrets"
+    ]
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
+@pytest.mark.parametrize(
+    ("grant", "needed", "covered"),
+    [
+        (None, {"contents": "read"}, True),
+        (None, {"contents": "read", "packages": "read"}, True),
+        (None, {"actions": "read", "contents": "read"}, False),
+        (None, {"contents": "write"}, False),
+        ({}, {"contents": "read"}, False),
+        ({}, {}, True),
+        ({"contents": "read"}, {"contents": "read"}, True),
+        ({"contents": "write"}, {"contents": "read"}, True),
+        ({"contents": "read"}, {"contents": "write"}, False),
+        ({"contents": "write", "packages": "read"}, {"contents": "read", "packages": "write"}, False),
+        ({"contents": "read", "packages": "write"}, {"contents": "read", "packages": "write"}, True),
+        ({"contents": "admin"}, {"contents": "read"}, False),
+        ("read-all", {"actions": "read", "contents": "read"}, True),
+        ("read-all", {"contents": "write"}, False),
+        ("write-all", {"contents": "write", "packages": "write"}, True),
+        ("write", {"contents": "read"}, False),
+        (["contents"], {"contents": "read"}, False),
+    ],
+)
+def test_covers_grades_every_scope_at_its_level(grant: object, needed: dict[str, str], covered: bool) -> None:
+    assert ci_runner_trust.covers(grant, needed) is covered
 
 
 @pytest.mark.feature("runner-trust-executor-calls")
@@ -1316,7 +1449,7 @@ def test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list
         ("GITHUB_ACTOR", "the run names no actor or triggering actor"),
         ("GITHUB_TRIGGERING_ACTOR", "the run names no actor or triggering actor"),
         ("JOB_WORKFLOW_REF", f"the executor runs as an unnamed workflow, not {ci_runner_trust.EXECUTOR}"),
-        ("POOL", "pool '' is not light, standard or batch"),
+        ("POOL", "pool '' is not light, standard, batch or queue"),
         ("GH_TOKEN", "provenance could not be proven: PermissionError('the admission holds no App token')"),
     ],
 )

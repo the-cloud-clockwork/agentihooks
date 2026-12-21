@@ -37,12 +37,19 @@ EXECUTOR_CALL = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FI
 EXECUTOR_INPUTS = frozenset({"pool", "command"})
 EXECUTOR_SECRETS = ("TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY")
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
+DEFAULT_GRANT = {"contents": "read", "packages": "read"}
+LEVELS = {"read": 1, "write": 2}
 ORGANIZATION = "the-cloud-clockwork"
 REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
 APPS = {"agenticore-app[bot]": 265009420, "tcc-main-ci[bot]": 339839781}
 QUEUE_BOT = "github-merge-queue[bot]"
 PROTECTED = ("refs/heads/dev", "refs/heads/main")
-CLASS_POOLS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
+CLASS_POOLS = {
+    "light": "anton-oss-light",
+    "standard": "anton-oss",
+    "batch": "anton-oss-batch",
+    "queue": "anton-oss-queue",
+}
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
 HOSTED = "ubuntu-latest"
 CALL_BUDGET = 32
@@ -335,39 +342,95 @@ def _calls_executor(uses: str) -> bool:
     return uses.partition("@")[0].lower().endswith(f"/.github/workflows/{EXECUTOR_FILE}")
 
 
-def _executor_call(job: dict[Any, Any]) -> bool:
+def executor_call(job: dict[Any, Any]) -> bool:
+    from scripts.ci_executor import RECIPE_NAMES, recipe
+
     called = job.get("with")
     if job.get("uses") != EXECUTOR_CALL or not isinstance(called, dict):
         return False
     inputs = cast(dict[Any, Any], called)
-    secrets = {name: "${{ secrets." + name + " }}" for name in EXECUTOR_SECRETS}
-    return (
-        frozenset(inputs) == EXECUTOR_INPUTS
+    selected = inputs.get("recipe", "command")
+    if not (
+        frozenset(inputs) in (EXECUTOR_INPUTS, EXECUTOR_INPUTS | {"recipe"})
+        and isinstance(inputs["command"], str)
+        and isinstance(selected, str)
+        and selected in RECIPE_NAMES
         and inputs["pool"] in tuple(CLASS_POOLS)
-        and job.get("secrets") in ("inherit", secrets)
-    )
+    ):
+        return False
+    names = (*EXECUTOR_SECRETS, *sorted(recipe(selected).authority.secrets))
+    return job.get("secrets") == {name: "${{ secrets." + name + " }}" for name in names}
+
+
+def covers(granted: object, needed: Mapping[str, str]) -> bool:
+    if granted is None:
+        granted = DEFAULT_GRANT
+    if granted in ("read-all", "write-all"):
+        granted = {scope: str(granted).removesuffix("-all") for scope in needed}
+    if not isinstance(granted, dict):
+        return False
+    scopes = cast(dict[Any, Any], granted)
+    return all(LEVELS.get(str(scopes.get(scope)), 0) >= LEVELS[level] for scope, level in needed.items())
+
+
+def _call_problems(key: str, job: dict[Any, Any], inherited: object) -> list[str]:
+    from scripts.ci_executor import recipe
+
+    if not executor_call(job):
+        return [f"{key}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"]
+    needed = recipe(cast(dict[Any, Any], job["with"]).get("recipe", "command")).authority.permissions
+    if covers(job.get("permissions", inherited), needed):
+        return []
+    grant = ", ".join(f"{scope} {level}" for scope, level in sorted(needed.items()))
+    return [f"{key}: protected execution needs the caller to grant {grant}"]
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
     return _calls_executor(job.get("uses", "")) or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER
 
 
+def _undeclared_reads(file: str, workflow: dict[Any, Any], declared: Collection[str]) -> list[str]:
+    jobs = cast(dict[str, dict[Any, Any]], workflow.get("jobs") or {})
+    callers = [name for name, job in jobs.items() if _calls_executor(job.get("uses", ""))]
+    problems: list[str] = []
+    for name, job in jobs.items():
+        needs: Any = job.get("needs") or []
+        text = json.dumps(job, default=str)
+        for caller in [caller for caller in callers if caller in ([needs] if isinstance(needs, str) else needs)]:
+            quoted = re.escape(caller)
+            pattern = (
+                rf"needs(?:\.{quoted}|\[\s*'{quoted}'\s*\])\.outputs(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\[\s*'([^']*)'\s*\])"
+            )
+            problems += [
+                f"{file}/{name}: reads output {read} of {caller}, which the protected executor does not declare"
+                for read in ("".join(found) for found in re.findall(pattern, text))
+                if read not in declared
+            ]
+    return problems
+
+
 def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
+    from scripts.ci_executor import candidate_contract, is_candidate
+
     problems: list[str] = []
     if EXECUTOR_FILE in workflows:
         executor = dict(workflows[EXECUTOR_FILE])
         executor.pop("name", None)
         if True in executor:
             executor["on"] = executor.pop(True)
-        if executor != executor_contract():
+        if executor != executor_contract() and not is_candidate(executor):
             problems.append(
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
+    declared = candidate_contract()["on"]["workflow_call"]["outputs"]
+    for file, workflow in workflows.items():
+        problems += _undeclared_reads(file, workflow, declared)
     return problems + [
-        f"{file}/{name}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"
+        problem
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
-        if _calls_executor(job.get("uses", "")) and not _executor_call(job)
+        if _calls_executor(job.get("uses", ""))
+        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"))
     ]
 
 
@@ -536,7 +599,9 @@ def _refusal(source: Source, pool: str, api: Api, actors: Collection[str]) -> st
     if source.repository not in REPOSITORIES:
         return f"{source.repository or 'an unnamed repository'} is not a protected repository"
     if pool not in CLASS_POOLS:
-        return f"pool {pool!r} is not light, standard or batch"
+        return f"pool {pool!r} is not light, standard, batch or queue"
+    if pool == "queue" and source.event != "merge_group":
+        return "the queue pool requires merge group provenance"
     if not SHA.fullmatch(source.sha):
         return "the run names no full commit"
     try:

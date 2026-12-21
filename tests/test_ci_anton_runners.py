@@ -154,6 +154,10 @@ TARGET = {("gate-protected.yml", "grade")}
 
 # The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
+    ("executor-recipes-proof.yml", "admission"),
+    ("executor-recipes-proof.yml", "toolchain"),
+    ("executor-recipes-proof.yml", "comparison"),
+    ("executor-recipes-proof.yml", "composites"),
     ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),
@@ -166,6 +170,19 @@ CLASSED = {
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
     ("changelog.yml", "explain"),
+    ("protected-execution-fixture.yml", "admission"),
+    ("protected-execution-fixture.yml", "execute"),
+    ("protected-execution-fixture.yml", "execute_toolchain"),
+    ("protected-execution-fixture.yml", "execute_comparison"),
+    ("protected-execution-fixture.yml", "execute_composites"),
+    ("protected-execution-fixture.yml", "execute_state"),
+    ("protected-execution-fixture.yml", "execute_transfers"),
+    ("protected-execution-fixture.yml", "execute_registry"),
+    ("protected-execution-fixture.yml", "execute_credentials"),
+    ("protected-execution-fixture.yml", "execute_long"),
+    ("protected-execution-fixture.yml", "execute_coverage"),
+    ("protected-execution-fixture.yml", "execute_queue_check"),
+    ("protected-execution-proof.yml", "verify"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED

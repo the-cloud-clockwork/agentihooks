@@ -1,0 +1,21 @@
+{
+  "id": "protected-execution-permission-profiles",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2953",
+  "behaviour": "Protected execution runs each job under one of a finite set of minimum permission profiles that covers every public runner job, and refuses a caller whose permissions cannot grant the selected profile.",
+  "seam": "Protected execution profile and caller ceiling to effective token permissions.",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_the_installed_execution_token_is_read_only_and_holds_no_secret",
+    "tests/test_ci_runner_trust.py::test_a_caller_granting_the_executor_profile_passes",
+    "tests/test_ci_runner_trust.py::test_a_caller_below_the_executor_profile_is_red",
+    "tests/test_ci_runner_trust.py::test_a_malformed_call_reports_its_shape_before_its_ceiling",
+    "tests/test_ci_runner_trust.py::test_covers_grades_every_scope_at_its_level",
+    "tests/test_ci_execution_authority.py::test_the_profiles_are_the_finite_distinct_minimum_maps",
+    "tests/test_ci_execution_authority.py::test_every_public_job_authority_is_a_minimum_profile_with_catalogued_secrets",
+    "tests/test_ci_execution_authority.py::test_the_inventory_reads_each_public_job_profile_and_secrets",
+    "tests/test_ci_execution_authority.py::test_an_authority_names_a_profile_and_catalogued_secrets_only",
+    "tests/test_ci_execution_authority.py::test_a_recipe_call_needs_the_caller_to_grant_its_profile",
+    "tests/test_ci_execution_authority.py::test_the_authority_report_counts_the_live_workflows",
+    "tests/test_ci_execution_authority.py::test_the_authority_report_fails_on_an_unrepresented_job_or_executor"
+  ]
+}

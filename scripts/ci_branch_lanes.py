@@ -230,15 +230,19 @@ def dev_push_group(block: object, workflow: object) -> bool:
 
 
 def protected_executor(workflow: object) -> bool:
+    from scripts.ci_executor.digests import CANDIDATE_DIGEST
+
     shape = {"on" if key is True else key: value for key, value in mapping(workflow).items() if key != "name"}
     try:
         canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):
         return False
-    return hashlib.sha256(canonical.encode()).hexdigest() == EXECUTOR_DIGEST
+    return hashlib.sha256(canonical.encode()).hexdigest() in (EXECUTOR_DIGEST, CANDIDATE_DIGEST)
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
+    from scripts.ci_runner_trust import executor_call
+
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
     if protected_executor(workflow):
         return []
@@ -307,7 +311,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             and block == base_block
         ):
             continue
-        problem = lane_problem(block, cast(dict[Any, Any], workflow).get("name"))
+        problem = None if executor_call(job) else lane_problem(block, cast(dict[Any, Any], workflow).get("name"))
         if problem:
             found.append(f"job {name} {problem}")
     return found
