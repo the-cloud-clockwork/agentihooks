@@ -553,7 +553,9 @@ number the tick recorded only when the forge names none), and the finding is
 posted on each one, stored at that member pull request's own live head, not
 the group commit, so it is read the same way as any other pull's finding;
 only the first pull request's post counts toward the poster's task, so
-`swarm done` still needs one finding, not one per group member.
+`swarm done` still needs one finding, not one per group member. The finding
+attaches to each member's head at post time, which can be later than the
+head the group itself tested if a member moved since the group formed.
 
 ### Read or answer findings
 
