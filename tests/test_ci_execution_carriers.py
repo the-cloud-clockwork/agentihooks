@@ -73,6 +73,7 @@ def test_the_installed_executor_carries_every_carrier() -> None:
     planted = deepcopy(installed)
     planted["jobs"]["execute"]["runs-on"] = "anton-oss"
     assert not ci_executor.is_candidate(planted)
+    assert not ci_executor.is_candidate({**installed, "defaults": object()})
     if "execute_job" in installed["jobs"]:
         assert {"execute_" + name for name in ci_executor.CARRIERS} <= set(installed["jobs"])
         assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
@@ -137,9 +138,14 @@ def test_admission_refuses_a_context_without_a_job_or_a_bounded_budget(command: 
 def test_a_caller_bounded_budget_takes_no_event_alternative() -> None:
     from scripts.ci_executor.budgets import Budget
 
-    with pytest.raises(ValueError):
+    message = "A caller bounded budget takes its minutes from the admitted context alone"
+    with pytest.raises(ValueError, match=f"^{message}$"):
         Budget(120, merge_group=42, caller=True)
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        Budget(120, dev_push=90, caller=True)
     assert Budget(120, caller=True).resolve("pull_request", "") == 120
+    for name in ci_executor.CARRIERS:
+        assert ci_executor.recipe(name).budget == Budget(120, caller=True)
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
