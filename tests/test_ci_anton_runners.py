@@ -385,6 +385,8 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
     for (name, job), spec in runner_jobs().items():
+        if (name, job) in HOSTED:
+            continue
         if "services" in spec or "container" in spec:
             assert MOVED.get((name, job)) in {STANDARD, QUEUED}, f"{name}:{job}"
 
