@@ -5,7 +5,6 @@ from contextlib import contextmanager, nullcontext
 from typing import Any
 
 import pytest
-from redis.exceptions import ConnectionError
 
 from scripts.hive import auth, cli, daemon, hive_state, purge, registry
 
@@ -35,6 +34,8 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
 ) -> None:
     """The member's next beat after a purge refreshes through the hub, rewrites the settings it held rather than
     defaults, and reconnects so the daemon talks Redis on the refreshed credential."""
+    from redis.exceptions import ConnectionError
+
     refreshed: list[str] = []
 
     def refresh(environ: MutableMapping[str, str]) -> str:
