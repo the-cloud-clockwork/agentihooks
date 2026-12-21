@@ -56,6 +56,8 @@ See [one tick per machine and leftover tick reaping](swarm.md#one-tick-per-machi
 
 See [hives](hives.md) for joining machines, roles, placement, launches on a hive, failover and fencing, and [deployment modes](../reference/deployment-modes.md) for where the controller, ledger and Redis run.
 
+See [worker hive scheduling priority](hives.md#worker-hive-scheduling-priority) for PriorityClass configuration in full and hive only releases, per hive overrides, default behavior and scheduling troubleshooting.
+
 See [hive endpoint limits](hives.md#hive-endpoint-limits) for the hive endpoint request, handler and Redis time limits, the 503 it answers when Redis does not reply, and what a client does after it.
 
 See [what an admission reads](hives.md#what-an-admission-reads) for the narrow ledger reads an events hub admission makes instead of the whole export, the order of its local checks and the ledger's claim gate verdict, the tasks selection with its parameters and refusal, the timing marks of its `late:` line, guards and troubleshooting.
