@@ -1,12 +1,3 @@
-"""General job carriers for the protected executor.
-
-A carrier recipe runs one caller job as a local composite from the admitted commit: the reviewed dispatcher at
-.github/actions/protected-job selects the job composite under .github/jobs/<workflow>/<job> that the caller's JSON
-context names. Each carrier holds one permission profile, the named secrets its callers pass by exact reference and,
-for one carrier, the carried job services. The admission bounds the caller's minutes before any runner is allocated.
-Regenerate the dispatcher with --write.
-"""
-
 import json
 import re
 import sys
@@ -47,7 +38,6 @@ SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
 
 
 def minutes(command: str) -> int:
-    """The admitted minutes of one carried job context; refuse a context that names no job or no bounded budget."""
     try:
         context: object = json.loads(command)
     except ValueError as error:
@@ -73,8 +63,6 @@ def _declared(action: Mapping[str, Any], key: str) -> list[str]:
 
 
 def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) -> dict[str, Any]:
-    """The dispatcher composite that runs exactly the job composite its context names, with the secrets that job
-    declares and the declared outputs of whichever job ran."""
     names = sorted(jobs)
     ids = [_step_id(name) for name in names]
     if len(set(ids)) != len(ids) or any(not JOB.fullmatch(name) for name in names):
@@ -125,7 +113,6 @@ def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) 
 
 
 def discover(root: Path) -> dict[str, dict[str, Any]]:
-    """Every job composite under .github/jobs by its workflow and job name."""
     import yaml
 
     return {

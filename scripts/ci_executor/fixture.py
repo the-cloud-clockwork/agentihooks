@@ -100,7 +100,6 @@ def variable(job: str, key: str) -> str:
 
 
 def _ceiling() -> dict[str, str]:
-    """The least grant that covers every fixture job's own permissions, which a nested job may not exceed."""
     granted: dict[str, str] = {}
     for job in candidate_contract()["jobs"].values():
         for scope, level in job.get("permissions", {}).items():

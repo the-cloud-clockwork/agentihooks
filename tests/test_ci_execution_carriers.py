@@ -246,7 +246,7 @@ def test_a_modified_executor_or_caller_is_red(plant: str) -> None:
         ci_runner_trust.EXECUTOR_FILE: contract,
         "tests.yml": {"on": {"pull_request": {}}, "jobs": {"unit": caller}},
     }
-    assert not ci_executor.is_candidate(contract) or plant in ("local", "ref", "fork")
+    assert ci_executor.is_candidate(contract) is (plant in ("local", "ref", "fork"))
     assert ci_runner_trust.check(workflows, POLICY)
 
 
@@ -264,4 +264,4 @@ def test_the_executor_reaches_at_most_four_home_lab_labels() -> None:
     reachable = {*ci_runner_trust.CLASS_POOLS.values(), *ci_runner_trust.QUEUE_POOLS.values()}
     assert reachable == LABELS
     assert set(authority.ADMITTED_POOLS) == LABELS
-    assert len(LABELS) <= 4
+    assert len(authority.ADMITTED_POOLS) <= 4
