@@ -134,6 +134,9 @@ if (WORKFLOWS / "actions-storage.yml").exists():
     MOVED[("actions-storage.yml", "prune")] = LIGHT
 if (WORKFLOWS / "lab-check.yml").exists():
     MOVED[("lab-check.yml", "post")] = LIGHT
+MOVED[("runner-reachability.yml", "standard")] = STANDARD
+MOVED[("runner-reachability.yml", "light")] = LIGHT
+MOVED[("runner-reachability.yml", "batch")] = BATCH
 
 # These exchange a GitHub OIDC token, which the Anton runners have timed out fetching.
 if (WORKFLOWS / "hive-join.yml").exists():

@@ -48,6 +48,7 @@ LANE_USERS = {
     "changelog.yml",
     "lab-check.yml:post",
     "vm-release.yml",
+    "runner-reachability.yml",
     *DIRECT,
 }
 CALLED = {
