@@ -15,7 +15,7 @@ from scripts.events import nats, state, state_copy
 from scripts.events.config import CREDENTIALS_ENV, BusConfig
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
-from scripts.swarm import store
+from scripts.swarm import name_state, naming, store
 
 from . import nats_server
 
@@ -583,3 +583,47 @@ def test_the_cutover_command_reads_the_live_switch_in_cluster_and_refuses_when_i
         "routing: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0",
     ]
     assert _bus_value(url, "routing", "settings") == b'{"dummy": 1}'
+
+
+def _legacy_swarm(redis: Any) -> dict[str, dict[str, str]]:
+    registry = naming.NameRegistry(redis)
+    redis.hset(registry.key("codes"), "c0ffee", '{"swarm": "old", "ledger": "old", "repo": "/old"}')
+    redis.hset(registry.key("code-of"), "old", "c0ffee")
+    redis.hset(registry.key("seq", "c0ffee"), mapping={"engineer": "2"})
+    redis.hset(registry.key("seq", "beef00"), mapping={"ci": "7"})
+    rows: dict[str, dict[str, str]] = {}
+    for number in (1, 2):
+        name = naming.build("engineer", "c0ffee", number)
+        redis.rpush(registry.key("names", "c0ffee"), name)
+        rows[name] = dict(zip(naming.SPAWN_FIELDS, ("engineer", str(number), "c0ffee", "old", "s", str(number), "0")))
+        redis.hset(registry.key("name", name), mapping=rows[name])
+    redis.set(registry.key("alias", "engineer-old"), naming.build("engineer", "c0ffee", 1))
+    redis.sadd(registry.key("aliases-of", naming.build("engineer", "c0ffee", 1)), "engineer-old")
+    return rows
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_swarm_whose_names_live_only_in_the_legacy_keys_keeps_every_row_alias_and_counter_on_the_bus(
+    redis: Any, target: state_copy.NatsTarget, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = _legacy_swarm(redis)
+    RedisStateStore(redis, "names").create(name_state.state_key("seq", "c0ffee"), b'{"engineer": 3}')
+
+    assert state_copy.run(["names"], "apply", redis, target, {}) == 0
+    assert state_copy.run(["names"], "verify", redis, target, {}) == 0
+
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "names")
+    bus = nats.open_bus(BusConfig(backend="nats", url=url, provision=False))
+    try:
+        registry = naming.NameRegistry(redis)
+        registry.__dict__["names_state"] = name_state.NameState(redis, bus.state("names", fleet=True))
+        assert registry.names_state.legacy is None
+        assert registry.code_of("old") == "c0ffee"
+        assert registry.swarm("c0ffee") == {"swarm": "old", "ledger": "old", "repo": "/old"}
+        assert registry._seq("c0ffee") == {"engineer": 3}  # pyright: ignore[reportPrivateUsage]
+        assert registry._seq("beef00") == {"ci": 7}  # pyright: ignore[reportPrivateUsage]
+        assert registry.names("old") == [{"name": name, **(name_state.row(raw) or {})} for name, raw in rows.items()]
+        assert registry.resolve("engineer-old") == naming.build("engineer", "c0ffee", 1)
+        assert registry.aliases(naming.build("engineer", "c0ffee", 1)) == ["engineer-old"]
+    finally:
+        bus.close()

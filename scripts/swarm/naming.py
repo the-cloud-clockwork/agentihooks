@@ -494,6 +494,30 @@ class NameRegistry:
             rows.update({state_key("alias", old): name for old in olds})
         return rows
 
+    def legacy_rows(self, client: Any) -> dict[str, Any]:
+        """Every names key written before the names state store, each as the state key and value export gives it, so
+        a bus that never reads those keys keeps every swarm's codes, counters, name rows and aliases."""
+        rows: dict[str, Any] = {}
+        rows.update(
+            (state_key("codes", code), json.loads(raw)) for code, raw in client.hgetall(self.key("codes")).items()
+        )
+        rows.update((state_key("code-of", slug), code) for slug, code in client.hgetall(self.key("code-of")).items())
+        rows.update((state_key("seq", code), self._legacy_seq(code, client)) for code in self._parts(client, "seq"))
+        held = self._parts(client, "aliases-of")
+        rows.update(
+            (state_key("aliases-of", name), sorted(client.smembers(self.key("aliases-of", name)))) for name in held
+        )
+        names = self._parts(client, "name")
+        rows.update(zip((state_key("name", name) for name in names), self._legacy_names(client, names)))
+        olds = self._parts(client, "alias")
+        found = client.mget([self.key("alias", old) for old in olds]) if olds else []
+        rows.update(zip((state_key("alias", old) for old in olds), found))
+        return {key: value for key, value in rows.items() if value is not None}
+
+    def _parts(self, client: Any, kind: str) -> list[str]:
+        head = self.key(kind, "")
+        return [key.removeprefix(head) for key in client.scan_iter(match=f"{head}*")]
+
     def _seq(self, code: str) -> dict[str, int]:
         return self.names_state.get("seq", code, partial(self._legacy_seq, code)) or {}
 
