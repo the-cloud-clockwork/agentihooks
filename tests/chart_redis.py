@@ -5,8 +5,6 @@ import yaml
 from chart_secrets import containers, references
 
 URL_ENV = "AGENTIHOOKS_SWARM_REDIS_URL"
-# hive-join reads other members' keys and the state-copy cutover hook pages hive-credentials with HSCAN and
-# PTTL: both need the administrator credential no role grants.
 EXEMPT_ADMIN_SECRET_SUFFIXES = ("-hive-join", "-state-copy")
 ROLES = {
     ("StatefulSet", "-ledger"): "ledger",
