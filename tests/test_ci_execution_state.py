@@ -671,8 +671,10 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
     proof = workflows["protected-execution-proof.yml"]
     assert proof["on"] == {"workflow_dispatch": None, "push": {"branches": ["diffcheck/protected-execution-*"]}}
     calls = [name for name, job in proof["jobs"].items() if "uses" in job]
-    assert calls == ["state", "failed", "matrix", "skipped"]
+    assert calls == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
     assert proof["jobs"]["failed"]["needs"] == "state" and proof["jobs"]["matrix"]["needs"] == "failed"
+    assert [proof["jobs"][name]["needs"] for name in ("carrier", "stray", "overdue")] == ["matrix", "carrier", "stray"]
+    assert {proof["jobs"][name]["with"]["recipe"] for name in ("carrier", "stray", "overdue")} == {"job"}
     assert proof["jobs"]["skipped"]["if"] == "${{ false }}"
     assert proof["jobs"]["matrix"]["strategy"]["fail-fast"] is False
 
@@ -681,7 +683,7 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
 def test_the_proof_verify_step_reads_every_expected_observation() -> None:
     fixture = import_module("scripts.ci_executor.fixture")
     verify = fixture.workflows()["protected-execution-proof.yml"]["jobs"]["verify"]
-    assert verify["needs"] == ["state", "failed", "matrix", "skipped"]
+    assert verify["needs"] == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
     assert verify["if"] == "${{ !cancelled() }}"
     env = verify["steps"][-1]["env"]
     for job, key in fixture.EXPECTED:
@@ -714,6 +716,12 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         ("matrix", "legs"): "pass",
         ("skipped", "result"): "skipped",
         ("skipped", "legs"): "",
+        ("carrier", "result"): "success",
+        ("carrier", "forwarded"): "admitted context",
+        ("carrier", "collected"): "admitted context",
+        ("carrier", "hit"): "true",
+        ("stray", "result"): "failure",
+        ("overdue", "result"): "failure",
     }
     observed = {fixture.variable(job, key): value for (job, key), value in fixture.EXPECTED.items()}
     assert fixture.verify(observed) == []

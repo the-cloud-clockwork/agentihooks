@@ -928,7 +928,13 @@ def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
         if name != "admission"
     }
     privileged = sorted(name for name, value in held.items() if value is None or value.privileged)
-    assert privileged == ["execute_credentials", "execute_registry"]
+    assert privileged == sorted(
+        [
+            "execute_credentials",
+            "execute_registry",
+            *("execute_" + name for name, held in ci_executor.CARRIERS.items() if held.privileged),
+        ]
+    )
     for name in privileged:
         selection = "${{ needs.admission.outputs.recipe == '" + name.removeprefix("execute_") + "' }}"
         assert contract["jobs"][name]["if"] == authority.guard(selection)

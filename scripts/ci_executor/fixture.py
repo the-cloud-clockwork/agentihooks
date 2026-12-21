@@ -99,8 +99,22 @@ def variable(job: str, key: str) -> str:
     return "OBSERVED_" + re.sub(r"[^A-Za-z0-9]", "_", f"{job}_{key}").upper()
 
 
+def _ceiling() -> dict[str, str]:
+    """The least grant that covers every fixture job's own permissions, which a nested job may not exceed."""
+    granted: dict[str, str] = {}
+    for job in candidate_contract()["jobs"].values():
+        for scope, level in job.get("permissions", {}).items():
+            if granted.get(scope) != "write":
+                granted[scope] = level
+    return dict(sorted(granted.items()))
+
+
 def _call(recipe: str, command: str) -> dict[str, Any]:
-    return {"uses": f"./.github/workflows/{FIXTURE}", "with": {"pool": "light", "recipe": recipe, "command": command}}
+    return {
+        "permissions": _ceiling(),
+        "uses": f"./.github/workflows/{FIXTURE}",
+        "with": {"pool": "light", "recipe": recipe, "command": command},
+    }
 
 
 def proof_workflow() -> dict[str, Any]:
