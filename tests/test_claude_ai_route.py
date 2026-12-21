@@ -426,6 +426,7 @@ def test_the_launch_report_is_rehomed_to_the_standalone_home(rendered, monkeypat
 def test_a_validated_report_from_an_earlier_launch_skips_the_rehome(
     rendered: Path,
     monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
     executed: list[tuple[str, list[str], dict[str, str]]],
     tmp_path: Path,
 ) -> None:
