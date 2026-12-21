@@ -200,7 +200,7 @@ def test_the_review_command_prints_one_document_per_pull_request_of_a_group(
     assert [(item.by, item.task) for posted in kept for item in posted.findings] == [(REVIEWER, "r1")] * 2
 
 
-@pytest.mark.feature("review-queue-group-read")
+@pytest.mark.feature("review-queue-group-read-same-key")
 def test_a_group_post_is_found_and_marked_through_a_member_pull_request_url() -> None:
     found = _grouped()
     posted = record.post_group(found, SLUG, GroupForge(), LINK, REVIEWER, "r1", ["First"])
@@ -213,7 +213,7 @@ def test_a_group_post_is_found_and_marked_through_a_member_pull_request_url() ->
     assert record.read(found, SLUG, pull, "head7") == marked
 
 
-@pytest.mark.feature("review-queue-group-read")
+@pytest.mark.feature("review-queue-group-read-same-key")
 def test_the_review_read_command_finds_and_marks_a_group_posted_finding(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
