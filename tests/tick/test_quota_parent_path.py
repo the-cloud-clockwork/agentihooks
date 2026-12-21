@@ -174,6 +174,21 @@ def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_legacy_quota_runtime_with_an_ended_deadline_applies_nothing(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply = Mock(side_effect=AssertionError("applied after the deadline"))
+    monkeypatch.setattr(capacity, "apply", apply)
+    deadline = Deadline(0.0, clock=lambda: 0.0)
+
+    with pytest.raises(cpu_worker.Expired, match="^quota snapshot deadline ended$"):
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, SimpleNamespace(), 1000, deadline)
+
+    apply.assert_not_called()
+    assert parent.events == []
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "config", "panic"])
 @pytest.mark.parametrize("active_panic", [False, True])
 def test_changed_quota_authority_discards_reply_without_parent_application(

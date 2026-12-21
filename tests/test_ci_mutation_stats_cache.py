@@ -1426,7 +1426,8 @@ def test_stored_statistics_count_a_missing_pointer_and_a_failed_check(tmp_path: 
     assert cache.misses == {"no pointer": 1, "check": 1}
 
 
-def test_stored_statistics_keep_each_input_map_and_dependency_list_once(tmp_path):
+@pytest.mark.parametrize("vanished", ["dependencies", "inputs"])
+def test_stored_statistics_keep_each_input_map_and_dependency_list_once(tmp_path: Path, vanished: str) -> None:
     import hashlib
     import json
 
@@ -1450,7 +1451,8 @@ def test_stored_statistics_keep_each_input_map_and_dependency_list_once(tmp_path
     assert all("module.py" not in json.dumps(record) for record in stored)
     reader = StoredStats(root, folder, {"inventory": ["module.py"]}, {})
     assert reader.load(paths[0])["dependencies"] == {paths[0]: ["module.py"]}
-    next(folder.glob(f"*{SHARED}")).unlink()
+    shared = json.dumps(["module.py"] if vanished == "dependencies" else inputs)
+    next(path for path in folder.glob(f"*{SHARED}") if path.read_text() == shared).unlink()
     assert reader.load(paths[1]) is None
     assert reader.misses == {"no inputs": 1}
 

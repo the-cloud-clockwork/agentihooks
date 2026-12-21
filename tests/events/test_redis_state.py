@@ -100,3 +100,30 @@ def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
     assert doc is not None and doc.value == b"second"
     assert client.get("fixture:state:probe:revision") == str(latest)
     assert client.llen("fixture:state:probe:history:doc") == 2
+
+
+@pytest.mark.parametrize("deadline", [1.0, float("inf")])
+def test_a_write_that_keeps_losing_its_watch_stops_at_the_first_loss_once_a_deadline_is_set(deadline: float) -> None:
+    import fakeredis
+
+    from scripts.events.bus import StateConflict
+    from scripts.events.redis_state import WRITE_TRIES
+    from scripts.events.state import WRITE_DEADLINE
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    races: list[bytes] = []
+
+    def racing(value: bytes) -> bytes:
+        races.append(value)
+        client.incr("fixture:state:probe:revision")
+        return value
+
+    states = RedisStateStore(client, "probe", prefix="fixture", projection=racing)
+    token = WRITE_DEADLINE.set(deadline)
+    try:
+        with pytest.raises(StateConflict, match=r"^state key 'doc' kept changing$"):
+            states.create("doc", b"1")
+    finally:
+        WRITE_DEADLINE.reset(token)
+    assert races == [b"1"] * (WRITE_TRIES if deadline == float("inf") else 1)
+    assert client.hget("fixture:state:probe:current", "doc") is None

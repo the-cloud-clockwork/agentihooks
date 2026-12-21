@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
+from scripts.scheduler.core import Scheduler
 from tests.scheduler import leases
 
 pytestmark = pytest.mark.unit
@@ -224,3 +225,24 @@ def test_start_retries_a_concurrent_entry_update(monkeypatch, scheduler):
     assert timer.state == "active"
     assert timer.record["started_at"] == 100
     assert scheduler.run_due(now=101) == 1
+
+
+def test_a_change_that_outlasts_its_deadline_is_never_written(
+    monkeypatch: pytest.MonkeyPatch, scheduler: Scheduler
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.events.bus import StateConflict
+    from scripts.scheduler import core
+
+    clock = [0.0]
+    monkeypatch.setattr(core, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def slow(document: dict) -> str:
+        document["entries"]["late"] = {"state": "ready"}
+        clock[0] = float(core.CHANGE_SECONDS)
+        return "changed"
+
+    with pytest.raises(StateConflict, match=r"^scheduler state '.+' kept changing$"):
+        scheduler.change(slow)
+    assert scheduler.document() == {"entries": {}, "retired": {}}
