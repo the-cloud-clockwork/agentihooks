@@ -41,7 +41,7 @@ from scripts.dep_manifest import changes as recorded_changes
 # Upper quartile of measured worker seconds per mutant; stored test timings did not predict the cost.
 MUTANT_SECONDS = 5.6
 WORKERS = 4
-BATCH_RUNNERS = 1
+BATCH_RUNNERS = 12
 MAX_RUNNER_WAVES = 4
 MAX_SHARD_CEILING = BATCH_RUNNERS * MAX_RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
