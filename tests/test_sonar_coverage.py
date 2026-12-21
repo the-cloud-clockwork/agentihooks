@@ -194,6 +194,7 @@ def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
 def test_pr_sonar_and_dev_analysis_both_stay_off_the_light_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
     assert classes["test.yml/sonar"] == "standard"
+    assert classes["test.yml/sonar-prepare"] == "standard"
     assert classes["test.yml/sonar-after-unit"] == "standard"
 
 

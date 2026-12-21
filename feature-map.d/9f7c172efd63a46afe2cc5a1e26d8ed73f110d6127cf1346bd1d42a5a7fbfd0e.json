@@ -2,7 +2,7 @@
   "id": "pr-sonar-acquires-runner-after-unit-coverage",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-sonar-after-unit",
-  "behaviour": "Pull request coverage carry runs after collect beside the unit producers on a light runner. The final Sonar job requests a standard runner after full and selected unit coverage producers and preparation finish, rejects failed preparation or a missing completion marker, and permits the inactive producer to skip while preserving analysis after a producer failure. Empty carry is valid only with its completion marker. Dev analysis keeps its standard pool and original reporting budget.",
+  "behaviour": "Pull request coverage carry runs after collect beside the unit producers on the same runner pool as the final Sonar job, which requests a standard runner after full and selected unit coverage producers and preparation finish, rejects failed preparation or a missing completion marker, and permits the inactive producer to skip while preserving analysis after a producer failure. Empty carry is valid only with its completion marker. Dev analysis keeps its standard pool and original reporting budget.",
   "seam": "The Tests workflow sonar-prepare and sonar job dependencies, protected base carry, prepared coverage artifact, explicit status conditions and classified runner route",
   "tests": [
     "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
