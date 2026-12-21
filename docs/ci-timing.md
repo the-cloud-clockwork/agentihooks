@@ -1928,6 +1928,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Ledger server load | `ledger-load.yml` | runs under its own name |
 | Lost runner | `lost-runner.yml` | every run |
 | Queue retry | `queue-retry.yml`, job `retry` | every run, at most five minutes; queued pulls resume after dequeue |
+| Runner reachability | `runner-reachability.yml` | every run except a push to `dev` |
 | Startup stages | `startup-stages.yml` | `workflow_dispatch` runs |
 | Swarm container smoke | `swarm-smoke.yml` | runs under its own name |
 | Swarm worker image | `swarm-node-image.yml` | `workflow_dispatch` runs |
