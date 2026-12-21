@@ -343,7 +343,9 @@ def update(
     return record
 
 
-def undrain_claimed(client: Any, hive_id: str, owner: str, reason: str, still: Callable[[dict[str, Any]], bool]) -> bool:
+def undrain_claimed(
+    client: Any, hive_id: str, owner: str, reason: str, still: Callable[[dict[str, Any]], bool]
+) -> bool:
     """Lifts a hive's drain and records who lifted it and why, only while ``still`` holds for the record the write
     lands on; a race that redrains the hive first is seen by a retried ``still`` and leaves that redrain in place."""
     lifted: list[bool] = [False]
