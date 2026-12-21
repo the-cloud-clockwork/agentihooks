@@ -8,54 +8,47 @@ replicas: {{ $replicas }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
-    maxSurge: 1
-    maxUnavailable: 1
+    maxSurge: {{ int .Values.api.rollout.maxSurge }}
+    maxUnavailable: {{ int .Values.api.rollout.maxUnavailable }}
 {{- end }}
 
 # ruleid: feature-api-single-replica-rollout
 replicas: {{ $replicas }}
-{{- if ne $replicas 1 }}
-strategy:
-  type: RollingUpdate
-  rollingUpdate:
-    maxSurge: 1
-    maxUnavailable: 0
-{{- end }}
-
-# ruleid: feature-api-single-replica-rollout
-replicas: {{ $replicas }}
-strategy:
-  type: RollingUpdate
-  rollingUpdate:
-    maxSurge: 1
-    maxUnavailable: 0
-
-# ruleid: feature-api-single-replica-rollout
-replicas: {{ $replicas }}
-{{- if eq $replicas 1 }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
     maxSurge: 0
     maxUnavailable: 1
-{{- end }}
 
 # ruleid: feature-api-single-replica-rollout
 replicas: {{ $replicas }}
-{{- if eq $replicas 1 }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
-    maxSurge: 0
+    maxSurge: 1
     maxUnavailable: 0
-{{- end }}
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: {{ int .Values.api.rollout.maxUnavailable }}
+    maxUnavailable: {{ int .Values.api.rollout.maxSurge }}
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: {{ .Values.api.rollout.maxSurge }}
+    maxUnavailable: {{ .Values.api.rollout.maxUnavailable }}
 
 # ok: feature-api-single-replica-rollout
 replicas: {{ $replicas }}
-{{- if eq $replicas 1 }}
 strategy:
   type: RollingUpdate
   rollingUpdate:
-    maxSurge: 1
-    maxUnavailable: 0
-{{- end }}
+    maxSurge: {{ int .Values.api.rollout.maxSurge }}
+    maxUnavailable: {{ int .Values.api.rollout.maxUnavailable }}
+selector: {}

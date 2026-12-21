@@ -103,7 +103,10 @@ ledger:
 
 api:
   enabled: false
-  replicas: 1
+  replicas: 2
+  rollout:
+    maxSurge: 0
+    maxUnavailable: 1
   affinity: {}
   tolerations: []
   priorityClassName: ""
@@ -111,7 +114,7 @@ api:
   env: {}
   secretEnv: []
   podDisruptionBudget:
-    enabled: false
+    enabled: true
     maxUnavailable: 1
   publicRoute:
     host: ""

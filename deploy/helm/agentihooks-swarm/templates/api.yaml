@@ -60,13 +60,11 @@ metadata:
     app.kubernetes.io/component: api
 spec:
   replicas: {{ $replicas }}
-  {{- if eq $replicas 1 }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-  {{- end }}
+      maxSurge: {{ int .Values.api.rollout.maxSurge }}
+      maxUnavailable: {{ int .Values.api.rollout.maxUnavailable }}
   selector:
     matchLabels:
       {{- include "swarm.selector" (dict "root" . "component" "api") | nindent 6 }}

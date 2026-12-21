@@ -8,10 +8,9 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 MUTANTS = (
-    ("singleton-condition", "rollout_spec_problems", 'spec.get("replicas") == 1', 'spec.get("replicas") != 1'),
     ("strategy-type", "rollout_spec_problems", '"type": "RollingUpdate"', '"type": "Recreate"'),
-    ("zero-surge", "rollout_spec_problems", '"maxSurge": 1', '"maxSurge": 0'),
-    ("positive-unavailable", "rollout_spec_problems", '"maxUnavailable": 0', '"maxUnavailable": 1'),
+    ("positive-surge", "rollout_spec_problems", '"maxSurge": 0', '"maxSurge": 1'),
+    ("zero-unavailable", "rollout_spec_problems", '"maxUnavailable": 1', '"maxUnavailable": 0'),
     (
         "accept-booleans",
         "rollout_spec_problems",
@@ -19,16 +18,9 @@ MUTANTS = (
         "",
     ),
     (
-        "accept-singleton-fault",
+        "accept-strategy-fault",
         "rollout_spec_problems",
-        'return [f"{label} singleton strategy is {strategy}, expected numeric one surge and zero unavailable"]',
-        "return []",
-    ),
-    ("accept-multiple-strategy", "rollout_spec_problems", 'elif "strategy" in spec:', "elif False:"),
-    (
-        "accept-multiple-fault",
-        "rollout_spec_problems",
-        'return [f"{label} multiple replica strategy must be absent"]',
+        'return [f"{label} rollout strategy is {strategy}, expected numeric zero surge and one unavailable"]',
         "return []",
     ),
     ("omit-third-replica", "rollout_problems", "(1, 2, 3)", "(1, 2)"),

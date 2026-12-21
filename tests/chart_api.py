@@ -67,13 +67,10 @@ def env_values(workload: dict) -> dict[str, str | None]:
 
 
 def rollout_spec_problems(label: str, spec: dict) -> list[str]:
-    if spec.get("replicas") == 1:
-        expected = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
-        strategy = spec.get("strategy", {})
-        if strategy != expected or any(type(value) is not int for value in strategy["rollingUpdate"].values()):
-            return [f"{label} singleton strategy is {strategy}, expected numeric one surge and zero unavailable"]
-    elif "strategy" in spec:
-        return [f"{label} multiple replica strategy must be absent"]
+    expected = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
+    strategy = spec.get("strategy", {})
+    if strategy != expected or any(type(value) is not int for value in strategy["rollingUpdate"].values()):
+        return [f"{label} rollout strategy is {strategy}, expected numeric zero surge and one unavailable"]
     return []
 
 
@@ -248,12 +245,11 @@ def mirror_problems(chart: str) -> list[str]:
 
 def budget_problems(chart: str) -> list[str]:
     found = []
-    budget = ["--set", "api.podDisruptionBudget.enabled=true"]
-    pair = ["--set", "api.replicas=2"]
+    unbudgeted = ["--set", "api.podDisruptionBudget.enabled=false"]
     for label, extra, replicas, budgeted in (
-        ("one api replica with a disruption budget", budget, 1, False),
-        ("two api replicas without a disruption budget", pair, 2, False),
-        ("two api replicas with a disruption budget", [*pair, *budget], 2, True),
+        ("the default api", [], 2, True),
+        ("one api replica with a disruption budget", ["--set", "api.replicas=1"], 1, False),
+        ("two api replicas without a disruption budget", unbudgeted, 2, False),
     ):
         result = render(chart, *ENABLED, *extra)
         docs = {} if result.returncode else named(result.stdout, API)
