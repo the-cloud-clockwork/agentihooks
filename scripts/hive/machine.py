@@ -170,6 +170,10 @@ def saved_machines(run: Callable[..., subprocess.CompletedProcess[str]]) -> dict
     return {saved["label"]: saved for saved in _listed(run)}
 
 
+def targets(run: Callable[..., subprocess.CompletedProcess[str]]) -> dict[str, str]:
+    return {saved["label"]: saved["target"] for saved in _listed(run)}
+
+
 def removed(redis: "Redis") -> dict[str, str]:
     return hive_state.read(hive_state.records(redis, "machines"), "removed-machines") or {}
 
