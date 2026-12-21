@@ -127,7 +127,7 @@ def proof_workflow() -> dict[str, Any]:
     }
     legs = [{"leg": leg, "command": command} for leg, command in LEGS.items()]
     checkout = {
-        "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_runner_trust.py\n/scripts/ci_executor/\n",
+        "sparse-checkout": "/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_runner_trust.py\n/scripts/ci_executor/\n",
         "sparse-checkout-cone-mode": False,
         "persist-credentials": False,
     }

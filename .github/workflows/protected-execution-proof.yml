@@ -133,6 +133,8 @@ jobs:
       with:
         sparse-checkout: '/scripts/__init__.py
 
+          /scripts/gh_config.py
+
           /scripts/ci_runner_trust.py
 
           /scripts/ci_executor/
