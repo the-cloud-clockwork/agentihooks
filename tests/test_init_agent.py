@@ -936,7 +936,7 @@ def test_the_shell_left_after_the_agent_exits_drops_the_agent_name(tmp_path):
 
 
 @pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
-def test_the_shell_left_after_the_agent_exits_drops_the_profile_report_and_profile(tmp_path):
+def test_the_shell_left_after_the_agent_exits_drops_the_profile_report_and_profile(tmp_path: Path):
     launcher, _ = init_agent._write_launcher(
         tmp_path,
         "smoke",

@@ -174,7 +174,8 @@ def test_the_launcher_keeps_every_argument_literal_and_records_its_process(tmp_p
     assert f"if cd -- {shlex.quote('/work dir')}; then" in lines
     assert any("run_program" in line and shlex.quote(str(tmp_path / "pid file")) in line for line in lines)
     assert lines[-1] == "exec /bin/bash -l"
-    assert shlex.split(lines[-3].removesuffix(" || true"))[-len(argv) :] == list(argv)
+    runner = next(line for line in lines if "run_program" in line)
+    assert shlex.split(runner.removesuffix(" || true"))[-len(argv) :] == list(argv)
 
 
 @pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")

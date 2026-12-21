@@ -40,13 +40,13 @@ def _restored(number: int, copy: Mapping[str, str]) -> None:
 
 def _home(environ: Mapping[str, str], number: int) -> Path:
     name = aicode_tokens.slug(environ.get("AGENTIHOOKS_AGENT_NAME") or f"pid-{os.getpid()}")
-    source = claude_home(environ)
     with login._locked(Path(login.hooks_config.AGENTIHOOKS_HOME) / FOLDER / name) as folder:
-        target = login._rebuild(folder, source, LINKED)
+        target = login._rebuild(folder, claude_home(environ), LINKED)
         account = login._read(login.home(number) / login.CONFIG).get(login.ACCOUNT)
         login._write(target / login.CONFIG, {**login._read(claude_json(environ)), login.ACCOUNT: account})
-    if environ.get(binding.REPORT) and (source / binding.FILE).is_file():
-        binding.rehome(Path(environ[binding.REPORT]), target)
+    report = environ.get(binding.REPORT)
+    if report and binding.pending(Path(report)):
+        binding.rehome(Path(report), target)
     return target
 
 
