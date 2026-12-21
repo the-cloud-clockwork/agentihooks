@@ -1,3 +1,5 @@
+"""Tests for the terminal colour helpers."""
+
 import io
 import sys
 
