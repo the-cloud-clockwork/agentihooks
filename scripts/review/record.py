@@ -262,10 +262,9 @@ def post_group(
     if url.rstrip("/") != f"{group.repository}/commit/{head}":
         raise SwarmError(f"merge queue group {head} belongs to {group.repository}, not {url}")
     pulls = tuple(f"{group.repository}/pull/{number}" for number in _numbers(forge, group))
-    for pull in pulls:
-        _head(forge, pull)
+    heads = tuple(_head(forge, pull) for pull in pulls)
     who = Who(name=by, swarm=slug, task=task)
     return tuple(
-        _post_pull(store, forge, Record(pull, head), who, cleaned, "" if index else task)
-        for index, pull in enumerate(pulls)
+        _post_pull(store, forge, Record(pull, pull_head), who, cleaned, "" if index else task)
+        for index, (pull, pull_head) in enumerate(zip(pulls, heads))
     )

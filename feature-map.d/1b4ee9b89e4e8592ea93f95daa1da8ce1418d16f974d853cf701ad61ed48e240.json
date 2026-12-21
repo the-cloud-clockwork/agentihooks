@@ -1,0 +1,11 @@
+{
+  "id": "review-queue-group-read-same-key",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2935",
+  "behaviour": "A finding scripts.review.record.post_group posts on a merge queue group commit is stored at each member pull request's own live head, the same key review read resolves for that pull request, so the finding is found and can be marked through the member pull request's own url.",
+  "seam": "scripts/review/record.py:post_group",
+  "tests": [
+    "tests/review/test_record_group.py::test_a_group_post_is_found_and_marked_through_a_member_pull_request_url",
+    "tests/review/test_record_group.py::test_the_review_read_command_finds_and_marks_a_group_posted_finding"
+  ]
+}
