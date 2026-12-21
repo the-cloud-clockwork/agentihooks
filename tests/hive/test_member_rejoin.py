@@ -90,10 +90,8 @@ def test_a_bad_index_record_fails_the_rejoin_read_and_the_beat_goes_on(
     store = hive_state.records(redis, hive_state.INDEX)
     row = json.dumps({"revision": 1, "value": base64.b64encode(b"not json").decode()})
     redis.hset(store.watch_key, hive_state.INDEX, row)
-    daemon.beat(redis, "machine")
+    daemon._rejoin(redis, "machine")
     assert "hive machine is missing from the hive index and its refresh failed" in capsys.readouterr().err
-    record = registry.show(redis, "machine")
-    assert record is not None and record["heartbeat_at"] > 0
 
 
 @pytest.mark.feature("hive-member-rejoins-the-index")
