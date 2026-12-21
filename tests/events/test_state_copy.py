@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import nats as nats_py
 import pytest
 from nats import errors as nats_errors
@@ -40,6 +39,8 @@ def target(url: str) -> Iterator[state_copy.NatsTarget]:
 
 @pytest.fixture
 def redis() -> Any:
+    import fakeredis
+
     return fakeredis.FakeRedis(decode_responses=True)
 
 
