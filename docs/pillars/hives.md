@@ -5950,6 +5950,8 @@ a <budget>s rollout; no lease was taken`, so the SyncFail hook runs. A retried a
 Lease checks the same room: once it has none it frees the Lease as the SyncFail hook does and fails with `...; the held
 lease was freed`. Either failure exits with code 75, which the Job's `podFailurePolicy` turns into a failed Job at
 once, so a closed window costs one pod per sync attempt; any other failure still retries up to 3 times inside the Job.
+A hook image older than this exit code exits 1 instead and still takes those retries. With a `podFailurePolicy`,
+Kubernetes replaces an evicted or deleted acquire pod only once that pod has ended, not while it is terminating.
 The failed Job is deleted by the next sync attempt or 3600 seconds after it ended. The failed sync is not retried by
 the chart; the hive Application's own sync retry policy decides when it runs again. The acquire waits out the cool off inside the same window before it checks room, so a window
 without overrun shorter than the budget plus `coolOffSeconds` fails the render with

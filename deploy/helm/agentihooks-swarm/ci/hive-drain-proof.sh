@@ -227,7 +227,8 @@ fi
 printf 'the replacement hive serves and the release job freed the roll lease\n'
 
 kubectl delete job "$release-rollout-acquire" --wait=true
-rollout_objects acquire --set 'workers.rollout.syncWindow.schedule=0 0 29 2 *' --set workers.rollout.syncWindow.duration=1h \
+closed_month=$((($(date -u +%-m) + 5) % 12 + 1))
+rollout_objects acquire --set "workers.rollout.syncWindow.schedule=0 0 1 $closed_month *" --set workers.rollout.syncWindow.duration=1h \
   | kubectl apply -f -
 if ! kubectl wait --for=condition=failed "job/$release-rollout-acquire" --timeout 3m; then
   kubectl logs "job/$release-rollout-acquire" --tail 50 || true
