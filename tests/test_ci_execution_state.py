@@ -658,7 +658,11 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
 def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
     fixture = import_module("scripts.ci_executor.fixture")
     workflows = fixture.workflows()
-    assert list(workflows) == ["protected-execution-fixture.yml", "protected-execution-proof.yml"]
+    assert list(workflows) == [
+        "protected-execution.yml",
+        "protected-execution-fixture.yml",
+        "protected-execution-proof.yml",
+    ]
     for name, workflow in workflows.items():
         text = (ROOT / ".github/workflows" / name).read_text()
         loaded = yaml.safe_load(text)
@@ -756,7 +760,7 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
 @pytest.mark.feature("protected-execution-step-state")
 def test_the_fixture_writer_regenerates_both_workflows(tmp_path: Path) -> None:
     fixture = import_module("scripts.ci_executor.fixture")
-    names = ["protected-execution-fixture.yml", "protected-execution-proof.yml"]
+    names = ["protected-execution.yml", "protected-execution-fixture.yml", "protected-execution-proof.yml"]
     assert fixture.write(tmp_path) == [tmp_path / name for name in names]
     for name, workflow in fixture.workflows().items():
         assert (tmp_path / name).read_text() == fixture.text(workflow)
