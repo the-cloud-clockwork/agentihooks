@@ -139,6 +139,7 @@ def test_a_write_failure_after_the_heartbeat_keeps_the_connection(
     monkeypatch.setattr(daemon, "fence", Mock(return_value=False))
     monkeypatch.setattr(daemon, "observe", Mock(return_value={"slots": [], "interactive": {}, "repos": []}))
     monkeypatch.setattr(daemon, "adopt_caps", Mock())
+    monkeypatch.setattr(daemon, "_rejoin", Mock())
     monkeypatch.setattr(daemon.registry, "join", join)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     with pytest.raises(KeyboardInterrupt):
