@@ -550,10 +550,10 @@ before it posts. A release tag link
 merge queue group commit link (`.../commit/<sha>`) asks the forge for the
 pull requests merged into that commit (falling back to the one pull request
 number the tick recorded only when the forge names none), and the finding is
-posted on each one, with the group's own record printed as one record per
-member pull request; only the first pull request's post counts toward the
-poster's task, so `swarm done` still needs one finding, not one per group
-member.
+posted on each one, stored at that member pull request's own live head, not
+the group commit, so it is read the same way as any other pull's finding;
+only the first pull request's post counts toward the poster's task, so
+`swarm done` still needs one finding, not one per group member.
 
 ### Read or answer findings
 
@@ -574,13 +574,9 @@ agentihooks review read https://github.com/<owner>/<repo>/pull/<n> --slug <slug>
 | Own findings | A reviewer cannot mark its own findings: `a reviewer cannot mark its own findings read: <ids>`. |
 
 `read` takes a release tag link the same way `post` does, resolving it to the
-released pull request first. It takes no merge queue group commit link, and a
-group post's per-member findings cannot be read through the member pull
-request's own url either: `post` stores them under the group's own commit
-head, but `read` resolves the pull request's current live head, which is a
-different commit, and finds nothing there. Until this is fixed, read a merge
-queue group's findings from the record store directly, keyed by the member
-pull request's url and the group's commit head.
+released pull request first. It takes no merge queue group commit link: a
+group post's per-member findings are stored at each member pull request's own
+live head, so read them the normal way, on that pull request's own url.
 
 A push after the review moves the head. The findings stay on the old head's
 record, `read` then answers `no review on head <new sha>`, and the old
