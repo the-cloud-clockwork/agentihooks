@@ -5,6 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci_executor import is_candidate
+from scripts.ci_runner_trust import ADMITTED_RUNNER, EXECUTOR_FILE
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 TRUSTED = (
@@ -184,6 +187,7 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
     ("protected-execution-proof.yml", "verify"),
+    (EXECUTOR_FILE, "admission"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
@@ -205,12 +209,21 @@ if "install-smoke" in workflows()["test.yml"]["jobs"]:
     MOVED[("test.yml", "install-smoke")] = LIGHT
 
 
+ADMITTED = {
+    (name, job)
+    for name, workflow in workflows().items()
+    if name == EXECUTOR_FILE and is_candidate(workflow)
+    for job, spec in workflow["jobs"].items()
+    if spec["runs-on"] == ADMITTED_RUNNER
+}
+
+
 def runner_jobs():
     return {
         (name, job): spec
         for name, workflow in workflows().items()
         for job, spec in workflow["jobs"].items()
-        if "uses" not in spec
+        if "uses" not in spec and (name, job) not in ADMITTED
     }
 
 

@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from scripts import ci_executor, ci_runner_trust
-from scripts.ci_executor import authority
+from scripts.ci_executor import authority, fixture
 
 pytestmark = pytest.mark.unit
 
@@ -144,6 +144,21 @@ def test_repository_workflows_are_graded():
 
     root = Path(__file__).resolve().parents[1]
     assert ci_runner_trust.main(["--root", str(root)]) == 0
+
+
+@pytest.mark.feature("protected-execution-installed-candidate")
+def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
+    root = Path(__file__).resolve().parents[1]
+    folder = root / ".github/workflows"
+    text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
+    assert text == fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
+    assert ci_executor.is_candidate(yaml.safe_load(text))
+    workflows = {
+        path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
+        for path in folder.iterdir()
+        if path.suffix in (".yml", ".yaml")
+    }
+    assert ci_runner_trust.check(workflows, json.loads((root / ci_runner_trust.ACTORS).read_text())) == []
 
 
 @pytest.mark.feature("runner-trust-home-lab-consumer-discovery")
