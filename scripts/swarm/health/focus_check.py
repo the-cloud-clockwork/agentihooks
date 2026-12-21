@@ -56,6 +56,8 @@ def verdict(task: dict[str, Any], seen: View) -> str:
         return f"it is claimed by {task.get('claimed_by') or 'an agent'}"
     if state != "open":
         return f"it is {STATES.get(state, state)}"
+    if task.get("merged_into"):
+        return f"it is folded into tasks/{task['merged_into']}"
     return claim_hold.hold(task, seen.rows, seen.doc, seen.graph, seen.fix, seen.slug) or CLAIMABLE  # pyright: ignore[reportUnknownMemberType]
 
 

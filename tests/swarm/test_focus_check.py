@@ -334,6 +334,27 @@ def test_a_task_with_no_state_lane_or_claimant_reads_as_open_unlaned_and_claimed
 
 
 @pytest.mark.feature("swarm-focus-verdict")
+@pytest.mark.parametrize(
+    ("fields", "expected_verdict", "claimable"),
+    [
+        ({}, "claimable", 1),
+        ({"merged_into": ""}, "claimable", 1),
+        ({"merged_into": "t9"}, "it is folded into tasks/t9", 0),
+    ],
+)
+def test_a_folded_member_is_held_and_an_unfolded_task_stays_claimable(
+    fields: dict[str, str], expected_verdict: str, claimable: int
+) -> None:
+    found = one(doc(tasks=[task("t1", **fields)]), "focus/phases/p1")
+    assert found == {
+        "target": "phases/p1",
+        "claimable": claimable,
+        "done": [],
+        "tasks": [{"id": "t1", "lane": "eng", "state": "open", "verdict": expected_verdict}],
+    }
+
+
+@pytest.mark.feature("swarm-focus-verdict")
 def test_the_fix_phase_passes_a_doctor_fix_through_a_focus_elsewhere() -> None:
     found = doc(record("lane:ci", "focus"), tasks=[task("t1", phase=loop.FIX_PHASE), ELSEWHERE])
     fixed = focus_check.read(found, "focus/lane:eng", loop.FIX_PHASE, 0)
