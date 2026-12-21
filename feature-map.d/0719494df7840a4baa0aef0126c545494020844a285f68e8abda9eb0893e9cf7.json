@@ -1,0 +1,10 @@
+{
+  "id": "runner-trust-isolated-path-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2942",
+  "behaviour": "python -I <checkout>/scripts/ci_runner_trust.py --root <tree>, run by file path from another repository's working folder as the agentibrain kernel lint job does, resolves scripts.ci_executor from the agentihooks checkout the script lives in and never from the caller's working folder, so grading the executor calls of the tree raises no ModuleNotFoundError and imports no scripts package the caller planted. python -m scripts.ci_runner_trust is unchanged.",
+  "seam": "scripts.ci_runner_trust run as __main__ by path through main, check and _executor_problems",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_an_isolated_path_run_imports_the_executor_from_its_own_checkout"
+  ]
+}

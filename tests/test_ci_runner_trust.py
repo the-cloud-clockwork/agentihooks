@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -1548,6 +1549,36 @@ def test_actor_loader_cannot_import_checkout_modules(tmp_path):
     outputs = dict(line.split("=", 1) for line in result.stdout.splitlines())
     assert json.loads(outputs["actors"]) == ACTORS + ["github-merge-queue[bot]"]
     assert json.loads(outputs["queue_actor"]) == "github-merge-queue[bot]"
+
+
+@pytest.mark.feature("runner-trust-isolated-path-run")
+def test_an_isolated_path_run_imports_the_executor_from_its_own_checkout(tmp_path: Path) -> None:
+    source = Path(ci_runner_trust.__file__).resolve().parent
+    checkout = tmp_path / "trust" / "scripts"
+    shutil.copytree(source / "ci_executor", checkout / "ci_executor", ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("__init__.py", "gh_config.py", "ci_runner_trust.py"):
+        shutil.copy(source / name, checkout / name)
+    package = checkout / "ci_executor" / "__init__.py"
+    package.write_text(package.read_text() + '\nprint(f"executor={__file__}", file=__import__("sys").stderr)\n')
+    caller_root = tmp_path / "caller"
+    (caller_root / "scripts").mkdir(parents=True)
+    (caller_root / "scripts" / "__init__.py").write_text('raise RuntimeError("decoy scripts imported")\n')
+    root = protect(tmp_path / "root")
+    (root / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).write_text(EXECUTOR_YAML)
+    (root / ".github/workflows/tests.yml").write_text(yaml.safe_dump(caller()))
+    result = subprocess.run(
+        [sys.executable, "-I", str(checkout / "ci_runner_trust.py"), "--root", str(root)],
+        cwd=caller_root,
+        env={"PATH": os.environ.get("PATH", ""), "GITHUB_ACTIONS": "true"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "ModuleNotFoundError" not in result.stderr
+    assert "decoy scripts imported" not in result.stderr
+    assert f"executor={package.resolve()}" in result.stderr.splitlines()
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0].endswith(" 0 problems")
 
 
 @pytest.mark.parametrize("override", ["extra-step", "replace-command", "change-ref", "change-output", "workflow-env"])
