@@ -218,7 +218,9 @@ def test_every_test_selection_passes_the_planner_contracts_on_this_tree():
     plan.validate_tests(root, everything)
 
 
-def test_refine_grades_the_planned_selection_without_selecting_again(tmp_path, monkeypatch):
+def test_refine_grades_the_planned_selection_without_selecting_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.ci_mutation import measured
 
     (tmp_path / "stats").mkdir()
@@ -226,12 +228,21 @@ def test_refine_grades_the_planned_selection_without_selecting_again(tmp_path, m
         json.dumps({"scripts/sample.py": ["tests/test_helper.py"], "scripts/unreached.py": []})
     )
     refined = []
+    firsts = []
+    branch_calls = []
 
-    def select(*args):
+    def select(*args: object) -> None:
         raise AssertionError("refine repeated test selection")
 
-    def refine(root, selected, stats):
+    def branch(root: Path, base: str, head: str) -> tuple[str, ...]:
+        branch_calls.append((root, base, head))
+        return ("tests/test_helper.py::test_new",)
+
+    def refine(
+        root: Path, selected: dict[str, tuple[set[int], list[str]]], stats: object, first: tuple[str, ...]
+    ) -> dict[str, object]:
         refined.append(selected)
+        firsts.append(first)
         return {
             "shards": 1,
             "estimated_worker_seconds": 0.0,
@@ -248,9 +259,12 @@ def test_refine_grades_the_planned_selection_without_selecting_again(tmp_path, m
     )
     monkeypatch.setattr(measured, "select_tests", select)
     monkeypatch.setattr(measured, "refine_plan", refine)
+    monkeypatch.setattr(measured, "branch_tests", branch)
     monkeypatch.setattr(measured.subprocess, "check_output", lambda *args, **kwargs: "head\n")
     assert measured.main() == 0
     assert refined == [{"scripts/sample.py": ({2}, ["tests/test_helper.py"])}]
+    assert branch_calls == [(tmp_path, "base", "HEAD")]
+    assert firsts == [("tests/test_helper.py::test_new",)]
 
 
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]

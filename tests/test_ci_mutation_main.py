@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_mutation.__main__ import branch_tests, main
+from scripts.ci_mutation.__main__ import main
+from scripts.ci_mutation.branch_tests import branch_tests
 
 
 @pytest.fixture(autouse=True)

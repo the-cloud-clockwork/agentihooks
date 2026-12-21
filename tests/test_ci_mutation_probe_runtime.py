@@ -1,5 +1,7 @@
 import json
 import os
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,22 +17,33 @@ def _shared(tmp_path, plan):
     return SharedStats(folder, plan["head"])
 
 
-def test_early_probe_runs_only_its_owned_group_with_the_original_deadline_and_keeps_evidence(tmp_path, monkeypatch):
+def test_early_probe_runs_only_its_owned_group_with_the_original_deadline_and_keeps_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = _plan()
     stats = _shared(tmp_path, plan)
     calls = []
     monkeypatch.setattr(probe.time, "monotonic", lambda: 100)
 
-    def mutate(root, work, selected, deadline, shard, shared, first=()):
+    def mutate(
+        root: Path,
+        work: Path,
+        selected: dict[str, tuple[set[int], list[str]]],
+        deadline: float,
+        shard: tuple[int, int],
+        shared: probe.SharedStats,
+        first: tuple[str, ...] = (),
+    ) -> tuple[dict[str, list[dict[str, str]]], str]:
         saved = json.loads((shared.folder.parent / "plan.json").read_text())
-        calls.append((root, work.name, selected, deadline, shard, saved["probe_mode"]))
+        calls.append((root, work.name, selected, deadline, shard, saved["probe_mode"], first))
         return {"scripts/a.py": [{"name": "scripts.a.x_f__mutmut_1", "status": "killed"}]}, ""
 
     monkeypatch.setattr(runner, "mutate_files", mutate)
     selected = {"scripts/a.py": ({2}, ["tests/a.py"]), "scripts/ci_mutation/identity.py": ({2}, ["tests/identity.py"])}
-    record = probe.run_probe(tmp_path, selected, stats, (0, 2), 1080)
+    first = ("tests/a.py::test_changed",)
+    record = probe.run_probe(tmp_path, selected, stats, (0, 2), 1080, first)
     assert record == _records(plan)[0] | {"seconds": 0}
-    assert calls == [(tmp_path, "group-0", {"scripts/a.py": selected["scripts/a.py"]}, 1180, (0, 2), True)]
+    assert calls == [(tmp_path, "group-0", {"scripts/a.py": selected["scripts/a.py"]}, 1180, (0, 2), True, first)]
     assert json.loads((stats.folder / "plan.json").read_text()) == plan
     assert (tmp_path / ".mutation-probe/0/group-0").is_dir()
 
@@ -217,8 +230,8 @@ def test_the_remaining_worker_keeps_the_whole_budget_after_a_shared_early_probe(
 
 @pytest.mark.parametrize("planned", [False, True])
 def test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_record(
-    tmp_path, monkeypatch, capsys, planned
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], planned: bool
+) -> None:
     import sys
 
     from scripts.ci_mutation import scope
@@ -256,10 +269,19 @@ def test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_r
     monkeypatch.setattr(
         probe.subprocess, "check_output", lambda *args, **kwargs: seen.append((args, kwargs)) or "revision\n"
     )
+    first = ("tests/changed.py::test_new",)
+    monkeypatch.setattr(probe, "branch_tests", lambda root, base, head: seen.append((root, base, head)) or first)
     record = _records(plan)[0]
 
-    def run(root, selected, shared, shard, budget):
-        seen.append((root, selected, shared, shard, budget))
+    def run(
+        root: Path,
+        selected: dict[str, tuple[set[int], list[str]]],
+        shared: probe.SharedStats,
+        shard: tuple[int, int],
+        budget: float,
+        first: tuple[str, ...],
+    ) -> dict[str, Any]:
+        seen.append((root, selected, shared, shard, budget, first))
         seen.append((os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"), os.environ.get("MUTATION_STATS_ROOT")))
         return record
 
@@ -278,7 +300,8 @@ def test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_r
     assert seen == [
         (tmp_path, ["base-one", "base-two"], "HEAD"),
         ((["git", "rev-parse", "HEAD"],), {"text": True}),
-        (tmp_path, {"scripts/a.py": ({2}, tests)}, stats, (0, 2), 100 if planned else 1080),
+        (tmp_path, "base-one", "HEAD"),
+        (tmp_path, {"scripts/a.py": ({2}, tests)}, stats, (0, 2), 100 if planned else 1080, first),
         ("1", str(tmp_path) if planned else None),
     ]
     assert json.loads((stats.folder / "probe-0.json").read_text()) == record

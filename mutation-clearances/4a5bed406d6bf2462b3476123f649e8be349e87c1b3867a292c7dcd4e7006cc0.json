@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/measured.py:scripts.ci_mutation.measured.x_split_tests:ed6a002bd35e514d5159e8fb2d48064b0d63feeb93056083b542f1db74df04af": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: the sort key has only three priority classes, zero, one and the final indirect class. Replacing the final class label two with three preserves its ordering after both zero and one and preserves equality among all indirect cases. Duration and node tie breakers, chosen head, complete tails, costs and every returned value are unchanged. The numeric class label is not exposed or used elsewhere."
+  }
+}
