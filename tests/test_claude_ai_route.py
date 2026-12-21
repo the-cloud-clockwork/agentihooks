@@ -412,12 +412,24 @@ def test_a_launch_without_an_agent_name_builds_a_home_by_process(rendered, monke
 
 
 def test_the_launch_report_is_rehomed_to_the_standalone_home(rendered, monkeypatch, checked, executed):
+    (rendered / binding.FILE).write_text("{}")
     _slot(1, PREFERRED)
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
     seen = []
     monkeypatch.setattr(binding, "rehome", lambda report, home, shared=False: seen.append((str(report), home, shared)))
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AGENTIHOOKS_PROFILE_REPORT="/run/report"), "")
     assert seen == [("/run/report", login.root(1).parent / "claude-ai" / "s_251025" / "claude", False)]
+
+
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_a_source_home_without_binding_evidence_skips_the_rehome(rendered, monkeypatch, checked, executed, tmp_path):
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    report = tmp_path / "stale-report"
+    report.write_text(json.dumps({"profile": "planner", "harness": "claude", "state": "pending"}))
+    claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AGENTIHOOKS_PROFILE_REPORT=str(report)), "")
+    assert executed != []
+    assert json.loads(report.read_text()) == {"profile": "planner", "harness": "claude", "state": "pending"}
 
 
 def test_the_claude_launcher_hands_the_route_over_without_holding_the_route_lock(tmp_path, monkeypatch):

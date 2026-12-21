@@ -177,6 +177,14 @@ def test_the_launcher_keeps_every_argument_literal_and_records_its_process(tmp_p
     assert shlex.split(lines[-3].removesuffix(" || true"))[-len(argv) :] == list(argv)
 
 
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_the_fallback_shell_after_a_command_seat_drops_the_profile_report_and_profile(tmp_path: Path) -> None:
+    text = recipe.script((TOOL,), {}, tmp_path / "pid file", "/work dir")
+    lines = text.splitlines()
+    assert lines.index("unset AGENTIHOOKS_PROFILE_REPORT") < lines.index("exec /bin/bash -l")
+    assert lines.index("unset AGENTIHOOKS_PROFILE") < lines.index("exec /bin/bash -l")
+
+
 @pytest.mark.feature("quick-local-command")
 def test_a_command_seat_runs_its_launcher_in_its_own_pane_without_init_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
