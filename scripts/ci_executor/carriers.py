@@ -73,7 +73,9 @@ def dispatcher(jobs: Mapping[str, Mapping[str, Any]], outputs: Collection[str]) 
         {
             "name": "Refuse a job no composite carries",
             "if": "${{ !contains(fromJSON('"
-            + json.dumps(names, separators=(",", ":"))
+            + "["
+            + ",".join(json.dumps(name) for name in names)
+            + "]"
             + "'), fromJSON(inputs.context).job) }}",
             "shell": "bash",
             "env": {"JOB": "${{ fromJSON(inputs.context).job }}"},
