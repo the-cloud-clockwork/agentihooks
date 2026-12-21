@@ -109,14 +109,10 @@ def test_every_pool_probes_swarm_redis_minio_and_the_hive_addresses():
 
 def test_the_minio_lan_address_splits_by_pool_the_same_as_the_service_hostname():
     for pool in ("anton-oss", "anton-oss-batch"):
-        expect = {
-            t.expect for t in reach.TARGETS if t.host == "10.10.30.204" and t.port == 9000 and pool in t.pools
-        }
+        expect = {t.expect for t in reach.TARGETS if t.host == "10.10.30.204" and t.port == 9000 and pool in t.pools}
         assert expect == {BLOCKED}
     light = {
-        t.expect
-        for t in reach.TARGETS
-        if t.host == "10.10.30.204" and t.port == 9000 and "anton-oss-light" in t.pools
+        t.expect for t in reach.TARGETS if t.host == "10.10.30.204" and t.port == 9000 and "anton-oss-light" in t.pools
     }
     assert light == {S3_DENIED}
     for pool in reach.POOLS:
