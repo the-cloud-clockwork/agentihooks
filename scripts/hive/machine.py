@@ -166,8 +166,8 @@ def _listed(run: Callable[..., subprocess.CompletedProcess]) -> list[dict[str, A
         raise auth.HiveError(f"herdr machine list answered with output that is not JSON ({exc})") from exc
 
 
-def targets(run: Callable[..., subprocess.CompletedProcess[str]]) -> dict[str, str]:
-    return {saved["label"]: saved["target"] for saved in _listed(run)}
+def saved_machines(run: Callable[..., subprocess.CompletedProcess[str]]) -> dict[str, dict[str, Any]]:
+    return {saved["label"]: saved for saved in _listed(run)}
 
 
 def removed(redis: "Redis") -> dict[str, str]:
@@ -209,6 +209,16 @@ def forget(
         if trusted:
             done.append(f"removed the host key of {host}")
     return done
+
+
+def switch(
+    saved: dict[str, Any], enabled: bool, run: Callable[..., subprocess.CompletedProcess[str]], reason: str
+) -> list[str]:
+    if saved.get("enabled", True) == enabled:
+        return []
+    verb = "enable" if enabled else "disable"
+    run_checked(run, ["herdr", "machine", verb, saved["id"]], None, HERDR_TIMEOUT_S)
+    return [f"{verb}d herdr machine {saved['label']}: {reason}"]
 
 
 def known_host(target: str) -> str:
