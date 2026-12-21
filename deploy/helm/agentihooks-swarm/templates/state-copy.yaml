@@ -1,0 +1,130 @@
+{{- $cutover := .Values.stateBusCutover | default dict }}
+{{- if and $cutover.enabled (not .Values.hiveOnly) }}
+{{- $name := printf "%s-state-copy" (include "swarm.fullname" .) }}
+{{- $controller := printf "%s-controller" (include "swarm.fullname" .) }}
+{{- if not (trim ($cutover.buckets | default "")) }}
+{{- fail "stateBusCutover.buckets names no bucket: a cutover adds buckets to stateBusBuckets" }}
+{{- end }}
+{{- if not .Values.redis.existingSecret.name }}
+{{- fail "stateBusCutover needs redis.existingSecret: the copy reads every fleet store, hive credentials included, with the administrator Redis login" }}
+{{- end }}
+{{- $credentials := list }}
+{{- range .Values.controller.secretEnv }}
+{{- if eq .name "AGENTIHOOKS_BUS_CREDENTIALS" }}
+{{- $credentials = append $credentials . }}
+{{- end }}
+{{- end }}
+{{- $controllerEnv := .Values.controller.env | default dict }}
+{{- if or (ne (toString $controllerEnv.AGENTIHOOKS_BUS) "nats") (not $credentials) }}
+{{- fail "stateBusCutover needs controller.env AGENTIHOOKS_BUS nats and AGENTIHOOKS_BUS_CREDENTIALS in controller.secretEnv: the copy signs in as the controller" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: state-copy
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: state-copy
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [{{ $controller | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: state-copy
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-2"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: state-copy
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  activeDeadlineSeconds: 3600
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        {{- include "swarm.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: state-copy
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      {{- include "swarm.podSecurityContext" . | nindent 6 }}
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: state-copy
+          image: {{ include "swarm.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "swarm.containerSecurity" . | nindent 10 }}
+          command:
+            - agentihooks
+            - state-copy
+            - all
+            - --cutover
+            - {{ printf "%s/controller" $controller | quote }}
+          env:
+            - name: AGENTIHOOKS_STATE_BUS_BUCKETS
+              value: {{ include "swarm.stateBusBuckets" . | quote }}
+            - name: AGENTIHOOKS_SWARM_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.existingSecret.name }}
+                  key: {{ required "redis.existingSecret.key names the key holding the Redis URL" .Values.redis.existingSecret.key }}
+            {{- range $key, $value := $controllerEnv }}
+            {{- if hasPrefix "AGENTIHOOKS_BUS" $key }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- include "swarm.secretKeyEnv" $credentials | nindent 12 }}
+          resources:
+            {{- toYaml $cutover.resources | nindent 12 }}
+{{- end }}

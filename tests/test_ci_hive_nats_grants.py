@@ -444,7 +444,7 @@ def test_the_controller_grants_render_the_controller_claims():
 
 
 def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
-    from scripts.events import nats
+    from scripts.events import nats, state
     from scripts.hive import buckets, execution_events, hive_state, presence
     from scripts.hub import hive_loss, lease, pulls, reconciler, runner, slots, timers
     from scripts.inbox import migration
@@ -459,6 +459,7 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
         name_state.BUCKET,
         hive_state.RECORDS,
         hive_state.CREDENTIALS,
+        *state.FLEET_BUCKETS,
         *buckets.NAMES,
         *slots.BUCKETS,
         core.BUCKET,
@@ -480,7 +481,7 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     publish = set(nats_grant.CONTROLLER_PUBLISH)
     assert {f"$KV.{bucket}.>" for bucket in opened} <= publish
     assert {"$KV.account-slots.>", "$KV.hive-slot-accounts.>"} <= publish
-    assert {"swarm.>", "dead.>", f"{nats.QUEUE_SUBJECT}.>", "$JS.ACK.>"} <= publish
+    assert {"swarm.>", "dead.>", f"{nats.QUEUE_SUBJECT}.>", "$JS.ACK.>", "$JS.API.INFO"} <= publish
     assert not {">", "$JS.API.>", "$KV.>"} & publish
 
 

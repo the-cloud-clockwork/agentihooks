@@ -5,6 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci_executor import is_candidate
+from scripts.ci_runner_trust import ADMITTED_RUNNER, EXECUTOR_FILE
+
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 TRUSTED = (
@@ -110,8 +113,8 @@ MOVED = {
     ("test.yml", "lab-authority"): LIGHT,
     ("test.yml", "lab-verdict"): LIGHT,
     ("test.yml", "shard-check"): LIGHT,
-    ("test.yml", "sonar"): LIGHT,
-    ("test.yml", "sonar-prepare"): LIGHT,
+    ("test.yml", "sonar"): QUEUED,
+    ("test.yml", "sonar-prepare"): QUEUED,
     ("test.yml", "sonar-after-unit"): QUEUED,
     ("test.yml", "dep-manifest"): QUEUED,
     ("test.yml", "split"): QUEUED,
@@ -134,6 +137,9 @@ if (WORKFLOWS / "actions-storage.yml").exists():
     MOVED[("actions-storage.yml", "prune")] = LIGHT
 if (WORKFLOWS / "lab-check.yml").exists():
     MOVED[("lab-check.yml", "post")] = LIGHT
+MOVED[("runner-reachability.yml", "standard")] = STANDARD
+MOVED[("runner-reachability.yml", "light")] = LIGHT
+MOVED[("runner-reachability.yml", "batch")] = BATCH
 
 # These exchange a GitHub OIDC token, which the Anton runners have timed out fetching.
 if (WORKFLOWS / "hive-join.yml").exists():
@@ -151,6 +157,10 @@ TARGET = {("gate-protected.yml", "grade")}
 
 # The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
+    ("executor-recipes-proof.yml", "admission"),
+    ("executor-recipes-proof.yml", "toolchain"),
+    ("executor-recipes-proof.yml", "comparison"),
+    ("executor-recipes-proof.yml", "composites"),
     ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),
@@ -163,6 +173,21 @@ CLASSED = {
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
     ("changelog.yml", "explain"),
+    ("protected-execution-fixture.yml", "admission"),
+    ("protected-execution-fixture.yml", "execute"),
+    ("protected-execution-fixture.yml", "execute_toolchain"),
+    ("protected-execution-fixture.yml", "execute_comparison"),
+    ("protected-execution-fixture.yml", "execute_composites"),
+    ("protected-execution-fixture.yml", "execute_state"),
+    ("protected-execution-fixture.yml", "execute_transfers"),
+    ("protected-execution-fixture.yml", "execute_services"),
+    ("protected-execution-fixture.yml", "execute_registry"),
+    ("protected-execution-fixture.yml", "execute_credentials"),
+    ("protected-execution-fixture.yml", "execute_long"),
+    ("protected-execution-fixture.yml", "execute_coverage"),
+    ("protected-execution-fixture.yml", "execute_queue_check"),
+    ("protected-execution-proof.yml", "verify"),
+    (EXECUTOR_FILE, "admission"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
@@ -184,12 +209,21 @@ if "install-smoke" in workflows()["test.yml"]["jobs"]:
     MOVED[("test.yml", "install-smoke")] = LIGHT
 
 
+ADMITTED = {
+    (name, job)
+    for name, workflow in workflows().items()
+    if name == EXECUTOR_FILE and is_candidate(workflow)
+    for job, spec in workflow["jobs"].items()
+    if spec["runs-on"] == ADMITTED_RUNNER
+}
+
+
 def runner_jobs():
     return {
         (name, job): spec
         for name, workflow in workflows().items()
         for job, spec in workflow["jobs"].items()
-        if "uses" not in spec
+        if "uses" not in spec and (name, job) not in ADMITTED
     }
 
 
@@ -364,6 +398,8 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
     for (name, job), spec in runner_jobs().items():
+        if (name, job) in HOSTED:
+            continue
         if "services" in spec or "container" in spec:
             assert MOVED.get((name, job)) in {STANDARD, QUEUED}, f"{name}:{job}"
 

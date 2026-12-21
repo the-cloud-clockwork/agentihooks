@@ -178,8 +178,10 @@ def test_publish_writes_the_snapshot_once_until_it_expires(
 
     calls = []
 
-    def snapshot(environ: dict[str, str], home: Path, state: Path, repos: list[str]) -> dict[str, list[str]]:
-        calls.append((environ, home, state, repos))
+    def snapshot(
+        environ: dict[str, str], home: Path, state: Path, repos: list[str], shared: frozenset[str]
+    ) -> dict[str, list[str]]:
+        calls.append((environ, home, state, repos, shared))
         return {"accounts": [f"call-{len(calls)}"]}
 
     monkeypatch.setattr(config, "snapshot", snapshot)
@@ -188,7 +190,7 @@ def test_publish_writes_the_snapshot_once_until_it_expires(
     registry.register(redis, "pod", "pod", ["github.com/owner/agentihooks"])
     config.publish(redis, "pod", ["github.com/owner/agentihooks"])
     key = f"{registry.key('pod')}:config"
-    assert calls == [(os.environ, tmp_path / "home", tmp_path / "state", ["github.com/owner/agentihooks"])]
+    assert calls == [(os.environ, tmp_path / "home", tmp_path / "state", ["github.com/owner/agentihooks"], frozenset())]
     assert calls[0][0] is os.environ
     assert config.read(redis, "pod") == {"accounts": ["call-1"]}
     assert config.TTL_SECONDS - 5 < redis.ttl(key) <= config.TTL_SECONDS

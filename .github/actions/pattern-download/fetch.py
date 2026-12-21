@@ -113,12 +113,17 @@ class Results:
         return [newest[name][1] for name in sorted(newest)]
 
     def archive(self, artifact: Artifact) -> zipfile.ZipFile:
-        """Fetch the artifact's blob, signed for the job that uploaded it, and check it against its digest."""
+        """Fetch the artifact's blob, signed for the job that uploaded it, and check it against its digest.
+
+        An artifact listed without a digest is refused before its blob is fetched, so no unchecked bytes are extracted.
+        """
+        if not artifact.digest:
+            raise OSError("no listed digest")
         url = self.call("GetSignedArtifactURL", {**artifact.owner, "name": artifact.name}).get("signed_url")
         if not isinstance(url, str) or not url:
             raise OSError("no signed url")
         blob = read(url, self.deadline)
-        if artifact.digest and artifact.digest != f"sha256:{hashlib.sha256(blob).hexdigest()}":
+        if artifact.digest != f"sha256:{hashlib.sha256(blob).hexdigest()}":
             raise OSError("digest mismatch")
         return zipfile.ZipFile(io.BytesIO(blob))
 

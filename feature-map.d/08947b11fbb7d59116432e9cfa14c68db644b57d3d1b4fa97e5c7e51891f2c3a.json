@@ -1,0 +1,22 @@
+{
+  "id": "fleet-state-copy",
+  "origin": "inventory",
+  "behaviour": "agentihooks state-copy copies one fleet state store, or all of them, from its Redis hashes into its NATS KV bucket while its switch is off. With no flag it counts keys, bytes, keys whose names NATS refuses (mapped reversibly to _mapped-<hex>), any Redis expiry and the bucket's room against the bytes to write, and writes no stream, bucket or value. --apply provisions only the target bucket and writes only keys NATS lacks or holds another value for, through the fleet store so values page like readers expect, so a rerun writes nothing; it never deletes from Redis or NATS, keeps keys only in NATS, and refuses a store with a Redis expiry or a name NATS refuses, since bus readers ask for the raw name. --verify compares key sets and value digests and prints counts only. Hive records from every per hive Redis store land in the one hives bucket and a key two stores hold is refused. A store whose switch is on, an invalid bucket list and a bus that is not nats are refused with the reason. When this NATS login may not read account info or a bucket's stream info (a permissions violation, raised or followed by a timeout), the dry count still prints every store's Redis counts and the NATS facts it could read, marks the rest not readable, names the refused subject in its canonical case and the login it needs, asks a refused subject once per run, reads fits as unknown and exits 0; --apply refuses that store with the same named reason and writes nothing; --verify names the refused subject and exits 1 when it cannot read the bucket's keys. A timeout with no permissions violation recorded is raised, never reported as a refusal.",
+  "seam": "scripts.events.state_copy run, read_redis, redis_hashes, nats_key, redis_key, NatsTarget (entries, room, violations) and main; agentihooks state-copy in scripts.cli_delegates",
+  "tests": [
+    "tests/events/test_state_copy.py::test_the_dry_count_reports_keys_bytes_mapped_names_and_room_and_writes_nothing",
+    "tests/events/test_state_copy.py::test_apply_copies_every_store_and_a_rerun_writes_nothing",
+    "tests/events/test_state_copy.py::test_verify_compares_digests_and_counts_every_gap_without_printing_values",
+    "tests/events/test_state_copy.py::test_a_store_whose_switch_is_on_is_refused_with_its_reason",
+    "tests/events/test_state_copy.py::test_the_command_is_delegated_and_refuses_a_bus_that_is_not_nats",
+    "tests/events/test_state_copy.py::test_a_name_nats_refuses_maps_to_a_valid_key_that_maps_back",
+    "tests/events/test_state_copy.py::test_a_name_nats_accepts_is_copied_unchanged",
+    "tests/events/test_state_copy.py::test_a_store_with_a_redis_expiry_is_refused_rather_than_copied_without_it",
+    "tests/events/test_state_copy.py::test_hive_records_of_every_redis_store_land_in_one_bucket_and_a_shared_key_is_refused",
+    "tests/events/test_state_copy.py::test_apply_refuses_a_store_holding_a_name_nats_refuses_and_writes_nothing",
+    "tests/events/test_state_copy.py::test_the_dry_count_marks_room_it_may_not_read_names_the_subject_and_exits_zero",
+    "tests/events/test_state_copy.py::test_a_timeout_without_a_permissions_violation_is_raised_not_named_a_refusal",
+    "tests/events/test_state_copy.py::test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_writes_nothing",
+    "tests/events/test_state_copy.py::test_verify_names_the_subject_it_may_not_read_instead_of_failing_with_a_traceback"
+  ]
+}

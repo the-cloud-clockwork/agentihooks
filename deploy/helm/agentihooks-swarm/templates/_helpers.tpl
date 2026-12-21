@@ -97,6 +97,24 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end -}}
 
+{{- define "swarm.stateBusBuckets" -}}
+{{- $cutover := .Values.stateBusCutover | default dict -}}
+{{- if and $cutover.enabled (not .Values.hiveOnly) -}}
+{{- $listed := list -}}
+{{- range $source := (list (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
+{{- range $name := splitList "," $source -}}
+{{- $name = trim $name -}}
+{{- if and $name (not (has $name $listed)) -}}
+{{- $listed = append $listed $name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "," $listed -}}
+{{- else -}}
+{{- .Values.stateBusBuckets | default "" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "swarm.env" -}}
 {{- $role := .role -}}
 {{- with .root -}}
@@ -108,7 +126,7 @@ app.kubernetes.io/component: {{ .component }}
 - name: SWARM_HIVE_ID
   value: {{ .Values.hive.id | default (include "swarm.fullname" .) | quote }}
 - name: AGENTIHOOKS_STATE_BUS_BUCKETS
-  value: {{ .Values.stateBusBuckets | default "" | quote }}
+  value: {{ include "swarm.stateBusBuckets" . | quote }}
 {{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}

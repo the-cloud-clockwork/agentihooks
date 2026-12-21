@@ -26,7 +26,7 @@ NAMES = (
 def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import config
 
-    monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
+    monkeypatch.setattr(config, "_settings", lambda environ, home, state, shared=frozenset(): [])
 
 
 @pytest.fixture

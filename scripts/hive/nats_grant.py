@@ -74,7 +74,7 @@ HIVE_RECORDS = "hives"
 HIVE_CREDENTIALS = "hive-credentials"
 FLEET_READ_VERBS = ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
 MEMBER_FLEET_BUCKETS = tuple(bucket for bucket in state.FLEET_BUCKETS if bucket != HIVE_CREDENTIALS)
-CONTROLLER_FLEET_BUCKETS = ("metrics-interval", "fleet-checkpoint", "routing", "names", HIVE_RECORDS, HIVE_CREDENTIALS)
+CONTROLLER_FLEET_BUCKETS = state.FLEET_BUCKETS
 HIVE_JOIN_BUCKETS = (HIVE_RECORDS, HIVE_CREDENTIALS)
 HIVE_JOIN_VERBS = ("STREAM.INFO", "STREAM.MSG.GET", "STREAM.PURGE", "CONSUMER.CREATE")
 HIVE_JOIN_LABEL = ":hive-join"
@@ -99,6 +99,7 @@ CONTROLLER_PUBLISH = (
     f"legacy.{subjects.PREFIX}.>",
     "dead.>",
     "agentihooks.queue.>",
+    "$JS.API.INFO",
     "$JS.API.STREAM.LIST",
     "$JS.API.STREAM.CREATE.*",
     "$JS.API.STREAM.UPDATE.*",

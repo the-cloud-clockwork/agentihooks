@@ -102,6 +102,19 @@ class Herdr:
         found, self.machines = len(kept) != len(self.machines), kept
         return subprocess.CompletedProcess(command, 0 if found else 1, "", "" if found else "unknown machine")
 
+    def _enable(self, command: list[str]) -> subprocess.CompletedProcess:
+        return self._switch(command, True)
+
+    def _disable(self, command: list[str]) -> subprocess.CompletedProcess:
+        return self._switch(command, False)
+
+    def _switch(self, command: list[str], enabled: bool) -> subprocess.CompletedProcess:
+        for machine in self.machines:
+            if machine["id"] == command[-1]:
+                machine["enabled"] = enabled
+                return subprocess.CompletedProcess(command, 0, "", "")
+        return subprocess.CompletedProcess(command, 1, "", "unknown machine")
+
     def adds(self, label: str) -> int:
         return sum(1 for command in self.commands if command[:3] == ["herdr", "machine", "add"] and label in command)
 
@@ -109,7 +122,13 @@ class Herdr:
         return [command for command in self.commands if command[:3] in MUTATING]
 
 
-MUTATING = (["herdr", "machine", "add"], ["herdr", "machine", "rename"], ["herdr", "machine", "remove"])
+MUTATING = (
+    ["herdr", "machine", "add"],
+    ["herdr", "machine", "rename"],
+    ["herdr", "machine", "remove"],
+    ["herdr", "machine", "enable"],
+    ["herdr", "machine", "disable"],
+)
 
 
 class Client:

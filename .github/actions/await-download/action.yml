@@ -4,6 +4,10 @@ inputs:
   name:
     description: Artifact name
     required: true
+  path:
+    description: Destination inside the workspace; the workspace root when empty
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -13,7 +17,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 10s before attempt 2
       if: steps.a1.outcome == 'failure'
       shell: bash
@@ -25,7 +29,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 10s before attempt 3
       if: steps.a2.outcome == 'failure'
       shell: bash
@@ -37,7 +41,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 20s before attempt 4
       if: steps.a3.outcome == 'failure'
       shell: bash
@@ -49,7 +53,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 20s before attempt 5
       if: steps.a4.outcome == 'failure'
       shell: bash
@@ -61,7 +65,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 30s before attempt 6
       if: steps.a5.outcome == 'failure'
       shell: bash
@@ -73,7 +77,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 30s before attempt 7
       if: steps.a6.outcome == 'failure'
       shell: bash
@@ -85,7 +89,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 60s before attempt 8
       if: steps.a7.outcome == 'failure'
       shell: bash
@@ -97,7 +101,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 60s before attempt 9
       if: steps.a8.outcome == 'failure'
       shell: bash
@@ -109,7 +113,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 120s before attempt 10
       if: steps.a9.outcome == 'failure'
       shell: bash
@@ -121,7 +125,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 120s before attempt 11
       if: steps.a10.outcome == 'failure'
       shell: bash
@@ -133,7 +137,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 180s before attempt 12
       if: steps.a11.outcome == 'failure'
       shell: bash
@@ -145,7 +149,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 180s before attempt 13
       if: steps.a12.outcome == 'failure'
       shell: bash
@@ -157,7 +161,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Wait 240s before attempt 14
       if: steps.a13.outcome == 'failure'
       shell: bash
@@ -169,7 +173,7 @@ runs:
       uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ github.workspace }}
+        path: ${{ inputs.path || github.workspace }}
     - name: Fail when the artifact never landed
       if: steps.a14.outcome == 'failure'
       shell: bash

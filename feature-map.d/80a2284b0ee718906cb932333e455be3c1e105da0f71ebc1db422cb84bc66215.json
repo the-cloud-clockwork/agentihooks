@@ -1,0 +1,13 @@
+{
+  "id": "claude-ai-manual-launch-rehome-evidence-guard",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3021",
+  "behaviour": "A standalone claude ai slot launch rehomes AGENTIHOOKS_PROFILE_REPORT into its per process home only while its state is still pending; a report already validated or failed belongs to an earlier launch and is left alone, so a manual launch that inherits a stale report from a dead seat pane proceeds instead of raising. A fresh pending report whose rendered home still lacks matching binding evidence raises exactly as before. Every seat launcher and the quick recipe's command-seat launcher also unset AGENTIHOOKS_PROFILE_REPORT and AGENTIHOOKS_PROFILE before handing their pane to the fallback shell, so a dead agent's profile request is never inherited by the shell left in that pane.",
+  "seam": "scripts.routing.claude_ai._home through scripts.profiles.binding.pending and binding.rehome; scripts.init_agent._write_launcher and scripts.quick.recipe.script launcher generation",
+  "tests": [
+    "tests/test_claude_ai_route.py::test_a_validated_report_from_an_earlier_launch_skips_the_rehome",
+    "tests/test_claude_ai_route.py::test_a_pending_report_on_a_home_without_binding_evidence_still_refuses",
+    "tests/test_init_agent.py::test_the_shell_left_after_the_agent_exits_drops_the_profile_report_and_profile",
+    "tests/quick/test_recipe.py::test_the_fallback_shell_after_a_command_seat_drops_the_profile_report_and_profile"
+  ]
+}

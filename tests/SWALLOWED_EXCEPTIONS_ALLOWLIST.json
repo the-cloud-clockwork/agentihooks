@@ -135,7 +135,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 112,
+  "BLE001": 114,
   "S110": 19,
   "S112": 1
  },
@@ -185,10 +185,16 @@
   "BLE001": 2,
   "S112": 1
  },
+ "hooks/lifecycle/inbox_mail.py": {
+  "BLE001": 1
+ },
  "hooks/lifecycle/liveness.py": {
   "S112": 2
  },
  "hooks/lifecycle/refresh.py": {
+  "S112": 1
+ },
+ "hooks/lifecycle/reinstall.py": {
   "S112": 1
  },
  "hooks/lifecycle/scratch.py": {

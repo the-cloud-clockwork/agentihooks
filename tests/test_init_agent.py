@@ -935,6 +935,26 @@ def test_the_shell_left_after_the_agent_exits_drops_the_agent_name(tmp_path):
     assert text.index("unset AGENTIHOOKS_AGENT_NAME") < text.index("exec /bin/bash -l")
 
 
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_the_shell_left_after_the_agent_exits_drops_the_profile_report_and_profile(tmp_path: Path):
+    launcher, _ = init_agent._write_launcher(
+        tmp_path,
+        "smoke",
+        "",
+        [],
+        {
+            "XDG_RUNTIME_DIR": str(tmp_path),
+            "SHELL": "/bin/bash",
+            "AGENTIHOOKS_PROFILE_REPORT": "/run/report",
+            "AGENTIHOOKS_PROFILE": "planner",
+        },
+        init_agent.AgentSpec(),
+    )
+    text = launcher.read_text()
+    assert text.index("unset AGENTIHOOKS_PROFILE_REPORT") < text.index("exec /bin/bash -l")
+    assert text.index("unset AGENTIHOOKS_PROFILE\n") < text.index("exec /bin/bash -l")
+
+
 COLLECTOR = "http://10.10.30.130:4318"
 
 

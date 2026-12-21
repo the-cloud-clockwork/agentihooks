@@ -134,10 +134,10 @@ scan database for that build would lose those associations.
 ### Taking coverage as shards land
 
 The `sonar` job needs `select`, `admission`, `lab-verdict`, `unit`,
-`unit-selected` and `sonar-prepare`. It requests a light runner after both coverage
+`unit-selected` and `sonar-prepare`. It requests a standard runner after both coverage
 producer job families finish. The inactive family may skip; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
-test plan artifacts before this point. Dev analysis keeps its standard runner.
+test plan artifacts before this point.
 Runner queue time and scan time still count toward the pull request latency
 limit and must be measured together. `Take each shard's coverage as it lands` runs
 `.github/coverage/arrivals.py` from `actions/github-script` with
@@ -159,7 +159,7 @@ evidence upload and marks the run test only. Promotion reads the analysis of
 after `collect`, beside the unit jobs. The protected base still filters the
 carried coverage. A completion marker distinguishes an empty carry from missing
 preparation. Pull requests and dispatches wait for their unit producers before
-the `sonar` job requests its light runner; a same-repository pull request also
+the `sonar` job requests its standard runner; a same-repository pull request also
 requires successful preparation and downloads its completed coverage before
 taking shard artifacts.
 

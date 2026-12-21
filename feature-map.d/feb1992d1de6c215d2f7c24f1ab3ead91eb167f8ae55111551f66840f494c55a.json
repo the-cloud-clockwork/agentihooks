@@ -1,0 +1,24 @@
+{
+  "id": "protected-execution-budget-carrier",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2955",
+  "behaviour": "Recipe budgets preserve fixed and protected event deadlines through one hundred twenty minutes while caller scheduling stays independent.",
+  "seam": "Protected recipe and event to bounded job and step deadline before allocation.",
+  "tests": [
+    "tests/test_ci_execution_budgets.py::test_installed_deadlines_and_parallel_callers_are_preserved",
+    "tests/test_ci_execution_budgets.py::test_fixed_recipe_budgets_keep_their_actual_bound",
+    "tests/test_ci_execution_budgets.py::test_missing_recipe_budget_has_a_bounded_default",
+    "tests/test_ci_execution_budgets.py::test_protected_event_budgets_resolve_before_runner_allocation",
+    "tests/test_ci_execution_budgets.py::test_invalid_or_unbounded_budgets_are_refused",
+    "tests/test_ci_execution_budgets.py::test_event_overrides_have_the_same_strict_bound",
+    "tests/test_ci_execution_budgets.py::test_unknown_timeout_computations_are_refused",
+    "tests/test_ci_execution_budgets.py::test_step_bounds_hold_for_each_job_event",
+    "tests/test_ci_execution_budgets.py::test_every_public_workflow_timeout_has_a_bounded_representation",
+    "tests/test_ci_execution_budgets.py::test_all_four_pools_retain_merge_group_provenance",
+    "tests/test_ci_execution_budgets.py::test_candidate_recipe_budgets_do_not_add_internal_scheduling",
+    "tests/test_ci_execution_budgets.py::test_independent_protected_calls_need_no_shared_lane",
+    "tests/test_ci_execution_budgets.py::test_budget_and_scheduling_plants_are_refused",
+    "tests/test_ci_execution_budgets.py::test_queue_allocation_stays_in_the_admitted_class",
+    "tests/test_ci_execution_budgets.py::test_both_event_alternatives_and_frozen_recipe_bounds_hold"
+  ]
+}

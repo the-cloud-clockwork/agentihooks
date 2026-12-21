@@ -21,6 +21,10 @@ pytestmark = pytest.mark.unit
 TOOL = "/usr/bin/env"
 
 
+def _runner_line(text: str) -> str:
+    return next(line for line in text.splitlines() if "run_program" in line)
+
+
 def _swarm(folder: Path, command: tuple[str, ...], harness: str = "program") -> registry.Swarm:
     seats = (
         registry.Seat(1, "master", "w1:p1", "claude", "quick-abc-master", session_id="s-master"),
@@ -174,7 +178,15 @@ def test_the_launcher_keeps_every_argument_literal_and_records_its_process(tmp_p
     assert f"if cd -- {shlex.quote('/work dir')}; then" in lines
     assert any("run_program" in line and shlex.quote(str(tmp_path / "pid file")) in line for line in lines)
     assert lines[-1] == "exec /bin/bash -l"
-    assert shlex.split(lines[-3].removesuffix(" || true"))[-len(argv) :] == list(argv)
+    assert shlex.split(_runner_line(text).removesuffix(" || true"))[-len(argv) :] == list(argv)
+
+
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_the_fallback_shell_after_a_command_seat_drops_the_profile_report_and_profile(tmp_path: Path) -> None:
+    text = recipe.script((TOOL,), {}, tmp_path / "pid file", "/work dir")
+    lines = text.splitlines()
+    assert lines.index("unset AGENTIHOOKS_PROFILE_REPORT") < lines.index("exec /bin/bash -l")
+    assert lines.index("unset AGENTIHOOKS_PROFILE") < lines.index("exec /bin/bash -l")
 
 
 @pytest.mark.feature("quick-local-command")
@@ -198,7 +210,7 @@ def test_a_command_seat_runs_its_launcher_in_its_own_pane_without_init_agent(
     assert shlex.quote(str(paths.seat_dir(tmp_path, "eng-1") / recipe.PID)) in text
     assert recipe.PROMPT_ENV not in text
     assert "export AGENTIHOOKS_QUICK_SEAT=eng-1" in text and f"export AGENTIHOOKS_QUICK_DIR={tmp_path}" in text
-    assert shlex.split(text.splitlines()[-3].removesuffix(" || true"))[-2:] == [TOOL, "two words"]
+    assert shlex.split(_runner_line(text).removesuffix(" || true"))[-2:] == [TOOL, "two words"]
 
 
 @pytest.mark.feature("quick-local-command")
@@ -321,7 +333,7 @@ def test_force_and_relaunch_reuse_the_saved_command(tmp_path: Path, monkeypatch:
     registry.set_state(tmp_path, "eng-1", registry.PENDING)
     launch.relaunch(tmp_path, "eng-1", {}, bare=lambda pane: True, sleep=lambda seconds: None, wait_s=0.0)
     assert [
-        shlex.split(launcher.read_text().splitlines()[-3].removesuffix(" || true"))[-2:] for _, launcher in panes.runs
+        shlex.split(_runner_line(launcher.read_text()).removesuffix(" || true"))[-2:] for _, launcher in panes.runs
     ] == [[TOOL, "keep me"]] * 2
 
 
@@ -2011,10 +2023,11 @@ def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path
         "recipe._hand_terminal = wait_for_read\n"
     )
     lines = recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)).splitlines()
-    command = shlex.split(lines[-3])[:-2]
+    index = next(i for i, line in enumerate(lines) if "run_program" in line)
+    command = shlex.split(lines[index])[:-2]
     runner = command.index("-c") + 1
     command[runner] = f"exec({handoff!r}); {command[runner]}"
-    lines[-3] = f"    {shlex.join(command)} || true"
+    lines[index] = f"    {shlex.join(command)} || true"
     launcher = tmp_path / "command.sh"
     launcher.write_text("\n".join(lines) + "\n")
     completed = subprocess.run(

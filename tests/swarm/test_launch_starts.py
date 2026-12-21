@@ -67,8 +67,8 @@ def test_launches_print_acknowledged_and_missing_starts(
     launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
 
     assert json.loads(capsys.readouterr().out) == [
-        {"agent": "engineer", "hive": "hive", "launched_at": 900_000},
-        {"agent": "missing", "hive": None, "launched_at": None},
+        {"agent": "engineer", "hive": "hive", "launched_at": 900_000, "source": "acknowledged start"},
+        {"agent": "missing", "hive": None, "launched_at": None, "source": None},
     ]
     rig.store.agents.assert_called_once_with("rig")
     rig.opened.assert_called_once_with(BusConfig.from_environ())
@@ -90,7 +90,9 @@ def test_launches_print_reconstructed_acknowledgement_time(
 
     launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
 
-    assert json.loads(capsys.readouterr().out) == [{"agent": "engineer", "hive": "hive", "launched_at": 950_000}]
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "engineer", "hive": "hive", "launched_at": 950_000, "source": "acknowledged start"}
+    ]
 
 
 @pytest.mark.feature("swarm-launch-acknowledgements")
@@ -109,7 +111,9 @@ def test_launches_print_missing_acknowledgement(
 
     launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
 
-    assert json.loads(capsys.readouterr().out) == [{"agent": "engineer", "hive": None, "launched_at": None}]
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "engineer", "hive": None, "launched_at": None, "source": None}
+    ]
 
 
 @pytest.mark.feature("swarm-launch-acknowledgements")
@@ -139,7 +143,9 @@ def test_launches_reject_mismatched_acknowledgements(
 
     launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
 
-    assert json.loads(capsys.readouterr().out) == [{"agent": "engineer", "hive": None, "launched_at": None}]
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "engineer", "hive": None, "launched_at": None, "source": None}
+    ]
 
 
 @pytest.mark.feature("swarm-launch-acknowledgements")
@@ -166,3 +172,66 @@ def test_launches_print_an_empty_agent_list(rig: SimpleNamespace, capsys: pytest
     assert json.loads(capsys.readouterr().out) == []
     rig.reader.assert_not_called()
     rig.closed.assert_called_once_with()
+
+
+@pytest.mark.feature("swarm-launches-seat-records")
+@pytest.mark.parametrize(
+    ("lane", "hive", "target", "shown"),
+    [
+        ("master", "root", {}, "root"),
+        ("slave", "", {"host_id": "host"}, "host"),
+        ("dispatch", "root", {"host_id": "host"}, "root"),
+        ("expert", "", {}, None),
+    ],
+)
+def test_launches_show_an_unacknowledged_seat_from_its_record(
+    rig: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+    lane: str,
+    hive: str,
+    target: dict[str, str],
+    shown: str | None,
+) -> None:
+    from scripts.swarm import launch_starts
+
+    seat = replace(rig.missing, name="seat", lane=lane, hive=hive, runtime_target=target, launched_at=800_000)
+    rig.store.agents.return_value = [seat]
+
+    launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
+
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "seat", "hive": shown, "launched_at": 800_000, "source": "seat record"}
+    ]
+
+
+@pytest.mark.feature("swarm-launches-seat-records")
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "review"])
+def test_launches_keep_an_unacknowledged_worker_null_despite_its_record(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str], lane: str
+) -> None:
+    from scripts.swarm import launch_starts
+
+    worker = replace(rig.missing, lane=lane, hive="root", runtime_target={"host_id": "host"}, launched_at=800_000)
+    rig.store.agents.return_value = [worker]
+
+    launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
+
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "missing", "hive": None, "launched_at": None, "source": None}
+    ]
+
+
+@pytest.mark.feature("swarm-launches-seat-records")
+def test_launches_report_an_acknowledged_worker_from_its_start_not_its_record(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import launch_starts
+
+    worker = replace(rig.agent, hive="root", runtime_target={"host_id": "host"}, launched_at=800_000)
+    rig.store.agents.return_value = [worker]
+
+    launch_starts.command(rig.store, argparse.Namespace(slug="rig"))
+
+    assert json.loads(capsys.readouterr().out) == [
+        {"agent": "engineer", "hive": "hive", "launched_at": 900_000, "source": "acknowledged start"}
+    ]

@@ -15,6 +15,7 @@ REPO = "https://github.com/o/r"
 GROUP = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
 BASE = "aaaabbbbccccddddeeeeffff0000111122223333"
 LINK = f"{REPO}/commit/{GROUP}"
+AUTHOR = "engineer@a1b2c3-0001"
 
 
 class GroupForge:
@@ -76,7 +77,7 @@ def test_a_group_commit_link_posts_each_finding_on_every_pull_request_of_the_gro
     posted = record.post_group(found, SLUG, forge, LINK, REVIEWER, "r1", ["First", " Second "])
     assert forge.compared == [(BASE, GROUP)]
     assert forge.posts == [(7, "First"), (7, "Second"), (8, "First"), (8, "Second")]
-    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/7", GROUP), (f"{REPO}/pull/8", GROUP)]
+    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/7", "head7"), (f"{REPO}/pull/8", "head8")]
     assert [_findings(item) for item in posted] == [
         [
             ("f1", "First", f"{REPO}/pull/7#issuecomment-1", REVIEWER, "r1"),
@@ -87,7 +88,7 @@ def test_a_group_commit_link_posts_each_finding_on_every_pull_request_of_the_gro
             ("f2", "Second", f"{REPO}/pull/8#issuecomment-4", REVIEWER, "r1"),
         ],
     ]
-    assert tuple(record.read(found, SLUG, item.url, GROUP) for item in posted) == posted
+    assert tuple(record.read(found, SLUG, item.url, item.head) for item in posted) == posted
 
 
 @pytest.mark.feature("review-queue-group-post")
@@ -135,7 +136,7 @@ def test_a_group_whose_commit_titles_name_no_pull_request_posts_on_its_queue_ref
     found, forge = _grouped(number=8), GroupForge(pulls=())
     posted = record.post_group(found, SLUG, forge, f"{LINK}/", REVIEWER, "r1", ["First"])
     assert forge.posts == [(8, "First")]
-    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/8", GROUP)]
+    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/8", "head8")]
     assert found.redis.hgetall(found.key(SLUG, "review-tasks")) == {"r1": "1"}
 
 
@@ -176,8 +177,9 @@ def test_a_group_head_ending_in_a_capital_x_keeps_every_character_of_its_commit_
     head = f"{GROUP[:-1]}X"
     found, forge = store(), GroupForge(pulls=(7,))
     record.remember_group(found, SLUG, record.Group(REPO, head, BASE, 7))
+    assert record.group_of(found, SLUG, head) == record.Group(REPO, head, BASE, 7)
     posted = record.post_group(found, SLUG, forge, f"{REPO}/commit/{head}/", REVIEWER, "r1", ["First"])
-    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/7", head)]
+    assert [(item.url, item.head) for item in posted] == [(f"{REPO}/pull/7", "head7")]
     assert forge.posts == [(7, "First")]
 
 
@@ -191,8 +193,40 @@ def test_the_review_command_prints_one_document_per_pull_request_of_a_group(
     monkeypatch.setattr(cli, "_forge", GroupForge)
     monkeypatch.setattr(cli.Who, "from_env", lambda: Who(name=REVIEWER))
     assert cli.main(["post", LINK, "--slug", SLUG, "--finding", "First"]) == 0
-    pulls = (f"{REPO}/pull/7", f"{REPO}/pull/8")
-    kept = [item for pull in pulls if (item := record.read(found, SLUG, pull, GROUP))]
+    pulls = ((f"{REPO}/pull/7", "head7"), (f"{REPO}/pull/8", "head8"))
+    kept = [item for pull, head in pulls if (item := record.read(found, SLUG, pull, head))]
     saved = [record.document(item) for item in kept]
     assert (len(saved), json.loads(capsys.readouterr().out)) == (2, saved)
     assert [(item.by, item.task) for posted in kept for item in posted.findings] == [(REVIEWER, "r1")] * 2
+
+
+@pytest.mark.feature("review-queue-group-read-same-key")
+def test_a_group_post_is_found_and_marked_through_a_member_pull_request_url() -> None:
+    found = _grouped()
+    posted = record.post_group(found, SLUG, GroupForge(), LINK, REVIEWER, "r1", ["First"])
+    pull = posted[0].url
+    marked = record.mark(found, SLUG, GroupForge(), pull, AUTHOR, ["f1"], "Fixed")
+    assert (marked.url, marked.head) == (pull, "head7")
+    assert [(item.id, item.state, item.answer, item.read_by) for item in marked.findings] == [
+        ("f1", "answered", "Fixed", (AUTHOR,))
+    ]
+    assert record.read(found, SLUG, pull, "head7") == marked
+
+
+@pytest.mark.feature("review-queue-group-read-same-key")
+def test_the_review_read_command_finds_and_marks_a_group_posted_finding(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = swarm(name=AUTHOR, task="t1")
+    record.remember_group(found, SLUG, record.Group(REPO, GROUP, BASE, 8))
+    record.post_group(found, SLUG, GroupForge(), LINK, REVIEWER, "r1", ["First"])
+    monkeypatch.setattr(cli, "connect", lambda: found)
+    monkeypatch.setattr(cli, "_forge", GroupForge)
+    monkeypatch.setattr(cli.Who, "from_env", lambda: Who(name=AUTHOR))
+    pull = f"{REPO}/pull/7"
+    assert cli.main(["read", pull, "--slug", SLUG, "--finding", "f1", "--answer", "Fixed"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert (printed["url"], printed["head"]) == (pull, "head7")
+    assert [(item["id"], item["state"], item["answer"]) for item in printed["findings"]] == [
+        ("f1", "answered", "Fixed")
+    ]

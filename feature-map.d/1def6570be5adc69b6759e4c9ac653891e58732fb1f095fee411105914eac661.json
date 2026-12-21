@@ -1,0 +1,20 @@
+{
+  "id": "protected-execution-named-secrets",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2953",
+  "behaviour": "Named secrets reach only the trusted protected step that binds them by exact reference, the admission App token never leaves admission, and an untrusted or fork source gets no execution secret or write authority.",
+  "seam": "Named secret reference to intended trusted step only.",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_the_admission_token_never_leaves_the_admission_job",
+    "tests/test_ci_runner_trust.py::test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts",
+    "tests/test_ci_execution_authority.py::test_a_recipe_call_passes_exactly_its_named_secrets",
+    "tests/test_ci_execution_authority.py::test_the_secret_catalogue_names_the_public_job_secrets_and_existing_apps",
+    "tests/test_ci_execution_authority.py::test_the_trusted_guard_admits_only_home_lab_pools",
+    "tests/test_ci_execution_authority.py::test_the_installed_and_candidate_contracts_hold_their_authority",
+    "tests/test_ci_execution_authority.py::test_candidate_recipes_carry_exactly_their_declared_authority",
+    "tests/test_ci_execution_authority.py::test_rendering_refuses_steps_that_exceed_their_recipe_authority",
+    "tests/test_ci_execution_authority.py::test_execution_authority_plants_are_red",
+    "tests/test_ci_execution_authority.py::test_allowed_execution_authority_passes",
+    "tests/test_ci_execution_authority.py::test_execution_authority_faults_are_red"
+  ]
+}

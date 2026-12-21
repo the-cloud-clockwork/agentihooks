@@ -45,7 +45,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon.master_login_recovery, "start", Mock(return_value=(None, 0)))
     monkeypatch.setattr(daemon.github_app_cli, "renew", Mock())
     monkeypatch.setattr(daemon.bundle_refresh, "refresh", Mock())
-    monkeypatch.setattr(daemon.registry, "beat", Mock())
+    monkeypatch.setattr(daemon.registry, "beat", Mock(return_value={}))
     monkeypatch.delenv("HIVE_READY_FILE", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_RECONNECT_SECONDS", raising=False)
 
@@ -93,6 +93,7 @@ def test_backoff_never_exceeds_the_reconnect_setting(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.feature("hive-recoverable-writes")
+@pytest.mark.wall_clock
 def test_daemon_beats_twice_when_the_scheduler_conflicts(monkeypatch: pytest.MonkeyPatch, isolated: None) -> None:
     from scripts.scheduler import core, process_timer
 
@@ -138,6 +139,7 @@ def test_a_write_failure_after_the_heartbeat_keeps_the_connection(
     monkeypatch.setattr(daemon, "fence", Mock(return_value=False))
     monkeypatch.setattr(daemon, "observe", Mock(return_value={"slots": [], "interactive": {}, "repos": []}))
     monkeypatch.setattr(daemon, "adopt_caps", Mock())
+    monkeypatch.setattr(daemon, "_rejoin", Mock())
     monkeypatch.setattr(daemon.registry, "join", join)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     with pytest.raises(KeyboardInterrupt):
