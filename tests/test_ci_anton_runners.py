@@ -65,7 +65,7 @@ MOVED = {
     ("proofs.yml", "tests-leg"): LIGHT,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
-    ("semgrep.yml", "feature-tests"): LIGHT,
+    ("semgrep.yml", "feature-tests"): STANDARD,
     ("semgrep.yml", "gates"): QUEUED,
     ("semgrep.yml", "scan"): QUEUED,
     ("docs-sanity.yml", "scan"): LIGHT,

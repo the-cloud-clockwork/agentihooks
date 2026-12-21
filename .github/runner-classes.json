@@ -95,7 +95,7 @@
   "runner-reachability.yml/standard": "standard",
   "runner-trust.yml/actors": "hosted",
   "semgrep.yml/charts": "light",
-  "semgrep.yml/feature-tests": "light",
+  "semgrep.yml/feature-tests": "standard",
   "semgrep.yml/gates": "standard",
   "semgrep.yml/scan": "standard",
   "startup-stages.yml/measure": "standard",
