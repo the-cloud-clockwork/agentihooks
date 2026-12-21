@@ -42,7 +42,7 @@ def claim(redis: Any, hive: str, due: Callable[[dict[str, Any]], bool]) -> bool:
         held[0] = record is not None and due(record)
         return None if held[0] else hive_state.KEEP
 
-    hive_state.amend(hive_state.records(redis, hive), hive, change)
+    hive_state.amend(hive_state.records(redis, hive), hive, change)  # pyright: ignore[reportUnknownMemberType]
     return held[0]
 
 
