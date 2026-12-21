@@ -113,6 +113,44 @@ def test_last_per_subject_refuses_a_create_over_the_payload_limit() -> None:
 
 
 @pytest.mark.feature("bus-state-batch")
+def test_last_per_subject_pages_subjects_over_the_payload_limit_into_consumers_that_each_fit() -> None:
+    limit = len(nats_batch._body("S", ["s.a", "s.b", "s.c"], "_INBOX.batch"))  # pyright: ignore[reportPrivateUsage]
+    messages = [_msg("s.a", b"one", None, 4), _msg("s.d", b"three", None, 7)]
+    client = _Client({"num_pending": 1, "delivered": {"consumer_seq": 0}}, messages, max_payload=limit)
+    found = asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a", "s.b", "s.c", "s.d"]))
+    filters = [request[1]["config"]["filter_subjects"] for request in client.requests]
+    assert filters == [["s.a", "s.b", "s.c"], ["s.d"]]
+    assert all(len(json.dumps(request[1]).encode()) <= limit for request in client.requests)
+    assert client.subscribed == ["_INBOX.batch", "_INBOX.batch"]
+    assert found == {"s.a": nats_batch.Last(b"one", {}, 4), "s.d": nats_batch.Last(b"three", {}, 7)}
+    roomy = _Client({"num_pending": 0, "delivered": {"consumer_seq": 0}}, [], max_payload=limit + 4)
+    asyncio.run(nats_batch.last_per_subject(_js(roomy), "S", ["s.a", "s.b", "s.c", "s.d"]))
+    assert [request[1]["config"]["filter_subjects"] for request in roomy.requests] == [["s.a", "s.b", "s.c"], ["s.d"]]
+    assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and_keeps_only_the_asked() -> None:
+    asked = [f"$KV.names.k{index}" for index in range(nats_batch.WIDE + 1)]
+    messages = [_msg("$KV.names.k0", b"zero", None, 1), _msg("$KV.names.other", b"x", None, 2)]
+    client = _Client({"num_pending": 2, "delivered": {"consumer_seq": 0}}, messages, max_payload=1024)
+    found = asyncio.run(nats_batch.last_per_subject(_js(client), "KV_names", asked))
+    assert [request[1]["config"]["filter_subjects"] for request in client.requests] == [["$KV.names.>"]]
+    assert found == {"$KV.names.k0": nats_batch.Last(b"zero", {}, 1)}
+    assert client.sub.unsubscribed
+    named = _Client({"num_pending": 0, "delivered": {"consumer_seq": 0}}, [])
+    assert asyncio.run(nats_batch.last_per_subject(_js(named), "KV_names", asked[:-1])) == {}
+    assert [request[1]["config"]["filter_subjects"] for request in named.requests] == [asked[:-1]]
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_shared_is_the_token_prefix_every_subject_extends() -> None:
+    assert nats_batch._shared(["$KV.n.a.b", "$KV.n.a", "$KV.n.c"]) == "$KV.n"  # pyright: ignore[reportPrivateUsage]
+    assert nats_batch._shared(["a.b", "c.d"]) == ""  # pyright: ignore[reportPrivateUsage]
+    assert nats_batch._shared(["a.b"]) == "a"  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.feature("bus-state-batch")
 def test_read_entries_keeps_key_order_and_reads_deleted_or_missing_keys_as_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
