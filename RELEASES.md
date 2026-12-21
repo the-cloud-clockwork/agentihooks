@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1529 · 2026-12-21
+
+### 2026-12-21 · 7d8679253e37 · direct commit · @Nestor Colt
+
+**Roll the singleton API with one surge and zero unavailable, so a rollout keeps the old pod serving until the new one is ready instead of stopping it before the new pod schedules.**
+
+This change updates the singleton API's rollout strategy to use one surge and zero unavailable pods, meaning the old pod now keeps serving traffic until the new pod is fully ready before being removed. Previously, the old pod could be terminated before the replacement scheduled, risking a brief gap in availability. With this fix, deployments roll out more safely, avoiding downtime during updates and ensuring continuous service for consumers of the API while new versions are rolled out.
+
+### 2026-12-21 · 4df5d4059640 · direct commit · @Nestor Colt
+
+**Place every hive rollout and storage Job on its hive worker's node through one shared swarm.hivePlacement helper, so rollout hooks stop landing on CI boxes.**
+
+We added a shared swarm.hivePlacement helper and wired it into every hive rollout and storage Job, ensuring each Job's affinity and tolerations target the same node as its hive worker. Previously, rollout hooks and storage Jobs could be scheduled onto arbitrary CI nodes, risking inconsistent placement, slower cross-node data access, and unpredictable failures when hive-specific resources weren't locally available. Centralizing this logic in one helper keeps placement rules consistent across all Job types, makes future adjustments easier to apply everywhere at once, and guarantees hive-related workloads always run alongside the correct worker.
+
 ## v2.17.1528 · 2026-12-21
 
 ### 2026-12-21 · 9bbac46ba86f · direct commit · @Nestor Colt
