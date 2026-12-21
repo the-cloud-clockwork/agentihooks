@@ -516,7 +516,7 @@ class NameRegistry:
 
     def _parts(self, client: Any, kind: str) -> list[str]:
         head = self.key(kind, "")
-        return [key.removeprefix(head) for key in client.scan_iter(match=f"{head}*")]
+        return [key.removeprefix(head) for key in client.scan_iter(match=f"{head}*", count=NAMES_PAGE)]
 
     def _seq(self, code: str) -> dict[str, int]:
         return self.names_state.get("seq", code, partial(self._legacy_seq, code)) or {}
