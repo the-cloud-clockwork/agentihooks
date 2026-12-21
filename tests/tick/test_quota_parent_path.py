@@ -514,12 +514,20 @@ def test_pending_raise_moved_by_an_admission_applies_the_fresh_pending_raise(
         parent.state["details"]["autoscale"]["pending_raise"] = {"target": 32, "ticks": 1, "since": 900}
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
+    stored: list[Any] = []
+    checked = parent.runtime.quota_accept
+
+    def accept(decision: Any, details: Any) -> Any:
+        stored.append(copy.deepcopy(details["autoscale"]["pending_raise"]))
+        return checked(decision, details)
+
+    monkeypatch.setattr(parent.runtime, "quota_accept", accept)
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
     actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
 
     assert actions == ["capacity changed", "quota warning"]
     assert parent.events[-3:] == ["accept", "apply", "notices"]
-    assert parent.state["details"]["autoscale"]["pending_raise"]["target"] == 32
+    assert stored == [{"target": 32, "ticks": 1, "since": 900}]
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
