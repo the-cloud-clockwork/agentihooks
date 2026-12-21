@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1530 · 2026-12-21
+
+### 2026-12-21 · 09017ea4b6af · direct commit · @Nestor Colt
+
+**Assert the pending raise handed to quota_accept in the admission regression test instead of the value the test itself set.**
+
+This change tightens up the admission regression test so it verifies the actual pending raise value that gets passed into quota_accept, rather than just re-checking the value the test itself had set earlier. Previously the test could pass even if quota_accept received a corrupted or stale raise amount, since it was effectively comparing against its own setup data instead of the real argument flowing through the code path. Now the assertion catches that class of bug, making the test a more reliable guard against regressions in how pending raises are threaded through quota acceptance.
+
+### 2026-12-21 · 96f615334deb · direct commit · @Nestor Colt
+
+**Stop the quota recheck from failing a tick pass on a refreshed account reading time or on a pending raise moved by the same pass's admission, neither of which the quota worker reads, and apply the fresh reading times with the computed decision.**
+
+This change fixes the quota recheck so that a tick pass no longer fails just because an account's reading time was refreshed or a pending raise was moved during that same pass's admission, since the quota worker doesn't actually consult either of those values. It also ensures the freshly computed reading times are applied together with the resulting decision, avoiding stale or inconsistent state. This prevents false negatives that could block valid ticks and keeps account timing data accurate after admission processing.
+
 ## v2.17.1529 · 2026-12-21
 
 ### 2026-12-21 · 7d8679253e37 · direct commit · @Nestor Colt
