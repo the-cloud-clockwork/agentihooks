@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
-CANDIDATE = "d6f74cde7437425f1a403c8691c596f5615e6b14eca21112de92a7f760f53e4e"
+CANDIDATE = "977aea44213845c4b1ccf48d9c4e635c2c9c7175aebaba0c4fec1ffb9fd8e0c0"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
     "toolchain": "8630d9b65bff0c2fb9554ef46e30cf2bb87ac3652e8a16a249e59cb59a43114c",
@@ -46,7 +46,7 @@ PRODUCERS = {
         "lab_mutation",
     ),
     "test.yml/select": ("key", "queued", "base", "source", "scope", "legs", "count", "sonar"),
-    "test.yml/split": ("source", "reused", "branch", "run", "commit", "queue_312", "queue_legs"),
+    "test.yml/split": ("source", "reused", "branch", "run", "commit", "queue_312", "queue_legs", "requeue", "restored"),
     "test.yml/unit": ("reused",),
     "test.yml/unit-lost": ("matrix",),
     "test.yml/sonar": ("analysis",),
@@ -144,7 +144,7 @@ def test_candidate_changes_only_by_declared_state_outputs_and_the_state_recipe()
 @pytest.mark.feature("protected-execution-step-state")
 def test_every_command_step_keeps_its_failure_semantics() -> None:
     contract = candidate_contract()
-    for name in _declared(contract):
+    for name in [name for name in _declared(contract) if name.removeprefix("execute_") not in _api().CARRIERS]:
         job = contract["jobs"][name]
         commands = [step for step in job["steps"] if step.get("run") == COMMAND]
         assert len(commands) == 1, name
@@ -496,11 +496,11 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "execute_state",
         "execute_transfers",
         "execute_services",
-        "execute_registry",
         "execute_credentials",
         "execute_long",
         "execute_coverage",
         "execute_queue_check",
+        *("execute_" + carrier for carrier in _api().CARRIERS),
     ]
     names = {name for outputs in PRODUCERS.values() for name in outputs}
     assert len(PRODUCERS) == 18
@@ -511,7 +511,11 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         for job in jobs:
             assert contract["jobs"][job]["outputs"][name] == "${{ steps.command.outputs." + name + " }}", (job, name)
     for job in jobs:
-        ids = [step["id"] for step in contract["jobs"][job]["steps"] if step.get("run") == COMMAND]
+        ids = [
+            step["id"]
+            for step in contract["jobs"][job]["steps"]
+            if step.get("run") == COMMAND or step.get("uses") == "./source/.github/actions/protected-job"
+        ]
         assert ids == ["command"], job
     assert calls["state_cleanup"] == {"value": "${{ jobs.execute_state.outputs.state_cleanup }}"}
     assert calls["service_redis"] == {"value": "${{ jobs.execute_services.outputs.service_redis }}"}
@@ -633,7 +637,7 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
     contract = candidate_contract()
     hosted = fixture.fixture_contract()
     assert hosted["on"] == contract["on"]
-    assert hosted["permissions"] == contract["permissions"]
+    assert "permissions" not in hosted and "permissions" not in contract
     assert list(hosted["jobs"]) == list(contract["jobs"])
     admission = hosted["jobs"]["admission"]
     assert admission["steps"][:2] == contract["jobs"]["admission"]["steps"][:2]
@@ -666,8 +670,10 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
     proof = workflows["protected-execution-proof.yml"]
     assert proof["on"] == {"workflow_dispatch": None, "push": {"branches": ["diffcheck/protected-execution-*"]}}
     calls = [name for name, job in proof["jobs"].items() if "uses" in job]
-    assert calls == ["state", "failed", "matrix", "skipped"]
+    assert calls == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
     assert proof["jobs"]["failed"]["needs"] == "state" and proof["jobs"]["matrix"]["needs"] == "failed"
+    assert [proof["jobs"][name]["needs"] for name in ("carrier", "stray", "overdue")] == ["matrix", "carrier", "stray"]
+    assert {proof["jobs"][name]["with"]["recipe"] for name in ("carrier", "stray", "overdue")} == {"job"}
     assert proof["jobs"]["skipped"]["if"] == "${{ false }}"
     assert proof["jobs"]["matrix"]["strategy"]["fail-fast"] is False
 
@@ -676,7 +682,7 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
 def test_the_proof_verify_step_reads_every_expected_observation() -> None:
     fixture = import_module("scripts.ci_executor.fixture")
     verify = fixture.workflows()["protected-execution-proof.yml"]["jobs"]["verify"]
-    assert verify["needs"] == ["state", "failed", "matrix", "skipped"]
+    assert verify["needs"] == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
     assert verify["if"] == "${{ !cancelled() }}"
     env = verify["steps"][-1]["env"]
     for job, key in fixture.EXPECTED:
@@ -709,6 +715,12 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         ("matrix", "legs"): "pass",
         ("skipped", "result"): "skipped",
         ("skipped", "legs"): "",
+        ("carrier", "result"): "success",
+        ("carrier", "forwarded"): "admitted context",
+        ("carrier", "collected"): "admitted context",
+        ("carrier", "hit"): "true",
+        ("stray", "result"): "failure",
+        ("overdue", "result"): "failure",
     }
     observed = {fixture.variable(job, key): value for (job, key), value in fixture.EXPECTED.items()}
     assert fixture.verify(observed) == []
