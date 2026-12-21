@@ -1,0 +1,10 @@
+{
+  "id": "hive-jobs-land-on-their-hive-worker-node",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "Every hive scoped Job the swarm chart renders, the rollout acquire, release and abandon hooks and each hive storage Job, carries the node placement of its hive worker pod: the same nodeSelector with workers.node as its hostname, the same nodeAffinity and the same tolerations, through the one swarm.hivePlacement helper the worker pod uses, in a full install, a hiveOnly install and a release whose hives come from workers.hives. Jobs take no pod affinity, pod anti affinity or priority class from the worker, and with no placement set they render none.",
+  "seam": "swarm.hivePlacement in deploy/helm/agentihooks-swarm/templates/_helpers.tpl, included by worker-hive.yaml and hive-rollout.yaml, rendered by tests/chart_hive_rollout.py in the pull request chart job and the kind smoke",
+  "tests": [
+    "tests/test_swarm_chart_hive_job_placement.py::test_every_hive_job_takes_the_hive_worker_node_placement_through_one_helper"
+  ]
+}

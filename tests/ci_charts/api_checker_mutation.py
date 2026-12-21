@@ -10,8 +10,8 @@ TESTS = Path(__file__).resolve().parents[1]
 MUTANTS = (
     ("singleton-condition", "rollout_spec_problems", 'spec.get("replicas") == 1', 'spec.get("replicas") != 1'),
     ("strategy-type", "rollout_spec_problems", '"type": "RollingUpdate"', '"type": "Recreate"'),
-    ("positive-surge", "rollout_spec_problems", '"maxSurge": 0', '"maxSurge": 1'),
-    ("zero-unavailable", "rollout_spec_problems", '"maxUnavailable": 1', '"maxUnavailable": 0'),
+    ("zero-surge", "rollout_spec_problems", '"maxSurge": 1', '"maxSurge": 0'),
+    ("positive-unavailable", "rollout_spec_problems", '"maxUnavailable": 0', '"maxUnavailable": 1'),
     (
         "accept-booleans",
         "rollout_spec_problems",
@@ -21,7 +21,7 @@ MUTANTS = (
     (
         "accept-singleton-fault",
         "rollout_spec_problems",
-        'return [f"{label} singleton strategy is {strategy}, expected numeric zero surge and one unavailable"]',
+        'return [f"{label} singleton strategy is {strategy}, expected numeric one surge and zero unavailable"]',
         "return []",
     ),
     ("accept-multiple-strategy", "rollout_spec_problems", 'elif "strategy" in spec:', "elif False:"),

@@ -246,19 +246,20 @@ def test_api_mirrors_the_database_but_not_the_ledgers_private_home(
 @pytest.mark.parametrize(
     ("replicas", "strategy", "accepted"),
     [
-        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, True),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}, True),
         (2, None, True),
         (3, None, True),
         (1, None, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
         (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 1}}, False),
         (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 0}}, False),
-        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": "0", "maxUnavailable": 1}}, False),
-        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": "1"}}, False),
-        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": False, "maxUnavailable": 1}}, False),
-        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": True}}, False),
-        (1, {"type": "Recreate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
-        (2, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
-        (3, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": "1", "maxUnavailable": 0}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": "0"}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": True, "maxUnavailable": 0}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": False}}, False),
+        (1, {"type": "Recreate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}, False),
+        (2, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}, False),
+        (3, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}, False),
     ],
 )
 def test_api_rollout_checker_accepts_only_the_replica_policy(
@@ -295,7 +296,7 @@ def test_api_rollout_checker_renders_every_replica_branch_and_reports_faults(
         assert args[:-2] == tuple(checker.ENABLED)
         spec: dict = {"replicas": 4 if fault == "replicas" else replicas}
         if replicas == 1 and fault != "strategy":
-            spec["strategy"] = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
+            spec["strategy"] = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
         docs = [{"kind": "Deployment", "metadata": {"name": checker.API}, "spec": spec}]
         return CompletedProcess(
             [],

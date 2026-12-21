@@ -335,8 +335,8 @@ def folder_job_problems(job: dict | None) -> list[str]:
     found = []
     if job["metadata"]["annotations"].get("helm.sh/hook") != "pre-install,pre-upgrade":
         found.append("the folder Job does not run before the hive installs or upgrades")
-    if pod.get("nodeSelector") != {"kubernetes.io/hostname": "data-node"}:
-        found.append(f"the folder Job runs on {pod.get('nodeSelector')}, expected data-node")
+    if pod.get("nodeSelector") != {"kubernetes.io/hostname": "data-node", "pool": "swarm"}:
+        found.append(f"the folder Job runs on {pod.get('nodeSelector')}, expected the hive placement on data-node")
     if pod["volumes"] != [{"name": "storage", "hostPath": {"path": "/mnt/data", "type": "Directory"}}]:
         found.append(f"the folder Job mounts {pod['volumes']}, expected the existing data mount")
     if '$3 == "xfs"' not in script or '[ -e "/storage/disk-id" ]' not in script or "exit 1" not in script:
