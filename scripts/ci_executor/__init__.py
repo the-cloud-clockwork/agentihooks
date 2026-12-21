@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from .authority import Authority, authorized
 from .budgets import Budget
-from .carriers import ACTION, CARRIERS, MINUTES, SERVED
+from .carriers import ACTION, CARRIERS, MINUTES, SERVED, selection
 from .services import OTEL_COLLECTOR, PGVECTOR, REDIS, service
 from .services import Service as Service
 from .state import INPUTS as INPUTS
@@ -29,7 +29,6 @@ RECIPE_NAMES = (
     "state",
     "transfers",
     "services",
-    "registry",
     "credentials",
     "long",
     "coverage",
@@ -150,6 +149,8 @@ def _carrier(name: str, held: Authority, relay: dict[str, str]) -> Recipe:
         authority=held,
         budget=Budget(MINUTES, caller=True),
         services=tuple(service(entry) for entry in SERVED.get(name, ())),
+        source={"sparse-checkout": ".github"},
+        restored=True,
     )
 
 
@@ -296,22 +297,6 @@ def recipe(name: str) -> Recipe:
             },
             services=(service(OTEL_COLLECTOR), service(PGVECTOR), service(REDIS)),
         ),
-        "registry": Recipe(
-            "registry",
-            (
-                ActionStep(
-                    "docker/login-action@v3",
-                    {
-                        "registry": "ghcr.io",
-                        "username": "${{ github.actor }}",
-                        "password": secret("GITHUB_TOKEN"),
-                    },
-                ),
-                command,
-            ),
-            outputs=relay,
-            authority=Authority("write-packages"),
-        ),
         "credentials": Recipe(
             "credentials",
             (
@@ -344,6 +329,7 @@ def candidate_contract() -> dict[str, Any]:
     contract = deepcopy(executor_contract())
     contract["on"]["workflow_call"]["inputs"]["recipe"] = {"type": "string", "required": False, "default": "command"}
     admission = contract["jobs"]["admission"]
+    admission["permissions"] = contract.pop("permissions")
     admission["steps"][0]["with"]["sparse-checkout"] += "/scripts/ci_executor/\n"
     admission["steps"].insert(
         1,
@@ -370,7 +356,7 @@ def candidate_contract() -> dict[str, Any]:
     for name in RECIPE_NAMES[1:]:
         contract["jobs"]["execute_" + name] = {
             "needs": "admission",
-            "if": "${{ needs.admission.outputs.recipe == '" + name + "' }}",
+            "if": selection(name),
             "runs-on": execute["runs-on"],
             "timeout-minutes": recipe(name).budget.expression(),
             **render_job(recipe(name)),

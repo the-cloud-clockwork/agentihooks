@@ -376,14 +376,19 @@ def covers(granted: object, needed: Mapping[str, str]) -> bool:
 
 def _call_problems(key: str, job: dict[Any, Any], inherited: object, recipes: bool) -> list[str]:
     from scripts.ci_executor import recipe
+    from scripts.ci_executor.authority import CALLER, PROFILES, profile_of
 
     if not executor_call(job):
         return [f"{key}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"]
     if "recipe" in job["with"] and not recipes:
         return [f"{key}: protected execution takes a recipe only once the installed executor declares one"]
-    needed = recipe(cast(dict[Any, Any], job["with"]).get("recipe", "command")).authority.permissions
-    if covers(job.get("permissions", inherited), needed):
-        return []
+    held = recipe(cast(dict[Any, Any], job["with"]).get("recipe", "command")).authority
+    granted = job.get("permissions", inherited)
+    needed = held.permissions or PROFILES["read"]
+    if covers(granted, needed):
+        if held.profile != CALLER or profile_of(granted):
+            return []
+        return [f"{key}: protected execution hands a carried job its caller's grant, which must be a protected profile"]
     grant = ", ".join(f"{scope} {level}" for scope, level in sorted(needed.items()))
     return [f"{key}: protected execution needs the caller to grant {grant}"]
 

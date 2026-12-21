@@ -153,6 +153,9 @@ def test_an_authority_names_a_profile_and_catalogued_secrets_only() -> None:
     assert not authority.Authority().privileged
     assert authority.Authority("write-packages").privileged
     assert authority.Authority("read", frozenset({"SONAR_TOKEN"})).privileged
+    assert authority.Authority(authority.CALLER).permissions == {}
+    assert not authority.Authority(authority.CALLER).privileged
+    assert authority.Authority(authority.CALLER, frozenset({"SONAR_TOKEN"})).privileged
     permissions = authority.Authority("write-packages").permissions
     permissions["contents"] = "write"
     assert authority.PROFILES["write-packages"]["contents"] == "read"
@@ -167,11 +170,11 @@ def test_an_authority_names_a_profile_and_catalogued_secrets_only() -> None:
 
 @pytest.mark.feature("protected-execution-permission-profiles")
 def test_a_recipe_call_needs_the_caller_to_grant_its_profile() -> None:
-    ceiling = "tests.yml/unit: protected execution needs the caller to grant contents read, packages write"
-    assert call("registry", APP) == [ceiling]
-    assert call("registry", APP, {"contents": "read", "packages": "read"}) == [ceiling]
-    assert call("registry", APP, {"contents": "read", "packages": "write"}) == []
-    assert call("registry", APP, "write-all") == []
+    ceiling = "tests.yml/unit: protected execution needs the caller to grant contents read"
+    assert call("toolchain", APP, {"packages": "write"}) == [ceiling]
+    assert call("toolchain", APP, {"contents": "none"}) == [ceiling]
+    assert call("toolchain", APP, {"contents": "read", "packages": "write"}) == []
+    assert call("toolchain", APP, "write-all") == []
     assert call("toolchain", APP) == []
 
 
@@ -237,12 +240,11 @@ def test_candidate_recipes_carry_exactly_their_declared_authority() -> None:
     for name in ci_executor.RECIPE_NAMES:
         job = jobs["execute" if name == "command" else "execute_" + name]
         declared = ci_executor.recipe(name).authority
-        assert job["permissions"] == declared.permissions
-        assert authority.authority_of(job, contract["permissions"]) == declared
-    assert ci_executor.recipe("registry").authority == authority.Authority("write-packages")
+        assert job.get("permissions", {}) == declared.permissions
+        assert authority.authority_of(job, None) == declared
     assert ci_executor.recipe("credentials").authority == authority.Authority("read", frozenset(SONAR))
-    assert jobs["execute_registry"]["if"] == (
-        "${{ (needs.admission.outputs.recipe == 'registry') && " + authority.TRUSTED + " }}"
+    assert jobs["execute_credentials"]["if"] == (
+        "${{ (needs.admission.outputs.recipe == 'credentials') && " + authority.TRUSTED + " }}"
     )
     assert jobs["execute_toolchain"]["if"] == "${{ needs.admission.outputs.recipe == 'toolchain' }}"
     assert contract["on"]["workflow_call"]["secrets"] == {
@@ -254,7 +256,6 @@ def test_candidate_recipes_carry_exactly_their_declared_authority() -> None:
         )
     }
     assert jobs["execute_credentials"]["steps"][-1]["env"] == {"COMMAND": "${{ inputs.command }}", **SONAR}
-    assert jobs["execute_registry"]["steps"][2] == LOGIN
 
 
 @pytest.mark.feature("protected-execution-named-secrets")

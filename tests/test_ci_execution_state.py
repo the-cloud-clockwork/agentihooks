@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
-CANDIDATE = "8f61afd74d703f1bb1d944fcfb6f2d50cc0334c2736fcf2e057672428c26d17b"
+CANDIDATE = "977aea44213845c4b1ccf48d9c4e635c2c9c7175aebaba0c4fec1ffb9fd8e0c0"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
     "toolchain": "8630d9b65bff0c2fb9554ef46e30cf2bb87ac3652e8a16a249e59cb59a43114c",
@@ -496,7 +496,6 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "execute_state",
         "execute_transfers",
         "execute_services",
-        "execute_registry",
         "execute_credentials",
         "execute_long",
         "execute_coverage",
@@ -638,7 +637,7 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
     contract = candidate_contract()
     hosted = fixture.fixture_contract()
     assert hosted["on"] == contract["on"]
-    assert hosted["permissions"] == contract["permissions"]
+    assert "permissions" not in hosted and "permissions" not in contract
     assert list(hosted["jobs"]) == list(contract["jobs"])
     admission = hosted["jobs"]["admission"]
     assert admission["steps"][:2] == contract["jobs"]["admission"]["steps"][:2]

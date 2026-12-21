@@ -12,12 +12,6 @@ permissions:
   contents: read
 jobs:
   state:
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -26,12 +20,6 @@ jobs:
   failed:
     needs: state
     if: ${{ !cancelled() }}
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -50,12 +38,6 @@ jobs:
           command: printf 'legs=pass\n' >> "$GITHUB_OUTPUT"
         - leg: fail
           command: exit 1
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -63,12 +45,6 @@ jobs:
       command: ${{ matrix.command }}
   skipped:
     if: ${{ false }}
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -78,11 +54,8 @@ jobs:
     needs: matrix
     if: ${{ !cancelled() }}
     permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
+      actions: read
+      contents: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -91,12 +64,6 @@ jobs:
   stray:
     needs: carrier
     if: ${{ !cancelled() }}
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light
@@ -105,12 +72,6 @@ jobs:
   overdue:
     needs: stray
     if: ${{ !cancelled() }}
-    permissions:
-      actions: write
-      contents: write
-      issues: write
-      packages: write
-      pull-requests: read
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light

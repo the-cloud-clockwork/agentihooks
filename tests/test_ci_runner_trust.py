@@ -924,16 +924,11 @@ def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
     assert decide(fork) == (ci_runner_trust.HOSTED, f"pull request 7 comes from outside {REPOSITORY}")
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     contract = ci_executor.candidate_contract()
-    held = {
-        name: authority.authority_of(job, contract["permissions"])
-        for name, job in contract["jobs"].items()
-        if name != "admission"
-    }
+    held = {name: authority.authority_of(job, None) for name, job in contract["jobs"].items() if name != "admission"}
     privileged = sorted(name for name, value in held.items() if value is None or value.privileged)
     assert privileged == sorted(
         [
             "execute_credentials",
-            "execute_registry",
             *("execute_" + name for name, held in ci_executor.CARRIERS.items() if held.privileged),
         ]
     )

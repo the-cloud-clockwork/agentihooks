@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
-from .authority import SECRETS, Authority
+from .authority import CALLER, SECRETS, TRUSTED, Authority
 from .services import OTEL_COLLECTOR, PGVECTOR, REDIS
 
 ACTION = "./.github/actions/protected-job"
@@ -16,25 +16,25 @@ MINUTES = 120
 JOB = re.compile(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9_-]*")
 TCC = frozenset({"TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY"})
 CARRIERS: dict[str, Authority] = {
-    "job": Authority("read"),
-    "job_apps": Authority("read", TCC),
-    "job_agenticore": Authority("read", frozenset({"AGENTICORE_APP_ID", "AGENTICORE_APP_PRIVATE_KEY"})),
+    "job": Authority(CALLER),
+    "job_apps": Authority(CALLER, TCC),
+    "job_agenticore": Authority(CALLER, frozenset({"AGENTICORE_APP_ID", "AGENTICORE_APP_PRIVATE_KEY"})),
     "job_sonar": Authority(
-        "read",
+        CALLER,
         TCC | {"CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET", "SONAR_HOST_URL", "SONAR_READ_TOKEN", "SONAR_TOKEN"},
     ),
-    "job_services": Authority("read"),
-    "job_pulls": Authority("read-pull-requests"),
-    "job_actions_read": Authority("read-actions"),
-    "job_actions_apps": Authority("read-actions", TCC),
-    "job_actions": Authority("write-actions"),
-    "job_docs": Authority("write-actions", frozenset({"DOCS_SANITY_KEYWORDS"})),
-    "job_contents": Authority("write-contents", TCC),
-    "job_dispatch": Authority("dispatch"),
-    "job_issues": Authority("write-issues"),
-    "job_packages": Authority("write-packages"),
+    "job_docs": Authority(CALLER, frozenset({"DOCS_SANITY_KEYWORDS"})),
+    "job_services": Authority(CALLER),
 }
 SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
+
+
+def selection(name: str) -> str:
+    chosen = f"needs.admission.outputs.recipe == '{name}'"
+    if name == "job":
+        held = json.dumps([carrier for carrier, held in CARRIERS.items() if held.secrets], separators=(",", ":"))
+        chosen += f" || contains(fromJSON('{held}'), needs.admission.outputs.recipe) && !{TRUSTED}"
+    return "${{ " + chosen + " }}"
 
 
 class _Context(dict[str, object]):

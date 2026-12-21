@@ -181,7 +181,6 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_state"),
     ("protected-execution-fixture.yml", "execute_transfers"),
     ("protected-execution-fixture.yml", "execute_services"),
-    ("protected-execution-fixture.yml", "execute_registry"),
     ("protected-execution-fixture.yml", "execute_credentials"),
     ("protected-execution-fixture.yml", "execute_long"),
     ("protected-execution-fixture.yml", "execute_coverage"),

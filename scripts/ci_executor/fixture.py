@@ -89,7 +89,6 @@ def fixture_contract() -> dict[str, Any]:
             "group": called + LANE + " || format('protected-execution-fixture-{0}', github.run_id) }}",
             "queue": called + "'max' || 'single' }}",
         },
-        "permissions": contract["permissions"],
         "jobs": contract["jobs"],
     }
 
@@ -99,21 +98,8 @@ def variable(job: str, key: str) -> str:
     return "OBSERVED_" + re.sub(r"[^A-Za-z0-9]", "_", f"{job}_{key}").upper()
 
 
-def _ceiling() -> dict[str, str]:
-    granted: dict[str, str] = {}
-    for job in candidate_contract()["jobs"].values():
-        for scope, level in job.get("permissions", {}).items():
-            if granted.get(scope) != "write":
-                granted[scope] = level
-    return dict(sorted(granted.items()))
-
-
 def _call(recipe: str, command: str) -> dict[str, Any]:
-    return {
-        "permissions": _ceiling(),
-        "uses": f"./.github/workflows/{FIXTURE}",
-        "with": {"pool": "light", "recipe": recipe, "command": command},
-    }
+    return {"uses": f"./.github/workflows/{FIXTURE}", "with": {"pool": "light", "recipe": recipe, "command": command}}
 
 
 def proof_workflow() -> dict[str, Any]:
@@ -145,7 +131,12 @@ def proof_workflow() -> dict[str, Any]:
                 **_call("command", "${{ matrix.command }}"),
             },
             "skipped": {"if": "${{ false }}", **_call("state", PRODUCER)},
-            "carrier": {"needs": "matrix", "if": "${{ !cancelled() }}", **_call("job", CARRIER)},
+            "carrier": {
+                "needs": "matrix",
+                "if": "${{ !cancelled() }}",
+                "permissions": {"actions": "read", "contents": "read"},
+                **_call("job", CARRIER),
+            },
             "stray": {"needs": "carrier", "if": "${{ !cancelled() }}", **_call("job", STRAY)},
             "overdue": {"needs": "stray", "if": "${{ !cancelled() }}", **_call("job", OVERDUE)},
             "verify": {

@@ -31,7 +31,7 @@ def secrets_of(name: str) -> dict[str, str]:
 def carrier_call(name: str, secrets: object, job: dict[str, Any] | None = None) -> list[str]:
     caller = {
         "uses": ci_runner_trust.EXECUTOR_CALL,
-        "permissions": ci_executor.CARRIERS[name].permissions,
+        "permissions": {"contents": "read"},
         "with": {"pool": "standard", "recipe": name, "command": CONTEXT},
         "secrets": secrets,
     } | (job or {})
@@ -48,9 +48,18 @@ def test_every_carrier_runs_only_the_dispatcher_from_the_admitted_commit(name: s
     contract = ci_executor.candidate_contract()
     job = contract["jobs"]["execute_" + name]
     held = ci_executor.CARRIERS[name]
-    checkout, verify, dispatched = job["steps"]
-    assert checkout["with"]["ref"] == "${{ needs.admission.outputs.commit }}"
-    assert checkout["with"]["path"] == "source"
+    checkout, verify, dispatched, restored = job["steps"]
+    assert checkout == {
+        "uses": "actions/checkout@v4",
+        "with": {
+            "sparse-checkout": ".github",
+            "repository": "${{ needs.admission.outputs.repository }}",
+            "ref": "${{ needs.admission.outputs.commit }}",
+            "path": "source",
+            "persist-credentials": False,
+        },
+    }
+    assert restored == {"if": "always()", **checkout}
     assert verify["env"] == {"ADMITTED": "${{ needs.admission.outputs.commit }}"}
     assert dispatched == {
         "id": "command",
@@ -58,10 +67,13 @@ def test_every_carrier_runs_only_the_dispatcher_from_the_admitted_commit(name: s
         "with": {"context": "${{ inputs.command }}"} | secrets_of(name),
     }
     assert job["runs-on"] == ci_runner_trust.ADMITTED_RUNNER
-    assert job["permissions"] == held.permissions
+    assert held.profile == authority.CALLER
+    assert "permissions" not in job and "permissions" not in contract
     assert job["timeout-minutes"] == "${{ fromJSON(needs.admission.outputs.minutes) }}"
-    assert authority.authority_of(job, contract["permissions"]) == held
-    assert (authority.TRUSTED in job["if"]) is held.privileged
+    assert authority.authority_of(job, None) == held
+    chosen = "${{ needs.admission.outputs.recipe == '" + name + "' }}"
+    if name != "job":
+        assert job["if"] == (authority.guard(chosen) if held.secrets else chosen)
     assert set(job.get("services", {})) == set(carriers.SERVED.get(name, ()))
     assert set(job["outputs"]) == set(ci_executor.OUTPUTS)
 
@@ -75,7 +87,7 @@ def test_the_installed_executor_carries_every_carrier() -> None:
     assert not ci_executor.is_candidate(planted)
     assert not ci_executor.is_candidate({**installed, "defaults": object()})
     if "execute_job" in installed["jobs"]:
-        assert {"execute_" + name for name in ci_executor.CARRIERS} <= set(installed["jobs"])
+        assert installed["jobs"].keys() == ci_executor.candidate_contract()["jobs"].keys()
         assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
         assert installed["jobs"]["admission"]["steps"][1]["env"]["COMMAND"] == "${{ inputs.command }}"
 
@@ -94,11 +106,38 @@ def test_a_carrier_call_passes_exactly_its_named_secrets(name: str) -> None:
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
-def test_a_carrier_caller_grants_at_least_its_profile() -> None:
-    assert call("job_packages", APP, {"contents": "read"}) == [
-        "tests.yml/unit: protected execution needs the caller to grant contents read, packages write"
+def test_a_carried_job_runs_with_its_callers_own_protected_profile() -> None:
+    refused = [
+        "tests.yml/unit: protected execution hands a carried job its caller's grant, which must be a protected profile"
     ]
-    assert call("job_packages", APP, {"contents": "read", "packages": "write"}) == []
+    unread = ["tests.yml/unit: protected execution needs the caller to grant contents read"]
+    for profile in authority.PROFILES.values():
+        assert call("job", APP, profile) == ([] if "contents" in profile else unread)
+    assert call("job", APP, "write-all") == refused
+    assert call("job", APP, {"contents": "write", "packages": "write"}) == refused
+    assert call("command", APP, "write-all") == []
+    assert call("job", APP) == refused
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+def test_the_executor_requests_no_more_than_read_so_any_caller_can_start_it() -> None:
+    contract = ci_executor.candidate_contract()
+    explicit = {name: job["permissions"] for name, job in contract["jobs"].items() if "permissions" in job}
+    assert set(contract["jobs"]) - set(explicit) == {"execute_" + name for name in ci_executor.CARRIERS}
+    assert set(map(json.dumps, explicit.values())) == {'{"contents": "read"}'}
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+def test_an_undeclared_token_grant_is_red() -> None:
+    contract = ci_executor.candidate_contract()
+    del contract["jobs"]["admission"]["permissions"]
+    assert "admission: its permissions are not a protected profile" in authority.contract_problems(contract)
+    planted = ci_executor.candidate_contract()
+    held = {"execute": authority.Authority()}
+    planted["jobs"]["execute"]["permissions"] = {"contents": "write"}
+    with pytest.raises(ValueError, match="execute: its steps hold other secrets than its recipe declares"):
+        authority.authorized(planted, {"execute": authority.Authority(authority.CALLER)})
+    assert authority.authorized(planted, held)["jobs"]["execute"]["permissions"] == {"contents": "read"}
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
@@ -270,13 +309,20 @@ def test_an_organization_member_gets_the_home_lab_label(pool: str, label: str) -
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
-def test_a_hosted_admission_skips_every_privileged_carrier() -> None:
-    contract = ci_executor.candidate_contract()
-    for name, held in ci_executor.CARRIERS.items():
-        condition = contract["jobs"]["execute_" + name]["if"]
-        if held.privileged:
-            assert condition == authority.guard("${{ needs.admission.outputs.recipe == '" + name + "' }}")
-            assert "'ubuntu-latest'" not in condition
+def test_a_hosted_admission_runs_a_secret_carriers_job_without_its_secrets() -> None:
+    jobs = ci_executor.candidate_contract()["jobs"]
+    secretive = [name for name, held in ci_executor.CARRIERS.items() if held.secrets]
+    assert secretive == ["job_apps", "job_agenticore", "job_sonar", "job_docs"]
+    for name in secretive:
+        assert jobs["execute_" + name]["if"].endswith(" && " + authority.TRUSTED + " }}")
+    assert jobs["execute_job"]["if"] == (
+        "${{ needs.admission.outputs.recipe == 'job' || contains(fromJSON('"
+        + '["job_apps","job_agenticore","job_sonar","job_docs"]'
+        + "'), needs.admission.outputs.recipe) && !"
+        + authority.TRUSTED
+        + " }}"
+    )
+    assert jobs["execute_job"]["steps"][2]["with"] == {"context": "${{ inputs.command }}"}
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
