@@ -495,6 +495,7 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "execute_composites",
         "execute_state",
         "execute_transfers",
+        "execute_services",
         "execute_registry",
         "execute_credentials",
         "execute_long",

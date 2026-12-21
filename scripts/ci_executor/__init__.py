@@ -5,6 +5,8 @@ from typing import Any, cast
 
 from .authority import Authority, authorized
 from .budgets import Budget
+from .services import OTEL_COLLECTOR, PGVECTOR, REDIS, service
+from .services import Service as Service
 from .state import INPUTS as INPUTS
 from .state import STEP_MINUTES as STEP_MINUTES
 from .state import StepState as StepState
@@ -25,6 +27,7 @@ RECIPE_NAMES = (
     "composites",
     "state",
     "transfers",
+    "services",
     "registry",
     "credentials",
     "long",
@@ -247,6 +250,29 @@ def recipe(name: str) -> Recipe:
                 ),
             ),
             outputs=relay,
+        ),
+        "services": Recipe(
+            "services",
+            (
+                RunStep(
+                    "printf 'service_otel=%s\\nservice_pgvector=%s\\nservice_redis=%s\\n' "
+                    '"$OTEL_ID" "$PGVECTOR_ID" "$REDIS_ID" >> "$GITHUB_OUTPUT"',
+                    {
+                        "OTEL_ID": "${{ job.services.otel-collector.id }}",
+                        "PGVECTOR_ID": "${{ job.services.pgvector.id }}",
+                        "REDIS_ID": "${{ job.services.redis.id }}",
+                    },
+                    state=StepState("services"),
+                ),
+                command,
+            ),
+            outputs=relay
+            | {
+                "service_otel": "steps.services.outputs.service_otel",
+                "service_pgvector": "steps.services.outputs.service_pgvector",
+                "service_redis": "steps.services.outputs.service_redis",
+            },
+            services=(service(OTEL_COLLECTOR), service(PGVECTOR), service(REDIS)),
         ),
         "registry": Recipe(
             "registry",

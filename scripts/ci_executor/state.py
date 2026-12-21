@@ -1,9 +1,10 @@
 """Step state for protected recipes: one closed expression grammar, ordered step references and declared outputs.
 
 Only protected recipe definitions hold expressions. A condition reads status functions and the outcome, conclusion
-or outputs of steps declared earlier in the same recipe; an env value or action input holds literal text or single
-references to earlier steps and the executor's own inputs; an output reads any step the recipe declares. Everything
-else, caller text and event data included, is refused before rendering.
+or outputs of steps declared earlier in the same recipe; an env value or action input holds literal text, single
+references to earlier steps and the executor's own inputs, or the id, network or a port of a job service the recipe
+declares; an output reads any step the recipe declares. Everything else, caller text and event data included, is
+refused before rendering.
 """
 
 import re
@@ -16,6 +17,7 @@ INPUTS = frozenset({"pool", "command", "recipe"})
 STATUS = frozenset({"success()", "failure()", "always()", "cancelled()"})
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 STEP = re.compile(r"steps\.(?P<id>[A-Za-z_][A-Za-z0-9_-]*)\.(?:outcome|conclusion|outputs\.[A-Za-z_][A-Za-z0-9_-]*)")
+JOB_SERVICE = re.compile(r"job\.services\.(?P<name>[A-Za-z_][A-Za-z0-9_-]*)\.(?:id|network|ports\.\d{1,5})")
 INPUT = re.compile(r"inputs\.(?P<name>[A-Za-z_][A-Za-z0-9_-]*)")
 TOKEN = re.compile(r"\s*(&&|\|\||==|!=|!|\(|\)|'[^'{}]*'|[A-Za-z_][A-Za-z0-9_.-]*(?:\(\))?)\s*")
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
@@ -114,7 +116,7 @@ def _ordered(steps: Iterable[str], seen: Iterable[str]) -> None:
         raise ValueError(f"Step references must name a step declared before them: {', '.join(unknown)}")
 
 
-def _value_steps(value: object, held: Collection[str]) -> list[str]:
+def _value_steps(value: object, held: Collection[str], services: Collection[str]) -> list[str]:
     if not isinstance(value, str):
         return []
     steps: list[str] = []
@@ -124,6 +126,9 @@ def _value_steps(value: object, held: Collection[str]) -> list[str]:
             steps.append(match["id"])
         elif reference in held and value == "${{ " + reference + " }}":
             continue
+        elif (found := JOB_SERVICE.fullmatch(reference)) and found["name"] in services:
+            if value != "${{ " + reference + " }}":
+                raise ValueError(f"Unsupported value expression: {reference}")
         elif not ((found := INPUT.fullmatch(reference)) and found["name"] in INPUTS):
             raise ValueError(f"Unsupported value expression: {reference}")
     if "${{" in EXPRESSION.sub("", value):
@@ -131,11 +136,17 @@ def _value_steps(value: object, held: Collection[str]) -> list[str]:
     return steps
 
 
-def check_values(values: Iterable[object], seen: Iterable[str], held: Collection[str] = frozenset()) -> None:
-    """Refuse value expressions other than executor inputs, steps declared before the value and whole held references."""
+def check_values(
+    values: Iterable[object],
+    seen: Iterable[str],
+    held: Collection[str] = frozenset(),
+    services: Collection[str] = frozenset(),
+) -> None:
+    """Refuse value expressions other than executor inputs, steps declared before the value, whole held references
+    and the id, network or a port of a declared job service."""
     known = set(seen)
     for value in values:
-        _ordered(_value_steps(value, held), known)
+        _ordered(_value_steps(value, held, services), known)
 
 
 def check_env(env: Mapping[str, str]) -> None:

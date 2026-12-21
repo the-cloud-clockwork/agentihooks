@@ -7,6 +7,7 @@ from typing import Any
 
 from .authority import Authority
 from .budgets import Budget
+from .services import Service, check_services
 from .state import StepState, check_env, check_values, job_outputs, native
 from .transfer import NATIVE as TRANSFERS
 from .transfer import SHAPES as TRANSFER_SHAPES
@@ -80,6 +81,7 @@ class Recipe:
     outputs: Mapping[str, str] = field(default_factory=dict[str, str])
     authority: Authority = field(default_factory=Authority)
     budget: Budget = Budget()
+    services: tuple[Service, ...] = ()
 
 
 def _path(value: str) -> str:
@@ -150,14 +152,14 @@ def _held(authority: Authority) -> frozenset[str]:
     return frozenset({"github.actor", "secrets.GITHUB_TOKEN", *("secrets." + name for name in authority.secrets)})
 
 
-def _run(step: RunStep, seen: set[str], held: frozenset[str]) -> dict[str, Any]:
+def _run(step: RunStep, seen: set[str], held: frozenset[str], services: frozenset[str]) -> dict[str, Any]:
     path = _path(step.working_directory)
     if path != "source" and not path.startswith("source/"):
         raise ValueError("Run steps must keep the guarded execution root")
     if "${{" in step.run:
         raise ValueError("Run scripts take caller and step values only through env")
     check_env(step.env)
-    check_values(step.env.values(), seen, held)
+    check_values(step.env.values(), seen, held, services)
     keys = native(step.state, seen)
     return keys | {"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path}
 
@@ -167,6 +169,7 @@ def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
     steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
     seen: set[str] = set()
     held = _held(recipe.authority)
+    services = frozenset(entry.name for entry in recipe.services)
     for step in recipe.steps:
         if isinstance(step, CheckoutStep):
             path = _path(step.path)
@@ -179,19 +182,22 @@ def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
             checkouts[path] = step.revision
         elif isinstance(step, ActionStep):
             if step.uses.removeprefix("./") not in TRANSFER_SHAPES:
-                check_values(step.inputs.values(), seen, held)
+                check_values(step.inputs.values(), seen, held, services)
             steps.append(native(step.state, seen) | _action(step, checkouts))
         else:
-            steps.append(_run(step, seen, held))
+            steps.append(_run(step, seen, held, services))
     return steps
 
 
 def render_job(recipe: Recipe) -> dict[str, Any]:
-    """The job env, declared outputs and native steps of one recipe; outputs read any step id the recipe declares."""
+    """The job env, declared outputs, native steps and job services of one recipe; outputs read any step id the
+    recipe declares."""
     steps = render_steps(recipe)
     check_env(recipe.env)
     check_values(recipe.env.values(), ())
     job: dict[str, Any] = {"env": dict(recipe.env)} if recipe.env else {}
+    if recipe.services:
+        job["services"] = check_services(recipe.services)
     if recipe.outputs:
         job["outputs"] = job_outputs(recipe.outputs, [step["id"] for step in steps if "id" in step])
     return job | {"steps": steps}
