@@ -158,7 +158,7 @@ def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
     assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
 
 
-@pytest.mark.feature("branch-lanes-protected-executor")
+@pytest.mark.feature("branch-lanes-caller-recipe-exemption")
 def test_a_caller_naming_a_recipe_the_installed_executor_lacks_gets_no_lane_exemption() -> None:
     from scripts.ci_executor import recipe
 
