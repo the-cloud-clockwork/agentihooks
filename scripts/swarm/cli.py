@@ -143,6 +143,7 @@ from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
 from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
+    MIN_COMPACT_LIMIT,
     agent_hive,
     auto_snapshot,
     findings,
@@ -1414,6 +1415,13 @@ def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
 
+def _whole_setting(key: str, value: int) -> int:
+    """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
+    if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
+        raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
+    return value
+
+
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes, lanes = {}, {key: dict(value) for key, value in store.config(args.slug).lanes.items()}
     counts, pairs = _split_master_pairs(args.pairs, "masters", masters.count_of)
@@ -1459,7 +1467,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
-        changes[SETTABLE[key]] = int(value)
+        changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
     config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})

@@ -77,6 +77,7 @@ from scripts.swarm_v2.reconciliation import accounts as account_reconciliation
 from scripts.swarm_v2.runtime import observe
 
 DEFAULT_COMPACT_LIMIT = 600
+MIN_COMPACT_LIMIT = 100
 UNCLASSIFIED = "unclassified"
 PAUSED_WHILE_SLOW = ("idle with claim", "stale claim")
 HISTORY_SHOWN = 100

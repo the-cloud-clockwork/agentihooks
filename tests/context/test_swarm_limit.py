@@ -94,6 +94,12 @@ def test_the_last_limit_read_holds_while_redis_is_gone(store: RedisStore, monkey
     assert "650k limit" in refusal("high")
 
 
+def test_a_quick_or_removed_swarm_keeps_its_limit_and_raises_nothing(store: RedisStore) -> None:
+    size(650, "gone")
+    assert not swarm_heartbeat.follow_limit("gone", env("gone"), store.redis)
+    assert "650k limit" in refusal("gone")
+
+
 def test_a_session_of_no_swarm_reads_no_setting(store: RedisStore) -> None:
     size(700, "alone")
     assert not swarm_heartbeat.follow_limit("alone", {}, Mock(side_effect=AssertionError))
