@@ -1263,9 +1263,7 @@ def following(client: Any) -> Any:
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
         return client
     if hook_process.active:
-        from scripts.inbox import hook_records
-
-        return hook_records.follow(client)
+        return hook_process.follow(client)
     from scripts.inbox import record_client
 
     return record_client.StoreClient(client, record_client.open_records)
