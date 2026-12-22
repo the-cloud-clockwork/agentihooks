@@ -21,7 +21,7 @@ import { unchanged } from "./render_cycle.js";
 const LIVE_LANES = [["eng", "max_eng"], ["ci", "max_ci"], ["plan", "max_plan"]];
 const ROLES = ["master", "engineer", "planner", "qa", "cicd", "documentation"];
 export let swarm = null;
-let swarmReadError = "";
+export let swarmReadError = "";
 export let pending = "";
 
 export const capDraft = {};
@@ -38,15 +38,10 @@ export function receiveSwarm(sw) {
   if (resend && !pending) swarmControl(resend, resend.control);
 }
 
-export function receiveParts(sw) {
-  if (!swarmReadError) return receiveSwarm(sw);
-  swarmLost(swarmReadError, sw);
-  renderChatTo(sw);
-}
-
 export function swarmLost(reason, sw = swarm) {
   swarmReadError = reason;
   renderSwarm(sw);
+  renderChatTo(sw);
   renderControls();
   holdNote(`Could not read swarm status: ${reason}. Retrying. ${swarm ? "Last observed state shown." : "State is unavailable."}`);
 }
