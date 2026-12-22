@@ -16,6 +16,7 @@ from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
+from scripts.swarm.store_steps import dump_keys, retire_row
 
 if TYPE_CHECKING:
     from scripts.swarm_v2.runtime.operations import OperationJournal
@@ -38,42 +39,6 @@ RETIRED_PARTS = (
     "unbound-since",
 )
 HISTORY_KEPT = 2000
-RETIRE_ROW = """
-if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
-if ARGV[3] ~= '' then
-  redis.call('RPUSH', KEYS[#KEYS], ARGV[3])
-  redis.call('LTRIM', KEYS[#KEYS], -tonumber(ARGV[4]), -1)
-end
-for index = 1, #KEYS - 1 do redis.call('HDEL', KEYS[index], ARGV[1]) end
-return 1
-"""
-DUMP_KEYS = """
-local read = {
-  string = function(key) return redis.call('GET', key) end,
-  hash = function(key) return redis.call('HGETALL', key) end,
-  list = function(key) return redis.call('LRANGE', key, 0, -1) end,
-  set = function(key) return redis.call('SMEMBERS', key) end,
-  zset = function(key) return redis.call('ZRANGE', key, 0, -1, 'WITHSCORES') end,
-}
-local values = tonumber(ARGV[1])
-local out, members, at = {}, {}, 2
-for index = 1, values do
-  local key = KEYS[index]
-  local kind = redis.call('TYPE', key)['ok']
-  local value = false
-  if read[kind] then value = read[kind](key) end
-  out[index] = {kind, value, redis.call('PTTL', key)}
-end
-for index = values + 1, #KEYS do
-  local count, found = tonumber(ARGV[at]), {}
-  for offset = 1, count do
-    if redis.call('SISMEMBER', KEYS[index], ARGV[at + offset]) == 1 then found[#found + 1] = ARGV[at + offset] end
-  end
-  members[#members + 1] = found
-  at = at + count + 1
-end
-return {out, members}
-"""
 DUMP_BATCH = 1000
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
@@ -741,8 +706,8 @@ class RedisStore:
             if lives is None or not self._occupants_kept(slug, name, lives[0]):
                 return False
             row = self._history_row(slug, name, previous, lives[1], ended) if previous else ""
-            keys = [self.key(slug, part) for part in (*RETIRED_PARTS, "history")]
-            if self.redis.eval(RETIRE_ROW, len(keys), *keys, name, previous or "", row, HISTORY_KEPT):
+            parts, history = [self.key(slug, part) for part in RETIRED_PARTS], self.key(slug, "history")
+            if retire_row(self.redis, parts, history, name, previous or "", row, HISTORY_KEPT):
                 self.names.retire(name, ended)
                 return True
         raise SwarmError("agent registry kept changing; retirement was not committed")
@@ -1112,8 +1077,7 @@ def _dump_batch(
     """Every key's type, value and time to live and which candidates each set holds, read in one atomic script so no
     write lands between two reads."""
     pairs = [(key, candidates) for key, candidates in sets.items() if candidates]
-    flat = [word for key, candidates in pairs for word in (str(len(candidates)), *candidates)]
-    rows, found = redis.eval(DUMP_KEYS, len(keys) + len(pairs), *keys, *(key for key, _ in pairs), len(keys), *flat)
+    rows, found = dump_keys(redis, keys, pairs)
     dumped = {}
     for key, (kind, raw, ttl_ms) in zip(keys, rows):
         if kind in _DECODE:

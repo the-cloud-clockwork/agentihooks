@@ -1,0 +1,11 @@
+{
+  "id": "swarm-store-steps-on-records",
+  "origin": "inventory",
+  "behaviour": "The fallback that retires one agent's row, and the read of a snapshot's keys and set members at one moment, answer and store the same whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.swarm.store_steps.retire_row and dump_keys, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_store_steps_nats.py::test_random_retirements_answer_and_store_the_same",
+    "tests/swarm/test_store_steps_nats.py::test_a_dump_reads_every_kind_of_key_the_same",
+    "tests/swarm/test_store_steps_nats.py::test_the_store_tests_hold_on_records"
+  ]
+}
