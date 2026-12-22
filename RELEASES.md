@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1551 · 2026-12-22
+
+### 2026-12-22 · 24d9e82b144f · direct commit · @Nestor Colt
+
+**Test a turn that replaced only the second worker, and a hive whose hook image is renewed while it waits.**
+
+This update adds two tests covering edge cases in worker and hive management: one verifies that a turn correctly replaces only the second worker while leaving the first untouched, and the other confirms that a hive waiting to proceed still picks up a renewed hook image rather than using a stale one. These tests matter because they guard against subtle bugs where partial updates or outdated references could slip through unnoticed, ensuring the system behaves predictably when workers are swapped individually or when image references change while a hive is pending.
+
+### 2026-12-22 · c144c7fd2965 · direct commit · @Nestor Colt
+
+**Keep a hive's first wait start across closed windows, and start no cool off after a turn that replaced no worker.**
+
+This change fixes how hive wait timers behave across restarts and no-op turns. Previously, closing and reopening a window could reset the original wait start time, making hives seem to wait longer than they actually have; now the first wait start is preserved so timing stays accurate. Additionally, a cool-off period will no longer be triggered after a turn that didn't actually replace a worker, preventing unnecessary delays. Together these fixes make hive scheduling more consistent and predictable, avoiding both inflated wait times and spurious cool-off penalties that weren't earned.
+
+### 2026-12-22 · 1390a0f824e1 · direct commit · @Nestor Colt
+
+**Add failing tests for hive rollout turns that starve a waiting hive, with their records, docs and changelog.**
+
+This change adds a set of regression tests capturing a bug where hive rollout turns can starve a hive that's waiting its turn, along with the recorded test fixtures, supporting documentation, and a changelog entry. These tests currently fail on purpose, documenting the exact scenario so the underlying scheduling issue is clearly reproducible and can be fixed with confidence later, while preventing the problem from silently regressing again.
+
 ## v2.17.1550 · 2026-12-22
 
 ### 2026-12-22 · 4d9682cbc71b · direct commit · @Nestor Colt
