@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import ci_jobs
+from scripts import ci_jobs, ci_queue_retry
 
 pytestmark = pytest.mark.unit
 
@@ -289,3 +289,10 @@ def test_lookup_reads_a_run_behind_the_protected_executor_by_its_jobs_results(
     result, output, _ = lookup(selector, fault=fault, called=called)
     assert (result.returncode == 0) is found, result.stdout + result.stderr
     assert ("id=222\n" in output) is found
+
+
+@pytest.mark.parametrize("name", ["Compute the coverage baseline", "Publish the passed dev coverage baseline"])
+def test_a_passed_coverage_baseline_job_ran_the_steps_the_lookup_reads(name: str) -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    [step] = [step for step in ci_queue_retry.job_steps(jobs["coverage-baseline"]) if step.get("name") == name]
+    assert not {"if", "continue-on-error"} & set(step)

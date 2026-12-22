@@ -724,6 +724,7 @@ def test_live_check_requires_the_deployed_feature_job_and_step(tmp_path, jobs, s
     [
         ("the-cloud-clockwork", "success", True),
         ("the-cloud-clockwork", "failure", False),
+        ("the-cloud-clockwork", "cancelled", False),
         ("outsider", "success", False),
     ],
 )
