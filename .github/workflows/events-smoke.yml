@@ -60,4 +60,4 @@ jobs:
       - name: Run the hub, hive spokes and scratch swarm on the events engine
         shell: bash
         run: |
-          python -m pytest tests/speed_real --confcutdir=tests/speed_real -n 0 -v -rs --tb=short; code=$?; cat speed.txt || true; exit $code
+          code=0; python -m pytest tests/speed_real --confcutdir=tests/speed_real -n 0 -v -rs --tb=short || code=$?; cat speed.txt || true; exit $code
