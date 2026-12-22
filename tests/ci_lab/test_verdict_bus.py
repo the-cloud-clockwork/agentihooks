@@ -20,7 +20,7 @@ from scripts.ci_lab.store import DISABLED, INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
 from scripts.events import factory, memory, nats
-from scripts.events.bus import BusClosed, StateConflict, StateEntry, StateRefused
+from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateRefused
 from scripts.events.config import BusConfig
 from scripts.hub import registry, runner
 from tests.ci_lab import test_scheduler as fixtures
@@ -519,7 +519,7 @@ def test_a_hub_start_creates_both_buckets_and_a_second_start_changes_nothing(url
     for _ in range(2):
         hub = nats.open_bus(BusConfig(url=url, scoped=True))
         try:
-            verdict_bus.provision(hub)
+            verdict_bus.provision(cast(Bus, hub))
         finally:
             hub.close()
         found.append([_config(environ, bucket).as_dict() for bucket in (AGED, KEPT)])
