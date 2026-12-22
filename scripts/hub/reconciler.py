@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict, replace
 from typing import Any
 
-from scripts.events.bus import Bus
+from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
@@ -19,6 +19,7 @@ INTERVAL_MS = 300_000
 BUCKET = "hub-reconciler"
 CLAIMS = "spoke-work"
 COMPLETED = "completed"
+SKIPPED = "archived-not-looked-at"
 PENDING_STOPS = "pending-stops"
 HOLDING = ("claimed", "pr")
 
@@ -159,19 +160,16 @@ def event_slugs(store: RedisStore) -> list[str]:
     return list(store.slugs())
 
 
-def _unsettled(store: RedisStore, ledger: Any, slug: str) -> Iterator[AgentRecord]:
+def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
     """The executions whose exit can still change something: every live one, then the archived one of each agent that
-    still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back."""
+    still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back. A
+    ledger that does not answer leaves the archived ones out, which skipped then says with the reason."""
     live = store.execution_registry.live(slug)
     yield from live
     try:
         rows: list[dict[str, Any]] = ledger.tasks_where(slug, states=HOLDING, fields=("id", "claimed_by"))
     except OSError as exc:
-        print(
-            f"reconciler: swarm {slug} archived executions skipped ({type(exc).__name__}: {exc})",
-            file=sys.stderr,
-            flush=True,
-        )
+        skipped[slug] = f"{type(exc).__name__}: {exc}"
         return
     holders = {row["claimed_by"] for row in rows if row.get("claimed_by")} - {agent.name for agent in live}
     yield from store.execution_registry.newest(slug, sorted(holders))
@@ -286,9 +284,10 @@ class Reconciler:
             self._store = connect()
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, self._store)
         snapshots = reports.Reports(self._store.redis).live()
+        skipped: dict[str, str] = {}
         for slug in event_slugs(self._store):
             retry_stops(self._store, slug, self._bus, guard)
-            for agent in _unsettled(self._store, self._lifecycle.ledger, slug):
+            for agent in _unsettled(self._store, self._lifecycle.ledger, slug, skipped):
                 if not guard():
                     return
                 event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
@@ -300,11 +299,30 @@ class Reconciler:
             exit_holds.release_dropped(self._store, slug, now)
         if not guard():
             return
-        value = str(now).encode()
+        self._record_skipped(skipped, now)
+        self._write(COMPLETED, str(now).encode(), entry)
+
+    def _write(self, key: str, value: bytes, entry: StateEntry | None) -> None:
         if entry is None:
-            self._state.create(COMPLETED, value)
+            self._state.create(key, value)
         else:
-            self._state.update(COMPLETED, value, entry.revision)
+            self._state.update(key, value, entry.revision)
+
+    def _record_skipped(self, skipped: dict[str, str], now: int) -> None:
+        """Log each swarm whose archived executions this pass did not look at and keep since when, so a ledger that stays
+        silent shows; a swarm whose ledger answered leaves the record."""
+        entry = self._state.get(SKIPPED)
+        held: dict[str, int] = json.loads(entry.value) if entry is not None else {}
+        since = {slug: held.get(slug, now) for slug in skipped}
+        for slug, why in skipped.items():
+            print(
+                f"reconciler: swarm {slug}: archived executions not looked at for {(now - since[slug]) // 60_000} minutes"
+                f" ({why})",
+                file=sys.stderr,
+                flush=True,
+            )
+        if since != held:
+            self._write(SKIPPED, json.dumps(since).encode(), entry)
 
     def _settle(
         self,

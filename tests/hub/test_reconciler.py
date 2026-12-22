@@ -841,11 +841,25 @@ def test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass(
 ) -> None:
     from scripts.hub import reconciler
 
+    began, answers = rig.clock(), rig.ledger.tasks_where
     monkeypatch.setattr(rig.ledger, "tasks_where", Mock(side_effect=OSError("no route")))
-    rig.react.poll()
+
+    def record() -> Any:
+        entry = rig.bus.state(reconciler.BUCKET).get(reconciler.SKIPPED)
+        return entry and json.loads(entry.value)
+
+    for minutes in (0, 5, 10):
+        rig.clock.return_value = began + minutes * 60_000
+        rig.react.poll()
+        said = f"swarm rig: archived executions not looked at for {minutes} minutes (OSError: no route)"
+        assert said in capsys.readouterr().err and record() == {"rig": began}
     assert rig.row["state"] == "open" and len(rig.returned) == 1
-    assert "swarm rig archived executions skipped (OSError: no route)" in capsys.readouterr().err
-    assert rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED) is not None
+    completed = rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED)
+    assert completed is not None and int(completed.value) == began + 600_000
+    monkeypatch.setattr(rig.ledger, "tasks_where", answers)
+    rig.clock.return_value = began + 900_000
+    rig.react.poll()
+    assert capsys.readouterr().err == "" and record() == {}
 
 
 def test_the_default_registry_reconciler_uses_the_hub_clock(rig, monkeypatch):
