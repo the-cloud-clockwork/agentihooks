@@ -5,66 +5,67 @@ import pytest
 from scripts import cli_delegates
 from scripts.events.redis_state import RedisStateStore
 from scripts.swarm import unread_keys
+from scripts.swarm.keyspace import ROOT
 
 pytestmark = pytest.mark.unit
 
 UNREAD = {
     "scheduler-wakes": [
-        "agentihooks:hive:068ce20686954481:scheduler:automation-vm:wake:9f",
-        "agentihooks:scheduler:hub-1:wake:9f",
+        f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm:wake:9f",
+        f"{ROOT}:scheduler:hub-1:wake:9f",
         "agenticore:inst-1:scheduler:root:wake:9f",
     ],
     "scheduler-hashes": [
-        "agentihooks:hive:068ce20686954481:scheduler:automation-vm:entries",
-        "agentihooks:scheduler:hub-1:retired",
+        f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm:entries",
+        f"{ROOT}:scheduler:hub-1:retired",
         "agenticore:inst-1:scheduler:root:due",
-        "agentihooks:scheduler:hub-1:pending",
+        f"{ROOT}:scheduler:hub-1:pending",
     ],
     "state-history": [
-        "agentihooks:swarm:state:names:history:seq.323133",
-        "agentihooks:swarm:state:scheduler-06db8fa06259f56a:history:delivered.ab",
-        "agentihooks-hive:state:credentials:history:service.ab",
+        f"{ROOT}:swarm:state:names:history:seq.323133",
+        f"{ROOT}:swarm:state:scheduler-06db8fa06259f56a:history:delivered.ab",
+        f"{ROOT}-hive:state:credentials:history:service.ab",
     ],
-    "order-acks": ["agentihooks:hive:root:orders:acks", "agentihooks:hive:root:run-orders:acks"],
-    "reclaims": ["agentihooks:swarm:rig:reclaims"],
+    "order-acks": [f"{ROOT}:hive:root:orders:acks", f"{ROOT}:hive:root:run-orders:acks"],
+    "reclaims": [f"{ROOT}:swarm:rig:reclaims"],
     "fencing-imports": [
-        "agentihooks:swarm:rig:executions",
-        "agentihooks:swarm:rig:executions-archive",
-        "agentihooks:swarm:rig:controller-intents",
+        f"{ROOT}:swarm:rig:executions",
+        f"{ROOT}:swarm:rig:executions-archive",
+        f"{ROOT}:swarm:rig:controller-intents",
     ],
     "fleet-panic": [
-        "agentihooks:swarm:fleet:merged-fixes",
-        "agentihooks:swarm:fleet:errors",
-        "agentihooks:swarm:fleet:passes-ok",
-        "agentihooks:swarm:fleet:passes-failed",
+        f"{ROOT}:swarm:fleet:merged-fixes",
+        f"{ROOT}:swarm:fleet:errors",
+        f"{ROOT}:swarm:fleet:passes-ok",
+        f"{ROOT}:swarm:fleet:passes-failed",
     ],
 }
 READ = [
-    "agentihooks:swarm:state:names:current",
-    "agentihooks:swarm:state:names:revision",
-    "agentihooks:scheduler:hub-1:run-orders-sent",
-    "agentihooks:hive:root:orders",
-    "agentihooks:hive:root:launch-orders:rig:exe-1:1",
-    "agentihooks:inbox:history:rig-eng-1",
-    "agentihooks:swarm:rig:history",
-    "agentihooks:swarm:rig:agents",
-    "agentihooks:swarm:rig:panic:errors",
-    "agentihooks:swarm:{rig}:fence:executions",
-    "agentihooks:swarm:rig:control-epoch",
-    "agentihooks:swarm:fleet:panic",
-    "agentihooks:seat:master@rig:history",
-    "agentihooks-ci:verdict:test:ab",
+    f"{ROOT}:swarm:state:names:current",
+    f"{ROOT}:swarm:state:names:revision",
+    f"{ROOT}:scheduler:hub-1:run-orders-sent",
+    f"{ROOT}:hive:root:orders",
+    f"{ROOT}:hive:root:launch-orders:rig:exe-1:1",
+    f"{ROOT}:inbox:history:rig-eng-1",
+    f"{ROOT}:swarm:rig:history",
+    f"{ROOT}:swarm:rig:agents",
+    f"{ROOT}:swarm:rig:panic:errors",
+    f"{ROOT}:swarm:{{rig}}:fence:executions",
+    f"{ROOT}:swarm:rig:control-epoch",
+    f"{ROOT}:swarm:fleet:panic",
+    f"{ROOT}:seat:master@rig:history",
+    f"{ROOT}-ci:verdict:test:ab",
     "outside:scheduler:hub-1:wake:9f",
 ]
 UNIMPORTED = [
-    "agentihooks:swarm:unimported:executions",
-    "agentihooks:hive:068ce20686954481:scheduler:away:entries",
-    "agentihooks:scheduler:automation-vm:entries",
-    "agentihooks:scheduler:half:retired",
+    f"{ROOT}:swarm:unimported:executions",
+    f"{ROOT}:hive:068ce20686954481:scheduler:away:entries",
+    f"{ROOT}:scheduler:automation-vm:entries",
+    f"{ROOT}:scheduler:half:retired",
 ]
 IMPORTED = {
-    "scheduler-068ce20686954481": ["agentihooks:hive:068ce20686954481:scheduler:automation-vm"],
-    "scheduler": ["agentihooks:scheduler:hub-1", "agenticore:inst-1:scheduler:root"],
+    "scheduler-068ce20686954481": [f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm"],
+    "scheduler": [f"{ROOT}:scheduler:hub-1", "agenticore:inst-1:scheduler:root"],
 }
 
 
@@ -78,9 +79,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     for bucket, machines in IMPORTED.items():
         for machine in machines:
             RedisStateStore(found, bucket).create(f"{machine}:entries".replace(":", "."), b'{"entries": {}}')
-    RedisStateStore(found, "scheduler").create("agentihooks.scheduler.half.entries", b"{}")
-    found.hset("agentihooks:swarm:state:fencing:current", "rig", "{}")
-    found.expire("agentihooks:swarm:rig:reclaims", 60)
+    RedisStateStore(found, "scheduler").create(f"{ROOT}.scheduler.half.entries", b"{}")
+    found.hset(f"{ROOT}:swarm:state:fencing:current", "rig", "{}")
+    found.expire(f"{ROOT}:swarm:rig:reclaims", 60)
     monkeypatch.setattr(unread_keys, "redis_client", lambda: found)
     return found
 
@@ -112,7 +113,7 @@ def test_apply_gives_seven_days_once_and_leaves_every_read_key_alone(
     assert capsys.readouterr().out.splitlines()[-1] == "unread-keys: 19 keys given a 7 day life"
     given = [key for keys in UNREAD.values() for key in keys if not key.endswith(":reclaims")]
     assert all(7 * 86400 - 60 <= client.ttl(key) <= 7 * 86400 for key in given)
-    assert client.ttl("agentihooks:swarm:rig:reclaims") <= 60
+    assert client.ttl(f"{ROOT}:swarm:rig:reclaims") <= 60
     assert {client.ttl(key) for key in [*READ, *UNIMPORTED]} == {-1}
     client.expire(given[0], 100)
     assert unread_keys.main(["--apply"]) == 0
@@ -127,7 +128,7 @@ def test_named_families_alone_are_counted_and_written(client: Any, capsys: pytes
         "order-acks: 2 keys, 0 expire already, 0 kept, 2 given a 7 day life",
         "unread-keys: 2 keys given a 7 day life",
     ]
-    assert client.ttl("agentihooks:swarm:rig:executions") == -1
+    assert client.ttl(f"{ROOT}:swarm:rig:executions") == -1
     with pytest.raises(SystemExit) as refused:
         unread_keys.main(["names"])
     assert refused.value.code == 2
@@ -136,7 +137,7 @@ def test_named_families_alone_are_counted_and_written(client: Any, capsys: pytes
 
 @pytest.mark.feature("unread-redis-keys")
 def test_a_key_the_scan_returns_twice_counts_once(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    key = "agentihooks:hive:root:orders:acks"
+    key = f"{ROOT}:hive:root:orders:acks"
     pages = {0: (5, [key]), 5: (0, [key])}
 
     def scan(cursor: int, count: int) -> tuple[int, list[str]]:
