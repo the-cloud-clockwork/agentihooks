@@ -40,7 +40,7 @@ PULLS = (
     "query($q: String!, $endCursor: String) { search(query: $q, type: ISSUE, first: 50, after: $endCursor) {"
     " issueCount pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { number url createdAt mergedAt"
     f" commits(first: {LINKS}) {{ totalCount nodes {{ commit {{ oid }} }} }}"
-    f" timelineItems(first: {LINKS}, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {{ totalCount nodes {{"
+    f" timelineItems(first: {LINKS}, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {{ totalCount: filteredCount nodes {{"
     " ... on HeadRefForcePushedEvent { beforeCommit { oid } afterCommit { oid } } } } } } } }"
 )
 Runner = Callable[..., Any]
