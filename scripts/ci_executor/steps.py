@@ -82,6 +82,8 @@ class Recipe:
     authority: Authority = field(default_factory=Authority)
     budget: Budget = Budget()
     services: tuple[Service, ...] = ()
+    source: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
+    restored: bool = False
 
 
 def _path(value: str) -> str:
@@ -177,7 +179,8 @@ def _service_tokens(services: tuple[Service, ...]) -> frozenset[str]:
 
 def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
     checkouts = {"source": Revision.HEAD}
-    steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
+    source = _checkout(CheckoutStep(Revision.HEAD, "source", recipe.source))
+    steps = [*source]
     seen: set[str] = set()
     held = _held(recipe.authority)
     services = _service_tokens(recipe.services)
@@ -197,6 +200,8 @@ def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
             steps.append(native(step.state, seen) | _action(step, checkouts))
         else:
             steps.append(_run(step, seen, held, services))
+    if recipe.restored:
+        steps.append({"if": "always()", **source[0]})
     return steps
 
 

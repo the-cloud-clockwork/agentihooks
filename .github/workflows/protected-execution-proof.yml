@@ -50,12 +50,42 @@ jobs:
       pool: light
       recipe: state
       command: printf 'shards=["a","b"]\nlab_type-gate=success\nqueue_312=%s\n' "$(head -c 16384 /dev/zero | tr '\0' x)" >> "$GITHUB_OUTPUT"
+  carrier:
+    needs: matrix
+    if: ${{ !cancelled() }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "protected-execution-proof/carrier", "minutes": 10, "forwarded": "admitted context"}'
+  stray:
+    needs: carrier
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "protected-execution-proof/stray", "minutes": 10}'
+  overdue:
+    needs: stray
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "protected-execution-proof/carrier", "minutes": 121, "forwarded": "admitted context"}'
   verify:
     needs:
     - state
     - failed
     - matrix
     - skipped
+    - carrier
+    - stray
+    - overdue
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,6 +93,10 @@ jobs:
     - uses: actions/checkout@v4
       with:
         sparse-checkout: '/scripts/__init__.py
+
+          /scripts/gh_config.py
+
+          /scripts/ci_runner_trust.py
 
           /scripts/ci_executor/
 
@@ -88,4 +122,10 @@ jobs:
         OBSERVED_MATRIX_LEGS: ${{ needs.matrix.outputs.legs }}
         OBSERVED_SKIPPED_RESULT: ${{ needs.skipped.result }}
         OBSERVED_SKIPPED_LEGS: ${{ needs.skipped.outputs.legs }}
+        OBSERVED_CARRIER_RESULT: ${{ needs.carrier.result }}
+        OBSERVED_CARRIER_FORWARDED: ${{ needs.carrier.outputs.forwarded }}
+        OBSERVED_CARRIER_COLLECTED: ${{ needs.carrier.outputs.collected }}
+        OBSERVED_CARRIER_HIT: ${{ needs.carrier.outputs.hit }}
+        OBSERVED_STRAY_RESULT: ${{ needs.stray.result }}
+        OBSERVED_OVERDUE_RESULT: ${{ needs.overdue.result }}
       run: python3 -m scripts.ci_executor.fixture

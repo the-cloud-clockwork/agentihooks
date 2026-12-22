@@ -17,6 +17,7 @@ PROFILES: dict[str, dict[str, str]] = {
     "write-issues": {"contents": "read", "issues": "write"},
     "write-packages": {"contents": "read", "packages": "write"},
 }
+CALLER = "caller"
 APPS = {"TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY", "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY"}
 SECRETS = frozenset(
     {
@@ -45,7 +46,7 @@ TRUSTED = (
 )
 ADMISSION_OUTPUTS = {
     **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
-    **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")},
+    **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
 }
 ADMISSION_BINDINGS = sorted(
     (secret, f"steps.token.with.{target}") for secret, target in zip(EXECUTOR_SECRETS, ("client-id", "private-key"))
@@ -69,18 +70,18 @@ class Authority:
     secrets: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
-        if self.profile not in PROFILES:
+        if self.profile not in (CALLER, *PROFILES):
             raise ValueError(f"{self.profile} is not a protected permission profile")
         if not self.secrets <= SECRETS:
             raise ValueError(f"{', '.join(sorted(self.secrets - SECRETS))} is outside the named secret catalogue")
 
     @property
     def permissions(self) -> dict[str, str]:
-        return dict(PROFILES[self.profile])
+        return dict(PROFILES.get(self.profile, {}))
 
     @property
     def privileged(self) -> bool:
-        return "write" in PROFILES[self.profile].values() or bool(self.secrets)
+        return "write" in self.permissions.values() or bool(self.secrets)
 
 
 def _mapping(node: object) -> dict[Any, Any]:
@@ -129,7 +130,8 @@ def profile_of(permissions: object) -> str | None:
 
 
 def authority_of(job: Mapping[Any, Any], inherited: object) -> Authority | None:
-    profile = profile_of(job.get("permissions", inherited))
+    granted = job.get("permissions", inherited)
+    profile = CALLER if granted is None else profile_of(granted)
     secrets = frozenset(binding.secret for binding in _references(job)[0]) - {TOKEN}
     if profile is None or not secrets <= SECRETS:
         return None
@@ -225,9 +227,10 @@ def _job_problems(name: str, job: Mapping[Any, Any], inherited: object, declared
     if "uses" in job:
         return [f"{name}: protected execution makes no nested reusable call"]
     bindings, stray = _references(job)
+    granted = job.get("permissions", inherited)
     problems: list[str] = (
         []
-        if profile_of(job.get("permissions", inherited))
+        if profile_of(granted) or (granted is None and name != ADMISSION)
         else [f"{name}: its permissions are not a protected profile"]
     )
     problems += [f"{name}: secrets reach only a step env or input by exact reference at {place}" for place in stray]
@@ -248,7 +251,7 @@ def contract_problems(contract: Mapping[Any, Any]) -> list[str]:
     )
     inherited = workflow.get("permissions")
     problems: list[str] = (
-        [] if inherited == PROFILES["read"] else ["workflow: the workflow token defaults to the read profile"]
+        [] if inherited in (None, PROFILES["read"]) else ["workflow: the workflow token defaults to the read profile"]
     )
     problems += [f"workflow: {name} is outside the named secret catalogue" for name in sorted(declared - SECRETS)]
     problems += [
@@ -266,14 +269,15 @@ def authorized(contract: dict[str, Any], authorities: Mapping[str, Authority]) -
     jobs = cast(dict[str, dict[str, Any]], contract["jobs"])
     declared = cast(dict[str, Any], contract["on"]["workflow_call"]["secrets"])
     for name, held in authorities.items():
-        jobs[name]["permissions"] = held.permissions
+        if held.profile != CALLER:
+            jobs[name]["permissions"] = held.permissions
         if held.privileged:
             jobs[name]["if"] = guard(str(jobs[name]["if"]))
         declared.update({secret: {"required": False} for secret in sorted(held.secrets)})
     problems = contract_problems(contract) + [
         f"{name}: its steps hold other secrets than its recipe declares"
         for name, held in authorities.items()
-        if authority_of(jobs[name], contract["permissions"]) != held
+        if authority_of(jobs[name], contract.get("permissions")) != held
     ]
     if problems:
         raise ValueError("; ".join(problems))

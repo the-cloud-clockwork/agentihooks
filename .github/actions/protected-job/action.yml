@@ -1,0 +1,73 @@
+name: Protected job
+description: Runs the one caller job composite the admitted context names.
+inputs:
+  context:
+    required: true
+  AGENTICORE_APP_ID:
+    required: false
+    default: ''
+  AGENTICORE_APP_PRIVATE_KEY:
+    required: false
+    default: ''
+  CF_ACCESS_CLIENT_ID:
+    required: false
+    default: ''
+  CF_ACCESS_CLIENT_SECRET:
+    required: false
+    default: ''
+  CHANGELOG_LITELLM_KEY:
+    required: false
+    default: ''
+  CI_LAB_FLAKES_ACCESS_KEY:
+    required: false
+    default: ''
+  CI_LAB_FLAKES_BUCKET:
+    required: false
+    default: ''
+  CI_LAB_FLAKES_ENDPOINT:
+    required: false
+    default: ''
+  CI_LAB_FLAKES_SECRET_KEY:
+    required: false
+    default: ''
+  DOCS_SANITY_KEYWORDS:
+    required: false
+    default: ''
+  SONAR_HOST_URL:
+    required: false
+    default: ''
+  SONAR_READ_TOKEN:
+    required: false
+    default: ''
+  SONAR_TOKEN:
+    required: false
+    default: ''
+  TCC_CI_APP_PRIVATE_KEY:
+    required: false
+    default: ''
+  TCC_CI_CLIENT_ID:
+    required: false
+    default: ''
+outputs:
+  collected:
+    value: ${{ steps.job_protected_execution_proof_carrier.outputs.collected }}
+  forwarded:
+    value: ${{ steps.job_protected_execution_proof_carrier.outputs.forwarded }}
+  hit:
+    value: ${{ steps.job_protected_execution_proof_carrier.outputs.hit }}
+runs:
+  using: composite
+  steps:
+  - name: Refuse a job no composite carries
+    if: ${{ !contains(fromJSON('["protected-execution-proof/carrier"]'), fromJSON(inputs.context).job) }}
+    shell: bash
+    env:
+      JOB: ${{ fromJSON(inputs.context).job }}
+    run: 'echo "::error::No protected job composite carries $JOB"
+
+      exit 1'
+  - id: job_protected_execution_proof_carrier
+    if: ${{ fromJSON(inputs.context).job == 'protected-execution-proof/carrier' }}
+    uses: ./source/.github/jobs/protected-execution-proof/carrier
+    with:
+      context: ${{ inputs.context }}
