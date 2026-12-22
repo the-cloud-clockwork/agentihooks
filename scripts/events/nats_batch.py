@@ -6,7 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from weakref import WeakKeyDictionary
 
 from nats.aio.msg import Msg
@@ -24,6 +24,7 @@ WIDE = 256
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 1_000_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
+LAST_SENT = "Nats-Last-Consumer"
 
 
 _ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
@@ -94,7 +95,7 @@ async def last_per_subject(
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
-    time.
+    time. A message that ends its life after the server counted it is never sent; a paced read then ends without it.
     """
     wanted = list(dict.fromkeys(subjects))
     if not wanted:
@@ -137,14 +138,17 @@ def _read(msg: Msg) -> Last:
     return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
 
 
-async def _numbered(js: JetStreamContext, sub: Subscription, number: int) -> Msg:
+async def _numbered(js: JetStreamContext, sub: Subscription, number: int, until_idle: bool = False) -> Msg | None:
     """The next message of a consumer, which numbers them from 1: one lost while the client reconnected is a gap. What a
-    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer."""
+    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer. With
+    until_idle it is None once a heartbeat says that everything the consumer has was received."""
     stop = time.monotonic() + TIMEOUT_S
     msg = await sub.next_msg(timeout=TIMEOUT_S)
     while (headers := msg.headers or {}).get(STATUS) == CONTROL:
         if asked := msg.reply or headers.get(STALLED):
             await js._nc.publish(asked, b"")  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+        elif until_idle and headers.get(LAST_SENT) == str(number - 1):
+            return None
         msg = await sub.next_msg(timeout=max(0.001, stop - time.monotonic()))
     if msg.metadata.sequence.consumer != number:
         raise BusTimeout
@@ -160,7 +164,8 @@ async def _last(
         sub, info = await _consumer(js, stream, group, headers_only, paced)
         try:
             for number in range(1, info["num_pending"] + info["delivered"]["consumer_seq"] + 1):
-                msg = await _numbered(js, sub, number)
+                if (msg := await _numbered(js, sub, number, until_idle=True)) is None:
+                    break
                 found[msg.subject] = _read(msg)
         finally:
             await sub.unsubscribe()
@@ -180,7 +185,7 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
         found: dict[str, Last] = {}
         number = 1
         try:
-            while (msg := await _numbered(js, sub, number)).subject != mark:
+            while (msg := cast(Msg, await _numbered(js, sub, number))).subject != mark:
                 found[msg.subject] = _read(msg)
                 number += 1
         finally:
