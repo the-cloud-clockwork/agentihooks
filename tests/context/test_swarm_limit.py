@@ -1,7 +1,6 @@
 from pathlib import Path
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from hooks import config, hook_manager
@@ -13,6 +12,8 @@ WORK = ("Bash", {"command": "git commit -m x"})
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    import fakeredis
+
     for module in (config, context_recycle, context_usage):
         monkeypatch.setattr(module, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(context_recycle, "COMPACT_LIMIT", 600)

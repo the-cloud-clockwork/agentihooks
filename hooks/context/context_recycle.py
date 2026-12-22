@@ -149,7 +149,7 @@ def pin_swarm(session_id: str, slug: str) -> None:
 def follow_limit(session_id: str, slug: str, configured: int) -> None:
     """Pin the limit the session's swarm is set to, 0 where it has none and the computer's own holds. A changed limit
     forgets the directives told under the old one, so the session is told again at the new."""
-    pinned = _pinned_swarm(session_id)
+    pinned: dict[str, Any] = _pinned_swarm(session_id)
     if pinned.get("compact_limit") == configured:
         return
     before = _limit(session_id)
@@ -163,11 +163,13 @@ def pinned_slug(environ: Mapping[str, str], session_id: str) -> str:
     """The swarm this session is pinned to, pinning it first when its environment names one; empty when it has none."""
     if not session_id or not _swarm_of(environ, session_id):
         return ""
-    return _pinned_swarm(session_id).get("swarm", "")
+    pinned: dict[str, Any] = _pinned_swarm(session_id)
+    return pinned.get("swarm", "")
 
 
 def _limit(session_id: str) -> int:
-    return _pinned_swarm(session_id).get("compact_limit") or COMPACT_LIMIT
+    pinned: dict[str, Any] = _pinned_swarm(session_id)
+    return pinned.get("compact_limit") or COMPACT_LIMIT
 
 
 def over_limit(session_id: str, environ=None) -> str | None:
