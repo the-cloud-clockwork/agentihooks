@@ -68,6 +68,7 @@ def latest(rows: Iterable[dict], by: str) -> dict:
 
 
 TERMINAL_STATES = ("ended", "finished")
+ARCHIVED_AT_ONCE = 100
 
 
 def _archivable(row: dict) -> bool:
@@ -127,13 +128,24 @@ class ExecutionRegistry:
         return self.named(slug, name) or fencing.archived_name(self.store, slug, name)
 
     def archive(self, slug: str) -> int:
-        listed = self.store.listed(slug)
+        """Move the rows no live reader returns to the archive, a page at a time, because one step on NATS records holds
+        a limited number of changes."""
+        moved, more = 0, True
+        while more:
+            count, more = self._archive_page(slug, self.store.listed(slug))
+            moved += count
+        return moved
+
+    def _archive_page(self, slug: str, listed: set[str]) -> tuple[int, bool]:
+        """How many rows one page moved, and whether more are left. The oldest generations go first, because a row may be
+        stale only through a newer one."""
 
         def move(doc: dict[str, Any]) -> Any:
             rows = {key: row for key, row in doc["executions"].items() if _archivable(row)}
             heads: dict[str, dict[str, Any]] = latest(rows.values(), "seat")
             named: dict[str, dict[str, Any]] = latest(rows.values(), "name")
-            old = [key for key, row in rows.items() if _stale(row, heads[row["seat"]], named[row["name"]], listed)]
+            found = [key for key, row in rows.items() if _stale(row, heads[row["seat"]], named[row["name"]], listed)]
+            old = sorted(found, key=lambda key: rows[key]["generation"])[:ARCHIVED_AT_ONCE]
             current = doc["executions"].keys() - set(old)
             stale = [
                 key
@@ -141,15 +153,15 @@ class ExecutionRegistry:
                 if intent.get("execution_id") == key and key not in current
             ]
             if not old and not stale and "archive_ref" in doc:
-                return 0
+                return 0, False
             fencing.hydrate_archive(self.store, doc)
             for key in old:
                 doc["archive"][key] = doc["executions"].pop(key)
-            for key in stale:
+            for key in stale[:ARCHIVED_AT_ONCE]:
                 doc["intents"].pop(key)
             for row in doc["archive"].values():
                 row.get("profile_decision", {}).get("validation", {}).pop("source_blobs", None)
-            return len(old)
+            return len(old), len(found) > len(old) or len(stale) > ARCHIVED_AT_ONCE
 
         return self._fenced(slug, move)
 

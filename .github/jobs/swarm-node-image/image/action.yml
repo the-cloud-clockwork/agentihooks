@@ -23,7 +23,6 @@ runs:
         done >> "$GITHUB_ENV"
     - uses: actions/checkout@v4
       with:
-        fetch-depth: ${{ github.event_name == 'release' && '0' || '1' }}
         persist-credentials: false
     - uses: actions/setup-python@v5
       with:
@@ -42,7 +41,7 @@ runs:
       shell: bash -e {0}
       env:
         LAYERS_FROM: ${{ steps.layers.outputs.cache-matched-key && format('type=local,src={0}/worker-layers', runner.temp) || '' }}
-        LAYERS_TO: ${{ steps.layers.outputs.cache-hit != 'true' && format('type=local,dest={0}/worker-layers-next,mode=max', runner.temp) || '' }}
+        LAYERS_TO: ${{ github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true' && format('type=local,dest={0}/worker-layers-next,mode=max', runner.temp) || '' }}
       run: >-
         docker build --platform linux/amd64 ${WORKER_BASE_CONTEXT:+--build-context "$WORKER_BASE_CONTEXT"} --build-arg SOURCE_REVISION="$GITHUB_SHA"
         --build-arg BUILDKIT_INLINE_CACHE=1
@@ -124,8 +123,14 @@ runs:
       if: github.event_name == 'release'
       shell: bash -e {0}
       run: |
+        for _ in 1 2 3; do
+          git fetch --no-tags --filter=tree:0 origin +refs/heads/main:refs/remotes/origin/main && break
+          sleep 5
+        done
         git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-        newest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n 1)"
+        tags="$(git ls-remote --tags --refs --sort=-version:refname origin 'refs/tags/v[0-9]*.[0-9]*.[0-9]*')"
+        newest="${tags%%$'\n'*}"
+        newest="${newest##*refs/tags/}"
         if [[ "$newest" == "$GITHUB_REF_NAME" ]]; then latest=true; else latest=false; fi
         echo "latest=$latest" >> "$GITHUB_OUTPUT"
     - name: Log in to the registry
@@ -155,13 +160,13 @@ runs:
         digest="$(jq -r .digest "$RUNNER_TEMP/worker-image-attestation/candidate/promoted.json")"
         docker buildx imagetools create --tag "$REPOSITORY:dev" "$REPOSITORY@$digest"
     - name: Keep the qualified candidate layers
-      if: steps.layers.outputs.cache-hit != 'true'
+      if: github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'
       shell: bash -e {0}
       run: |
         rm -rf "$RUNNER_TEMP/worker-layers"
         mv "$RUNNER_TEMP/worker-layers-next" "$RUNNER_TEMP/worker-layers"
     - name: Save the qualified candidate layers
-      if: steps.layers.outputs.cache-hit != 'true'
+      if: github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ runner.temp }}/worker-layers

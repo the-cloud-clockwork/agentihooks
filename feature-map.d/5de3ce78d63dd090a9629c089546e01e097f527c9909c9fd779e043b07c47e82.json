@@ -1,0 +1,16 @@
+{
+  "id": "steps-raced-before-commit",
+  "origin": "inventory",
+  "behaviour": "When another writer changes what a step of the swarm store read before the step commits, the step decides again on the new state: a lost lease writes nothing, one start counts once, a claim or a lock stays with its new holder, a real ending stays, and a lost answer is not sent twice.",
+  "seam": "The converted steps of the swarm store on a records client, over a real nats-server",
+  "tests": [
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_controller_that_lost_its_lease_before_the_commit_writes_nothing",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_fenced_batch_whose_answer_was_lost_is_stored_once",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_two_deliveries_of_one_start_count_one_life",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_claim_that_changes_hands_stays_with_its_new_holder",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_write_of_another_document_only_makes_the_step_run_again",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_write_of_the_same_document_refuses_the_later_one",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_renewal_that_races_a_takeover_loses_the_lock",
+    "tests/inbox/test_a_change_before_the_commit_nats.py::test_a_real_ending_written_meanwhile_is_not_turned_into_a_refusal"
+  ]
+}

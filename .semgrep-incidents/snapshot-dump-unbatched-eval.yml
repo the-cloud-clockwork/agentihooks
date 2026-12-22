@@ -14,6 +14,7 @@ rules:
       - pattern-either:
           - pattern: $R.eval(DUMP_KEYS, ...)
           - pattern: $R.register_script(DUMP_KEYS)
+          - pattern: Script(DUMP_KEYS, ...)
           - pattern: _dump_batch(...)
       - pattern-not-inside: |
           def _dump_batch(...):

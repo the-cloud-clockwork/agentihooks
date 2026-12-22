@@ -44,12 +44,18 @@ def covering(pattern: str) -> list[str]:
     return [root + ".".join((HEADS, *named, token(last))), root + ".".join((PARTS, *named, token(last), "*", "*"))]
 
 
+def confirms(bucket: str) -> str:
+    """Where a reader of a bucket confirms what it got; the server sends a consumer with flow control about 2 MiB ahead."""
+    return f"$JS.FC.KV_{bucket}.>"
+
+
 def service_publish(logins: Iterable[str]) -> list[str]:
     """What a service of the hub publishes to use the records, beside the stream reads its login has: every key but the
     login ones, and of those the patterns in logins. The gate is left to a state admin."""
     held = (BUCKET, LOGIN_BUCKET)
     return [
         *(f"$JS.API.DIRECT.GET.KV_{bucket}" for bucket in held),
+        *map(confirms, held),
         *(subject for pattern in (f"{ROOT}:*", *logins) for subject in covering(pattern)),
         *(f"$KV.{bucket}.{CHECKS}.*" for bucket in held),
         f"{BELL}*",

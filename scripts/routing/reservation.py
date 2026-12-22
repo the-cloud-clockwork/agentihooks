@@ -250,9 +250,10 @@ class _Launch:
         """The sessions hives with a fresh heartbeat report on the slot, in any spelling, and their executions."""
         used, seen = 0, set[str]()
         spellings = dict.fromkeys((self.slot, self.slot.replace("-", "_"), self.slot.replace("_", "-")))
-        for hive, heartbeat in self.heartbeats.items():
-            raw = commands.get(f"{self.root}:hive:{hive}:sessions")
-            if not raw or heartbeat <= 0 or commands.now_ms() - heartbeat > REPORT_MS:
+        now = commands.now_ms()
+        fresh = [hive for hive, heartbeat in self.heartbeats.items() if heartbeat > 0 and now - heartbeat <= REPORT_MS]
+        for raw in commands.glance([f"{self.root}:hive:{hive}:sessions" for hive in fresh]):
+            if not raw:
                 continue
             report = json.loads(raw)
             for name in spellings:
@@ -260,12 +261,19 @@ class _Launch:
                 seen.update((report.get("_executions") or {}).get(name) or ())
         return used, seen
 
+    def rows(self, commands: "Commands") -> dict[str, str | None]:
+        """The row of every listed execution. Heartbeats extend the rows all the time, so the commit checks only the
+        ones a reservation may drop: the expired ones and the one it replaces."""
+        others = [*commands.smembers(self.listed)]
+        rows = dict(zip(others, commands.glance([self.row_key(other) for other in others])))
+        dropped = [other for other, raw in rows.items() if not raw or other == self.previous]
+        return rows | {other: commands.get(self.row_key(other)) for other in dropped}
+
     def reserve(self, commands: "Commands") -> list[int]:
         (used, seen), held, replaced = self.reported(commands), self.held(commands), False
         if held:
             return [int(held["slot"] == self.slot and held["state"] != "exited"), used]
-        for other in commands.smembers(self.listed):
-            raw = commands.get(self.row_key(other))
+        for other, raw in self.rows(commands).items():
             if not raw:
                 commands.srem(self.listed, other)
                 continue

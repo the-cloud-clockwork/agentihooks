@@ -94,7 +94,7 @@ def _antoncore(
 MATCH = [
     "The hive member NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
     "The controller NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
-    "The ledger NATS grants match antoncore: 26 publish and 3 subscribe subjects.",
+    "The ledger NATS grants match antoncore: 28 publish and 3 subscribe subjects.",
     "The antoncore swarm-ci-lab-scheduler user grants the lab scheduler's 3 publish and 1 subscribe subjects.",
 ]
 
