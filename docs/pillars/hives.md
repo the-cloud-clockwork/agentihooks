@@ -3713,8 +3713,8 @@ redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:hive:lab-vm:workspac
 # proof.md
 ```
 
-A task with no such key never ran on that hive, or its folder held none of the files that travel. Nothing is
-configured: the 32 file cap and the 65,536 limit are fixed in the code.
+A task with no such key was on no heartbeat of that hive, or its folder held none of the files that travel. Nothing
+is configured: the 32 file cap and the 65,536 limit are fixed in the code.
 
 ### Resume and recovery prompts
 

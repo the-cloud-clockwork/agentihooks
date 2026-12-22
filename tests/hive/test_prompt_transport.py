@@ -400,9 +400,10 @@ def test_an_unreadable_or_linked_file_never_stops_the_files_after_it(homes):
         assert ledger_workspace.seeds("fixture", "task") == {"progress.md": "step\n", "c.txt": "kept\n"}
 
 
-def test_each_hive_keeps_its_own_folder_files_key():
-    assert ledger_workspace.files_key("one") != ledger_workspace.files_key("two")
-    assert ledger_workspace.files_key("one").startswith(ledger_workspace.synced_key("one"))
+def test_each_hive_keeps_its_own_task_files_key() -> None:
+    one = ledger_workspace.task_files_key("one", "fixture", "task")
+    assert one != ledger_workspace.task_files_key("two", "fixture", "task")
+    assert one.startswith(ledger_workspace.synced_key("one"))
 
 
 def test_the_controller_steering_replaces_a_hive_steering_that_only_contains_it(homes):
