@@ -99,6 +99,16 @@ app.kubernetes.io/component: {{ .component }}
 
 {{- define "swarm.stateBusBuckets" -}}
 {{- $cutover := .Values.stateBusCutover | default dict -}}
+{{- range $name := splitList "," (.Values.hiveWriteBoth | default "") -}}
+{{- if and (trim $name) (not (has (trim $name) (list "hives" "hive-credentials"))) -}}
+{{- fail (printf "hiveWriteBoth cannot list %s; known: hives, hive-credentials" (trim $name)) -}}
+{{- end -}}
+{{- end -}}
+{{- range $name := splitList "," (printf "%s,%s" (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
+{{- if has (trim $name) (list "fencing" "counters") -}}
+{{- fail (printf "stateBusBuckets and stateBusCutover.buckets cannot list %s; it stays on Redis" (trim $name)) -}}
+{{- end -}}
+{{- end -}}
 {{- if and $cutover.enabled (not .Values.hiveOnly) -}}
 {{- $listed := list -}}
 {{- range $source := (list (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
