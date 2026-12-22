@@ -57,7 +57,8 @@ REMEMBER = (
 CREATED = "UPDATE tables SET created = 1 WHERE name = ?"
 WAITING = (
     "SELECT DISTINCT spool.tbl, tables.ddl, tables.widen, tables.created FROM spool JOIN tables ON tables.name = spool.tbl"
-    " WHERE shipped = 0"
+    " WHERE shipped = 0 ORDER BY spool.tbl = 'ledger_snapshots',"
+    " spool.tbl <= (SELECT tbl FROM flush_cursor WHERE id = 1), spool.tbl"
 )
 BATCH_ROWS = "SELECT event_id, row FROM spool WHERE tbl = ? AND shipped = 0 ORDER BY ts_ms, event_id LIMIT ?"
 SHIPPED = "UPDATE spool SET shipped = 1 WHERE tbl = ? AND event_id = ?"
@@ -198,12 +199,9 @@ class Outbox:
                 )
             checkpoint(self.db)
 
-    def flush(self, now_ms):
+    def flush(self, now_ms: int) -> int:
         until = time.monotonic() + 5
-        previous = self.db.execute("SELECT tbl FROM flush_cursor WHERE id = 1").fetchone()
         waiting = self.db.execute(WAITING).fetchall()
-        if previous:
-            waiting.sort(key=lambda row: (row[0] <= previous[0], row[0]))
         shipped, last = 0, None
         for name, ddl, widen, created in waiting:
             if time.monotonic() >= until:

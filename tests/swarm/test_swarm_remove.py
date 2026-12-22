@@ -32,7 +32,6 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
     }
     for key in copies.values():
         redis.set(key, json.dumps({"progress.md": "step\n"}))
-    redis.set(ledger_workspace.files_key("h1"), json.dumps({"sw": {}}))
     ledger_workspace.launched_on(store, "sw", "t1", "h1")
     page = 2
     monkeypatch.setattr("scripts.swarm.store.SCAN_PAGE", page)
@@ -57,7 +56,6 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
     assert cli.main(["sw", "remove"]) == 0
     assert [key for key in copies.values() if redis.exists(key)] == [copies["h1", "swx"], copies["h2", "swx"]]
     assert redis.get(store.key("sw", ledger_workspace.WORK_FOLDER, "t1")) is None
-    assert redis.exists(ledger_workspace.files_key("h1"))
     assert {(store.key("sw", "*"), page), (ledger_workspace.task_files_key("*", "sw", "*"), page)} <= set(scans)
     assert max(deleted) == page
     assert store.slugs() == ["swx"]

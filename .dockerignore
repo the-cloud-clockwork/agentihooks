@@ -18,6 +18,9 @@
 !docs/swarm-v2/architecture.json
 !docs/swarm-v2/schemas/
 !docs/swarm-v2/schemas/*.json
+!observability/
+!observability/swarm-v2.json
+!Swarm-v2.md
 !deploy/worker/gh
 **/__pycache__
 **/*.pyc

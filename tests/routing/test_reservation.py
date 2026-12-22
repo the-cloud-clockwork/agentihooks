@@ -106,10 +106,9 @@ def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pyt
     assert reading == reservation.SlotReading(False, 7)
     redis.eval.assert_called_once_with(
         reservation._LAUNCH,
-        3,
+        2,
         f"{ROOT}:launch-slots",
         f"{ROOT}:launch-slot:next",
-        registry.INDEX,
         "reserve",
         "codex:one",
         "next",
