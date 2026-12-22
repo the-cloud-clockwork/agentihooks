@@ -151,6 +151,9 @@ def test_a_typed_clock_time_is_read_in_the_zone_of_now_as_the_next_such_time_or_
         "by 13 pm",
         "by 0 am",
         "by 25:00",
+        "finish it by friday",
+        "by the way it is late",
+        "for tomorrow please",
         "by 6:75 am",
     ],
 )
