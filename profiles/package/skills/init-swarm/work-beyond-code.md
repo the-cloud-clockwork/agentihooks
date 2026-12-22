@@ -1,7 +1,7 @@
 # Work Beyond Code
 
 Read when a plan item changes a running system, moves a measured number, chases
-a failure or answers a question, instead of shipping a change by pull request.
+a failure or answers a question, instead of shipping a change to dev.
 
 ## Pick the kind
 
@@ -9,15 +9,15 @@ a failure or answers a question, instead of shipping a change by pull request.
 |---|---|---|
 | brings a running system to a named state: drain, migrate, restart, scale | `ops` | the command that shows the state, and its output |
 | moves a measured number: latency, cost, hit rate, a limit | `tune` | the same command before and after, with both values |
-| chases a failure whose cause is unknown | `troubleshoot` | the root cause, its evidence, and a fix pull request or a filed task |
+| chases a failure whose cause is unknown | `troubleshoot` | the root cause, its evidence, and a fix on dev or a filed task |
 | answers a question or makes a recommendation | `research` | a link to the written finding |
-| ships a change to code, config or docs | none: `code` | a merged pull request |
-| changes a workflow or pipeline, `ci` lane | `ci` | a merged pull request with the runs before and after |
+| ships a change to code, config or docs | none: `code` | the commit on dev with green runs |
+| changes a workflow or pipeline, `ci` lane | `ci` | the commit on dev with the runs before and after |
 | runs profile seats through a named workflow loop on a case | `workflow` | a passed workflow state and a pass verdict, read from its workspace |
 
 These tasks run in the `eng` lane, sized like a code task: one agent life, one
 worktree. A change the work needs still reaches the system through code; the
-agent's prompt sends it through a pull request. A change big enough to review
+agent's prompt sends it straight to dev. A change big enough to review
 on its own is a separate code task.
 
 ## Write the contract
@@ -46,7 +46,7 @@ library. Phases: p1 find the cause, p2 fix and tune, p3 decide.
 ```bash
 agentihooks api --slug <slug> task add t1 "Find why the gateway returns 502 under load" --lane eng --phase p1 \
   --description "Symptom: 502s from the gateway above 200 requests a second. Done when the cause is shown by evidence and fixed or filed." \
-  --kind troubleshoot --must "The cause of the 502s is shown by evidence and fixed by a merged pull request or filed as a task" \
+  --kind troubleshoot --must "The cause of the 502s is shown by evidence and fixed on dev or filed as a task" \
   --check "The load test that reproduced the 502s runs clean, or the filed task names the cause" --judge master
 agentihooks api --slug <slug> task add t2 "Retry idempotent upstream calls in the gateway client" --lane eng --phase p2 \
   --description "Seam: the gateway client's upstream call. Done when a failed idempotent call is retried once, merged into dev." \
@@ -79,13 +79,13 @@ When the operator marks a directive wrong (`agentihooks trace <session> --wrong
 
 ```bash
 agentihooks api --slug <slug> task add <id> "Sweep the corrected directive <source> out of every layer" --lane eng --phase <phase> \
-  --description "Symptom: directive <source> still reaches sessions it is wrong for. Run agentihooks trace sweep, then agentihooks trace sweep --apply --ledger <slug>; open each pull request the plan names with the dev cycle. Done when a fresh sweep closes the correction." \
+  --description "Symptom: directive <source> still reaches sessions it is wrong for. Run agentihooks trace sweep, then agentihooks trace sweep --apply --ledger <slug>; land each change the plan names on dev with the dev cycle. Done when a fresh sweep closes the correction." \
   --kind troubleshoot --must "A fresh agentihooks trace sweep prints a closed row for the correction and no plan row for it" \
   --check "agentihooks trace sweep" --judge master
 ```
 
 `--apply` clears runtime enforcements, conditions (only while the operator's
 condition prompt has armed the gate) and broadcasts, files a follow-up on the
-ledger for each brain entry, and prints a pull request plan for every file
-tracked by git; it never edits those files. Each planned pull request is its
+ledger for each brain entry, and prints a change plan for every file
+tracked by git; it never edits those files. Each planned change is its
 own code task when it needs review on its own.

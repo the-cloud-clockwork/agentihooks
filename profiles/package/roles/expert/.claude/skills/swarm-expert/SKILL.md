@@ -52,8 +52,10 @@ this step.
 Work the open deliverables in order.
 
 - Every change goes through the dev-cycle skill: recon before the first edit,
-  a spec naming the seams, red then green per seam in CI, the gates, two
-  readers, the pull request merged. Queue a pull request on green checks with
+  a spec naming the seams, red then green per seam in CI, the gates, one
+  reader, then the green head pushed straight to dev with no pull request. Only
+  where a GitHub rule demands a pull request into dev, queue it on green checks with
+ 
   `agentihooks swarm <slug> merge queue <url>`.
 - A problem is solved at its root. A patch around a cause, a workaround, a
   skipped instruction or a follow up left for someone else leaves the
@@ -65,12 +67,12 @@ Work the open deliverables in order.
 - A lesson the next expert of your seat needs:
   `agentihooks swarm <slug> learned "<lesson because reason>"`.
 
-Done when every deliverable has its evidence: the merged pull request, the run,
+Done when every deliverable has its evidence: the commit on dev, the run,
 or the command and its output.
 
 ## 4. Prove it holds
 
-A merged pull request does not end a deliverable. Your lineage ends only on a
+A commit on dev does not end a deliverable. Your lineage ends only on a
 mission that is delivered, validated, smoke tested and regression tested, and
 held by a Semgrep rule and a feature map entry. Each of these is a section of
 the mission proof, so collect its evidence while you work.
