@@ -958,8 +958,8 @@ class RedisStore:
         held = (key[len(self.seats.key("")) :].split(":")[0] for key in seats if key.startswith(self.seats.key("")))
         seated = {address for address in held if address.endswith(f"@{slug}")}
         mail, addresses = InboxStore(self.redis), cast(list[str], sorted(named | seated))  # pragma: no mutate
-        retired = sorted({self.key(slug, part) for part in (*RETIRED_PARTS, "history")} & set(own))
-        singles: list[tuple[list[str], dict[str, list[str]]]] = [([*retired], {})] if retired else []
+        retired = sorted(self.key(slug, part) for part in (*RETIRED_PARTS, "history"))
+        singles: list[tuple[list[str], dict[str, list[str]]]] = [([*retired], {})]
         singles += [
             ([key], {})
             for key in [
