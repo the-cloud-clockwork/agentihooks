@@ -25,6 +25,7 @@ for _redis_name in list(os.environ):
 from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
+from tests.family_probe import family_probe, pytest_terminal_summary  # noqa: F401
 from tests.flake_ledger import WORKER_FILES
 from tests.shards import (
     OWNER_COPIES,
