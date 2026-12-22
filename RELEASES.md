@@ -2,6 +2,200 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1565 · 2026-12-22
+
+### 2026-12-22 · 884ce5ded258 · direct commit · @Nestor Colt
+
+**Read the old and the new session's process in two statements in the pane proof**
+
+This change fixes a subtle bug in the pane logic where the old and new session's process were being read incorrectly, likely in a single combined statement that could capture stale or incorrect state. By splitting this into two separate statements, we ensure each session's process is read independently and accurately, which matters because pane proofs rely on correctly comparing before-and-after states; any mix-up here could lead to false verification results or missed edge cases when sessions transition.
+
+### 2026-12-22 · a2d548d52857 · direct commit · @Nestor Colt
+
+**Fold the four changelog fragments of the landing into one**
+
+I merged four separate changelog fragments describing the landing feature into a single consolidated entry. This cleans up redundant notes that were tracking the same change piecemeal, making the release notes easier to read and maintain going forward. No functional code was touched—just documentation housekeeping to keep the changelog tidy before the next release is cut.
+
+### 2026-12-22 · 5f8e63c0294f · direct commit · @Nestor Colt
+
+**Let the lab's lease poll on NATS records read the order once, take turns and skip jobs just taken**
+
+This update refines how the lab's lease system polls NATS job records: instead of repeatedly re-reading the order list on every pass, it now reads the order once per polling cycle, then has workers take turns picking jobs in that fixed sequence while skipping any job another worker has just claimed. This reduces redundant reads, prevents duplicate pickups under concurrent polling, and makes job distribution fairer and more predictable across workers, improving overall throughput and reliability of the lease system.
+
+### 2026-12-22 · 520270cf0d21 · direct commit · @Nestor Colt
+
+**Read a hive member's records by message get and a consumer, not a direct get**
+
+This change updates how a hive member's records are retrieved, switching from a direct get call to using a message get paired with a consumer instead. This approach makes the retrieval process more consistent with the rest of the messaging-based architecture, improves flexibility in handling the returned data, and reduces tight coupling between components. It touches four files with a modest set of additions and removals, keeping the change focused and low-risk while improving maintainability going forward.
+
+### 2026-12-22 · e396679bc342 · direct commit · @Nestor Colt
+
+**Name no private repository in the automation VM changelog fragment**
+
+This change updates the changelog fragment for the automation VM feature to remove a reference to a private repository name, replacing it with more generic wording. It matters because changelog entries are public-facing documentation, and naming an internal or private repo could expose information that shouldn't be shared externally or create confusion for users without access to that repository.
+
+### 2026-12-22 · d5953710d542 · direct commit · @Nestor Colt
+
+**Merge a green automation VM raise first and keep an older one while its gate runs**
+
+This change adjusts how automation runs are merged when multiple updates are in flight: a newer run that is already green gets merged ahead of others, while an older run that still has its validation gate actively running is preserved rather than discarded. This prevents premature loss of an in-progress check and ensures that ready, passing changes land sooner, reducing wasted CI cycles and avoiding race conditions where a valid update could be dropped before its gate completes.
+
+### 2026-12-22 · 9d27ca99aed9 · direct commit · @Nestor Colt
+
+**Describe an automation VM raise that is merged when green and kept while its gate runs**
+
+This change updates the merge automation so that a VM resource raise is merged automatically once it passes its checks, and it stays merged as long as its validation gate continues running successfully afterward. This avoids unnecessary delays in applying VM capacity changes, while still allowing the system to catch and react if the ongoing gate check later fails, keeping the process both fast and safe.
+
+### 2026-12-22 · caab9b77509c · direct commit · @Nestor Colt
+
+**Repeat the longer test files on records in shares**
+
+This change updates the longer test files used for shares so they repeat their recorded content instead of stopping after a single pass. Previously these tests could run short if the underlying recordings were brief, limiting how thoroughly extended scenarios were exercised. By looping the records, we ensure sustained test coverage over longer durations without needing larger recorded datasets, making it easier to validate behavior under prolonged conditions and catch issues that only surface over time.
+
+### 2026-12-22 · 6bcf0ef99c2a · direct commit · @Nestor Colt
+
+**Repeat only the receipt tests of the hosted ledger on records**
+
+I've updated the ledger test suite so that only the receipt-related tests of the hosted ledger are repeated when running against records, instead of re-running the entire test set. This cuts down on redundant test execution time and avoids unnecessary load on the hosted ledger, while still ensuring the critical receipt-handling behavior is validated against the records data path on every run.
+
+### 2026-12-22 · 52e3286b2b7a · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one**
+
+This change consolidates two separate changelog fragments into a single entry, since they both described related parts of the same landing. Combining them into one fragment removes redundancy and makes the changelog cleaner and easier to read when generating release notes, without altering what functionality was actually delivered.
+
+### 2026-12-22 · 75353e070d63 · direct commit · @Nestor Colt
+
+**Keep live rows beside the archive backlog, so its hashes stay split**
+
+This change fixes how we handle the archive backlog so that currently active rows are kept separate from archived ones instead of being merged together, ensuring their hashes remain distinct and don't collide. It matters because mixing live and archived data into one set could cause incorrect deduplication or comparison results, leading to subtle bugs where active records are mistakenly treated as already archived or vice versa, undermining data integrity in the archiving process.
+
+### 2026-12-22 · 984b6ada4518 · direct commit · @Nestor Colt
+
+**Archive stale executions in pages and answer a step called through the store port**
+
+This update changes how stale workflow executions are cleaned up by processing them in pages rather than all at once, preventing slowdowns or memory issues when there's a large backlog to archive. It also fixes a bug where a step invoked through the store port wasn't returning its result, ensuring answers are properly delivered back to callers in that flow. Together these changes improve the reliability and performance of execution handling without altering the overall workflow behavior users depend on.
+
+### 2026-12-22 · 59b56cd03075 · direct commit · @Nestor Colt
+
+**Test a large archive backlog and a step called through the store port**
+
+This change adds new test coverage for two scenarios: handling a large backlog of archives and verifying that a step invoked through the store port behaves correctly. By adding these tests, we increase confidence that the system can reliably process substantial volumes of archived data without errors and that the store port integration properly triggers downstream steps as expected. This matters because it helps catch regressions early, particularly around performance under load and correctness of the store-port interaction, reducing the risk of subtle bugs slipping into production as the codebase evolves.
+
+### 2026-12-22 · ca7270460b0e · direct commit · @Nestor Colt
+
+**Fold the race tests' changelog fragment into the landing's**
+
+This change consolidates two separate changelog fragments into one, merging the note about race tests into the existing landing fragment rather than keeping them as distinct entries. It matters because it keeps the changelog clean and avoids redundant or fragmented entries describing related work, making the release notes easier to read and maintain going forward.
+
+### 2026-12-22 · 373db81c9bc6 · direct commit · @Nestor Colt
+
+**Test the store's steps against a change between their read and their commit**
+
+This change adds tests that verify how the store's steps behave when the underlying data changes between a read operation and the subsequent commit, a scenario that can happen under concurrent access. By exercising this edge case directly, we gain confidence that the store correctly detects or handles such conflicts rather than silently committing stale or inconsistent data, which protects data integrity and helps catch regressions early in future changes to the commit logic.
+
+### 2026-12-22 · ea62c1eb4c8e · direct commit · @Nestor Colt
+
+**Fold the three changelog fragments of the landing into one**
+
+I merged the three separate changelog fragments related to the recent landing into a single consolidated entry. This cleans up the changelog history by removing duplicate or fragmented notes that described the same change, making the release notes easier to read and maintain. No functional code was touched—just documentation housekeeping to keep the changelog tidy and accurate for future reference.
+
+### 2026-12-22 · 0ab7741c860d · direct commit · @Nestor Colt
+
+**Reserve a launch slot on records without starting over at each heartbeat**
+
+This change introduces a mechanism to reserve a launch slot on a record once, rather than re-attempting that reservation on every heartbeat cycle. Previously, each heartbeat could redundantly retry the reservation logic, which wasted effort and could cause inconsistent behavior if conditions changed between checks. Now, once a slot is secured, the system remembers that state and skips redoing the work on subsequent heartbeats, making the launch process more efficient and predictable, especially under frequent heartbeat intervals or high record volume.
+
+### 2026-12-22 · 1f67a6b595f2 · direct commit · @Nestor Colt
+
+**Test a launch slot reservation beside heartbeats**
+
+This change adds a test that exercises launch slot reservation logic alongside the existing heartbeat handling, confirming the two behaviors work correctly together rather than in isolation. It strengthens our coverage around a scenario where a reservation could be requested at the same time heartbeats are being processed, catching edge cases that might otherwise slip through if these paths were only tested separately. This reduces the risk of subtle bugs around timing or resource contention reaching production, giving more confidence that slot reservations behave reliably under realistic concurrent conditions involving heartbeat activity.
+
+### 2026-12-22 · 6d4cc8956ba5 · direct commit · @Nestor Colt
+
+**Load no Redis when the ledger receipts tests are imported**
+
+This change ensures Redis is not loaded when the ledger receipts tests are imported, preventing unnecessary dependencies or connections from being initialized during test setup. It matters because it keeps the test suite isolated and faster, avoiding failures or slowdowns caused by Redis being unavailable or unconfigured in the test environment, and reduces the risk of unintended side effects between unrelated test modules.
+
+### 2026-12-22 · b79e5afd3290 · direct commit · @Nestor Colt
+
+**Keep ledger receipts in one step on Redis and on NATS records**
+
+This change updates the ledger process so that receipts are written to Redis and recorded on NATS in a single, consistent step rather than as separate operations. This matters because splitting the writes risked leaving the two stores out of sync if one update succeeded while the other failed or lagged, which could cause confusing discrepancies when reconciling transaction history. Combining them ensures receipts are always reliably persisted together, improving data consistency and reducing the chance of hard-to-diagnose errors in downstream reporting or auditing.
+
+### 2026-12-22 · 44a60eecf734 · direct commit · @Nestor Colt
+
+**Run the retirement tests that need the atomic state store on records too**
+
+I've updated the test configuration so that the retirement tests requiring the atomic state store now also run against record-based storage, not just the original setup. Previously these tests were skipped for records, leaving a gap in coverage. By removing the restrictive conditions, we ensure retirement logic is validated consistently across both storage backends, reducing the risk of record-specific bugs slipping through undetected.
+
+### 2026-12-22 · 3f88ce51f90f · direct commit · @Nestor Colt
+
+**Give the dump test's key names their plain type**
+
+I updated the dump test's key names to use their plain, unqualified type instead of a wrapped or decorated version. This keeps the test's expectations consistent with how keys are actually represented elsewhere, reducing the risk of false failures or mismatches caused by unnecessary type wrapping. It's a small, low-risk cleanup that improves clarity and correctness of the test without affecting any runtime behavior.
+
+### 2026-12-22 · 6bda64f12aa2 · direct commit · @Nestor Colt
+
+**Leave tests of the atomic state store out of the store's run on records**
+
+This change adjusts the test suite so that the atomic state store's own tests no longer run as part of the generic store test harness applied to records. Previously, running the shared record-based tests against the atomic store pulled in overlapping or irrelevant checks, which could cause confusing failures or redundant test execution. By excluding them, the test run for records stays focused and faster, while the atomic store retains its dedicated tests elsewhere, improving clarity and reliability of the overall test suite.
+
+### 2026-12-22 · 5e66b16001fa · direct commit · @Nestor Colt
+
+**Keep the snapshot dump beside its batches and compare it on both stores**
+
+This change relocates the snapshot dump file so it's stored alongside its corresponding batch data rather than in a separate location, making it easier to keep related data together and reducing the chance of mismatches. It also updates the comparison logic so snapshot dumps are checked consistently across both stores, ensuring that verification catches discrepancies regardless of which store is being inspected. Together these fixes improve the reliability of snapshot validation and make the on-disk layout easier to reason about during debugging or audits.
+
+### 2026-12-22 · 6ec8dd505d64 · direct commit · @Nestor Colt
+
+**Retire a row and dump keys in steps on Redis and on NATS records**
+
+This change adds the ability to retire a row by removing its keys from both Redis and NATS in controlled, stepwise batches rather than all at once. It matters because large bulk deletions can strain memory and I/O, causing latency spikes or timeouts; by breaking the dump into steps, we reduce load on the system, make retirement safer to run during normal operation, and lower the risk of disruption when cleaning up stale records.
+
+### 2026-12-22 · 80a2b4275d57 · direct commit · @Nestor Colt
+
+**Read a repository's open pull requests one by one, which the webhook's NATS login may do**
+
+This change updates the webhook's NATS login process to read a repository's open pull requests one at a time instead of all at once, improving how we handle incoming pull request data. By processing them individually, we reduce memory overhead and avoid potential bottlenecks when a repository has a large number of open pull requests. This adjustment touches four files with a small set of additions, ensuring the login flow remains efficient and reliable as repositories scale in activity, while keeping the existing webhook behavior intact for downstream consumers.
+
+### 2026-12-22 · 308d06fd21bb · direct commit · @Nestor Colt
+
+**Fold the two changelog fragments of the landing into one**
+
+I merged two separate changelog fragments describing the same landing into a single entry. Previously the change was recorded as two disconnected notes, which was redundant and made the changelog harder to read. Now there's one consolidated fragment covering the change, keeping the release notes cleaner and easier to review without losing any information.
+
+### 2026-12-22 · 3166d163b05b · direct commit · @Nestor Colt
+
+**Change the lab's queue in steps on Redis and on NATS records, and enqueue 400 units a pipeline**
+
+This change updates how lab queue entries are written to Redis and tracked via NATS by processing them in batches of 400 per pipeline instead of pushing records one at a time, which cuts down on round-trips and keeps memory usage predictable during large enqueue operations. It matters because as queue volume grows, batching makes enqueueing noticeably faster and more reliable, reducing the risk of timeouts or connection strain on Redis and keeping the NATS records in sync with what's actually queued.
+
+### 2026-12-22 · 857bdd6b5202 · direct commit · @Nestor Colt
+
+**Let every login that reads the record buckets confirm what it got, and none ask about their consumers**
+
+This change adds confirmation checks to every login path that reads from the record buckets, so each one now verifies it actually received valid data instead of silently trusting an empty or malformed result. It also removes the practice of individual logins querying for their own consumers, since that responsibility doesn't belong at that layer. Together these fixes reduce the risk of subtle data integrity bugs slipping through unnoticed and keep the login logic focused only on what it needs to handle.
+
+### 2026-12-22 · d05a9426195f · direct commit · @Nestor Colt
+
+**Prove a quick swarm handoff in real herdr panes without Redis**
+
+This change adds a quick end-to-end check that lets you hand off a live swarm session between real herdr panes without relying on Redis as the coordination backend. It exercises the actual handoff path under realistic pane conditions, giving confidence that sessions can transfer cleanly even when Redis is unavailable or intentionally bypassed. This matters because it validates resilience and reduces risk of hidden dependencies on Redis for core handoff functionality, catching regressions before they reach production.
+
+### 2026-12-22 · d4ce4ab9ddeb · direct commit · @Nestor Colt
+
+**Record the release image cache feature without a ledger task**
+
+This change updates how the release image cache feature is tracked internally, removing the requirement for it to be tied to a ledger task when recording its usage. Previously, this feature's activity may have been logged or audited through a task reference that doesn't accurately reflect its standalone nature. By decoupling it from the ledger task, the system now records this feature more accurately, reducing confusion in tracking and reporting, and better reflecting how the feature actually operates in practice.
+
+### 2026-12-22 · 34565d4ce77b · direct commit · @Nestor Colt
+
+**Save no build cache on a release image run, and fetch only main's commits to check the release**
+
+This update prevents the CI pipeline from saving a Docker build cache whenever it runs against a release image, since that cache isn't needed afterward and only wastes storage and time. It also narrows the Git history fetch during release checks to pull just the commits from the main branch, rather than the full history, making the verification step faster and leaner while still giving us everything needed to confirm a release is accurate.
+
 ## v2.17.1564 · 2026-12-22
 
 ### 2026-12-22 · 3c919ddbe644 · direct commit · @Nestor Colt
