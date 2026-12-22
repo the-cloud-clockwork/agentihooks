@@ -10,7 +10,7 @@ COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"
 
 def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
     name = store.names.resolve(who.name)
-    if _live_master(store, who):
+    if live(store, who, (MASTER, SLAVE)):
         return name
     if is_operator(store, who, environ):
         return OPERATOR
@@ -19,10 +19,10 @@ def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
     )
 
 
-def _live_master(store: Any, who: Any) -> bool:
+def live(store: Any, who: Any, lanes: tuple[str, ...]) -> bool:
     name = store.names.resolve(who.name)
     return any(
-        a.lane in (MASTER, SLAVE) and a.state != "finished" and a.name == name
+        a.lane in lanes and a.state != "finished" and a.name == name
         for other in store.slugs()
         for a in store.agents(other)
     )

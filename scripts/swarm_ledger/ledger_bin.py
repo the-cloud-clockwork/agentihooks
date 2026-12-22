@@ -1,15 +1,11 @@
-"""The HOME bin: ledgers hidden from HOME, kept 30 days, then deleted for good.
-
-A small ledger moves itself here once every item in it is done or after 7 days with no change.
-"""
+"""The HOME bin: ledgers hidden from HOME, kept 30 days, then deleted for good."""
 
 import threading
 
-import ledger_core as core
+from scripts.swarm_ledger import ledger_life
 
-KEEP_DAYS = 30
-IDLE_DAYS = 7
-DAY_MS = 24 * 60 * 60 * 1000
+KEEP_DAYS = ledger_life.TRASH_DAYS
+DAY_MS = ledger_life.DAY_MS
 LOCK = threading.Lock()
 
 
@@ -23,6 +19,12 @@ def entries():
     from scripts.swarm_ledger.repository import bin_storage
 
     return bin_storage.entries()
+
+
+def marks() -> ledger_life.Marks:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    return bin_storage.marks()
 
 
 def days_left(deleted_at, now):
@@ -53,13 +55,6 @@ def restore(slug, now=None):
     return repository.restore(slug, now)
 
 
-def bin_closed(slug, closed_at, now=None):
-    require_local(slug)
-    from scripts.swarm_ledger.repository import bin_storage
-
-    return bin_storage.bin_closed(slug, closed_at, now)
-
-
 def purge_expired(now=None):
     from scripts.swarm_ledger.repository import bin_storage
 
@@ -78,20 +73,3 @@ def finished(doc):
         and all(i.get("done") is True or i.get("state") == "done" for i in items)
         and all(_answered(q) for q in questions)
     )
-
-
-def idle_due(done, changed, now, restored_at=None):
-    if restored_at is not None and changed <= restored_at:
-        return now - restored_at > IDLE_DAYS * DAY_MS
-    return done or now - changed > IDLE_DAYS * DAY_MS
-
-
-def auto_bin(now=None):
-    from scripts.swarm_ledger.repository import bin_storage
-
-    return bin_storage.auto_bin(now)
-
-
-def tidy(now=None):
-    now = core.now_ms() if now is None else now
-    return auto_bin(now), purge_expired(now)

@@ -6,7 +6,7 @@ import pytest
 
 from hooks.context import profile_chain
 from scripts.gates import quiet, reruns
-from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_phases, page_tips
+from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_life, ledger_phases, page_tips
 from scripts.swarm_ledger import ledger_server as server
 from tests.swarm_ledger.ledger_page import MODULES, served
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
@@ -24,6 +24,9 @@ def test_the_tip_values_are_the_numbers_the_rules_enforce() -> None:
         "quiet_minutes": quiet.QUIET_MINUTES,
         "overlays": profile_chain.OVERLAY_CAP,
         "bin_days": ledger_bin.KEEP_DAYS,
+        "home_hours": ledger_life.HOME_HOURS,
+        "paused_days": ledger_life.PAUSED_DAYS,
+        "archive_days": ledger_life.ARCHIVE_DAYS,
         "trash_days": ledger_artifacts.KEEP_DAYS,
     }
 

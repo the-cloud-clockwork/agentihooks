@@ -19,8 +19,9 @@ IN_PROCESS = "in process bin lock"
 def empty_bin():
     with repository.connect() as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        repository.save_registry(connection, "bin", {})
-        repository.save_registry(connection, "restored", {})
+        for name in bin_storage.PER_SLUG:
+            repository.save_registry(connection, name, {})
+        repository.save_registry(connection, bin_storage.CLOCK, {bin_storage.BEGAN: 0})
 
 
 def test_repository_only_adopts_stray_bin_registries_not_arbitrary_legacy_files(tmp_path):
@@ -69,48 +70,6 @@ def test_registries_returns_both_the_bin_and_restored_registries_under_their_nam
     assert bin_storage.registries() == {"bin": {"p": 5}, "restored": {"q": 7}}
 
 
-def test_auto_bin_does_not_fall_back_to_zero_when_created_at_is_set(monkeypatch):
-    monkeypatch.setattr(
-        repository,
-        "summaries",
-        lambda connection: (
-            connection.in_transaction
-            and [
-                {
-                    "slug": "x",
-                    "size": "small",
-                    "finished": False,
-                    "updated_at": None,
-                    "created_at": 1000,
-                    "closed_at": None,
-                }
-            ]
-        ),
-    )
-    assert bin_storage.auto_bin(now=604800500) == []
-
-
-def test_auto_bin_treats_a_never_touched_ledger_as_idle_from_time_zero(monkeypatch):
-    monkeypatch.setattr(
-        repository,
-        "summaries",
-        lambda connection: (
-            connection.in_transaction
-            and [
-                {
-                    "slug": "y",
-                    "size": "small",
-                    "finished": False,
-                    "updated_at": None,
-                    "created_at": None,
-                    "closed_at": None,
-                }
-            ]
-        ),
-    )
-    assert bin_storage.auto_bin(now=604800001) == ["y"]
-
-
 def _locks_taken(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     taken: list[str] = []
     locked = bin_storage.request_metrics.locked
@@ -130,24 +89,24 @@ def _locks_taken(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return taken
 
 
-def _small(slug: str, updated_at: int) -> dict[str, Any]:
-    return {
-        "slug": slug,
-        "size": "small",
-        "finished": False,
-        "updated_at": updated_at,
-        "created_at": updated_at,
-        "closed_at": None,
-    }
+def _row(slug: str, created_at: int) -> dict[str, Any]:
+    return {"slug": slug, "updated_at": created_at, "created_at": created_at, "closed_at": None}
+
+
+def _turn(now: int) -> list[str]:
+    from scripts.swarm_ledger import ledger_clock
+
+    return [move.slug for move in ledger_clock.turn(lambda slugs: dict.fromkeys(slugs), lambda slug: "", now)]
 
 
 @pytest.mark.feature("ledger-bin-tidy-lock")
-def test_an_idle_tidy_pass_takes_no_exclusive_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_idle_clock_turn_takes_no_exclusive_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     now = 10 * bin_storage.domain.DAY_MS
     bin_storage.delete("recent", now=now - bin_storage.domain.DAY_MS)
-    monkeypatch.setattr(repository, "summaries", lambda connection: [_small("active", now)])
+    bin_storage.archive("parked", now=now - bin_storage.domain.DAY_MS)
+    monkeypatch.setattr(repository, "summaries", lambda connection: [_row("active", now)])
     taken = _locks_taken(monkeypatch)
-    assert bin_storage.domain.tidy(now) == ([], [])
+    assert _turn(now) == []
     assert taken == []
     assert bin_storage.entries() == {"recent": now - bin_storage.domain.DAY_MS}
 
@@ -174,28 +133,28 @@ def test_an_expired_bin_entry_is_purged_under_the_writer_lock(monkeypatch: pytes
 
 
 @pytest.mark.feature("ledger-bin-tidy-lock")
-def test_a_ledger_due_for_the_bin_is_binned_under_the_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_ledger_due_for_the_archive_moves_under_the_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     now = 100 * bin_storage.domain.DAY_MS
     bin_storage.delete("parked", now=now)
     monkeypatch.setattr(
-        repository, "summaries", lambda connection: [_small("stale", 0), _small("parked", 0), _small("fresh", now)]
+        repository, "summaries", lambda connection: [_row("stale", 0), _row("parked", 0), _row("fresh", now)]
     )
     taken = _locks_taken(monkeypatch)
-    assert bin_storage.auto_bin(now=now) == ["stale"]
-    assert taken == [IN_PROCESS, bin_storage.BEGIN_IMMEDIATE]
-    assert bin_storage.entries() == {"parked": now, "stale": now}
+    assert _turn(now) == ["stale"]
+    assert taken == [IN_PROCESS, bin_storage.BEGIN_IMMEDIATE] * 2
+    assert (bin_storage.marks().archive, bin_storage.entries()) == ({"stale": now}, {"parked": now})
 
 
 @pytest.mark.feature("ledger-bin-tidy-lock")
-def test_a_recent_restore_keeps_an_old_ledger_out_without_the_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_recent_restore_keeps_an_old_ledger_on_home_without_the_writer_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     now = 100 * bin_storage.domain.DAY_MS
     bin_storage.delete("back", now=1)
-    bin_storage.restore("back", now=now - bin_storage.domain.DAY_MS)
-    monkeypatch.setattr(repository, "summaries", lambda connection: [_small("back", 0)])
+    bin_storage.restore("back", now=now - 1)
+    monkeypatch.setattr(repository, "summaries", lambda connection: [_row("back", 0)])
     taken = _locks_taken(monkeypatch)
-    assert bin_storage.auto_bin(now=now) == []
+    assert _turn(now) == []
     assert taken == []
-    assert bin_storage.entries() == {}
+    assert bin_storage.marks().where("back") == "home"
 
 
 @pytest.mark.feature("ledger-bin-tidy-lock")

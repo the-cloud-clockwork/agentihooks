@@ -71,7 +71,7 @@ ROOT = refresh.ROOT
 REGISTRY_TABLE = "registry"
 UPDATE = "UPDATE ledgers SET revision=?, generation=?, summary=?, touched_at=? WHERE slug=?"
 INSERT = "INSERT INTO ledgers VALUES (?, ?, ?, ?, ?, ?)"
-SUMMARY_KEYS = ("slug", "title", "overview", "closed_at", "size", "open", "done", "updated_at")
+SUMMARY_KEYS = ("slug", "title", "overview", "closed_at", "size", "open", "done", "updated_at", "created_at")
 HELD = "SELECT kind, slug, revision FROM relay_journal ORDER BY kind, slug, revision"
 HOLD = "INSERT OR IGNORE INTO relay_journal VALUES (?, ?, ?)"
 RELEASE = "DELETE FROM relay_journal WHERE kind=? AND slug=? AND revision BETWEEN ? AND ?"
@@ -982,7 +982,7 @@ class SQLiteLedgerRepository:
         if connection.execute(STORED, (slug,)).fetchone():
             before = self._entry(connection, slug).state
             outbox.write(connection, slug, before["_meta"]["rev"], before, {})
-        for table in (*PER_LEDGER, artifact_files.TABLE, media_files.TABLE):
+        for table in (*PER_LEDGER, artifact_files.TABLE, media_files.TABLE, "relay_journal"):
             connection.execute(f"DELETE FROM {table} WHERE slug=?", (slug,))
         self._cache.pop(self._key(slug), None)
         self._drop(connection, slug)

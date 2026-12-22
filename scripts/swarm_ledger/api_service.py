@@ -1,8 +1,8 @@
 """Ledger API service: the one process that takes ledger writes over HTTP, the ledger page's writes routed to it by the
 public host, and applies them through the ledger API route code over the shared database. It runs the schema
-migration and the write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry, the inbox relay
-replay and the outbox relay. Swarm, agent and service clients run the same route code in process through
-scripts.tick.adapters.database_ledger; the ledger server only reads.
+migration and the write side upkeep: the ledgers' clock, alert expiry, the inbox relay replay and the outbox relay.
+Swarm, agent and service clients run the same route code in process through scripts.tick.adapters.database_ledger; the
+ledger server only reads.
 
 Usage:
   python -m scripts.swarm_ledger.api_service --serve
@@ -23,7 +23,7 @@ import ssl
 import sys
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from email.message import Message
 from pathlib import Path
 from typing import Any, cast
@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scripts.gates import talk as talk_budget
 from scripts.swarm_ledger import ledger_alerts as alerts_module
 from scripts.swarm_ledger import ledger_blockers as blockers_module
+from scripts.swarm_ledger import ledger_clock
 from scripts.swarm_ledger import ledger_server as served
 from scripts.swarm_ledger import ledger_task_duplicates as duplicates_module
 from scripts.swarm_ledger.api.services import Services
@@ -509,20 +510,37 @@ def write_gate(slug: str) -> Any:
     return swarm.master_fence.Fence(slug, swarm.front_door.Door(slug, protocol))
 
 
-def bin_closed_without_swarm(now: int | None = None) -> None:
-    """Bin every closed ledger whose swarm is gone."""
+def swarm_states(slugs: Iterable[str]) -> dict[str, str | None]:
+    """The swarm state of each ledger, None without a swarm, no entry for one that could not be read."""
     swarm: Any = ports.swarm()
+    found: dict[str, str | None] = {}
     try:
         store: Any = server.swarm_store()
-        for summary in server.ledger_summaries():
-            if not summary["closed_at"]:
-                continue
+        for slug in slugs:
             try:
-                store.config(summary["slug"])
+                found[slug] = store.config(slug).state
+            except swarm.store.Unreachable:
+                raise
             except swarm.store.SwarmError:
-                ledger_bin.bin_closed(summary["slug"], summary["closed_at"], now)
+                found[slug] = None
     except Exception as exc:
-        sys.stderr.write(f"bin closed ledgers: {exc}\n")
+        sys.stderr.write(f"swarm states: {exc}\n")
+    return found
+
+
+def stop_swarm(slug: str) -> str:
+    try:
+        return swarm_control(slug, ["stop", "--now"])[1]
+    except Exception as exc:
+        return str(exc) or type(exc).__name__
+
+
+def turn_ledger_clock(now: int | None = None) -> None:
+    """One turn of the ledgers' clock, a failed one logged."""
+    try:
+        ledger_clock.turn(swarm_states, stop_swarm, now)
+    except Exception as exc:
+        sys.stderr.write(f"ledger clock: {exc}\n")
 
 
 def adopt_disk_files() -> None:
@@ -906,16 +924,12 @@ class WriteHandler(BaseHandler, Writes):
 
 
 def upkeep(stopping: threading.Event, interval: float = UPKEEP_S) -> None:
-    """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay."""
+    """The write side upkeep: the ledgers' clock, alert expiry and relay replay."""
     for passes in itertools.count():
         if stopping.is_set():
             return
-        try:
-            ledger_bin.tidy()
-        except OSError as exc:
-            sys.stderr.write(f"bin purge: {exc}\n")
         if passes % BIN_SWEEP_EVERY == 0:
-            bin_closed_without_swarm()
+            turn_ledger_clock()
         if passes and passes % BIN_SWEEP_EVERY == 0:
             expire_alerts()
         if passes % REPLAY_EVERY == 0:

@@ -1,0 +1,10 @@
+{
+  "id": "ledger-life-actions",
+  "origin": "inventory",
+  "behaviour": "The page archives, deletes, restores and marks a ledger active through POST /api/v1/bin/actions from an allowed origin only, archiving from HOME only and stopping the swarm.",
+  "seam": "scripts.swarm_ledger.api.admin.bin_action",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_life_api.py::test_the_page_archives_marks_and_restores_a_ledger",
+    "tests/swarm_ledger/test_ledger_life_api.py::test_a_foreign_origin_changes_nothing_in_the_life_of_a_ledger"
+  ]
+}

@@ -615,7 +615,7 @@ def test_a_binned_ledger_stops_its_swarm_and_the_tick_leaves_it_alone(env, seat)
     assert store.agents("sw") == [] and sorted(rt.closed) == panes and rt.live == set()
     assert rt.closed_spaces == ["sw"]
     store.update("sw", state="running")
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert store.agents("sw") == [] and rt.spawned == [] and len(rt.masters) == 1
 
 
@@ -627,7 +627,7 @@ def test_one_tick_after_binning_leaves_no_agent_and_no_space(env, seat, state):
     assert {a.lane for a in store.agents("sw")} == {"master", "eng", "ci"}
     store.update("sw", state=state)
     ledger.bin = {"sw"}
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert store.agents("sw") == [] and rt.live == set() and rt.closed_spaces == ["sw"]
     assert store.config("sw").state == "stopped"
     assert (ledger.rows["t1"]["state"], ledger.rows["t2"]["state"]) == ("open", "open")
@@ -649,7 +649,7 @@ def test_a_refused_reopen_on_the_bin_stop_path_skips_that_task_and_still_stops(e
     ledger.update_task = refuse_t1
     assert (ledger.rows["t1"]["state"], ledger.rows["t2"]["state"]) == ("claimed", "claimed")
     ledger.bin = {"sw"}
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert store.agents("sw") == [] and rt.live == set() and rt.closed_spaces == ["sw"]
     assert store.config("sw").state == "stopped"
     assert (ledger.rows["t1"]["state"], ledger.rows["t2"]["state"]) == ("claimed", "open")
@@ -668,12 +668,12 @@ def test_a_binned_ledger_keeps_retiring_until_no_agent_is_left(env, seat):
     rt.stuck = set(stuck)
     ledger.bin = {"sw"}
     assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == [
-        f"the ledger is in the bin, still retiring {stuck[0]}, {stuck[1]}"
+        f"the ledger is off HOME, still retiring {stuck[0]}, {stuck[1]}"
     ]
     assert [a.name for a in store.agents("sw")] == stuck and rt.closed_spaces == []
     assert store.config("sw").state == "stopping"
     rt.stuck = set()
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert store.agents("sw") == [] and rt.closed_spaces == ["sw"]
 
 
@@ -688,7 +688,7 @@ def test_binning_releases_and_reopens_only_this_swarms_claims(env, seat):
     states, retire = [], rt.retire
     rt.retire = lambda agent, homes=(): states.append(store.config("sw").state) or retire(agent, homes)
     ledger.bin = {"sw"}
-    assert cli.run_tick(store, "sw", ledger, None, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, None, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert states == ["stopping", "stopping", "stopping"]
     assert [(ledger.rows[t]["state"], ledger.rows[t]["claimed_by"]) for t in ("t1", "t2")] == [
         ("open", ""),
@@ -727,7 +727,7 @@ def test_a_binned_swarm_reopened_by_a_tick_that_died_holding_the_lock_spawns_its
     ledger.bin = {"sw"}
     assert run("sw", "stop", "--now") == 0
     store.update("sw", state="running")
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is in the bin, stopped"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["the ledger is off HOME, stopped"]
     assert store.redis.get(store.key("sw", "tick-lock")) is None
     ledger.reopen = lambda slug, by: ledger.bin.discard(slug)
     real_tick, died = cli.run_tick, []

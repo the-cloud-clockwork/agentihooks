@@ -1,0 +1,10 @@
+{
+  "id": "ledger-life-one-clock",
+  "origin": "inventory",
+  "behaviour": "When several ledger API services turn the clock at once, one does the turn's work; a turn that ended part way is done by the next one.",
+  "seam": "scripts.swarm_ledger.repository.bin_storage.claim",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_life.py::test_two_services_turn_the_clock_at_once_and_one_does_the_work",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_turn_that_ended_part_way_is_done_by_the_next_one"
+  ]
+}

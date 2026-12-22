@@ -205,7 +205,13 @@ def cmd_start(store: RedisStore, args: Namespace) -> None:
         swarm.cmd_create(
             store,
             Namespace(
-                slug=doctor, repo=repo, template=TEMPLATE, max_eng_agents=None, max_ci_agents=None, max_plan_agents=None
+                slug=doctor,
+                repo=repo,
+                template=TEMPLATE,
+                max_eng_agents=None,
+                max_ci_agents=None,
+                max_plan_agents=None,
+                active=False,
             ),
         )
         engine_migration.start_on_events(store, doctor, slug)

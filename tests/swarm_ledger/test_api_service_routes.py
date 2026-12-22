@@ -221,8 +221,7 @@ def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.Monke
         waited.append(interval)
         stopping.set()
 
-    monkeypatch.setattr(api_service.ledger_bin, "tidy", idle)
-    monkeypatch.setattr(api_service, "bin_closed_without_swarm", idle)
+    monkeypatch.setattr(api_service, "turn_ledger_clock", idle)
     monkeypatch.setattr(api_service, "expire_alerts", idle)
     monkeypatch.setattr(api_service, "unrelayed", dict)
     monkeypatch.setattr(api_service.server, "scheduled_wait", wait)
@@ -244,8 +243,7 @@ def test_an_upkeep_pass_leaves_the_ledger_cache_alone(monkeypatch: pytest.Monkey
         forgotten.append(1)
         return 0
 
-    monkeypatch.setattr(api_service.ledger_bin, "tidy", idle)
-    monkeypatch.setattr(api_service, "bin_closed_without_swarm", idle)
+    monkeypatch.setattr(api_service, "turn_ledger_clock", idle)
     monkeypatch.setattr(api_service, "expire_alerts", idle)
     monkeypatch.setattr(api_service, "unrelayed", dict)
     monkeypatch.setattr(api_service.server, "scheduled_wait", wait)

@@ -5540,7 +5540,7 @@
         "tests/tick/steps/test_territory.py::test_sharing_names_each_running_task_with_a_shared_area_and_its_claimant",
         "tests/tick/steps/test_territory.py::test_stack_base_stacks_each_unfinished_dependency_with_the_given_or_default_origin",
         "tests/tick/steps/test_territory.py::test_end_awaiting_seats_drops_only_agents_awaiting_a_decision",
-        "tests/tick/steps/test_territory.py::test_bin_closed_closes_the_swarm_inbox_and_bins_a_closed_empty_ledger"
+        "tests/tick/steps/test_territory.py::test_close_inbox_closes_the_inbox_of_a_closed_empty_swarm"
       ]
     },
     {
@@ -8964,28 +8964,17 @@
       ]
     },
     {
-      "id": "ledger-bin",
-      "origin": "inventory",
-      "behaviour": "A closed ledger goes to the bin at its close time, a restore keeps it out, and closing it again bins it again.",
-      "seam": "The ledger bin state",
-      "tests": [
-        "tests/swarm_ledger/test_ledger_bin.py::test_a_closed_ledger_goes_to_the_bin_at_the_given_time",
-        "tests/swarm_ledger/test_ledger_bin.py::test_a_restore_at_or_after_the_close_keeps_the_ledger_out",
-        "tests/swarm_ledger/test_ledger_bin.py::test_closing_again_after_a_restore_bins_it_again"
-      ]
-    },
-    {
       "id": "ledger-bin-tidy-lock",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2592",
-      "behaviour": "A bin tidy pass with nothing to bin or purge takes no exclusive writer lock, so it never stalls ledger writers; a pass with work still bins or purges under the writer lock.",
-      "seam": "The ledger bin tidy and its writer lock",
+      "behaviour": "A turn of the ledger clock with nothing to move or delete takes no exclusive writer lock, so it never stalls ledger writers; a turn with work moves and deletes under the writer lock.",
+      "seam": "The ledger clock and its writer lock",
       "tests": [
-        "tests/swarm_ledger/test_bin_storage.py::test_an_idle_tidy_pass_takes_no_exclusive_writer_lock",
+        "tests/swarm_ledger/test_bin_storage.py::test_an_idle_clock_turn_takes_no_exclusive_writer_lock",
         "tests/swarm_ledger/test_bin_storage.py::test_a_bin_entry_at_exactly_the_kept_days_is_kept_without_the_writer_lock",
         "tests/swarm_ledger/test_bin_storage.py::test_an_expired_bin_entry_is_purged_under_the_writer_lock",
-        "tests/swarm_ledger/test_bin_storage.py::test_a_ledger_due_for_the_bin_is_binned_under_the_writer_lock",
-        "tests/swarm_ledger/test_bin_storage.py::test_a_recent_restore_keeps_an_old_ledger_out_without_the_writer_lock",
+        "tests/swarm_ledger/test_bin_storage.py::test_a_ledger_due_for_the_archive_moves_under_the_writer_lock",
+        "tests/swarm_ledger/test_bin_storage.py::test_a_recent_restore_keeps_an_old_ledger_on_home_without_the_writer_lock",
         "tests/swarm_ledger/test_bin_storage.py::test_a_bin_entry_without_a_time_is_never_purged"
       ]
     },
@@ -12447,7 +12436,7 @@
       "id": "controller-skips-closed-swarms",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2306",
-      "behaviour": "The controller tick pass runs no tick for a swarm whose ledger is closed or binned, as the host tick does, and still ticks a swarm whose ledger is gone so the pass reports it once.",
+      "behaviour": "The controller tick pass runs no tick for a swarm whose ledger is closed or, once the swarm stopped, off HOME, as the host tick does, and still ticks a swarm whose ledger is gone so the pass reports it once.",
       "seam": "scripts.swarm.controller.run_once and scripts.swarm.controller.tickable",
       "tests": [
         "tests/swarm/test_stale_swarm_tick.py::test_the_controller_runs_no_steps_for_a_closed_or_binned_swarm_holding_a_ghost_agent",
@@ -19182,6 +19171,11 @@
     {
       "id": "conditions-publish-task-worktree",
       "reason": "The operator ordered that only masters set conditions, so swarm publish of a condition file is refused for every other session, in a worktree too, and no publish path is resolved any more. Covered by conditions-only-masters-set.",
+      "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked"
+    },
+    {
+      "id": "ledger-bin",
+      "reason": "The operator ordered the life of a ledger on 22 December: a closed ledger leaves HOME by the clock like every other one and no longer goes to the bin when it closes. Covered by ledger-life-table.",
       "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked"
     }
   ]

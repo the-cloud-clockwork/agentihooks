@@ -120,6 +120,9 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
     if path == "summary":
         data = services.ledger.summary(slug)
         return {"data": data, "revision": resources.revision(data)}
+    if path == "life":
+        data = services.ledger.life(slug)
+        return {"data": data, "revision": resources.revision(data)}
     state: object = query.get("state")
     if state == "open":
         return open_read(services, slug, path, query)
@@ -355,6 +358,9 @@ def global_read(services: Services, name: str) -> dict:
     return monitor.route(services)
 
 
+LISTS = {"ledgers": "home_summaries", "archive": "archive_summaries", "bin": "bin_summaries"}
+
+
 def global_resource(handler: object, services: Services, parts: list) -> dict:
     from . import admin, routing
 
@@ -372,8 +378,8 @@ def global_resource(handler: object, services: Services, parts: list) -> dict:
         return global_read(services, parts[0])
     if parts == ["layout"]:
         return admin.layout(handler, services, None if handler.command == "GET" else body(handler, services))
-    if handler.command == "GET" and parts[0] in ("ledgers", "bin"):
-        rows = services.ledger.home_summaries() if parts[0] == "ledgers" else services.ledger.bin_summaries()
+    if handler.command == "GET" and parts[0] in LISTS:
+        rows = getattr(services.ledger, LISTS[parts[0]])()
         if len(parts) == 2:
             item = next((row for row in rows if row["slug"] == parts[1]), None)
             if item is None:

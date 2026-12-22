@@ -235,22 +235,21 @@ def test_the_ledger_watch_sleeps_two_seconds_between_passes(monkeypatch):
     assert slept == [2.0]
 
 
-def test_a_bin_purge_that_fails_is_reported_and_the_watch_goes_on(
+def test_a_clock_turn_that_fails_is_reported_and_the_upkeep_goes_on(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def tidy() -> None:
+    def turn(*args: object) -> None:
         raise OSError("read only folder")
 
     def sleep(seconds: float) -> None:
         raise StopIteration
 
-    monkeypatch.setattr(api_service.ledger_bin, "tidy", tidy)
-    monkeypatch.setattr(api_service, "bin_closed_without_swarm", lambda: None)
+    monkeypatch.setattr(api_service.ledger_clock, "turn", turn)
     monkeypatch.setattr(api_service, "unrelayed", lambda: {})
     monkeypatch.setattr(server, "scheduled_wait", sleep)
     with pytest.raises(StopIteration):
         api_service.upkeep(threading.Event())
-    assert capsys.readouterr().err.startswith("bin purge: read only folder\n")
+    assert capsys.readouterr().err.startswith("ledger clock: read only folder\n")
 
 
 def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, tmp_path):

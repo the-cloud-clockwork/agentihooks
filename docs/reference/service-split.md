@@ -30,7 +30,7 @@ A first ledger API service, `scripts/swarm_ledger/api_service.py` (`python -m sc
 PUT, PATCH, DELETE, OPTIONS; it defines no `DELETE` handler, since no ledger write uses that method); `GET` stays
 with the ledger server. Its routes, settings and deployment are in [Ledger write path](ledger-write-path.md). It
 migrates the shared schema at start and runs the write
-side upkeep this record lists under the ledger server today: bin purge, binning closed ledgers without a swarm,
+side upkeep this record lists under the ledger server today: [the ledgers' clock](ledger-write-path.md#the-life-of-a-ledger),
 alert expiry, the inbox relay replay and the outbox relay to the bus.
 
 This is not yet the four way split below: one process holds both the API's guarded data application and the app
@@ -134,7 +134,7 @@ on the same host; the ledger server answers only the read, stream and `OPTIONS` 
 | `GET /healthz`, `POST /healthz` | inline, `probe_write` | Health | Each service serves its own `/healthz`; the write probe moves to the API |
 | `GET /media/*`, `/artifacts/*`, `GET ledgers/{slug}/files/*` | `send_media` | File read | API |
 | `POST /api/media/*`, `/api/artifacts/*`, `POST uploads/*` | `post_media`, `post_artifact` | File write | App server rules (`ledger_artifacts.refusal`, authorship), stored through the API |
-| `GET ledgers`, `bin`, `ledgers/{slug}` and collection reads, `hierarchy/*`, `tasks`, `metadata`, `export` | `global_resource`, `resources.read`, `task_list.read`, `routes.export` | Read | API. The Redis swarm summary that `home_summaries` merges in is added by the app server or fetched by the page from `swarm` |
+| `GET ledgers`, `archive`, `bin`, `ledgers/{slug}` and collection reads, `hierarchy/*`, `tasks`, `metadata`, `export` | `global_resource`, `resources.read`, `task_list.read`, `routes.export` | Read | API. The Redis swarm summary that `home_summaries` merges in is added by the app server or fetched by the page from `swarm` |
 | `POST operations`, `PUT saves`, legacy `PUT /api/<slug>` | `mutations.apply`, `put_ledger` | Write | App server, which commits through the API. Legacy `PUT /api/<slug>` is removed (the page uses only `/api/v1`) |
 | `GET ledgers/{slug}/events` (SSE) | `routes.events` → `events.stream.serve` | Stream | App server |
 | `GET swarm`, `swarm/*`, `swarm/models`, `swarm/context/*`, `tasks/{id}/workspace`, legacy `GET /api/swarm/<slug>` | `resources.swarm_read`, `context_view.expand`, `workspace_tails` | Read, Redis | App server |
@@ -184,7 +184,7 @@ off by moving routes alone; the chain has to leave the transaction first.
 | Masters channel decision posts (`master_fence` `publish`) | After commit | App server outbox consumer (da3) |
 | Doctor stop phrase (`doctor_phrase` → `swarm_control`) | After commit | App server outbox consumer (da3) |
 | Swarm commands (`commands.submit`, terminate, lifecycle, quota refresh) | In `put_swarm`, `admin.control` | App server |
-| Unrelayed replay, alert expiry, bin tidy, stream sampling (`watch_ledgers`) | Ledger server background loop | App server timers |
+| Unrelayed replay, alert expiry, the ledgers' clock, stream sampling (`watch_ledgers`) | Ledger server background loop | App server timers |
 | Outbox relay to the bus (`outbox_host.running`) | Ledger server thread, every second | API process, the only reader of the outbox table |
 | Page stream snapshots (`Publishing`, `publish_snapshot`, `ledger_view`) | Ledger server thread | App server |
 | Cross host refresh (`hub.projector`, `follow_shared`) | Ledger server | Retired once the app server is the only writer path |

@@ -329,69 +329,41 @@ def closed(slug):
     return storage.apply_ops(slug)[0]["closed_at"]
 
 
-def test_a_closed_ledger_without_a_swarm_goes_to_the_bin():
-    closed_at = closed("orphan-closed")
-    make("open-one")
-    with patch.object(server, "swarm_store", return_value=Swarms()):
-        api_service.bin_closed_without_swarm(now=closed_at + 5)
-    assert ledger_bin.entries()["orphan-closed"] == closed_at + 5
-    assert "open-one" not in ledger_bin.entries()
+def test_the_swarm_states_name_no_swarm_and_leave_out_what_could_not_be_read(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.swarm.store import Unreachable
+
+    with patch.object(server, "swarm_store", return_value=Swarms({"with-swarm"})):
+        assert api_service.swarm_states(["with-swarm", "without"]) == {"with-swarm": "stopping", "without": None}
+    assert capsys.readouterr().err == ""
+    for lost in (Unreachable("Redis is down"), ConnectionError("Redis is down")):
+        with patch.object(server, "swarm_store", return_value=Swarms(error=lost)):
+            assert api_service.swarm_states(["with-swarm", "without"]) == {}
+        assert capsys.readouterr().err == "swarm states: Redis is down\n"
 
 
-def test_a_closed_ledger_whose_swarm_is_still_stopping_stays_for_the_tick():
-    closed("still-stopping")
-    with patch.object(server, "swarm_store", return_value=Swarms({"still-stopping"})):
-        api_service.bin_closed_without_swarm()
-    assert "still-stopping" not in ledger_bin.entries()
+def test_a_swarm_that_cannot_be_told_to_stop_says_why() -> None:
+    with patch.object(api_service, "swarm_control", return_value=({}, "")) as control:
+        assert api_service.stop_swarm("told") == ""
+    control.assert_called_once_with("told", ["stop", "--now"])
+    with patch.object(api_service, "swarm_control", side_effect=ConnectionError("refused")):
+        assert api_service.stop_swarm("told") == "refused"
+    with patch.object(api_service, "swarm_control", side_effect=ConnectionError):
+        assert api_service.stop_swarm("told") == "ConnectionError"
 
 
-def test_a_ledger_restored_then_closed_again_goes_back_to_the_bin():
-    make("closed-twice")
-    ledger_bin.delete("closed-twice", now=1)
-    ledger_bin.restore("closed-twice", now=2)
-    closed_at = closed("closed-twice")
-    with patch.object(server, "swarm_store", return_value=Swarms()):
-        api_service.bin_closed_without_swarm(now=closed_at + 1)
-    assert ledger_bin.entries()["closed-twice"] == closed_at + 1
-
-
-def test_an_unreachable_swarm_store_bins_nothing():
-    closed("unreachable")
-    with patch.object(server, "swarm_store", side_effect=SwarmError("Redis is unreachable")):
-        api_service.bin_closed_without_swarm()
-    with (
-        patch.object(server, "swarm_store", return_value=Swarms(error=ConnectionError("refused"))),
-        patch.object(server.sys, "stderr") as err,
-    ):
-        api_service.bin_closed_without_swarm()
-    err.write.assert_called_once_with("bin closed ledgers: refused\n")
-    assert "unreachable" not in ledger_bin.entries()
-
-
-def test_the_home_shell_bins_nothing_and_the_watch_loop_bins_closed_ledgers_without_a_swarm():
+def test_a_closed_ledger_stays_on_home_until_its_eight_hours_are_over() -> None:
     closed("served-closed")
-    handler = server.Handler.__new__(server.Handler)
-    handler.path, handler.headers = "/", {"Host": f"127.0.0.1:{server.PORT}"}
-    sent = []
-    handler.send = lambda code, body, ctype: sent.append((code, body))
-    with patch.object(server, "swarm_store", return_value=Swarms()):
-        handler.do_GET()
-    assert sent[0][0] == 200
-    assert "served-closed" not in ledger_bin.entries()
-
-    import threading
-
-    def finish(interval):
-        raise RuntimeError("watch ended")
-
     stopping = threading.Event()
     with (
         patch.object(server, "swarm_store", return_value=Swarms()),
-        patch.object(server, "scheduled_wait", finish),
+        patch.object(server, "scheduled_wait", side_effect=RuntimeError("watch ended")),
         pytest.raises(RuntimeError, match="watch ended"),
     ):
         api_service.upkeep(stopping)
-    assert "served-closed" in ledger_bin.entries()
+    assert "served-closed" in {row["slug"] for row in server.ledger_summaries()}
+    assert "served-closed" not in ledger_bin.entries()
 
 
 def unbound_server():
@@ -753,7 +725,6 @@ def test_the_watch_loop_ends_once_its_server_stops(monkeypatch):
     stopping = server.threading.Event()
     stopping.set()
     monkeypatch.setattr(server, "reloading", lambda: False)
-    monkeypatch.setattr(server.ledger_bin, "tidy", lambda: pytest.fail("tidied after the server stopped"))
     assert server.watch_ledgers(stopping=stopping) is None
     assert inspect.signature(server.watch_ledgers).parameters["stopping"].default is server.NEVER
     assert not server.NEVER.is_set()
