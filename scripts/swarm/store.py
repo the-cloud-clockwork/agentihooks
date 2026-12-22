@@ -1262,12 +1262,12 @@ def _pinged(redis, url):
 def shared_client() -> Any:
     """The client of a reader that goes on without the swarm's keys: the one at REDIS_URL, or the store's own, which
     follows the keys to NATS, in a process that has the records switched on. None when nothing answers."""
+    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+        from hooks._redis import get_redis
+
+        return get_redis()
     import redis
 
-    from hooks._redis import get_redis
-
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
-        return get_redis()
     try:
         return redis_client()
     except redis.RedisError:
