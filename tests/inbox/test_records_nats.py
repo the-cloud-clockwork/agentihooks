@@ -10,7 +10,7 @@ from nats.errors import TimeoutError as BusTimeout
 from scripts.events.bus import StateConflict
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import Record, Records, Step, key_of, parts_of
+from scripts.inbox.records import Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -150,6 +150,35 @@ def test_records_under_a_key_leave_out_other_keys_and_dropped_ones(records: Reco
     records.run(lambda step: step.drop(names[1]))
     assert {key: found.value for key, found in records.under("open", address).items()} == {names[0]: names[0].encode()}
     assert parts_of(names[0]) == ["open", address, "a"]
+
+
+def test_many_records_come_in_one_answer_unless_its_server_lags(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = [f"r{number}" for number in range(1100)]
+    records.load({name: Write(name.encode()) for name in names})
+    records.run(lambda step: step.drop("r7"))
+    put(records, other=b"later")
+    single: list[str] = []
+    from_leader = records._from_leader
+
+    async def noted(keys: list[str]) -> list[Any]:
+        single.extend(keys)
+        return await from_leader(keys)
+
+    monkeypatch.setattr(records, "_from_leader", noted)
+    found = records.many([*names, "missing"])
+    assert single == []
+    assert {name: held.value for name, held in found.items() if held.value is not None} == {
+        name: name.encode() for name in names if name != "r7"
+    }
+    assert found["r7"].revision > 0 and found["missing"] == Record(None, 0)
+
+    async def ahead() -> int:
+        return 10**9
+
+    monkeypatch.setattr(records, "_newest", ahead)
+    assert records.many(names) == {name: found[name] for name in names} and single == names
 
 
 def test_a_record_over_the_payload_limit_is_stored_compressed(records: Records) -> None:

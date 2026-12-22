@@ -67,7 +67,8 @@ def test_every_key_moves_to_nats_and_back_as_it_was(redis: Any, records: Any) ->
     client.hdel(f"{ROOT}:hash", "field.1")
     client.delete(f"{ROOT}:list")
     client.rpush(f"{ROOT}:new", "row")
-    assert client.xadd(f"{ROOT}:stream", {"n": 5}) > "4-1"
+    late = client.xadd(f"{ROOT}:stream", {"n": 5})
+    assert [entry for entry, _ in client.xrange(f"{ROOT}:stream")] == ["1-1", "2-1", "3-1", "4-1", late]
     assert held(redis, records, ON_REDIS) == before
     after = held(redis, records, ON_RECORDS)
     move(redis, records, ON_REDIS, settle_s=0)

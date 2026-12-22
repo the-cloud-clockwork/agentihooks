@@ -14,18 +14,20 @@ from scripts.swarm_v2 import masters
 CLOSES = "The swarm then closes this session; stop working."
 OVERLAP_LINE = (
     "Running tasks share areas with yours. Coordinate with each claimant through the inbox "
-    '(agentihooks msg send <claimant> "<text>") and merge dev only on a real conflict; '
-    "where the repo has a merge queue, it retests your green head against the newest dev:"
+    '(agentihooks msg send <claimant> "<text>") and rebase on origin/dev before you land:'
 )
 GROUP_LINE = (
-    "Your task leads a group: deliver these grouped tasks too, in the same worktree and one pull request, and name "
-    "each in its body. When it merges, swarm done on your task closes them all:"
+    "Your task leads a group: deliver these grouped tasks too, in the same worktree and one landing, and name "
+    "each in its commit message. When it is on dev, the master closes them all with your task:"
 )
 PUBLISHED = "It opens a GitHub issue where the repo has issues, else a ledger artifact"
 PULLED_KINDS = ("ops", "tune", "troubleshoot", "research")
 READY_PULL = (
-    "If this work opens a pull request, record it with {me} pr <pr url>. Once its review closed and it is out of "
-    "draft, write a Handoff v2 document, leave the crew with {led} leave and release your seat with {me} ready "
+    "In agentihooks and agentihooks-bundle a code change this work needs goes straight to dev, with no pull request: "
+    "then close the task with done and its proof. Any other repository keeps its own way in: where that is a pull "
+    "request, record it with {me} pr <pr url>. Once a recorded one has "
+    "its review closed and is out of draft, write a Handoff v2 document, leave the crew with {led} leave and release "
+    "your seat with {me} ready "
     "<handoff doc> instead of done: the swarm merges it and reopens the task for its proof. Done refuses while a "
     "recorded pull request is open, unless the proof gives --filed for a fix proposed instead of made."
 )
@@ -35,8 +37,8 @@ OPERATOR_PULL = (
     "recorded pull request is open, unless the proof gives --filed for a fix proposed instead of made."
 )
 THROUGH_CODE = (
-    "Reach that state through code: any change to what runs goes through a worktree (wt.sh new {name}), a pull "
-    "request into dev and CI, never a live patch."
+    "Reach that state through code: any change to what runs goes through a worktree (wt.sh new {name}), "
+    "green branch checks and a landing on dev, never a live patch."
 )
 SERENA = (
     "mcp__serena__activate_project with its absolute path. Python is read and edited through Serena "
@@ -56,7 +58,7 @@ RECON_FIRST = (
     "- Recon plan: launch scouter sub agents of more than one kind and, from their results, write recon.md in your "
     "task work folder: at most 500 lines, six non empty headings in this order: What will be built, Code areas "
     "touched, What might break, Regression tests, Resources needed, Protection plan. The regression tests and "
-    "feature map entries it adds for touched behaviour land in your pull request, written against the current code "
+    "feature map entries it adds for touched behaviour land in your delivery, written against the current code "
     "before you modify it. A successor reads the recon.md its predecessor left.",
     "- Traced plan: a planner sub agent writes plan.md in your task work folder, one piece per line "
     "(- what | area, area | why); with no sub agent tool, write it yourself. Then run {me} trace-plan: the build "
@@ -271,7 +273,9 @@ def build_operator(slug, repo, name, role, profile):
 def operator_work_steps(led, leave):
     return [
         "Work with the operator on what he asks in this pane. Make any code change in your own worktree (wt.sh new, "
-        "the worktree skill) and a pull request into dev. Never join the ledger crew or claim a task. Propose other "
+        "the worktree skill). In agentihooks and agentihooks-bundle push it straight to dev on green branch checks, no "
+        "pull request; any other repository keeps its own way in. Never join the ledger crew or claim a task. Propose "
+        "other "
         f'work with {led} followup add "<plain words>".',
         f"When he says you are done, {leave}",
     ]
@@ -340,8 +344,8 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "no workaround, no excuse. A problem you meet is solved at its root, inside the mission.",
         *priming_lines(task),
         "",
-        "Your loop is the swarm-expert skill: every change goes through the dev cycle, a pull request is queued on "
-        f"green checks with {me} merge queue <url>, and a decision the mission leaves open goes to the master, never "
+        "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev on green "
+        "branch checks as the worktrees rule says, and a decision the mission leaves open goes to the master, never "
         f'to the operator: agentihooks msg send {MASTER}@{slug} "<plain words>".',
         f"Your stop is refused while your lineage runs. While you wait on something, declare it: {me} wait --on "
         f'checks <url>, {me} wait --on merge <url>, {me} wait --on reply <id>, or {me} wait 30 --reason "<what>".',
@@ -470,7 +474,7 @@ def build(
             f'If you cannot finish: {me} block "<plain words naming the blocker>" and stop.'
             if ledger_kinds.kind(task) in ("plan", "review")
             else "If you cannot finish (missing secret, a decision only the operator can make, another task first): push your "
-            f'branch, open a draft pull request, then {me} block "<plain words naming the blocker>" and stop.'
+            f'branch, then {me} block "<plain words naming the blocker>" and stop.'
         ),
         "",
         f'Talk to the swarm with {me} say "<text>" --to <agent name>, eng or ci. '
@@ -657,17 +661,20 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
         "pushes and records the branch; fix failures and repeat the same command. Tests run in CI. "
         "Then review per the "
-        "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
-        "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "
-        "counts; they never edit and send every finding back to you; fix each finding, the same reader "
-        "re-reviews, and review closes after three rounds. "
-        f"Start every review round with {me} review; the third round closes review and a fourth is refused.",
-        f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
-        "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "
-        "the handoff skill: what the pull request delivers, how review closed and what a successor fixes if its "
-        f"checks go red. Leave the crew with {led} leave, then release your seat: {me} ready <handoff doc>. The "
-        "swarm watches the checks, queues the pull request on green, waits for the merge, closes the task and "
-        "removes your worktree; red checks reopen the task for the next engineer with your handoff. "
+        "dev-cycle skill: one critic sub agent, launched with the exact name standards-reader, reads the diff once; it "
+        "never edits and sends every finding back to you; fix each finding, with no second round. "
+        "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
+        f"Start the review with {me} review.",
+        "5. Land it with no pull request and no merge queue in agentihooks and agentihooks-bundle: when the branch "
+        "checks are green (the Proofs workflow's type gate, Semgrep and focused tests where the repo has it), rebase "
+        "on origin/dev and git push origin HEAD:dev. Never a merge commit, a force push or main. Any other repository "
+        "keeps its own way in.",
+        "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the front "
+        "door master with the msg send command above: landed on dev as <commit>, green runs <ids>, close this task. "
+        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. In "
+        f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "
+        f"Handoff v2 document once both reviews closed, then release your seat: {me} ready <handoff doc>. The swarm "
+        "queues it on green and closes the task; red checks reopen the task for the next engineer with your handoff. "
         f"{CLOSES}",
     ]
 
@@ -772,7 +779,7 @@ def ci_steps(me, led, name, phase):
     steps[2] = f"2. Prepare your task worktree: {me} prepare (never edit the primary checkout), then call {SERENA}"
     steps[3] = (
         "3. Red first on a real run: show the workflow failing or slow, then the least change that turns it green "
-        "or fast. Put the run links before and after in the pull request."
+        "or fast. Put the run links before and after in the commit message."
     )
     return steps
 
@@ -808,10 +815,10 @@ def troubleshoot_steps(me, led, name, phase):
         "2. Reproduce the failure before any theory, then test ranked hypotheses one at a time with the "
         "quick-troubleshoot skill. Diagnostics stay read only.",
         "3. Show the root cause by evidence: a command and its output, a log line or a failing test.",
-        f"4. Fix it with a pull request into dev through the dev-cycle skill in a worktree (wt.sh new {name}), or "
+        f"4. Fix it through the dev-cycle skill in a worktree (wt.sh new {name}), landed on dev, or "
         f'propose the fix as a follow up for the master: {led} followup add "<plain words>"',
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --root-cause "<cause>" '
-        '--evidence "<what shows it>" --fix <pr url>, or --filed "<the follow up you proposed>" instead of --fix. '
+        '--evidence "<what shows it>" --fix <pr or commit url>, or --filed "<the follow up you proposed>" instead of --fix. '
         f"The ledger refuses done without the cause, the evidence and the fix or the filed follow up. {CLOSES}",
     ]
 
@@ -821,8 +828,7 @@ def research_steps(me, led, name, phase):
         "Work it end to end, then stop:",
         issue_step(me, "the question"),
         "2. Answer it from sources you read yourself: code, docs, runs and their output. Name each source.",
-        "3. Write the finding where others can read it later: a comment on the issue or the ledger task, or a document merged into dev "
-        "by pull request.",
+        "3. Write the finding where others can read it later: a comment on the issue or the ledger task, or a document pushed to dev.",
         f"4. Leave the crew with {led} leave, then close the task with the proof: {me} done --finding <link>. The "
         f"ledger refuses done without a link to the finding. {CLOSES}",
     ]
@@ -857,7 +863,7 @@ def plan_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         f"4. Add one task per slice with {led} task add <id> <title> --phase {phase} --plan-slice <slice name> "
         '--lane <eng or ci> --kind <kind> --description "<scope and Done when sentence>" '
         "--depends-on <ids> --territory <areas>; include --must, --check and --judge for work beyond code.",
-        "5. Keep each code or ci task to one pull request, at most six territory areas and twelve tasks in the slice.",
+        "5. Keep each code or ci task to one delivery, at most six territory areas and twelve tasks in the slice.",
         f'6. Propose work outside this phase as a follow up: {led} followup add "<plain words>".',
         f"7. Leave the crew with {led} leave, then close with {me} done --slice <ids>, the comma separated ids "
         f"of the tasks you added in this phase. The ledger refuses invalid slice ids and slice tasks without the "
@@ -879,7 +885,7 @@ def enhance_steps(me: str, led: str, phase: str, target: str) -> list[str]:
         f"3. Write one plan section for task {target} in plan.md in your work folder: a slice anchor line "
         "<!-- slice: <anchor> --> above its heading, the seams the tests observe, the six recon headings What will "
         "be built, Code areas touched, What might break, Regression tests, Resources needed and Protection plan, the "
-        "pull request body sections Summary, Seams, Tests and Proof, and a Done when sentence.",
+        "delivery sections Summary, Seams, Tests and Proof, and a Done when sentence.",
         f"4. Publish it into the target's phase: {led} publish-plan <plan file> --phase {phase}.",
         f"5. Point task {target} at its section and clarify it: {led} task set {target} plan_url=<plan link> "
         'plan_slice=<anchor> description="<clarified scope, seams and Done when sentence>".',

@@ -29,7 +29,7 @@ COMMAND = '--command "<command>" --output "<its output>"'
 CONTRACT_PROOF = {
     "ops": COMMAND,
     "tune": COMMAND,
-    "troubleshoot": '--root-cause "<cause>" --evidence "<what shows it>" --fix <pr url> | --filed "<follow up>"',
+    "troubleshoot": '--root-cause "<cause>" --evidence "<what shows it>" --fix <pr or commit url> | --filed "<follow up>"',
     "research": "--finding <link>",
 }
 

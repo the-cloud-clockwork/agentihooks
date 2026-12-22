@@ -1,0 +1,15 @@
+{
+  "id": "worktree-done-landed-by-push",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "wt.sh done removes a clean worktree whose published branch has no pull request once a fresh fetch shows its head on the base branch. It deletes the remote branch too, unless that holds commits the base branch does not, and whatever the branch follows it never deletes main, master, dev, v1, the base branch or origin's default branch, and says so. A head only on its own remote branch, a dirty worktree and a failed fetch keep the worktree.",
+  "seam": "profiles/package/skills/worktree/scripts/wt.sh done",
+  "tests": [
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_removes_a_worktree_whose_head_was_pushed_to_dev",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_keeps_the_remote_branch_that_holds_commits_dev_does_not",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_never_deletes_a_protected_branch_the_landed_branch_follows",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_keeps_a_worktree_whose_head_is_only_on_its_own_remote_branch",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_keeps_a_dirty_worktree_whose_head_is_on_dev",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_keeps_a_landed_worktree_when_dev_cannot_be_fetched"
+  ]
+}

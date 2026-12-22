@@ -179,11 +179,11 @@ def test_apply_clears_the_runtime_layers_and_files_a_brain_followup(layers):
     ) in filed
     assert sorted(text for text in filed if text.startswith("One ")) == [
         "One enforcement directive in the bundle repo is marked wrong for the agentihooks repo: "
-        "qitp rule leaked here. Remove it by pull request into dev.",
+        "qitp rule leaked here. Remove it with a commit pushed straight to dev.",
         "One enforcement directive in the bundle repo is marked wrong for the agentihooks repo: "
-        "qitp rule leaked here. Remove it by pull request into dev.",
+        "qitp rule leaked here. Remove it with a commit pushed straight to dev.",
         "One enforcement directive in the tracked repo is marked wrong for the agentihooks repo: "
-        "qitp rule leaked here. Remove it by pull request into dev.",
+        "qitp rule leaked here. Remove it with a commit pushed straight to dev.",
     ]
 
 
@@ -209,7 +209,7 @@ def test_git_layers_get_a_pull_request_plan_never_an_edit(layers):
         status = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout
         assert status == ""
     planned = [outcome for hit, outcome in report["applied"] if hit.action == "pr"]
-    assert len(planned) == 3 and all("pull request" in outcome for outcome in planned)
+    assert len(planned) == 3 and all("straight to dev" in outcome for outcome in planned)
     assert any(str(layers["tracked_repo"]) in outcome for outcome in planned)
 
 

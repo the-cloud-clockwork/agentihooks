@@ -22,12 +22,18 @@ from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
 from nats.js.errors import APIError, NotFoundError
 
-from scripts.events import nats_batch, nats_payload
+from scripts.events import nats_batch, nats_payload, nats_replicas
 from scripts.events.bus import StateConflict
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
 READERS = 64
+FEW = 6
+TOGETHER = 500
+LAG_S = 0.01
+DIRECT = "$JS.API.DIRECT.GET."
+UP_TO, SEQUENCE, SUBJECT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject"
+END_OF_BATCH = "204"
 COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
 CLOCK_S = 60.0
@@ -84,9 +90,10 @@ class Step:
         self.split = True
         return {name: found.value for name, found in self.records.many(names).items() if found.value is not None}
 
-    def parts_under(self, root: str) -> dict[str, bytes]:
+    def parts_under(self, root: str, beside: str) -> dict[str, bytes]:
         self.split = True
-        return {name: found.value for name, found in self.records.below(root).items() if found.value is not None}
+        found = self.records.below(root, beside, self.read[beside].revision)
+        return {name: held.value for name, held in found.items() if held.value is not None}
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
         """Stage a record that is only written together with the checked record that names it."""
@@ -154,13 +161,13 @@ class Records:
             name=self._stream,
             subjects=[f"{self._prefix}>"],
             max_msgs_per_subject=1,
-            num_replicas=replicas,
             discard=api.DiscardPolicy.NEW,
             deny_delete=True,
             allow_atomic=True,
+            allow_direct=True,
             allow_msg_ttl=True,
         )
-        self._run(self._bus._js.add_stream(config))
+        self._run(nats_replicas.create(self._bus._js, replicas, self._stream, config))
 
     def _run(self, call: Any) -> Any:
         return self._bus._loop.run(call)
@@ -170,10 +177,26 @@ class Records:
         return self.many([key])[key]
 
     def many(self, keys: list[str]) -> dict[str, Record]:
-        """Each of keys as the stream's leader holds it, READERS at a time."""
+        """Each of keys as the stream's leader holds it: a few one by one from the leader, more of them in one answer
+        of a server that holds everything the leader held when this began."""
         return {key: _record(found) for key, found in zip(keys, self._run(self._last_all(keys)))}
 
     async def _last_all(self, keys: list[str]) -> list[Any]:
+        if len(keys) <= FEW:
+            return await self._from_leader(keys)
+        pages = [[*page] for page in batched(keys, TOGETHER)]
+        asked = [self._together([self._prefix + key for key in page]) for page in pages]
+        newest, *answers = await asyncio.gather(self._newest(), *asked)
+        found: list[Any] = []
+        for page, (held, upto) in zip(pages, answers):
+            if upto < newest:
+                found += await self._from_leader(page)
+            else:
+                found += [held.get(self._prefix + key) for key in page]
+        return found
+
+    async def _from_leader(self, keys: list[str]) -> list[Any]:
+        """The last message of each key as the stream's leader holds it, one request a key."""
         gate = asyncio.Semaphore(READERS)
 
         async def last(key: str) -> Any:
@@ -185,19 +208,60 @@ class Records:
 
         return list(await asyncio.gather(*(last(key) for key in keys)))
 
+    async def _newest(self) -> int:
+        """The sequence of the last message the stream's leader stored."""
+        return int((await self._info())["state"]["last_seq"])
+
+    async def _together(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int]:
+        """The last messages of subjects in one answer, and the last sequence its server had stored then.
+
+        Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
+        leader's. It is -1 when there is no such answer: too many subjects match, or none does."""
+        nc, held = self._bus._nc, dict[str, nats_batch.Last]()
+        answers = await nc.subscribe(nc.new_inbox())
+        try:
+            asked = json.dumps({"multi_last": subjects}).encode()
+            nats_payload.validate(nc, DIRECT + self._stream, asked)
+            await nc.publish(DIRECT + self._stream, asked, reply=answers.subject)
+            while True:
+                message = await answers.next_msg(timeout=COMMIT_S)
+                headers: dict[str, str] = message.headers or {}
+                if status := headers.get("Status"):
+                    return held, int(headers.get(UP_TO, -1)) if status == END_OF_BATCH else -1
+                last = nats_batch.Last(message.data or b"", headers, int(headers[SEQUENCE]))
+                held[headers[SUBJECT]] = last
+        finally:
+            await answers.unsubscribe()
+
     def under(self, *parts: str) -> dict[str, Record]:
         """Every record held below the key parts name, all of them for no part."""
         return self.below(key_of(*parts))
 
-    def below(self, root: str) -> dict[str, Record]:
-        """Every record held below the stored name root, all of them for an empty one."""
-        wanted = f"{self._prefix}{root}.>" if root else f"{self._prefix}>"
-        found = self._run(nats_batch.last_per_subject(self._bus._js, self._stream, [wanted]))
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
+        """Every record held below the stored name root, all of them for an empty one.
+
+        The server that answers may lag. With beside, a record that is written after the ones below root in the same
+        batch, the answer is asked for again until it holds beside at revision or later."""
+        found = self._run(self._below(f"{root}.>" if root else ">", beside, revision))
         return {
             subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
+
+    async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
+        subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
+        (found, upto), newest = await asyncio.gather(self._together(subjects), self._newest())
+        if upto >= newest:
+            found.pop(self._prefix + beside, None)
+            return found
+        for _ in range(READERS):
+            found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects)
+            mark = found.pop(self._prefix + beside, None) if beside else None
+            if not beside or (mark is not None and mark.seq >= revision):
+                return found
+            await asyncio.sleep(LAG_S)
+        raise RuntimeError(f"a server of {self._stream} stays behind its leader")
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         """The headers of every record held below the stored name root."""
@@ -220,11 +284,14 @@ class Records:
         return int((time.time() + apart) * 1000)
 
     async def _served_at(self) -> float:
+        return datetime.fromisoformat((await self._info())["ts"]).timestamp()
+
+    async def _info(self) -> dict[str, Any]:
         answer = await self._bus._nc.request(f"$JS.API.STREAM.INFO.{self._stream}", b"", timeout=COMMIT_S)
-        found = json.loads(answer.data)
+        found: dict[str, Any] = json.loads(answer.data)
         if error := found.get("error"):
             raise APIError.from_error(error)
-        return datetime.fromisoformat(found["ts"]).timestamp()
+        return found
 
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
@@ -264,14 +331,15 @@ class Records:
 
         A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
         of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
-        go in batches of their own first: nothing names them before this step is stored."""
+        go in batches of their own first: nothing names them before this step is stored. The checked records come last,
+        so a server that holds one of them holds everything it names."""
         if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
-        name, rest = secrets.token_hex(16), {**step.writes, **step.unchecked}
+        name, rest = secrets.token_hex(16), {**step.unchecked, **step.writes}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
-            rest |= step.fresh
+            rest = {**step.fresh, **rest}
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
                 self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))

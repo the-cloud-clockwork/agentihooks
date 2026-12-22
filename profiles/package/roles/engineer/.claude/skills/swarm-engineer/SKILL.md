@@ -13,7 +13,7 @@ argument-hint: "<slug> <name>"
 
 # Swarm Engineer
 
-One task, one worktree, one merged pull request. The launch prompt names the
+One task, one worktree, one landing on dev. The launch prompt names the
 swarm `<slug>`, your agent `<name>`, the task and its work folder. Read
 `steering.md` in the work folder first; append a line to `progress.md` per
 step and to `proof.md` per piece of evidence.
@@ -39,7 +39,7 @@ recon-before-edit rule: scouter sub agents check the code areas and their
 callers, the regression tests and the feature map, the resources and
 production data sizes, and what might break, and you write `recon.md` in your
 task work folder from their results. Its Regression tests section names the
-protecting tests and feature map entries that land in your pull request,
+protecting tests and feature map entries that land in your delivery,
 passing on the current code before the modification. Done when `recon.md`
 holds the six headings in order, each non empty.
 
@@ -80,7 +80,8 @@ call. `agentihooks msg inbox` lists them, `agentihooks msg read <id>` shows one.
 
 ## Pull request body
 
-Before the first push, put the review details under level three headings within
+Only in a repository that takes pull requests; agentihooks and
+agentihooks-bundle take none into dev. Before the first push, put the review details under level three headings within
 the task recon's six sections: Assumptions, What could break, What will not break,
 Features that may disconnect, Dependencies, Resources, Why the fix, Why the
 feature, and Notes for the reviewer. Use observed recon findings; state an
@@ -103,14 +104,15 @@ tick-step skill first and follows it for the step's artefacts and checks.
 1. A spec naming the seams: a GitHub issue where the repo has issues, recorded
    with `agentihooks swarm <slug> issue <url>`; otherwise the ledger task is the spec.
 2. Your own worktree off the base branch (the worktree skill). Commit the
-   seam's failing test, push it and open a draft pull request into the base
-   branch at that first push, in every repo. Read the test red in CI on the
-   pull request. Then commit the least code to green, push and read it green
-   in CI; the pull request's own mutation checks gate the merge. Lint,
+   seam's failing test, push the branch at that first push with no pull
+   request, and read the test red in CI in a Proofs run on the branch. Then
+   commit the least code to green, push and read it green in CI. Lint,
    format and size may run locally; tests and mutation run on this machine
    only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
-3. Record the pull request with `agentihooks swarm <slug> pr <url>` and mark
-   it ready once its checks are green.
+3. In agentihooks and agentihooks-bundle land it on dev yourself, with no pull
+   request: see Close with the proof. Any other repository keeps its own way in;
+   where that is a pull request: draft pull request first, recorded with
+   `agentihooks swarm <slug> pr <url>`.
 4. Record landed work in plain words:
    `agentihooks api --slug <slug> --as <name> comment phases/<phase> "<what landed>"`.
    A follow up you find is proposed, never queued as your own task:
@@ -118,11 +120,12 @@ tick-step skill first and follows it for the step's artefacts and checks.
 
 ## Review
 
-Launch the two readers with the exact names `standards-reader` and
-`spec-reader`, as the launch name or the sub-agent type. In Claude Code the
-`one-push` gate refuses `gh pr create` without `--draft` and `gh pr ready`
+One reader reads the committed diff once, launched with the exact name
+`standards-reader`, as the launch name or the sub-agent type. Fix what it finds
+and land; there is no second round. Where a pull request is demanded, launch
+`spec-reader` too: in Claude Code the `one-push` gate refuses `gh pr create` without `--draft` and `gh pr ready`
 until both are recorded, and a reader launched under any other name spends
-the budget without counting. The draft pull request of your first push stays
+the budget without counting. A draft pull request stays
 allowed.
 
 Every sub-agent you launch or continue in this task, whatever its name,
@@ -132,11 +135,18 @@ follow-up through the api, or block the task.
 
 ## CI proofs
 
-Where the repository has a Proofs workflow, send focused tests there. The
-pull request's own Tests run is the only mutation source. Tests still runs
-every required check on pull requests, merge groups and dev pushes.
+Where the repository has a Proofs workflow, it grades your branch: the type
+gate, Semgrep and the focused tests. A repository without one runs its own
+Tests workflow on the branch. The dev push runs the whole unit suite, the
+coverage ratchet, the tree type gate and the image and scale jobs. It skips
+`lint`, `lint-actions`, `semgrep`, `type-gate`, `test-count` and `mutation`, so
+prove Semgrep, the types and every test folder you touched on the branch before
+you land.
+
 
 ```bash
+gh workflow run proofs.yml --ref <branch> -f proof=type-gate
+gh workflow run proofs.yml --ref <branch> -f proof=semgrep
 gh workflow run proofs.yml --ref <branch> -f proof=tests -f tests='<test paths>'
 ```
 
@@ -153,7 +163,8 @@ The admission job refuses an ordinary full dispatch and names Proofs; expensive
 jobs require successful admission on dispatch. Record the proof run and head, and its expected red or
 green result, before continuing.
 
-Full Tests dispatch is also the pre-merge grade of a change that lands on dev.
+Full Tests dispatch is also the grade of a change that lands through a pull
+request.
 Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
 queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
 dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.
@@ -187,7 +198,19 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 ## Close with the proof
 
-A task with a pull request at delegate or full autonomy releases its seat at
+In agentihooks and agentihooks-bundle land on dev with no pull request and no
+merge queue; any other repository keeps its own way in. Once the reader is
+answered and the type gate, Semgrep and the focused tests are green on your
+head, rebase on `origin/dev` and `git push origin HEAD:dev`; never a merge
+commit, never a force push, never main. A red dev after it is yours to fix
+forward at once. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close the task,
+because `swarm done` and `swarm ready` take only a pull request for code and ci:
+`agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`,
+then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
+answers that it is closed.
+
+The rest of this section is for a repository that takes pull requests. A task with a pull request at delegate or full autonomy
+releases its seat at
 `agentihooks swarm <slug> ready <doc>` once both reviews closed and the
 pull request is out of draft and holds the worktree head: leave the crew first,
 then ready writes the short Handoff v2 and ends your session. The tick watches
@@ -226,7 +249,7 @@ Stop after `done`; the swarm closes the session.
 ## Block
 
 When you cannot finish (a missing secret, a decision only the operator can
-make, another task first): push the branch, open a draft pull request, then
+make, another task first): push the branch, then
 `agentihooks swarm <slug> block "<plain words naming the blocker>"` and stop.
 When red dev Tests is the blocker, add `--dev-red`: the swarm reopens the task
 once a later dev Tests run passes.

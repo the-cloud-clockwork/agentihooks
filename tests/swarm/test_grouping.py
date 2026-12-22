@@ -485,7 +485,7 @@ def test_delegate_applies_the_group_and_tells_the_master(asked, store):
     told = master_items(store)[0]
     assert told.fyi is True and told.text == (
         "For your information: the swarm grouped tasks b, c under task a, whose agent delivers all of them in one "
-        "pull request."
+        "landing."
     )
     assert store.redis.hget(store.key("sw", grouping.SEEN), "a,b,c") == "applied"
 
@@ -513,11 +513,11 @@ def test_lower_autonomy_raises_a_priority_and_asks_the_master(asked, store, auto
     tasks = doc(task("a"), task("b"), task("c"))
     actions = grouping.group_pass("sw", store.update("sw", autonomy=autonomy), store, ledger, tasks)
     assert ledger.groups == [] and ledger.priorities == [
-        ("tasks/a", "Group 3 small tasks into one pull request led by this task.")
+        ("tasks/a", "Group 3 small tasks into one delivery led by this task.")
     ]
     assert actions == ["proposed grouping tasks b, c under a"]
     assert master_items(store)[0].text == (
-        "The swarm proposes one pull request for tasks a and b, c, led by a. If the operator agrees, apply it with "
+        "The swarm proposes one delivery for tasks a and b, c, led by a. If the operator agrees, apply it with "
         "agentihooks ledger --slug sw --as <your name> task group a b c."
     )
     assert store.redis.hget(store.key("sw", grouping.SEEN), "a,b,c") == "proposed"
@@ -668,7 +668,7 @@ def test_the_lead_prompt_lists_every_member_spec():
     lines = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0003", lead).splitlines()
     start = lines.index(prompt.GROUP_LINE)
     assert lines[start + 1 : start + 3] == ["Task b: title b. spec b", "Task c: title c."]
-    assert "one pull request" in prompt.GROUP_LINE and "swarm done" in prompt.GROUP_LINE
+    assert "one landing" in prompt.GROUP_LINE and "the master closes them all" in prompt.GROUP_LINE
 
 
 def test_a_prompt_without_a_group_says_nothing_about_members():

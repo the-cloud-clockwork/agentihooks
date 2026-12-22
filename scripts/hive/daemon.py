@@ -26,7 +26,6 @@ from scripts.swarm.commands import hive_id
 if TYPE_CHECKING:
     from redis import Redis
 
-    from scripts.events.bus import StateStore
     from scripts.hive.orders import Consumer
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
@@ -295,14 +294,6 @@ def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
     return redis.hlen(key) > 0
 
 
-def timer_state(waiter: "Redis") -> "StateStore":
-    from scripts.events.redis_state import AtomicStateStore
-    from scripts.events.scheduler_state import backend, open_scheduler_state
-    from scripts.scheduler.core import bucket
-
-    return AtomicStateStore(waiter, bucket()) if backend() == "redis" else open_scheduler_state(bucket())
-
-
 def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
     from redis.exceptions import RedisError
 
@@ -310,7 +301,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
 
     while not stop.is_set():
         try:
-            scheduled_wait(HEADROOM_SECONDS, state=timer_state(waiter), timeout=HEADROOM_SECONDS + WAKE_SLACK_S)
+            scheduled_wait(HEADROOM_SECONDS, timeout=HEADROOM_SECONDS + WAKE_SLACK_S)
         except (RedisError, OSError, StateConflict) as exc:
             _headroom_wait_failed(exc, stop)
             continue
@@ -364,7 +355,7 @@ def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: th
 
     while not stop.is_set():
         try:
-            scheduled_wait(herdr_stats.EVERY_S, state=timer_state(waiter), timeout=herdr_stats.EVERY_S + WAKE_SLACK_S)
+            scheduled_wait(herdr_stats.EVERY_S, timeout=herdr_stats.EVERY_S + WAKE_SLACK_S)
         except (RedisError, OSError, StateConflict) as exc:
             print(f"hive herdr stats wait failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             stop.wait(herdr_stats.EVERY_S)
@@ -467,7 +458,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 timeout = min(remaining, max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2))
                 writes.step(
                     "timer",
-                    lambda: scheduled_wait(delay, state=timer_state(waiter), timeout=timeout),
+                    lambda: scheduled_wait(delay, timeout=timeout),
                     RecoveryWait(stop, min(deadline, started + BEAT_SECONDS)),
                 )
                 if writes.transport is not None:

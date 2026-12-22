@@ -115,7 +115,7 @@ class Fresh:
     def parts(self, names: list[str]) -> dict[str, bytes]:
         return {}
 
-    def parts_under(self, root: str) -> dict[str, bytes]:
+    def parts_under(self, root: str, beside: str) -> dict[str, bytes]:
         return {}
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
