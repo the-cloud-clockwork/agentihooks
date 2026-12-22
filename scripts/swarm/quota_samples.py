@@ -4,10 +4,14 @@ passed weekly reset clears; the quota pace sample tick step writes them and the 
 import json
 import time
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from scripts.inbox.record_step import Script, step
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 BOUND = 288
 API = "api"
@@ -93,8 +97,28 @@ return 1
 """
 
 
-def apply_args(name: str, reading: Sample | None, now: float) -> tuple[str, int, str, str, float, int]:
-    """Return the arguments of one atomic pass over an account's list: clear it once its newest sample's weekly reset
-    passed, then append the reading when it is newer than the newest kept sample and still inside its own window,
-    keeping at most ``BOUND`` samples."""
-    return (APPLY, 1, name, "" if reading is None else encode(reading), now, BOUND)
+def _passed(resets_at: int | None, now: float) -> bool:
+    return resets_at is not None and resets_at <= now
+
+
+def append(client: Any, name: str, reading: Sample | None, now: float) -> int:
+    """Clear an account's list in one atomic pass once its newest sample's weekly reset passed, then append the reading
+    when it is newer than the newest kept sample and still inside its own window, keeping at most ``BOUND`` samples;
+    1 when it was appended."""
+    raw = "" if reading is None else encode(reading)
+
+    def body(commands: "Commands") -> int:
+        tail = commands.lindex(name, -1)
+        newest = None if tail is None else json.loads(tail)
+        if newest and _passed(newest["week_resets_at"], now):
+            commands.delete(name)
+            newest = None
+        if reading is None or _passed(reading.week_resets_at, now):
+            return 0
+        if newest and reading.observed_at <= newest["observed_at"]:
+            return 0
+        commands.rpush(name, raw)
+        commands.ltrim(name, -BOUND, -1)
+        return 1
+
+    return step(client, body, Script(APPLY, (name,), (raw, now, BOUND)))

@@ -784,6 +784,11 @@ class RedisStore:
         }
         return json.dumps({**row, **placement, "ended_at": ended, "reason": reason})
 
+    def append_quota_sample(self, key: str, reading: Any, now: float) -> int:
+        from scripts.swarm import quota_samples
+
+        return quota_samples.append(self.redis, key, reading, now)
+
     def spawns(self, slug: str) -> dict[str, int]:
         from scripts.swarm import spawn_counts
 
