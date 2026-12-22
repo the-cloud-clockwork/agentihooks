@@ -20,7 +20,7 @@ FOLDER = ".github/workflows"
 TRIGGER = "test.yml"
 JOBS = "tests-jobs.yml"
 ADMISSION = "lab-admission"
-ADMISSION_CALL = {"uses": f"./{FOLDER}/{ADMISSION}.yml", "secrets": "inherit"}
+ADMISSION_CALL = {"uses": f"./{FOLDER}/{ADMISSION}.yml"}
 DEV_CALL = f"{REPOSITORY}/{FOLDER}/{JOBS}@dev"
 OWN_CALL = f"./{FOLDER}/{JOBS}"
 LOCAL = re.compile(rf"^\s+uses:\s*\./({re.escape(FOLDER)}/[\w.-]+\.ya?ml)\s*$", re.MULTILINE)
@@ -96,8 +96,6 @@ def _plain(job: Workflow, policy: dict[str, Any]) -> Workflow:
         plain["runs-on"] = selector(
             policy, CLASS_POOLS[admitted[1]], queue=admitted[1] == "standard", trusted_reruns=True
         )
-    if str(job.get("uses", "")).startswith(f"./{FOLDER}/") and job.get("secrets") == "inherit":
-        del plain["secrets"]
     return plain
 
 
@@ -131,6 +129,8 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
         if ADMISSION in jobs and jobs[ADMISSION] != ADMISSION_CALL:
             found.append(f"{file}/{ADMISSION}: the admission may only call {ADMISSION}.yml")
         for name, job in jobs.items():
+            if ADMISSION in jobs and job.get("secrets") == "inherit":
+                found.append(f"{file}/{name}: a called file gets the secrets it names, never all of them")
             reads = ADMISSION in str(job.get("runs-on"))
             if reads and (ADMITTED.fullmatch(str(job["runs-on"])) is None or ADMISSION not in _needs(job)):
                 found.append(f"{file}/{name}: a job takes its runner from its own file's admission output alone")
