@@ -611,9 +611,12 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) 
         if exc.err_code != nats_replicas.NAME_IN_USE:
             raise
         info = await js.stream_info(stream)
-        if bucket not in STATE_LIMITS and nats_replicas.held(info) == replicas:
+        sealed = not info.config.allow_rollup_hdrs and info.config.max_msgs_per_subject == limits["history"]
+        if bucket not in STATE_LIMITS and nats_replicas.held(info) == replicas and not sealed:
             raise
     info = await nats_replicas.raised(js, info, replicas)
+    if bucket not in STATE_LIMITS and sealed:
+        return await js.key_value(bucket)
     if bucket not in STATE_LIMITS:
         return await js.create_key_value(bucket=bucket, replicas=nats_replicas.held(info), **limits)  # pyright: ignore[reportUnknownMemberType]
     await js.update_stream(config=replace(info.config, max_msgs_per_subject=limits["history"]))
