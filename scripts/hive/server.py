@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
 from scripts.events import state
-from scripts.hive import auth
+from scripts.hive import auth, both_stores
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -60,10 +60,10 @@ class _TLSHandler(BaseHTTPRequestHandler):
 
 
 def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict[str, Any]:
-    """The member's grant, carrying the endpoint's state bus bucket list whenever the deployment sets one."""
+    """The member's grant, carrying each store list the deployment sets: read from NATS, and written to both."""
     granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer)
-    listed = os.environ.get(state.BUS_BUCKETS_ENV)
-    return granted if listed is None else {**granted, "state_bus_buckets": listed}
+    lists = {"state_bus_buckets": state.BUS_BUCKETS_ENV, "hive_write_both": both_stores.BOTH_ENV}
+    return {**granted, **{field: os.environ[name] for field, name in lists.items() if name in os.environ}}
 
 
 def _granted(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:

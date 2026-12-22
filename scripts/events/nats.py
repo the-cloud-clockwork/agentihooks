@@ -67,6 +67,7 @@ LAB_DURABLES = ((LAB_CONSUMER, LAB_SUBJECT), (RELAY_CONSUMER, RELAY_SUBJECT))
 QUEUE_SUBJECT = "agentihooks.queue"
 MSG_ID = "Nats-Msg-Id"
 KV_HISTORY = 64
+WRONG_LAST_SEQUENCE = 10071
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
@@ -740,6 +741,18 @@ class NatsStateStore:
 
     def update(self, key: str, value: bytes, revision: int) -> int:
         return self._run(self._write(key, value, revision, f"state key {key!r} is not at revision {revision}"))
+
+    def delete(self, key: str, revision: int) -> int:
+        async def erase() -> int:
+            try:
+                await self._kv.delete(key, last=revision)
+            except APIError as error:
+                if error.err_code == WRONG_LAST_SEQUENCE:
+                    raise StateConflict(f"state key {key!r} is not at revision {revision}") from error
+                raise
+            return revision
+
+        return self._run(erase())
 
     async def _write(self, key: str, value: bytes, last: int, conflict: str) -> int:
         limit = self._js._nc.max_payload - nats_payload.KV_HEADER_BUDGET
