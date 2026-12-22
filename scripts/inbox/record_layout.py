@@ -19,11 +19,12 @@ from typing import Any, Protocol, cast
 
 from redis.exceptions import ResponseError
 
-from scripts.inbox.records import key_of, token
+from scripts.events.record_names import HEADS, PARTS, bucket_of, token
+from scripts.inbox.records import key_of
 
 STRING, HASH, LIST, SET, ZSET, STREAM, NONE = "string", "hash", "list", "set", "zset", "stream", "none"
 WRONG_TYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"
-HEADS, PARTS = "k", "p"
+TWO_BUCKETS = "CROSSSLOT the login keys and the swarm's other keys are in two NATS buckets, so no step may use both"
 KIND, ENDS = "AgentiHooks-Kind", "AgentiHooks-Ends"
 INLINE_BYTES = 64 * 1024
 INLINE_ITEMS = 400
@@ -235,11 +236,12 @@ class Items:
         return len(self.inline) if self.inline is not None else self.after - self.first
 
     def cut(self, start: int, stop: int) -> list[Any]:
-        """The elements from start up to stop, both counted from the first."""
+        """The elements from start up to stop, both counted from the first. Many of them are read in one listing, which
+        reads every element, so only when they are most of the value."""
         start, stop = max(start, 0), min(stop, len(self))
         if self.parts is None:
             return (self.inline or [])[start:stop]
-        if stop - start > READ_WHOLE:
+        if stop - start > max(READ_WHOLE, len(self) // 2):
             self.parts.load_all()
         names = [f"{self.first + index}" for index in range(start, stop)]
         self.parts.load(names)
@@ -351,14 +353,17 @@ class Entry:
 
 @dataclass
 class View:
-    """What one step sees and changes. Nothing is stored before flush."""
+    """What one step sees and changes. Nothing is stored before flush. With a bucket it holds the keys of that one."""
 
     source: Source
     now: int
     entries: dict[str, Entry] = field(default_factory=dict[str, Entry])
+    bucket: str = ""
 
     def entry(self, key: str) -> Entry:
         if key not in self.entries:
+            if self.bucket and bucket_of(key) != self.bucket:
+                raise ResponseError(TWO_BUCKETS)
             self.entries[key] = self._read(key)
         return self.entries[key]
 

@@ -7,10 +7,11 @@ from typing import Any
 import pytest
 from nats.errors import TimeoutError as BusTimeout
 
-from scripts.events.bus import StateConflict
+from scripts.events import nats_batch
+from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -181,6 +182,51 @@ def test_many_records_come_in_one_answer_unless_its_server_lags(
     assert records.many(names) == {name: found[name] for name in names} and single == names
 
 
+@pytest.mark.feature("swarm-record-store")
+def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
+    """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
+    names = [key_of("large", str(number)) for number in range(110)]
+    records.load({name: Write(name.encode().ljust(700_000, b".")) for name in names})
+    found, one = records.at_once([*names, "missing"])
+    assert [held.value and held.value.rstrip(b".") for held in found.values()] == [*map(str.encode, names), None]
+    assert not one
+    records.load({key_of("fewer", str(number)): Write(b"." * 700_000) for number in range(30)})
+    assert len(records.under("fewer")) == 30
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_more_records_than_the_server_lets_wait_are_read(records: Records) -> None:
+    """The server closes the connection of a reader for which more than 64 MiB wait."""
+    names = [key_of("many", str(number)) for number in range(75_000)]
+    records.load(dict.fromkeys(names, Write(b"." * 1000)))
+    assert records.under("many").keys() == {*names} and records.bus._nc.stats["reconnects"] == 0
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("lost", [1, 3])
+def test_an_answer_that_lost_a_message_fails(records: Records, monkeypatch: pytest.MonkeyPatch, lost: int) -> None:
+    put(records, a=b"1", b=b"2", c=b"3")
+    nc = records.bus._nc
+    subscribe = nc.subscribe
+
+    async def losing(*args: Any, **kwargs: Any) -> Any:
+        found = await subscribe(*args, **kwargs)
+        next_msg, taken = found.next_msg, list[int]()
+
+        async def after(timeout: float) -> Any:
+            taken.append(1)
+            if len(taken) == lost:
+                await next_msg(timeout=timeout)
+            return await next_msg(timeout=timeout)
+
+        monkeypatch.setattr(found, "next_msg", after)
+        return found
+
+    monkeypatch.setattr(nc, "subscribe", losing)
+    with pytest.raises(BusTimeout):
+        records.many(["a", "b", "c"])
+
+
 def test_a_record_over_the_payload_limit_is_stored_compressed(records: Records) -> None:
     text = b"a long message " * 100_000
     put(records, item=text)
@@ -208,6 +254,82 @@ def test_a_commit_whose_answer_was_lost_is_settled_by_its_own_mark(
         with pytest.raises(BusTimeout):
             put(records, item=b"never")
     assert values(records, "item") == [b"stored"]
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
+    records: Records, monkeypatch: pytest.MonkeyPatch, stored: bool
+) -> None:
+    publish = records._publish
+
+    async def lost(messages: Any, name: str) -> None:
+        if stored:
+            await publish(messages, name)
+        refusal = f'permissions violation for publish to "$kv.{records.bucket}.other"'
+        records.bus._refusals._seen.append((time.monotonic(), refusal))
+        raise BusTimeout
+
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "_publish", lost)
+        if stored:
+            put(records, item=b"stored")
+        else:
+            with pytest.raises(StateRefused, match="other"):
+                put(records, item=b"never")
+    assert values(records, "item") == [b"stored" if stored else None]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [key_of("row", str(number)) for number in range(3000)]
+    records.load(dict.fromkeys(names, Write(b"x")))
+    answer, running_now, most = records._answer, [0], [0]
+
+    async def counted(subjects: list[str]) -> Any:
+        running_now[0] += 1
+        most[0] = max(most[0], running_now[0])
+        try:
+            return await answer(subjects)
+        finally:
+            running_now[0] -= 1
+
+    monkeypatch.setattr(records, "_answer", counted)
+    with ThreadPoolExecutor(3) as pool:
+        for found in pool.map(records.many, [names] * 3):
+            assert all(held.value == b"x" for held in found.values())
+    assert most == [ANSWERS]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = Records(records.bus, "another-bucket")
+    other.provision()
+    rows = {key_of("row", str(number)): Write(b"x") for number in range(3000)}
+    records.load(rows)
+    other.load(rows)
+    consumer, open_now, most = nats_batch._consumer, [0], [0]
+
+    async def counted(*args: Any) -> Any:
+        found = await consumer(*args)
+        unsubscribe = found[0].unsubscribe
+        open_now[0] += 1
+        most[0] = max(most[0], open_now[0])
+
+        async def ended(*args: Any) -> None:
+            open_now[0] -= 1
+            await unsubscribe(*args)
+
+        monkeypatch.setattr(found[0], "unsubscribe", ended)
+        return found
+
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    with ThreadPoolExecutor(4) as pool:
+        listed = [pool.submit(read, "row") for read in (records.notes, other.notes, records.under, other.under) * 3]
+        assert all(len(found.result()) == 3000 for found in listed)
+    assert (most, open_now) == ([1], [0])
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:

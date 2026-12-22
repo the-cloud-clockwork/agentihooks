@@ -1,0 +1,13 @@
+{
+  "id": "swarm-record-buckets",
+  "origin": "inventory",
+  "behaviour": "The client keeps the swarm's keys in two NATS buckets: the prefix of a key says whether it goes to swarm-login-records or to swarm-records, which also holds the gate and the kept rights. A listing reads the bucket its pattern names, or both. Commands with no transaction around them run for each bucket and answer in their order; a transaction, a step or one command that names keys of both is refused and stores nothing. A move copies each key to its bucket and provision makes both.",
+  "seam": "scripts.inbox.record_buckets.Stores behind scripts.inbox.record_client.StoreClient; scripts.inbox.record_store.Answering",
+  "tests": [
+    "tests/inbox/test_record_buckets_nats.py::test_a_key_is_stored_in_the_bucket_its_prefix_names",
+    "tests/inbox/test_record_buckets_nats.py::test_a_listing_reads_the_buckets_its_pattern_can_match",
+    "tests/inbox/test_record_buckets_nats.py::test_a_batch_without_a_transaction_is_run_for_each_bucket_and_answers_in_order",
+    "tests/inbox/test_record_buckets_nats.py::test_a_step_that_names_keys_of_both_buckets_is_refused_and_stores_nothing",
+    "tests/inbox/test_record_buckets_nats.py::test_a_watched_login_key_that_changed_stops_the_transaction"
+  ]
+}
