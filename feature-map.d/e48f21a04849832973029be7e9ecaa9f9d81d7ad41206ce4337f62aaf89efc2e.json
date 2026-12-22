@@ -1,0 +1,11 @@
+{
+  "id": "hive-admission-on-records",
+  "origin": "inventory",
+  "behaviour": "A hive's pending launches are reserved and recorded with the same answer and stored rows whether the swarm's keys are in Redis or in NATS records, and racing launches never pass the room.",
+  "seam": "scripts.hive.admission.reserve and record, over a real nats-server",
+  "tests": [
+    "tests/hive/test_admission_step_nats.py::test_random_reservations_answer_and_store_the_same",
+    "tests/hive/test_admission_step_nats.py::test_racing_launches_never_pass_the_room",
+    "tests/hive/test_admission_step_nats.py::test_the_admission_tests_hold_on_records"
+  ]
+}
