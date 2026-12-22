@@ -1,0 +1,11 @@
+{
+  "id": "fence-watch-per-swarm",
+  "origin": "inventory",
+  "behaviour": "A transaction that watches a swarm's fencing state aborts when a fenced batch of that swarm commits, seen on the swarm's own fence revision, and not when a batch of another swarm does unless that batch stamps the shared document hash.",
+  "seam": "scripts.swarm.fencing.watch, RedisStore.ensure_claim and RedisStore.drop_agent",
+  "tests": [
+    "tests/swarm/test_fence_watch.py::test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves",
+    "tests/swarm/test_fence_watch.py::test_a_claim_is_refused_when_its_swarms_fence_moves_meanwhile",
+    "tests/swarm/test_fence_watch.py::test_a_retirement_looks_again_when_its_swarms_fence_moves_meanwhile"
+  ]
+}

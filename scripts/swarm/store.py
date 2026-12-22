@@ -473,7 +473,7 @@ class RedisStore:
         key = self.key(slug, "claim", agent.task)
         with self.redis.pipeline() as pipe:
             try:
-                fencing.watch(self, pipe)
+                fencing.watch(self, slug, pipe)
                 pipe.watch(key, self.key(slug, "agents"))
                 current = next((a for a in self.agents(slug) if a.name == agent.name), None)
                 if current != agent or agent.state not in ("starting", "working", "awaiting-decision"):
@@ -719,7 +719,7 @@ class RedisStore:
                     lives = self._end_named(slug, name, expected, previous)
                     if lives is None:
                         return False
-                    fencing.watch(self, pipe)
+                    fencing.watch(self, slug, pipe)
                     if not self._occupants_kept(slug, name, lives[0]):
                         return False
                     pipe.multi()
