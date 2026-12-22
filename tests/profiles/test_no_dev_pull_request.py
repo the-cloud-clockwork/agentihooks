@@ -1,5 +1,5 @@
-"""The guard that keeps a swarm master and its sub agents from opening a pull request into a dev that takes a direct
-push."""
+"""The guard that keeps a swarm master or slave and its sub agents from opening a pull request into a dev that takes a
+direct push."""
 
 import io
 import json
@@ -196,6 +196,17 @@ def test_a_sub_agent_of_the_master_is_refused_and_another_seat_is_not(
 
 
 @pytest.mark.feature("no-dev-pull-request")
+@pytest.mark.parametrize("swarm,task,refused", [("sw", "slave", True), ("", "slave", False), ("sw", "enslaved", False)])
+def test_a_slave_seat_is_refused_only_in_its_swarm(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, swarm: str, task: str, refused: bool
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", swarm)
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
+
+    assert guard.deny_reason(bash("gh pr create --base dev", repo)) == (guard.REASON if refused else "")
+
+
+@pytest.mark.feature("no-dev-pull-request")
 @pytest.mark.parametrize("base,code", [("dev", 2), ("main", 0)])
 def test_main_answers_with_the_condition_exit_code(
     master: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str, code: int
@@ -223,6 +234,10 @@ def test_a_payload_or_command_it_cannot_parse_passes(master: None, monkeypatch: 
         ("master", "master-2", BUNDLE, "dev", True),
         ("master", "master", HOOKS, "main", False),
         ("master", "master", OTHER, "dev", False),
+        ("master", "slave", HOOKS, "dev", True),
+        ("master", "slave-2", BUNDLE, "dev", True),
+        ("master", "slave", HOOKS, "main", False),
+        ("master", "eng-1", HOOKS, "dev", False),
         ("engineer", "eng-1", HOOKS, "dev", False),
     ],
 )

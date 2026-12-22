@@ -44,7 +44,7 @@ The `qa` and `reviewer` folders carry these three:
 | `pre-bash-no_shell_writes.py` | `Bash`, and the Codex shell tools after normalization | the command text |
 
 The `master` folder also carries a condition ending in `no_dev_pull_request.py`. It
-refuses a pull request into `dev` from a swarm master and its sub agents, through
+refuses a pull request into `dev` from a swarm master or slave and its sub agents, through
 `gh` or a GitHub create pull request tool, in agentihooks and agentihooks-bundle,
 whose `dev` takes a direct push. A pull request into `main`, one into any other
 repository and one from any other seat pass.
