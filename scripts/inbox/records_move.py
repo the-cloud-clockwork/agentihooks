@@ -185,7 +185,7 @@ class Side:
 
     def __init__(self, base: Any, records: Answering, name: str) -> None:
         self.base, self.records, self.name = base, records, name
-        self.redis: Any = base if name == ON_REDIS else _always_records(records)
+        self.redis: Any = base if name == ON_REDIS else _always_records(base, records)
 
     def keys(self) -> set[str]:
         return {str(key) for root in ROOTS for key in self.redis.scan_iter(match=root, count=1000)}
@@ -205,12 +205,12 @@ class Side:
             _to_records(self.records, page)
 
 
-def _always_records(records: Answering) -> StoreClient:
+def _always_records(redis: Any, records: Answering) -> StoreClient:
     class Here(StoreClient):
         def on_records(self) -> bool:
             return True
 
-    return Here(None, lambda: records)
+    return Here(redis, lambda: records)
 
 
 def copy(source: Side, target: Side, known: Marks) -> Marks:
@@ -274,12 +274,12 @@ def _stop_writes(redis: Any, records: Records, gate: bytes) -> None:
     write_stop.stop(redis)
 
 
-def _give_back(redis: Any, records: Records) -> None:
+def _give_back(redis: Any, records: Records, source: Any) -> None:
+    """Give the users their rights back, a hive's as its records on source name them now."""
     if not (saved := _saved(records)):
         return
     write_stop.give(redis, saved)
-    if any(user.startswith(write_stop.MEMBER) and user not in saved for user in write_stop.rights(redis)):
-        auth.regrant(redis)
+    auth.regrant(source)
     records.run(lambda step: step.drop(RIGHTS))
 
 
@@ -288,7 +288,7 @@ def _follow(redis: Any, records: Records, side: str, gate: bytes) -> None:
     if side == ON_RECORDS:
         _stop_writes(redis, records, gate)
     else:
-        _give_back(redis, records)
+        _give_back(redis, records, redis)
 
 
 def stop_again(redis: Any, records: Records) -> None:
@@ -327,7 +327,7 @@ def move(redis: Any, records: Answering, to: str, settle_s: float = SETTLE_S) ->
     now, begun = gate, time.monotonic()
     try:
         if to == ON_REDIS:
-            _give_back(redis, records)
+            _give_back(redis, records, source.redis)
         ahead = copy(source, target, dict.fromkeys(target.keys(), ("", 0)))
         begun = time.monotonic()
         _turn(records, gate, held)
