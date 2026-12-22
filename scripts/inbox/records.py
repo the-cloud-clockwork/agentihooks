@@ -8,8 +8,8 @@ is what WATCH, MULTI and EXEC are on Redis.
 import asyncio
 import json
 import re
+import secrets
 import time
-import uuid
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -264,14 +264,14 @@ class Records:
         go in batches of their own first: nothing names them before this step is stored."""
         if not step.writes:
             return self.verify(step, list(step.read))
-        name, rest = uuid.uuid4().hex, {**step.writes, **step.unchecked}
+        name, rest = secrets.token_hex(16), {**step.writes, **step.unchecked}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
             rest |= step.fresh
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
-                self._send([self._message(step, key, write, "") for key, write in ahead], uuid.uuid4().hex)
+                self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))
         only_read = [key for key in step.read if key not in step.writes]
         room = BATCH_LIMIT - len(rest)
         self.verify(step, only_read[room:])

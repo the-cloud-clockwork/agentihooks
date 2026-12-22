@@ -10,6 +10,7 @@ stored, so its parts may be stored before the step and a step has no limit on th
 
 import json
 import math
+import secrets
 import uuid
 import zlib
 from collections.abc import Iterable, Mapping
@@ -79,7 +80,7 @@ class Parts:
     def __init__(self, source: Source, key: str, generation: str = "") -> None:
         """Without a generation the parts are of a new one, which holds nothing yet."""
         self.source, self.fresh = source, not generation
-        self.generation = generation or uuid.uuid4().hex[:12]
+        self.generation = generation or secrets.token_hex(6)
         self.root = parts_root(key, self.generation)
         self.held: dict[str, Any] = {}
         self.changed: set[str] = set()

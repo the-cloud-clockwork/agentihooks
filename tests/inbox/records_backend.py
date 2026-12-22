@@ -29,10 +29,12 @@ def _bus(url: str) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def records_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def records_client() -> Iterator[None]:
+    """Its own patches, because a test may undo the ones pytest shares with it."""
     import fakeredis
 
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_bell import Bell
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, StorePipeline
     from scripts.inbox.record_layout import HEADS
     from scripts.inbox.record_store import Answering
 
@@ -62,9 +64,15 @@ def records_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             plain.append(opened(server=server, decode_responses=True))
         return Client(opened(*args, server=server, **kwargs), lambda: stores[server])
 
-    monkeypatch.setattr(fakeredis, "FakeRedis", fake)
-    monkeypatch.setattr(fakeredis, "FakeStrictRedis", fake)
-    yield
+    def stack(pipe: StorePipeline) -> list[Any]:
+        return [((name.upper(), *args), options) for name, args, options in pipe.calls]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fakeredis, "FakeRedis", fake)
+        patch.setattr(fakeredis, "FakeStrictRedis", fake)
+        patch.setattr(StorePipeline, "command_stack", property(stack), raising=False)
+        patch.setattr(Bell, "connection", property(lambda bell: bell if bell.subscribed else None), raising=False)
+        yield
     stored = 0
     for bucket in buckets:
         stored += _buses[0]._loop.run(_buses[0]._js.stream_info(f"KV_{bucket}")).state.last_seq - 1

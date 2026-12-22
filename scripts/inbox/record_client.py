@@ -8,8 +8,8 @@ no transaction is ever split. A gate that says held makes every command wait whi
 import contextlib
 import fnmatch
 import os
+import secrets
 import time
-import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -363,7 +363,7 @@ class Lock:
         self.token = ""
 
     def acquire(self) -> bool:
-        token = uuid.uuid4().hex
+        token = secrets.token_hex(16)
         stop = None if self.blocking_timeout is None else time.monotonic() + self.blocking_timeout
         life_ms = None if self.timeout is None else int(self.timeout * 1000)
         while not self.client.set(self.name, token, nx=True, px=life_ms):
