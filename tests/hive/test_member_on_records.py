@@ -11,10 +11,11 @@ from scripts.hive import nats_grant
 from scripts.inbox import record_layout, record_store
 from scripts.inbox.record_client import BUCKET, GATE, ON_RECORDS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering
+from scripts.swarm.keyspace import ROOT
 from tests.hive.test_nats_grant import _user_creds
 from tests.hive.test_nats_grant import signer as signer
 
-OWN = "agentihooks:hive:m1"
+OWN = f"{ROOT}:hive:m1"
 
 
 @pytest.fixture
@@ -55,30 +56,30 @@ def test_the_names_agree() -> None:
 
 @pytest.mark.parametrize("master", [False, True])
 def test_a_hive_login_runs_the_swarm_commands(signer: nats_grant.Signer, hub: StoreClient, master: bool) -> None:
-    hub.set("agentihooks:swarm:rig:config", "{}")
-    hub.hset("agentihooks:swarm:rig:agents", mapping={f"a{n}": "x" * 40 for n in range(900)})
-    hub.set("agentihooks-hive:nats-revoked", "digest")
+    hub.set(f"{ROOT}:swarm:rig:config", "{}")
+    hub.hset(f"{ROOT}:swarm:rig:agents", mapping={f"a{n}": "x" * 40 for n in range(900)})
+    hub.set(f"{ROOT}-hive:nats-revoked", "digest")
     bus = _login(signer, master)
     try:
         client = StoreClient(None, lambda: Answering(bus, BUCKET))
-        assert client.get("agentihooks:swarm:rig:config") == "{}"
-        assert len(client.hgetall("agentihooks:swarm:rig:agents")) == 900
+        assert client.get(f"{ROOT}:swarm:rig:config") == "{}"
+        assert len(client.hgetall(f"{ROOT}:swarm:rig:agents")) == 900
         client.set(f"{OWN}:quota", "{}", ex=60)
         client.hset(f"{OWN}:big", mapping={f"f{n}": "y" * 40 for n in range(900)})
         assert client.hlen(f"{OWN}:big") == 900
-        client.hset("agentihooks:swarm:rig:agents", "a1", "mine")
-        assert hub.hget("agentihooks:swarm:rig:agents", "a1") == "mine"
+        client.hset(f"{ROOT}:swarm:rig:agents", "a1", "mine")
+        assert hub.hget(f"{ROOT}:swarm:rig:agents", "a1") == "mine"
         client.xadd(f"{OWN}:orders", {"a": "b"})
         client.zadd(f"{OWN}:order", {"a": 1})
         with client.pipeline() as pipe:
             pipe.watch(f"{OWN}:quota")
             pipe.multi()
             pipe.set(f"{OWN}:quota", "2")
-            pipe.get("agentihooks:swarm:rig:config")
+            pipe.get(f"{ROOT}:swarm:rig:config")
             pipe.execute()
 
         def body(redis: Any) -> str:
-            redis.set(f"{OWN}:step", redis.get("agentihooks:swarm:rig:config"))
+            redis.set(f"{OWN}:step", redis.get(f"{ROOT}:swarm:rig:config"))
             return redis.get(f"{OWN}:quota")
 
         assert step(client, body, Script("")) == "2"
@@ -91,11 +92,11 @@ def test_a_hive_login_runs_the_swarm_commands(signer: nats_grant.Signer, hub: St
         client.publish("agentihooks:wake", "ring")
         heard = [bell.get_message(timeout=5), bell.get_message(timeout=5)]
         assert heard[1]["data"] == "ring"
-        readable = client.get("agentihooks-hive:nats-revoked")
+        readable = client.get(f"{ROOT}-hive:nats-revoked")
         print("LOGIN KEY READABLE BY A HIVE:", readable == "digest")
         with pytest.raises(RedisError):
-            client.set("agentihooks:swarm:rig:config" if not master else "agentihooks:hive:m2:quota", "stolen")
-        assert hub.get("agentihooks:swarm:rig:config") == "{}"
+            client.set(f"{ROOT}:swarm:rig:config" if not master else f"{ROOT}:hive:m2:quota", "stolen")
+        assert hub.get(f"{ROOT}:swarm:rig:config") == "{}"
         assert readable == "digest"
     finally:
         bus.close()
