@@ -9,6 +9,7 @@ from functools import lru_cache
 from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
+from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, timing
@@ -16,8 +17,10 @@ from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
+from scripts.swarm.store_steps import retire_row
 
 if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
     from scripts.swarm_v2.runtime.operations import OperationJournal
 
 PREFIX = f"{ROOT}:swarm"
@@ -38,15 +41,6 @@ RETIRED_PARTS = (
     "unbound-since",
 )
 HISTORY_KEPT = 2000
-RETIRE_ROW = """
-if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
-if ARGV[3] ~= '' then
-  redis.call('RPUSH', KEYS[#KEYS], ARGV[3])
-  redis.call('LTRIM', KEYS[#KEYS], -tonumber(ARGV[4]), -1)
-end
-for index = 1, #KEYS - 1 do redis.call('HDEL', KEYS[index], ARGV[1]) end
-return 1
-"""
 DUMP_KEYS = """
 local read = {
   string = function(key) return redis.call('GET', key) end,
@@ -741,8 +735,8 @@ class RedisStore:
             if lives is None or not self._occupants_kept(slug, name, lives[0]):
                 return False
             row = self._history_row(slug, name, previous, lives[1], ended) if previous else ""
-            keys = [self.key(slug, part) for part in (*RETIRED_PARTS, "history")]
-            if self.redis.eval(RETIRE_ROW, len(keys), *keys, name, previous or "", row, HISTORY_KEPT):
+            parts, history = [self.key(slug, part) for part in RETIRED_PARTS], self.key(slug, "history")
+            if retire_row(self.redis, parts, history, name, previous or "", row, HISTORY_KEPT):
                 self.names.retire(name, ended)
                 return True
         raise SwarmError("agent registry kept changing; retirement was not committed")
@@ -1106,14 +1100,34 @@ def _batches(
         yield keys, sets
 
 
+def _raw(commands: "Commands", kind: str, key: str) -> Any:
+    """What DUMP_KEYS answers for a key of this kind."""
+    if kind == "string":
+        return commands.get(key)
+    if kind == "hash":
+        return [word for pair in commands.hgetall(key).items() for word in pair]
+    if kind == "list":
+        return commands.lrange(key, 0, -1)
+    if kind == "set":
+        return commands.smembers(key)
+    if kind == "zset":
+        return [word for pair in commands.zrange(key, 0, -1, withscores=True) for word in pair]
+    return None
+
+
 def _dump_batch(
     redis: Any, keys: list[str], sets: dict[str, list[str]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Every key's type, value and time to live and which candidates each set holds, read in one atomic script so no
     write lands between two reads."""
     pairs = [(key, candidates) for key, candidates in sets.items() if candidates]
-    flat = [word for key, candidates in pairs for word in (str(len(candidates)), *candidates)]
-    rows, found = redis.eval(DUMP_KEYS, len(keys) + len(pairs), *keys, *(key for key, _ in pairs), len(keys), *flat)
+    flat = [word for _, candidates in pairs for word in (str(len(candidates)), *candidates)]
+
+    def body(commands: "Commands") -> list[Any]:
+        rows = [(kind := commands.type(key), _raw(commands, kind, key), commands.pttl(key)) for key in keys]
+        return [rows, [[word for word in words if commands.sismember(key, word)] for key, words in pairs]]
+
+    rows, found = step(redis, body, Script(DUMP_KEYS, (*keys, *(key for key, _ in pairs)), (len(keys), *flat)))
     dumped = {}
     for key, (kind, raw, ttl_ms) in zip(keys, rows):
         if kind in _DECODE:

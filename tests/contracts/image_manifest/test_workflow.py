@@ -126,10 +126,7 @@ def test_the_attestation_is_uploaded_even_after_a_failure(workflow):
 def test_checkout_keeps_no_credential_in_the_repository(workflow):
     [checkout] = [step for step in steps(workflow) if step.get("uses", "").startswith("actions/checkout@")]
 
-    assert checkout["with"] == {
-        "fetch-depth": "${{ github.event_name == 'release' && '0' || '1' }}",
-        "persist-credentials": False,
-    }
+    assert checkout["with"] == {"persist-credentials": False}
 
 
 COMMIT = "c" * 40
@@ -510,7 +507,7 @@ def test_the_candidate_build_reuses_layers_saved_only_after_the_proofs(workflow)
     assert save["uses"] == "actions/cache/save@v4"
     assert save["with"]["key"] == "${{ steps.layers.outputs.cache-primary-key }}"
     assert save["if"] == named(workflow, "Keep the qualified candidate layers")["if"]
-    assert save["if"] == "steps.layers.outputs.cache-hit != 'true'"
+    assert save["if"] == "github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'"
     assert '${LAYERS_FROM:+--cache-from "$LAYERS_FROM"}' in build["run"]
     assert '${LAYERS_TO:+--cache-to "$LAYERS_TO"}' in build["run"]
     assert "mode=max" in build["env"]["LAYERS_TO"]

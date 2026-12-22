@@ -88,16 +88,17 @@ def test_a_state_admin_writes_every_record_and_the_gate() -> None:
 @pytest.mark.feature("swarm-record-grants")
 def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> None:
     logins = "swarm-login-records"
-    reads = {
-        f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "DIRECT.GET", "CONSUMER.CREATE")
-    }
+    reads = {f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")}
+    direct = f"$JS.API.DIRECT.GET.KV_{logins}"
     for master in (False, True):
         hive = nats_grant.member_claims("user", ("rig",), member="m1", master=master)
         assert logins not in json.dumps(hive)
     admin = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)
-    for claims in (admin, nats_grant.hive_join_claims("user")):
+    for claims, with_direct in ((admin, False), (nats_grant.hive_join_claims("user"), True)):
         allow = claims["pub"]["allow"]
-        assert reads <= set(allow)
+        assert {*reads, f"$JS.FC.KV_{logins}.>"} <= set(allow)
+        assert (direct in allow) is with_direct
+        assert not [subject for subject in allow if subject.startswith("$JS.API.CONSUMER.INFO.KV_swarm-")]
         assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
 
 
@@ -199,14 +200,10 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             config = {**listing, "deliver_subject": nc.new_inbox(), "inactive_threshold": 5_000_000_000}
             wanted = json.dumps({"stream_name": stream, "config": config}).encode()
             created = json.loads((await nc.request(f"$JS.API.CONSUMER.CREATE.{stream}", wanted, timeout=5)).data)
-            about = f"$JS.API.CONSUMER.INFO.{stream}.{created['name']}"
-            seen.append(json.loads((await nc.request(about, b"", timeout=5)).data)["num_pending"])
+            seen.append(created["num_pending"])
             seen.append((await member.get_last_msg(stream, f"{BUCKET}_gate")).data)
             seen.append((await member.stream_info(stream)).state.messages)
-            replies = await nc.subscribe(nc.new_inbox())
-            wanted = json.dumps({"multi_last": [seat, *own]}).encode()
-            await nc.publish(f"$JS.API.DIRECT.GET.{stream}", wanted, reply=replies.subject)
-            seen.append(sorted([(await replies.next_msg(timeout=5)).data for _ in range(3)]))
+            seen.append(sorted([(await member.get_last_msg(stream, subject)).data for subject in (seat, own[0])]))
             seen.append(sorted(await last_per_subject(member, stream, [f"{BUCKET}k.>"])))
             bell = await nc.subscribe(f"{record_names.BELL}agentihooks=3Awake")
             await nc.publish(f"{record_names.BELL}agentihooks=3Awake", b"ring")
@@ -215,11 +212,77 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             await hub.close()
 
     assert _violations(scoped, credentials, act) == []
-    assert seen == [2, b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
-    for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
+    assert seen == [2, b"redis", 5, sorted([b"mine", b"taken"]), sorted([seat, own[0]]), b"ring"]
+    for refused in (
+        seat,
+        f"{BUCKET}_gate",
+        *_records(FOREIGN[1]),
+        _records(FOREIGN[-1])[0],
+        f"$JS.API.DIRECT.GET.{stream}",
+    ):
         assert _publish_refusals(scoped, credentials, refused) == [
             f'nats: permissions violation for publish to "{refused.lower()}"'
         ]
+
+
+LOGINS = {
+    "hive": lambda: nats_grant.member_claims("reader", ("rig",), member="m1"),
+    "state admin": lambda: nats_grant.member_claims("reader", ("rig",), member="m1", state_admin=True),
+    "hive endpoint": lambda: nats_grant.hive_join_claims("reader"),
+    **{service: claims for service, (claims, _) in SERVICES.items()},
+}
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("login", LOGINS)
+def test_a_login_reads_more_than_the_server_sends_ahead_on_a_real_server(signer: nats_grant.Signer, login: str) -> None:
+    """The server sends about 2 MiB ahead of a consumer with flow control, then only heartbeats until its reader
+    confirms."""
+    import asyncio
+
+    import nats as nats_client
+
+    from scripts.events.nats import auth_options
+
+    held = (record_names.BUCKET, *([] if login == "hive" else [record_names.LOGIN_BUCKET]))
+    credentials = _signed(signer, login, {**nats_grant.user_claims(), **LOGINS[login]()})
+    inbox = "_INBOX.reader" if login in ("hive", "state admin", "hive endpoint") else "_INBOX"
+    read: list[tuple[int, bool]] = []
+
+    async def act(nc: Any) -> None:
+        hub = await nats_client.connect(signer.url, **auth_options(_user_creds(signer.account, "hub")))
+        try:
+            for bucket in held:
+                stream = f"KV_{bucket}"
+                await hub.jetstream().add_stream(name=stream, subjects=[f"$KV.{bucket}.>"])
+                for number in range(50):
+                    await hub.jetstream().publish(f"$KV.{bucket}.k.{number}", b"." * 100_000)
+                replies = await nc.subscribe(f"{inbox}.{bucket}")
+                config = {
+                    "deliver_policy": "last_per_subject",
+                    "ack_policy": "none",
+                    "filter_subjects": [f"$KV.{bucket}.k.>"],
+                    "deliver_subject": replies.subject,
+                    "flow_control": True,
+                    "idle_heartbeat": 1_000_000_000,
+                }
+                wanted = json.dumps({"stream_name": stream, "config": config}).encode()
+                await nc.publish(f"$JS.API.CONSUMER.CREATE.{stream}", wanted, reply=f"{inbox}.created")
+                got, confirmed = 0, False
+                async with asyncio.timeout(10):
+                    while got < 50:
+                        message = await replies.next_msg(timeout=5)
+                        if (message.headers or {}).get("Status") != "100":
+                            got += 1
+                        elif asked := message.reply or message.headers.get("Nats-Consumer-Stalled"):
+                            confirmed = True
+                            await nc.publish(asked, b"")
+                read.append((got, confirmed))
+        finally:
+            await hub.close()
+
+    assert _violations(signer, credentials, act) == []
+    assert read == [(50, True)] * len(held)
 
 
 @pytest.mark.feature("swarm-record-grants")

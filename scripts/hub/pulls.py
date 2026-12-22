@@ -302,11 +302,12 @@ class Pulls:
             _update(self._state, name, partial(_joined, swarm))
 
     def _busy(self, repository: str) -> set[str]:
-        """Return the swarms tracking an open pull request in ``repository``."""
+        """Return the swarms tracking an open pull request in ``repository``, read one by one: the GitHub webhook's login
+        may create no consumer, which get_many needs on NATS."""
         index = self._state.get(OPEN)
         prefix = repository.lower() + "/pull/"
         urls: list[str] = json.loads(index.value) if index else []
-        entries = self._state.get_many([key(url) for url in urls if url.lower().startswith(prefix)])
+        entries = [self._state.get(key(url)) for url in urls if url.lower().startswith(prefix)]
         return {swarm for entry in entries if entry is not None for swarm in json.loads(entry.value)["swarms"]}
 
     def _snapshot(self, url: str) -> dict | None:

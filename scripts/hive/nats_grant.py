@@ -274,26 +274,28 @@ def fleet_publish(member: str, master: bool = False, state_admin: bool = False) 
     return granted if HIVE_RECORDS in writable else [*granted, f"$KV.{HIVE_RECORDS}.{member}"]
 
 
-def _record_reads(bucket: str) -> list[str]:
-    verbs = (*FLEET_READ_VERBS, "DIRECT.GET")
-    return [*(f"$JS.API.{verb}.KV_{bucket}" for verb in verbs), f"$JS.API.CONSUMER.INFO.KV_{bucket}.*"]
+def _record_reads(bucket: str, direct: bool = True) -> list[str]:
+    """A login's reads of one record bucket. direct is False for a hive member, which reads records by stream message
+    get and a consumer, not by a direct get."""
+    verbs = (*FLEET_READ_VERBS, *(("DIRECT.GET",) if direct else ()))
+    return [*(f"$JS.API.{verb}.KV_{bucket}" for verb in verbs), record_names.confirms(bucket)]
 
 
-def every_record() -> list[str]:
+def every_record(direct: bool = True) -> list[str]:
     """Read and write every record of the swarm's Redis keys, the gate and the login keys included."""
     buckets_held = (record_names.BUCKET, record_names.LOGIN_BUCKET)
-    return [subject for bucket in buckets_held for subject in (*_record_reads(bucket), f"$KV.{bucket}.>")]
+    return [subject for bucket in buckets_held for subject in (*_record_reads(bucket, direct), f"$KV.{bucket}.>")]
 
 
 def swarm_record_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
     """A member's grants on the swarm's Redis keys once they are records: read them all but the login keys, write the
     ones its Redis user may write, and read and write every one for a state admin."""
     if state_admin:
-        return [*every_record(), BELLS]
+        return [*every_record(direct=False), BELLS]
     patterns = auth.writable_keys(member, master)
     granted = [subject for pattern in patterns for subject in record_names.covering(pattern)]
     checks = f"$KV.{record_names.BUCKET}.{record_names.CHECKS}.*"
-    return [*_record_reads(record_names.BUCKET), *granted, checks, BELLS]
+    return [*_record_reads(record_names.BUCKET, direct=False), *granted, checks, BELLS]
 
 
 def member_claims(

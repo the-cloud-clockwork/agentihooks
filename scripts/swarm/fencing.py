@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from hashlib import sha256
+from itertools import batched
 from random import uniform
 from typing import Any, TypeVar, cast
 
@@ -71,6 +72,7 @@ ARCHIVE_REF = "archive_ref"
 BY_NAME = "by-name"
 BY_SEAT = "by-seat"
 ARCHIVED_NAMES = "archived-names"
+NAMES_AT_ONCE = 400
 INDEXED = ""
 MOVED = "moved_to"
 SECTIONS = tuple(name for name, value in EMPTY.items() if isinstance(value, dict))
@@ -735,7 +737,9 @@ def _index_archive(port: RedisRecords, slug: str) -> set[str]:
     rows = port.sections(slug, (ARCHIVE,))[ARCHIVE]
     heads = _heads({key: row.value for key, row in rows.items()})
     writes = [RecordWrite("put", ARCHIVED_NAMES, name, BLIND, key) for name, key in heads.items()]
-    port.fenced_batch(slug, FencedBatch((*writes, RecordWrite("put", ARCHIVED_NAMES, INDEXED, BLIND))))
+    for page in batched(writes, NAMES_AT_ONCE):
+        port.fenced_batch(slug, FencedBatch(page))
+    port.fenced_batch(slug, FencedBatch((RecordWrite("put", ARCHIVED_NAMES, INDEXED, BLIND),)))
     return set(heads)
 
 

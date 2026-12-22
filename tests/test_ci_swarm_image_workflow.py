@@ -85,7 +85,7 @@ def test_swarm_publish_builds_locally_and_pushes_the_existing_tags_and_cache(tmp
         "push": True,
         "tags": "${{ steps.tags.outputs.tags }}",
         "cache-from": "type=gha,scope=swarm",
-        "cache-to": "type=gha,mode=max,scope=swarm",
+        "cache-to": "${{ github.event_name != 'release' && 'type=gha,mode=max,scope=swarm' || '' }}",
     }
     output = tmp_path / "output"
     subprocess.run(

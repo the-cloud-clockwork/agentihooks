@@ -6,12 +6,12 @@ const FILE = 'stacks/automation-vm/agentihooks-version';
 const API = { owner: 'the-cloud-clockwork', repo: 'antoncore' };
 const REPO = { full_name: 'the-cloud-clockwork/antoncore' };
 const encode = text => Buffer.from(text).toString('base64');
-const raisePull = (number, tag, login = 'tcc-main-ci[bot]') => ({ number, user: { login },
+const raisePull = (number, tag, login = 'tcc-main-ci[bot]') => ({ number, user: { login }, created_at: new Date().toISOString(),
   html_url: `https://github.com/the-cloud-clockwork/antoncore/pull/${number}`,
   head: { ref: `agentihooks-release/${tag}`, sha: `head${number}`, repo: REPO } });
 
 function fixture({ pinned = 'v2.17.1436\n', raisedPin = 'v2.17.1453\n', open = [], branchExists = false, files = [FILE],
-  gate = ['completed', 'success'] } = {}) {
+  gate = ['completed', 'success'], runs = [{ id: 5, status: gate[0] }], refusal = null } = {}) {
   const calls = [];
   const record = (name, result) => async params => {
     calls.push([name, params]);
@@ -41,11 +41,15 @@ function fixture({ pinned = 'v2.17.1436\n', raisedPin = 'v2.17.1453\n', open = [
         list: record('list', open),
         create: record('create', { number: 9, html_url: 'https://github.com/the-cloud-clockwork/antoncore/pull/9' }),
         update: record('update', {}),
-        merge: record('merge', {}),
+        merge: async params => {
+          calls.push(['merge', params]);
+          if (refusal) throw Object.assign(new Error('Merge refused'), { status: refusal });
+          return { data: { sha: 'merged' } };
+        },
         listFiles: record('listFiles', files.map(filename => ({ filename }))),
       },
       actions: {
-        listWorkflowRunsForRepo: record('listWorkflowRunsForRepo', [{ id: 5 }]),
+        listWorkflowRunsForRepo: record('listWorkflowRunsForRepo', runs),
         listJobsForWorkflowRun: record('listJobsForWorkflowRun', [{ name: 'Gate — Required', status: gate[0], conclusion: gate[1] }]),
       },
     },
@@ -86,12 +90,54 @@ test('a release that is not a stable tag is refused before any read', async () =
   }
 });
 
-test('older raise pull requests are closed and other pull requests are left alone', async () => {
+test('a red older raise is closed for the newer release and other pull requests are left alone', async () => {
   const f = fixture({ open: [raisePull(4, 'v2.17.1440'), { number: 6, head: { ref: 'engineer-1', repo: REPO } }],
-    gate: ['in_progress', null] });
+    raisedPin: 'v2.17.1440\n', gate: ['completed', 'failure'] });
   await raise({ github: f.github, core: f.core, release: '2.17.1453' });
+  assert.equal(f.named('create').length, 1);
+  assert.deepEqual(f.named('merge'), []);
   assert.deepEqual(f.named('update').map(params => [params.pull_number, params.state]), [[4, 'closed']]);
   assert.deepEqual(f.named('deleteRef').map(params => params.ref), ['heads/agentihooks-release/v2.17.1440']);
+});
+
+test('a green older raise is merged before the newer release is raised on the merged head', async () => {
+  const f = fixture({ open: [raisePull(4, 'v2.17.1440')], raisedPin: 'v2.17.1440\n' });
+  await raise({ github: f.github, core: f.core, release: '2.17.1453' });
+  assert.deepEqual(f.named('merge').map(params => params.pull_number), [4]);
+  assert.deepEqual(f.named('update'), []);
+  assert.deepEqual(f.named('createRef'), [{ ...API, ref: 'refs/heads/agentihooks-release/v2.17.1453', sha: 'merged' }]);
+  const order = f.calls.map(([name]) => name);
+  assert.ok(order.indexOf('merge') < order.indexOf('createRef'));
+});
+
+test('an older raise whose gate still runs stays open and holds back the newer release', async () => {
+  for (const options of [{ gate: ['in_progress', null] }, { gate: ['queued', null] }, { runs: [] }]) {
+    const f = fixture({ open: [raisePull(4, 'v2.17.1440')], raisedPin: 'v2.17.1440\n', ...options });
+    await raise({ github: f.github, core: f.core, release: '2.17.1453' });
+    for (const write of ['createRef', 'updateRef', 'createOrUpdateFileContents', 'create', 'update', 'merge', 'deleteRef']) {
+      assert.deepEqual(f.named(write), [], `${JSON.stringify(options)} ${write}`);
+    }
+  }
+});
+
+test('an older raise whose gate never started within an hour is replaced', async () => {
+  const stale = { ...raisePull(4, 'v2.17.1440'), created_at: new Date(Date.now() - 61 * 60 * 1000).toISOString() };
+  const f = fixture({ open: [stale], raisedPin: 'v2.17.1440\n', runs: [] });
+  await raise({ github: f.github, core: f.core, release: '2.17.1453' });
+  assert.equal(f.named('create').length, 1);
+  assert.deepEqual(f.named('update').map(params => params.pull_number), [4]);
+});
+
+test('a green raise GitHub refuses to merge is replaced by the newer release and the run still fails', async () => {
+  for (const refusal of [405, 409]) {
+    const f = fixture({ open: [raisePull(4, 'v2.17.1440')], raisedPin: 'v2.17.1440\n', refusal });
+    await assert.rejects(raise({ github: f.github, core: f.core, release: '2.17.1453' }), { status: refusal });
+    assert.equal(f.named('create').length, 1);
+    assert.deepEqual(f.named('update').map(params => params.pull_number), [4]);
+  }
+  const f = fixture({ open: [raisePull(4, 'v2.17.1440')], raisedPin: 'v2.17.1440\n', refusal: 500 });
+  await assert.rejects(raise({ github: f.github, core: f.core, release: '2.17.1453' }), { status: 500 });
+  assert.deepEqual(f.named('update'), []);
 });
 
 test('an open raise for the same or a newer release is never rewritten', async () => {

@@ -57,9 +57,7 @@ def _leases(endpoint: str) -> Leases:
     unit = Unit("test", "test-v1-" + "a" * 64, ("tests/test_x.py",))
     requirement = SimpleNamespace(slots=1, memory_bytes=0, capabilities=frozenset[str]())
     job = SimpleNamespace(id="job", head="h", unit=unit, base="", grader="", graded_commit="", requirement=requirement)
-    queue = SimpleNamespace(
-        offer=lambda *_: None, ordered=lambda: iter(["job"]), job=lambda _: job, claim=lambda *_: True
-    )
+    queue = SimpleNamespace(offer=lambda *_: None, waiting=lambda: iter([("job", lambda: job)]), claim=lambda *_: True)
     manifests = partial(scheduler.stored_manifest, scheduler.storage(environ, scheduler.LEASE_STORE_LIMITS))
     return Leases(
         cast(Any, queue),

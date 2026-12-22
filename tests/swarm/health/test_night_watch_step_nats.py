@@ -15,7 +15,7 @@ from scripts.swarm.health import night_watch
 from scripts.swarm.redis_budget import Budget
 from scripts.swarm.store import RedisStore
 from tests.events.nats_server import running
-from tests.inbox.records_backend import hold, opened
+from tests.inbox.records_backend import hold, opened, shares
 
 ROOT = Path(__file__).resolve().parents[3]
 NOW = 1_800_000_000_000
@@ -30,7 +30,7 @@ print(night_watch.take_respawn(store, "sw", "master", 1000), night_watch.read(st
 print("scripts.inbox.record_client" in sys.modules)
 """
 STATE_FILES = (
-    "tests/swarm/test_night_watch.py",
+    *shares("tests/swarm/test_night_watch.py", 8),
     "tests/swarm/test_night_watch_budget.py",
     "tests/swarm/test_night_watch_drill.py",
     "tests/swarm/test_night_watch_reads.py",

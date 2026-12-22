@@ -1,0 +1,10 @@
+{
+  "id": "executions-archived-in-pages",
+  "origin": "inventory",
+  "behaviour": "A backlog of stale executions moves to the archive in pages, the oldest generation first, and the index of archived names is rebuilt in pages, so no fenced batch grows past what one step on NATS records holds.",
+  "seam": "scripts.swarm.execution.ExecutionRegistry.archive and managed, on fakeredis and over a real nats-server",
+  "tests": [
+    "tests/swarm/test_archive_in_pages.py::test_a_large_backlog_is_archived_and_its_names_are_indexed_in_pages",
+    "tests/swarm/test_archive_in_pages.py::test_a_row_stale_only_through_a_newer_one_goes_before_it"
+  ]
+}
