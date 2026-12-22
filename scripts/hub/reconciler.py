@@ -1,7 +1,7 @@
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, replace
 from typing import Any
 
@@ -20,6 +20,7 @@ BUCKET = "hub-reconciler"
 CLAIMS = "spoke-work"
 COMPLETED = "completed"
 PENDING_STOPS = "pending-stops"
+HOLDING = ("claimed", "pr")
 
 
 def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
@@ -158,6 +159,24 @@ def event_slugs(store: RedisStore) -> list[str]:
     return list(store.slugs())
 
 
+def _unsettled(store: RedisStore, ledger: Any, slug: str) -> Iterator[AgentRecord]:
+    """The executions whose exit can still change something: every live one, then the archived one of each agent that
+    still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back."""
+    live = store.execution_registry.live(slug)
+    yield from live
+    try:
+        rows: list[dict[str, Any]] = ledger.tasks_where(slug, states=HOLDING, fields=("id", "claimed_by"))
+    except OSError as exc:
+        print(
+            f"reconciler: swarm {slug} archived executions skipped ({type(exc).__name__}: {exc})",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
+    holders = {row["claimed_by"] for row in rows if row.get("claimed_by")} - {agent.name for agent in live}
+    yield from store.execution_registry.newest(slug, sorted(holders))
+
+
 def _fresh(report: dict[str, Any], event: Envelope, agent: AgentRecord, now: int) -> bool:
     """Whether ``report`` was observed after the agent's launch and its start event, within the last pass interval."""
     return max(agent.started_at, agent.launched_at, event.time, now - INTERVAL_MS) <= report["observed_at"] <= now
@@ -269,7 +288,7 @@ class Reconciler:
         snapshots = reports.Reports(self._store.redis).live()
         for slug in event_slugs(self._store):
             retry_stops(self._store, slug, self._bus, guard)
-            for agent in self._store.execution_registry.records(slug):
+            for agent in _unsettled(self._store, self._lifecycle.ledger, slug):
                 if not guard():
                     return
                 event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
