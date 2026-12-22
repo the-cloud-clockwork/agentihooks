@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1543 · 2026-12-22
+
+### 2026-12-22 · 304f8e1ba9c9 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from.**
+
+Name the changelog fragment after the branch the change lands from.
+
+### 2026-12-22 · 803dc4341bf1 · direct commit · @Nestor Colt
+
+**Pin the paging, client and usage of the verdict expiry command in tests.**
+
+Pin the paging, client and usage of the verdict expiry command in tests.
+
+### 2026-12-22 · eb9a9b09cba6 · direct commit · @Nestor Colt
+
+**Expire static and test lab verdicts seven days after their write, with a command for the stored ones.**
+
+Expire static and test lab verdicts seven days after their write, with a command for the stored ones.
+
 ## v2.17.1542 · 2026-12-22
 
 ### 2026-12-22 · fe7bdda4ed2a · direct commit · @Nestor Colt
