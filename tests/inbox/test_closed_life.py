@@ -1,6 +1,5 @@
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.hive import auth
@@ -14,6 +13,8 @@ WINDOW = 300_000
 
 @pytest.fixture
 def redis() -> Any:
+    import fakeredis
+
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
