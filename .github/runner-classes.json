@@ -84,7 +84,7 @@
   "release.yml/release": "hosted",
   "runner-trust.yml/actors": "hosted",
   "semgrep.yml/charts": "light",
-  "semgrep.yml/feature-tests": "standard",
+  "semgrep.yml/feature-tests": "light",
   "semgrep.yml/gates": "standard",
   "semgrep.yml/scan": "standard",
   "swarm-image.yml/publish": "standard",
