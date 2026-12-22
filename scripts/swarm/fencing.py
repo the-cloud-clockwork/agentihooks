@@ -622,20 +622,15 @@ def watch(store: Any, slug: str, pipe: Any) -> None:
 
 
 def _replace_in_pages(
-    port: RedisRecords,
-    slug: str,
-    make: Callable[[dict[str, Any]], dict[str, Any]],
-    sections: Sequence[str],
-    beside: Callable[[Any], object] | None = None,
+    port: RedisRecords, slug: str, restored: dict[str, Any], beside: Callable[[Any], object] | None
 ) -> None:
-    """Writes what make changes in sections a page at a time: the new rows first, then the deletions, then the lease and
-    the other single values. beside goes in the step of each page."""
+    """Writes what restored changes a page at a time: the new rows first, then the deletions, then the lease and the
+    other single values. beside goes in the step of each page."""
     from scripts.swarm.store import SwarmError
 
     for attempt in range(ATTEMPTS):
-        loaded = port.sections(slug, sections)
-        held = _assemble(slug, loaded)
-        writes = _changes(held, make(held), loaded)
+        loaded = port.sections(slug, (*LOADED, ARCHIVE))
+        writes = _changes(_assemble(slug, loaded), restored, loaded)
         writes.sort(key=lambda write: (write.section == META, write.kind == "delete"))
         try:
             for page in batched(writes, NAMES_AT_ONCE):
@@ -647,24 +642,6 @@ def _replace_in_pages(
     raise SwarmError(CONTENTION)
 
 
-def clear(store: Any, slug: str) -> None:
-    """Empties the document of a removed swarm but for its epoch, a page at a time on NATS records, where one step holds
-    a limited number of changes."""
-    from scripts.swarm.restore_parts import on_records
-
-    def emptied(held: dict[str, Any]) -> dict[str, Any]:
-        return {**EMPTY, "epoch": held["epoch"]}
-
-    def change(doc: dict[str, Any]) -> None:
-        doc.update(emptied(doc))
-
-    port = _migrated(store, slug) if on_records(store.redis) else None
-    if port is None:
-        write(store, slug, change)
-    else:
-        _replace_in_pages(port, slug, emptied, LOADED)
-
-
 def replace(store: Any, slug: str, saved: dict[str, Any] | None, beside: Callable[[Any], object] | None = None) -> None:
     """Puts back a saved document; a snapshot taken before the document existed is imported from its keys. A restore on
     NATS records gives beside, which goes in the step of each page of a document kept as single records, and runs
@@ -674,7 +651,7 @@ def replace(store: Any, slug: str, saved: dict[str, Any] | None, beside: Callabl
     restored.pop(RECORDS_SLUG, None)
     port = _migrated(store, slug) if beside is not None else None
     if port is not None:
-        return _replace_in_pages(port, slug, lambda _: restored, (*LOADED, ARCHIVE), beside)
+        return _replace_in_pages(port, slug, restored, beside)
 
     def change(doc: dict[str, Any]) -> Any:
         if beside is not None:

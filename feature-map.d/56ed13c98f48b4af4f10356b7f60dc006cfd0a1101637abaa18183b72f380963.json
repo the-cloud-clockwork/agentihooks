@@ -1,7 +1,7 @@
 {
   "id": "swarm-restore-lease",
   "origin": "inventory",
-  "behaviour": "On NATS records every step of a restore checks and renews its lease, so a restore that lost it writes nothing more and leaves its mark. A restore and a removal keep each other out, a tick, the wait pass, a start and the hub's reconciler and hive loss check leave a swarm alone while it is restored or half restored, a restore waits for the tick that began before it, a large fencing document is replaced and cleared a page at a time, and remove clears a half restored swarm whose agents are gone and prints what it keeps.",
+  "behaviour": "On NATS records every step of a restore checks and renews its lease, so a restore that lost it writes nothing more and leaves its mark. A restore and a removal keep each other out, a tick, the wait pass, a start and the hub's reconciler and hive loss check leave a swarm alone while it is restored or half restored, a restore waits for the tick that began before it, a large fencing document is replaced a page at a time, and remove clears a half restored swarm whose agents are gone and prints what it keeps.",
   "seam": "scripts.swarm.store.RedisStore.restore and remove, scripts.swarm.cli.run_tick, run_waits, start and remove, scripts.hub.reconciler.event_slugs, over a real nats-server",
   "tests": [
     "tests/swarm/test_restore_lease_nats.py::test_a_restore_whose_lease_another_took_writes_nothing_more",

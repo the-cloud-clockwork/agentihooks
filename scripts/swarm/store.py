@@ -934,7 +934,7 @@ class RedisStore:
                 raise SwarmError(f"swarm {slug} still has live agents ({', '.join(left)}); end their sessions first")
             if seated and not half:
                 raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
-            fencing.clear(self, slug)
+            fencing.write(self, slug, lambda doc: doc.update({**fencing.EMPTY, "epoch": doc["epoch"]}))
             marks = restore_parts.marks(self, slug)
             keys = [
                 key
