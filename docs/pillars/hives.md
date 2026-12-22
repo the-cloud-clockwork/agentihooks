@@ -2219,7 +2219,9 @@ steps (`admission_view.withdrawal`):
    done; a claim hold holds it, such as a thin task or one waiting for its post merge proof window; the swarm is not
    `running`; or a release, apply, fleet red or lab wait holds it.
 2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, freezes, focus
-   records and phases included, so no gate is judged on a partial document. `claimable` admits the offer. Any other
+   records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
+   hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,
+   and the view holds no phases. `claimable` admits the offer. Any other
    verdict withdraws it with that text, the same reasons `swarm focus` prints (see
    [Focus sanity check](swarm.md#focus-sanity-check)). A target the ledger does not know reads `the task is gone`,
    and a done task `it is done`. The view asks once per task and keeps the answer for that admission.
