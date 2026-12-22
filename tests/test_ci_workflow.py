@@ -198,7 +198,7 @@ def test_every_delivery_upload_uses_the_bounded_retry_action():
         if path in seen:
             continue
         seen.add(path)
-        workflow = load_yaml(path)
+        workflow = carried(load_yaml(path))
         for name, job in workflow["jobs"].items():
             uses = job.get("uses", "")
             if uses.startswith("./.github/workflows/"):
@@ -544,7 +544,7 @@ def test_queue_environment_matches_the_baked_browser_and_invalidates_old_venvs()
 def test_every_job_sharing_the_test_environment_installs_the_baked_browser_version() -> None:
     sharing, unpinned = [], []
     for path in sorted((_ROOT / ".github/workflows").glob("*.yml")):
-        for name, job in (load_yaml(path)["jobs"] or {}).items():
+        for name, job in carried(load_yaml(path))["jobs"].items():
             if any(step.get("uses") == _TEST_ENV_KEY for step in job.get("steps", [])):
                 sharing.append(f"{path.name}:{name}")
                 if (job.get("env") or {}).get(
@@ -562,7 +562,7 @@ def test_every_test_environment_key_comes_from_the_shared_action() -> None:
         text = path.read_text()
         if "venv-${{" in text:
             stray.append(path.name)
-        for name, job in (yaml.safe_load(text)["jobs"] or {}).items():
+        for name, job in carried(yaml.safe_load(text))["jobs"].items():
             steps = job.get("steps", [])
             caches = [step for step in steps if (step.get("with") or {}).get("path") == "~/venv"]
             if not caches:
@@ -603,7 +603,7 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
     }
     recorder_path = _ROOT / ".github/workflows/count-record.yml"
     if recorder_path.exists():
-        recorder = load_yaml(recorder_path)["jobs"]["count-record"]
+        recorder = carried(load_yaml(recorder_path))["jobs"]["count-record"]
         assert "count-record" not in jobs
         jobs["count-record"] = recorder
         callers["count-record"] = recorder["steps"]
@@ -638,8 +638,9 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         install = next(step for step in steps if step.get("name") == "Install dependencies")
         assert save["name"] == "Save the test environment from dev"
         assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.venv.outputs.cache-primary-key }}"}
+        installed = "steps.install.outcome == 'success' && " if name == "count-record" else ""
         assert save["if"] == (
-            "env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true'"
+            f"{installed}env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true'"
             " && github.event_name == 'push' && github.ref == 'refs/heads/dev'"
         )
         assert steps.index(restore) < steps.index(install) < steps.index(save)

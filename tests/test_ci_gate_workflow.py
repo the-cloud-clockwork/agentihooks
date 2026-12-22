@@ -10,7 +10,10 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.carried_jobs import carried, composite
+
 _ROOT = Path(__file__).resolve().parents[1]
+CONTEXT = "fromJSON(inputs.context)."
 pytestmark = pytest.mark.unit
 LINT_CONTROLS = [
     "Lint check",
@@ -378,12 +381,12 @@ def test_dev_records_the_suite_count_and_the_count_floor_reads_it_only_through_t
     jobs = _workflow()["jobs"]
     recorder_path = _ROOT / ".github/workflows/count-record.yml"
     recorder = (
-        yaml.safe_load(recorder_path.read_text())["jobs"]["count-record"]
+        carried(yaml.safe_load(recorder_path.read_text()))["jobs"]["count-record"]
         if recorder_path.exists()
         else jobs["count-record"]
     )
     assert recorder["if"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
-    assert recorder["continue-on-error"] is True
+    assert {step.get("continue-on-error") for step in composite(recorder)["runs"]["steps"]} == {True}
     assert recorder["strategy"]["matrix"] == jobs["test-count"]["strategy"]["matrix"]
     steps = {step.get("name"): step for step in recorder["steps"]}
     record, upload = steps["Record the suite count for later bases"], steps["Upload the suite count record"]
@@ -391,14 +394,15 @@ def test_dev_records_the_suite_count_and_the_count_floor_reads_it_only_through_t
     assert "Record the suite count for later bases" not in str(jobs["split"]["steps"])
     assert 'python -m tests.count_floor --record "$RUNNER_TEMP/count-record/record.json"' in record["run"]
     assert 'git worktree add --detach "$RUNNER_TEMP/base" HEAD' in record["run"]
-    assert upload["with"]["name"] == "count-record-${{ matrix.python-version }}"
+    recorded = "count-record-${{ matrix.python-version }}"
+    assert upload["with"]["name"].replace(CONTEXT, "") == recorded
     count = jobs["test-count"]["steps"]
     names = [step.get("name") for step in count]
     fetch = count[names.index("Fetch the base suite count recorded on dev")]
     floor = count[names.index("Hold the base revision's test count")]
     assert names.index("Check out the base revision") < names.index(fetch["name"]) < names.index(floor["name"])
     assert fetch["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
-    assert fetch["env"]["RECORD"] == upload["with"]["name"]
+    assert fetch["env"]["RECORD"] == recorded
     assert 'cd "$RUNNER_TEMP/base" && python -c' in fetch["run"]
     assert "from tests.count_floor import dev_record" in fetch["run"]
     assert floor["env"]["TEST_COUNT_BASE_RECORD"] == "${{ runner.temp }}/base-record.json"
@@ -417,7 +421,8 @@ def test_pull_requests_and_merge_groups_read_the_dev_count_record(event_name):
 def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early_collection():
     from tests.test_ci_hosted_lanes import _evaluate
 
-    recorder = yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text())["jobs"]["count-record"]
+    workflow = carried(yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text()))
+    recorder = workflow["jobs"]["count-record"]
     recorded = next(step for step in recorder["steps"] if step.get("name") == "Upload the suite count record")
     count = _workflow()["jobs"]["collect"]["steps"]
     names = [step.get("name") for step in count]
@@ -430,7 +435,7 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     assert record["continue-on-error"] is True
     assert 'cmp -s "$RUNNER_TEMP/base/tests/count_floor.py" tests/count_floor.py' in record["run"]
     assert '--collected "$RUNNER_TEMP/collected.json"' in record["run"]
-    assert upload["with"]["name"] == recorded["with"]["name"]
+    assert upload["with"]["name"] == recorded["with"]["name"].replace(CONTEXT, "")
     assert upload["with"]["if-no-files-found"] == "ignore"
     assert upload["uses"] == recorded["uses"] == "./.github/actions/retry-upload"
 

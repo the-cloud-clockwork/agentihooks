@@ -1,0 +1,30 @@
+name: Carried job swarm-image/release
+description: The steps of swarm-image.yml/release that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      env:
+        IMAGE: ghcr.io/the-cloud-clockwork/agentihooks-swarm
+        RELEASE: ${{ github.event.release.tag_name }}
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in IMAGE RELEASE; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - name: Tag the swarm release and move the release tag unless a newer release already published
+      shell: bash -e {0}
+      run: |
+        bash docker/swarm-node/release.sh "$IMAGE" "$RELEASE" "$GITHUB_SHA"

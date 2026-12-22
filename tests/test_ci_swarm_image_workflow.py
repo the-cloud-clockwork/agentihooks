@@ -1,23 +1,28 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
-from tests.test_ci_anton_runners import resolve
+from tests.carried_jobs import carried
+from tests.test_ci_runner_trust import QUEUE, TRUSTED, decide, queue_push, source
 
 pytestmark = pytest.mark.unit
 
 
-def _publish():
+def _job(name: str) -> dict[str, Any]:
     path = Path(__file__).resolve().parents[1] / ".github/workflows/swarm-image.yml"
-    return yaml.safe_load(path.read_text())["jobs"]["publish"]
+    return carried(yaml.safe_load(path.read_text()))["jobs"][name]
 
 
-def _release_runner() -> str:
-    path = Path(__file__).resolve().parents[1] / ".github/workflows/swarm-image.yml"
-    return yaml.safe_load(path.read_text())["jobs"]["release"]["runs-on"]
+def _admitted(name: str, event: str, ref: str, actor: str, triggering_actor: str) -> str:
+    identity = {"actor": actor, "triggering_actor": triggering_actor}
+    case, answers = source(event, ref=ref, payload={}, **identity), TRUSTED
+    if QUEUE in identity.values():
+        case, answers = queue_push(["nestorcolt"], **identity)
+    return decide(case, answers, _job(name)["with"]["pool"])[0]
 
 
 @pytest.mark.parametrize(
@@ -33,9 +38,10 @@ def _release_runner() -> str:
         ("github-merge-queue[bot]", "outsider", "ubuntu-latest"),
     ],
 )
-def test_swarm_publish_uses_the_public_docker_runner_only_for_trusted_actors(actor, triggering_actor, runner):
-    github = {"event_name": "push", "ref": "refs/heads/dev", "actor": actor, "triggering_actor": triggering_actor}
-    assert resolve(_publish()["runs-on"], **github) == runner
+def test_swarm_publish_uses_the_public_docker_runner_only_for_trusted_actors(
+    actor: str, triggering_actor: str, runner: str
+) -> None:
+    assert _admitted("publish", "push", "refs/heads/dev", actor, triggering_actor) == runner
 
 
 @pytest.mark.feature("swarm-release-retag-runs-on-the-light-pool")
@@ -52,18 +58,11 @@ def test_swarm_publish_uses_the_public_docker_runner_only_for_trusted_actors(act
 def test_swarm_release_retags_on_the_light_runner_only_for_trusted_actors(
     actor: str, triggering_actor: str, runner: str
 ) -> None:
-    github = {
-        "event_name": "release",
-        "ref": "refs/tags/v2.17.1229",
-        "actor": actor,
-        "triggering_actor": triggering_actor,
-    }
-    assert resolve(_release_runner(), **github) == runner
+    assert _admitted("release", "release", "refs/tags/v2.17.1229", actor, triggering_actor) == runner
 
 
 def test_swarm_publish_builds_locally_and_pushes_the_existing_tags_and_cache(tmp_path):
-    job = _publish()
-    assert "uses" not in job
+    job = _job("publish")
     assert (
         job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/dev' || github.event_name == 'release'"
     )
@@ -76,7 +75,7 @@ def test_swarm_publish_builds_locally_and_pushes_the_existing_tags_and_cache(tmp
     assert login["with"] == {
         "registry": "ghcr.io",
         "username": "${{ github.actor }}",
-        "password": "${{ secrets.GITHUB_TOKEN }}",
+        "password": "${{ github.token }}",
     }
     assert builder["uses"] == "docker/setup-buildx-action@v3"
     assert build["uses"] == "docker/build-push-action@v6"
