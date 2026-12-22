@@ -10,9 +10,13 @@ def _batches(
     yield from groups
 
 
+def dump_keys(client: Any, keys: list[str], pairs: list[tuple[str, list[str]]]) -> Any:
+    return client, keys, pairs
+
+
 def _dump_batch(redis: Any, keys: list[str], sets: dict[str, list[str]]) -> Any:
     # ok: snapshot-dump-unbatched-eval
-    return redis.eval(DUMP_KEYS, len(keys) + len(sets), *keys, *sets, len(keys))
+    return dump_keys(redis, keys, [*sets.items()])
 
 
 def _dump(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]) -> list[Any]:
@@ -34,6 +38,11 @@ def _dump_each(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]])
 def whole_dump(redis: Any, keys: list[str]) -> Any:
     # ruleid: snapshot-dump-unbatched-eval
     return redis.eval(DUMP_KEYS, len(keys), *keys, len(keys))
+
+
+def whole_step(redis: Any, keys: list[str]) -> Any:
+    # ruleid: snapshot-dump-unbatched-eval
+    return dump_keys(redis, keys, [])
 
 
 def registered_dump(redis: Any, keys: list[str]) -> Any:
