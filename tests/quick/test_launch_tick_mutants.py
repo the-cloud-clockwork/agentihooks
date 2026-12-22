@@ -551,7 +551,7 @@ def test_start_seat_opens_the_seat_with_its_argv_and_environment(
     base = {"PATH": "/bin"}
     code = launch.start_seat(tmp_path, swarm, seat, base, start)
     assert code == 0
-    assert calls == [(launch.argv(swarm, seat, opening_path), launch.environ(base, tmp_path, swarm, seat))]
+    assert calls == [(launch.argv(swarm, seat, opening_path, base), launch.environ(base, tmp_path, swarm, seat))]
 
 
 def test_init_agent_runs_the_init_agent_module_with_exact_argv_and_kwargs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -612,8 +612,8 @@ def test_start_all_launches_every_engineer_with_its_own_prompt_file_and_command(
     result = launch.start_all(tmp_path, swarm, base)
     assert opened == [launch.Member(tmp_path, swarm, swarm.seats[1]), launch.Member(tmp_path, swarm, swarm.seats[2])]
     assert [command for command, _ in popened] == [
-        [sys.executable, "-m", "scripts.init_agent", *launch.argv(swarm, swarm.seats[1], tmp_path / "eng-1.md")],
-        [sys.executable, "-m", "scripts.init_agent", *launch.argv(swarm, swarm.seats[2], tmp_path / "eng-2.md")],
+        [sys.executable, "-m", "scripts.init_agent", *launch.argv(swarm, swarm.seats[1], tmp_path / "eng-1.md", base)],
+        [sys.executable, "-m", "scripts.init_agent", *launch.argv(swarm, swarm.seats[2], tmp_path / "eng-2.md", base)],
     ]
     assert [kwargs["env"] for _, kwargs in popened] == [
         launch.environ(base, tmp_path, swarm, swarm.seats[1]),

@@ -10,6 +10,8 @@ from tests.quick.test_handoff import VALID
 
 pytestmark = pytest.mark.unit
 
+ACCOUNTS = {"AH_CC_TOKEN_alpha": "unused", "AH_CX_TOKEN_alpha": "unused"}
+
 
 def _saved(folder: Path, harness: str, auth: str, account: str) -> registry.Swarm:
     swarm = registry.Swarm(
@@ -42,7 +44,8 @@ def test_initial_routed_launch_records_its_actual_native_session(
             return 0
 
     monkeypatch.setattr(launch.subprocess, "Popen", Process)
-    assert launch.start_all(tmp_path, swarm, {"AGENTIHOOKS_HOME": str(tmp_path / "home")}) == {"eng-1": 0}
+    base = {"AGENTIHOOKS_HOME": str(tmp_path / "home"), **ACCOUNTS}
+    assert launch.start_all(tmp_path, swarm, base) == {"eng-1": 0}
     saved = registry.load(tmp_path)
     assert saved is not None
     assert saved.seats[0] == swarm.seats[0]
@@ -96,7 +99,7 @@ def test_native_successors_retain_saved_authentication_when_caller_routing_chang
         registry.set_state(tmp_path, "eng-1", registry.PENDING)
     commands: list[list[str]] = []
     ended: list[str] = []
-    changed = {"AGENTIHOOKS_ROUTE_ACCOUNT": "other", "AH_ROUTE_INTERACTIVE_other": "1"}
+    changed = {"AGENTIHOOKS_ROUTE_ACCOUNT": "other", "AH_ROUTE_INTERACTIVE_other": "1", **ACCOUNTS}
 
     def start(arguments: list[str], env: dict[str, str]) -> int:
         commands.append(arguments)
