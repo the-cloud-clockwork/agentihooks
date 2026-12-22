@@ -709,6 +709,30 @@ def mark_held_failed(name: str) -> list[int]:
     return held
 
 
+def refresh_expires(number: int) -> int | None:
+    """When slot ``number``'s login ends in epoch milliseconds, None when native Claude stored no such date."""
+    grant = cast("dict[str, dict[str, object]]", _read(home(number) / CREDENTIALS)).get(GRANT) or {}
+    found = grant.get("refreshTokenExpiresAt")
+    return found if isinstance(found, int) else None
+
+
+def refused(number: int, environ: Mapping[str, str]) -> bool:
+    """Whether the provider refuses free slot ``number``'s login, asked with one small call that also refreshes it.
+    The slot stays locked meanwhile, so no launch rebuilds its home and loses the refreshed login. A held slot is not
+    asked."""
+    from scripts.routing import native_login
+
+    with _locked(root(number)) as folder:
+        if holders(folder):
+            return False
+        env = child(environ, home(number))
+        if native_login.rejected(env, login_account(number)):
+            mark_failed(number)
+            return True
+        checkpoint(env)
+        return False
+
+
 def spare() -> bool:
     """Whether a local slot holds a stored login that has not failed its check since that login was last written."""
     return any(_private(home(number)) is not None and not failed(number) for number in numbers())

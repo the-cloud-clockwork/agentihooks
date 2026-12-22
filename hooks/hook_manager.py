@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
 from hooks.context import master_checkpoints, seat_notes, tool_end
+from hooks.lifecycle import login_warning_kick
 from hooks.prompt_budget import PromptBudget
 
 
@@ -323,6 +324,7 @@ def on_session_start(payload: dict) -> None:
     from hooks.lifecycle.codex_refresh_kick import kick as codex_refresh_kick
 
     codex_refresh_kick()
+    login_warning_kick.kick(start=True)
     _herdr_resume(payload)
     _swarm_ledger(payload)
     _hive_join(payload, "start")
@@ -2351,6 +2353,7 @@ def on_stop(payload: dict) -> None:
     metrics = parse_transcript_metrics(transcript_path) if transcript_path else {}
     _swarm_heartbeat("idle", payload=payload)
     _master_login_checkpoint()
+    login_warning_kick.kick(start=False)
     log(
         "Claude stopped",
         {

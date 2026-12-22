@@ -1,0 +1,42 @@
+import os
+import sys
+import time
+from pathlib import Path
+
+from hooks import config
+from hooks._async import fork_and_call
+from hooks.common import log
+
+STAMP = "login-warning.stamp"
+DAY_S = 24 * 3600
+TIMEOUT_S = 600
+SEATS = ("master@", "master-", "slave@", "slave-")
+
+
+def _due(stamp: Path) -> bool:
+    try:
+        return time.time() - stamp.stat().st_mtime >= DAY_S
+    except OSError:
+        return True
+
+
+def kick(start: bool) -> bool:
+    """Check the stored master logins in the background at each start of a master or its slave, and once a day also
+    ask the provider about each free one."""
+    name = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
+    if sys.platform == "win32" or not os.environ.get("AGENTIHOOKS_SWARM") or not name.startswith(SEATS):
+        return False
+    try:
+        stamp = Path(config.AGENTIHOOKS_HOME) / STAMP
+        daily = _due(stamp)
+        if not (start or daily):
+            return False
+        from scripts.routing.login_expiry import warn_ahead
+
+        if daily:
+            stamp.touch()
+        fork_and_call(warn_ahead, daily, timeout_sec=TIMEOUT_S, task_name="master login warning")
+    except Exception as exc:
+        log("master login warning failed to start", {"error": str(exc)})
+        return False
+    return True
