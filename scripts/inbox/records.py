@@ -234,7 +234,7 @@ class Records:
         is. What an answer had no room for is asked for again. A login that may not ask for such an answer reads key by
         key, so not of one moment."""
         if len(keys) <= 1 or not self._direct:
-            return await self._from_leader(keys), len(keys) <= 1
+            return await self._from_leader(keys), True
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
             return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
