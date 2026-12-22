@@ -1,0 +1,64 @@
+name: Carried job proofs/operations-receipts
+description: The steps of proofs.yml/operations-receipts that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      env:
+        RECEIPT_STATS_BASE: ${{ fromJSON(inputs.context).base }}
+        RECEIPT_STATS_TESTS: ${{ fromJSON(inputs.context).tests || 'tests/swarm_ledger/receipt_probe.py' }}
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in RECEIPT_STATS_BASE RECEIPT_STATS_TESTS; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      with:
+        path: head
+        fetch-depth: 0
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ fromJSON(inputs.context).base == 'origin/dev' && 'dev' || fromJSON(inputs.context).base }}
+        path: base
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./head/.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install shared dependencies
+      shell: bash -e {0}
+      working-directory: head
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+    - name: Observe base receipt request times
+      shell: bash -e {0}
+      working-directory: base
+      run: |
+        cp ../head/tests/swarm_ledger/receipt_probe.py tests/swarm_ledger/receipt_probe.py
+        python -m pytest tests/swarm_ledger/receipt_probe.py -n 0 -s --tb=short
+    - name: Observe head receipt request times on the same runner
+      if: always()
+      shell: bash -e {0}
+      working-directory: head
+      run: python -m pytest tests/swarm_ledger/receipt_probe.py -n 0 -s --tb=short
+    - name: Observe instrumented base receipts
+      if: always()
+      shell: bash -e {0}
+      working-directory: base
+      run: |
+        cp ../head/tests/swarm_ledger/receipt_stats_probe.py tests/swarm_ledger/receipt_stats_probe.py
+        cp -a ../head/scripts/ci_mutation/. scripts/ci_mutation/
+        python -m tests.swarm_ledger.receipt_stats_probe
+    - name: Observe instrumented head receipts
+      if: always()
+      shell: bash -e {0}
+      working-directory: head
+      run: python -m tests.swarm_ledger.receipt_stats_probe

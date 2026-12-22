@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +15,7 @@ CHART = ROOT / "deploy" / "helm" / "agentihooks-swarm"
 def test_the_worker_hive_release_annotation_carries_no_image_digest() -> None:
     template = (CHART / "templates" / "worker-hive.yaml").read_text()
     values = (CHART / "values.yaml").read_text()
-    workflow = (ROOT / ".github" / "workflows" / "swarm-node-image.yml").read_text()
+    workflow = str(carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text())))
 
     assert "imageDigest" not in template
     assert "imageDigest" not in values
@@ -45,7 +47,7 @@ def test_the_rollout_hooks_run_the_hive_worker_tag_the_chart_release_stamps() ->
     template = (CHART / "templates" / "hive-rollout.yaml").read_text()
     workflow = (ROOT / ".github" / "workflows" / "swarm-node-image.yml").read_text()
     publish = (ROOT / "deploy" / "worker" / "release-hive.sh").read_text()
-    runs = [step.get("run", "") for step in yaml.safe_load(workflow)["jobs"]["hive"]["steps"]]
+    runs = [step.get("run", "") for step in carried(yaml.safe_load(workflow))["jobs"]["hive"]["steps"]]
     published = [index for index, run in enumerate(runs) if "bash deploy/worker/release-hive.sh" in run]
     packaged = [index for index, run in enumerate(runs) if '--app-version "$version"' in run]
 

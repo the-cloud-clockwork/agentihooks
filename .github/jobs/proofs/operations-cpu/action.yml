@@ -1,0 +1,126 @@
+name: Carried job proofs/operations-cpu
+description: The steps of proofs.yml/operations-cpu that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        path: head
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ fromJSON(inputs.context).base == 'origin/dev' && 'dev' || fromJSON(inputs.context).base }}
+        path: base
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./head/.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install dependencies shared by both revisions
+      shell: bash -e {0}
+      working-directory: head
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+    - name: Replay base on the shared runner
+      shell: bash -e {0}
+      working-directory: base
+      env:
+        OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-base.json
+        PYTHONUNBUFFERED: '1'
+      run: |
+        cp ../head/tests/swarm_ledger/operations_cpu_replay.py tests/swarm_ledger/operations_cpu_replay.py
+        cp ../head/tests/swarm_ledger/operations_relay.py tests/swarm_ledger/operations_relay.py
+        cp ../head/tests/swarm_ledger/operations_corpus.json.gz tests/swarm_ledger/operations_corpus.json.gz
+        python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
+    - name: Replay head on the same runner
+      shell: bash -e {0}
+      working-directory: head
+      env:
+        OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-head.json
+        PYTHONUNBUFFERED: '1'
+      run: |
+        python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
+    - name: Plant dropped stream updates and retained memory
+      if: always()
+      shell: bash -e {0}
+      run: |
+        cp -a head fault
+        python - <<'PY'
+        from pathlib import Path
+        path = Path('fault/scripts/swarm_ledger/events/patch.py')
+        source = path.read_text()
+        needle = 'if type(a) is not type(b) or a != b:\n        return False'
+        assert source.count(needle) == 1
+        path.write_text(source.replace(needle, 'if True:\n        return True'))
+        path = Path('fault/tests/swarm_ledger/operations_cpu_replay.py')
+        source = path.read_text()
+        needle = 'memory_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss'
+        assert source.count(needle) == 1
+        path.write_text(source.replace(needle, needle + '\n    memory_fault = bytearray(b"x") * (128 * 1024 * 1024)'))
+        PY
+    - name: Replay the dropped stream control
+      if: always()
+      shell: bash -e {0}
+      working-directory: fault
+      env:
+        OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-fault.json
+        PYTHONUNBUFFERED: '1'
+      run: python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
+    - name: Compare acceptance, revision and persistence on the same corpus
+      if: always()
+      shell: bash -e {0}
+      working-directory: ${{ github.workspace }}
+      run: |
+        python - <<'PY'
+        import json
+        from pathlib import Path
+        base = json.loads(Path('operations-base.json').read_text())
+        head = json.loads(Path('operations-head.json').read_text())
+        fault = json.loads(Path('operations-fault.json').read_text())
+        assert base['source'] == head['source']
+        assert base['outputs'] == head['outputs'], 'Operation or persisted-state outcomes changed'
+        assert head['outputs'] != fault['outputs'], 'Dropped stream update escaped the comparison'
+        assert fault['peak_rss_kib_after_replay'] > base['peak_rss_kib_after_replay'] * 1.1, 'Retained memory escaped the bound'
+        fault_growth = fault['peak_rss_kib_after_replay'] - fault['peak_rss_kib_before_replay']
+        base_growth = base['peak_rss_kib_after_replay'] - base['peak_rss_kib_before_replay']
+        assert fault_growth > max(base_growth, 1) * 1.1, 'Retained replay memory escaped the growth bound'
+        accepted = sum(1 for output in head['outputs'] if output['reply'].get('applied'))
+        assert accepted, 'No operation in the corpus was accepted'
+        def p95(values):
+            ordered = sorted(values)
+            return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+        print(json.dumps({
+            'accepted': accepted,
+            'base_cpu_seconds_p95': p95(base['cpu_seconds']),
+            'head_cpu_seconds_p95': p95(head['cpu_seconds']),
+            'requests': head['requests'],
+            'base_cpu_seconds_per_request': base['mean_cpu_seconds'],
+            'head_cpu_seconds_per_request': head['mean_cpu_seconds'],
+            'ratio': head['mean_cpu_seconds'] / base['mean_cpu_seconds'],
+            'base_peak_rss_kib': base['peak_rss_kib_after_replay'],
+            'head_peak_rss_kib': head['peak_rss_kib_after_replay'],
+            'operation_mix': head['source']['operation_mix'],
+        }, indent=2))
+        assert head['mean_cpu_seconds'] <= base['mean_cpu_seconds'] / 2
+        assert head['peak_rss_kib_after_replay'] <= base['peak_rss_kib_after_replay'] * 1.1
+        growth = {
+            side: run['peak_rss_kib_after_replay'] - run['peak_rss_kib_before_replay']
+            for side, run in (('base', base), ('head', head))
+        }
+        print(json.dumps({'peak_rss_growth_kib': growth}))
+        assert growth['head'] <= max(growth['base'], 1) * 1.1, 'Replay memory growth exceeded base by more than ten percent'
+        PY
+    - name: Retain the CPU profile and every outcome
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: operations-cpu
+        path: operations-*.json
+        if-no-files-found: error
+        retention-days: 7

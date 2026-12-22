@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried
+
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "public.ecr.aws/docker/library/python:3.12.12-slim-bookworm@sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301"
 DIGEST = BASE.split("@", 1)[1]
@@ -225,7 +227,7 @@ def test_a_failed_copy_still_drops_the_job_token_login(tmp_path):
     ],
 )
 def test_worker_build_jobs_obtain_the_locked_base_first(workflow, job):
-    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+    jobs = carried(yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text()))["jobs"]
     if job == "worker-health" and job not in jobs:
         pytest.skip("worker health runs inside the startup worker image leg")
     steps = jobs[job]["steps"]
@@ -250,7 +252,7 @@ def _base_builds(text):
 def test_every_locked_base_build_resolves_through_the_copy_context(source: str, count: int) -> None:
     text = (ROOT / source).read_text()
     if source.endswith(".yml"):
-        jobs = yaml.safe_load(text)["jobs"].values()
+        jobs = carried(yaml.safe_load(text))["jobs"].values()
         text = "\n".join(step.get("run", "") for job in jobs for step in job["steps"])
     builds = _base_builds(text)
     assert len(builds) == count
@@ -263,7 +265,7 @@ def test_every_locked_base_build_resolves_through_the_copy_context(source: str, 
 
 
 def test_dev_copies_the_locked_base_whenever_the_lock_changes():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-node-base.yml").read_text())
+    workflow = carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-base.yml").read_text()))
     assert workflow[True] == {
         "push": {
             "branches": ["dev"],
@@ -272,6 +274,7 @@ def test_dev_copies_the_locked_base_whenever_the_lock_changes():
                 "docker/swarm-node/base-copy.sh",
                 "docker/swarm-node/copy-base.sh",
                 ".github/workflows/swarm-node-base.yml",
+                ".github/jobs/swarm-node-base/**",
             ],
         }
     }
@@ -280,4 +283,4 @@ def test_dev_copies_the_locked_base_whenever_the_lock_changes():
     assert job["permissions"] == {"contents": "read", "packages": "write"}
     step = next(step for step in job["steps"] if "run" in step)
     assert step["run"] == "bash docker/swarm-node/copy-base.sh"
-    assert step["env"] == {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+    assert step["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
