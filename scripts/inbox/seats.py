@@ -215,8 +215,8 @@ class SeatRegistry:
             self.redis.sadd(self._swept_key(slug), *(seats - held))
         return held | seats
 
-    def forget_sweep(self, slug: str) -> None:
-        self.redis.delete(self.unsettled_key(slug), self.exits_listed(slug), self._swept_key(slug))
+    def sweep_keys(self, slug: str) -> list[str]:
+        return [self.unsettled_key(slug), self.exits_listed(slug), self._swept_key(slug)]
 
     def _known_seats(self, names):
         return [seat or "" for seat in self.redis.mget([f"{PREFIX}-of:{name}" for name in names])] if names else []
