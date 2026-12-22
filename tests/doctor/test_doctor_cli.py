@@ -56,6 +56,11 @@ class FileLedger(LedgerClient):
                 query["cursor"] = reply["next_cursor"]
         return value(self._call(slug), path)
 
+    def active(self, slug: str) -> bool:
+        from scripts.swarm_ledger.repository import bin_storage
+
+        return slug in bin_storage.marks().active
+
 
 @pytest.fixture
 def env(monkeypatch, memory_path):
