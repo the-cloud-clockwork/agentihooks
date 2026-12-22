@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from nats.errors import TimeoutError as BusTimeout
 
+from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -283,21 +284,52 @@ def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
 def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
     names = [key_of("row", str(number)) for number in range(3000)]
     records.load(dict.fromkeys(names, Write(b"x")))
-    together, running_now, most = records._together, [0], [0]
+    answer, running_now, most = records._answer, [0], [0]
 
     async def counted(subjects: list[str]) -> Any:
         running_now[0] += 1
         most[0] = max(most[0], running_now[0])
         try:
-            return await together(subjects)
+            return await answer(subjects)
         finally:
             running_now[0] -= 1
 
-    monkeypatch.setattr(records, "_together", counted)
+    monkeypatch.setattr(records, "_answer", counted)
     with ThreadPoolExecutor(3) as pool:
         for found in pool.map(records.many, [names] * 3):
             assert all(held.value == b"x" for held in found.values())
     assert most == [ANSWERS]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = Records(records.bus, "another-bucket")
+    other.provision()
+    rows = {key_of("row", str(number)): Write(b"x") for number in range(3000)}
+    records.load(rows)
+    other.load(rows)
+    consumer, open_now, most = nats_batch._consumer, [0], [0]
+
+    async def counted(*args: Any) -> Any:
+        found = await consumer(*args)
+        unsubscribe = found[0].unsubscribe
+        open_now[0] += 1
+        most[0] = max(most[0], open_now[0])
+
+        async def ended(*args: Any) -> None:
+            open_now[0] -= 1
+            await unsubscribe(*args)
+
+        monkeypatch.setattr(found[0], "unsubscribe", ended)
+        return found
+
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    with ThreadPoolExecutor(4) as pool:
+        listed = [pool.submit(read, "row") for read in (records.notes, other.notes, records.under, other.under) * 3]
+        assert all(len(found.result()) == 3000 for found in listed)
+    assert (most, open_now) == ([1], [0])
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:
