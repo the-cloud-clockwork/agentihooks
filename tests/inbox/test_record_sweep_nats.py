@@ -19,7 +19,7 @@ from scripts.inbox.record_store import Answering, RecordStore
 from scripts.inbox.record_sweep import Sweeper, Swept
 from tests.events.nats_server import running
 
-pytestmark = [pytest.mark.xdist_group("nats-inbox"), pytest.mark.feature("swarm-record-sweep")]
+pytestmark = pytest.mark.xdist_group("nats-inbox")
 MOVING_BACK = f"{HELD} {ON_RECORDS} a-move"
 
 

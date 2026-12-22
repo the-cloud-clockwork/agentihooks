@@ -7,9 +7,10 @@ from scripts.events.factory import open_bus
 from scripts.hub import registry
 from scripts.hub.record_sweep import RecordSweep
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-record-sweep")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_the_hub_sweeps_every_ten_minutes_while_it_holds_the_lease(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import record_sweep
 
@@ -41,5 +42,6 @@ def test_the_hub_sweeps_every_ten_minutes_while_it_holds_the_lease(monkeypatch: 
     assert ran == [holds, holds]
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_the_sweep_runs_in_the_hubs_detached_lane() -> None:
     assert "record-sweep" in registry.configured(open_bus()).detached

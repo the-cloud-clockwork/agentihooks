@@ -1,4 +1,4 @@
-"""Has the hub drop the old parts of split records, in the buckets of the swarm's keys and of the CI lab's."""
+"""Has the hub drop the old parts of split records every ten minutes."""
 
 from collections.abc import Callable
 from typing import Any

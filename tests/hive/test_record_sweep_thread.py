@@ -5,9 +5,10 @@ import pytest
 
 from scripts.hive import cli
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-record-sweep")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("swarm-record-sweep")
 @pytest.mark.parametrize(("backend", "swept"), [("memory", False), ("nats", True)])
 def test_the_endpoint_sweeps_the_login_records_only_with_a_nats_login(
     monkeypatch: pytest.MonkeyPatch, backend: str, swept: bool
