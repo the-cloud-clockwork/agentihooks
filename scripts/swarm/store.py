@@ -752,7 +752,7 @@ class RedisStore:
         lives = records_of(doc) if previous else []
         started_at = json.loads(previous).get("started_at") if previous else None
         if previous and not any((a.name, a.started_at) == (name, started_at) for a in lives):
-            lives = records_of(fencing.read(self, slug))
+            lives = [AgentRecord(**row) for row in fencing.archived_lives(self, slug, name, started_at)]
 
         def end(doc: dict[str, Any]) -> Any:
             current = {a.execution_id for a in occupants_of(doc).values() if a.name == name}
