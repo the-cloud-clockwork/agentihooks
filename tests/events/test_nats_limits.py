@@ -174,6 +174,7 @@ def test_bounded_bucket_conflict_updates_only_the_limits() -> None:
 @pytest.mark.parametrize("bucket,code", [(TIMERS, 10059), ("hub-github", 10058)])
 def test_other_provisioning_errors_are_raised(bucket: str, code: int) -> None:
     js = _limited_js(code)
+    js.stream_info.return_value.config.max_msgs_per_subject = 5
     with pytest.raises(APIError) as caught:
         asyncio.run(nats.provision_state(js, bucket))
     assert caught.value.err_code == code
