@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1542 · 2026-12-22
+
+### 2026-12-22 · fe7bdda4ed2a · direct commit · @Nestor Colt
+
+**Read a job behind the protected executor under its caller's name in every reader that decides a release, a gate or a requeue, and page job listings past one hundred rows.**
+
+This change ensures that every place deciding whether to release, gate, or requeue a job now reads that job's data through the protected executor while explicitly running as the original caller, rather than under an unintended or elevated identity, closing a gap where permission checks could be bypassed or misattributed. It also adds pagination to job listing queries so results beyond one hundred rows are fetched in pages instead of in one unbounded call, improving reliability and performance as job volumes grow, and preventing timeouts or excessive memory use on large listings.
+
+### 2026-12-22 · 826a10003a45 · direct commit · @Nestor Colt
+
+**Never copy a hive login with state-copy, and refuse a cutover that adds them before it writes anything**
+
+This change ensures that state-copy operations never duplicate a hive login, preventing accidental creation of conflicting or redundant login entries during routine copies. Additionally, if a cutover operation would introduce a hive login that doesn't already exist, the system now checks and refuses the operation before any writes occur, rather than partway through. This avoids leaving the system in an inconsistent or partially-updated state, making cutovers safer and failures easier to diagnose since they happen upfront instead of mid-process.
+
+### 2026-12-22 · 65862bec2896 · direct commit · @Nestor Colt
+
+**Let state-copy only add hive logins NATS lacks, and refuse while any login differs or only NATS holds it**
+
+This change tightens how state-copy syncs hive logins into NATS: instead of overwriting NATS with whatever hive has, it now only adds logins that NATS is missing, and refuses to proceed if any shared login has mismatched data or if a login exists only in NATS but not hive. This prevents accidental data loss or silent overwrites during sync, making the copy operation safer and more predictable when the two stores have diverged, at the cost of requiring manual resolution for conflicting or NATS-only entries rather than auto-fixing them.
+
 ## v2.17.1541 · 2026-12-22
 
 ### 2026-12-22 · 51acc3f48776 · direct commit · @Nestor Colt
