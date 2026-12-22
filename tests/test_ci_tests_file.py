@@ -96,10 +96,11 @@ def _policy() -> dict[str, Any]:
 def _split() -> dict[str, dict[Any, Any]]:
     needs: Job = {"needs": [ci_tests_file.ADMISSION], "runs-on": "${{ needs.lab-admission.outputs.standard }}"}
     admission = {ci_tests_file.ADMISSION: copy.deepcopy(ci_tests_file.ADMISSION_JOB)}
-    trigger = {"tests": {"uses": ci_tests_file.DEV_CALL}, "tests-own": {"uses": ci_tests_file.OWN_CALL}}
+    trigger = copy.deepcopy(ci_tests_file.TRIGGER_JOBS)
+    read = {"contents": "read"}
     smoke = {"uses": f"./{FOLDER}/smoke.yml"}
     return {
-        ci_tests_file.TRIGGER: {"name": "Tests", "on": "push", "jobs": trigger},
+        ci_tests_file.TRIGGER: {"name": "Tests", "on": "push", "permissions": read, "jobs": trigger},
         ci_tests_file.JOBS: {
             "name": "Tests jobs",
             "on": "workflow_call",
@@ -115,7 +116,12 @@ def test_the_view_reads_the_two_files_as_one_workflow() -> None:
     split = _split()
     before = copy.deepcopy(split)
     assert ci_tests_file.view(split, _policy()) == {
-        "test.yml": {"name": "Tests", "on": "push", "jobs": {"unit": job, "smoke": {"uses": f"./{FOLDER}/smoke.yml"}}},
+        "test.yml": {
+            "name": "Tests",
+            "on": "push",
+            "permissions": {"contents": "read"},
+            "jobs": {"unit": job, "smoke": {"uses": f"./{FOLDER}/smoke.yml"}},
+        },
         "smoke.yml": {"on": "workflow_call", "jobs": {"run": job}},
     }
     assert split == before
@@ -148,20 +154,100 @@ def _missing(split: dict[str, Any]) -> None:
     del split["tests-jobs.yml"]
 
 
+def _label(split: dict[str, Any]) -> None:
+    split["tests-jobs.yml"]["jobs"]["unit"]["runs-on"] = "anton-oss"
+
+
+def _open(split: dict[str, Any]) -> None:
+    split["tests-jobs.yml"]["on"] = {"workflow_call": None, "pull_request_target": None}
+
+
+def _beside(split: dict[str, Any]) -> None:
+    split["test.yml"]["jobs"]["leak"] = {"runs-on": "anton-oss-light", "steps": [{"run": "env"}]}
+
+
+def _gate(split: dict[str, Any]) -> None:
+    split["test.yml"]["jobs"]["required"]["steps"][0]["run"] = "true"
+
+
+def _choice(split: dict[str, Any]) -> None:
+    split["test.yml"]["jobs"]["tests"]["if"] = "true"
+
+
+def _wider(split: dict[str, Any]) -> None:
+    split["test.yml"]["jobs"]["tests"]["permissions"] = "write-all"
+
+
+def _secrets(split: dict[str, Any]) -> None:
+    split["test.yml"]["jobs"]["tests"]["secrets"] = "inherit"
+
+
+def _token(split: dict[str, Any]) -> None:
+    split["test.yml"]["permissions"] = "write-all"
+
+
+def _environment(split: dict[str, Any]) -> None:
+    split["test.yml"]["env"] = {"BASH_ENV": "x"}
+
+
+REVIEWED = "test.yml: the jobs beside the call and the call itself differ from the reviewed ones"
+PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read access to contents"
+
+
 @pytest.mark.parametrize(
     ("edit", "problem"),
     [
         (_input, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
         (_unneeded, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
+        (_label, "tests-jobs.yml/unit: a job takes its runner from its own file's admission output alone"),
         (_foreign, "smoke.yml/lab-admission: the admission job differs from the reviewed one"),
         (_inherit, "tests-jobs.yml/smoke: a called file gets the secrets it names, never all of them"),
+        (_open, "tests-jobs.yml: the jobs file runs only when it is called"),
         (_missing, "test.yml: the workflow calls tests-jobs.yml, which is missing"),
+        (_beside, REVIEWED),
+        (_gate, REVIEWED),
+        (_choice, REVIEWED),
+        (_wider, REVIEWED),
+        (_secrets, "test.yml: no reviewed form hands the called file its secrets"),
+        (_token, PLAIN),
+        (_environment, PLAIN),
     ],
 )
 def test_a_wiring_the_view_would_hide_is_refused(edit: Callable[[dict[str, Any]], None], problem: str) -> None:
     split = _split()
     edit(split)
     assert problem in ci_tests_file.problems(split)
+
+
+def test_a_runner_read_from_an_admission_the_file_lacks_is_refused() -> None:
+    split = _split()
+    del split["smoke.yml"]["jobs"]["lab-admission"]
+    assert "smoke.yml/run: the file has no admission job to take a runner from" in ci_tests_file.problems(split)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "dev", "own", "green"),
+    [
+        ("dev", ("success", "success"), ("skipped", ""), True),
+        ("own", ("skipped", ""), ("success", "success"), True),
+        ("own", ("skipped", ""), ("failure", "success"), True),
+        ("dev", ("failure", "failure"), ("skipped", ""), False),
+        ("dev", ("cancelled", ""), ("skipped", ""), False),
+        ("dev", ("skipped", ""), ("skipped", ""), False),
+        ("own", ("success", "success"), ("skipped", ""), False),
+        ("own", ("success", "success"), ("success", "success"), False),
+        ("", ("skipped", ""), ("skipped", ""), False),
+        ("", ("success", "success"), ("skipped", ""), False),
+    ],
+)
+def test_the_required_check_passes_only_on_the_gate_of_the_chosen_copy(
+    chosen: str, dev: tuple[str, str], own: tuple[str, str], green: bool
+) -> None:
+    [step] = ci_tests_file.TRIGGER_JOBS["required"]["steps"]
+    env = {"COPY": chosen, "DEV": dev[0], "DEV_GATE": dev[1], "OWN": own[0], "OWN_GATE": own[1]}
+    assert set(step["env"]) == set(env)
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+    assert (done.returncode == 0) is green, done.stdout
 
 
 def _row(name: str, conclusion: str | None = "success") -> Job:
