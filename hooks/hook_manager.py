@@ -716,6 +716,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     master_checkpoints.prompt(payload, typed)
+    _keep_going(payload, typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -1266,6 +1267,20 @@ def _master_coding(payload: dict, typed: bool) -> None:
             inject_context(master_coding.NOTICES[state], also_log=False, skip_compression=True, kind="alert")
     except Exception as e:
         log("master coding window failed", {"error": str(e)})
+
+
+def _keep_going(payload: dict[str, Any], typed: bool) -> None:
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.common import inject_context
+        from hooks.context.keep_going import notice
+
+        text = notice(payload, typed)
+        if text:
+            inject_context(text, also_log=False, skip_compression=True, kind="alert")
+    except Exception as e:
+        log("keep going failed", {"error": str(e)})
 
 
 def _operator_question(payload: dict) -> str:
