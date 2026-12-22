@@ -1,0 +1,411 @@
+name: Lab jobs
+
+on:
+  workflow_call:
+    inputs:
+      job:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+        default: ''
+      release:
+        type: string
+        required: false
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow == 'Lab jobs' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('lab-jobs-{0}', github.run_id) }}
+  queue: ${{ github.workflow == 'Lab jobs' && 'max' || 'single' }}
+
+jobs:
+  lab-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.admit.outputs.light }}
+      standard: ${{ steps.admit.outputs.standard }}
+      batch: ${{ steps.admit.outputs.batch }}
+    steps:
+      - name: Read the protected admission policy
+        uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: dev
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/ci_lab_admission.py
+            /scripts/ci_runner_trust.py
+            /scripts/ci_tests_file.py
+            /.github/workflows/trusted-actors.json
+          sparse-checkout-cone-mode: false
+      - name: Decide the runners from the run's own context
+        id: admit
+        env:
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          LOADED: ${{ job.workflow_sha }}
+        run: python3 -m scripts.ci_lab_admission
+
+  unknown:
+    if: ${{ !contains(fromJSON('["audit","changelog","grade","ledger-equivalence","prune","queue-evidence","raise"]'), inputs.job) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Refuse a call that names no job of this file
+        env:
+          JOB: ${{ inputs.job }}
+        run: |
+          echo "::error::lab-jobs.yml holds no job named $JOB"
+          exit 1
+
+  audit:
+    needs: lab-admission
+    if: inputs.job == 'audit'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install workflow parser
+        run: python -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+      - name: Mint the TCC Main CI audit token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
+          permission-members: read
+          permission-organization-administration: read
+      - name: List collaborators and installed apps against protected approvals
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python -m scripts.ci_access_audit --repo "$GITHUB_REPOSITORY"
+      - name: Notify the operator of unapproved or unreadable access
+        if: ${{ always() }}
+        run: |
+          if [[ ! -f access-alert.txt ]]; then
+            printf '%s\n' "GitHub access audit could not complete for $GITHUB_REPOSITORY; inspect this run." > access-alert.txt
+          fi
+          if [[ -s access-alert.txt ]]; then
+            curl --fail --silent --show-error \
+              -H 'Title: GitHub runner access requires approval' \
+              -H 'Priority: high' \
+              --data-binary @access-alert.txt \
+              'https://ntfy.homeofanton.com/anton-alerts'
+          fi
+      - name: Preserve complete access inventory
+        if: ${{ always() }}
+        uses: ./.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: runner-access-inventory
+          path: access-report.json
+          if-no-files-found: error
+          retention-days: 90
+
+  prune:
+    needs: lab-admission
+    if: inputs.job == 'prune'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Mint the artifact pruning token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          app-id: ${{ secrets.AGENTICORE_APP_ID }}
+          private-key: ${{ secrets.AGENTICORE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: write
+          permission-metadata: read
+          permission-pull-requests: read
+      - name: Delete expired and superseded artifacts in private repositories
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python -m scripts.ci_storage --owner "$GITHUB_REPOSITORY_OWNER" --apply
+      - name: Keep the storage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: actions-storage-report
+          path: storage-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  changelog:
+    needs: lab-admission
+    if: inputs.job == 'changelog'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: ./.github/actions/retry-download
+        with:
+          name: changelog-section
+          path: ${{ runner.temp }}
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          verify: test -s "$RUNNER_TEMP/section.md"
+
+      - name: Insert the release into the changelog branch
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          write() {
+            local parent blob tree commit
+            parent=$(gh api "$repo/git/matching-refs/heads/changelog" --jq '.[] | select(.ref == "refs/heads/changelog") | .object.sha') || return 1
+            : > "$RUNNER_TEMP/RELEASES.md"
+            if [[ -n "$parent" ]]; then
+              gh api -H 'Accept: application/vnd.github.raw' "$repo/contents/RELEASES.md?ref=$parent" > "$RUNNER_TEMP/RELEASES.md" || return 1
+            fi
+            cp "$RUNNER_TEMP/RELEASES.md" "$RUNNER_TEMP/RELEASES.before"
+            python -m scripts.release_changelog insert "$RUNNER_TEMP/section.md" "$RUNNER_TEMP/RELEASES.md" || return 1
+            if [[ -n "$parent" ]] && cmp -s "$RUNNER_TEMP/RELEASES.before" "$RUNNER_TEMP/RELEASES.md"; then
+              return 0
+            fi
+            blob=$(python -c 'import base64, json, sys; print(json.dumps({"content": base64.b64encode(open(sys.argv[1], "rb").read()).decode(), "encoding": "base64"}))' "$RUNNER_TEMP/RELEASES.md" \
+              | gh api "$repo/git/blobs" --input - --jq .sha) || return 1
+            tree=$(python -c 'import json, sys; print(json.dumps({"tree": [{"path": "RELEASES.md", "mode": "100644", "type": "blob", "sha": sys.argv[1]}]}))' "$blob" \
+              | gh api "$repo/git/trees" --input - --jq .sha) || return 1
+            commit=$(python -c 'import json, sys; print(json.dumps({"message": sys.argv[1], "tree": sys.argv[2], "parents": sys.argv[3:]}))' "Explain the changes of $TAG" "$tree" ${parent:+"$parent"} \
+              | gh api "$repo/git/commits" --input - --jq .sha) || return 1
+            if [[ -n "$parent" ]]; then
+              gh api -X PATCH "$repo/git/refs/heads/changelog" -f "sha=$commit" -F force=false >/dev/null
+            else
+              gh api "$repo/git/refs" -f ref=refs/heads/changelog -f "sha=$commit" >/dev/null
+            fi
+          }
+          for attempt in 1 2 3 4 5; do
+            if write; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Add the explanations to the release notes
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          if ! grep -qx '## Change explanations' "$RUNNER_TEMP/notes.md"; then
+            { printf '\n## Change explanations\n\n'; tail -n +2 "$RUNNER_TEMP/section.md"; } >> "$RUNNER_TEMP/notes.md"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+  raise:
+    needs: lab-admission
+    if: inputs.job == 'raise'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Read the release to raise
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.release || github.event.release.tag_name }}
+        run: |
+          release="${REQUESTED:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
+          echo "tag=$release" >> "$GITHUB_OUTPUT"
+
+      - name: Mint the antoncore App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: antoncore
+          permission-metadata: read
+          permission-actions: read
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Raise the automation VM release and merge green raises in antoncore dev
+        uses: actions/github-script@v7
+        env:
+          RELEASE: ${{ steps.release.outputs.tag }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const raise = require('./.github/scripts/vm_release.cjs');
+            await raise({ github, core, release: process.env.RELEASE });
+
+  grade:
+    needs: lab-admission
+    if: inputs.job == 'grade'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 1
+          sparse-checkout: |
+            /.github/workflows/
+            /scripts/__init__.py
+            /scripts/gh_config.py
+            /scripts/ci_branch_lanes.py
+            /.github/ci-tools/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install workflow parser
+        run: python -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+
+      - name: Fetch the head as data
+        run: git fetch --no-tags --depth 1 origin "$GITHUB_SHA"
+
+      - name: Refuse branch only workflows off the shared hosted lanes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.ci_branch_lanes --head "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+
+  ledger-equivalence:
+    needs: lab-admission
+    if: inputs.job == 'ledger-equivalence'
+    runs-on: ${{ needs.lab-admission.outputs.standard }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+          fetch-depth: 2
+      - name: Select the dev parent of the tested merge
+        id: comparison-base
+        run: echo "sha=$(git -C head rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          path: base
+          ref: ${{ steps.comparison-base.outputs.sha }}
+      - name: Pick the protected grader
+        run: |
+          if [[ -f base/tests/swarm_ledger/equivalence.sh ]]; then
+            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
+          else
+            echo "::warning::The base predates the protected equivalence grader; the head copy grades this run."
+            echo "GRADER=$PWD/head" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: '0.12.23'
+          enable-cache: false
+      - name: Install dependencies
+        env:
+          UV_CONSTRAINT: head/.github/test-constraints.txt
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
+      - name: Plant a dropped checkbox update and a dropped chat recipient in copies of head
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" plant
+      - name: Replay and compare base, head and the planted checkbox fault
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" store
+      - name: Install the page replay browser
+        timeout-minutes: 6
+        uses: ./base/.github/actions/browser-cache
+      - name: Replay and compare base, head and the planted chat fault pages
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" page
+      - uses: ./head/.github/actions/retry-upload
+        if: always()
+        with:
+          after-cancel: true
+          name: ledger-equivalence
+          path: |
+            base.json
+            head.json
+            fault.json
+            base-page.json
+            head-page.json
+            fault-page.json
+          retention-days: 7
+
+  queue-evidence:
+    needs: lab-admission
+    if: inputs.job == 'queue-evidence'
+    runs-on: ${{ needs.lab-admission.outputs.light }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest plugins
+        run: pip install --constraint .github/test-requirements.lock --constraint .github/test-constraints.txt pytest==9.1.1 pytest-xdist==3.8.0
+      - name: Plant a completed test beside a slow test
+        run: |
+          mkdir -p "$RUNNER_TEMP/queue-evidence"
+          cat > "$RUNNER_TEMP/queue-evidence/test_slow.py" <<'PY'
+          import ctypes
+          import time
+          def test_completed():
+              started = time.process_time()
+              while time.process_time() - started < 0.05:
+                  pass
+          def test_slow():
+              while True:
+                  ctypes.PyDLL(None).sleep(1200)
+          def test_slow_again():
+              while True:
+                  ctypes.PyDLL(None).sleep(1200)
+          PY
+      - name: Kill the planted leg with the unchanged step timeout
+        id: planted
+        timeout-minutes: 12
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          CI_LEG_EVIDENCE: ${{ runner.temp }}/queue-evidence/leg-evidence
+        working-directory: ${{ runner.temp }}/queue-evidence
+        run: |
+          export CI_LEG_CAPTURE_DEADLINE="$(python -c 'import time; print(time.monotonic() + 660)')"
+          python - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          deadline = float(os.environ['CI_LEG_CAPTURE_DEADLINE'])
+          Path('step-clock.json').write_text(json.dumps({'started': deadline - 660, 'deadline': deadline}))
+          PYCODE
+          sleep 70
+          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p tests.ci_leg_evidence --cpu-path cpu.json
+      - name: Upload the killed leg evidence
+        if: always()
+        uses: ./.github/actions/retry-upload
+        with:
+          name: killed-queue-leg
+          path: ${{ runner.temp }}/queue-evidence
+          after-cancel: 'true'
+          if-no-files-found: error
+          retention-days: 14
