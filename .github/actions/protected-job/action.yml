@@ -59,7 +59,7 @@ runs:
   using: composite
   steps:
   - name: Refuse a job no composite carries
-    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","coverage-stability/compare","hive-worker/contracts","hive-worker/kind","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
+    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","coverage-stability/compare","executor-verdicts/probe","hive-worker/contracts","hive-worker/kind","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","test-leaks/followup","test-leaks/one-process","test/docs","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
     shell: bash
     env:
       JOB: ${{ fromJSON(inputs.context).job }}
@@ -96,6 +96,11 @@ runs:
     uses: ./source/.github/jobs/coverage-stability/compare
     with:
       context: ${{ inputs.context }}
+  - id: job_executor_verdicts_probe
+    if: ${{ fromJSON(inputs.context).job == 'executor-verdicts/probe' }}
+    uses: ./source/.github/jobs/executor-verdicts/probe
+    with:
+      context: ${{ inputs.context }}
   - id: job_hive_worker_contracts
     if: ${{ fromJSON(inputs.context).job == 'hive-worker/contracts' }}
     uses: ./source/.github/jobs/hive-worker/contracts
@@ -129,6 +134,11 @@ runs:
   - id: job_test_leaks_one_process
     if: ${{ fromJSON(inputs.context).job == 'test-leaks/one-process' }}
     uses: ./source/.github/jobs/test-leaks/one-process
+    with:
+      context: ${{ inputs.context }}
+  - id: job_test_docs
+    if: ${{ fromJSON(inputs.context).job == 'test/docs' }}
+    uses: ./source/.github/jobs/test/docs
     with:
       context: ${{ inputs.context }}
   - id: job_worker_resources_measure

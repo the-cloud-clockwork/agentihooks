@@ -3359,53 +3359,16 @@ jobs:
   docs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['docs'] != true }}
     needs: [admission, lab-verdict]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
-    timeout-minutes: 10
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Select docs build
-        if: ${{ !cancelled() }}
-        id: docs
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'origin/dev' || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || inputs.base }}
-        run: |
-          git diff --name-only "$BASE"...HEAD -- docs index.md _config.yml assets .github/workflows/test.yml > "$RUNNER_TEMP/docs-changes"
-          if [[ -s "$RUNNER_TEMP/docs-changes" ]]; then echo "build=true" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Build docs with Jekyll
-        if: ${{ !cancelled() && steps.docs.outputs.build == 'true' }}
-        env:
-          INPUT_SOURCE: ./
-          INPUT_DESTINATION: ./_site
-          INPUT_FUTURE: 'false'
-          INPUT_VERBOSE: 'true'
-          INPUT_BUILD_REVISION: ${{ github.sha }}
-          INPUT_TOKEN: ''
-        run: |
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE:/github/workspace" \
-            --env GITHUB_WORKSPACE=/github/workspace \
-            --env GITHUB_REPOSITORY \
-            --env INPUT_SOURCE --env INPUT_DESTINATION \
-            --env INPUT_FUTURE --env INPUT_VERBOSE \
-            --env INPUT_BUILD_REVISION --env INPUT_TOKEN \
-            ghcr.io/actions/jekyll-build-pages:v1.0.13
-
-      - name: Retain the rendered documentation
-        if: ${{ !cancelled() && steps.docs.outputs.build == 'true' }}
-        uses: ./.github/actions/retry-upload
-        with:
-          name: documentation-site
-          path: _site/
-          retention-days: 7
-          if-no-files-found: error
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "test/docs", "minutes": 10, "inputs": ${{ toJSON(inputs) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   lint:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && github.event_name != 'push' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['lint'] != true }}

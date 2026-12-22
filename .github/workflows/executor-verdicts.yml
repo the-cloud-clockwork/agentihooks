@@ -1,0 +1,89 @@
+name: Executor verdicts
+
+on:
+  push:
+    branches: [master-323133-1650-5]
+    paths:
+      - .github/workflows/executor-verdicts.yml
+      - .github/jobs/executor-verdicts/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
+
+jobs:
+  direct-pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'true'
+
+  direct-fail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'false'
+
+  direct-timeout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: sleep 600
+
+  direct-skip:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'true'
+
+  carried-pass:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "executor-verdicts/probe", "minutes": 1, "mode": "pass"}'
+    secrets: &app
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  carried-fail:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "executor-verdicts/probe", "minutes": 1, "mode": "fail"}'
+    secrets: *app
+
+  carried-timeout:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "executor-verdicts/probe", "minutes": 1, "mode": "slow"}'
+    secrets: *app
+
+  carried-skip:
+    if: github.event_name == 'merge_group'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "executor-verdicts/probe", "minutes": 1, "mode": "pass"}'
+    secrets: *app
+
+  compare:
+    needs: [direct-pass, direct-fail, direct-timeout, direct-skip, carried-pass, carried-fail, carried-timeout, carried-skip]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Compare each carried result with the direct one
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<< "$NEEDS"
+          jq -e '. as $n | all("pass", "fail", "timeout", "skip"; $n["direct-" + .].result == $n["carried-" + .].result)' <<< "$NEEDS"

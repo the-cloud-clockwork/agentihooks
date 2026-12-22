@@ -1,0 +1,15 @@
+name: Carried job executor-verdicts/probe
+description: Ends as its context asks, to compare a carried job's result with a direct job's.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: End as asked
+      shell: bash -e {0}
+      env:
+        MODE: ${{ fromJSON(inputs.context).mode }}
+      run: |
+        if [[ "$MODE" == slow ]]; then sleep 600; fi
+        [[ "$MODE" == pass ]]
