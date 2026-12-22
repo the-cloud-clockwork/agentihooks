@@ -24,6 +24,7 @@ STATES = {"pr": "in a pull request"}
 BUSY = frozenset({"claimed", "pr"})
 MINUTE_MS = 60_000
 TASKS = "/tasks"
+IDS = "ids"
 
 
 @dataclass(frozen=True)
@@ -60,19 +61,21 @@ def verdict(task: dict[str, Any], seen: View) -> str:
 
 
 def known(name: str, seen: View) -> bool:
-    """Whether a target names a plan node, a lane or kind selector, or a freeze or focus record."""
+    """Whether a target names a plan node, a lane or kind selector, a list of task ids, or a freeze or focus record."""
     selector, _, value = name.partition(":")
     records: list[dict[str, Any]] = seen.doc.get("freezes") or []
     return (
-        bool(selector in freeze.SELECTORS and value)
+        bool((selector in freeze.SELECTORS or selector == IDS) and value)
         or name in seen.graph
         or any(record["target"] == name for record in records)
     )
 
 
 def under(name: str, seen: View) -> list[dict[str, Any]]:
-    """Every task a freeze or focus on the target covers."""
+    """Every task a freeze or focus on the target covers, or every task ``ids:<id>,<id>`` names that exists."""
     selector, _, value = name.partition(":")
+    if selector == IDS:
+        return [seen.rows[task_id] for task_id in value.split(",") if task_id in seen.rows]
     if selector in freeze.SELECTORS and value:
         return [task for task in seen.doc["tasks"] if freeze.SELECTORS[selector](task) == value]
     return seen.covered.get(name, [])

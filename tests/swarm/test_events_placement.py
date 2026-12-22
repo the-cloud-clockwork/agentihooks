@@ -322,7 +322,8 @@ def test_root_waiting_counts_only_claimable_tasks_the_root_hive_alone_takes_and_
         task("laneless", workstation=True, lane=""),
         task("elsewhere", workstation=True, hive="hive-b"),
     ]
-    assert readiness.root_waiting(snapshot(doc(rows), claimed=["claimed"]), lambda: ["headed"]) == 3
+    found = readiness.root_waiting(snapshot(doc(rows), claimed=["claimed"]), lambda: ["headed"])
+    assert found == ["desk", "root", "headed"]
 
 
 def _capped(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caps: dict[str, int]) -> None:
