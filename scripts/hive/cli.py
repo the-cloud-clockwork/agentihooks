@@ -1,4 +1,4 @@
-"""agentihooks hive add|invite|scope|create|refresh|revoke|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
+"""agentihooks hive add|invite|scope|create|refresh|revoke|end-logins|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
 
 import argparse
 import contextlib
@@ -19,6 +19,7 @@ from scripts.hive import auth, bundle_origin, registry, server
 from scripts.swarm_ledger import ledger_ca, ledger_link
 
 LOCK_FILE = "hive.lock"
+RETIRES = ("revoke", "end-logins", "remove", "drain", "holders", "prune-credentials", "settle-stores")
 START_PAUSE_CAP_S = 10.0
 
 if TYPE_CHECKING:
@@ -269,6 +270,11 @@ def _retire(args: argparse.Namespace) -> str:
         unlisted = _unlist(member)
         bus, _ = nats_grant.retire(redis, _signer(), member, lambda: _revoke_member(redis, member))
         return "\n".join([*unlisted, *bus, f"revoked {member}"])
+    if args.command == "end-logins":
+        from scripts.hive import nats_grant
+
+        redis = redis_client()
+        return nats_grant.end_logins(redis, _signer(), _ending(redis, args.id), args.until)
     if args.command == "drain":
         return _drain(args.wait)
     if args.command == "holders":
@@ -497,6 +503,11 @@ def _parser() -> argparse.ArgumentParser:
     joined.add_argument("invite", type=Path, help="private member invite file shared with Kubernetes workers")
     sub.add_parser("refresh", help="Mint a new Redis credential for this hive through its hive endpoint")
     sub.add_parser("revoke", help="Delete a member's ledger credential and Redis user").add_argument("id")
+    ended = sub.add_parser("end-logins", help="End a member's earlier bus logins without retiring it")
+    ended.add_argument("id", help="member id or name")
+    ended.add_argument(
+        "--until", type=int, required=True, metavar="UNIXTIME", help="end every bus login signed up to this second"
+    )
     sub.add_parser("holders", help="Write the holder record of every member minted before holder records")
     pruned = sub.add_parser(
         "prune-credentials", help="Count, and with --apply remove, the dead records of the Redis hive credential store"
@@ -829,7 +840,7 @@ def _run(args: argparse.Namespace) -> int:
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the Redis credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
-        elif args.command in ("revoke", "remove", "drain", "holders", "prune-credentials", "settle-stores"):
+        elif args.command in RETIRES:
             print(_retire(args))
         elif args.command in ("run", "install"):
             return _daemon(args.command)
