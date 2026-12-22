@@ -247,6 +247,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read dev push manifest artifacts; the App needs checks write, contents write and actions read |
 | `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
+| `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
 | `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>` |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
@@ -4322,6 +4323,42 @@ python -m scripts.ci_lab verdict-expiry --clear
 With no flag it writes nothing. `--apply` gives every entry of the two kinds with no expiry seven days from
 that moment; a rerun renews none. `--clear` takes the expiry off every entry of the two kinds that still
 exists, those stored with it included. The command reads `CI_LAB_REDIS_URL` or `--redis`.
+
+### Keep the index on the bus
+
+With `CI_LAB_VERDICTS_ON_BUS=true` the scheduler and the `audit` command read and write the index in two NATS key
+value buckets. With any other value nothing changes: the index is the Redis keys above and no bucket is opened.
+
+| Bucket | Kinds | Life | Cap |
+|---|---|---|---|
+| `ci-lab-verdicts` | `static`, `test` | The bucket's maximum age, seven days from the write | 512 MiB |
+| `ci-lab-verdicts-kept` | every other kind | No age | 128 MiB |
+
+An entry's key is `<kind>.<key>` and its value the same JSON as on Redis. The disabled set and the unfiled record stay
+on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put indexes it.
+
+A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
+about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
+one: with it, writes would also look for pages of large values, which verdicts never have.
+
+The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
+exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
+
+```bash
+AGENTIHOOKS_BUS=nats AGENTIHOOKS_BUS_REPLICAS=3 python -m scripts.ci_lab verdict-buckets
+# ci-lab-verdicts: created
+# ci-lab-verdicts-kept: created
+```
+
+A grade's verdicts are read together before the grade is written, 32 exact reads at a time. `get_many` is not used: for
+more than 256 keys it reads every entry of the bucket, which timed out on 561,440 entries.
+
+When the bus does not answer, no verdict counts as missing. A head that was starting stays in the waiting set with
+`holding <head>: verdict index: ...` and starts on a later pass, and a verdict that cannot be written ends its pass, as
+a Redis error does.
+
+`reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
+seven more days.
 
 ### Disable and enable a kind
 
