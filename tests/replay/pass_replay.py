@@ -23,6 +23,7 @@ class Waits:
         self.reset()
 
     def reset(self):
+        self.requests = 0
         self.seconds, self.calls, self.slow, self.costs = 0.0, collections.Counter(), [], collections.Counter()
 
     def wrap(self, owner, name, label):
@@ -69,6 +70,15 @@ def watch_the_stores():
     for name in ("scan", "watch"):
         WAITS.wrap(RecordStore, name, lambda args, name=name: name)
     WAITS.wrap(StoreClient, "_gate", lambda args: "gate")
+    from nats.aio.client import Client
+
+    request = Client.request
+
+    async def counted(self, *args, **kwargs):
+        WAITS.requests += 1
+        return await request(self, *args, **kwargs)
+
+    Client.request = counted
 
 
 def say(kind, **row):
@@ -149,6 +159,7 @@ def passes(side, store, agents):
             cpu_s=round(cpu, 2),
             store_s=round(WAITS.seconds, 3),
             waits=sum(WAITS.calls.values()),
+            requests=WAITS.requests,
             calls=WAITS.calls.most_common(25),
             slowest=sorted(WAITS.slow, reverse=True)[:8],
             costs=[(kind, round(took, 3), WAITS.calls[kind]) for kind, took in WAITS.costs.most_common(8)],
