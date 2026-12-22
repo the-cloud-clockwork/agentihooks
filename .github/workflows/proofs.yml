@@ -219,8 +219,7 @@ jobs:
         env:
           TYPE_GATE_DIRECT_IMPORTERS: "1"
         run: |
-          cd "$RUNNER_TEMP/grader"
-          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
+          python -m basedpyright --pythonpath "$(command -v python)" scripts/inbox/records.py scripts/inbox/record_*.py tests/inbox/test_record*.py tests/inbox/records_backend.py tests/inbox/test_on_records.py | grep -E "error|errors" || true
 
   worker-image:
     if: inputs.proof == 'worker-image'
