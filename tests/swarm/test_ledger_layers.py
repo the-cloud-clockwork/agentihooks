@@ -116,3 +116,9 @@ def test_a_swarm_gets_the_active_check_at_creation_only_when_asked(env: Any, fla
 def test_reading_the_check_names_on_and_off(swarm: Any, checks: dict[str, bool]) -> None:
     checks["demo"] = True
     assert [ledger_layers.reading(swarm[1], slug) for slug in ("demo", "other")] == ["on", "off"]
+
+
+def test_a_swarm_without_a_record_is_not_running_off_home(swarm: Any) -> None:
+    store, ledger = swarm
+    ledger.binned = lambda slug: True
+    assert [ledger_layers.running_off_home(store, ledger, slug) for slug in ("demo", "no-such")] == [True, False]

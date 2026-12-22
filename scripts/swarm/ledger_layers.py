@@ -36,4 +36,7 @@ def set_active(store: Any, ledger: Any, slug: str, values: list[bool]) -> None:
 
 
 def running_off_home(store: Any, ledger: Any, slug: str) -> bool:
-    return store.config(slug).state != "stopped" and ledger.binned(slug)
+    try:
+        return store.config(slug).state != "stopped" and ledger.binned(slug)
+    except SwarmError:
+        return False
