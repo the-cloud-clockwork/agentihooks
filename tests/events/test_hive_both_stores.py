@@ -512,8 +512,8 @@ def test_a_reading_nats_does_not_answer_counts_for_nothing_and_none_answered_sto
     flaky: Any = Silent(target, silent, True)
     listed = {**BOTH, state.BUS_BUCKETS_ENV: RECORDS}
     assert state_copy.cutover([RECORDS], redis, flaky, listed, "") == code
-    said = f"{RECORDS}: same; redis keys 1, nats keys 1, readings 4\n"
-    assert (said if not code else f"{RECORDS}: cannot be read; none of 31 readings was answered\n") in capsys.readouterr().out
+    said = "cannot be read; none of 31 readings was answered" if code else "same; redis keys 1, nats keys 1, readings 4"
+    assert f"{RECORDS}: {said}\n" in capsys.readouterr().out
 
 
 @pytest.mark.feature("fleet-state-cutover")
