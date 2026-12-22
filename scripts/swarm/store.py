@@ -10,7 +10,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
-from scripts.inbox.store import ENDING, InboxStore
+from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
@@ -962,6 +962,7 @@ class RedisStore:
                 *sorted(own),
                 *seats,
                 self.seats.seat_index(slug),
+                self.seats.unsettled_key(slug),
                 self.memory.learned_index(slug),
                 self.culture.key(slug),
             ]
@@ -1116,10 +1117,10 @@ def _dump_batch(
 
 def _inbox_group(mail: InboxStore, address: str) -> tuple[list[str], dict[str, list[str]]]:
     """The keys of one inbox address, its items and journal, with its checks in the shared waiting, indexed,
-    open-indexed and wake sets, so one script reads them together."""
+    open-indexed, reopened exits and wake sets, so one script reads them together."""
     keys, _ = mail.keys_at([address])
     item = mail.key("item", "")
-    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed")}
+    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed", REOPENED_EXITS)}
     sets[mail.key("wake-outbox")] = [key.removeprefix(item) for key in keys if key.startswith(item)]
     return keys, sets
 

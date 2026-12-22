@@ -692,7 +692,7 @@ class InboxStore:
 
     def keys_at(self, addresses: list[str]) -> tuple[list[str], dict[str, list[str]]]:
         """The keys of the given addresses, their items and their histories, their receipts journals, and those
-        addresses' memberships in the shared waiting, indexed and wake sets, read by name with no scan."""
+        addresses' memberships in the shared waiting, indexed, reopened exits and wake sets, read by name with no scan."""
         keys, wake_ids = [], []
         wake = self.key("wake-outbox")
         for address in addresses:
@@ -705,7 +705,7 @@ class InboxStore:
             keys += self.pool.keys_of(address) + self._journal_keys(address)
         members = {
             self.key(shared): [a for a in addresses if self.redis.sismember(self.key(shared), a)]
-            for shared in ("waiting", "indexed", "open-indexed")
+            for shared in ("waiting", "indexed", "open-indexed", REOPENED_EXITS)
         }
         members[wake] = wake_ids
         return keys, {key: found for key, found in members.items() if found}
