@@ -207,10 +207,11 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    path = "heads" if changed == "heads" else f"numeric.{changed}"
     message = (
         "quota placement authority changed"
         if changed in {"config", "panic"}
-        else "quota inputs changed while computing"
+        else f"quota inputs changed while computing: {path}"
     )
     with pytest.raises(RevisionConflict, match=f"^{message}$"):
         quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
@@ -555,3 +556,58 @@ def test_quota_authority_ignores_reading_time_and_pending_raise_but_not_real_cha
     else:
         moved = found(later, 3, 32)
     assert quota_path.snapshot_authority(moved) != quota_path.snapshot_authority(first)
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = replace(CODEX_READING, harness="claude", name="other", state="CLOSED", cap=None)
+    first: dict[str, Any] = {
+        "observations": [capacity.record(CODEX_READING), capacity.record(other)],
+        "seats": [{"harness": "codex", "account": "gone", "sessions": 0}],
+        "requirements": {"eng": [["claude"], ["codex"]]},
+        "warned": [["claude", "a", "week"], ["codex", "b", "week"]],
+        "busy": {"eng": 1, "ci": 0},
+    }
+    second = copy.deepcopy(first)
+    second["observations"] = [
+        capacity.record(replace(other, state="OPEN", cap=2)),
+        capacity.record(replace(CODEX_READING, sessions=1, week_left=59.0)),
+    ]
+    second["seats"] = []
+    second["requirements"]["eng"][1] = ["secret text"]
+    second["warned"].reverse()
+    second["busy"]["ci"] = 2
+    parent.state["numeric"] = first
+
+    assert quota_path.differing(first, copy.deepcopy(first)) == []
+    assert quota_path.differing([first["busy"]], [second["busy"], 3]) == ["0.ci 0 to 2", "1 added"]
+    assert quota_path.differing(
+        {"observations": first["observations"]}, {"observations": first["observations"][::-1]}
+    ) == ["observations order"]
+
+    def run(*args: Any) -> Any:
+        parent.state["numeric"] = second
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    with pytest.raises(RevisionConflict) as conflict:
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert str(conflict.value) == "quota inputs changed while computing: " + "; ".join(
+        [
+            "numeric.busy.ci 0 to 2",
+            "numeric.observations.claude other.cap None to 2",
+            "numeric.observations.claude other.state",
+            "numeric.observations.codex nestorcolt_gmail_personal.sessions 0 to 1",
+            "numeric.observations.codex nestorcolt_gmail_personal.week_left 60.0 to 59.0",
+            "numeric.requirements.eng.1.0",
+            "numeric.seats.codex gone removed",
+            "numeric.warned.0.0",
+            "numeric.warned.0.1",
+            "numeric.warned.1.0",
+            "numeric.warned.1.1",
+        ]
+    )
+    assert "apply" not in parent.events
