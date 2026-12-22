@@ -59,6 +59,71 @@ ADMISSION_JOB: Workflow = {
 }
 
 
+CALLED: Workflow = {
+    "needs": "choose",
+    "permissions": {"actions": "write", "contents": "read"},
+    "with": {"gate_plant": "${{ inputs.gate_plant || false }}", "base": "${{ inputs.base || '' }}"},
+}
+TRIGGER_JOBS: dict[str, Workflow] = {
+    "choose": {
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 5,
+        "permissions": {"actions": "read", "contents": "read"},
+        "outputs": {"copy": "${{ steps.choose.outputs.copy }}"},
+        "steps": [
+            {
+                "uses": "actions/checkout@v4",
+                "with": {
+                    "ref": "${{ github.sha }}",
+                    "persist-credentials": False,
+                    "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_tests_file.py\n",
+                    "sparse-checkout-cone-mode": False,
+                },
+            },
+            {
+                "name": "Use dev's copy of the jobs only when the graded commit holds the same one",
+                "id": "choose",
+                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "run": (
+                    'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"\n'
+                    'python3 -m scripts.ci_tests_file --graded "$GITHUB_SHA" --run "$RUNNER_TEMP/run.json"\n'
+                ),
+            },
+        ],
+    },
+    "tests": {**CALLED, "if": "needs.choose.outputs.copy == 'dev'", "uses": DEV_CALL},
+    "tests-own": {**CALLED, "name": "tests", "if": "needs.choose.outputs.copy == 'own'", "uses": OWN_CALL},
+    "required": {
+        "name": "Gate — Required",
+        "needs": ["choose", "tests", "tests-own"],
+        "if": "${{ always() }}",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 5,
+        "steps": [
+            {
+                "name": "Require the gate of the one copy this run chose",
+                "env": {
+                    "COPY": "${{ needs.choose.outputs.copy }}",
+                    "DEV": "${{ needs.tests.result }}",
+                    "DEV_GATE": "${{ needs.tests.outputs.gate }}",
+                    "OWN": "${{ needs.tests-own.result }}",
+                    "OWN_GATE": "${{ needs.tests-own.outputs.gate }}",
+                },
+                "run": (
+                    'echo "copy=$COPY dev=$DEV/$DEV_GATE own=$OWN/$OWN_GATE"\n'
+                    'case "$COPY" in\n'
+                    '  dev) [[ "$DEV_GATE" == success && "$OWN" == skipped ]] ;;\n'
+                    '  own) [[ "$OWN_GATE" == success && "$DEV" == skipped ]] ;;\n'
+                    "  *) false ;;\n"
+                    'esac || { echo "::error::The Tests jobs this commit must pass did not pass."; exit 1; }\n'
+                ),
+            }
+        ],
+    },
+}
+CALL_SECRETS: tuple[object, ...] = ()
+
+
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=120).stdout
 
@@ -153,20 +218,51 @@ def calls(trigger: Mapping[Any, Any]) -> bool:
 
 
 def problems(workflows: Mapping[str, Workflow]) -> list[str]:
-    """Return what the raw files hold that `view` would hide: an admission or a runner wired otherwise."""
+    """Return what the raw files hold that `view` would hide: anything but the reviewed wiring."""
     found: list[str] = []
     for file, workflow in workflows.items():
         jobs = _jobs(workflow)
-        if ADMISSION in jobs and jobs[ADMISSION] != ADMISSION_JOB:
+        if ADMISSION not in jobs and file != JOBS:
+            found += [
+                f"{file}/{name}: the file has no admission job to take a runner from"
+                for name, job in jobs.items()
+                if ADMISSION in str(job.get("runs-on"))
+            ]
+            continue
+        if jobs.get(ADMISSION) != ADMISSION_JOB:
             found.append(f"{file}/{ADMISSION}: the admission job differs from the reviewed one")
         for name, job in jobs.items():
-            if ADMISSION in jobs and job.get("secrets") == "inherit":
+            if job.get("secrets") == "inherit":
                 found.append(f"{file}/{name}: a called file gets the secrets it names, never all of them")
-            runner = str(job.get("runs-on"))
-            if ADMISSION in runner and (ADMITTED.fullmatch(runner) is None or ADMISSION not in _needs(job)):
+            runner = job.get("runs-on")
+            admitted = ADMITTED.fullmatch(str(runner)) is not None and ADMISSION in _needs(job)
+            if runner not in (None, "ubuntu-latest") and not admitted:
                 found.append(f"{file}/{name}: a job takes its runner from its own file's admission output alone")
-    if calls(workflows.get(TRIGGER, {})) and JOBS not in workflows:
-        found.append(f"{TRIGGER}: the workflow calls {JOBS}, which is missing")
+    if JOBS in workflows and set(_events(workflows[JOBS])) != {"workflow_call"}:
+        found.append(f"{JOBS}: the jobs file runs only when it is called")
+    return found + _trigger_problems(workflows)
+
+
+def _events(workflow: Mapping[Any, Any]) -> list[str]:
+    events = cast("str | list[str] | dict[str, Any]", workflow.get("on", workflow.get(True)) or [])
+    return [events] if isinstance(events, str) else list(events)
+
+
+def _trigger_problems(workflows: Mapping[str, Workflow]) -> list[str]:
+    trigger = workflows.get(TRIGGER, {})
+    if not calls(trigger):
+        return []
+    found = [] if JOBS in workflows else [f"{TRIGGER}: the workflow calls {JOBS}, which is missing"]
+    jobs = {
+        name: {key: value for key, value in job.items() if key != "secrets"} for name, job in _jobs(trigger).items()
+    }
+    if jobs != TRIGGER_JOBS:
+        found.append(f"{TRIGGER}: the jobs beside the call and the call itself differ from the reviewed ones")
+    held = [job["secrets"] for job in _jobs(trigger).values() if "secrets" in job]
+    if any(secrets not in CALL_SECRETS for secrets in held):
+        found.append(f"{TRIGGER}: no reviewed form hands the called file its secrets")
+    if set(trigger) & {"env", "defaults"} or trigger.get("permissions") != {"contents": "read"}:
+        found.append(f"{TRIGGER}: the workflow sets only its triggers, its concurrency and read access to contents")
     return found
 
 
