@@ -1,0 +1,78 @@
+"""Every text the package hands an agent sends work straight to dev and names a pull request into dev only where a
+GitHub rule demands one."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from scripts.swarm import prompt
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / "profiles" / "package"
+GOLDEN = PACKAGE / "roles" / "master" / ".claude" / "rules" / "golden-rules.md"
+OLD_PATH = re.compile(
+    r"one (?:merged |complete )?pull request|ships as one pull request|back to [^.]{0,40} by (?:PR|pull request)"
+    r"|returns? by (?:a reviewed )?PR|open a draft pull request|every change is a PR|through a worktree PR"
+    r"|a (?:fold-back )?PR into the integration branch that|closed with a merged pull request"
+    r"|having them queue on green|review closes after (?:two|three) rounds|one task per pull request"
+    r"|change per (?:PR|pull request)|its own PR",
+    re.IGNORECASE,
+)
+DIRECT = (
+    "rules/worktrees.md",
+    "skills/worktree/SKILL.md",
+    "manifestos/CI-MANIFESTO.md",
+    "manifestos/DEVELOPMENT-MANIFESTO.md",
+    "manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md",
+    "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
+    "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
+)
+TEARDOWN = tuple(path for path in DIRECT if "DEVELOPMENT" not in path and "DELIVERY" not in path)
+
+
+def _flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_no_package_text_sends_a_dev_change_through_a_pull_request() -> None:
+    files = [ROOT / "CLAUDE.md", *(file for file in PACKAGE.rglob("*.md") if file != GOLDEN)]
+    found = {str(file.relative_to(ROOT)): hits for file in files if (hits := OLD_PATH.findall(_flat(file)))}
+
+    assert len(files) > 50
+    assert found == {}
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+@pytest.mark.parametrize("path", DIRECT)
+def test_the_texts_that_ship_a_change_name_the_direct_push(path: str) -> None:
+    text = _flat(PACKAGE / path)
+
+    assert re.search(r"direct push|git push origin HEAD:", text)
+    assert re.search(r"no (?:PR|pull request)|pull request only where", text, re.IGNORECASE)
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+@pytest.mark.parametrize("path", TEARDOWN)
+def test_a_landed_branch_is_torn_down_with_the_option_that_needs_no_pull_request(path: str) -> None:
+    assert "done <name> --pushed" in _flat(PACKAGE / path)
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_worker_is_told_to_push_to_dev_and_have_the_master_close_its_task(kind: str) -> None:
+    text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "kind": kind})
+    steps = [line for line in text.splitlines() if line.startswith(("5. ", "6. "))]
+
+    assert "Land it with no pull request and no merge queue" in steps[0] and "git push origin HEAD:dev" in steps[0]
+    assert "A landed task is closed by the master" in steps[1]
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_the_release_branch_stays_closed_to_agents() -> None:
+    text = _flat(PACKAGE / "manifestos" / "CI-MANIFESTO.md")
+
+    assert "Agents may open a PR into `main`, `master` or `v1` whenever needed; merging into them stays CI's" in text
