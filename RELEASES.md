@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1548 · 2026-12-22
+
+### 2026-12-22 · 923a0175e377 · direct commit · @Nestor Colt
+
+**Announce the protected grader, the reuse module and the writer lock workflow for a Tests workflow whose jobs sit in one called file.**
+
+This update introduces three coordinated pieces for the Tests workflow: a protected grader, a reuse module, and a writer lock workflow, all consolidated into a single called file for the pipeline's jobs. Centralizing these jobs simplifies maintenance and ensures consistent execution order, while the writer lock prevents concurrent write conflicts and the protected grader guards against unauthorized or unsafe grading runs. Together these changes make the Tests workflow more reliable, easier to reason about, and safer to extend going forward.
+
+### 2026-12-22 · 827abbae3511 · direct commit · @Nestor Colt
+
+**Run the test legs of a focused proof on the standard runner pool, whose memory limit holds the largest legs.**
+
+This change routes the test portions of a focused proof run through the standard runner pool rather than a smaller or specialized one, since that pool's memory limits are sized to handle the largest legs of the workload. It matters because running these heavier legs on an undersized pool risked memory exhaustion or failures, so aligning the execution target with the pool built for that capacity makes the proof runs more reliable and avoids unnecessary errors.
+
 ## v2.17.1547 · 2026-12-22
 
 ### 2026-12-22 · 9f90deb85ece · direct commit · @Nestor Colt
