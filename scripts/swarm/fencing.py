@@ -610,11 +610,13 @@ def bump(store: Any, slug: str, part: str) -> None:
     raise SwarmError(CONTENTION)
 
 
-def watch(store: Any, pipe: Any) -> None:
-    """Makes a Redis transaction abort when any fencing document changes; other backends have nothing to watch."""
+def watch(store: Any, slug: str, pipe: Any) -> None:
+    """Makes a Redis transaction abort when any fencing document or a fenced record of the swarm changes; other
+    backends have nothing to watch."""
     states = _states(store)
     if isinstance(states, RedisStateStore):
         states.guard(pipe)
+        pipe.watch(fence_key(slug, "revision"))
 
 
 def replace(store: Any, slug: str, saved: dict[str, Any] | None) -> None:

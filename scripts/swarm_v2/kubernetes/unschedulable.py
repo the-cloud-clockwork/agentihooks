@@ -68,9 +68,9 @@ class Unschedulable:
         known: set[str] = set(self.redis.hkeys(key))
         waiting: set[str] = set()
         ended: dict[str, str] = {}
-        for agent in self.store.execution_registry.records(self.slug):
-            finishing = agent.state == ENDED and agent.execution_id in known
-            if (agent.execution_id not in stuck and not finishing) or not self._live(agent):
+        found = self.store.execution_registry.found(self.slug, {key for key in stuck if key} | known)
+        for agent in sorted(found.values(), key=lambda agent: (agent.seat, agent.generation)):
+            if (agent.execution_id not in stuck and agent.state != ENDED) or not self._live(agent):
                 continue
             self.controller.require()
             self.redis.hsetnx(key, agent.execution_id, now)

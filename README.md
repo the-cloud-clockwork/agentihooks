@@ -28,7 +28,7 @@ Full documentation: [the-cloud-clockwork.github.io/agentihooks](https://the-clou
   rules to hand off, wait or stop.
 - **Runs a swarm.** A ledger holds the plan and its tasks. A master, planners,
   engineers and CI agents work those tasks, each in its own worktree, and close
-  each one with a merged pull request.
+  each one with one landing.
 
 ## Quick start
 
@@ -186,7 +186,7 @@ its own git worktree and herdr pane.
 | Master | The one agent you talk to. Keeps the ledger, turns requests into tasks, troubleshoots read only. Never edits code. |
 | Planner | Slices a phase into pull request sized tasks with their seams, territory and proof contract. |
 | Dispatcher | Settles what the tick could not: ranking, grouping and stale priorities. |
-| Engineer | Works one code task end to end and closes it with one merged pull request. |
+| Engineer | Works one code task end to end and closes it with one landing. |
 | CI engineer | Owns red pipelines and CI speed, one change per task. |
 | QA | Reads proofs, gate, mutation and smoke results against their contracts. Never edits. |
 | Documentation | Documents a delivered feature against the code and runs the docs build. |

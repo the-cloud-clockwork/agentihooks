@@ -168,12 +168,11 @@ def test_all_thirteen_tools_keep_their_results_after_lazy_start(monkeypatch):
                 "matcher": "bash",
                 "name": "test",
                 "script": "exit 0",
-                "session_id": "test-session",
             },
         )
         assert refused["success"] is False
         assert refused["error"]
-        refused = call("condition_clear", {"file": "missing.sh", "session_id": "test-session"})
+        refused = call("condition_clear", {"file": "missing.sh"})
         assert refused["success"] is False
         assert refused["error"]
         assert request("tools/list", request_id="after-call")["result"]["tools"]

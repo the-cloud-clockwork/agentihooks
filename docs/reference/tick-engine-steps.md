@@ -276,7 +276,7 @@ for (slug, step, writes), n in c.most_common(): print(n, slug, step, ", ".join(w
 A step that appears on most passes loses its writes every time, as the fleet
 red notice did before its budget was measured. Compare its wall time in
 `agentihooks swarm <slug> tick-report --passes 10` with its budget and raise
-its floor in `budgets.FLOORS` through a pull request. Nothing reads
+its floor in `budgets.FLOORS` in code. Nothing reads
 the line back; it is evidence for an operator or an agent, not an input to
 the next pass.
 

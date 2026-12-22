@@ -601,7 +601,7 @@ class Admission:
     def _release(self, slug: str, task_id: str, name: str) -> None:
         """Returns a claimed task to open: its pending life, its transfer, its claim and agent, then its ledger row."""
         self.store.cancel_pending_life(slug, task_id)
-        transfers.detach(self.store, slug, SimpleNamespace(name=name))
+        transfers.detach(self.store, slug, SimpleNamespace(name=name, task=task_id))
         self._unclaim(slug, task_id, name)
         self.ledger.update_task(
             slug,

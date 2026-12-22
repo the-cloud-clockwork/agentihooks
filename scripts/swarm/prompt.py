@@ -906,20 +906,37 @@ STEPS = {
 }
 
 
-def manual_ship(me, led, task_id):
+def approved_landing(me: str, led: str, task_id: str) -> str:
+    return (
+        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch and read its checks green, then "
+        f'ask the operator to approve the landing: {led} comment tasks/{task_id} "<plain words: what the change does, '
+        f'branch checks green, waiting for your approval to land it on dev>", then {me} wait 60 --reason "operator '
+        'landing approval"; his answer reaches you as an inbox message. Only after an OPERATOR line on the ledger '
+        "approves it, rebase on origin/dev and git push origin HEAD:dev, never a merge commit, a force push or main. "
+        "Without that line nothing lands, and a change made after it needs a new one. Then tell the front door master "
+        "with the msg send command above: landed on dev as <commit>, green runs <ids>, close this task. "
+        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. Any other "
+        "repository keeps its own way in, and the next steps are for one that takes pull requests."
+    )
+
+
+def manual_ship(me: str, led: str, task_id: str) -> list[str]:
     return [
-        "5. Push, open a draft pull request into dev (gh pr create --draft --base dev, with Closes #<n> when there "
-        f"is an issue), record it: {me} pr <pr url>",
-        "6. This swarm runs at manual autonomy: you never merge. The operator reviews the draft and merges it.",
-        f'7. Leave the crew with {led} leave, then hand the draft to the operator: {me} block "<plain words: the '
-        f'draft pull request is ready for your review and merge>". {CLOSES}',
+        approved_landing(me, led, task_id),
+        "6. In a repository that takes pull requests: push, open a draft pull request into dev (gh pr create --draft "
+        f"--base dev, with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
+        "7. This swarm runs at manual autonomy: you never merge a pull request. The operator reviews the draft and "
+        f'merges it. Leave the crew with {led} leave, then hand the draft to the operator: {me} block "<plain words: '
+        f'the draft pull request is ready for your review and merge>". {CLOSES}',
     ]
 
 
-def assist_ship(me, led, task_id):
+def assist_ship(me: str, led: str, task_id: str) -> list[str]:
     return [
-        f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
-        "6. This swarm runs at assist autonomy. Once checks are green, ask the operator to approve the merge: "
+        approved_landing(me, led, task_id),
+        "6. In a repository that takes pull requests: push, open the pull request into dev (with Closes #<n> when "
+        f"there is an issue), record it: {me} pr <pr url>",
+        "7. This swarm runs at assist autonomy. Once checks are green, ask the operator to approve the merge: "
         f'{led} comment tasks/{task_id} "<plain words: what the pull request does, checks green, waiting for your '
         f'approval to merge>", then {me} wait 60 --reason "operator merge approval"; his answer reaches you as an '
         f"inbox message. Queue with {me} merge queue <pr url> only after an OPERATOR line on the ledger approves "
@@ -929,7 +946,7 @@ def assist_ship(me, led, task_id):
         "Keep the worktree until the tick confirms merged; a red merge wait means fix the pull request "
         "and queue it again. After merged, run wt.sh done. An OPERATOR "
         "line asking for changes: make them and ask again.",
-        f"7. Leave the crew with {led} leave, then close the task: {me} done --pr <pr url>. {CLOSES}",
+        f"8. Leave the crew with {led} leave, then close the task: {me} done --pr <pr url>. {CLOSES}",
     ]
 
 

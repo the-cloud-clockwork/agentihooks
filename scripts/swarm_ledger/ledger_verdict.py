@@ -1,20 +1,15 @@
-"""Verdict: the operator's Approve or Deny on an item, written as his comment that carries the ask, clearing its priority.
-
-An approval of an ask to set a condition reads "approved, set a condition", so the condition gate opens for the task.
-"""
+"""Verdict: the operator's Approve or Deny on an item, written as his comment that carries the ask, clearing its priority."""
 
 import re
 from typing import Any
 
 import ledger_priorities
 
-from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.op_context import OpContext
 
 ITEM_RE = re.compile(r"^(phases|questions|followups|tasks)/[^/]+$")
 OPS = ("verdict",)
 VERDICTS = ("approved", "denied")
-CONDITION = "set a condition"
 
 
 def check(op):
@@ -26,12 +21,10 @@ def check(op):
         raise ValueError("verdict must be approved or denied")
 
 
-def text(verdict, ask):
-    contains_condition_signal = ports.hooks().conditions.contains_condition_signal
-
+def text(verdict: str, ask: str | None) -> str:
     if verdict == "denied" or ask is None:
         return verdict
-    return f"{verdict}, {CONDITION if contains_condition_signal(ask) else ask}"
+    return f"{verdict}, {ask}"
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

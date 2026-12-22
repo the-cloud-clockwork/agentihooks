@@ -67,6 +67,25 @@ store = connect()
 rows = [json.loads(raw) for raw in store.redis.lrange(store.key("<id>", "history"), 0, -1)]
 ```
 
+## Reads by index
+
+No step of a pass reads the whole of a collection that grows with the swarm's age. In the table, `<swarm>` stands for
+`agentihooks:swarm:<id>` and `<seats>` for `agentihooks:seat-index:<id>`.
+
+| Collection | Index | Read by |
+|------------|-------|---------|
+| Handoff transfers, `<swarm>:transfers` | `<swarm>:<index>:transfers`, where the index is `at`, `task:<task>`, `seat:<seat>`, `seats` or `unbound` | The handoff transfers step reads `unbound`: transfers a successor took whose binding is not live. The metrics read the last day, the published status the newest 100 and each seat's newest. |
+| Seated agent names | `<seats>:unsettled` | The exits sweep. A name enters it when its agent takes a seat, or when mail reaches it after its exit was settled, and leaves it once its exit is settled in every inbox. |
+
+A read of the transfers compares the number of rows with the number `at` lists and indexes the missing ones, so a
+transfer written by an older release is found. The sweep lists every seated name again when
+`<seats>:exits-listed` is absent: on its first run, after a restore and every fifteen minutes, which finds an agent
+that a process of an older release seated or sent mail to. With 59,820 names a listing took about 2.9 s from the
+workstation. A snapshot leaves the transfer
+indexes out, and the first read after a restore builds them.
+
+The recovery after a pass looks executions up by id and does not load the archive.
+
 ## Measuring the tick and a set command
 
 Measure before and after a change the same way, against the same Redis.

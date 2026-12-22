@@ -60,18 +60,17 @@ def build_parser():
     return parser
 
 
-def build_sweep_parser():
+def build_sweep_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agentihooks trace sweep", description=trace_sweep.__doc__)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--root", default=str(Path.home() / "dev"))
     parser.add_argument("--ledger", default=os.environ.get("AGENTIHOOKS_SWARM", ""))
-    parser.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
     return parser
 
 
-def sweep(argv):
+def sweep(argv: list[str]) -> int:
     args = build_sweep_parser().parse_args(argv)
-    report = trace_sweep.sweep(args.root, apply=args.apply, session_id=args.session, ledger=args.ledger)
+    report = trace_sweep.sweep(args.root, apply=args.apply, ledger=args.ledger)
     for row in trace_sweep.plan_rows(report):
         print(row)
     return 0
@@ -126,17 +125,16 @@ def _raise(slug, row):
     return f"proposed; raised in the operator's Priorities on {slug}"
 
 
-def build_verb_parser(verb):
+def build_verb_parser(verb: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=f"agentihooks trace {verb}")
     parser.add_argument("source")
     parser.add_argument("--quote", default="")
     parser.add_argument("--root", default=str(Path.home() / "dev"))
     parser.add_argument("--ledger", default=os.environ.get("AGENTIHOOKS_SWARM", ""))
-    parser.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
     return parser
 
 
-def confirm(argv):
+def confirm(argv: list[str]) -> int:
     args = build_verb_parser("confirm").parse_args(argv)
     keys = quarantine.confirmed_keys()
     waiting = [
@@ -152,7 +150,7 @@ def confirm(argv):
         print(f"agentihooks trace: {quarantine.OPERATOR_ONLY.format(verb='confirm')}", file=sys.stderr)
         return 2
     quarantine.confirm(waiting, by, args.quote)
-    report = trace_sweep.sweep(args.root, apply=True, session_id=args.session, ledger=args.ledger, only=args.source)
+    report = trace_sweep.sweep(args.root, apply=True, ledger=args.ledger, only=args.source)
     for row in trace_sweep.plan_rows(report):
         print(row)
     return 0

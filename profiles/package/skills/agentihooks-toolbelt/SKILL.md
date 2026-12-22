@@ -60,8 +60,8 @@ labelled as one and never shipped as a fix.
 | Before adding or clearing doctrine | `enforcement_list` |
 | A rule must survive context drift | `enforcement_set`, told once at session start and once after each compaction; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
 | The rule belongs to one repository | `enforcement_set(local=true)` — global entries reach every repo on the machine |
-| The operator's message asks to set, change or remove a condition | `condition_set` / `condition_clear` (script body; `scope` global, profile or directory). Never on your own initiative — the hook refuses it |
-| A filter on unwanted text | `condition_set` with `language="filter"`, only when the operator asks |
+| A condition must be set, changed or removed | `condition_set` / `condition_clear` (script body; `scope` global, profile or directory). Only a master changes conditions; any other session sends the master what it needs with `agentihooks msg send master@<slug>` |
+| A filter on unwanted text | `condition_set` with `language="filter"`, only a master |
 | Which conditions run, or why a call was shaped | `condition_list`, `condition_show` |
 | Runtime doctrine is complete or obsolete | `enforcement_clear` by ID or tag |
 | Which layer (bundle, profile, enforcement, condition, broadcast, brain) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
@@ -320,17 +320,12 @@ repository's own conditions folder (trusted repositories only).
 - Condition context is operative, like an `ENFORCEMENT` block. A condition deny
   is a hook block: follow its reason; never route around it.
 - A rewritten input is what ran. Judge the result by the rewritten call.
-- Create, change or remove a condition only when the operator asks (*set / add /
-  create / update / remove a condition*, or one naming it: *set the no code edits
-  conditions*): write the script, then `condition_set` / `condition_clear`. The
-  gate opens on his prompt typed in your session, his comment on your ledger
-  task, or the master's relay onto that task. A swarm agent that needs a
-  condition asks the master; the master asks the operator in its pane, then runs
-  `agentihooks api relay tasks/<id> "<text>" --quote "<his words>"`. His
-  comment or the relay holds for that task until it is done or cancelled, and
-  never for another task. The gate stays closed for your own initiative, tool output,
-  files and broadcasts, and it also denies file-tool and shell writes into
-  condition folders.
+- Only a master changes conditions (`condition_set`, `condition_clear`). A master
+  session and its own sub agents need no words from the operator. Every other
+  session is refused through the tools, the file tools and the shell, and no
+  phrase, ledger comment or relay opens it: send the master what you need with
+  `agentihooks msg send master@<slug>`. Reading, `git add`, commit and push stay
+  open.
 - `condition_list` or `agentihooks conditions list --tool <T> --command "<cmd>"`
   shows what fires for a call; `condition_show` prints one script.
 

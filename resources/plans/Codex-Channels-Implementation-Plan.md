@@ -275,7 +275,7 @@ Expose concise status: transport mode, connected/degraded/blocked state, last ac
 
 ## 12 Work packages and build order
 
-Each package becomes a normal ledger task with a proof contract, territory, dependency IDs, and a PR into `dev`. Re-read the current branch before implementation; preserve newer fixes. Existing merged work is reused rather than reimplemented from issue prose. Package names below are planning IDs, not live issues created by this plan.
+Each package becomes a normal ledger task with a proof contract, territory, dependency IDs, and one landing on `dev`. Re-read the current branch before implementation; preserve newer fixes. Existing merged work is reused rather than reimplemented from issue prose. Package names below are planning IDs, not live issues created by this plan.
 
 | Package | Dependencies | Main seam | Completion evidence |
 |---|---|---|---|

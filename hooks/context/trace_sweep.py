@@ -14,6 +14,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from hooks.context import broadcast, conditions, enforcement, injection_trace, profile_chain, quarantine
 
@@ -243,7 +244,7 @@ def _file_followup(ledger: str, text: str, *flags: str) -> None:
     subprocess.run(cmd, check=True, capture_output=True, timeout=30)
 
 
-def _clear(hit: Hit, session_id: str) -> str:
+def _clear(hit: Hit) -> str:
     path = Path(hit.location)
     if hit.layer == "broadcast":
         return f"cleared {broadcast.clear_broadcasts(message_id=hit.key)}"
@@ -252,9 +253,9 @@ def _clear(hit: Hit, session_id: str) -> str:
         return f"cleared {enforcement.clear_enforcement(hit.key, local=local, cwd=path.parent.parent)}"
     directory = path.parent != conditions.runtime_dir()
     try:
+        conditions.require_master()
         conditions.remove_condition(
             file=hit.key,
-            session_id=session_id,
             scope="directory" if directory else "",
             cwd=path.parent.parent.parent if directory else None,
         )
@@ -263,9 +264,9 @@ def _clear(hit: Hit, session_id: str) -> str:
     return "removed"
 
 
-def _apply_one(hit: Hit, correction: dict, session_id: str, ledger: str) -> str:
+def _apply_one(hit: Hit, correction: dict[str, Any], ledger: str) -> str:
     if hit.action == "clear":
-        return _clear(hit, session_id)
+        return _clear(hit)
     repo = Path(correction["repo"]).name
     if hit.action == "pr":
         plan = (
@@ -299,7 +300,7 @@ def _followup(ledger: str, text: str) -> str:
     return f"follow up filed on {ledger}"
 
 
-def sweep(root: str | Path, apply: bool = False, session_id: str = "", ledger: str = "", only: str = "") -> dict:
+def sweep(root: str | Path, apply: bool = False, ledger: str = "", only: str = "") -> dict[str, list[Any]]:
     report = {"plan": [], "applied": [], "closed": [], "proposed": []}
     keys = quarantine.confirmed_keys()
     for correction in open_corrections():
@@ -311,7 +312,7 @@ def sweep(root: str | Path, apply: bool = False, session_id: str = "", ledger: s
             report["proposed"].append(correction)
             continue
         if apply and hits:
-            report["applied"] += [(hit, _apply_one(hit, correction, session_id, ledger)) for hit in hits]
+            report["applied"] += [(hit, _apply_one(hit, correction, ledger)) for hit in hits]
             hits = find(correction, root)
         if not hits:
             close(correction)

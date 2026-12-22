@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from hooks.context import conditions
 from tests.swarm_ledger.test_flat_buttons import css_rules, declarations
 from tests.swarm_ledger.test_one_line_ids import function_source, style
 
@@ -19,8 +18,6 @@ import new_ledger  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 SLUG = "verdict-2026-01-01"
-SID = "sid-verdict"
-CONDITION_ASK = "Wave one gate shims need your words set a condition"
 
 
 def make_ledger():
@@ -75,11 +72,6 @@ class Verdict(unittest.TestCase):
         )
         self.assertEqual(priorities_on(state, "followups/f1"), [])
 
-    def test_a_condition_ask_is_approved_as_set_a_condition(self):
-        core.sync(SLUG, ops=[priority("tasks/t1", CONDITION_ASK)])
-        state, _ = core.sync(SLUG, ops=[verdict("tasks/t1", "approved")])
-        self.assertEqual(operator_comments(state, "tasks/t1"), [("v-1", "operator", "approved, set a condition")])
-
     def test_approve_and_deny_on_items_without_a_priority_write_one_comment_each(self):
         state, _ = core.sync(
             SLUG, ops=[verdict("phases/p1", "approved", "v-1"), verdict("questions/q1", "denied", "v-2")]
@@ -88,7 +80,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(operator_comments(state, "questions/q1"), [("v-2", "operator", "denied")])
 
     def test_deny_posts_denied_and_clears_the_priority_on_the_item(self):
-        core.sync(SLUG, ops=[priority("tasks/t1", CONDITION_ASK)])
+        core.sync(SLUG, ops=[priority("tasks/t1", "Pick the broker")])
         state, _ = core.sync(SLUG, ops=[verdict("tasks/t1", "denied")])
         self.assertEqual(operator_comments(state, "tasks/t1"), [("v-1", "operator", "denied")])
         self.assertEqual(priorities_on(state, "tasks/t1"), [])
@@ -169,19 +161,6 @@ def test_apply_refuses_a_deleted_item():
     doc, ctx = stub_doc(deleted=True), StubCtx()
     assert ledger_verdict.apply(doc, verdict("tasks/t1", "approved"), ctx) is False
     assert doc["tasks"][0]["comments"] == []
-
-
-def test_an_approved_condition_ask_opens_the_condition_gate_for_that_task(monkeypatch):
-    make_ledger()
-    core.sync(SLUG, ops=[priority("tasks/t1", CONDITION_ASK)])
-    monkeypatch.setenv("LEDGER_DIR", str(core.LEDGER_DIR))
-    monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
-    write = ("mcp__agentihooks__condition_set", {"step": "pre"}, SID)
-    assert conditions.write_guard(*write) == conditions.GATE_MESSAGE
-    core.sync(SLUG, ops=[verdict("tasks/t1", "approved", "v-9")])
-    assert conditions.write_guard(*write) is None
-    assert conditions.gate_source(SID) == {"source": "ledger", "ref": "v-9"}
 
 
 def run_page(body):

@@ -15,7 +15,6 @@ import difflib
 import json
 import os
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -747,24 +746,16 @@ def start_effect(payload: dict) -> StartEffect | None:
     return StartEffect(contexts=list(result.contexts))
 
 
-_ARTICLE = r"a|an|the|this|that|these|those|my"
-_DETERMINER = rf"(?:{_ARTICLE}|new|another|one)"
-_NOT_A_NAME = (
-    r"(?:about|after|and|are|at|before|by|for|from|how|if|in|into|is|of|on|or|to|what|when|where|which|who|why|with)"
-)
-_NAMED = rf"\s+(?:up\s+)?(?:{_DETERMINER}\s+)*(?:(?!(?:{_ARTICLE}|{_NOT_A_NAME})\b)[\w'\"`./-]+\s+){{0,4}}"
-_SIGNAL = re.compile(
-    r"\b(?:(?:set|add|create|make|write|put|install|remove|clear|delete|drop|update|change|edit|replace|fix)"
-    rf"{_NAMED}conditions?|(?:set|add|create|update|remove){_NAMED}(?:filters?|classifiers?))\b",
-    re.IGNORECASE,
-)
-_CODE_NOUN = re.compile(r"\b(?:endpoints?|quer(?:y|ies)|tables?|lists?|columns?)\b", re.IGNORECASE)
-_BESIDE_WORDS = 4
 _CONDITION_TOOL = re.compile(r"(?:agentihooks|hooks[-_]utils).*condition_(?:set|clear)$", re.IGNORECASE)
-_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-_NEAR_CONDITIONS = re.compile(
-    r"\.(?:claude|agentihooks)(?:/[^\s'\";|&]*)?/conditions\b"
-    r"|\bcd\s+\S*\.(?:claude|agentihooks)\S*\s*(?:&&|;)[^\n]*\bconditions/"
+_EDIT_TOOL = re.compile(
+    r"Write|Edit|MultiEdit|NotebookEdit|mcp__serena__(?:replace_\w+|insert_\w+|rename_symbol|safe_delete_symbol)"
+)
+_PATH_KEYS = ("file_path", "notebook_path", "path", "relative_path", "paths_include_glob")
+_CONDITION_FOLDER = re.compile(r"(?:\.claude|\.agentihooks|profiles/package)/+conditions(?![\w.-])")
+_ENTERED_FOLDER = (
+    re.compile(r"\b(?:cd|pushd)\s+\S*?(?:\.claude|\.agentihooks|profiles/package)"),
+    re.compile(r"[;&|]"),
+    re.compile(r"\bconditions(?![\w.-])"),
 )
 _READ_ONLY_HEADS = frozenset(
     {
@@ -802,6 +793,7 @@ _READ_ONLY_HEADS = frozenset(
         "for",
         "done",
         "fi",
+        "find",
     }
 )
 _READ_ONLY_GIT = frozenset(
@@ -823,29 +815,24 @@ _READ_ONLY_GIT = frozenset(
         "grep",
     }
 )
-_SED_WRITE = re.compile(r"\bsed\b[^|;&\n]*?(?:\s-[a-zA-Z]*i|\s--in-place|[\s'\"/;}0-9$][wW]\s)")
+_GIT_SUBCOMMAND = re.compile(r"\bgit\s+(?:(?:-C\s+\S+|--no-pager)\s+)*([^\s;&|)'\"]+)")
+_WRITE_OPTION = re.compile(r"\s-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b")
+_COMMAND_PART = re.compile(r"[^|;&\n]+(?:[;\n][wW]\s)?")
+_WRITING_WORDS = (
+    (re.compile(r"\bagentihooks\b"), re.compile(r"\sswarm\s"), re.compile(r"\spublish\b")),
+    (re.compile(r"\bsed\b"), re.compile(r"\s-[a-zA-Z]*i|\s--in-place|[\s'\"/;}0-9$][wW]\s")),
+)
 _HARMLESS_REDIRECT = re.compile(r"\d*>&\d+|&?\d*>\s*/dev/null")
 _WORD = r"""(?:[^\s;&|<>()'"`\\]|\\.|"[^"]*"|'[^']*')+"""
 _REDIRECT = re.compile(rf">>?\|?\s*({_WORD})")
-_PATH_TOKEN = re.compile(_WORD)
 _UNQUOTE = re.compile(r"""\\(.)|["']""")
 _CD_TARGET = re.compile(rf"(?:^|[;&|(\n])\s*(?:cd|pushd)\s+({_WORD})")
-_PUBLISH_SYNTAX = re.compile(r"[;&|<>`$(){}*?\[\]~\n]")
-_PUBLISH_WRAPPER = ["-m", "scripts.github_app_cli", "exec"]
-_PUBLISH_VALUES = frozenset({"--message", "-m", "--via"})
-_PYTHON = re.compile(r"python[\d.]*")
 _CAT_HEREDOC = re.compile(
     r"((?:^|[;&|(])[ \t]*(?:cat|tee)\b[^\n;&|]*?)<<-?[ \t]*(['\"]?)(\w+)\2([^\n]*)\n.*?^[ \t]*\3[ \t]*$",
     re.DOTALL | re.MULTILINE,
 )
-_DEFAULT_BRANCHES = frozenset({"main", "master", "dev"})
-_GATE_TTL_SEC = 3600
-GATE_MESSAGE = (
-    "BLOCKED: conditions are created, changed or removed only when the operator asks: the operator's own prompt "
-    "this turn (e.g. 'set a condition ...'), his comment on this agent's ledger task, or the master's "
-    "'agentihooks api relay' onto that task of words he typed in the master pane; either holds until that "
-    "task is done or cancelled. "
-    "Never create one on your own initiative."
+MASTER_ONLY = (
+    "BLOCKED: only a master sets conditions; send the master what you need with agentihooks msg send master@{slug}."
 )
 HIVE_REFUSAL = (
     "a hive is configured and hives load conditions only from the root bundle in git, never from the runtime "
@@ -858,64 +845,6 @@ class ConditionError(ValueError):
     pass
 
 
-def contains_condition_signal(prompt: str) -> bool:
-    """Return True when the operator asks for a condition; only his prompt, ledger comment or the master's relay opens the gate."""
-    from hooks.context.ci_manifesto import _NEGATION_PREFIXES
-
-    for match in _SIGNAL.finditer(prompt or ""):
-        prefix = prompt[max(0, match.start() - 20) : match.start()].lower().strip()
-        after = " ".join(prompt[match.end() :].split()[:_BESIDE_WORDS])
-        if _CODE_NOUN.search(match.group(0)) or _CODE_NOUN.search(after):
-            continue
-        if not any(prefix.endswith(neg.strip()) for neg in _NEGATION_PREFIXES):
-            return True
-    return False
-
-
-def _gate_path(session_id: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_-]", "_", session_id or "")
-    return runtime_dir() / ".gate" / safe
-
-
-def arm_gate(session_id: str, source: str = "typed", ref: str = "") -> None:
-    if not session_id:
-        return
-    from hooks.common import log
-
-    path = _gate_path(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"source": source, "ref": ref}))
-    log("conditions: operator gate opened", {"session_id": session_id, "source": source, "ref": ref})
-
-
-def disarm_gate(session_id: str) -> None:
-    if session_id:
-        _gate_path(session_id).unlink(missing_ok=True)
-
-
-def is_armed(session_id: str) -> bool:
-    if not session_id:
-        return False
-    try:
-        return time.time() - _gate_path(session_id).stat().st_mtime < _GATE_TTL_SEC
-    except OSError:
-        return False
-
-
-def gate_source(session_id: str) -> dict:
-    if not is_armed(session_id):
-        return {}
-    try:
-        record = json.loads(_gate_path(session_id).read_text())
-    except (OSError, ValueError):
-        return {}
-    return record if isinstance(record, dict) else {}
-
-
-def _touches_conditions(text: str) -> bool:
-    return any(fragment in text for fragment in (".claude/conditions", ".agentihooks/conditions", str(runtime_dir())))
-
-
 def _git_out(directory: Path, *args: str) -> str:
     try:
         out = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True, timeout=3)
@@ -924,33 +853,13 @@ def _git_out(directory: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
-def _feature_branch(path: Path) -> bool:
-    """Whether *path* sits in a git checkout on a branch other than main, master, dev or origin's HEAD."""
-    directory = next(p for p in (path, *path.parents) if p.is_dir())
-    branch = _git_out(directory, "symbolic-ref", "--short", "HEAD")
-    origin_head = _git_out(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    defaults = _DEFAULT_BRANCHES | {os.environ.get("WT_BASE_BRANCH"), origin_head.removeprefix("origin/")}
-    return bool(branch) and branch not in defaults
-
-
-def _live_dirs() -> list[Path]:
-    """Condition folders hooks read now: bundle, profile and runtime layers, plus unresolved profile candidates."""
-    layers, probed = layer_dirs(profile_chain.read_state())
-    return [d.resolve() for d in (*(d for _, d in layers), *(p / ".claude" / "conditions" for p in probed))]
-
-
-def _staged(paths: list[Path]) -> bool:
-    """No path overlaps a live layer, and each condition path sits in a checkout on a feature branch."""
-    live = _live_dirs()
-    real = [p.resolve() for p in paths]
-    if any(p.is_relative_to(d) or d.is_relative_to(p) for p in real for d in live):
-        return False
-    return all(_feature_branch(p) for p in real if "conditions" in p.parts)
+def _unquoted(text: str) -> str:
+    return _UNQUOTE.sub(lambda m: m.group(1) or "", text)
 
 
 def _expand(token: str, base: str | None) -> Path | None:
     """*token* as an absolute path, or None when a variable or an unknown directory hides it."""
-    token = re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", _UNQUOTE.sub(lambda m: m.group(1) or "", token))
+    token = re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", _unquoted(token))
     if "$" in token:
         return None
     token = os.path.expanduser(token)
@@ -961,176 +870,102 @@ def _expand(token: str, base: str | None) -> Path | None:
     return Path(os.path.normpath(token))
 
 
-def _bases(command: str, cwd: str | None) -> list[str | None]:
-    """Every directory a relative path in *command* may resolve against: the session cwd and each cd target."""
-    bases = [cwd]
-    for target in _CD_TARGET.findall(command):
-        path = None if target == "-" else _expand(target, cwd)
-        bases.append(str(path) if path else None)
-    return bases
+def _in_condition_folder(path: Path) -> bool:
+    real = path.resolve()
+    named = any(_CONDITION_FOLDER.search(str(place)) for place in (path, real))
+    return named or real.is_relative_to(runtime_dir().resolve())
 
 
-def _resolve(token: str, bases: list[str | None]) -> list[Path] | None:
-    paths = [_expand(token, base) for base in bases]
-    return None if None in paths else paths
+def _in_order(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    """Whether each pattern matches after the first match of the one before it, in one pass over *text*."""
+    at = 0
+    for pattern in patterns:
+        found = pattern.search(text, at)
+        if found is None:
+            return False
+        at = found.end()
+    return True
 
 
-def _ordinary_target(token: str, bases: list[str | None]) -> bool:
-    """A redirect target outside every conditions folder, or one a pull request review covers."""
-    paths = _resolve(token, bases)
-    if paths is None:
-        return False
-    conditional = [p for p in paths if "conditions" in p.resolve().parts]
-    return not conditional or _staged(conditional)
+def _names_condition_folder(text: str) -> bool:
+    entered = any(_in_order(line, _ENTERED_FOLDER) for line in text.split("\n"))
+    return entered or bool(_CONDITION_FOLDER.search(text)) or str(runtime_dir()) in text
 
 
-def _staged_command(command: str, cwd: str | None) -> bool:
-    """Every word of *command* resolves to a path, one is a condition path, and all of them are staged.
-
-    A lone swarm publish naming a condition file is judged by its file names in the worktree publish commits in.
-    """
-    root, files = _publish_target(command, cwd)
-    if root is not None:
-        return _staged([root / name for name in files])
-    bases = _bases(command, cwd)
-    paths: list[Path] = []
-    for word in _PATH_TOKEN.findall(command):
-        for token in filter(None, word.split("=")):
-            resolved = _resolve(token, bases)
-            if resolved is None:
-                return False
-            paths += resolved
-    return any("conditions" in p.resolve().parts for p in paths) and _staged(paths)
+def _has_write_option(command: str) -> bool:
+    parts = _COMMAND_PART.findall(command.replace("\\\n", " "))
+    return bool(_WRITE_OPTION.search(command)) or any(_in_order(p, words) for p in parts for words in _WRITING_WORDS)
 
 
-def _publish_target(command: str, cwd: str | None) -> tuple[Path | None, list[str]]:
-    """The worktree a lone swarm publish naming a condition file commits in, with its file names."""
-    call = _publish_call(command)
-    if call is None or not any("conditions" in Path(name).parts for name in call[1]):
-        return None, []
-    return _publish_root(call[0], cwd), call[1]
+def _edits_condition(tool_input: dict[str, Any], cwd: str | None) -> bool:
+    paths = [str(tool_input[key]) for key in _PATH_KEYS if tool_input.get(key)]
+    paths += [str(path) for path in tool_input.get("file_paths") or []]
+    if not paths:
+        return _names_condition_folder(json.dumps(tool_input))
+    places = [_expand(path, cwd) for path in paths]
+    return any(map(_names_condition_folder, paths)) or any(place and _in_condition_folder(place) for place in places)
 
 
-def _publish_call(command: str) -> tuple[str, list[str]] | None:
-    """The slug and file names of one lone swarm publish call, bare or behind the GitHub app wrapper.
-
-    Shell control, substitution, glob or brace syntax, an unknown option or another subcommand gives None.
-    """
-    if _PUBLISH_SYNTAX.search(command):
-        return None
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    if words and _PYTHON.fullmatch(Path(words[0]).name) and words[1:4] == _PUBLISH_WRAPPER:
-        words = words[5:] if words[4:5] == ["--"] else words[4:]
-    if words[:1] != ["agentihooks"]:
-        return None
-    return _publish_operands(words[1:])
-
-
-def _publish_operands(words: list[str]) -> tuple[str, list[str]] | None:
-    """The slug and file names in the words after agentihooks, when they are swarm SLUG publish and its options."""
-    rest = iter(words)
-    head: list[str] = []
-    for word in rest:
-        if word == "--as":
-            next(rest, None)
-        elif not word.startswith("--as="):
-            head.append(word)
-        if len(head) == 3:
-            break
-    if head[:1] != ["swarm"] or head[2:] != ["publish"]:
-        return None
-    files: list[str] = []
-    for word in rest:
-        if word == "--":
-            files += rest
-        elif word in _PUBLISH_VALUES:
-            next(rest, None)
-        elif not word.startswith("-"):
-            files.append(word)
-        elif word != "--direct" and not word.startswith(("--message=", "--via=")):
-            return None
-    return head[1], files
-
-
-def _publish_root(slug: str, cwd: str | None) -> Path | None:
-    """The root swarm publish selects for this session: its worktree, else the task's recorded worktree.
-
-    Another swarm, no session folder or any failure in the publisher's own lookup gives None.
-    """
-    if not cwd or os.environ.get("AGENTIHOOKS_SWARM") != slug:
-        return None
-    try:
-        from scripts.swarm import publish
-    except ImportError:
-        return None
-    return publish.session_root(slug, Path(cwd))
-
-
-def _read_only_shell(command: str, cwd: str | None = None) -> bool:
+def _read_only_shell(command: str, cwd: str | None) -> bool:
+    """Whether every program in *command* only reads, commits or pushes, and no redirect lands in a condition folder."""
     stripped = _HARMLESS_REDIRECT.sub("", command)
-    targets = _REDIRECT.findall(stripped)
-    if stripped.count(">") - stripped.count(">>") != len(targets):
+    targets: list[str] = _REDIRECT.findall(stripped)
+    if stripped.count(">") - stripped.count(">>") != len(targets) or _has_write_option(command):
         return False
-    bases = _bases(command, cwd)
-    if not all(_ordinary_target(target, bases) for target in targets):
+    entered = [None if target == "-" else _expand(target, cwd) for target in _CD_TARGET.findall(command)]
+    bases = [cwd, *(str(place) if place else None for place in entered)]
+    if any(place is None or _in_condition_folder(place) for t in targets for place in (_expand(t, b) for b in bases)):
         return False
-    if re.search(r"\s-(?:delete|exec)\b", command) or _SED_WRITE.search(command):
-        return False
+    subcommands = set(_GIT_SUBCOMMAND.findall(command))
     heads = tool_matcher.command_heads(command)
-    if "git" in heads:
-        subs = set(re.findall(r"\bgit\s+(?:-C\s+\S+\s+)?([a-z][a-z-]*)", command))
-        if not subs <= _READ_ONLY_GIT:
-            return False
-        heads = heads - {"git"}
-    return heads <= (_READ_ONLY_HEADS | {"find"})
+    return heads - {"git"} <= _READ_ONLY_HEADS and ("git" not in heads or subcommands <= _READ_ONLY_GIT)
 
 
-def _requested_on_task(session_id: str) -> bool:
-    """Open the gate from the operator's comment or the master's relay on this agent's ledger task.
+def _shell_writes_condition(command: str, cwd: str | None) -> bool:
+    command = _CAT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), command)
+    plain = _unquoted(command)
+    here = Path(cwd) if cwd else None
+    beside = here is not None and (
+        _in_condition_folder(here) or ("conditions" in plain and _in_condition_folder(here / "conditions"))
+    )
+    named = _names_condition_folder(command) or _names_condition_folder(plain)
+    return (beside or named) and not _read_only_shell(command, cwd)
 
-    The hook lets a raising guard through, so a lookup that fails refuses.
+
+def _master_only() -> str:
+    return MASTER_ONLY.format(slug=os.environ.get("AGENTIHOOKS_SWARM") or "<slug>")
+
+
+def write_guard(
+    tool_name: str, tool_input: dict[str, Any] | None, session_id: str, cwd: str | None = None
+) -> str | None:
+    """The refusal when a session that holds no master seat reaches the condition tools or writes a condition folder."""
+    from hooks.context.master_coding import is_master
+
+    given = tool_input or {}
+    if tool_name == "Bash":
+        changes = _shell_writes_condition(str(given.get("command")), cwd or None)
+    elif _EDIT_TOOL.fullmatch(tool_name):
+        changes = _edits_condition(given, cwd or None)
+    else:
+        changes = bool(_CONDITION_TOOL.search(tool_name))
+    return _master_only() if changes and not is_master(session_id) else None
+
+
+def require_master() -> None:
+    """Raise ConditionError unless the agent process that runs this command or MCP server holds a master seat.
+
+    A network server serves every session and cannot tell which one calls, so it refuses.
     """
-    from hooks.context import ledger_request
+    from hooks.context.account_sessions import agent_pid
+    from hooks.context.broadcast import live_session_ids
+    from hooks.context.master_coding import is_master
+    from hooks.context.swarm_pin import unpin
+    from hooks.mcp._session import env_fallback_allowed
 
-    try:
-        opened = ledger_request.find(contains_condition_signal)
-    except Exception:
-        return False
-    if opened:
-        arm_gate(session_id, *opened)
-    return bool(opened)
-
-
-def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
-    """Whether a tool call reaches the condition tools or writes a condition folder hooks read now."""
-    if _CONDITION_TOOL.search(name):
-        return True
-    if name in _EDIT_TOOLS:
-        paths = [str(tool_input[key]) for key in ("file_path", "notebook_path", "path") if tool_input.get(key)]
-        if not paths:
-            return _touches_conditions(json.dumps(tool_input))
-        if not any(_touches_conditions(path) for path in paths):
-            return False
-        resolved = [_expand(path, cwd) for path in paths]
-        return None in resolved or not _staged(resolved)
-    if name == "Bash":
-        command = _CAT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), str(tool_input.get("command")))
-        plain = _UNQUOTE.sub(lambda m: m.group(1) or "", command)
-        if not any(_NEAR_CONDITIONS.search(text) or _touches_conditions(text) for text in (command, plain)):
-            return False
-        return not _read_only_shell(command, cwd) and not _staged_command(command, cwd)
-    return False
-
-
-def write_guard(tool_name: str, tool_input: dict | None, session_id: str, cwd: str | None = None) -> str | None:
-    """Block an agent touching live condition files or the condition tools unless the operator asked."""
-    if _touches_live(tool_name, tool_input or {}, cwd or None) and not is_armed(session_id):
-        if not _requested_on_task(session_id):
-            return GATE_MESSAGE
-    return None
+    unpin()
+    if not env_fallback_allowed() or not (is_master() or any(map(is_master, live_session_ids(agent_pid())))):
+        raise ConditionError(_master_only())
 
 
 _LANGUAGES = {
@@ -1335,16 +1170,13 @@ def create_condition(
     matcher: str,
     name: str,
     script: str,
-    session_id: str,
     language: str = "bash",
     scope: str = "global",
     profile: str = "",
     cwd: str | Path | None = None,
     run_async: bool = False,
     replace: bool = False,
-) -> dict:
-    if not is_armed(session_id):
-        raise ConditionError(GATE_MESSAGE)
+) -> dict[str, str]:
     if language not in _LANGUAGES:
         raise ConditionError(f"language must be one of {', '.join(_LANGUAGES)}")
     if not re.fullmatch(r"[A-Za-z0-9_]+", name or ""):
@@ -1379,9 +1211,7 @@ def create_condition(
     return {"path": str(path), "layer": layer, "file": filename, "step": meta["step"], "matcher": meta["matcher"]}
 
 
-def remove_condition(*, file: str, session_id: str, scope: str = "", cwd: str | Path | None = None) -> dict:
-    if not is_armed(session_id):
-        raise ConditionError(GATE_MESSAGE)
+def remove_condition(*, file: str, scope: str = "", cwd: str | Path | None = None) -> dict[str, str]:
     state = profile_chain.read_state()
     layers, _probed = layer_dirs(state, cwd)
     found = [(source, directory / file) for source, directory in layers if (directory / file).is_file()]

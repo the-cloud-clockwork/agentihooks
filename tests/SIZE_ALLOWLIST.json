@@ -7,7 +7,7 @@
   "PLR0912": 13
  },
  "hooks/context/conditions.py::create_condition": {
-  "PLR0913": 11
+  "PLR0913": 10
  },
  "hooks/context/credential_guard.py::operands_of": {
   "C901": 16,
@@ -45,8 +45,8 @@
   "function-lines": 467
  },
  "hooks/hook_manager.py::on_session_end": {
-  "C901": 19,
-  "PLR0912": 18
+  "C901": 18,
+  "PLR0912": 17
  },
  "hooks/hook_manager.py::on_session_start": {
   "C901": 28,
@@ -94,7 +94,7 @@
   "C901": 18
  },
  "hooks/mcp/conditions.py::register.condition_set": {
-  "PLR0913": 11
+  "PLR0913": 10
  },
  "hooks/mcp/enforcement.py::register": {
   "C901": 16

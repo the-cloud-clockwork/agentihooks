@@ -8,7 +8,6 @@ from scripts.swarm_ledger import (
     ledger_authority,
     ledger_duplicates,
     ledger_tasks,
-    ledger_verdict,
     plan_shape,
     ports,
 )
@@ -71,15 +70,6 @@ def test_the_ledger_asks_the_bound_swarm_for_a_lane(unbound):
     ports.bind(swarm=SimpleNamespace(naming=SimpleNamespace(lane_of=lambda name: "master")))
 
     assert ledger_tasks._block_author("anyone") is True
-
-
-def test_the_ledger_screens_a_verdict_through_the_bound_hooks(unbound):
-    seen = []
-    conditions = SimpleNamespace(contains_condition_signal=lambda ask: seen.append(ask) or True)
-    ports.bind(hooks=SimpleNamespace(conditions=conditions))
-
-    assert ledger_verdict.text("approved", "set a condition") == f"approved, {ledger_verdict.CONDITION}"
-    assert seen == ["set a condition"]
 
 
 def test_the_ledger_connects_through_the_bound_swarm_store(unbound):

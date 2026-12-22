@@ -23,21 +23,20 @@ def test_the_controller_reads_and_writes_the_scheduler_bucket():
 def test_an_unscoped_member_reads_and_writes_only_its_own_scheduler_bucket():
     allow = nats_grant.member_claims("UMEMBER", member="m1")["pub"]["allow"]
 
-    assert [subject for subject in allow if "scheduler" in subject] == _own_bucket("m1")
+    assert [subject for subject in allow if "scheduler" in subject and "swarm-records" not in subject] == _own_bucket(
+        "m1"
+    )
 
 
 def test_a_scoped_member_reads_and_writes_only_its_own_scheduler_stream():
     allow = nats_grant.member_claims("UMEMBER", ("alpha",), member="m1")["pub"]["allow"]
-    streams = [stream_name("alpha", "STATE_scheduler-m1"), legacy_stream_name("alpha", "STATE_scheduler-m1")]
+    stream, old = stream_name("alpha", "STATE_scheduler-m1"), legacy_stream_name("alpha", "STATE_scheduler-m1")
 
-    assert [subject for subject in allow if any(stream in subject for stream in streams)] == [
-        subject
-        for stream in streams
-        for subject in (
-            f"$JS.API.STREAM.INFO.{stream}",
-            f"$JS.API.STREAM.MSG.GET.{stream}",
-            f"$JS.API.STREAM.CREATE.{stream}",
-        )
+    assert [subject for subject in allow if stream in subject or old in subject] == [
+        f"$JS.API.STREAM.INFO.{stream}",
+        f"$JS.API.STREAM.MSG.GET.{stream}",
+        f"$JS.API.STREAM.CREATE.{stream}",
+        f"$JS.API.STREAM.INFO.{old}",
     ]
     assert not [subject for subject in allow if "scheduler-m2" in subject or "STATE_scheduler-m2" in subject]
 

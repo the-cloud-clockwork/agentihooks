@@ -2,6 +2,7 @@ import ast
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -153,6 +154,23 @@ def test_bus_controller_and_service_credentials_expire_by_their_recorded_time(bu
     monkeypatch.setattr(auth.time, "time", lambda: later)
     assert auth.controller(client, controller)
     assert not auth.controller(client, service)
+
+
+def test_a_new_service_credential_deletes_the_lapsed_ones_from_the_bus(
+    bus: Any, client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auth.time, "time", lambda: 1000.0)
+    auth.issue_service(client, "hub-one")
+    monkeypatch.setattr(auth.time, "time", lambda: 1000.0 + auth.SERVICE_TTL_S)
+    auth.issue_service(client, "hub-two")
+
+    store = bus.state(hive_state.CREDENTIALS)
+    kept = auth._service_key("hub-two")
+    assert store.get(auth._service_key("hub-one")) is None
+    assert json.loads(store.get(auth.SERVICES).value) == [kept]
+    with pytest.raises(StateConflict):
+        store.delete(kept, store.get(kept).revision + 1)
+    assert store.get(kept) is not None
 
 
 def test_redis_credentials_stay_outside_the_member_readable_keyspace(on_redis, client):

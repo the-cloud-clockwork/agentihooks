@@ -10,7 +10,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
-from scripts.inbox.store import ENDING, InboxStore
+from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
@@ -473,7 +473,7 @@ class RedisStore:
         key = self.key(slug, "claim", agent.task)
         with self.redis.pipeline() as pipe:
             try:
-                fencing.watch(self, pipe)
+                fencing.watch(self, slug, pipe)
                 pipe.watch(key, self.key(slug, "agents"))
                 current = next((a for a in self.agents(slug) if a.name == agent.name), None)
                 if current != agent or agent.state not in ("starting", "working", "awaiting-decision"):
@@ -719,7 +719,7 @@ class RedisStore:
                     lives = self._end_named(slug, name, expected, previous)
                     if lives is None:
                         return False
-                    fencing.watch(self, pipe)
+                    fencing.watch(self, slug, pipe)
                     if not self._occupants_kept(slug, name, lives[0]):
                         return False
                     pipe.multi()
@@ -924,6 +924,7 @@ class RedisStore:
         self.config(slug)
         if self.agents(slug):
             raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
+        from scripts.inbox import exits
         from scripts.swarm import fencing
         from scripts.swarm_ledger import ledger_workspace
 
@@ -933,8 +934,9 @@ class RedisStore:
             for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
             for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
         ]
-        for page in batched(keys, SCAN_PAGE):
+        for page in batched([*keys, *self.seats.sweep_keys(slug)], SCAN_PAGE):
             self.redis.delete(*page)
+        exits.forget_swarm(InboxStore(self.redis), slug, self)
         self.redis.srem(f"{PREFIX}:index", slug)
         self.names.release(slug)
 
@@ -944,7 +946,12 @@ class RedisStore:
 
         self.config(slug)
         scanned = self.redis.scan_iter(match=self.key(slug, "*"), count=SCAN_PAGE)
-        own = [key for key in scanned if key != self.key(slug, "tick-lock")]
+        transfers = self.key(slug, "transfers")
+        own = [
+            key
+            for key in scanned
+            if key != self.key(slug, "tick-lock") and (key == transfers or not key.endswith(":transfers"))
+        ]
         seats = self.seats.swarm_keys(slug)
         named = set(self.seats.agent_names(slug)) | {row["name"] for row in self.names.names(slug)}
         named |= {alias for name in list(named) for alias in self.names.aliases(name)}
@@ -957,6 +964,7 @@ class RedisStore:
                 *sorted(own),
                 *seats,
                 self.seats.seat_index(slug),
+                self.seats.unsettled_key(slug),
                 self.memory.learned_index(slug),
                 self.culture.key(slug),
             ]
@@ -978,7 +986,7 @@ class RedisStore:
 
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
-            pipe.delete(self.seats.legacy_listed(slug), self.memory.learned_listed(slug))
+            pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
                 _WRITE[entry["type"]](pipe, key, entry["value"])
                 if entry["ttl_ms"] > 0:
@@ -1111,10 +1119,10 @@ def _dump_batch(
 
 def _inbox_group(mail: InboxStore, address: str) -> tuple[list[str], dict[str, list[str]]]:
     """The keys of one inbox address, its items and journal, with its checks in the shared waiting, indexed,
-    open-indexed and wake sets, so one script reads them together."""
+    open-indexed, reopened exits and wake sets, so one script reads them together."""
     keys, _ = mail.keys_at([address])
     item = mail.key("item", "")
-    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed")}
+    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed", REOPENED_EXITS)}
     sets[mail.key("wake-outbox")] = [key.removeprefix(item) for key in keys if key.startswith(item)]
     return keys, sets
 
@@ -1185,7 +1193,12 @@ def _hive_recovered(redis, environ, refused):
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    client = factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+        return client
+    from scripts.inbox import record_client
+
+    return record_client.StoreClient(client, record_client.open_records)
 
 
 def _pinged(redis, url):

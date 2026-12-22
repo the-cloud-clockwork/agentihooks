@@ -442,9 +442,11 @@ def test_sessions_outside_a_worker_task_are_never_held(tree, tmp_path):
 
 def test_the_refusals_name_what_is_owed_and_the_way_out():
     assert open_refusal("demo", ["spec-reader"], "commits not on origin") == (
-        "open the pull request once review closes, so one push carries it: launch the spec-reader sub-agent on the "
-        "committed diff and close its findings; commit and push the commits not on origin. A draft pull request for "
-        'a block stays allowed: gh pr create --draft, then agentihooks swarm demo block "<why>"'
+        "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
+        "says. In any other repository open the pull request once review closes, so one push carries it: launch the "
+        "spec-reader sub-agent on the committed diff and close its findings; commit and push the commits not on "
+        "origin. A draft pull request for "
+        'a block stays allowed there: gh pr create --draft, then agentihooks swarm demo block "<why>"'
     )
     assert push_refusal("demo", URL) == (
         f"checks still run on {URL} and none is red: a push now cancels them. Wait with agentihooks swarm demo wait "
@@ -617,9 +619,11 @@ def test_a_push_to_a_remote_outside_github_is_held_as_the_task_repo(tree, tmp_pa
 
 def test_the_open_refusal_names_both_readers_when_neither_ran():
     assert open_refusal("demo", ["standards-reader", "spec-reader"], "") == (
-        "open the pull request once review closes, so one push carries it: launch the standards-reader and "
+        "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
+        "says. In any other repository open the pull request once review closes, so one push carries it: launch the "
+        "standards-reader and "
         "spec-reader sub-agents on the committed diff and close its findings. A draft pull request for a block stays "
-        'allowed: gh pr create --draft, then agentihooks swarm demo block "<why>"'
+        'allowed there: gh pr create --draft, then agentihooks swarm demo block "<why>"'
     )
 
 

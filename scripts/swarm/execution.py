@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import uuid4
@@ -237,6 +237,16 @@ class ExecutionRegistry:
         port = fencing.records(self.store, slug)
         row = port.record(slug, "executions", execution_id) or port.record(slug, "archive", execution_id)
         return _record(cast(dict[str, Any], row.value)) if row is not None else None
+
+    def found(self, slug: str, execution_ids: Collection[str]) -> dict[str, AgentRecord]:
+        """The executions with these ids, current or archived: looked up one by one, or from one read of the whole
+        document while the swarm is not on per record keys."""
+        if not execution_ids:
+            return {}
+        if isinstance(fencing.records(self.store, slug), fencing.WholeDocumentRecords):
+            return {agent.execution_id: agent for agent in self.records(slug) if agent.execution_id in execution_ids}
+        looked = (self.find(slug, execution_id) for execution_id in sorted(execution_ids))
+        return {agent.execution_id: agent for agent in looked if agent is not None}
 
     def validate(self, slug: str, agent: AgentRecord) -> None:
         if agent.runtime_backend not in ("local", "kubernetes"):

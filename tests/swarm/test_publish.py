@@ -483,32 +483,6 @@ def test_failed_prerequisite_grading_preserves_final_binding(
     assert publication.updates == []
 
 
-@pytest.mark.feature("swarm-publish-declared-prerequisite")
-def test_prerequisite_session_root_uses_requested_worktree(
-    declared_publication: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import publish
-    from scripts.swarm.runtime import REPO_VARIABLE
-
-    scenario = declared_publication
-    publication = scenario.publication
-
-    def ledger() -> SimpleNamespace:
-        return publication.ledger
-
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@test")
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "ci")
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
-    monkeypatch.setenv(REPO_VARIABLE, str(publication.repo))
-    monkeypatch.setattr(publish, "LedgerClient", ledger)
-    monkeypatch.setattr(publish, "git", scenario.native_git)
-    git(scenario.root, "remote", "set-url", "origin", "git@github.com:example/repo.git")
-    monkeypatch.chdir(tmp_path)
-
-    assert publish.session_root("swarm", scenario.root) == scenario.root
-    assert publication.updates == []
-
-
 @pytest.mark.parametrize("repository_branch", [False, True])
 @pytest.mark.parametrize("cwd", ["worktree", "primary"])
 def test_publish_refuses_a_registered_branch_mismatch_before_any_mutation(

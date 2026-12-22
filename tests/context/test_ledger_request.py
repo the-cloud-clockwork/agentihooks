@@ -1,13 +1,13 @@
 import pytest
 
-from hooks.context import conditions, ledger_request, operator_words
+from hooks.context import ledger_request, operator_words
 from scripts.swarm_ledger.repository.sqlite import DATABASE
 from tests.swarm_ledger import legacy_page
 
 pytestmark = pytest.mark.unit
 
 NOW = 10_000.0
-REQUEST = "set the no code edits conditions for master, planner and qa"
+REQUEST = "confirm the no code edits correction for master, planner and qa"
 MASTER = "master@a1-1"
 
 
@@ -38,7 +38,7 @@ def relay(cid, quote, by=MASTER, text="The operator asks for this on your task")
 
 
 def find(env):
-    return ledger_request.find(conditions.contains_condition_signal, env)
+    return ledger_request.find(lambda text: REQUEST in text, env)
 
 
 def test_the_newest_operator_comment_asking_on_the_agents_own_task_opens_it(ledger):

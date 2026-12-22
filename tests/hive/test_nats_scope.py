@@ -85,7 +85,7 @@ def test_the_hive_endpoint_refuses_to_mint_for_a_member_the_hub_record_does_not_
 def test_scoped_claims_keep_the_member_reply_inbox(signer):
     scoped = replace(signer, member_swarms={"m1": ("rig",)})
     jwt, user = nkey.parse_creds(nats_grant.mint(scoped, "m1"))
-    assert nkey.claims(jwt)["nats"]["sub"]["allow"] == ["swarm.rig.>", f"_INBOX.{user.public}.>"]
+    assert nkey.claims(jwt)["nats"]["sub"]["allow"] == ["swarm.rig.>", f"_INBOX.{user.public}.>", "agentihooks.bell.*"]
 
 
 def test_member_credentials_hold_no_grant_on_the_hub_owned_account_buckets():
@@ -94,7 +94,7 @@ def test_member_credentials_hold_no_grant_on_the_hub_owned_account_buckets():
     claims = member_claims("member", ("rig",), member="m1")
     for granted in (claims["pub"]["allow"], MEMBER_PUBLISH):
         assert not [value for value in granted if "account-slots" in value or "hive-slot-accounts" in value]
-    fleet = set(nats_grant.fleet_publish("m1"))
+    fleet = {*nats_grant.fleet_publish("m1"), *nats_grant.swarm_record_publish("m1")}
     assert not [
         value
         for value in claims["pub"]["allow"]
@@ -124,12 +124,12 @@ def test_scoped_claims_refuse_to_grant_every_hive_slot_subject():
         member_claims("member", ("rig",))
 
 
-@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize("kind", ["EVENTS", "DEAD", "QUEUE_eng", "STATE_spoke-work"])
-def test_scoped_credentials_use_their_own_stream_and_consumer(signer, kind, legacy):
+def test_scoped_credentials_use_their_own_stream_and_consumer(signer: nats_grant.Signer, kind: str) -> None:
 
     import nats as nats_client
     from nats.js import api
+    from nats.js.errors import NotFoundError
 
     from scripts.events.nats import auth_options
     from tests.hive.test_nats_grant import _user_creds
@@ -138,7 +138,7 @@ def test_scoped_credentials_use_their_own_stream_and_consumer(signer, kind, lega
     credentials = nats_grant.mint(scoped, "m1")
     from scripts.events.subjects import stream_name
 
-    stream = f"AGENTIHOOKS_726967_{kind}" if legacy else stream_name("rig", kind)
+    stream = stream_name("rig", kind)
     subject = "swarm.rig." + kind.lower().replace("_", ".")
 
     async def act(nc):
@@ -150,6 +150,8 @@ def test_scoped_credentials_use_their_own_stream_and_consumer(signer, kind, lega
             await js.add_stream(name=stream, subjects=[subject])
             await js.add_consumer(stream, config=api.ConsumerConfig(durable_name="member", filter_subject=subject))
             member_js = nc.jetstream()
+            with pytest.raises(NotFoundError):
+                await member_js.stream_info(f"AGENTIHOOKS_726967_{kind}")
             assert (await member_js.stream_info(stream)).config.name == stream
             assert (await member_js.consumer_info(stream, "member")).name == "member"
             await member_js.publish(subject, b"own work", stream=stream)
@@ -231,9 +233,7 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
     expected = {"swarm.rig.>", "slots.rig.m1", "exits.rig.m1"}
     from scripts.events.subjects import stream_name
 
-    for stream in [
-        name for resource in resources for name in (f"AGENTIHOOKS_726967_{resource}", stream_name("rig", resource))
-    ]:
+    for stream in [stream_name("rig", resource) for resource in resources]:
         expected.update(
             (
                 f"$JS.API.STREAM.INFO.{stream}",
@@ -243,8 +243,11 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
                 f"$JS.ACK.{stream}.>",
             )
         )
-    for stream in ("AGENTIHOOKS_726967_STATE_scheduler-m1", stream_name("rig", "STATE_scheduler-m1")):
-        expected.update(f"$JS.API.STREAM.{verb}.{stream}" for verb in ("INFO", "MSG.GET", "CREATE"))
+    for verb in ("INFO", "MSG.GET", "CREATE"):
+        expected.add(f"$JS.API.STREAM.{verb}.{stream_name('rig', 'STATE_scheduler-m1')}")
+    old = (*resources, "STATE_scheduler-m1")
+    expected.update(f"$JS.API.STREAM.INFO.AGENTIHOOKS_726967_{resource}" for resource in old)
+    expected.update(nats_grant.swarm_record_publish("m1"))
     expected.update(nats_grant.stop_publish("rig", "m1"))
     fleet = ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
     expected.update(
@@ -258,7 +261,7 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
     assert claims["pub"]["deny"] == list(nats_grant.MEMBER_DENY)
     assert set(claims["pub"]["allow"]) == expected
     assert claims["sub"] == {
-        "allow": ["swarm.rig.>", f"_INBOX.{user.public}.>"],
+        "allow": ["swarm.rig.>", f"_INBOX.{user.public}.>", "agentihooks.bell.*"],
         "deny": list(nats_grant.MEMBER_SUB_DENY),
     }
 

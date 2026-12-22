@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import uuid4
 
 from hooks.context.project_sessions import SessionGrant
@@ -282,7 +282,8 @@ class LaunchAuthority:
     def registration(self, slug: str, execution_id: str) -> Registration | None:
         from scripts.swarm import fencing
 
-        return _registered(fencing.read(self.store, slug), execution_id)
+        found = fencing.records(self.store, slug).record(slug, "registrations", execution_id)
+        return Registration(**cast(dict[str, Any], found.value)) if found else None
 
     def bound(self, slug: str, token: str) -> Registration:
         from scripts.swarm import fencing
@@ -344,11 +345,6 @@ class LaunchAuthority:
 
     def enable(self, slug: str) -> None:
         self._write(slug, lambda doc: doc.update(grants_disabled=ENABLED), ENABLE_CONTENTION)
-
-
-def _registered(doc: dict, execution_id: str) -> Registration | None:
-    row = doc["registrations"].get(execution_id)
-    return Registration(**row) if row else None
 
 
 def _registration(claims: dict, registered_at: str) -> Registration:

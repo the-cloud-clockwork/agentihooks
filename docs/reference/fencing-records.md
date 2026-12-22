@@ -98,6 +98,9 @@ Redis runs the script atomically, so a refusal at step 1 or 2 leaves every key u
 The stamp in step 3 makes a records write abort any transaction that watches the `fencing` bucket's `current` hash,
 the same way a document write does.
 
+`fencing.watch` also watches the swarm's own `revision` key, which step 3 raises on every batch. The stamp stays until
+every process runs a release that watches the `revision` key.
+
 ## How a fenced write becomes a batch
 
 `fencing.write(store, slug, change, fence)` on a migrated swarm:

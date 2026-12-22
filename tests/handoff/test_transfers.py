@@ -198,6 +198,7 @@ def test_detach_frees_only_the_waiting_spawns_unbound_transfers(setup):
     }
     for row in rows.values():
         store.redis.hset(store.key("sw", "transfers"), row["id"], json.dumps(row))
+    store.redis.delete(store.key("sw", "at", "transfers"))
     transfers.detach(store, "sw", replace(old, name="sw-eng-2"))
     assert transfers.list_transfers(store, "sw") == [
         rows[other["id"]],

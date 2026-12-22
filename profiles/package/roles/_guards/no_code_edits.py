@@ -93,7 +93,7 @@ def deny_reason(payload: dict, role: str, home: Path) -> str:
         from hooks.context.master_coding import closed_in_window
 
         if any(closed_in_window(value, cwd) for value in paths):
-            return "master hotfix window: condition folders and credential files stay closed."
+            return "master hotfix window: credential files stay closed."
         roots.append((home / "dev" / "worktrees").resolve())
         relative = all(value and not Path(value).expanduser().is_absolute() for value in paths)
         if tool in SERENA_WRITES - {"mcp__serena__rename_symbol"} and paths and relative:

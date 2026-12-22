@@ -60,9 +60,14 @@ class _TLSHandler(BaseHTTPRequestHandler):
 
 
 def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict[str, Any]:
-    """The member's grant, carrying each store list the deployment sets: read from NATS, and written to both."""
+    """The member's grant, carrying what the deployment sets: the stores read from NATS, those written to both, and
+    which store leads."""
     granted: dict[str, Any] = _granted(operation, redis, value, redis_url, signer)
-    lists = {"state_bus_buckets": state.BUS_BUCKETS_ENV, "hive_write_both": both_stores.BOTH_ENV}
+    lists = {
+        "state_bus_buckets": state.BUS_BUCKETS_ENV,
+        "hive_write_both": both_stores.BOTH_ENV,
+        "hive_write_lead": both_stores.LEAD_ENV,
+    }
     return {**granted, **{field: os.environ[name] for field, name in lists.items() if name in os.environ}}
 
 

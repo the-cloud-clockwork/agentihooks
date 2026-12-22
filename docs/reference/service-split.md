@@ -205,7 +205,7 @@ off by moving routes alone; the chain has to leave the transaction first.
 
 ## Order, strangler steps and rollback
 
-Each step is one or more pull requests into `dev` and keeps today's pages and agents working. Each switch is an
+Each step is one or more landings on `dev` and keeps today's pages and agents working. Each switch is an
 environment setting in the chart values, so rollback is a values change through git and a rollout, never a hand
 edit. A step is done when its proof is green and the old path has carried no traffic for one full day, read from
 the ledger request metrics.

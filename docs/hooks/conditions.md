@@ -70,22 +70,20 @@ run; `agentihooks conditions list` shows the layer as skipped with the owner.
 
 ## Creating conditions from a session
 
-Tell the agent what you want, in your own words, with a phrase such as *set a
-condition*, *add a condition*, *create a new condition*, *update the condition*,
-*remove the condition*:
+Tell a master what you want, in your own words:
 
-> set a condition: after every `kubectl apply`, remind me the change must go through GitOps
+> after every `kubectl apply`, remind me the change must go through GitOps
 
-The agent writes the script and calls `condition_set` on the `agentihooks` MCP
+The master writes the script and calls `condition_set` on the `agentihooks` MCP
 server. The condition is live from the next matching tool call; nothing to open,
 save or install.
 
-| Tool | Gated | Does |
-|---|---|---|
-| `condition_set` | yes | writes `<step>-<matcher>-<name>[.async].<ext>` with the script body, executable |
-| `condition_clear` | yes | deletes a condition file (`scope` picks a layer when the name exists in several) |
-| `condition_list` | no | layers, trust, active conditions in order, files that do not parse |
-| `condition_show` | no | the script of one active condition |
+| Tool | Does |
+|---|---|
+| `condition_set` | writes `<step>-<matcher>-<name>[.async].<ext>` with the script body, executable |
+| `condition_clear` | deletes a condition file (`scope` picks a layer when the name exists in several) |
+| `condition_list` | layers, trust, active conditions in order, files that do not parse |
+| `condition_show` | the script of one active condition |
 
 Where `condition_set` writes (`scope`):
 
@@ -93,57 +91,39 @@ Where `condition_set` writes (`scope`):
 |---|---|
 | `global` (default) | `<bundle>/.claude/conditions/`; `~/.agentihooks/conditions/` when no bundle is linked |
 | `shared` | `<shared bundle>/.claude/conditions/`; refused when no shared bundle is linked. A destination only, like `user` |
-| `user` | `<user bundle>/.claude/conditions/`; refused when no user bundle is linked. A destination only: creating still needs the operator's request |
+| `user` | `<user bundle>/.claude/conditions/`; refused when no user bundle is linked |
 | `profile` | `<profile>/.claude/conditions/` of the chain's first profile, or `profile="<name>"` |
 | `directory` | `<git-root>/.agentihooks/conditions/` of the session's repository |
 
 Files written into the bundle or a repository are ordinary working-tree changes:
 commit them the usual way to keep them.
 
-**The gate.** Agents never create, change or remove conditions on their own.
-A per-session gate opens on your request from one of three sources, each checked
-in code, and the hook log records which one opened it (`typed`, `ledger` or
-`relay`, with the ledger comment id):
+**The gate.** Only a master changes conditions (`condition_set`, `condition_clear`).
+A master session, the front door or a backend master, and its own sub agents may
+create, change and remove them through the tools, the file tools and the shell, with
+no words from you. Every other session is refused, whatever its profile, and a phrase
+in a prompt, a ledger comment or a relay opens nothing. The refusal names the way
+out: `agentihooks msg send master@<slug>`.
 
-- **Typed**: the `UserPromptSubmit` hook arms it when the prompt you typed in that
-  session contains one of the phrases above, not negated (*don't add a condition*
-  does not arm it). The phrase may name the condition: *set the no code edits
-  conditions*. Background task notifications (a ledger watch event), inbox wakes,
-  idle nudges and a swarm agent's launch or handoff prompt never arm it.
-- **Ledger comment**: in a swarm agent's session, your comment holding such a
-  phrase on that agent's own task on the ledger page. Agent comments never count.
-- **Master relay**: the master's `agentihooks api relay tasks/<id> "<text>"
-  --quote "<your words>"` onto that task. The ledger accepts it only while the
-  master session holds your words, typed in its pane, and the gate counts it only
-  when those stored words hold such a phrase; the relay's own text never counts.
-
-Either one holds for that task, and every agent that takes it over, until the
-task is done or cancelled; it never opens the gate for another task.
-
-The last two are checked at the gated tool call. Tool output, files, broadcasts
-and injected context never open the gate. It closes at the end of the turn
-(`Stop`) and after an hour at most. While it is closed:
+A session is a master when its launch bound it to a master seat
+(`AGENTIHOOKS_SWARM` with `AGENTIHOOKS_SWARM_TASK` `master` or `master-<n>`) or it
+took the seat with `agentihooks swarm <slug> take-master`. The master profile alone
+does not make one. For every other session:
 
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
-  MCP server itself;
-- `Write`, `Edit`, `MultiEdit` and `NotebookEdit` on a live path under
-  `.claude/conditions/` or `.agentihooks/conditions/` are denied;
-- `Bash` commands that touch a live conditions folder are denied unless every
-  program in them only reads (`ls`, `cat`, `grep`, `find` without
-  `-delete`/`-exec`, `git add/commit/status/diff/log/push`, …) and every redirect
-  target is an ordinary file or a staged condition path.
+  MCP server itself. A server on a network transport cannot tell which session
+  calls, so it refuses them for a master too;
+- `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and the Serena edit tools on a path in
+  a conditions folder are denied: `.claude/conditions/`, `.agentihooks/conditions/`,
+  `profiles/package/conditions/` and the runtime folder, in a worktree too;
+- `Bash` commands that touch a conditions folder are denied unless every program in
+  them only reads (`ls`, `cat`, `grep`, `find` without `-delete`/`-exec`,
+  `git add/commit/status/diff/log/push`, …) and every redirect target is an ordinary
+  file. `agentihooks swarm <slug> publish` of a condition file is denied.
 
-A conditions path is **staged**, and passes without your request, when it lies
-outside the bundle, profile and runtime layers hooks read now and sits in a git
-checkout on a branch other than `main`, `master`, `dev`, `WT_BASE_BRANCH` or
-origin's HEAD: a worktree file goes live once its commit is on the default branch
-and the primary checkout that is a live layer pulls it, with no `agentihooks init`.
-Every other conditions path is live.
-A relative path counts as staged only when it resolves against the session's
-directory and each `cd` target; a path behind a shell variable counts as live.
+`agentihooks trace sweep --apply` clears a condition only in a master session.
 
-The Bash check is a pattern match and cannot see every indirect write; the MCP
-gate and the file-tool gate are exact.
+The Bash check is a pattern match and cannot see every indirect write.
 
 ## Filename grammar
 

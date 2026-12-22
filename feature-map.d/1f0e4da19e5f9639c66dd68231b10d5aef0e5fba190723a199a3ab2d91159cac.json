@@ -1,0 +1,12 @@
+{
+  "id": "recovery-reads-no-archive",
+  "origin": "inventory",
+  "behaviour": "The recovery after a tick pass and a controller's takeover look up the executions, operations, registrations and journals they need by id and never load the execution archive, so an archive of any size adds no read to them.",
+  "seam": "scripts.swarm_v2.deployed.RecoveryPass and scripts.swarm_v2.controller.Controller.reconcile",
+  "tests": [
+    "tests/swarm/test_recovery_archive_reads.py::test_a_recovery_pass_that_completes_and_cancels_reads_no_archive",
+    "tests/swarm/test_recovery_archive_reads.py::test_a_takeover_keeps_an_archived_executions_pod_and_reads_no_archive",
+    "tests/swarm/test_recovery_archive_reads.py::test_a_journal_a_registration_and_an_operation_are_read_without_the_archive",
+    "tests/swarm/test_recovery_archive_reads.py::test_several_executions_cost_one_whole_read_at_most_before_the_swarm_is_migrated"
+  ]
+}

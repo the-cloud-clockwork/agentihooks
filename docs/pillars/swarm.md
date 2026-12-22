@@ -331,8 +331,9 @@ agentihooks swarm <id> merge queue <url>
 ```
 
 Below `full` autonomy the master writes a freeze only with `--quote` carrying the operator's recorded words (see
-[Freeze and focus](#freeze-and-focus)). The sub agent opens the pull request from its `master-` branch into `dev`
-between the first two commands. Once the required checks pass, `queue` prints the pull request state as JSON with
+[Freeze and focus](#freeze-and-focus)). This route is for a repository that takes pull requests; in agentihooks and
+agentihooks-bundle the sub agent pushes its green branch straight to `dev`. Elsewhere it opens the pull request from its
+`master-` branch into `dev` between the first two commands. Once the required checks pass, `queue` prints the pull request state as JSON with
 `"queued": true` and appends a journal record carrying `"route": "master freeze"` and `"task": "<task>"` to
 `merge-queue-events.jsonl` under `$AGENTIHOOKS_HOME` (default `~/.agentihooks`) on the machine that ran the command.
 List the master's routed queues there:
@@ -1371,7 +1372,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set slave-effort=high\|medium slave-harness=claude\|codex` | The effort and harness each slave launches at: `slave-effort` defaults to `high` and never goes above it, `slave-harness` defaults to empty, the master's own harness. A slave on its master's harness keeps the master's model and account; a slave on the other harness takes that harness's default model and no account, so a Codex slave takes no claude ai login and no Remote Control. Any other value is refused. |
 | `agentihooks swarm <id> set load-high=N load-low=N memory-per-agent=MB swap-full-share=N swap-floor=MB` | The local host budget behind host room; see [Local host room](#local-host-room). |
 | `agentihooks swarm <id> set compact-limit=N` | Launch this swarm's next agents with `AGENTIHOOKS_COMPACT_LIMIT=N` (thousands of tokens); 0 keeps the default. |
-| `agentihooks swarm <id> set autonomy=LEVEL` | Set how far agents go without the operator: `manual` engineers open a draft pull request and stop for the operator; `assist` engineers open a pull request and merge only after an operator approval line on the ledger; `delegate` (default) engineers queue on green checks with `agentihooks swarm <slug> merge queue <url>`; `full` is delegate, and the master also turns follow ups into tasks without asking. Agents spawned next get it in their prompt and as `AGENTIHOOKS_SWARM_AUTONOMY`; the ledger page swarm panel shows it. |
+| `agentihooks swarm <id> set autonomy=LEVEL` | Set how far agents go without the operator: at `manual` and `assist`, engineers in agentihooks and agentihooks-bundle open no pull request: they push the branch, ask on the ledger task and land it on `dev` only after an operator approval line there. In a repository that takes pull requests, `manual` engineers open a draft pull request and stop for the operator, and `assist` engineers open a pull request and merge only after that line. `delegate` (default) engineers land green work on `dev` themselves in the same two repositories and elsewhere release a reviewed pull request to the merge pass with `ready`; `full` is delegate, and the master also turns follow ups into tasks without asking. Agents spawned next get it in their prompt and as `AGENTIHOOKS_SWARM_AUTONOMY`; the ledger page swarm panel shows it. |
 | `agentihooks swarm <id> set master-agent=claude\|codex` | Master affinity, the master lane's `agent`. The ledger page's Capacity dropdown writes the same field through Apply. When the value differs from the live master's harness, one durable inbox order reaches the master seat: hand off with Handoff v2 and stop. The tick ends the old process before it starts the successor in the same seat on the chosen harness, with the original profile and the frontier model of that harness. An unchanged value orders nothing. A failed successor launch shows on `swarm status` and the page, keeps the handoff and the seat inbox, and retries each tick. Templates, snapshots and restore carry the value. |
 | `agentihooks swarm <id> set effort-min=E effort-max=E` | The effort range every lane agent starts inside, default `medium` to `high`. The classifier's pick, a lane or template effort, a resume and the `init-agent` launch of a swarm lane are each clamped into it; the levels are `low`, `medium`, `high` and `xhigh`, the same on both harnesses. Nobody runs at `max`: an effort-min, effort-max or lane effort at `max` is refused, and a launch that still asks for `max` is held at `xhigh`. Setting a lane effort outside the range is refused with the range named. The swarm panel caps row edits both ends. |
 | `agentihooks swarm <id> set claude-model=M codex-model=M` | The swarm's model for each harness, default `opus` and `gpt-6.1-sol`. An eng, ci or plan lane agent with no model of its own (`auto` or empty) launches on it, and so does a lane model of the other harness, such as `opus` on a Codex agent ([Lane models on the other harness](../reference/classifier.md#lane-models-on-the-other-harness)). A Codex master launch, from `master up` or from the tick, launches on `codex-model` at frontier effort through the same master model choice, also when its handoff or saved launch names no model. A model the harness catalog does not list is refused. |
@@ -2122,8 +2123,10 @@ agentihooks swarm <id> publish \
 Inspect `branch`, `head`, `worktree` and `gate` in the returned result. For a
 restacked successor whose history diverged from the predecessor, expect the
 prepared branch and its published head. For a retained fast forward
-continuation, expect the retained branch. Use the resulting branch when
-opening a pull request into `dev`, then record its URL:
+continuation, expect the retained branch. In agentihooks and agentihooks-bundle
+rebase that branch and push it straight to `dev` once its checks are green, with
+no pull request. In a repository that takes pull requests, open one from it and
+record its URL:
 
 ```bash
 agentihooks swarm <id> pr <pull-request-url>
@@ -2697,13 +2700,15 @@ The gate prints each refusal on one line; the examples here are wrapped for
 width:
 
 ```text
-open the pull request once review closes, so one push carries it: launch the
+agentihooks and agentihooks-bundle take no pull request into dev: land the
+branch as your opening prompt says. In any other repository open the pull
+request once review closes, so one push carries it: launch the
 spec-reader sub-agent on the committed diff and close its findings; commit and
-push the uncommitted changes. A draft pull request for a block stays allowed:
-gh pr create --draft, then agentihooks swarm <swarm> block "<why>"
+push the uncommitted changes. A draft pull request for a block stays allowed
+there: gh pr create --draft, then agentihooks swarm <swarm> block "<why>"
 ```
 
-The usual order for a worker is therefore:
+The usual order for a worker in a repository that takes pull requests is therefore:
 
 ```bash
 agentihooks swarm <swarm> publish --message "<commit message>" -- <files>
@@ -5475,7 +5480,7 @@ Before this rule the gate always graded the task's recorded pull request. An age
 The `push-stop` gate lets the stop through, without a refusal, while a live `merge` wait names a pull request still open and no worktree of the agent holds uncommitted changes. A push in that state would drop the pull request from the merge queue, and refusing the stop would leave the agent between a push guard that forbids the push and a stop gate that demands it. The gate reads the named pull request each time. A merged, closed or unreadable pull request, or any uncommitted change, returns the normal refusal:
 
 ```text
-You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, open the pull request. If not, update the issue and the pull request and record progress on the ledger.
+You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, land it on dev as your opening prompt says. If not, update the task and record progress on the ledger.
 ```
 
 A live `task` wait on another task not yet done holds the stop as before.
