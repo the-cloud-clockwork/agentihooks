@@ -34,7 +34,7 @@ def kick(start: bool) -> bool:
 
         stamp.touch()
         fork_and_call(warn_ahead, timeout_sec=TIMEOUT_S, task_name="master login warning")
-    except Exception as exc:
+    except (ImportError, OSError) as exc:
         log("master login warning failed to start", {"error": str(exc)})
         return False
     return True

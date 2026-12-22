@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from hooks import hook_manager
-from hooks.lifecycle import login_warning_kick
+from hooks.lifecycle import codex_refresh_kick, login_warning_kick, start_kicks
 from scripts import master_claude_login as login
 from scripts.inbox import store
 from scripts.routing import login_expiry, native_login
@@ -158,6 +158,16 @@ def test_a_check_that_cannot_start_never_breaks_the_hook(
 ) -> None:
     monkeypatch.setattr(login_warning_kick, "fork_and_call", Mock(side_effect=OSError("no processes")))
     assert not login_warning_kick.kick(start=True)
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_a_session_start_kicks_the_codex_refresh_and_the_login_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    codex, check = Mock(), Mock()
+    monkeypatch.setattr(codex_refresh_kick, "kick", codex)
+    monkeypatch.setattr(login_warning_kick, "kick", check)
+    start_kicks.kick()
+    codex.assert_called_once_with()
+    check.assert_called_once_with(start=True)
 
 
 class Reached(BaseException):

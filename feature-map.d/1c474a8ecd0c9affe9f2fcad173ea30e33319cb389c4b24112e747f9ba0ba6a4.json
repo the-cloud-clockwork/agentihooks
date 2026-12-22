@@ -14,6 +14,7 @@
     "tests/routing/test_login_warning.py::test_a_master_start_always_checks_and_a_stop_only_once_a_day",
     "tests/routing/test_login_warning.py::test_a_session_that_is_no_master_or_slave_of_a_swarm_checks_nothing",
     "tests/routing/test_login_warning.py::test_a_check_that_cannot_start_never_breaks_the_hook",
+    "tests/routing/test_login_warning.py::test_a_session_start_kicks_the_codex_refresh_and_the_login_check",
     "tests/routing/test_login_warning.py::test_the_session_start_and_stop_hooks_run_the_check"
   ]
 }
