@@ -1,3 +1,4 @@
+import asyncio
 import json
 import threading
 import time
@@ -5,7 +6,9 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -290,9 +293,18 @@ def test_a_closed_nats_bus_is_an_unreachable_index(url: str, tmp_path: Path) -> 
 
 
 @pytest.mark.feature("lab-verdict-bus")
-@pytest.mark.parametrize("value", [b"\xff", b"{", b"[]", b"{}", b'{"flaky": true, "passed": false}'])
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        (b"\xff", "UnicodeDecodeError"),
+        (b"{", "JSONDecodeError"),
+        (b"[]", "TypeError"),
+        (b"{}", "TypeError"),
+        (b'{"flaky": true, "passed": false}', "TypeError"),
+    ],
+)
 def test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_it(
-    index: Index, monkeypatch: pytest.MonkeyPatch, value: bytes
+    index: Index, monkeypatch: pytest.MonkeyPatch, value: bytes, error: str
 ) -> None:
     printed: list[tuple[str, bool]] = []
     monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
@@ -302,9 +314,7 @@ def test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_
     index.aged.update(name, value, 1)
     assert index.store.reader([unit(1, "test")])("test", verdict.key) is None
     assert index.store.get("test", verdict.key) is None
-    [(line, flushed), again] = printed
-    assert line.startswith(f"verdict index: {name} holds no verdict: ") and flushed
-    assert again == (line, flushed)
+    assert printed == [(f"verdict index: {name} holds no verdict: {error}", True)] * 2
     assert index.store.put(verdict, {}, b"") is False
     assert index.store.get("test", verdict.key) == verdict
 
@@ -520,6 +530,18 @@ def test_an_entry_leaves_its_bucket_at_its_age_and_the_next_put_indexes_it_again
     assert (lookup("test", aged.key), lookup("stats", kept.key)) == (None, kept)
     assert found.put(aged, {}, b"") is False
     assert found.get("test", aged.key) == aged
+
+
+@pytest.mark.feature("lab-verdict-bus")
+@pytest.mark.parametrize("bucket", [AGED, KEPT])
+def test_a_verdict_bucket_is_created_on_as_many_servers_as_the_bus_asks_for(bucket: str) -> None:
+    js = SimpleNamespace(add_stream=AsyncMock(), key_value=AsyncMock())
+    found = asyncio.run(nats.provision_state(cast(Any, js), bucket, 3))
+    [call] = js.add_stream.await_args_list
+    assert call.kwargs == {"num_replicas": 3}
+    assert call.args[0].name == f"KV_{bucket}"
+    js.key_value.assert_awaited_once_with(bucket)
+    assert found is js.key_value.return_value
 
 
 @pytest.mark.feature("lab-verdict-bus")
