@@ -426,6 +426,30 @@ def test_a_failed_push_keeps_the_revocation_for_the_next_push(admin, signer, mon
     assert set(admin.hgetall(nats_grant.REVOKED)) == {nats_grant.member_user(signer, "m1").public}
 
 
+@pytest.mark.feature("hive-both-stores")
+def test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that_one(
+    admin: Any, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    sent = nats_grant.push
+
+    def down(*_: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(nats_grant, "push", down)
+    with pytest.raises(auth.HiveError, match=f"agentihooks hive revoke {member} sends it again"):
+        remove.revoke(admin, member, signer)
+    assert admin.acl_users() == ["default"]
+    with pytest.raises(TimeoutError):
+        remove.revoke(admin, member, signer)
+    gone = f"{member} holds no member credential"
+    assert remove.revoke(admin, member, signer, dry_run=True) == [gone]
+
+    monkeypatch.setattr(nats_grant, "push", sent)
+    assert remove.revoke(admin, member, signer) == [f"revoked the NATS credential of {member}", gone]
+    assert remove.revoke(admin, member, signer) == [gone]
+
+
 def test_a_role_credential_named_in_openbao_opens_the_bus(signer, monkeypatch):
     role = _user_creds(signer.account, "ledger")
     reads = []

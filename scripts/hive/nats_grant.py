@@ -24,6 +24,7 @@ HUB_PATH = "agentihooks/hub/"
 TRUSTED_OPERATOR_ENV = "AGENTIHOOKS_NATS_TRUSTED_OPERATOR"
 ACCOUNT_NAME = "SWARM"
 REVOKED = f"{auth.PREFIX}:nats-revoked"
+UNSENT = f"{auth.PREFIX}:nats-revocations-unsent"
 CLAIMS_UPDATE = "$SYS.REQ.CLAIMS.UPDATE"
 PUSH_TIMEOUT_S = 10
 UNSCOPED_RECORD = (
@@ -409,6 +410,7 @@ def revoked(redis: "Redis") -> dict[str, int]:
 
 
 def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
+    redis.sadd(UNSENT, member_id)
     redis.hset(REVOKED, member_user(signer, member_id).public, int(time.time()))
     jwt = account_jwt(signer.operator, signer.account, revoked(redis))
     issuer = nkey.claims(jwt)["iss"]
@@ -418,7 +420,13 @@ def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
             f"which is not the trusted operator {signer.trusted_operator}"
         )
     push(signer, jwt)
+    redis.srem(UNSENT, member_id)
     return f"revoked the NATS credential of {member_id}"
+
+
+def unsent(redis: "Redis", member_id: str) -> bool:
+    """Whether NATS did not take the last revocation of this member's bus credential."""
+    return bool(redis.sismember(UNSENT, member_id))
 
 
 def revoke_with(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[[], None]) -> list[str]:

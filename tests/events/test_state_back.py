@@ -234,7 +234,7 @@ def test_an_apply_needs_the_store_on_the_switch_list_and_one_refused_store_does_
 @pytest.mark.feature("fleet-state-back")
 def test_a_redis_value_nats_no_longer_keeps_is_kept_and_so_is_a_release_made_on_redis() -> None:
     def past() -> list[bytes]:
-        return [b'"c0ffee"', b"{}"]
+        return [b'"c0ffee"', b"", b"{}"]
 
     assert state_back.merged("routing", "settings", b"{}", b'{"a": 1}', past) == b'{"a": 1}'
     assert state_back.merged("routing", "settings", b'{"b": 1}', b'{"a": 1}', past) is None

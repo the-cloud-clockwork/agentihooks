@@ -66,7 +66,7 @@ def merged(bucket: str, key: str, ours: bytes, theirs: bytes, past: Callable[[],
         found = _higher(held or {}, wanted or {})
     elif bucket == CHECKPOINTS:
         found = _later(held or {}, wanted or {})
-    elif ours in past():
+    elif ours and ours in past():
         return theirs
     elif bucket == WORDS:
         found = _joined(held or [], wanted or [])
