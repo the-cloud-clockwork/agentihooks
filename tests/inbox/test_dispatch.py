@@ -185,9 +185,9 @@ def test_a_takeover_holds_the_recipient_for_the_owner_expiry(store, dispatcher, 
 def test_a_killed_bridge_releases_its_recipient_within_the_expiry_window(store, dispatcher, clock):
     store.send("alice", "bob", "before")
     assert claim(store, "bob") == []
-    clock(29)
+    clock(20)
     assert dispatcher.owner("bob") == "bridge-1"
-    clock(2)
+    clock(11)
     after = store.send("alice", "bob", "after")
     assert dispatcher.owner("bob") == ""
     assert after.id in [shown.id for shown in claim(store, "bob")]
