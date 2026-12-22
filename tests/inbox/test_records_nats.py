@@ -1,3 +1,4 @@
+import asyncio
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -6,12 +7,13 @@ from typing import Any
 
 import pytest
 from nats.errors import TimeoutError as BusTimeout
+from nats.js.errors import NotFoundError, ServiceUnavailableError
 
 from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, READERS, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -331,6 +333,53 @@ def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
         listed = [pool.submit(read, "row") for read in reads * 3]
         assert all(len(found.result()) == 3000 for found in listed)
     assert (most, open_now) == ([1], [0])
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listing_ends_when_a_record_it_counted_ends_its_life_before_it_was_sent(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server sends about 2 MiB ahead of the reader and holds the rest back, the short lived record among them."""
+    rows = {key_of("row", str(number)): Write(b"." * 900_000) for number in range(5)}
+    records.load(rows)
+    records.load({key_of("row", "short"): Write(b"x", life_s=2)})
+    js, stream = records.bus._js, "KV_inbox-proof"
+    consumer, counted = nats_batch._consumer, list[int]()
+
+    async def outlived(*args: Any) -> Any:
+        sub, info = await consumer(*args)
+        counted.append(info["num_pending"] + info["delivered"]["consumer_seq"])
+        while True:
+            try:
+                await js.get_msg(stream, subject=f"$KV.inbox-proof.{key_of('row', 'short')}")
+            except NotFoundError:
+                return sub, info
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(nats_batch, "_consumer", outlived)
+    monkeypatch.setattr(records, "_direct", False)
+    assert records.under("row").keys() == rows.keys()
+    assert counted == [6]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_first_key_that_cannot_be_read_ends_the_reads_of_the_others(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    async def unanswered(stream: str, subject: str) -> None:
+        asked.append(subject)
+        if len(asked) == 1:
+            raise ServiceUnavailableError
+        await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(records, "_direct", False)
+    monkeypatch.setattr(records.bus._js, "get_msg", unanswered)
+    with pytest.raises(ServiceUnavailableError):
+        records.many([f"key-{number}" for number in range(200)])
+    time.sleep(0.5)
+    assert READERS <= len(asked) < 2 * READERS
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:

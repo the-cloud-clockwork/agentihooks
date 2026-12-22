@@ -375,6 +375,57 @@ def test_a_hive_uses_the_record_client_without_the_direct_get(
 
 
 @pytest.mark.feature("swarm-record-grants")
+def test_two_keys_a_hive_reads_one_by_one_are_never_of_two_steps(
+    signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_layout import head_of
+    from scripts.inbox.record_store import Answering
+
+    hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
+    credentials = _signed(signer, "hive", {**nats_grant.user_claims(), **LOGINS["hive"](), "sub": {}})
+    used = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=False))
+    one, two = OWN[0], OWN[2]
+    read, written = used._js.get_msg, list[str]()
+
+    try:
+        everything = Answering(hub, record_names.BUCKET, record_names.LOGIN_BUCKET)
+        everything.provision()
+        everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+        admin = StoreClient(None, lambda: everything)
+        client = StoreClient(None, lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
+
+        def write(value: str) -> None:
+            with admin.pipeline() as pipe:
+                pipe.set(one, value)
+                pipe.set(two, value)
+                pipe.execute()
+
+        async def between(stream: str, subject: str) -> Any:
+            if subject == BUCKET + head_of(two) and not written:
+                await first.wait()
+                written.append("new")
+                await asyncio.to_thread(write, "new")
+            found = await read(stream, subject=subject)
+            if subject == BUCKET + head_of(one):
+                first.set()
+            return found
+
+        first = asyncio.Event()
+        write("old")
+        monkeypatch.setattr(used._js, "get_msg", between)
+        assert client.mget(one, two) == ["new", "new"]
+        assert written == ["new"]
+    finally:
+        used.close()
+        hub.close()
+
+
+@pytest.mark.feature("swarm-record-grants")
 @pytest.mark.parametrize("refused", ["first", "middle", "last"])
 def test_a_step_is_refused_by_the_name_of_the_record_it_may_not_write(signer: nats_grant.Signer, refused: str) -> None:
     from scripts.events import nats
