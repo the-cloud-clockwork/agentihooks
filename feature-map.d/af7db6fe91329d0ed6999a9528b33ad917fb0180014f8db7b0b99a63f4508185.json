@@ -1,0 +1,12 @@
+{
+  "id": "member-account",
+  "origin": "inventory",
+  "behaviour": "A hive's login may sit in a NATS account of its own. Its credential then names the JetStream API's subject prefix in a tag, api:<prefix>, and every request of the bus and of the record client goes there. Such a login makes no consumer and no stream and never purges: it lists records and the parts of a large value by the names the stream's leader gives and reads them by direct get in pages, a name an answer lacks is asked of the leader by itself, many state keys are read one by one, and a state value that needs pages is refused before anything is written. It does a hive's whole work: records, conditional writes, bells, offers, state, slot and exit requests, events and stop orders. A login without the tag asks what it asked before. No call of the bus waits longer than an answer from another account lives.",
+  "seam": "scripts.events.nkey.api_name, scripts.events.nats_batch in_streams_account and one_by_one, scripts.inbox.records.Records._by_name, scripts.events.nats_state.ScopedStateStore",
+  "tests": [
+    "tests/events/test_member_account_nats.py::test_a_hive_does_its_whole_work",
+    "tests/events/test_member_account_nats.py::test_many_state_keys_and_a_value_that_needs_pages",
+    "tests/events/test_member_account_nats.py::test_a_key_that_an_answer_lacks_is_asked_of_the_leader",
+    "tests/events/test_member_account_nats.py::test_no_call_of_the_bus_waits_longer_than_an_answer_from_another_account_lives"
+  ]
+}

@@ -210,6 +210,15 @@ scoped state`.
 Nothing grants stream or consumer creation, the legacy `AGENTIHOOKS_EVENTS` and `AGENTIHOOKS_DEAD` streams, or any
 other swarm's stream names.
 
+### A member in an account of its own
+
+A member's login may sit in a NATS account of its own, which reaches the swarm's streams through what the account of
+the streams exports. Its credential then carries the tag `api:<prefix>` in the user claims, for example
+`api:JS.swarm.API`, and the client asks the JetStream API under that prefix. Such a client makes no consumer and no
+stream and never purges. It lists records by the names the stream's leader gives and reads them by direct get, 500 at a
+time, reads many state keys one by one, takes offers and stop orders from the consumers the hub made, and refuses a
+state value that would need pages before it writes any. A credential without the tag changes nothing.
+
 ## Execution stops
 
 The hub stops an agent by publishing an `execution.stop` event addressed to the hive that runs it;

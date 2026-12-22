@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, cast
@@ -13,14 +13,16 @@ from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import JetStreamContext
-from nats.js.errors import APIError
+from nats.js.errors import APIError, NotFoundError
 
-from . import nats_payload
+from . import nats_payload, nkey
 from .bus import StateEntry
 
 INACTIVE_NS = 5_000_000_000
 TIMEOUT_S = 5.0
 WIDE = 256
+READERS = 16
+NO_MESSAGE = 10037
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 1_000_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
@@ -34,6 +36,12 @@ def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
     """The places a connection has for one kind of large read, whoever asks for it. The server closes a connection for
     which more than 64 MiB wait, and everything else that uses the connection fails with it."""
     return _ROOMS.setdefault(connection, {}).setdefault(name, asyncio.Semaphore(size))
+
+
+def in_streams_account(js: JetStreamContext) -> bool:
+    """Whether the login is in the account that holds the streams. One in an account of its own reaches the API under
+    another name and makes no consumer and no stream, nor does it purge."""
+    return js._prefix == nkey.DEFAULT_API  # pyright: ignore[reportPrivateUsage]
 
 
 @dataclass(frozen=True)
@@ -193,6 +201,29 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
     return found
 
 
+async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:
+    """The last message of each subject as the stream's leader holds it, one request each and None where there is none.
+    The first that fails ends the others, which would go on asking a leader that does not answer."""
+    gate = asyncio.Semaphore(READERS)
+
+    async def last(subject: str) -> Last | None:
+        async with gate:
+            try:
+                found: Any = await cast(Any, js).get_msg(stream, subject=subject)
+            except NotFoundError as error:
+                if error.err_code != NO_MESSAGE:
+                    raise
+                return None
+            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0)
+
+    reads = [asyncio.ensure_future(last(subject)) for subject in subjects]
+    try:
+        return list(await asyncio.gather(*reads))
+    finally:
+        for read in reads:
+            read.cancel()
+
+
 async def read_entries(
     js: JetStreamContext,
     stream: str,
@@ -201,8 +232,14 @@ async def read_entries(
     read_chunk: Callable[[str], Awaitable[bytes]],
     revision: Callable[[Last], int],
 ) -> list[StateEntry | None]:
-    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted."""
-    found = await last_per_subject(js, stream, [subject(key) for key in keys])
+    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted. A login in an
+    account of its own makes no consumer and asks for one key at a time."""
+    names = [subject(key) for key in keys]
+    if in_streams_account(js):
+        found: Mapping[str, Last | None] = await last_per_subject(js, stream, names)
+    else:
+        asked = list(dict.fromkeys(names))
+        found = dict(zip(asked, await one_by_one(js, stream, asked)))
     entries: dict[str, StateEntry] = {}
     for key in dict.fromkeys(keys):
         last = found.get(subject(key))
