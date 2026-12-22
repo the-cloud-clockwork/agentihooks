@@ -6,7 +6,6 @@
   "changelog.yml/changelog": "light",
   "changelog.yml/explain": "hosted",
   "ci-templates.yml/actionlint": "hosted",
-  "docs-sanity.yml/scan": "light",
   "equivalence.yml/ledger-equivalence": "standard",
   "events-smoke.yml/smoke": "standard",
   "executor-recipes-proof.yml/admission": "hosted",
