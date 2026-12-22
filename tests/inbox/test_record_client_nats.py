@@ -3,7 +3,6 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import fakeredis
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError, RedisError, WatchError
@@ -56,9 +55,15 @@ class Recorder:
         return command
 
 
+class Plain(dict[str, str]):
+    def set(self, key: str, value: str) -> bool:
+        self[key] = value
+        return True
+
+
 @pytest.mark.feature("swarm-record-store")
 def test_the_client_is_plain_redis_while_the_setting_is_off() -> None:
-    redis = fakeredis.FakeRedis()
+    redis = Recorder()
     assert record_client.opened(redis, {}) is redis
     assert record_client.opened(redis, {record_client.SETTING: "redis"}) is redis
 
@@ -203,7 +208,7 @@ def test_a_published_message_reaches_a_listener(client: StoreClient) -> None:
 def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = Plain()
     monkeypatch.setattr(record_client, "MEMO_S", 0.0)
     moving = StoreClient(redis, lambda: records)
     moving.set("where", "redis")

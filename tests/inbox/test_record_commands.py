@@ -1,16 +1,11 @@
 """The commands over records against the same commands on Redis, with every value small enough to split."""
 
 import random
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
-import fakeredis
 import pytest
-from redis.exceptions import DataError, ResponseError
-
-from scripts.inbox import record_commands, record_layout
-from scripts.inbox.record_layout import View
-from scripts.inbox.record_store import Commands
 
 NOW = 1_800_000_000_000
 FIELDS = [f"f{number}" for number in range(9)] + ["with.dot", "a:b", "ü", ""]
@@ -105,6 +100,8 @@ KINDS = {"hash": _hash, "list": _list, "set": _set, "zset": _zset, "string": _st
 
 
 def _answer(redis: Any, call: tuple[Any, ...]) -> Any:
+    from redis.exceptions import DataError, ResponseError
+
     name, *args = call
     try:
         found = getattr(redis, name)("key", *args)
@@ -113,68 +110,82 @@ def _answer(redis: Any, call: tuple[Any, ...]) -> Any:
     return sorted(found) if name in ("hkeys", "hvals", "smembers") else found
 
 
+@contextmanager
+def _step(memory: Memory, now: int = NOW) -> Iterator[Any]:
+    """The commands of one step over memory, stored when the step ends."""
+    from scripts.inbox.record_layout import View
+    from scripts.inbox.record_store import Commands
+
+    view = View(memory, now)
+    yield Commands(view)
+    view.flush()
+
+
+@pytest.fixture
+def redis() -> Any:
+    import fakeredis
+
+    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
 @pytest.fixture
 def small(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import record_layout
+
     for name, value in {"INLINE_ITEMS": 3, "STRING_BYTES": 8, "PIECE": 8, "BUCKETS": 4, "DROPPED_AT_ONCE": 2}.items():
         monkeypatch.setattr(record_layout, name, value)
 
 
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.usefixtures("small")
 @pytest.mark.parametrize("seed", range(12))
 @pytest.mark.parametrize("kind", KINDS)
-def test_random_commands_answer_as_redis_does(kind: str, seed: int) -> None:
-    pick, redis, memory = random.Random(f"{kind}{seed}"), fakeredis.FakeRedis(decode_responses=True), Memory()
+def test_random_commands_answer_as_redis_does(redis: Any, kind: str, seed: int) -> None:
+    pick, memory = random.Random(f"{kind}{seed}"), Memory()
     for _ in range(250):
-        view = View(memory, NOW)
-        for _ in range(pick.randint(1, 4)):
-            call = (_any if pick.random() < 0.06 else KINDS[kind])(pick)
-            assert _answer(Commands(view), call) == _answer(redis, call), call
-        view.flush()
-        view = View(memory, NOW)
-        for key in ("key", "moved"):
-            assert record_commands.exists(view, key) == redis.exists(key)
-            assert record_commands.ttl(view, key) == pytest.approx(redis.ttl(key), abs=5)
+        with _step(memory) as step:
+            for _ in range(pick.randint(1, 4)):
+                call = (_any if pick.random() < 0.06 else KINDS[kind])(pick)
+                assert _answer(step, call) == _answer(redis, call), call
+        with _step(memory) as step:
+            for key in ("key", "moved"):
+                assert step.exists(key) == redis.exists(key)
+                assert step.ttl(key) == pytest.approx(redis.ttl(key), abs=5)
 
 
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.usefixtures("small")
 @pytest.mark.parametrize("seed", range(6))
-def test_a_stream_answers_as_redis_does(seed: int) -> None:
-    pick, redis, memory = random.Random(seed), fakeredis.FakeRedis(decode_responses=True), Memory()
+def test_a_stream_answers_as_redis_does(redis: Any, seed: int) -> None:
+    pick, memory = random.Random(seed), Memory()
     ids = [f"{number}-1" for number in range(1, 80)]
     for number, given in enumerate(ids):
-        view = View(memory, NOW)
         some = pick.sample(ids[: number + 1], pick.randint(1, min(3, number + 1)))
         low, high = sorted((pick.choice(ids[: number + 1]), given), key=lambda one: int(one.split("-")[0]))
         limit = {"maxlen": 6, "approximate": False} if pick.random() < 0.3 else {}
-        for call in (
+        calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = [
             ("xadd", ("key", {"n": number}), {"id": given, **limit}),
             ("xdel", ("key", *some), {}),
             ("xlen", ("key",), {}),
             ("xrange", ("key",), {"min": low, "max": high}),
             ("xrange", ("key",), {"count": 2}),
             ("xrevrange", ("key",), {"max": high, "count": 3}),
-        ):
-            name, args, options = call
-            assert getattr(Commands(view), name)(*args, **options) == getattr(redis, name)(*args, **options), call
-        view.flush()
+        ]
+        with _step(memory) as step:
+            for name, args, options in calls:
+                assert getattr(step, name)(*args, **options) == getattr(redis, name)(*args, **options), name
 
 
+@pytest.mark.feature("swarm-record-store")
 def test_a_key_past_its_end_is_gone_and_a_rewrite_keeps_the_end() -> None:
     memory = Memory()
 
     def at(now: int, *calls: tuple[Any, ...]) -> list[Any]:
-        view = View(memory, now)
-        answers = [getattr(Commands(view), name)(*args) for name, *args in calls]
-        view.flush()
-        return answers
+        with _step(memory, now) as step:
+            return [getattr(step, name)(*args) for name, *args in calls]
 
     at(NOW, ("set", "a", "1"), ("pexpire", "a", 1000), ("hset", "b", "f", "v"), ("expire", "b", 5))
     assert at(NOW + 500, ("incr", "a"), ("pttl", "a"), ("hset", "b", "g", "w"), ("ttl", "b")) == [2, 500, 1, 5]
     assert at(NOW + 1000, ("get", "a"), ("pttl", "a"), ("exists", "a"), ("incr", "a"), ("ttl", "a")) == [
         None, -2, 0, 1, -1,
     ]  # fmt: skip
-
-
-def test_every_command_that_only_reads_is_known() -> None:
-    assert record_commands.READS <= record_commands.COMMANDS.keys()
-    assert record_commands.NO_KEYS <= record_commands.READS

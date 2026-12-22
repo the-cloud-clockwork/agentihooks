@@ -32,7 +32,7 @@ def _body(stream: str, subjects: list[str], deliver: str, headers_only: bool = F
         "inactive_threshold": INACTIVE_NS,
         "mem_storage": True,
         "num_replicas": 1,
-        "headers_only": headers_only,
+        **({"headers_only": True} if headers_only else {}),
     }
     return json.dumps({"stream_name": stream, "config": config}).encode()
 

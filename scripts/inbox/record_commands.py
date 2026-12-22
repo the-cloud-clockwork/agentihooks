@@ -22,7 +22,8 @@ def _text(value: Any) -> str:
 
 
 def _listed(values: Any, more: Iterable[Any] = ()) -> list[Any]:
-    return [*([values] if isinstance(values, (str, bytes)) else values), *more]
+    several = isinstance(values, Iterable) and not isinstance(values, (str, bytes))
+    return [*(values if several else [values]), *more]
 
 
 def _span(size: int, start: int, end: int) -> tuple[int, int]:
@@ -198,15 +199,15 @@ def getdel(view: View, name: str) -> str | None:
     return found
 
 
-def _whole(text: str) -> int:
+def _whole(text: str | None) -> int:
     try:
-        return int(text)
+        return 0 if text is None else int(text)
     except ValueError:
         raise ResponseError("value is not an integer or out of range") from None
 
 
 def incrby(view: View, name: str, amount: int = 1) -> int:
-    total = _whole(get(view, name) or "0") + int(amount)
+    total = _whole(get(view, name)) + int(amount)
     view.opened(name, STRING).write(str(total))
     return total
 
@@ -261,7 +262,7 @@ def hsetnx(view: View, name: str, key: str, value: Any) -> int:
 
 
 def hincrby(view: View, name: str, key: str, amount: int = 1) -> int:
-    total = _whole(hget(view, name, key) or "0") + int(amount)
+    total = _whole(hget(view, name, key)) + int(amount)
     hset(view, name, key, total)
     return total
 
