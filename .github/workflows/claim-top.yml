@@ -1,0 +1,31 @@
+name: Workflow claim
+
+on:
+  push:
+    branches: [master-323133-1650-6]
+    paths: ['.github/workflows/claim-*.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  called:
+    permissions:
+      contents: read
+      id-token: write
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/claim-a.yml@master-323133-1650-6
+
+  tests:
+    if: ${{ false }}
+    permissions: &tests
+      actions: write
+      contents: read
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/tests-jobs.yml@master-323133-1650-6
+    secrets: inherit
+
+  tests-edited:
+    name: tests
+    if: ${{ false }}
+    permissions: *tests
+    uses: ./.github/workflows/tests-jobs.yml
+    secrets: inherit
