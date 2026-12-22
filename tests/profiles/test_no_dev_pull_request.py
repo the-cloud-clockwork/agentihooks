@@ -145,6 +145,24 @@ def test_the_body_file_of_an_api_call_is_read(repo: Path, body: str, refused: bo
 
 
 @pytest.mark.feature("no-dev-pull-request")
+@pytest.mark.parametrize("base,refused", [("dev", True), ("main", False)])
+@pytest.mark.parametrize("command", ["gh api graphql --input body.json", "gh api graphql -F query=@body.json"])
+def test_the_query_file_of_a_graphql_call_is_read(repo: Path, command: str, base: str, refused: bool) -> None:
+    (repo / "body.json").write_text(json.dumps({"query": GRAPHQL % base}))
+
+    assert bool(guard.deny_reason(bash(command, repo))) is refused
+
+
+@pytest.mark.feature("no-dev-pull-request")
+def test_an_ssh_host_alias_still_names_the_repository(tmp_path: Path, master: None) -> None:
+    folder = checkout(tmp_path / "alias", HOOKS)
+    url = f"git@github.com-work:{HOOKS}.git"
+    subprocess.run(["git", "-C", str(folder), "remote", "set-url", "origin", url], check=True)
+
+    assert guard.deny_reason(bash("gh pr create --base dev", folder)) == guard.REASON
+
+
+@pytest.mark.feature("no-dev-pull-request")
 def test_a_missing_body_file_passes(repo: Path) -> None:
     assert guard.deny_reason(bash(f"gh api repos/{HOOKS}/pulls --input gone.json", repo)) == ""
 

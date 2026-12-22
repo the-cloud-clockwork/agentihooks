@@ -14,7 +14,7 @@ from typing import Any
 DIRECT = frozenset({"the-cloud-clockwork/agentihooks", "the-cloud-clockwork/agentihooks-bundle"})
 BASE = "dev"
 MCP_CREATE = re.compile(r"mcp__.*create_pull_request")
-REMOTE = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+REMOTE = re.compile(r"github\.com[\w.-]*[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 PULLS = re.compile(r"(?:https://api\.github\.com)?/?repos/([^/]+/[^/]+)/pulls/?(?:\?.*)?")
 GRAPHQL_BASE = re.compile(r"baseRefName\s*:\s*\\?[\"'](?:refs/heads/)?dev\\?[\"']")
 PLACEHOLDER = "{owner}/{repo}"
@@ -57,10 +57,17 @@ def _named(repository: str) -> str:
     return "/".join(repository.removesuffix(".git").rstrip("/").split("/")[-2:])
 
 
+def _read(name: str, cwd: Path) -> str:
+    try:
+        return (cwd / Path(name).expanduser()).read_text()
+    except (OSError, ValueError):
+        return ""
+
+
 def _file_base(name: str, cwd: Path) -> str:
     try:
-        body = json.loads((cwd / Path(name).expanduser()).read_text())
-    except (OSError, ValueError):
+        body = json.loads(_read(name, cwd))
+    except ValueError:
         return ""
     return str(body.get("base", "")) if isinstance(body, dict) else ""
 
@@ -68,7 +75,8 @@ def _file_base(name: str, cwd: Path) -> str:
 def _api(args: list[str], cwd: Path) -> tuple[str, str] | None:
     fields = dict(field.split("=", 1) for field in values(args, *FIELDS) if "=" in field)
     if "graphql" in args:
-        query = " ".join(args)
+        files = values(args, "--input") + [value[1:] for value in fields.values() if value.startswith("@")]
+        query = " ".join([*args, *(_read(name, cwd) for name in files)])
         creates = "createPullRequest" in query
         based = GRAPHQL_BASE.search(query) or BASE in {fields.get("base"), fields.get("baseRefName")}
         return (BASE if based else "", "") if creates else None
