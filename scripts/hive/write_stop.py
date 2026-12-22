@@ -106,6 +106,5 @@ def stop(redis: Any) -> None:
 
 def member_keys(redis: Any, patterns: tuple[str, ...]) -> tuple[str, ...]:
     """The patterns a hive member is given: only the reading ones while the user who gives them may not write."""
-    own = redis.acl_getuser(redis.acl_whoami())
-    stopped = own and own["keys"] and reading(own["keys"]) == own["keys"]
-    return tuple(reading(patterns)) if stopped else patterns
+    own = redis_acl.own_keys(redis)
+    return tuple(reading(patterns)) if own and reading(own) == own else patterns
