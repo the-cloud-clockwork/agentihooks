@@ -17,6 +17,7 @@ from scripts.events.redis_state import RedisStateStore
 BOTH_ENV = "AGENTIHOOKS_HIVE_WRITE_BOTH"
 LOGINS = "hive-credentials"
 SERVICES = "services"
+MASTERS = "masters"
 BUCKETS = ("hives", LOGINS)
 TRIES = 16
 PAUSE_S = 60.0
@@ -98,8 +99,8 @@ class BothStores:
 
     def follow(self, key: str) -> None:
         """The Redis write stands whatever happens here. NATS missing a record is printed, and paused, so a beat goes
-        on. NATS missing a new login is raised when its readers look it up there; the service index never is, since only
-        the sweep reads it, from Redis. A revocation calls finish instead."""
+        on. NATS missing a new login is raised when its readers look it up there; the service index and the
+        master list never are, since both are only read from Redis. A revocation calls finish instead."""
         if self.bucket == LOGINS:
             return self._follow_login(key)
         if not self._reads_copy and time.monotonic() < _PAUSED.get(self.bucket, 0.0):
@@ -116,7 +117,7 @@ class BothStores:
         except failures() as error:
             self._missed(key.partition(".")[0], error)
             entry = self.authority.get(key)
-            if self._reads_copy and key != SERVICES and entry is not None and entry.value:
+            if self._reads_copy and key not in (SERVICES, MASTERS) and entry is not None and entry.value:
                 raise
 
     def finish(self, *keys: str) -> bool:

@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,7 +12,7 @@ from scripts import openbao_kv
 from scripts.events import config, nkey, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
-from scripts.hive import auth, buckets, stop_names
+from scripts.hive import auth, both_stores, buckets, stop_names
 from scripts.hub import slots
 
 if TYPE_CHECKING:
@@ -419,3 +419,24 @@ def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
         )
     push(signer, jwt)
     return f"revoked the NATS credential of {member_id}"
+
+
+def revoke_with(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[[], None]) -> list[str]:
+    """Revoke the bus credential, then end the member; a NATS that does not take it never keeps the member alive."""
+    if signer is None:
+        end()
+        return []
+    try:
+        done = revoke(redis, signer, member_id)
+    except (auth.HiveError, *both_stores.failures()) as error:
+        missed = (
+            f"NATS did not take the end of the bus credential of {member_id} ({str(error) or type(error).__name__}); "
+            f"agentihooks hive revoke {member_id} sends it again"
+        )
+        try:
+            end()
+        except auth.HiveError as refused:
+            raise auth.HiveError(f"{missed}; {refused}") from error
+        raise auth.HiveError(f"{missed}; the member and its Redis user are revoked") from error
+    end()
+    return [done]
