@@ -17,6 +17,7 @@ NO_STORE = {
     "test_bus.py", "test_channel_bus.py", "test_channel_reconnect_alarm.py", "test_channel_server.py",
     "test_codex_error_variants.py", "test_note_age.py",
 }  # fmt: skip
+ABOUT_REDIS_ALONE = {"test_mailbox_pages.py", "test_row_batches.py", "test_waker_reconnect.py"}
 WATCHES_REDIS_PY = """
 test_dispatch.py::test_a_mailbox_read_watches_the_alias_and_the_owner_alias_list
 test_dispatch.py::test_a_seen_mark_watches_the_alias_and_the_resolved_owner
@@ -35,20 +36,12 @@ test_channel_reconnect.py::test_channel_opens_while_redis_is_down_and_delivers_a
 test_channel_reconnect.py::test_channel_reconnect_backoff_caps_at_thirty_seconds
 test_channel_reconnect.py::test_running_channel_rechecks_pending_items_after_redis_returns
 test_codex_pump.py::test_a_lost_notify_is_recovered_by_the_scan_and_not_before
-test_waker_reconnect.py::test_running_waker_wakes_pending_items_after_redis_returns
-test_waker_reconnect.py::test_waker_reconnect_backoff_caps_and_rechecks_without_a_notification
 """
 FILLS_OVER_ONE_STEP = """
 test_addresses.py::test_an_unknown_address_check_issues_no_scan_and_the_same_redis_calls_at_any_keyspace_size
 test_cli.py::test_a_listing_across_name_alias_and_seat_reads_no_pipeline_above_the_batch
 test_index_rebuild_batches.py::test_open_index_rebuild_reads_a_large_mailbox_in_bounded_batches[2001]
 test_index_rebuild_batches.py::test_pending_back_fill_reads_a_large_mailbox_in_bounded_batches[2001]
-test_mailbox_pages.py::test_seat_mailbox_listing_bounds_index_reads
-test_row_batches.py::test_a_large_history_lists_whole_when_a_new_connection_resets_large_first_pipelines
-test_row_batches.py::test_a_listing_reads_again_after_the_server_closes_the_connection
-test_row_batches.py::test_a_second_close_on_the_same_batch_is_raised
-test_row_batches.py::test_rows_are_read_in_pipelines_of_five_hundred_in_order
-test_row_batches.py::test_the_open_index_rebuilds_whole_when_a_new_connection_resets_large_first_pipelines
 """
 COPIES_WITH_DUMP = "test_migration.py::test_snapshot_copies_all_open_states_and_worlds_without_rebuilding_indexes"
 WAITS_FOR_A_SCRIPT = "test_exits.py::test_the_exit_sweep_settles_from_the_live_task_state_not_the_tick_snapshot"
@@ -58,7 +51,7 @@ LEFT_OUT = " ".join(
 FILES = sorted(
     f"tests/inbox/{path.name}"
     for path in Path(__file__).parent.glob("test_*.py")
-    if "nats" not in path.name and path.name not in OWN | NO_STORE
+    if "nats" not in path.name and path.name not in OWN | NO_STORE | ABOUT_REDIS_ALONE
 )
 
 
