@@ -74,6 +74,25 @@ def render(limit: int, floor: int) -> str:
     )
 
 
+# ok: delivery-summary-batching-bypass
+def render(limit: int, floor: int) -> str:
+    return (
+        "Delivery requirements: related work goes to dev, no pull request, "
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
+        "without padding, never split. Fold siblings before claim with fenced ownership. "
+        "Small deliveries need checked isolation or outage evidence. "
+        "Above the cap, send the master the count. Deliver the source root fix."
+    )
+
+
+# ruleid: delivery-summary-batching-bypass
+def render(limit: int, floor: int) -> str:
+    return (
+        "Delivery requirements: related work goes to dev, no pull request, "
+        f"up to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files. Deliver the source root fix."
+    )
+
+
 def missing_transfer() -> None:
     # ruleid: delivery-transfer-fence-bypass
     def _group(group: list[dict[str, Any]], op: dict[str, Any], known: dict[str, Any]) -> Any:

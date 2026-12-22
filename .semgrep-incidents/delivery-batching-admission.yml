@@ -93,3 +93,13 @@ rules:
                   "Small deliveries need checked isolation or outage evidence. "
                   "Above the cap, send the count to the master. Deliver the source root fix."
               )
+      - pattern-not: |
+          def render(...):
+              ...
+              return (
+                  "Delivery requirements: related work goes to dev, no pull request, "
+                  f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({$FLOOR}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({$CAP}) changed files "
+                  "without padding, never split. Fold siblings before claim with fenced ownership. "
+                  "Small deliveries need checked isolation or outage evidence. "
+                  "Above the cap, send the master the count. Deliver the source root fix."
+              )
