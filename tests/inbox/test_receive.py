@@ -97,6 +97,30 @@ def test_failed_subscription_is_closed(store, monkeypatch):
     assert closed == [True]
 
 
+def test_a_wait_whose_subscription_was_cut_subscribes_again_and_reads_the_mailbox_again(store, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from scripts.inbox.receive import receive
+
+    opened, items = [], []
+    pubsub = store.redis.pubsub
+
+    def cut_once():
+        subscription = pubsub()
+        opened.append(subscription)
+
+        def cut(timeout):
+            items.append(store.send("sender", "master", "sent while nobody listened"))
+            raise RedisConnectionError("cut")
+
+        monkeypatch.setattr(subscription, "get_message", cut)
+        return subscription
+
+    monkeypatch.setattr(store.redis, "pubsub", cut_once)
+    assert receive(store, "master", 60) == items and len(items) == 1
+    assert [subscription.connection for subscription in opened] == [None, None]
+
+
 @pytest.mark.parametrize("remaining", [0, -1])
 def test_an_expired_wait_returns_an_empty_list_without_blocking(store, monkeypatch, remaining):
     from scripts.inbox import receive

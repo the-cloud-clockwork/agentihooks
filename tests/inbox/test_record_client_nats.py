@@ -15,6 +15,7 @@ from redis.exceptions import LockError, LockNotOwnedError, RedisError, WatchErro
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_layout, record_store
+from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import BOOT_CLOCK, boot_s
@@ -299,11 +300,13 @@ def test_a_missing_bucket_is_refused_and_one_without_a_gate_means_redis(url: str
 
 
 @pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("counted", [True, False], ids=["the boot clock counts sleep", "only the wall clock does"])
 def test_a_host_that_slept_through_the_move_asks_where_the_keys_are(
-    records: Answering, monkeypatch: pytest.MonkeyPatch
+    records: Answering, monkeypatch: pytest.MonkeyPatch, counted: bool
 ) -> None:
-    redis, slept = Plain(), 0.0
-    monkeypatch.setattr(record_client, "boot_s", lambda: time.monotonic() + slept)
+    redis, slept, wall = Plain(), 0.0, time.time
+    monkeypatch.setattr(records_module, "boot_s", lambda: time.monotonic() + slept * counted)
+    monkeypatch.setattr(time, "time", lambda: wall() + slept)
     monkeypatch.setattr(record_client, "MEMO_S", 20.0)
     client = StoreClient(redis, lambda: records)
     client.set("where", "redis")
