@@ -2,7 +2,8 @@
 
 import json
 import os
-import threading
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -66,14 +67,8 @@ def test_a_row_is_missing_exactly_when_its_life_has_ended(url: str, monkeypatch:
     monkeypatch.setattr(account_sessions, "live_sessions", lambda proc, skip, environ=None: {11: "one"})
     monkeypatch.setattr(account_sessions, "_codex_processes", lambda proc: ({}, {}))
     monkeypatch.setattr(account_sessions, "managed_held", set)
-    done = threading.Event()
-
-    def burn() -> None:
-        while not done.is_set():
-            sum(range(2000))
-
-    for _ in range(load * (os.cpu_count() or 1)):
-        threading.Thread(target=burn, daemon=True).start()
+    burn = [sys.executable, "-c", "while True: pass"]
+    burners = [subprocess.Popen(burn) for _ in range(load * (os.cpu_count() or 1))]
     rows, wrong = [], []
     try:
         for number, wait in enumerate((0, 0, 0, 0, 0.3, 0.6, 1.1, 1.3)):
@@ -85,6 +80,7 @@ def test_a_row_is_missing_exactly_when_its_life_has_ended(url: str, monkeypatch:
                     if (most < LIFE_S and count != 10) or (least > LIFE_S and count != 9) or count not in (9, 10):
                         wrong.append(rows[-1])
     finally:
-        done.set()
+        for each in burners:
+            each.kill()
     assert not wrong, "MISCOUNT " + " | ".join(wrong)
     pytest.fail("EVERY COUNT FOLLOWS THE LIFE\n" + "\n".join(rows))
