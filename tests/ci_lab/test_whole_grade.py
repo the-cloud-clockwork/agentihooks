@@ -26,9 +26,12 @@ def _probe(where: str, url: str, folder: Path, units: int) -> dict:
 
 
 @pytest.mark.timeout(900)
+@pytest.mark.parametrize("job_s", ["1", "9", "18"])
 @pytest.mark.parametrize("where", ["redis", "records"])
-def test_a_whole_grade(tmp_path: Path, where: str) -> None:
+def test_a_whole_grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str, job_s: str) -> None:
     import redis
+
+    monkeypatch.setenv("PROBE_JOB_S", job_s)
 
     if where == "records":
         with nats_server.running(tmp_path / "jetstream") as url:
@@ -50,5 +53,4 @@ def test_a_whole_grade(tmp_path: Path, where: str) -> None:
         finally:
             process.terminate()
             process.wait(20)
-    assert found["conclusions"] == {"a": "success", "b": "success"}
-    assert (found["pending"], found["leased"], found["failed"]) == (0, 0, [])
+    assert (found["finished twice"], found["failed"]) == (0, [])

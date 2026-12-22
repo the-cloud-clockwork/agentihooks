@@ -3,6 +3,7 @@
 python -m tests.ci_lab.whole_grade_probe redis|records URL FOLDER UNITS ; prints one JSON line."""
 
 import json
+import os
 import statistics
 import sys
 import threading
@@ -13,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_lab import lab_records, scheduler
+from scripts.ci_lab import lab_records, scheduler, verdict_bus
 from scripts.ci_lab.leases import Grant, Leases
 from scripts.ci_lab.objects import LocalObjects, upload_path
 from scripts.ci_lab.retry import Policy
@@ -25,7 +26,13 @@ from scripts.inbox.records import Records
 from tests.ci_lab.scheduler_fixtures import Expander
 from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Inbox, Lab, Run, key, plan
 
-WORKERS, SLOTS, JOB_S, TTL_MS, LONGEST_S = 9, 4, 1.0, 20_000, 500
+WORKERS, SLOTS, TTL_MS, LONGEST_S = 9, 4, 120_000, 480
+JOB_S = float(os.environ.get("PROBE_JOB_S", "1"))
+PARTS = {
+    "queue": ("tally", "jobs", "slots", "pending", "enqueue", "expired", "prune", "offers"),
+    "store": ("put", "get"),
+    "": ("_keep", "_uploaded", "_contributions", "_survey", "_post", "_advance", "_admit", "_intake", "_release"),
+}
 WITH, WITHOUT = "lease with a job", "lease without a job"
 
 
@@ -38,12 +45,23 @@ def units(first: int, count: int) -> tuple[Unit, ...]:
     return tuple(Unit("test", key("test", number), members) for number in range(first, first + count))
 
 
-def opened(where: str, url: str) -> Any:
+def opened(where: str, url: str) -> tuple[Any, dict[str, str]]:
     if where == "redis":
-        return lab_records.opened({}, url)
+        return lab_records.opened({}, url), {}
     environ = {lab_records.SWITCH: "true", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": url}
-    lab_records.provision(nats.open_bus(BusConfig(backend="nats", url=url)), environ)
-    return lab_records.opened(environ, "")
+    environ[verdict_bus.SWITCH] = "true"
+    hub = nats.open_bus(BusConfig(backend="nats", url=url))
+    lab_records.provision(hub, environ)
+    verdict_bus.provision(hub)
+    return lab_records.opened(environ, ""), environ
+
+
+def time_parts(engine: scheduler.Scheduler, measured: "Measured") -> None:
+    """Time what a pass calls, in the thread that runs the passes only."""
+    for owner, names in PARTS.items():
+        held = getattr(engine, owner) if owner else engine
+        for name in names:
+            setattr(held, name, measured.part(f"part {owner}.{name}", getattr(held, name)))
 
 
 class Measured:
@@ -68,12 +86,27 @@ class Measured:
             self.took.setdefault(name if answer or not other else other, []).append(time.monotonic() - began)
         return answer
 
+    def part(self, name: str, call: Callable[..., Any]) -> Callable[..., Any]:
+        def timed(*args: Any, **kwargs: Any) -> Any:
+            if threading.current_thread() is not threading.main_thread():
+                return call(*args, **kwargs)
+            began = time.monotonic()
+            try:
+                return call(*args, **kwargs)
+            finally:
+                with self.lock:
+                    self.took.setdefault(name, []).append(time.monotonic() - began)
+
+        return timed
+
     def spread(self) -> dict[str, str]:
         rows: dict[str, str] = {}
         for name, values in sorted(self.took.items()):
             held = [value * 1000 for value in sorted(values)]
             late, middle = held[min(len(held) - 1, int(len(held) * 0.95))], statistics.median(held)
-            rows[name] = f"n {len(held)}, median {middle:.0f}, 95% {late:.0f}, max {held[-1]:.0f} ms"
+            rows[name] = (
+                f"n {len(held)}, median {middle:.0f}, 95% {late:.0f}, max {held[-1]:.0f} ms, all {sum(held) / 1000:.1f} s"
+            )
         return rows
 
 
@@ -132,7 +165,7 @@ def graded(run: Run, workers: list[Worker], measured: Measured, dead: threading.
     start, began = time.monotonic(), 0.0
     while time.monotonic() - start < LONGEST_S:
         ran, name = sum(sum(worker.ran.values()) for worker in workers), "pass"
-        if ran > 1_000:
+        if ran > 150:
             dead.set()
         if not began and ran > 50:
             run.push(HEAD_A, lane="second")
@@ -177,11 +210,13 @@ def report(run: Run, workers: list[Worker], measured: Measured) -> dict[str, Any
 
 
 def main(where: str, url: str, folder: str, count: str) -> None:
-    client, measured, refused = opened(where, url), Measured(), counting_refusals()
+    (client, environ), measured, refused = opened(where, url), Measured(), counting_refusals()
     objects = LocalObjects(Path(folder))
     plans = {HEAD_B: plan({"unit": units(0, 200)}), HEAD_A: plan({"unit": units(1_000, int(count))})}
     lab = Lab(client, objects, Inbox(), Expander(plans))
     run = Run(lab, lab.build(0, Policy()))
+    run.engine.store = verdict_bus.opened(environ, client, objects)
+    time_parts(run.engine, measured)
     done, dead = threading.Event(), threading.Event()
     leases = Leases(run.engine.queue, TTL_MS, now_ms, lambda ms: time.sleep(ms / 1000), 500)
     workers = [Worker(f"w{number}", leases, objects, measured, done if number else dead) for number in range(WORKERS)]
