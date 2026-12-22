@@ -11,7 +11,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from scripts.events.bus import StateConflict
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.events.record_names import LOGIN_BUCKET
+from scripts.events.record_names import LAB_BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_sweep
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_layout import PARTS
@@ -241,6 +241,23 @@ def test_the_buckets_are_opened_again_until_nats_answers(
         sweeps.run()
     assert capsys.readouterr().err == "record sweep: nats is unreachable: no route\n"
     assert opened == [1, 1] and records.under(PARTS) == {}
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_the_hub_sweeps_the_labs_bucket_by_its_own_gate(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(record_sweep, "open_records", lambda: records)
+    swarm, lab = record_sweep.hub_sweepers()
+    assert (swarm.records, lab.records.bucket) == (records, LAB_BUCKET)
+    lab.records.provision()
+    leave_parts(Answering(records.bus, LAB_BUCKET), "old")
+    lab.report()
+    assert capsys.readouterr().out == ""
+    lab.records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+    gate(records, ON_REDIS)
+    lab.report()
+    assert capsys.readouterr().out == f"record sweep: {LAB_BUCKET} looked at 500, removed 500, none waiting\n"
 
 
 @pytest.mark.feature("swarm-record-sweep")
