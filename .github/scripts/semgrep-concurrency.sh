@@ -30,8 +30,8 @@ semgrep() {
     return
   fi
   for arg in "$@"; do
-    if [[ "$arg" == --test || "$arg" == test ]]; then
-      fixtures "$@"
+    if [[ "$arg" == --test ]]; then
+      fixtures --legacy "$@"
       return
     fi
   done

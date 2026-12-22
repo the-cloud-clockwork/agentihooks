@@ -411,7 +411,8 @@ def test_scanner_and_fixture_pools_fit_the_lease_slots(repo: Path) -> None:
         "import multiprocessing, os, sys\n"
         "os.cpu_count = lambda: 16\n"
         "if '--test' in sys.argv:\n"
-        "    print('fixture pool:', multiprocessing.cpu_count())\n"
+        "    in_process = '--legacy' in sys.argv\n"
+        "    print('fixture pool:', multiprocessing.cpu_count() if in_process else os.cpu_count())\n"
         "else:\n"
         "    print('scan arguments:', ' '.join(sys.argv[1:]))\n"
     )

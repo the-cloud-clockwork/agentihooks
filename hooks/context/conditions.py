@@ -127,9 +127,13 @@ def runtime_ends(directory: Path) -> dict[str, int]:
 def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
     """Write the end records of the files still in *directory*, with *updates* applied."""
     records = {key: end for key, end in {**_ttl_records(directory), **updates}.items() if (directory / key).is_file()}
-    tmp = directory / f"{TTL_FILE}.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(records, indent=2, sort_keys=True))
-    os.replace(tmp, directory / TTL_FILE)
+    _write_json(directory / TTL_FILE, records)
+
+
+def _write_json(path: Path, record: Any) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(record))
+    os.replace(tmp, path)
 
 
 def expire_runtime(now_ms: int) -> list[str]:
@@ -363,9 +367,7 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
         }
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(record))
-            os.replace(tmp, cache)
+            _write_json(cache, record)
         except OSError:
             pass
     return index
