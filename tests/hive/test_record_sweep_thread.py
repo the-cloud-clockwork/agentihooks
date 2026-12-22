@@ -21,11 +21,11 @@ def test_the_endpoint_sweeps_the_login_records_only_with_a_nats_login(
         def __init__(self, opened: Any) -> None:
             assert opened is record_sweep.login_sweepers
 
-        def keep_running(self, stop: threading.Event) -> None:
-            assert not stop.is_set()
+        def run(self) -> None:
             ran.set()
 
     monkeypatch.setattr(record_sweep, "Sweeps", Noted)
+    monkeypatch.setattr(record_sweep, "EVERY_S", 0.01)
     monkeypatch.setenv("AGENTIHOOKS_BUS", backend)
     cli._sweep_logins()  # pyright: ignore[reportPrivateUsage]
     assert ran.wait(5 if swept else 0) is swept

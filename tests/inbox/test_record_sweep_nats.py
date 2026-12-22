@@ -218,7 +218,7 @@ def test_a_sweep_that_fails_is_logged_and_the_next_bucket_is_still_swept(
     monkeypatch.setattr(broken, "get", down)
     record_sweep.Sweeps(lambda: [Sweeper(broken), Sweeper(records)]).run()
     said = capsys.readouterr()
-    assert said.err == "record sweep: broken failed: nats is unreachable\n"
+    assert said.err == "record sweep: broken failed: ConnectionError: nats is unreachable\n"
     assert records.under(PARTS) == {} and "removed 500" in said.out
 
 
@@ -227,18 +227,18 @@ def test_the_buckets_are_opened_again_until_nats_answers(
     records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     leave_parts(records, "old")
-    monkeypatch.setattr(record_sweep, "EVERY_S", 0.0)
     monkeypatch.setattr(record_sweep, "open_records", lambda: records)
-    stop, opened = threading.Event(), list[int]()
+    opened: list[int] = []
 
     def open_them() -> list[Sweeper]:
         opened.append(1)
         if len(opened) == 1:
             raise OSError("no route")
-        stop.set()
         return record_sweep.hub_sweepers()
 
-    record_sweep.Sweeps(open_them).keep_running(stop)
+    sweeps = record_sweep.Sweeps(open_them)
+    for _ in range(3):
+        sweeps.run()
     assert capsys.readouterr().err == "record sweep: nats is unreachable: no route\n"
     assert opened == [1, 1] and records.under(PARTS) == {}
 

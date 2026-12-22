@@ -2,7 +2,6 @@
 
 import json
 import sys
-import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
@@ -139,8 +138,8 @@ class Sweeper:
         name = self.records.bucket
         try:
             swept = self.sweep(may_go_on)
-        except RedisError as error:
-            print(f"record sweep: {name} failed: {error}", file=sys.stderr, flush=True)
+        except Exception as error:
+            print(f"record sweep: {name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             return
         if swept is not None:
             more = "more waiting" if swept.more else "none waiting"
@@ -172,7 +171,3 @@ class Sweeps:
             print(f"record sweep: {error}", file=sys.stderr, flush=True)
         for sweeper in self._sweepers:
             sweeper.report(may_go_on)
-
-    def keep_running(self, stop: threading.Event) -> None:
-        while not stop.wait(EVERY_S):
-            self.run()
