@@ -5475,7 +5475,7 @@ Before this rule the gate always graded the task's recorded pull request. An age
 The `push-stop` gate lets the stop through, without a refusal, while a live `merge` wait names a pull request still open and no worktree of the agent holds uncommitted changes. A push in that state would drop the pull request from the merge queue, and refusing the stop would leave the agent between a push guard that forbids the push and a stop gate that demands it. The gate reads the named pull request each time. A merged, closed or unreadable pull request, or any uncommitted change, returns the normal refusal:
 
 ```text
-You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, open the pull request. If not, update the issue and the pull request and record progress on the ledger.
+You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, push it to dev. If not, update the task and record progress on the ledger.
 ```
 
 A live `task` wait on another task not yet done holds the stop as before.

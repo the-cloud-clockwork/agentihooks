@@ -119,8 +119,8 @@ def test_it_is_a_stop_gate_that_ships_enforcing():
 
 def test_the_template_is_the_operator_text() -> None:
     assert TEMPLATE == (
-        "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, open the pull "
-        "request. If not, update the issue and the pull request and record progress through the swarm API."
+        "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, push it to dev. "
+        "If not, update the task and record progress through the swarm API."
     )
 
 
