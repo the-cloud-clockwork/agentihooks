@@ -21,7 +21,7 @@ from scripts.events.bus import StateConflict
 from scripts.inbox.records import Records, Step
 from tests.ci_lab.test_queue import found, unit
 from tests.events.nats_server import running
-from tests.inbox.records_backend import hold, opened
+from tests.inbox.records_backend import hold, opened, shares
 
 ROOT = Path(__file__).resolve().parents[2]
 WITHOUT_NATS = """
@@ -36,11 +36,11 @@ print("scripts.inbox.record_client" in sys.modules)
 """
 QUEUE_FILES = (
     "tests/ci_lab/test_queue.py",
-    "tests/ci_lab/test_leases.py",
+    *shares("tests/ci_lab/test_leases.py", 5),
     "tests/ci_lab/test_queue_retention.py",
-    "tests/ci_lab/test_queue_retirement.py",
+    *shares("tests/ci_lab/test_queue_retirement.py", 5),
     "tests/ci_lab/test_retirement_boundaries.py",
-    "tests/ci_lab/test_scheduler_obsolete_merged.py",
+    *shares("tests/ci_lab/test_scheduler_obsolete_merged.py", 5),
 )
 DRAINS_THE_OLD_DONE_SET = (
     "tests/ci_lab/test_queue_retention.py::test_drain_removes_each_named_job_and_gives_only_done_or_lost_records_the_retention",
