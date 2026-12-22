@@ -21,7 +21,7 @@ from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
 from scripts.events.redis_state import RedisStateStore, _entry
-from scripts.hive import both_stores, hive_state, redis_acl
+from scripts.hive import both_stores, bus_revocations, hive_state, redis_acl
 from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
@@ -111,6 +111,10 @@ class HiveError(Exception):
     pass
 
 
+class NoMember(HiveError):
+    pass
+
+
 class StoreRefused(HiveError):
     """A refusal by the hive state store: its reply names what was refused, its message adds the store's own text."""
 
@@ -187,6 +191,12 @@ def member(client: Any, member_id: str) -> dict[str, Any] | None:
 
 def _member(client: Any, store: StateStore, member_id: str) -> dict[str, Any] | None:
     return hive_state.read(store, f"member.{member_id}", _legacy(client, _legacy_member(member_id)))
+
+
+def recorded_name(client: Any, member_id: str) -> str | None:
+    """The name of a member the write authority still holds, None once it is ended there."""
+    found = _member(client, both_stores.authority(_store(client)), member_id)
+    return found["name"] if found else None
 
 
 def members(client) -> dict[str, dict]:
@@ -636,7 +646,8 @@ def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None)
         with _revoking(member_id):
             if _finished(store, f"member.{member_id}"):
                 return
-        raise HiveError(f"no hive member {member_id}")
+        raise NoMember(f"no hive member {member_id}")
+    bus_revocations.begin(redis, member_id, found["name"])
     digest = found["ledger"]
     if accessor := _accessor(found):
         _revoke_token(bao, member_id, accessor)

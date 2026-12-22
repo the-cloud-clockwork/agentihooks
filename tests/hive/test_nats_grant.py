@@ -437,19 +437,21 @@ def test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that
         raise TimeoutError
 
     monkeypatch.setattr(nats_grant, "push", down)
-    with pytest.raises(auth.HiveError, match=f"agentihooks hive revoke {member} sends it again"):
-        remove.revoke(admin, member, signer)
+    still = f"the NATS credential of {member} may still work"
+    for _ in range(2):
+        with pytest.raises(auth.HiveError, match=f"{still} \\(TimeoutError\\)"):
+            remove.revoke(admin, member, signer)
     assert admin.acl_users() == ["default"]
-    with pytest.raises(TimeoutError):
-        remove.revoke(admin, member, signer)
     gone = f"{member} holds no member credential"
-    assert remove.revoke(admin, member, signer, dry_run=True) == ["would send its bus revocation again", gone]
-    with pytest.raises(auth.HiveError, match=f"NATS never took the end of the bus credential of {member}"):
+    planned = f"would revoke the NATS credential of {member}"
+    assert remove.revoke(admin, member, signer, dry_run=True) == [planned, gone]
+    with pytest.raises(auth.HiveError, match=f"{still} \\(AGENTIHOOKS_NATS_SIGNER names no signer here\\)"):
         remove.revoke(admin, member)
 
     monkeypatch.setattr(nats_grant, "push", sent)
     assert remove.revoke(admin, member, signer) == [f"revoked the NATS credential of {member}", gone]
     assert remove.revoke(admin, member, signer) == [gone]
+    assert remove.revoke(admin, member) == [gone]
 
 
 def test_a_role_credential_named_in_openbao_opens_the_bus(signer, monkeypatch):
@@ -765,8 +767,8 @@ def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
     cli, signed, revoked = wired
     member = auth.mint(admin, "h1", PUBLIC)
     missed = (
-        f"NATS did not take the end of the bus credential of {member['id']} (TimeoutError); "
-        f"agentihooks hive revoke {member['id']} sends it again"
+        f"the NATS credential of {member['id']} may still work (TimeoutError); "
+        f"agentihooks hive revoke {member['id']} ends it"
     )
 
     def down(*_: object) -> str:
@@ -781,13 +783,14 @@ def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
             with pytest.raises(auth.HiveError) as refused:
                 remove.revoke(admin, member["id"], signed)
             first = f"hive revoke refused: {refused.value}\n"
-        assert first == f"hive revoke refused: {missed}; the member and its Redis user are revoked\n"
+        ended = f"the member {member['id']} and its Redis user are revoked"
+        assert first == f"hive revoke refused: {missed}; {ended}\n"
         assert admin.acl_users() == ["default"]
         assert auth.ledger_member(admin, member["ledger_credential"]) is None
         assert cli.main(["revoke", member["id"]]) == 1
-        assert capsys.readouterr().err == f"hive revoke refused: {missed}; no hive member {member['id']}\n"
+        assert capsys.readouterr().err == f"hive revoke refused: {missed}\n"
 
-    assert cli.main(["revoke", member["id"]]) == 1
+    assert cli.main(["revoke", member["id"]]) == 0
     assert revoked == [(admin, signed, member["id"])]
 
 
