@@ -353,7 +353,10 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
 def abandon_outcome(api: Kubernetes, namespace: str, name: str, owner: str) -> str:
     """Abandon the rollout lease, then read it back and tell whether owner still holds it and in which state."""
     abandon(api, namespace, name, owner)
-    lease = api.request("GET", lease_path(namespace, name))
+    try:
+        lease = api.request("GET", lease_path(namespace, name))
+    except (RuntimeError, OSError):
+        return f"the lease {namespace}/{name} could not be read back, so whether it was freed is unknown"
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         return "the held lease was freed"
     metadata: Json = lease.get("metadata") or {}
