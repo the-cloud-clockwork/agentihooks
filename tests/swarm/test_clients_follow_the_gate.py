@@ -22,6 +22,11 @@ OTHER_DATA = {
     "scripts/swarm_v2/api/readiness.py": "asks whether the Redis server answers, and reads no key",
 }
 
+HOOKS_CLIENT = {
+    "scripts/status_checker.py": "shows the hooks' own sessions and positions",
+    "scripts/swarm/store.py": "shared_client, which takes it only while the records are switched off",
+}
+
 
 def opens_redis(path: Path) -> bool:
     for node in ast.walk(ast.parse(path.read_text())):
@@ -44,3 +49,11 @@ def test_every_place_that_opens_redis_follows_the_gate_or_holds_other_data() -> 
         if "Redis" in path.read_text() and opens_redis(path)
     }
     assert {name for name in found if not name.startswith("scripts/ci_lab/")} == {*FOLLOWS, *OTHER_DATA}
+
+
+@pytest.mark.feature("redis-clients-follow-the-gate")
+def test_only_known_places_outside_the_hooks_take_the_hooks_own_client() -> None:
+    found = {
+        str(path.relative_to(ROOT)) for path in (ROOT / "scripts").rglob("*.py") if "get_redis" in path.read_text()
+    }
+    assert found == {*HOOKS_CLIENT}
