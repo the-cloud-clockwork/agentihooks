@@ -23,7 +23,6 @@ SEED_CHARS = 65536
 LINE_BYTES = 131072
 SEED_BYTES = 2 * LINE_BYTES
 FILES = 32
-FILES_SECONDS = 86400
 ENDED = ("ended", "finished")
 WORK_FOLDER = "work-folder"
 
@@ -210,19 +209,16 @@ def task_files_key(hive: str, slug: str, task_id: str) -> str:
 
 
 def sync(redis: "Redis", hive: str, hosted: list[tuple[str, str]], ttl: int) -> None:
-    """Publishes the hosted tasks' latest lines and files, and keeps each task's files under its own key with no expiry,
-    so the copy seeds the task's next agent however long after this hive stops hosting the task; a task holding no files
+    """Publishes the hosted tasks' latest lines, and keeps each task's files under its own key with no expiry, so the
+    copy seeds the task's next agent however long after this hive stops hosting the task; a task holding no files
     leaves its copy as it was."""
     copy: dict[str, dict[str, dict[str, str]]] = {}
-    files: dict[str, dict[str, dict[str, str]]] = {}
     for slug, task_id in hosted:
         copy.setdefault(slug, {})[task_id] = tails(slug, task_id)
         found = contents(slug, task_id)
-        files.setdefault(slug, {})[task_id] = found
         if found:
             redis.set(task_files_key(hive, slug, task_id), json.dumps(found))
     redis.set(synced_key(hive), json.dumps(copy), ex=ttl)
-    redis.set(files_key(hive), json.dumps(files), ex=FILES_SECONDS)
 
 
 def launched_on(store: Any, slug: str, task_id: str, hive: str) -> None:

@@ -325,7 +325,7 @@ def test_a_dead_hive_folder_still_reaches_the_controller(setup, homes):
         (ledger_workspace.folder("fixture", "task") / "handoff.md").write_text("handoff\n", encoding="utf-8")
         setup.consumer.sync_workspaces(45)
     setup.redis.delete(ledger_workspace.synced_key("host"))
-    assert setup.redis.ttl(ledger_workspace.files_key("host")) > 45
+    assert setup.redis.ttl(ledger_workspace.task_files_key("host", "fixture", "task")) == -1
     ledger = {"tasks": [{"id": "task", "workspace": TASK["workspace"]}]}
     with at(homes.controller), patch.object(commands, "hive_id", return_value="controller"):
         ledger_workspace.mirror(setup.store, "fixture", ledger)
@@ -336,7 +336,7 @@ def test_a_dead_hive_folder_still_reaches_the_controller(setup, homes):
 def test_a_task_run_here_keeps_its_own_folder(setup, homes):
     carry(setup, homes)
     setup.redis.set(
-        ledger_workspace.files_key("host"), json.dumps({"fixture": {"task": {"progress.md": "stale hive\n"}}})
+        ledger_workspace.task_files_key("host", "fixture", "task"), json.dumps({"progress.md": "stale hive\n"})
     )
     ledger = {"tasks": [{"id": "task", "workspace": TASK["workspace"]}]}
     with at(homes.controller), patch.object(commands, "hive_id", return_value="host"):
@@ -400,9 +400,10 @@ def test_an_unreadable_or_linked_file_never_stops_the_files_after_it(homes):
         assert ledger_workspace.seeds("fixture", "task") == {"progress.md": "step\n", "c.txt": "kept\n"}
 
 
-def test_each_hive_keeps_its_own_folder_files_key():
-    assert ledger_workspace.files_key("one") != ledger_workspace.files_key("two")
-    assert ledger_workspace.files_key("one").startswith(ledger_workspace.synced_key("one"))
+def test_each_hive_keeps_its_own_task_files_key() -> None:
+    one = ledger_workspace.task_files_key("one", "fixture", "task")
+    assert one != ledger_workspace.task_files_key("two", "fixture", "task")
+    assert one.startswith(ledger_workspace.synced_key("one"))
 
 
 def test_the_controller_steering_replaces_a_hive_steering_that_only_contains_it(homes):
@@ -667,12 +668,9 @@ def test_a_hive_syncs_the_work_folder_of_an_agent_the_hub_admitted_to_it(
         for task in ("admitted", "admitted-elsewhere", "targeted"):
             ledger_workspace.materialize("fixture", task, {"progress.md": f"{task} step\n"})
         setup.consumer.sync_workspaces(45)
-    synced = json.loads(setup.redis.get(ledger_workspace.files_key("host")))
-    assert synced == {
-        "fixture": {"admitted": {"progress.md": "admitted step\n"}, "targeted": {"progress.md": "targeted step\n"}}
-    }
-    held = setup.redis.get(f"{ledger_workspace.files_key('host')}:fixture:admitted")
-    assert json.loads(held) == {"progress.md": "admitted step\n"}
+    prefix = ledger_workspace.task_files_key("host", "fixture", "")
+    held = {key.removeprefix(prefix): json.loads(setup.redis.get(key)) for key in setup.redis.keys(f"{prefix}*")}
+    assert held == {"admitted": {"progress.md": "admitted step\n"}, "targeted": {"progress.md": "targeted step\n"}}
 
 
 @pytest.mark.feature("work-folder-follows-the-task-across-hives")
@@ -692,10 +690,9 @@ def test_a_hive_syncs_the_work_folder_of_a_session_it_started_that_names_only_it
         for task in ("started", "started-elsewhere"):
             ledger_workspace.materialize("fixture", task, {"progress.md": f"{task} step\n"})
         setup.consumer.sync_workspaces(45)
-    synced = json.loads(setup.redis.get(ledger_workspace.files_key("host")))
-    assert synced == {"fixture": {"started": {"progress.md": "started step\n"}}}
-    held = setup.redis.get(f"{ledger_workspace.files_key('host')}:fixture:started")
-    assert json.loads(held) == {"progress.md": "started step\n"}
+    prefix = ledger_workspace.task_files_key("host", "fixture", "")
+    held = {key.removeprefix(prefix): json.loads(setup.redis.get(key)) for key in setup.redis.keys(f"{prefix}*")}
+    assert held == {"started": {"progress.md": "started step\n"}}
 
 
 @pytest.mark.feature("work-folder-readers-and-launch-pointers")
@@ -731,7 +728,7 @@ def test_the_page_and_the_mirror_keep_a_task_after_its_hive_stops_publishing(
     with at(homes.hive):
         ledger_workspace.materialize("fixture", "task", {"progress.md": "hive step\n", "proof.md": "hive proof\n"})
         setup.consumer.sync_workspaces(45)
-    setup.redis.delete(ledger_workspace.synced_key("host"), ledger_workspace.files_key("host"))
+    setup.redis.delete(ledger_workspace.synced_key("host"))
     ledger = {"tasks": [{"id": "task", "workspace": TASK["workspace"]}]}
     with at(homes.controller), patch.object(commands, "hive_id", return_value="controller"):
         ledger_workspace.mirror(setup.store, "fixture", ledger)
@@ -751,7 +748,7 @@ def test_a_task_copy_outlives_the_hive_hosting_it(setup: SimpleNamespace, homes:
     key = f"{ledger_workspace.files_key('host')}:fixture:task"
     assert json.loads(setup.redis.get(key)) == lines
     assert setup.redis.ttl(key) == -1
-    assert json.loads(setup.redis.get(ledger_workspace.files_key("host"))) == {}
+    assert not setup.redis.exists(ledger_workspace.files_key("host"))
 
 
 @pytest.mark.feature("work-folder-readers-and-launch-pointers")
