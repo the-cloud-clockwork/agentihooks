@@ -105,11 +105,12 @@ def newest(slug):
 
 
 def recreate(store, slug, live):
-    doc = json.loads(newest(slug).read_text(encoding="utf-8"))
+    source = newest(slug)
+    doc = json.loads(source.read_text(encoding="utf-8"))
     saved = doc["state"]["keys"].get(store.key(slug, "agents"), {}).get("value", {})
     if set(saved) & set(live):
         raise SwarmError(f"swarm {slug} still has live agents; wait for close to finish")
-    store.restore(slug, doc["state"])
+    store.restore(slug, doc["state"], str(source))
     for agent in store.agents(slug):
         store.release(slug, agent.task, agent.name)
         store.drop_agent(slug, agent.name)
@@ -318,7 +319,7 @@ def restore(store, slug, live, source=None, runtime=None, has_quota=resume.accou
     running = sorted((set(saved) | {a.name for a in store.agents(slug)}) & set(live))
     if running:
         raise SwarmError(f"swarm {slug} still has live agents ({', '.join(running)}); stop it with stop --now first")
-    store.restore(slug, doc["state"])
+    store.restore(slug, doc["state"], str(source))
     store.update(slug, state="paused")
     if doc["ledger"] is not None:
         from scripts.swarm_ledger import storage
