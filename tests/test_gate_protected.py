@@ -2550,7 +2550,7 @@ def test_the_required_grader_refuses_any_other_dev_parent_selection(repo, capsys
     )
 
 
-def test_the_required_grader_leaves_equivalence_alone_before_its_base_grades(repo, capsys):
+def test_the_required_grader_is_red_while_its_base_holds_no_equivalence_grading(repo, capsys):
     base = _equivalence()
     steps = _equivalence_steps(base)
     for step in [step for step in steps if "GRADER" in step.get("run", "")]:
@@ -2559,8 +2559,8 @@ def test_the_required_grader_leaves_equivalence_alone_before_its_base_grades(rep
     _git(repo, "checkout", "-q", "-b", "pr")
     added = _commit_equivalence(repo, _equivalence(), "add the base grader")
     _git(repo, "checkout", "-q", "dev")
-    assert gate_protected.main(["--root", str(repo), "--head", added]) == 0
-    assert "ledger equivalence" not in capsys.readouterr().out
+    assert gate_protected.main(["--root", str(repo), "--head", added]) == 1
+    assert "holds no ledger equivalence grading to hold a head to" in capsys.readouterr().out
 
 
 _FORWARDED_STATS = """NEEDS=$(jq 'if ."mutation-plan".result == "success" and ."mutation-plan".outputs.forwarded == "true" and ."mutation-stats".result == "skipped" then ."mutation-stats".result = "success" else . end' <<< "$NEEDS")

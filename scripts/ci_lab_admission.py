@@ -21,6 +21,7 @@ from scripts.ci_tests_file import POOLS, REPOSITORY
 
 COMPARES = {
     ci_tests_file.JOBS: True,
+    ci_tests_file.LAB_JOBS: False,
     "brain-smoke.yml": False,
     "events-smoke.yml": False,
     "feature-suite.yml": False,

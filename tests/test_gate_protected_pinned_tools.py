@@ -50,6 +50,25 @@ def _durations(retried: bool, bounded: bool, install: str) -> dict[Any, Any]:
     return workflow
 
 
+@pytest.mark.parametrize(
+    ("dev", "head", "refused"),
+    [(5, 10, False), (5, 5, False), (10, 10, False), (5, 11, True), (5, 60, True), (5, None, True), (10, 5, True)],
+)
+def test_the_select_job_may_take_ten_minutes_and_no_other_new_limit(dev: int, head: int | None, refused: bool) -> None:
+    trees: list[dict[Any, Any]] = []
+    for minutes in (dev, head):
+        tree = _durations(True, True, PINNED)
+        if minutes is not None:
+            tree["jobs"]["select"]["timeout-minutes"] = minutes
+        trees.append(tree)
+    problem = "The head changes the durations provenance context timeout-minutes."
+    assert gate_protected._duration_problems(*trees) == ([problem] if refused else [])
+    for tree in trees:
+        tree["jobs"]["durations"] = tree["jobs"].pop("select")
+    changed = trees[0]["jobs"]["durations"] != trees[1]["jobs"]["durations"]
+    assert gate_protected._duration_problems(*trees) == ([problem] if changed else [])
+
+
 @pytest.mark.feature("protected-grader-admits-pinned-tool-forms")
 def test_the_pinned_tool_form_pins_each_floating_parser_install_and_keeps_every_other_value() -> None:
     other = _SPARSE + "/scripts/\n"

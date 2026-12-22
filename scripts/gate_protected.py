@@ -40,6 +40,7 @@ EQUIVALENCE_SCM_PIN = {"SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev$
 PREFLIGHT_PATHS = [".github/workflows/**"]
 EQUIVALENCE_PATHS = ["scripts/swarm_ledger/**", "tests/swarm_ledger/**", ".github/workflows/equivalence.yml"]
 UNUSED_SELECT_OUTPUTS = ("files_1", "files_2", "files_3")
+SELECT_MINUTES = 10
 SONAR_SELECT_OUTPUT = {"sonar": "${{ steps.select.outputs.sonar }}"}
 LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
@@ -507,6 +508,11 @@ def _duration_problems(base: dict, head: dict) -> list[str]:
         for field in sorted((set(previous) | set(producer)) - mutable)
         if previous.get(field) != producer.get(field)
         and not (
+            field == "timeout-minutes"
+            and producer is head["jobs"].get("select")
+            and producer.get(field) == SELECT_MINUTES
+        )
+        and not (
             field == "outputs"
             and producer is head["jobs"].get("select")
             and (
@@ -765,7 +771,7 @@ def _equivalence_problems(
     base_steps, head_steps = base_job.get("steps") or [], head_job.get("steps") or []
     graded = [index for index, step in enumerate(base_steps) if "$GRADER" in str(step.get("run"))]
     if not graded:
-        return []
+        return ["The protected branch holds no ledger equivalence grading to hold a head to."] if base else []
     end = graded[-1] + 1
     forms = [
         base_steps[:end],

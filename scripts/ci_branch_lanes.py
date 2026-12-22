@@ -345,12 +345,21 @@ def private_runners(runner: object) -> list[str]:
 def runner_problems(workflow: object) -> list[str]:
     if protected_executor(workflow):
         return []
-    jobs = cast(dict[Any, Any], workflow).get("jobs") if isinstance(workflow, dict) else None
+    jobs = mapping(mapping(workflow).get("jobs"))
     return [
         f"job {name} asks for private runner label {', '.join(found)}"
-        for name, job in (cast(dict[Any, Any], jobs).items() if isinstance(jobs, dict) else cast(list[Any], []))
-        if isinstance(job, dict) and (found := private_runners(cast(dict[Any, Any], job).get("runs-on")))
+        for name, job in jobs.items()
+        if (found := private_runners(mapping(job).get("runs-on"))) and not admitted(jobs, mapping(job))
     ]
+
+
+def admitted(jobs: dict[Any, Any], job: dict[Any, Any]) -> bool:
+    """Say whether the job takes its runner from the reviewed admission job of its own file."""
+    if "lab-admission" not in jobs:
+        return False
+    from scripts.ci_tests_file import ADMISSION, ADMISSION_JOB, ADMITTED
+
+    return jobs[ADMISSION] == ADMISSION_JOB and ADMITTED.fullmatch(str(job.get("runs-on"))) is not None
 
 
 def grade(text: str, baseline: str | None = None, ancestor: str | None = None) -> list[str]:

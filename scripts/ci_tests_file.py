@@ -23,6 +23,8 @@ ADMISSION = "lab-admission"
 POOLS = ("light", "standard", "batch")
 DEV_CALL = f"{REPOSITORY}/{FOLDER}/{JOBS}@dev"
 OWN_CALL = f"./{FOLDER}/{JOBS}"
+LAB_JOBS = "lab-jobs.yml"
+LAB_CALL = f"{REPOSITORY}/{FOLDER}/{LAB_JOBS}@dev"
 LOCAL = re.compile(rf"^\s+uses:\s*\./({re.escape(FOLDER)}/[\w.-]+\.ya?ml)\s*$", re.MULTILINE)
 ANY_LOCAL = re.compile(r"""\buses\b["']?\s*:\s*["']?\.[^\n]*workflows/""")
 ADMITTED = re.compile(rf"\$\{{\{{ needs\.{ADMISSION}\.outputs\.({'|'.join(POOLS)}) \}}\}}")
@@ -118,7 +120,14 @@ TRIGGER_JOBS: dict[str, Workflow] = {
         ],
     },
 }
-INHERITS = {(TRIGGER, "tests"): DEV_CALL, (TRIGGER, "tests-own"): OWN_CALL}
+INHERITS = {
+    (TRIGGER, "tests"): DEV_CALL,
+    (TRIGGER, "tests-own"): OWN_CALL,
+    ("access-audit.yml", "audit"): LAB_CALL,
+    ("actions-storage.yml", "prune"): LAB_CALL,
+    ("changelog.yml", "changelog"): LAB_CALL,
+    ("vm-release.yml", "raise"): LAB_CALL,
+}
 
 
 def _git(*args: str) -> str:
@@ -199,8 +208,10 @@ def _plain(job: Workflow, policy: dict[str, Any]) -> Workflow:
 
 def view(workflows: Mapping[str, Workflow], policy: dict[str, Any]) -> dict[str, Workflow]:
     """Return the workflows with the jobs file read as part of test.yml and the admission wiring read as selectors."""
+    from scripts import ci_lab_jobs
+
     seen: dict[str, Workflow] = {}
-    for file, workflow in workflows.items():
+    for file, workflow in ci_lab_jobs.inline(workflows, policy).items():
         jobs = _jobs(workflow)
         if ADMISSION in jobs:
             plain = {name: _plain(job, policy) for name, job in jobs.items() if name != ADMISSION}
@@ -251,7 +262,9 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
         found.append(f"{JOBS}: the jobs file runs only when it is called")
     if set(workflows.get(JOBS, {})) - {"name", "on", True, "permissions", "jobs"}:
         found.append(f"{JOBS}: the jobs file sets only its name, its call, its permissions and its jobs")
-    return found + _trigger_problems(workflows)
+    from scripts import ci_lab_jobs
+
+    return found + _trigger_problems(workflows) + ci_lab_jobs.problems(workflows)
 
 
 def _events(workflow: Mapping[Any, Any]) -> list[str]:
