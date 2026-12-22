@@ -1,0 +1,9 @@
+{
+  "id": "redis-clients-follow-the-gate",
+  "origin": "inventory",
+  "behaviour": "Every place in scripts and hooks that opens a Redis client is on a list that says how it follows the swarm's keys to NATS, or which other data it holds; a new one fails the check.",
+  "seam": "The source of scripts and hooks",
+  "tests": [
+    "tests/swarm/test_clients_follow_the_gate.py::test_every_place_that_opens_redis_follows_the_gate_or_holds_other_data"
+  ]
+}
