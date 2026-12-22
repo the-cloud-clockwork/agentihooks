@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 
 from scripts.events import nats, state, state_copy
 from scripts.events.config import BusConfig
@@ -134,6 +133,8 @@ class Down:
         return getattr(self.redis, name)
 
     def pipeline(self, *_: object, **__: object) -> Any:
+        from redis.exceptions import ConnectionError as RedisConnectionError
+
         raise RedisConnectionError("down")
 
 

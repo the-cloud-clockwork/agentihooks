@@ -1,4 +1,6 @@
-"""How the swarm's Redis keys are named as records of one NATS bucket.
+"""How the swarm's Redis keys are named as records of a NATS bucket.
+
+A login that may read a bucket reads all of it, so the login keys, which no hive may read, go to LOGIN_BUCKET.
 
 A key is one head record and, once its value is large, parts beside it. The colons of the key become the dots of the
 subject, so a login may be given the records of one key pattern and no other.
@@ -7,6 +9,7 @@ subject, so a login may be given the records of one key pattern and no other.
 import re
 
 BUCKET = "swarm-records"
+LOGIN_BUCKET = "swarm-login-records"
 HEADS, PARTS, CHECKS = "k", "p", "_check"
 BELL = "agentihooks.bell."
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
