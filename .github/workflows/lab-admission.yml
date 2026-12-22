@@ -1,0 +1,82 @@
+name: Lab admission
+
+on:
+  workflow_call:
+    outputs:
+      light:
+        value: ${{ jobs.decide.outputs.light }}
+      standard:
+        value: ${{ jobs.decide.outputs.standard }}
+      batch:
+        value: ${{ jobs.decide.outputs.batch }}
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.light.outputs.runner }}
+      standard: ${{ steps.standard.outputs.runner }}
+      batch: ${{ steps.batch.outputs.runner }}
+    env:
+      JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+      LOADED: ${{ job.workflow_sha }}
+    steps:
+      - name: Read the protected admission policy
+        uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: dev
+          path: policy
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/gh_config.py
+            /scripts/ci_runner_trust.py
+            /scripts/ci_tests_file.py
+            /.github/workflows/trusted-actors.json
+          sparse-checkout-cone-mode: false
+
+      - name: Refuse called files that differ from the graded commit
+        working-directory: policy
+        run: python3 -m scripts.ci_tests_file same --graded "$GITHUB_SHA" --loaded "$LOADED"
+
+      - name: Mint the organization App token
+        id: token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-members: read
+          permission-pull-requests: read
+
+      - name: Decide admission to the light pool
+        id: light
+        working-directory: policy
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          POOL: light
+        run: python3 -m scripts.ci_runner_trust --admit
+
+      - name: Decide admission to the standard pool
+        id: standard
+        working-directory: policy
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          POOL: standard
+        run: python3 -m scripts.ci_runner_trust --admit
+
+      - name: Decide admission to the batch pool
+        id: batch
+        working-directory: policy
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          POOL: batch
+        run: python3 -m scripts.ci_runner_trust --admit

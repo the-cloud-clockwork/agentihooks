@@ -40,13 +40,48 @@ function fold({ name, parts }) {
     runner_id: null, runner_name: null, runner_group_id: null, runner_group_name: null };
 }
 
-async function logicalJobs(jobs, readRun) {
+const TESTS = /^the-cloud-clockwork\/agentihooks\/\.github\/workflows\/tests-jobs\.yml@(dev|[0-9a-f]{40})$/;
+const TESTS_PREFIX = 'tests / ';
+const GATE = 'Gate — Required';
+const TRIGGER_ONLY = ['choose', 'tests'];
+
+const callsTests = run => (run.referenced_workflows || []).some(row => {
+  const found = TESTS.exec(row.path);
+  return found && (found[1] !== 'dev' || row.ref === 'refs/heads/dev');
+});
+const admitted = job => job.conclusion === 'success' && ` / ${job.name}`.endsWith(' / lab-admission / decide');
+
+function calledJobs(jobs) {
+  const inner = new Map();
+  const kept = [];
+  for (const job of jobs.filter(job => (job.name || '').startsWith(TESTS_PREFIX))) {
+    const name = job.name.slice(TESTS_PREFIX.length);
+    if (inner.has(keyOf(job, name))) return jobs;
+    inner.set(keyOf(job, name), { ...job, name });
+  }
+  for (const job of jobs.filter(job => !(job.name || '').startsWith(TESTS_PREFIX))) {
+    const key = keyOf(job, job.name || '');
+    if (TRIGGER_ONLY.includes(job.name)) continue;
+    if (!inner.has(key)) kept.push(job);
+    else if (job.name !== GATE) return jobs;
+    else if (job.status === 'completed' && job.conclusion !== 'success') inner.set(key, job);
+  }
+  return [...kept, ...[...inner.values()].filter(job => !admitted(job))];
+}
+
+async function logicalJobs(listed, readRun) {
+  let run = null;
+  let jobs = listed;
+  if (jobs.some(job => (job.name || '').startsWith(TESTS_PREFIX))) {
+    run = await readRun();
+    if (callsTests(run)) jobs = calledJobs(jobs);
+  }
   const folded = new Map();
   for (const [key, call] of calls(jobs)) {
     const job = fold(call);
     if (job) folded.set(key, job);
   }
-  if (!folded.size || !attested(await readRun())) return jobs;
+  if (!folded.size || !attested(run || await readRun())) return jobs;
   const seen = new Set();
   return jobs.flatMap(job => {
     const entry = ENTRY.exec(job.name || '');

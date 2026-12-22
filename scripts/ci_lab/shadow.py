@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from scripts import ci_wiring
+from scripts import ci_tests_file, ci_wiring
 from scripts.ci_lab import contract, metrics, static_gates
 from scripts.ci_lab.objects import ROOT, Objects
 from scripts.ci_lab.store import PREFIX as STORE_PREFIX
@@ -123,7 +123,8 @@ def gate_ids(found: Iterable[static_gates.StaticGate]) -> frozenset[str]:
 
 def static_jobs(root: Path) -> frozenset[str]:
     """Return the gate id of every static job of the workflow tree at root whose steps gate."""
-    return gate_ids(static_gates.discover((root / static_gates.WORKFLOW).read_text(), reusable=ci_wiring.load(root)))
+    workflow = ci_tests_file.jobs_path(root).read_text()
+    return gate_ids(static_gates.discover(workflow, reusable=ci_wiring.load(root)))
 
 
 def _fold(stored: Mapping[str, str], side: str) -> str | None:

@@ -3,6 +3,7 @@
 GitHub lists such a call as "<job> / admission" and one "<job> / execute..." entry per recipe, all but one skipped.
 `logical` folds those entries into one job named "<job>". It folds only in a run whose own GitHub record says it called
 the protected executor from main, so the same names in any other run stay as they are and match no reader.
+The jobs of the called Tests file, listed as "tests / <job>", are read as "<job>" under the same kind of record.
 `.github/scripts/executor_jobs.cjs` holds the same rule for the promotion scripts.
 """
 
@@ -15,6 +16,11 @@ EXECUTOR_REF = "refs/heads/main"
 ADMISSION = "admission"
 CARRIER_STEP = "Run ./source/.github/actions/protected-job"
 ENTRY = re.compile(r"(?P<caller>.+) / (?P<part>admission|execute(?:_[a-z]+)*)")
+TESTS = re.compile(r"the-cloud-clockwork/agentihooks/\.github/workflows/tests-jobs\.yml@(?P<at>dev|[0-9a-f]{40})")
+TESTS_REF = "refs/heads/dev"
+TESTS_PREFIX = "tests / "
+GATE = "Gate — Required"
+TRIGGER_ONLY = ("choose", "tests")
 PAGE = 50
 Job = dict[str, Any]
 Key = tuple[Any, str]
@@ -33,6 +39,49 @@ def attested(run: Mapping[str, Any]) -> bool:
     )
 
 
+def calls_tests(run: Mapping[str, Any]) -> bool:
+    """Say whether GitHub's record of the run names the file of the Tests jobs, dev's copy or the run's own."""
+    return any(
+        (found := TESTS.fullmatch(str(row.get("path")))) and (found["at"] != "dev" or row.get("ref") == TESTS_REF)
+        for row in run.get("referenced_workflows") or ()
+    )
+
+
+def _called(rows: list[Job]) -> list[Job]:
+    """Return the jobs of the called Tests file under their own names, without the jobs only test.yml holds.
+
+    A name listed twice in one attempt is no call GitHub made, so the rows stay as they are. The gate of test.yml
+    stands for the called file's gate only when it refused what that one passed.
+    """
+    inner: dict[Key, Job] = {}
+    outer: list[Job] = []
+    for row in rows:
+        name = _name(row)
+        if not name.startswith(TESTS_PREFIX):
+            outer.append(row)
+            continue
+        key = (row.get("run_attempt"), name.removeprefix(TESTS_PREFIX))
+        if key in inner:
+            return rows
+        inner[key] = {**row, "name": key[1]}
+    kept: list[Job] = []
+    for row in outer:
+        key = (row.get("run_attempt"), _name(row))
+        if key[1] in TRIGGER_ONLY:
+            continue
+        if key not in inner:
+            kept.append(row)
+        elif key[1] != GATE:
+            return rows
+        elif row.get("status") == "completed" and row.get("conclusion") != "success":
+            inner[key] = row
+    return [*kept, *(row for row in inner.values() if not _admitted(row))]
+
+
+def _admitted(row: Job) -> bool:
+    return row.get("conclusion") == "success" and f" / {_name(row)}".endswith(" / lab-admission / decide")
+
+
 def logical(jobs: Iterable[Job], read_run: Callable[[], Mapping[str, Any]]) -> list[Job]:
     """Return one run's jobs with each protected executor call folded into one job under its caller's name.
 
@@ -40,8 +89,12 @@ def logical(jobs: Iterable[Job], read_run: Callable[[], Mapping[str, Any]]) -> l
     executor's, so the steps of the job it carries are not listed.
     """
     rows = list(jobs)
+    run: Mapping[str, Any] | None = None
+    if any(_name(row).startswith(TESTS_PREFIX) for row in rows):
+        run = read_run()
+        rows = _called(rows) if calls_tests(run) else rows
     folded = {key: job for key, parts in _calls(rows).items() if (job := _fold(key[1], parts)) is not None}
-    if not folded or not attested(read_run()):
+    if not folded or not attested(run if run is not None else read_run()):
         return rows
     found: list[Job] = []
     placed: set[Key] = set()

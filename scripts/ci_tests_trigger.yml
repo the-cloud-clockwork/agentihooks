@@ -1,0 +1,73 @@
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      copy: ${{ steps.choose.outputs.copy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/ci_tests_file.py
+          sparse-checkout-cone-mode: false
+
+      - name: Use dev's copy of the jobs only when the graded commit holds the same one
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
+          python3 -m scripts.ci_tests_file choose --graded "$GITHUB_SHA" --run "$RUNNER_TEMP/run.json"
+
+  tests:
+    needs: choose
+    if: needs.choose.outputs.copy == 'dev'
+    permissions:
+      actions: write
+      contents: read
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/tests-jobs.yml@dev
+    with:
+      gate_plant: ${{ inputs.gate_plant || false }}
+      base: ${{ inputs.base || '' }}
+    secrets: inherit
+
+  tests-own:
+    name: tests
+    needs: choose
+    if: needs.choose.outputs.copy == 'own'
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/tests-jobs.yml
+    with:
+      gate_plant: ${{ inputs.gate_plant || false }}
+      base: ${{ inputs.base || '' }}
+    secrets: inherit
+
+  required:
+    name: Gate — Required
+    needs: [choose, tests, tests-own]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the gate of the one copy this run chose
+        env:
+          COPY: ${{ needs.choose.outputs.copy }}
+          DEV: ${{ needs.tests.result }}
+          DEV_GATE: ${{ needs.tests.outputs.gate }}
+          OWN: ${{ needs.tests-own.result }}
+          OWN_GATE: ${{ needs.tests-own.outputs.gate }}
+        run: |
+          echo "copy=$COPY dev=$DEV/$DEV_GATE own=$OWN/$OWN_GATE"
+          case "$COPY" in
+            dev) [[ "$DEV_GATE" == success && "$OWN" == skipped ]] ;;
+            own) [[ "$OWN_GATE" == success && "$DEV" == skipped ]] ;;
+            *) false ;;
+          esac || { echo "::error::The Tests jobs this commit must pass did not pass."; exit 1; }

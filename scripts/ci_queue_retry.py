@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlencode
 
-from scripts import ci_jobs
+from scripts import ci_jobs, ci_tests_file
 from scripts.ci_budget import rate_limit
 from scripts.swarm import queue_admission
 
@@ -236,8 +236,6 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--enqueue requires --pull and --head")
         print(json.dumps(enqueue(args.repo, args.pull, args.head)))
         return 0
-    import yaml
-
     pull = None
     if args.pull is not None:
         pull = pull_state(args.repo, args.pull)
@@ -248,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     run_id = args.run_id if args.run_id is not None else run.get("id")
     number = args.pull if args.pull is not None else pull_number(run)
     retry, reason = (
-        decide(run, failed_jobs(args.repo, cast(int, run_id)), yaml.safe_load(WORKFLOW.read_text()))
+        decide(run, failed_jobs(args.repo, cast(int, run_id)), ci_tests_file.load(Path(".")))
         if run
         else (False, "no merge group run for this pull request head")
     )

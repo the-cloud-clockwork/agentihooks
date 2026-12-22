@@ -29,11 +29,11 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from scripts import ci_cpu_quota, ci_wiring
+from scripts import ci_cpu_quota, ci_tests_file, ci_wiring
 from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
-from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
+from scripts.ci_lab.static_gates import REGISTRY, SECRETS, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
 from scripts.ci_lab.worker import Executor, Finished, Lease
@@ -240,7 +240,7 @@ def _report(root: Path, record: Mapping[str, Any]) -> Path:
 def gate(grader_tree: Path, name: str) -> StaticGate:
     """Return the gate named name that the grader tree's workflow runs, as the scheduler discovered it."""
     registry = json.loads((grader_tree / REGISTRY).read_text())
-    workflow = (grader_tree / WORKFLOW).read_text()
+    workflow = ci_tests_file.jobs_path(grader_tree).read_text()
     found = {item.name: item for item in discover(workflow, registry, ci_wiring.load(grader_tree))}
     return found[name]
 
