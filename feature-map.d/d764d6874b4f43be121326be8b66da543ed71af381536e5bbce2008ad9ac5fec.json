@@ -1,0 +1,16 @@
+{
+  "id": "lab-closed-grade-names",
+  "origin": "inventory",
+  "behaviour": "A lab grade that closes is stored without the names of the tests in its test units, with a note of how many units have none and where the names are kept; every other kind keeps its names, and so does a test unit with no manifest digest. The grade page, supersede and the merge group reuse work on it as before. The audit accepts a test unit without names only when its key and manifest digest equal those of the fresh expansion, and refuses it when either is missing.",
+  "seam": "scripts.ci_lab.grade_hash.closed_fields; scripts.ci_lab.scheduler.stage_grade; scripts.ci_lab.audit_runtime.Lab.suite",
+  "tests": [
+    "tests/ci_lab/test_grade_hash.py::test_a_closing_grade_leaves_out_the_names_of_its_test_units_and_says_where_they_are",
+    "tests/ci_lab/test_grade_hash.py::test_a_newer_head_supersedes_a_closed_grade_without_names",
+    "tests/ci_lab/test_grade_hash.py::test_a_push_grade_reuses_a_closed_merge_group_grade_without_names",
+    "tests/ci_lab/test_grade_hash.py::test_the_note_names_the_place_the_manifests_are_kept",
+    "tests/ci_lab/test_grade_hash.py::test_a_test_unit_without_a_manifest_digest_keeps_its_names",
+    "tests/ci_lab/test_grade_hash.py::test_the_audit_accepts_a_grade_with_names_and_one_without",
+    "tests/ci_lab/test_grade_hash.py::test_the_audit_refuses_a_nameless_test_unit_its_key_and_digest_do_not_vouch_for",
+    "tests/ci_lab/test_grade_hash.py::test_the_audit_refuses_when_neither_side_has_a_digest"
+  ]
+}
