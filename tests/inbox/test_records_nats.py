@@ -13,7 +13,7 @@ from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import ANSWERS, READERS, Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -379,7 +379,7 @@ def test_the_first_key_that_cannot_be_read_ends_the_reads_of_the_others(
     with pytest.raises(ServiceUnavailableError):
         records.many([f"key-{number}" for number in range(200)])
     time.sleep(0.5)
-    assert READERS <= len(asked) < 2 * READERS
+    assert nats_batch.READERS <= len(asked) < 2 * nats_batch.READERS
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:

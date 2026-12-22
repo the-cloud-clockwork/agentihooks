@@ -140,6 +140,7 @@ def test_scoped_page_write_refusal_and_missing_page_are_reported():
 
     js = SimpleNamespace(
         _nc=client,
+        _prefix="$JS.API",
         stream_info=AsyncMock(return_value=SimpleNamespace(config=SimpleNamespace(metadata={}))),
         publish=AsyncMock(side_effect=publish),
         get_last_msg=AsyncMock(side_effect=NotFoundError()),

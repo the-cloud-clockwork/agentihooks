@@ -188,7 +188,7 @@ def test_scoped_reclaim_compares_local_sequences_after_migration():
     reclaim = mock.AsyncMock()
     write = mock.AsyncMock(return_value=109)
     store = SimpleNamespace(
-        _root=SimpleNamespace(_nc=SimpleNamespace(max_payload=2048)),
+        _root=SimpleNamespace(_nc=SimpleNamespace(max_payload=2048), _js=SimpleNamespace(_prefix="$JS.API")),
         _create_chunk=mock.AsyncMock(),
         _write_raw=write,
         _revision_base=100,
@@ -294,7 +294,7 @@ def test_sweep_is_due_once_per_idle_period():
 
 
 def sweeping_store(scoped):
-    js = SimpleNamespace(_nc=SimpleNamespace(max_payload=2048))
+    js = SimpleNamespace(_nc=SimpleNamespace(max_payload=2048), _prefix="$JS.API")
     common = {"_create_chunk": mock.AsyncMock(), "_reclaim": mock.AsyncMock(), "_history": mock.AsyncMock()}
     if scoped:
         root = SimpleNamespace(_nc=js._nc, _js=js)
