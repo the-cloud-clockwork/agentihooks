@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import admission_view, claim_hold, lab_capacity, readiness
+from scripts.swarm import admission_view, claim_hold, lab_capacity, readiness, release_wait
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import resources
@@ -347,6 +347,24 @@ def test_many_waiting_root_tasks_cost_one_claim_gate_read(narrow: SimpleNamespac
     narrow.view.waiting(SLUG, lambda: [])
 
     assert narrow.ledger.judged == ["ids:w1,w2,w3"]
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[SwarmConfig] = []
+    monkeypatch.setattr(release_wait, "tags", lambda config: asked.append(config) or ["v1.0.0"])
+    root_only_tasks(narrow)
+    held = next(row for row in narrow.found["tasks"] if row["id"] == "w3")
+    held["after_release"] = "v1.0.0"
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+    assert asked == []
+
+    narrow.found["tasks"].append(task("w5", hive="root", after_release="v1.0.0"))
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+    assert len(asked) == 1
 
 
 def test_a_swarm_with_no_pinned_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
