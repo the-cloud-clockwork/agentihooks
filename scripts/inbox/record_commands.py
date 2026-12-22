@@ -564,15 +564,18 @@ def _place(held: Items, wanted: Id) -> int:
     return bisect.bisect_left(range(len(held)), wanted, key=lambda index: _id(held.cut(index, index + 1)[0][0]))
 
 
+def _border(text: Any, sequence: float, after: bool) -> Id:
+    """The id one end of a range names, without the ( that leaves it out, or the first one after it."""
+    ms, number = _id(_text(text).removeprefix("("), sequence)
+    return ms, number + after
+
+
 def _stream(view: View, name: str, low: Any, high: Any, count: int | None, newest: bool) -> list[Any]:
     held: Items | None = view.held(name, STREAM)
     if held is None:
         return []
-    start = 0 if low == "-" else _place(held, _id(low))
-    stop = len(held)
-    if high != "+":
-        ms, number = _id(high, math.inf)
-        stop = _place(held, (ms, number + 1))
+    start = 0 if low == "-" else _place(held, _border(low, 0, after=_text(low).startswith("(")))
+    stop = len(held) if high == "+" else _place(held, _border(high, math.inf, after=not _text(high).startswith("(")))
     found: list[Any] = []
     while start < stop and (count is None or len(found) < count):
         size = stop - start if count is None else count - len(found)

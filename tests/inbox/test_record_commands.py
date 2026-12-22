@@ -170,6 +170,8 @@ def test_a_stream_answers_as_redis_does(redis: Any, seed: int) -> None:
             ("xrange", ("key",), {"min": low, "max": high}),
             ("xrange", ("key",), {"count": 2}),
             ("xrevrange", ("key",), {"max": high, "count": 3}),
+            ("xrevrange", ("key",), {"max": f"({high}", "count": 3}),
+            ("xrange", ("key",), {"min": f"({low}", "max": f"({high}"}),
         ]
         with _step(memory) as step:
             for name, args, options in calls:

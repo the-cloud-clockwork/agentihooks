@@ -132,32 +132,50 @@ class RecordStore:
         return view
 
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
-        """The answers to calls that only read. Values read in parts, and every key of calls read together, are read
-        again when they changed meanwhile; a key that changed since watched raises WatchError."""
+        """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
+        of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
+        changed since watched raises WatchError."""
+        together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
                 names = map(head_of, _keys(calls))
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
-            answers = _apply(self._view(step, calls), calls)
-            if not step.split and not (together and len(step.read) > 1):
-                return answers
             try:
-                self.records.verify(step, list(step.read))
-                return answers
-            except StateConflict:
-                self._still(watched)
+                answers = _apply(self._view(step, calls), calls)
+            except Exception:
+                if not self._torn(step):
+                    raise
+            else:
+                if not step.split and not (together and len(step.read) > 1) or not self._torn(step):
+                    return answers
+            self._still(watched)
             _pause(attempt)
         raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+
+    def _torn(self, step: Step) -> bool:
+        """Whether a record step read changed since, so what it saw may never have been true at one moment."""
+        try:
+            self.records.verify(step, list(step.read))
+        except StateConflict:
+            return True
+        return False
 
     def transact(self, calls: list[Call], watched: Step | None = None) -> list[Any]:
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
                 step.read.update(watched.read)
-            view = self._view(step, calls)
-            answers = _apply(view, calls)
-            view.flush()
+            try:
+                view = self._view(step, calls)
+                answers = _apply(view, calls)
+                view.flush()
+            except Exception:
+                if not self._torn(step):
+                    raise
+                self._still(watched)
+                _pause(attempt)
+                continue
             try:
                 self.records.commit(step)
                 return answers
@@ -203,14 +221,15 @@ def _left_over(name: str, head: dict[str, Any] | None, written_at: int, now: int
 
 
 def sweep(records: Records) -> int:
-    """Drop the parts no head names any more; how many went. Each key goes in steps of its own that check its head."""
+    """Drop the parts no head names any more; how many went. Each key goes in steps of its own that check its head, the
+    first part of a generation before its others, because a step that is about to name them checks that one."""
     keys: dict[str, dict[str, int]] = {}
     for name, notes in records.notes(PARTS).items():
         owner = name.removeprefix(f"{PARTS}.").rsplit(".", 2)[0]
         keys.setdefault(owner, {})[name] = int(notes.get(WRITTEN) or 0)
     gone = 0
     for owner, parts in keys.items():
-        for some in batched(parts.items(), SWEPT_AT_ONCE):
+        for some in batched(sorted(parts.items()), SWEPT_AT_ONCE):
             gone += records.run(partial(_sweep_some, owner, some))
     return gone
 

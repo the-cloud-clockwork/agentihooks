@@ -3207,6 +3207,8 @@
         "tests/events/test_nats_batch_units.py::test_last_per_subject_creates_one_last_per_subject_consumer_and_reads_what_it_counts",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_sends_nothing_for_no_subjects",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_raises_the_create_error_and_unsubscribes",
+        "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_leave_out_nothing_held_all_along",
+        "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_never_answer_with_less",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_refuses_a_create_over_the_payload_limit",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_pages_subjects_over_the_payload_limit_into_consumers_that_each_fit",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and_keeps_only_the_asked",

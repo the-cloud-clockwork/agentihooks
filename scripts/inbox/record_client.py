@@ -19,7 +19,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseError, WatchError
 
 from scripts.inbox import record_bell, record_commands
-from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore
+from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore, as_redis
 from scripts.inbox.records import boot_s
 
 BUCKET = "swarm-records"
@@ -81,7 +81,8 @@ class StoreClient:
 
     @cached_property
     def store(self) -> RecordStore:
-        return RecordStore(self._records())
+        with as_redis():
+            return RecordStore(self._records())
 
     def _gate(self) -> str:
         """Where the keys live. An answer is used for MEMO_S; one that cannot be read again is trusted for TRUSTED_S,
@@ -171,7 +172,12 @@ class StoreClient:
         return 0
 
     def pubsub(self, **options: Any) -> Any:
-        return record_bell.Bell(self.store.records.bus) if self.on_records() else self.base.pubsub(**options)
+        if self.on_records():
+            return Listener(self, ON_RECORDS, record_bell.Bell(self.store.records.bus))
+        return Listener(self, ON_REDIS, self.base.pubsub(**options))
+
+    def moved_from(self, side: str) -> bool:
+        return self._gate() not in (side, HELD)
 
     def lock(self, name: str, timeout: float | None = None, blocking_timeout: float | None = None) -> Any:
         if not self.on_records():
@@ -194,6 +200,27 @@ class StoreClient:
                 except WatchError:
                     if delay := options.get("watch_delay"):
                         time.sleep(delay)
+
+
+class Listener:
+    """A subscription on the side it was made on. Once the keys are on the other side it fails as a cut connection does,
+    so whoever listens subscribes again."""
+
+    def __init__(self, client: StoreClient, side: str, held: Any) -> None:
+        self._client, self._side, self._held = client, side, held
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._held, name)
+
+    def get_message(self, *args: Any, **kwargs: Any) -> Any:
+        if self._client.moved_from(self._side):
+            raise RedisConnectionError("the swarm's keys moved between Redis and NATS; subscribe again")
+        return self._held.get_message(*args, **kwargs)
+
+    def listen(self) -> Iterator[dict[str, Any]]:
+        while self._held.subscribed:
+            if (found := self.get_message(timeout=1.0)) is not None:
+                yield found
 
 
 class Registered:
