@@ -23,6 +23,7 @@ import yaml
 MODULE = "<module>"
 MEASURED = ("hooks/", "scripts/")
 GLOBAL_FILES = {"pyproject.toml", ".github/test-requirements.lock"}
+TESTS_WORKFLOWS = (".github/workflows/test.yml", ".github/workflows/tests-jobs.yml")
 GLOBAL_PREFIXES = (".github/", ".test_durations")
 
 
@@ -287,7 +288,7 @@ def workflow_execution_changed(old: str | None, new: str | None) -> bool:
 
 def global_input(path: str, old: str | None, new: str | None, version: int | None) -> bool:
     if path.startswith(".github/workflows/") and not path.endswith(".py") and version == 2:
-        return path == ".github/workflows/test.yml" and workflow_execution_changed(old, new)
+        return path in TESTS_WORKFLOWS and workflow_execution_changed(old, new)
     return _global(path)
 
 
