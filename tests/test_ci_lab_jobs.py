@@ -36,31 +36,8 @@ def _policy() -> dict[str, Any]:
     return json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
 
 
-def _optional() -> dict[str, Any]:
-    return {"type": "string", "required": False, "default": ""}
-
-
 def _split() -> Workflows:
-    """Return the tree's workflows with every home lab job outside Tests moved into the called file."""
-    found = {path.name: yaml.safe_load(path.read_text()) or {} for path in sorted(FOLDER.glob("*.y*ml"))}
-    inputs = {"job": {"type": "string", "required": True}, "tag": _optional(), "release": _optional()}
-    fresh = {"name": "Lab jobs", "on": {"workflow_call": {"inputs": inputs}}, "jobs": {}}
-    jobs = found.setdefault(LAB, fresh)["jobs"]
-    jobs[ADMISSION] = copy.deepcopy(ci_tests_file.ADMISSION_JOB)
-    for (file, name), given in CALLERS.items():
-        job, target = found[file]["jobs"][name], given["job"]
-        if job.get("uses") != CALL:
-            pool = "standard" if target == "ledger-equivalence" else "light"
-            jobs[target] = {key: value for key, value in job.items() if key not in KEPT} | {
-                "needs": ADMISSION,
-                "if": f"inputs.job == '{target}'",
-                "runs-on": f"${{{{ needs.{ADMISSION}.outputs.{pool} }}}}",
-            }
-            kept = {key: job[key] for key in KEPT if key in job}
-            handed = {"secrets": "inherit"} if target in ci_lab_jobs.READS else {}
-            found[file]["jobs"][name] = kept | {"uses": CALL, "with": given} | handed
-    jobs[ci_lab_jobs.UNKNOWN] = ci_lab_jobs.unknown([given["job"] for given in CALLERS.values()])
-    return found
+    return {path.name: yaml.safe_load(path.read_text()) or {} for path in sorted(FOLDER.glob("*.y*ml"))}
 
 
 def test_the_reviewed_callers_name_every_job_and_only_app_key_jobs_inherit() -> None:
@@ -244,14 +221,6 @@ REFUSED_EQUIVALENCE = "The head changes the ledger equivalence grading; the prot
 
 def _protected(tip: Workflows, head: Workflows) -> list[str]:
     return gate_protected._preflight_problems(tip, head) + gate_protected._equivalence_problems(tip, head)
-
-
-def test_the_protected_gate_takes_a_call_for_the_direct_job_it_replaces_both_ways() -> None:
-    policy = _policy()
-    called = ci_tests_file.view(_split(), policy)
-    direct = {path.name: yaml.safe_load(path.read_text()) or {} for path in sorted(FOLDER.glob("*.y*ml"))}
-    direct = ci_tests_file.view(direct, policy)
-    assert _protected(direct, called) == _protected(called, direct) == []
 
 
 @pytest.mark.parametrize(

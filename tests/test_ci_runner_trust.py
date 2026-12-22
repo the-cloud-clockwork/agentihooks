@@ -187,7 +187,7 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
     called = (ci_runner_trust.EXECUTOR_CALL, ci_tests_file.LAB_CALL)
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") in called}
     assert set().union(*consumers.values()) == set(pools)
-    assert len(consumers) <= 21
+    assert len(consumers) <= 14
     assert len(consumers.keys() | behind) >= 34
 
 

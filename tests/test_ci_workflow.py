@@ -17,7 +17,7 @@ from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
 from tests import refresh_durations
-from tests.carried_jobs import carried
+from tests.carried_jobs import carried, viewed
 from tests.helpers.workflow_yaml import load_yaml
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
@@ -849,14 +849,14 @@ def test_mutation_browser_dependencies_use_the_responsive_mirror():
 
 def test_lint_and_equivalence_browser_installs_have_the_same_timeout():
     lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
-    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    equivalence = viewed("equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
     for steps in (lint, equivalence):
         assert _browser_install(steps)["timeout-minutes"] == 6
 
 
 def test_lint_and_equivalence_browser_setup_uses_the_working_mirror():
     lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
-    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    equivalence = viewed("equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
     for steps in (lint, equivalence):
         setup = _browser_setup_steps(steps)
         mirror = next(step for step in setup if step.get("name") == "Use the Ubuntu archive for browser dependencies")
@@ -959,7 +959,7 @@ def test_equivalence_compares_against_the_dev_parent_of_the_tested_merge(tmp_pat
 
 
 def _equivalence_steps() -> list[dict]:
-    return load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    return viewed("equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
 
 
 def _equivalence_group(name: str) -> str:
@@ -967,7 +967,7 @@ def _equivalence_group(name: str) -> str:
 
 
 def test_equivalence_runs_only_on_ledger_pull_requests_without_a_body_marker():
-    workflow = load_yaml(_ROOT / ".github/workflows/equivalence.yml")
+    workflow = viewed("equivalence.yml")
     job = workflow["jobs"]["ledger-equivalence"]
     assert "if" not in job
     assert all("pull_request.body" not in str(step.get("if", "")) for step in job["steps"])

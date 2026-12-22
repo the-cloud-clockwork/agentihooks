@@ -1,8 +1,10 @@
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
-import yaml
+
+from tests.carried_jobs import viewed
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -19,7 +21,7 @@ def test_a_release_raises_the_automation_vm_version_through_an_antoncore_dev_pul
 
 @pytest.mark.feature("vm-release-raises-antoncore-version")
 def test_every_published_stable_release_starts_the_raise_with_its_tag() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/vm-release.yml").read_text())
+    workflow: Any = viewed("vm-release.yml")
     triggers = workflow.get("on", workflow.get(True))
     assert triggers["push"] == {"branches": ["dev"]}
     assert triggers["release"] == {"types": ["published"]}
