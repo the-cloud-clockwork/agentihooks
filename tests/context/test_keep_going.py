@@ -52,6 +52,10 @@ KEEP = [
     "what are you waiting for keep going?",
     "find out why is it red and keep pushing",
     "everything is green keep going?",
+    "do the merge keep pushing",
+    "do that keep going",
+    "it should work keep going",
+    "you did it keep going",
     "turn on the keep going",
     "activate the keep going",
 ]
@@ -78,6 +82,8 @@ HANDOFF = [
     "why are you still working do the handoff now",
     "did you hear me do the handoff now",
     "is it done do the handoff now?",
+    "do it do the handoff now",
+    "do that do the handoff now",
     "the context is full do the handoff now please?",
 ]
 NEITHER = [
