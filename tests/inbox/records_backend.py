@@ -5,14 +5,18 @@ The records live at AGENTIHOOKS_TEST_RECORDS_URL; no key may be left in a fake R
 
 import itertools
 import os
+import subprocess
+import sys
 import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+ROOT = Path(__file__).resolve().parents[2]
 URL_ENV = "AGENTIHOOKS_TEST_RECORDS_URL"
 STORED_ENV = "AGENTIHOOKS_TEST_RECORDS_STORED"
 URL, STORED = (os.environ.get(name, "") for name in (URL_ENV, STORED_ENV))
@@ -27,6 +31,35 @@ def _bus(url: str) -> Any:
     if not _buses:
         _buses.append(open_bus(BusConfig(backend="nats", url=url)))
     return _buses[0]
+
+
+@contextmanager
+def opened(url: str, name: str) -> Iterator[Any]:
+    """A client of the store whose keys live in new records called name at url."""
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+
+    bus = open_bus(BusConfig(backend="nats", url=url))
+    try:
+        records = Answering(bus, name)
+        records.provision()
+        records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+        yield StoreClient(None, lambda: records)
+    finally:
+        bus.close()
+
+
+def hold(url: str, name: str, stored: Path, left_out: Iterable[str] = ()) -> None:
+    """Run the test file name again with its keys in records at url, without the tests in left_out."""
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--tb=short"]
+    command += ["-p", "tests.inbox.records_backend", name, *(f"--deselect={test}" for test in left_out)]
+    environ = {**os.environ, URL_ENV: url, STORED_ENV: str(stored)}
+    found = subprocess.run(command, cwd=ROOT, env=environ, capture_output=True, text=True)
+    print(found.stdout[-12000:], found.stderr[-2000:])
+    assert found.returncode == 0
+    assert sum(int(line) for line in stored.read_text().split()) > 0
 
 
 @pytest.fixture(autouse=True)
