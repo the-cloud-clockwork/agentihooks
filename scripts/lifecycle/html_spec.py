@@ -1,5 +1,5 @@
 import math
-from typing import Any
+from typing import Any, cast
 
 TYPES = {"table", "bar", "line", "area", "pie", "doughnut", "scatter", "candlestick", "heatmap", "stat"}
 LABELLED = {"bar", "line", "area", "pie", "doughnut"}
@@ -11,17 +11,28 @@ def number(value: object, label: str) -> None:
         raise ValueError(f"{label} must be a finite number")
 
 
+def array(value: object, message: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError(message)
+    return cast(list[Any], value)
+
+
+def object_data(value: object, message: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(message)
+    return cast(dict[str, Any], value)
+
+
 def table(panel: dict[str, Any], label: str) -> None:
-    columns, rows = panel.get("columns"), panel.get("rows")
-    if not isinstance(columns, list) or not columns or not isinstance(rows, list):
-        raise ValueError(f"{label}: table needs columns and rows arrays")
+    message = f"{label}: table needs columns and rows arrays"
+    columns, rows = array(panel.get("columns"), message), array(panel.get("rows"), message)
+    if not columns:
+        raise ValueError(message)
     keys: set[str] = set()
-    for column in columns:
-        if (
-            not isinstance(column, dict)
-            or not isinstance(column.get("key"), str)
-            or not isinstance(column.get("label"), str)
-        ):
+    checked: list[dict[str, Any]] = []
+    for raw in columns:
+        column = object_data(raw, f"{label}: columns need text key and label")
+        if not isinstance(column.get("key"), str) or not isinstance(column.get("label"), str):
             raise ValueError(f"{label}: columns need text key and label")
         if column["key"] in keys:
             raise ValueError(f"{label}: duplicate column key {column['key']}")
@@ -30,28 +41,23 @@ def table(panel: dict[str, Any], label: str) -> None:
             raise ValueError(f"{label}: unknown column format")
         if not isinstance(column.get("decimals", 2), int) or not 0 <= column.get("decimals", 2) <= 6:
             raise ValueError(f"{label}: decimals must be an integer from 0 to 6")
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ValueError(f"{label}: each row must be an object")
-        for column in columns:
+        checked.append(column)
+    for raw in rows:
+        row = object_data(raw, f"{label}: each row must be an object")
+        for column in checked:
             value = row.get(column["key"])
             if column.get("format", "text") != "text" and value is not None:
                 number(value, f"{label} column {column['key']}")
 
 
 def heatmap(panel: dict[str, Any], label: str) -> None:
-    xs, ys, values = panel.get("x"), panel.get("y"), panel.get("values")
-    if (
-        not isinstance(xs, list)
-        or not xs
-        or not isinstance(ys, list)
-        or not ys
-        or not isinstance(values, list)
-        or len(values) != len(ys)
-    ):
-        raise ValueError(f"{label}: heatmap needs x, y and matching values matrix")
-    for row in values:
-        if not isinstance(row, list) or len(row) != len(xs):
+    message = f"{label}: heatmap needs x, y and matching values matrix"
+    xs, ys, values = (array(panel.get(key), message) for key in ("x", "y", "values"))
+    if not xs or not ys or len(values) != len(ys):
+        raise ValueError(message)
+    for raw in values:
+        row = array(raw, f"{label}: heatmap row width must match x")
+        if len(row) != len(xs):
             raise ValueError(f"{label}: heatmap row width must match x")
         for value in row:
             number(value, f"{label} heatmap value")
@@ -62,13 +68,12 @@ def heatmap(panel: dict[str, Any], label: str) -> None:
 def points(values: list[Any], kind: str, label: str) -> None:
     for value in values:
         if kind in {"scatter", "candlestick"}:
-            if not isinstance(value, dict):
-                raise ValueError(f"{label}: points must be objects")
+            point = object_data(value, f"{label}: points must be objects")
             for key in ("x", "y") if kind == "scatter" else ("x", "o", "h", "l", "c"):
-                number(value.get(key), f"{label} point {key}")
+                number(point.get(key), f"{label} point {key}")
             if (
                 kind == "candlestick"
-                and not value["l"] <= min(value["o"], value["c"]) <= max(value["o"], value["c"]) <= value["h"]
+                and not point["l"] <= min(point["o"], point["c"]) <= max(point["o"], point["c"]) <= point["h"]
             ):
                 raise ValueError(f"{label}: candle must satisfy low <= open/close <= high")
         else:
@@ -80,29 +85,30 @@ def points(values: list[Any], kind: str, label: str) -> None:
 
 
 def chart(panel: dict[str, Any], label: str) -> None:
-    kind, series = panel["type"], panel.get("series")
-    if not isinstance(series, list) or not series or len(series) > 3:
-        raise ValueError(f"{label}: chart needs 1 to 3 series; facet additional series")
+    kind = panel["type"]
+    message = f"{label}: chart needs 1 to 3 series; facet additional series"
+    series = array(panel.get("series"), message)
+    if not series or len(series) > 3:
+        raise ValueError(message)
     if kind in PIE and len(series) != 1:
         raise ValueError(f"{label}: pie and doughnut need one series")
-    if kind in LABELLED and not isinstance(panel.get("labels"), list):
-        raise ValueError(f"{label}: labels array is required")
+    if kind in LABELLED:
+        array(panel.get("labels"), f"{label}: labels array is required")
     if kind in PIE and len(panel["labels"]) > 3:
         raise ValueError(f"{label}: pie supports 3 categories; aggregate the rest into Other")
     names: set[str] = set()
-    for item in series:
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("name"), str)
-            or not isinstance(item.get("values"), list)
-        ):
-            raise ValueError(f"{label}: each series needs name and values")
+    for raw in series:
+        message = f"{label}: each series needs name and values"
+        item = object_data(raw, message)
+        if not isinstance(item.get("name"), str):
+            raise ValueError(message)
+        values = array(item.get("values"), message)
         if item["name"] in names:
             raise ValueError(f"{label}: series names must be unique")
         names.add(item["name"])
-        if kind in LABELLED and len(item["values"]) != len(panel["labels"]):
+        if kind in LABELLED and len(values) != len(panel["labels"]):
             raise ValueError(f"{label}: values must match labels length")
-        points(item["values"], kind, label)
+        points(values, kind, label)
 
 
 def panel_data(panel: dict[str, Any], label: str) -> None:
@@ -124,28 +130,24 @@ def panel_data(panel: dict[str, Any], label: str) -> None:
         chart(panel, label)
 
 
-def validate(spec: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(spec, dict):
-        raise ValueError("Specification must be an object")
+def validate(spec: object) -> dict[str, Any]:
+    data = object_data(spec, "Specification must be an object")
     for key in ("title", "conclusion"):
-        if not isinstance(spec.get(key), str) or not spec[key].strip():
+        if not isinstance(data.get(key), str) or not data[key].strip():
             raise ValueError(f"Field '{key}' must be nonempty text")
-    panels = spec.get("panels")
-    if not isinstance(panels, list) or not panels:
-        raise ValueError("Field 'panels' must be a nonempty array")
-    for index, panel in enumerate(panels):
-        if not isinstance(panel, dict):
-            raise ValueError(f"Panel {index + 1} must be an object")
-        panel_data(panel, f"Panel {index + 1}")
-    if not isinstance(spec.get("sources", []), list) or not isinstance(spec.get("notes", []), list):
-        raise ValueError("Sources and notes must be arrays")
-    if any(not isinstance(note, str) for note in spec.get("notes", [])):
+    message = "Field 'panels' must be a nonempty array"
+    panels = array(data.get("panels"), message)
+    if not panels:
+        raise ValueError(message)
+    for index, raw in enumerate(panels):
+        panel_data(object_data(raw, f"Panel {index + 1} must be an object"), f"Panel {index + 1}")
+    notes = array(data.get("notes", []), "Sources and notes must be arrays")
+    sources = array(data.get("sources", []), "Sources and notes must be arrays")
+    if any(not isinstance(note, str) for note in notes):
         raise ValueError("Each note must be text")
-    for source in spec.get("sources", []):
-        if (
-            not isinstance(source, dict)
-            or not isinstance(source.get("label"), str)
-            or not str(source.get("url", "")).startswith("https://")
-        ):
-            raise ValueError("Sources need label and https URL")
-    return spec
+    for raw in sources:
+        message = "Sources need label and https URL"
+        source = object_data(raw, message)
+        if not isinstance(source.get("label"), str) or not str(source.get("url", "")).startswith("https://"):
+            raise ValueError(message)
+    return data
