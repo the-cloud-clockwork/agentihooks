@@ -594,7 +594,7 @@ def test_mutation_lag_is_visible_when_enqueue_returns_from_redis(
     enqueue = jobs._enqueue
     observed: list[list[str]] = []
 
-    def published(*, keys: list[str], args: list[object]) -> int:
+    def published(*, keys: list[str], args: list[object], client: object) -> int:
         added = int(enqueue(keys=keys, args=args))
         if args[0] == target:
             jobs.enqueue([unit("p")], "ordinary", {}, rank=1)
@@ -616,7 +616,7 @@ def test_interrupted_mutation_enqueue_keeps_its_lag_on_replay_and_replacement(
     target = f"pull:{kind}:m"
     enqueue = jobs._enqueue
 
-    def interrupted(*, keys: list[str], args: list[object]) -> int:
+    def interrupted(*, keys: list[str], args: list[object], client: object) -> int:
         enqueue(keys=keys, args=args)
         raise RuntimeError("interrupted")
 

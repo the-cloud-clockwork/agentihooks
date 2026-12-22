@@ -35,8 +35,8 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
     sizes: list[int] = []
     opened = jobs.client.pipeline
 
-    def pipeline() -> Any:
-        pipe = opened()
+    def pipeline(transaction: bool) -> Any:
+        pipe = opened(transaction=transaction)
         run = pipe.execute
 
         def execute() -> Any:
