@@ -37,7 +37,8 @@ def _fresh(ttl: int) -> bool:
 @pytest.fixture
 def redis(monkeypatch: pytest.MonkeyPatch) -> Any:
     client = fake_redis()
-    monkeypatch.setattr("redis.Redis.from_url", lambda url, **_: {URL: client}[url])
+    clients = {(URL, True): client}
+    monkeypatch.setattr("redis.Redis.from_url", lambda url, decode_responses: clients[url, decode_responses])
     return client
 
 
@@ -165,7 +166,34 @@ def test_it_refuses_both_flags_and_an_unnamed_redis(capsys: pytest.CaptureFixtur
         _run("--apply", "--clear")
     with pytest.raises(SystemExit):
         cli.main(["verdict-expiry"], {})
-    assert f"--redis or {contract.REDIS_URL} names the lab Redis" in capsys.readouterr().err
+    refusal = capsys.readouterr().err
+    assert refusal.startswith("usage: python -m scripts.ci_lab verdict-expiry [-h]")
+    assert f"--redis or {contract.REDIS_URL} names the lab Redis" in refusal
+
+
+@pytest.mark.feature("lab-verdict-expiry")
+@pytest.mark.parametrize("flag", ["--apply", "--clear"])
+def test_it_scans_in_pages_and_never_opens_a_transaction(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    scans: list[int | None] = []
+    transactions: list[bool | None] = []
+    scan, pipeline = redis.scan_iter, redis.pipeline
+
+    def scanned(match: str, count: int | None = None) -> Any:
+        scans.append(count)
+        return scan(match=match, count=count)
+
+    def piped(transaction: bool | None = True) -> Any:
+        transactions.append(transaction)
+        return pipeline(transaction=transaction)
+
+    _seed(redis)
+    monkeypatch.setattr(redis, "scan_iter", scanned)
+    monkeypatch.setattr(redis, "pipeline", piped)
+    assert _run(flag) == 0
+    assert scans == [verdict_expiry.PAGE] * len(EXPIRING)
+    assert transactions == [False] * 2 * len(EXPIRING)
 
 
 @pytest.mark.parametrize("kind", EXPIRING)
