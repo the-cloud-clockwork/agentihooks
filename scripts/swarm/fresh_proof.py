@@ -125,7 +125,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hold-expiry-verdict": _hold_expiry,
-    "root-slot-count-one-read": _root_slot_count,
+    "root-slot-count-one-gate-read": _root_slot_count,
 }
 
 
