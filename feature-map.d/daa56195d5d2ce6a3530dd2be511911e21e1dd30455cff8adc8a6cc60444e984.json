@@ -1,7 +1,7 @@
 {
   "id": "no-dev-pull-request",
   "origin": "regression",
-  "ledger_item": "operator order, 22 December 2026, order path pitch, decision 1",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
   "behaviour": "The guard refuses a swarm master session and its sub agents a pull request into dev through gh pr create, gh api or a GitHub MCP create pull request tool, in agentihooks and agentihooks-bundle, whose dev takes a direct push. Its refusal quotes the operator and names the direct path. A pull request into main, master or v1, one into another repository and one from any other session pass, and so does a call whose base the guard cannot read. The guard runs once a condition file in the master role calls it.",
   "seam": "profiles.package.roles._guards.no_dev_pull_request.deny_reason and main",
   "tests": [

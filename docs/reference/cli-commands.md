@@ -321,7 +321,7 @@ and `path` fields but requires an absolute path.
 
 ## `agentihooks ledger task split`
 
-A delivery is one complete pull request and is never split (operator ruling, 14 December), so halves are not declared for new work. The command stays for tasks that already carry halves; it declares a code or CI task's pull request halves before its first pull request is recorded:
+A delivery is complete and never split (operator ruling, 14 December), and goes straight to dev with no pull request (operator ruling, 22 December), so halves are not declared for new work. The command stays for tasks that already carry halves; it declares a code or CI task's pull request halves before its first pull request is recorded:
 
 ```bash
 agentihooks ledger --slug <id> --as <agent> \

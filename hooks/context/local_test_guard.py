@@ -107,7 +107,8 @@ _READ_NODES = (
     ast.Load,
 )
 _DENY = (
-    "BLOCKED: Local test and mutation runs are disabled. Push and open a draft pull request so CI runs the tests. "
+    "BLOCKED: Local test and mutation runs are disabled. Push the branch and run Proofs so CI runs the tests: "
+    'gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="TEST PATHS". No pull request is needed. '
     "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs."
 )
 

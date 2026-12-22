@@ -4794,7 +4794,7 @@ new value as its text.
 
 ### Split tasks across pull requests
 
-A delivery is one complete pull request and is never split (operator ruling, 14 December): a delivery above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap stays whole and goes to the master with its measured changed file count (see [Configuration](../reference/configuration.md)). Halves are not declared for new work. The rest of this section applies only to tasks that already carry halves.
+A delivery is complete and never split (operator ruling, 14 December), and goes straight to dev with no pull request (operator ruling, 22 December): a delivery above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap stays whole and goes to the master with its measured changed file count (see [Configuration](../reference/configuration.md)). Halves are not declared for new work. The rest of this section applies only to tasks that already carry halves.
 
 Such a `code` or `ci` task carries two to four halves, each with its own pull request, and keeps one task and its completion proof. A planned task names each half by a plan line range; a task with no plan names each half by a label (see [Labelled halves for tasks without a plan](#labelled-halves-for-tasks-without-a-plan)). The split was declared before any pull request was recorded. The ranges are ordered, do not overlap and, when the task has `plan_lines`, cover that range completely.
 
