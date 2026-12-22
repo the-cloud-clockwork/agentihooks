@@ -1,5 +1,6 @@
 import re
 
+from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
 
 from . import nkey
@@ -18,7 +19,7 @@ async def existing_stream(js, desired: str, legacy: str) -> str:
     return desired
 
 
-async def root_stream(js, desired: str, legacy: str, credentials: str | None) -> str:
+async def root_stream(js: JetStreamContext, desired: str, legacy: str, credentials: str | None) -> str:
     if credentials is not None:
         permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
         request = f"{nkey.api_name(credentials)}.STREAM.INFO.{legacy}"
