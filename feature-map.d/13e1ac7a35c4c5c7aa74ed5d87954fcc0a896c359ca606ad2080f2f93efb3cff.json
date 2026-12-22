@@ -1,0 +1,10 @@
+{
+  "id": "quota-samples-on-records",
+  "origin": "inventory",
+  "behaviour": "An account's weekly quota samples are cleared after a reset, appended and trimmed with the same answer and stored list whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.swarm.quota_samples.append and the quota pace sample step, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_quota_samples_step_nats.py::test_random_readings_answer_and_store_the_same",
+    "tests/swarm/test_quota_samples_step_nats.py::test_the_quota_sample_tests_hold_on_records"
+  ]
+}
