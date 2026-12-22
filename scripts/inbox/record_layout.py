@@ -10,6 +10,7 @@ stored, so its parts may be stored before the step and a step has no limit on th
 
 import json
 import math
+import secrets
 import uuid
 import zlib
 from collections.abc import Iterable, Mapping
@@ -28,6 +29,7 @@ INLINE_BYTES = 64 * 1024
 INLINE_ITEMS = 400
 STRING_BYTES = 700 * 1024
 PIECE = 512 * 1024
+PIECE_MARK = "~"
 BUCKETS = 256
 LONGEST_TOKEN = 120
 DROPPED_AT_ONCE = 100
@@ -68,13 +70,18 @@ def _cut(value: str) -> list[str]:
     return [value[start : start + PIECE] for start in range(0, len(value), PIECE)]
 
 
+def _piece_count(stored: Any) -> int:
+    """How many pieces a member's value was cut into, 0 when its row holds the value itself."""
+    return cast("list[int]", stored)[0] if isinstance(stored, list) else 0
+
+
 class Parts:
     """The parts of one split value: read once, written back when the step ends."""
 
     def __init__(self, source: Source, key: str, generation: str = "") -> None:
         """Without a generation the parts are of a new one, which holds nothing yet."""
         self.source, self.fresh = source, not generation
-        self.generation = generation or uuid.uuid4().hex[:12]
+        self.generation = generation or secrets.token_hex(6)
         self.root = parts_root(key, self.generation)
         self.held: dict[str, Any] = {}
         self.changed: set[str] = set()
@@ -138,19 +145,23 @@ class Table:
             inline = self.inline or {}
             return {member: inline[member] for member in wanted if member in inline}
         self.parts.load(self.part_of(member) for member in wanted)
-        rows = ((member, self.parts.held.get(self.part_of(member)) or {}) for member in wanted)
-        return {member: row[member] for member, row in rows if member in row}
+        rows: dict[str, dict[str, Any]] = {}
+        for member in wanted:
+            rows[member] = self.parts.held.get(self.part_of(member)) or {}
+        return {member: row[member] for member, row in rows.items() if member in row}
 
     def all(self) -> dict[str, Any]:
         if self.parts is None:
             return dict(self.inline or {})
         self.parts.load_all()
-        rows = (row for name, row in self.parts.held.items() if row and "." not in name)
+        rows = (row for name, row in self.parts.held.items() if row and PIECE_MARK not in name[1:])
         return self._joined({member: value for row in rows for member, value in row.items()})
 
     def _joined(self, found: dict[str, Any]) -> dict[str, Any]:
         """found with each long value read from its pieces; the row of a long value holds how many there are."""
-        long = {member: self._pieces(member, value[0]) for member, value in found.items() if isinstance(value, list)}
+        long = {
+            member: self._pieces(member, count) for member, value in found.items() if (count := _piece_count(value))
+        }
         if long and self.parts is not None:
             self.parts.load(name for names in long.values() for name in names)
             held = self.parts.held
@@ -158,7 +169,7 @@ class Table:
         return found
 
     def _pieces(self, member: str, count: int) -> list[str]:
-        return [f"{self.part_of(member)}.{number}" for number in range(count)]
+        return [f"{self.part_of(member)}{PIECE_MARK}{number}" for number in range(count)]
 
     def update(self, values: Mapping[str, Any]) -> int:
         """Write values; how many of their members are new."""
@@ -192,7 +203,7 @@ class Table:
         pieces = _cut(value) if isinstance(value, str) and len(value) > PIECE else []
         for piece, text in zip(self._pieces(member, len(pieces)), pieces):
             parts.write(piece, text)
-        for piece in self._pieces(member, old[0] if isinstance(old, list) else 0)[len(pieces) :]:
+        for piece in self._pieces(member, _piece_count(old))[len(pieces) :]:
             parts.write(piece, None)
         if value is not None:
             row[member] = [len(pieces)] if pieces else value

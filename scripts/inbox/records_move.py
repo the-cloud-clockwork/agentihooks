@@ -1,0 +1,275 @@
+"""Moves every key the swarm's client serves between Redis and NATS records.
+
+A move copies while the swarm works and reads each key back, then holds the gate, waits until every process has seen
+that, copies what changed since the same way and only then opens the gate on the new side. A move that fails before that opens the gate
+where the keys were. A key that changes on the side being left while the gate is held stops the move: some process does
+not follow the gate. Prints counts only, and writes nothing without --apply.
+"""
+
+import argparse
+import hashlib
+import itertools
+import json
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from importlib import import_module
+from typing import Any
+
+from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, TRUSTED_S, StoreClient, open_records
+from scripts.inbox.record_layout import HASH, LIST, NONE, SET, STREAM, STRING, ZSET, View, head_of
+from scripts.inbox.records import DROPPED_LIFE_S, Records, Write
+from scripts.swarm.keyspace import ROOT
+
+ROOTS = (f"{ROOT}:*", "agentihooks-hive:*")
+PAGE = 500
+SETTLE_S = TRUSTED_S + 15.0
+NEAR_MS = 60_000
+READ: dict[str, Callable[[Any, str], Any]] = {
+    STRING: lambda redis, key: redis.get(key),
+    HASH: lambda redis, key: redis.hgetall(key),
+    LIST: lambda redis, key: redis.lrange(key, 0, -1),
+    SET: lambda redis, key: redis.smembers(key),
+    ZSET: lambda redis, key: redis.zrange(key, 0, -1, withscores=True),
+    STREAM: lambda redis, key: redis.xrange(key),
+}
+WRITE: dict[str, Callable[[Any, str, Any], Any]] = {
+    STRING: lambda redis, key, value: redis.set(key, value),
+    HASH: lambda redis, key, value: redis.hset(key, mapping=value),
+    LIST: lambda redis, key, value: redis.rpush(key, *value),
+    SET: lambda redis, key, value: redis.sadd(key, *value),
+    ZSET: lambda redis, key, value: redis.zadd(key, value),
+    STREAM: lambda redis, key, value: [redis.xadd(key, fields, id=entry) for entry, fields in value],
+}
+
+
+class MoveError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Kept:
+    kind: str
+    value: Any
+    ends: int = 0
+
+    def mark(self) -> tuple[str, int]:
+        """What tells this value from another one, and when it ends."""
+        plain = json.dumps([self.kind, self.value], sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(plain.encode()).hexdigest(), self.ends
+
+
+Marks = dict[str, tuple[str, int]]
+
+
+def _same(one: tuple[str, int] | None, other: tuple[str, int] | None) -> bool:
+    if one is None or other is None:
+        return one is other
+    return one[0] == other[0] and bool(one[1]) == bool(other[1]) and abs(one[1] - other[1]) < NEAR_MS
+
+
+def _plain(kind: str, value: Any) -> Any:
+    if kind == SET:
+        return sorted(value)
+    if kind == ZSET:
+        return {member: float(score) for member, score in value}
+    return [[entry, fields] for entry, fields in value] if kind == STREAM else value
+
+
+def read_page(redis: Any, keys: Iterable[str]) -> dict[str, Kept]:
+    """What redis, on either side, holds under keys; a key that ended meanwhile is left out."""
+    wanted = [*keys]
+    now = int(time.time() * 1000)
+    with redis.pipeline(transaction=False) as pipe:
+        for key in wanted:
+            pipe.type(key)
+            pipe.pttl(key)
+        rows: list[Any] = pipe.execute()
+    kinds = {key: (kind, life) for key, kind, life in zip(wanted, rows[::2], rows[1::2]) if kind != NONE}
+    with redis.pipeline(transaction=False) as pipe:
+        for key, (kind, _) in kinds.items():
+            READ[kind](pipe, key)
+        values: list[Any] = pipe.execute()
+    return {
+        key: Kept(kind, _plain(kind, value), now + life if life > 0 else 0)
+        for (key, (kind, life)), value in zip(kinds.items(), values)
+        if value or (kind == STRING and value is not None)
+    }
+
+
+@dataclass
+class Fresh:
+    """The records of keys written over nothing."""
+
+    writes: dict[str, Write] = field(default_factory=dict[str, Write])
+
+    def get(self, key: str) -> bytes | None:
+        return None
+
+    def put(self, key: str, value: bytes, life_s: int = 0, notes: Mapping[str, str] | None = None) -> None:
+        self.writes[key] = Write(value, life_s, notes or {})
+
+    def drop(self, key: str) -> None:
+        self.writes[key] = Write(None, DROPPED_LIFE_S)
+
+    def parts(self, names: list[str]) -> dict[str, bytes]:
+        return {}
+
+    def parts_under(self, root: str) -> dict[str, bytes]:
+        return {}
+
+    def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
+        self.writes[name] = Write(value)
+
+
+def _to_records(records: Records, page: Mapping[str, Kept | None]) -> None:
+    now = records.now_ms()
+    source = Fresh()
+    view = View(source, now)
+    for key, kept in page.items():
+        if kept is None:
+            source.drop(head_of(key))
+            continue
+        body = view.opened(key, kept.kind)
+        if kept.kind == STRING:
+            body.write(kept.value)
+        elif kept.kind in (LIST, STREAM):
+            body.append(kept.value)
+        else:
+            body.update(dict.fromkeys(kept.value, 1) if kept.kind == SET else kept.value)
+        entry = view.entry(key)
+        entry.ends = kept.ends
+        if kept.kind == STREAM:
+            entry.marks["last"] = kept.value[-1][0]
+    view.flush()
+    records.load(source.writes)
+
+
+def _to_redis(redis: Any, page: Mapping[str, Kept | None]) -> None:
+    now = int(time.time() * 1000)
+    with redis.pipeline(transaction=False) as pipe:
+        pipe.delete(*page)
+        for key, kept in page.items():
+            if kept is None:
+                continue
+            WRITE[kept.kind](pipe, key, kept.value)
+            if kept.ends:
+                pipe.pexpire(key, max(kept.ends - now, 1))
+        pipe.execute()
+
+
+class Side:
+    """One of the two stores, read and written the same way."""
+
+    def __init__(self, base: Any, records: Records, name: str) -> None:
+        self.base, self.records, self.name = base, records, name
+        self.redis: Any = base if name == ON_REDIS else _always_records(records)
+
+    def keys(self) -> set[str]:
+        return {str(key) for root in ROOTS for key in self.redis.scan_iter(match=root, count=1000)}
+
+    def marks(self) -> Marks:
+        pages = itertools.batched(sorted(self.keys()), PAGE)
+        return {key: kept.mark() for page in pages for key, kept in read_page(self.redis, page).items()}
+
+    def write(self, page: Mapping[str, Kept | None]) -> None:
+        if self.name == ON_REDIS:
+            _to_redis(self.base, page)
+        else:
+            _to_records(self.records, page)
+
+
+def _always_records(records: Records) -> StoreClient:
+    class Here(StoreClient):
+        def on_records(self) -> bool:
+            return True
+
+    return Here(None, lambda: records)
+
+
+def copy(source: Side, target: Side, known: Marks) -> Marks:
+    """Write to target every key of source that known does not hold as it is, read each one back, and drop the ones
+    source lost."""
+    found: Marks = {}
+    for page in itertools.batched(sorted(source.keys()), PAGE):
+        held = read_page(source.redis, page)
+        marks = {key: kept.mark() for key, kept in held.items()}
+        if changed := {key: held[key] for key, mark in marks.items() if not _same(known.get(key), mark)}:
+            target.write(changed)
+            stored = {key: kept.mark() for key, kept in read_page(target.redis, changed).items()}
+            if wrong := _differ({key: marks[key] for key in changed}, stored):
+                raise MoveError(f"{len(wrong)} keys of the copy differ")
+        found |= marks
+    for page in itertools.batched(sorted(known.keys() - found.keys()), PAGE):
+        target.write(dict.fromkeys(page))
+    return found
+
+
+def _differ(one: Marks, other: Marks) -> list[str]:
+    """The keys that are not the same on both, leaving out those whose end has come meanwhile."""
+    soon = int(time.time() * 1000) + NEAR_MS
+
+    def ended(mark: tuple[str, int] | None) -> bool:
+        return mark is not None and 0 < mark[1] < soon
+
+    wrong = [key for key in one.keys() | other.keys() if not _same(one.get(key), other.get(key))]
+    return [key for key in wrong if not (ended(one.get(key)) or ended(other.get(key)))]
+
+
+def _open(records: Records, side: str) -> None:
+    records.run(lambda step: step.put(GATE, side.encode()))
+
+
+def move(redis: Any, records: Records, to: str, settle_s: float = SETTLE_S) -> dict[str, float]:
+    """Move every key to one side; how many there are and how long the swarm was held."""
+    source = Side(redis, records, ON_REDIS if to == ON_RECORDS else ON_RECORDS)
+    target = Side(redis, records, to)
+    raw = records.get(GATE).value
+    if (raw.decode() if raw else ON_REDIS) != source.name:
+        raise MoveError(f"the keys are not on {source.name}, where a move to {to} starts")
+    ahead = copy(source, target, dict.fromkeys(target.keys(), ("", 0)))
+    begun = time.monotonic()
+    _open(records, HELD)
+    try:
+        time.sleep(settle_s)
+        moved = copy(source, target, ahead)
+        there = target.keys()
+        if wrong := _differ(moved, {key: moved.get(key, ("", 0)) for key in there}):
+            raise MoveError(f"{len(wrong)} keys are on one side only")
+        if wrong := _differ(moved, source.marks()):
+            raise MoveError(f"{len(wrong)} keys changed while the gate was held: a process does not follow it")
+    except BaseException:
+        _open(records, source.name)
+        raise
+    _open(records, to)
+    return {"keys moved": len(moved), "held seconds": round(time.monotonic() - begun, 1)}
+
+
+def counts(redis: Any, records: Records) -> dict[str, Any]:
+    raw = records.get(GATE).value
+    return {
+        "the keys are in": raw.decode() if raw else ON_REDIS,
+        "keys on Redis": len(Side(redis, records, ON_REDIS).keys()),
+        "keys in NATS": len(Side(redis, records, ON_RECORDS).keys()),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m scripts.inbox.records_move", description=__doc__)
+    parser.add_argument("step", choices=["provision", "count", "to-nats", "to-redis"])
+    parser.add_argument("--apply", action="store_true", help="move; without it only count")
+    parser.add_argument("--replicas", type=int, default=3)
+    args = parser.parse_args(argv)
+    swarm_store: Any = import_module("scripts.swarm.store")
+    client: Any = swarm_store.redis_client()
+    redis, records = client.base if isinstance(client, StoreClient) else client, open_records()
+    if args.step == "provision":
+        records.provision(args.replicas)
+    elif args.step != "count" and args.apply:
+        print(json.dumps(move(redis, records, ON_RECORDS if args.step == "to-nats" else ON_REDIS)))
+    print(json.dumps(counts(redis, records)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -29,6 +29,10 @@ class Bell:
         self._held: dict[str, Any] = {}
         self._heard: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
 
+    @property
+    def subscribed(self) -> bool:
+        return bool(self._held)
+
     def subscribe(self, *channels: str) -> None:
         async def heard(message: Any) -> None:
             channel = parts_of(message.subject.removeprefix(SUBJECT))[0]

@@ -8,9 +8,9 @@ no transaction is ever split. A gate that says held makes every command wait whi
 import contextlib
 import fnmatch
 import os
+import secrets
 import time
-import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from importlib import import_module
@@ -29,7 +29,7 @@ GATE = "_gate"
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
 MEMO_S = 1.0
 TRUSTED_S = 30.0
-HELD_S = 120.0
+HELD_S = 300.0
 HELD_PAUSE_S = 0.25
 LOCK_PAUSE_S = 0.1
 SLICE = 400
@@ -131,6 +131,12 @@ class StoreClient:
             return self._one((STEP, (body, script.keys, script), {}))
         return _issue(self.base, (STEP, (body, script.keys, script), {}))
 
+    def register_script(self, script: str | bytes) -> "Registered":
+        return Registered(self, script)
+
+    def keys(self, pattern: str = "*") -> list[str]:
+        return self.store.scan(pattern) if self.on_records() else self.base.keys(pattern)
+
     def scan_iter(self, match: str | None = None, count: int | None = None, _type: str | None = None) -> Iterator[str]:
         if not self.on_records():
             return self.base.scan_iter(match=match, count=count, _type=_type)
@@ -192,6 +198,16 @@ class StoreClient:
                 except WatchError:
                     if delay := options.get("watch_delay"):
                         time.sleep(delay)
+
+
+class Registered:
+    """A script a caller keeps: it runs where the keys are when it is called, not where they were when it was made."""
+
+    def __init__(self, client: StoreClient, text: str | bytes) -> None:
+        self.client, self.text = client, text
+
+    def __call__(self, keys: Sequence[str] = (), args: Sequence[Any] = (), client: Any = None) -> Any:
+        return (self.client if client is None else client).eval(self.text, len(keys), *keys, *args)
 
 
 def _matches(name: str, pattern: str | None) -> bool:
@@ -347,7 +363,7 @@ class Lock:
         self.token = ""
 
     def acquire(self) -> bool:
-        token = uuid.uuid4().hex
+        token = secrets.token_hex(16)
         stop = None if self.blocking_timeout is None else time.monotonic() + self.blocking_timeout
         life_ms = None if self.timeout is None else int(self.timeout * 1000)
         while not self.client.set(self.name, token, nx=True, px=life_ms):

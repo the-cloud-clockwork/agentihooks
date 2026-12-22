@@ -8,10 +8,10 @@ is what WATCH, MULTI and EXEC are on Redis.
 import asyncio
 import json
 import re
+import secrets
 import time
-import uuid
 import zlib
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,6 +32,7 @@ COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
 CLOCK_S = 60.0
 STEP = "AgentiHooks-Step"
+WRITTEN = "AgentiHooks-Written"
 LAST = "Nats-Expected-Last-Subject-Sequence"
 LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
 LIFE = "Nats-TTL"
@@ -89,7 +90,9 @@ class Step:
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
         """Stage a record that is only written together with the checked record that names it."""
-        (self.fresh if fresh else self.unchecked)[name] = Write(value, 0 if value is not None else DROPPED_LIFE_S)
+        life_s = 0 if value is not None else DROPPED_LIFE_S
+        written_at = {WRITTEN: str(self.records.now_ms())}
+        (self.fresh if fresh else self.unchecked)[name] = Write(value, life_s, written_at)
 
     def get(self, key: str) -> bytes | None:
         """The record as this step sees it: its own staged write, else what it read first."""
@@ -112,7 +115,8 @@ class Step:
 def _record(found: Any) -> Record:
     if found is None:
         return Record(None, 0)
-    dropped = (found.headers or {}).get(OPERATION)
+    headers: dict[str, str] = found.headers or {}
+    dropped = headers.get(OPERATION)
     return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
 
 
@@ -238,7 +242,7 @@ class Records:
             page = json.loads(answer.data)
             if error := page.get("error"):
                 raise APIError.from_error(error)
-            listed = page["state"].get("subjects") or {}
+            listed: dict[str, int] = page["state"].get("subjects") or {}
             found += listed
             if not listed or len(found) >= page.get("total", 0):
                 return found
@@ -261,16 +265,16 @@ class Records:
         A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
         of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
         go in batches of their own first: nothing names them before this step is stored."""
-        if not step.writes:
+        if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
-        name, rest = uuid.uuid4().hex, {**step.writes, **step.unchecked}
+        name, rest = secrets.token_hex(16), {**step.writes, **step.unchecked}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
             rest |= step.fresh
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
-                self._send([self._message(step, key, write, "") for key, write in ahead], uuid.uuid4().hex)
+                self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))
         only_read = [key for key in step.read if key not in step.writes]
         room = BATCH_LIMIT - len(rest)
         self.verify(step, only_read[room:])
@@ -283,6 +287,11 @@ class Records:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         self._run(self._publish(messages, name))
+
+    def load(self, writes: Mapping[str, Write]) -> None:
+        """Store records whatever is held under their names, for a bucket no step uses yet."""
+        for some in batched(writes.items(), BATCH_LIMIT):
+            self._send([self._message(Step(self), key, write, "") for key, write in some], secrets.token_hex(16))
 
     def verify(self, step: Step, keys: list[str]) -> None:
         """Raise StateConflict unless each of keys is still at the revision step read."""
@@ -322,7 +331,7 @@ class Records:
                 raise APIError.from_error(error)
 
     @contextmanager
-    def _settled(self, step: Step, name: str) -> Iterator[None]:
+    def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
         """A lost answer is settled by reading one written record back: it names the step that wrote it."""
         try:
             yield
@@ -331,6 +340,9 @@ class Records:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
         except BusTimeout:
+            if not step.writes:
+                raise
             [found] = self._run(self._last_all([next(iter(step.writes))]))
-            if found is None or (found.headers or {}).get(STEP) != name:
+            headers: dict[str, str] = (found and found.headers) or {}
+            if headers.get(STEP) != name:
                 raise
