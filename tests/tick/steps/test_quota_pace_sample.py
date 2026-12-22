@@ -224,7 +224,7 @@ def _apply(
     key = quota_samples.key("claude", "one")
     for found in stored:
         store.redis.rpush(key, quota_samples.encode(found))
-    store.redis.eval(*quota_samples.apply_args(key, reading, now))
+    store.append_quota_sample(key, reading, now)
     return [quota_samples.decode(raw) for raw in store.redis.lrange(key, 0, -1)]
 
 
@@ -276,7 +276,7 @@ def test_each_account_is_one_atomic_store_write(store: RedisStore, monkeypatch: 
     monkeypatch.setattr(StoreCoordination, "store_read", spy_read)
     monkeypatch.setattr(StoreCoordination, "store_write", spy_write)
     _pass(store, monkeypatch)
-    assert calls == [("read", "redis.get"), ("write", "redis.eval"), ("write", "redis.eval")]
+    assert calls == [("read", "redis.get"), ("write", "append_quota_sample"), ("write", "append_quota_sample")]
 
 
 @pytest.mark.feature("quota-pace-samples")
