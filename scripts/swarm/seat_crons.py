@@ -139,6 +139,31 @@ CRONS = (
         _resources,
         ("top", "kubectl"),
     ),
+    SeatCron(
+        "19,49 * * * *",
+        "Task completion check (seat cron), your main duty, paused swarm or not. One whole round now, in this order, in "
+        "~/.agentihooks/swarm/{slug}/completion/; make it if it is missing. Never judge a task yourself and never take "
+        "a master's word. 1) LIST. list.md names what is worked on, one address per line; the master and you add and "
+        "remove lines. No line or no open task: write no task pending into log.md and stop. Take every task under each "
+        "address, struck or not, but not those report.md calls proven. Of a ledger take the open ones and those called "
+        "done since the last report, on the first round those of the last day. 2) CHECK. Delete files in claims/ older "
+        "than 30 minutes, then claim each task by making its file there only if absent (set -C); skip one already "
+        "there. Start up to 5 task-completion-reviewer sub agents side by side, each with its addresses and at most 20 "
+        "tasks by name; with more tasks take those checked longest ago first. 3) SAVE. Compare with report.md, then "
+        "write it whole, one line per task with its state, time checked, last step of 4 taken and held id. Keep the "
+        "lines of proven tasks, of tasks not checked now and of a list that could not be read. Remove your claims. "
+        "4) POKE. For each task not proven that has nobody on it or has not moved since the last round, take the next "
+        "step, one step a round; a task that moved starts again at the first. A ledger task that only waits its turn "
+        "is counted, not poked. First step: one message for all of them, agentihooks msg send {master} 'POKE 1', a "
+        "line per task: its state, what is missing, who works on it, since when? Second: agentihooks seat limits hold "
+        "'Completion check: TASK' --slug {slug}, and keep the id it prints; where that command is missing send POKE 2, "
+        "BLOCKED WORK instead. Third: one short plain mail to the operator through the notifications tool with the "
+        "task, its state and how long it is ignored, at most one per task and day. Single quotes around task names. "
+        "Drop a hold, only by an id you kept, once its task is proven. 5) LOG. One line in log.md: time, counts, "
+        "pokes, mails. If {master} is your own seat, act on the tasks instead of poking. Apart from that mail: "
+        + QUIET,
+        _always,
+    ),
 )
 
 
@@ -350,6 +375,7 @@ def _text(cron: SeatCron, where: Place) -> str:
         stall=where.stall,
         readings=where.readings,
         resources=where.resources,
+        master=front_door.seat(where.slug),
     )
 
 
@@ -372,7 +398,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     the code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
     lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
     not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check or progress sheet cron
-    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled."""
+    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled. The folder of the
+    task completion check is made with an empty list when it is missing."""
     where = place(config, home)
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
@@ -394,6 +421,9 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
             else:
                 _drop(on, moved)
                 _settle(on, seat, cron, _text(cron, where), found)
+    completion = home / ".agentihooks" / "swarm" / config.slug / "completion"
+    (completion / "claims").mkdir(parents=True, exist_ok=True)
+    (completion / "list.md").touch()
     return kept
 
 
