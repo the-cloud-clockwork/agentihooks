@@ -4351,10 +4351,12 @@ one: with it, writes would also look for pages of large values, which verdicts n
 The buckets refuse the `Nats-Rollup` header, through which any login that may write one key could otherwise empty them.
 
 The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
-exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
+exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`. Leave
+`AGENTIHOOKS_BUS_REPLICAS` unset here unless the hub runs with it: above 1, this command also raises every other stream of
+the account to that count.
 
 ```bash
-AGENTIHOOKS_BUS=nats AGENTIHOOKS_BUS_REPLICAS=3 python -m scripts.ci_lab verdict-buckets
+AGENTIHOOKS_BUS=nats python -m scripts.ci_lab verdict-buckets
 # ci-lab-verdicts: created
 # ci-lab-verdicts-kept: created
 ```
