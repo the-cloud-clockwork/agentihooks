@@ -285,3 +285,389 @@ def test_provisioning_raises_a_bucket_outside_the_state_limits_that_holds_fewer_
     [update] = js.update_stream.await_args_list
     assert (update.kwargs["config"].name, update.kwargs["config"].num_replicas) == ("KV_hub-github", COUNT)
     js.add_stream.assert_awaited_once()
+
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import warnings
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+from nats.errors import Error as NatsError
+
+from hooks.memory import archive
+from scripts.swarm_v2 import backup, backup_jetstream
+
+LOADED = 24
+FILLED = 3000
+COUNTER = "KV_counter"
+RUN_S = 12
+MEBI = 1024
+PROFILE = (
+    (994040, 1274, 17644, -1),
+    (753115, 839, 7, -1),
+    (406205, 723, 7, -1),
+    (273396, 1054, 46055, 64),
+    (1123344, 190, 633768, 64),
+    (318100, 657, 184465, 64),
+    (322198, 612, 148090, 64),
+    (83123, 1404, 4529, 64),
+    (107509, 608, 1784, 64),
+    (64550, 326, 64337, 64),
+    (45543, 445, 39075, 64),
+    (19759, 1258, 18268, -1),
+)
+SMALL = 340
+
+
+def _pids(root: Path) -> dict[str, int]:
+    return {
+        json.loads(path.read_text())["nats"][0]: int(path.stem.rsplit("_", 1)[1])
+        for path in (root / "ports").glob("*.ports")
+    }
+
+
+def _resident(pid: int) -> int:
+    lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+    return int(next(line for line in lines if line.startswith("VmRSS")).split()[1]) // MEBI
+
+
+async def _raw(client: Any, name: str) -> dict[str, Any]:
+    try:
+        return json.loads((await client.request(f"$JS.API.STREAM.INFO.{name}", b"", timeout=5)).data)
+    except NatsError:
+        return {}
+
+
+def _all_current(info: dict[str, Any]) -> bool:
+    group = info.get("cluster") or {}
+    peers = group.get("replicas") or []
+    held = len(peers) == COUNT - 1 and all(one.get("current") and not one.get("offline") for one in peers)
+    return bool(group.get("leader")) and held
+
+
+async def _until_current(client: Any, name: str, deadline_s: float = 120) -> float:
+    began = time.monotonic()
+    while not _all_current(await _raw(client, name)):
+        assert time.monotonic() - began < deadline_s, name
+        await asyncio.sleep(0.05)
+    return time.monotonic() - began
+
+
+class _Writer:
+    def __init__(self, name: str) -> None:
+        self.name, self.acked, self.failed, self.worst, self.last = name, [], Counter(), 0.0, time.monotonic()
+
+    def landed(self, payload: str) -> None:
+        now = time.monotonic()
+        self.worst, self.last = max(self.worst, now - self.last), now
+        self.acked.append(payload)
+
+    def gap(self) -> float:
+        worst, self.worst = max(self.worst, time.monotonic() - self.last), 0.0
+        return worst
+
+    async def run(self, js: JetStreamContext, stop: asyncio.Event) -> None:
+        number = 0
+        while not stop.is_set():
+            payload = f"{self.name}-{number}"
+            try:
+                await js.publish(f"{self.name}.w", payload.encode(), timeout=1, headers={"Nats-Msg-Id": payload})
+            except (NatsError, asyncio.TimeoutError) as error:
+                self.failed[type(error).__name__] += 1
+                await asyncio.sleep(0.02)
+                continue
+            self.landed(payload)
+            number += 1
+            await asyncio.sleep(0.005)
+
+    async def count(self, js: JetStreamContext, stop: asyncio.Event) -> None:
+        value, revision = 0, None
+        while not stop.is_set():
+            headers = {"Nats-Expected-Last-Subject-Sequence": str(revision or 0)}
+            try:
+                ack = await js.publish("$KV.counter.n", str(value + 1).encode(), timeout=1, headers=headers)
+            except (NatsError, asyncio.TimeoutError) as error:
+                self.failed[type(error).__name__] += 1
+                await asyncio.sleep(0.05)
+                try:
+                    held = await js.get_last_msg(COUNTER, "$KV.counter.n")
+                except (NatsError, asyncio.TimeoutError):
+                    continue
+                found = int((held.data or b"0").decode())
+                assert found >= value, "an acknowledged count went back"
+                value, revision = found, held.seq
+                continue
+            value, revision = value + 1, ack.seq
+            self.landed(str(value))
+            await asyncio.sleep(0.005)
+
+
+async def _payloads(js: JetStreamContext, name: str) -> list[str]:
+    total = (await js.stream_info(name)).state.messages
+    reader = await js.subscribe(f"{name}.>", stream=name, ordered_consumer=True)
+    found = [(await reader.next_msg(timeout=10)).data.decode() for _ in range(total)]
+    await reader.unsubscribe()
+    return found
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("paced", [True, False])
+def test_measure_raising_under_writes_with_a_server_lost_and_its_disk_empty(tmp_path: Path, paced: bool) -> None:
+    lines: list[str] = []
+
+    async def work(urls: list[str]) -> None:
+        client = await nats_py.connect(urls, max_reconnect_attempts=-1, reconnect_time_wait=0.1)
+        js = client.jetstream(timeout=10)
+        names = [f"LOAD{index:02}" for index in range(LOADED)]
+        for name in names:
+            await js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=1)
+            for index in range(FILLED):
+                await client.publish(f"{name}.f{index % 500}", b"x" * 500)
+            await client.flush()
+        await js.add_stream(name=COUNTER, subjects=["$KV.counter.>"], num_replicas=1, max_msgs_per_subject=64)
+        writers = [_Writer(name) for name in names]
+        counter = _Writer(COUNTER)
+        stop = asyncio.Event()
+        tasks = [asyncio.create_task(one.run(js, stop)) for one in writers]
+        tasks.append(asyncio.create_task(counter.count(js, stop)))
+        every = [*writers, counter]
+
+        def told(step: str) -> None:
+            gaps = sorted(one.gap() for one in every)
+            failed = sum((one.failed for one in every), Counter())
+            acked = sum(len(one.acked) for one in every)
+            lines.append(
+                f"{step}: longest pause median {gaps[len(gaps) // 2]:.2f} s worst {gaps[-1]:.2f} s, "
+                f"acknowledged {acked}, refused so far {dict(failed)}"
+            )
+
+        await asyncio.sleep(5)
+        told("before")
+        began = time.monotonic()
+        if paced:
+            took = []
+            for name in [*names, COUNTER]:
+                info = await js.stream_info(name)
+                await js.update_stream(config=replace(info.config, num_replicas=COUNT))
+                took.append(await _until_current(client, name))
+            lines.append(
+                f"each stream current after median {sorted(took)[len(took) // 2]:.2f} s worst {max(took):.2f} s"
+            )
+        else:
+            await nats_replicas.raise_all(js, COUNT)
+            lines.append(f"raise_all returned after {time.monotonic() - began:.2f} s")
+            for name in [*names, COUNTER]:
+                await _until_current(client, name)
+        lines.append(f"all current after {time.monotonic() - began:.2f} s")
+        told("raised")
+        leaders = Counter([(await _raw(client, name))["cluster"]["leader"] for name in [*names, COUNTER]])
+        lines.append(f"leaders {dict(leaders)}")
+        lost = max(leaders, key=lambda name: leaders[name])
+        number = int(lost.rsplit("-", 1)[1])
+        os.kill(_pids(tmp_path)[urls[number]], signal.SIGKILL)
+        await asyncio.sleep(RUN_S)
+        told(f"{lost} killed, it led {leaders[lost]} of {len(every)}")
+        shutil.rmtree(tmp_path / f"store-{number}")
+        config = str(tmp_path / f"server-{number}.conf")
+        back = subprocess.Popen(
+            [nats_server.binary(), "-c", config], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        try:
+            began = time.monotonic()
+            for name in [*names, COUNTER]:
+                await _until_current(client, name)
+            lines.append(f"{lost} back with an empty disk, all current after {time.monotonic() - began:.2f} s")
+            told("rejoined")
+            other = next(index for index in range(COUNT) if index != number)
+            os.kill(_pids(tmp_path)[urls[other]], signal.SIGKILL)
+            await asyncio.sleep(RUN_S)
+            told(f"a second, server {other}, killed")
+            stop.set()
+            await asyncio.gather(*tasks)
+            for one in writers:
+                found = await _payloads(js, one.name)
+                assert sum(text.startswith("x") for text in found) == FILLED
+                written = [text for text in found if not text.startswith("x")]
+                assert len(set(written)) == len(written), "a payload is stored twice"
+                missing = set(one.acked) - set(written)
+                assert not missing, f"{one.name} lost {len(missing)} acknowledged messages"
+            last = await js.get_last_msg(COUNTER, "$KV.counter.n")
+            assert int((last.data or b"0").decode()) >= int(counter.acked[-1])
+            lines.append(f"nothing lost of {sum(len(one.acked) for one in every)} acknowledged")
+        finally:
+            stop.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await client.close()
+            back.terminate()
+            back.wait(20)
+
+    try:
+        with nats_server.cluster(tmp_path) as urls:
+            asyncio.run(work(urls))
+    finally:
+        warnings.warn(f"COPIES paced={paced} | " + " | ".join(lines), stacklevel=1)
+
+
+@pytest.mark.timeout(800)
+@pytest.mark.parametrize("share", [16, 5])
+def test_measure_the_memory_of_three_copies(tmp_path: Path, share: int) -> None:
+    lines: list[str] = []
+
+    async def work(urls: list[str]) -> None:
+        pids = _pids(tmp_path)
+        client = await nats_py.connect(urls[0], pending_size=64 << 20)
+        js = client.jetstream(timeout=60)
+
+        def told(step: str) -> None:
+            lines.append(f"{step}: {[_resident(pids[url]) for url in urls]} MiB")
+
+        told("empty")
+        for index, (messages, size, subjects, kept) in enumerate(PROFILE):
+            name = f"P{index:02}"
+            await js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=1, max_msgs_per_subject=kept)
+            for number in range(messages // share):
+                await client.publish(f"{name}.{number % max(1, subjects // share):040}", b"x" * max(1, size - 110))
+                if number % 2000 == 0:
+                    await js.publish(f"{name}.synced", b"")
+            await js.publish(f"{name}.last", b"")
+        for index in range(SMALL):
+            await js.add_stream(name=f"S{index:03}", subjects=[f"S{index:03}.>"], num_replicas=1)
+        told("filled")
+        await asyncio.sleep(20)
+        told("filled and rested")
+        names = [f"P{index:02}" for index in range(len(PROFILE))] + [f"S{index:03}" for index in range(SMALL)]
+        spread = Counter([(await _raw(client, name))["cluster"]["leader"] for name in names[: len(PROFILE)]])
+        lines.append(f"large streams on {dict(spread)}")
+        before = {name: (await js.stream_info(name)).state for name in names[: len(PROFILE)]}
+        began, peak = time.monotonic(), 0
+        for name in names:
+            info = await js.stream_info(name)
+            await js.update_stream(config=replace(info.config, num_replicas=COUNT))
+            await _until_current(client, name, 300)
+            peak = max(peak, *(_resident(pids[url]) for url in urls))
+        lines.append(
+            f"{len(names)} streams, {sum(one.bytes for one in before.values()) >> 20} MiB, raised in "
+            f"{time.monotonic() - began:.0f} s, highest {peak} MiB"
+        )
+        told("raised")
+        await asyncio.sleep(40)
+        told("raised and rested")
+        for name, state in before.items():
+            now = (await js.stream_info(name)).state
+            assert (now.messages, now.last_seq) == (state.messages, state.last_seq)
+        logs = sum(one.stat().st_size for one in (tmp_path / "store-0").rglob("*") if one.is_file())
+        lines.append(f"server 0 holds {logs >> 20} MiB on disk")
+        await client.close()
+
+    try:
+        with nats_server.cluster(tmp_path) as urls:
+            asyncio.run(work(urls))
+    finally:
+        warnings.warn(f"COPIES memory share=1/{share} | " + " | ".join(lines), stacklevel=1)
+
+
+async def _span(js: JetStreamContext, name: str, first: int, last: int) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    sequence = first
+    while sequence <= last:
+        try:
+            message = await js.get_msg(name, seq=sequence, subject=">", next=True)
+        except nats.NotFoundError:
+            break
+        if not sequence <= int(message.seq or 0) <= last:
+            break
+        found.append(backup_jetstream._record(message))
+        sequence = int(message.seq or 0) + 1
+    return found
+
+
+async def _exported(url: str, store: archive.ObjectStore, names: list[str]) -> str:
+    client = await nats_py.connect(url)
+    js = client.jetstream()
+    streams = {}
+    for name in names:
+        info = await js.stream_info(name)
+        first, last = info.state.first_seq, info.state.last_seq
+        step = (last - first + 1) // 16 + 1
+        spans = [_span(js, name, at, min(at + step - 1, last)) for at in range(first, last + 1, step)]
+        records = [one for part in await asyncio.gather(*spans) for one in part]
+        summary = backup_jetstream._Summary(True)
+        for one in records:
+            summary.add(one)
+        size = backup_jetstream.CHUNK
+        chunks = [store.put(backup_jetstream._encoded(records[at : at + size])) for at in range(0, len(records), size)]
+        streams[name] = {
+            "config": info.config.as_dict(),
+            "consumers": [],
+            "first_seq": first,
+            "last_seq": last,
+            "chunks": chunks,
+            **summary.facts(),
+        }
+    await client.close()
+    kept = {"streams": streams, "buckets": backup_jetstream._buckets(streams)}
+    manifest = {"format": backup_jetstream.FORMAT, "part": backup_jetstream.PART, "captured_at": 1.0, **kept}
+    return store.put(backup_jetstream._encoded(manifest))
+
+
+@pytest.mark.timeout(300)
+@pytest.mark.parametrize("copies", [1, COUNT])
+def test_measure_the_restore_of_an_exported_set(tmp_path: Path, copies: int) -> None:
+    async def seed(url: str) -> dict[str, tuple[int, bytes]]:
+        client = await nats_py.connect(url)
+        js = client.jetstream()
+        for bucket, history in (("names", 64), ("hives", 64), ("operator-words", 64)):
+            await js.create_key_value(bucket=bucket, history=history)
+        for number in range(6000):
+            await js.publish(f"$KV.names.key{number % 5000}", f"name {number}".encode())
+        hives = await js.key_value("hives")
+        for number in range(1500):
+            await hives.put(f"hive{number % 3}", f"beat {number}".encode())
+        await hives.delete("hive1")
+        words = await js.key_value("operator-words")
+        await words.put("day", b"w" * 60000)
+        held = await _held(client)
+        await client.close()
+        return held
+
+    async def _held(client: Any) -> dict[str, tuple[int, bytes]]:
+        js = client.jetstream()
+        found = {}
+        for bucket, key in (("names", "key7"), ("names", "key4999"), ("hives", "hive2"), ("operator-words", "day")):
+            entry = await (await js.key_value(bucket)).get(key)
+            found[f"{bucket}/{key}"] = (entry.revision, entry.value)
+        return found
+
+    async def after(url: str) -> tuple[dict[str, tuple[int, bytes]], int, int]:
+        client = await nats_py.connect(url)
+        js = client.jetstream()
+        held = await _held(client)
+        hives = await js.key_value("hives")
+        revision = await hives.update("hive2", b"written after", last=held["hives/hive2"][0])
+        count = (await js.stream_info("KV_names")).config.num_replicas or 1
+        await client.close()
+        return held, revision, count
+
+    store = archive.ObjectStore(tmp_path / "archive")
+    names = ["KV_names", "KV_hives", "KV_operator-words"]
+    (tmp_path / "from").mkdir()
+    (tmp_path / "to").mkdir()
+    with nats_server.cluster(tmp_path / "from") as urls:
+        held = asyncio.run(seed(urls[0]))
+        digest = asyncio.run(_exported(urls[0], store, names))
+    with nats_server.cluster(tmp_path / "to") as urls:
+        target = backup_jetstream.Server(urls[0], replicas=copies)
+        began = time.monotonic()
+        report = backup_jetstream.drill(store, digest, target)
+        took = time.monotonic() - began
+        warnings.warn(f"COPIES restore copies={copies} | {report} | {took:.1f} s", stacklevel=1)
+        assert report["status"] == backup.VERIFIED
+        found, revision, count = asyncio.run(after(urls[0]))
+    assert found == held
+    assert revision == 1502
+    assert count == copies
