@@ -19,11 +19,12 @@ from typing import Any, Protocol, cast
 
 from redis.exceptions import ResponseError
 
-from scripts.inbox.records import key_of, token
+from scripts.events.record_names import HEADS, PARTS, bucket_of, token
+from scripts.inbox.records import key_of
 
 STRING, HASH, LIST, SET, ZSET, STREAM, NONE = "string", "hash", "list", "set", "zset", "stream", "none"
 WRONG_TYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"
-HEADS, PARTS = "k", "p"
+TWO_BUCKETS = "CROSSSLOT the login keys and the swarm's other keys are in two NATS buckets, so no step may use both"
 KIND, ENDS = "AgentiHooks-Kind", "AgentiHooks-Ends"
 INLINE_BYTES = 64 * 1024
 INLINE_ITEMS = 400
@@ -351,14 +352,17 @@ class Entry:
 
 @dataclass
 class View:
-    """What one step sees and changes. Nothing is stored before flush."""
+    """What one step sees and changes. Nothing is stored before flush. With a bucket it holds the keys of that one."""
 
     source: Source
     now: int
     entries: dict[str, Entry] = field(default_factory=dict[str, Entry])
+    bucket: str = ""
 
     def entry(self, key: str) -> Entry:
         if key not in self.entries:
+            if self.bucket and bucket_of(key) != self.bucket:
+                raise ResponseError(TWO_BUCKETS)
             self.entries[key] = self._read(key)
         return self.entries[key]
 

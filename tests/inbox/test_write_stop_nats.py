@@ -106,7 +106,7 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 @pytest.fixture
 def records(url: str, tmp_path: Path) -> Iterator[Answering]:
     bus = open_bus(BusConfig(backend="nats", url=url))
-    found = Answering(bus, f"swarm-{tmp_path.name}")
+    found = Answering(bus, f"swarm-{tmp_path.name}", f"logins-{tmp_path.name}")
     found.provision()
     yield found
     bus.close()

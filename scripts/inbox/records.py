@@ -23,16 +23,21 @@ from nats.js import api
 from nats.js.errors import APIError, NotFoundError
 
 from scripts.events import nats_batch, nats_payload, nats_replicas
-from scripts.events.bus import StateConflict
+from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.record_names import CHECKS, token
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
-READERS = 64
+READERS = 16
 GATE = "_gate"
 TOGETHER = 500
+ANSWER_BYTES = 8 * 1024 * 1024
+ANSWERS = 4
+LAGS = 64
 LAG_S = 0.01
 DIRECT = "$JS.API.DIRECT.GET."
-UP_TO, SEQUENCE, SUBJECT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject"
+UP_TO, SEQUENCE, SUBJECT, LEFT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject", "Nats-Num-Pending"
+BEFORE = "Nats-Last-Sequence"
 END_OF_BATCH = "204"
 COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
@@ -46,11 +51,9 @@ LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
 LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
-CHECKS = "_check"
 CHANGED = frozenset({10071, 10164})
 NO_MESSAGE = 10037
 BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
-PLAIN = re.compile(r"[^A-Za-z0-9_-]")
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
 Message = tuple[str, bytes, dict[str, str]]
@@ -159,13 +162,6 @@ class Moment:
         return now.boot_s - self.boot_s <= seconds and abs(now.apart_s - self.apart_s) <= JUMP_S
 
 
-def token(part: str) -> str:
-    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
-    if not part:
-        return "="
-    return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
-
-
 def key_of(*parts: str) -> str:
     return ".".join(token(part) for part in parts)
 
@@ -180,9 +176,11 @@ def parts_of(key: str) -> list[str]:
 class Records:
     def __init__(self, bus: Any, bucket: str) -> None:
         self._bus = bus
+        self.bucket = bucket
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
         self._clock = (0.0, Moment())
+        self._room = asyncio.Semaphore(ANSWERS)
 
     @property
     def bus(self) -> Any:
@@ -202,7 +200,13 @@ class Records:
         self._run(nats_replicas.create(self._bus._js, replicas, self._stream, config))
 
     def _run(self, call: Any) -> Any:
-        return self._bus._loop.run(call)
+        since = time.monotonic()
+        try:
+            return self._bus._loop.run(call)
+        except BusTimeout as error:
+            if refusal := self._bus._refusals.naming(self.bucket, since):
+                raise StateRefused(refusal) from error
+            raise
 
     def get(self, key: str) -> Record:
         """The record as the stream's leader holds it."""
@@ -221,19 +225,28 @@ class Records:
 
     async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
         """The gate is asked for with every page, because an answer that holds nothing does not say how far its server
-        is."""
+        is. What an answer had no room for is asked for again."""
         if len(keys) <= 1:
             return await self._from_leader(keys), True
+
+        async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+            async with self._room:
+                return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
+
         pages = [[*page] for page in batched(keys, TOGETHER)]
-        asked = [self._together([*{self._prefix + key: None for key in (*page, GATE)}]) for page in pages]
-        newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*asked))
-        found: list[Any] = []
-        for page, (held, upto) in zip(pages, answers):
-            if upto < newest:
-                found += await self._from_leader(page)
-            else:
-                found += [held.get(self._prefix + key) for key in page]
-        return found, len(answers) == 1 and answers[0][1] >= newest
+        newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*map(answer, pages)))
+        found: dict[str, Any] = {}
+        one = len(pages) == 1
+        for page, (held, upto, left) in zip(pages, answers):
+            asked = page
+            if upto >= newest:
+                found |= {key: held.get(self._prefix + key) for key in page}
+                asked = [key for key in page if found[key] is None] if left else []
+            if asked:
+                one = False
+                again = (await self._last_all(asked))[0] if upto >= newest else await self._from_leader(asked)
+                found |= dict(zip(asked, again))
+        return [found[key] for key in keys], one
 
     async def _from_leader(self, keys: list[str]) -> list[Any]:
         """The last message of each key as the stream's leader holds it, one request a key."""
@@ -254,24 +267,32 @@ class Records:
         """The sequence of the last message the stream's leader stored."""
         return int((await self._info())["state"]["last_seq"])
 
-    async def _together(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int]:
-        """The last messages of subjects in one answer, and the last sequence its server had stored then.
+    async def _together(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+        """The last messages of subjects in one answer, the last sequence its server had stored then, and how many more
+        there are, because an answer ends once it holds ANSWER_BYTES. Each message names the one sent before it, so an
+        answer that lost one on the way fails.
 
         Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
         leader's. It is -1 when there is no such answer: too many subjects match, or none does."""
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
-            asked = json.dumps({"multi_last": subjects}).encode()
+            asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES}).encode()
             nats_payload.validate(nc, DIRECT + self._stream, asked)
             await nc.publish(DIRECT + self._stream, asked, reply=answers.subject)
+            sent = 0
             while True:
                 message = await answers.next_msg(timeout=COMMIT_S)
                 headers: dict[str, str] = message.headers or {}
-                if status := headers.get("Status"):
-                    return held, int(headers.get(UP_TO, -1)) if status == END_OF_BATCH else -1
-                last = nats_batch.Last(message.data or b"", headers, int(headers[SEQUENCE]))
-                held[headers[SUBJECT]] = last
+                status = headers.get("Status")
+                if status not in (None, END_OF_BATCH):
+                    return held, -1, 0
+                if int(headers[BEFORE]) != sent:
+                    raise BusTimeout
+                if status:
+                    return held, int(headers.get(UP_TO, -1)), int(headers[LEFT])
+                sent = int(headers[SEQUENCE])
+                held[headers[SUBJECT]] = nats_batch.Last(message.data or b"", headers, sent)
         finally:
             await answers.unsubscribe()
 
@@ -293,12 +314,12 @@ class Records:
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
-        (found, upto), newest = await asyncio.gather(self._together(subjects), self._newest())
-        if upto >= newest:
+        (found, upto, left), newest = await asyncio.gather(self._together(subjects), self._newest())
+        if upto >= newest and not left:
             found.pop(self._prefix + beside, None)
             return found
-        for _ in range(READERS):
-            found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects)
+        for _ in range(LAGS):
+            found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
             mark = found.pop(self._prefix + beside, None) if beside else None
             if not beside or (mark is not None and mark.seq >= revision):
                 return found
@@ -328,6 +349,18 @@ class Records:
             if last is not None:
                 found[subject] = nats_batch.Last(b"", last.headers or {}, last.seq)
         return found
+
+    def written(self, names: list[str]) -> dict[str, int]:
+        """When each part of names that is held was written, read without its value."""
+        subjects = [self._prefix + name for name in names]
+        found: dict[str, nats_batch.Last] = self._run(
+            nats_batch.last_per_subject(self._bus._js, self._stream, subjects, headers_only=True, paced=True)
+        )
+        return {
+            subject.removeprefix(self._prefix): int(last.headers.get(WRITTEN) or 0)
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None
+        }
 
     def now_ms(self) -> int:
         """The server's clock, so an end means the same moment on every host. Its distance from the boot clock, which no
@@ -467,14 +500,15 @@ class Records:
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
-        """A lost answer is settled by reading one written record back: it names the step that wrote it."""
+        """A lost answer is settled by reading one written record back: it names the step that wrote it. So is a refusal,
+        which may be one of another thread that came while the answer was lost."""
         try:
             yield
         except APIError as error:
             if error.err_code in CHANGED:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
-        except BusTimeout:
+        except (BusTimeout, StateRefused):
             if not step.writes:
                 raise
             [found], _ = self._run(self._last_all([next(iter(step.writes))]))
