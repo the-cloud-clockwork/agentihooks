@@ -281,6 +281,15 @@ class MemoryStateStore:
                 raise StateConflict(f"state key {key!r} is at revision {current}, not {revision}")
             return self._put(key, value)
 
+    def delete(self, key: str, revision: int) -> int:
+        with self._runtime.cond:
+            self._runtime.require_open()
+            entry = self._current.get(key)
+            if entry is None or entry.revision != revision:
+                raise StateConflict(f"state key {key!r} is not at revision {revision}")
+            del self._current[key]
+            return revision
+
     def watch(self, key: str, from_revision: int = 0) -> Iterator[StateEntry]:
         for index in itertools.count():
             with self._runtime.cond:

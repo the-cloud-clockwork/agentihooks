@@ -591,8 +591,7 @@ def issue_controller(redis: object, holder: str = NO_HOLDER) -> str:
 def issue_service(redis: Any, holder: str) -> str:
     credential = f"{holder}.{secrets.token_urlsafe()}"
     keep_service(redis, credential)
-    if isinstance(both_stores.authority(store := _store(redis)), RedisStateStore):
-        _sweep_services(store, _service_key(holder), time.time())
+    _sweep_services(_store(redis), _service_key(holder), time.time())
     return credential
 
 
