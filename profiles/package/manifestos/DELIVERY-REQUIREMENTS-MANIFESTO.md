@@ -377,8 +377,9 @@ budget reports it runs feed O1 and O2 without holding anything.
 
 ### 5.1 All levels
 
-- Every change lands on the integration branch by direct push from its own
-  branch, with no PR, once that branch's checks are green.
+- In agentihooks and agentihooks-bundle a change lands on `dev` by direct push
+  from its own branch, with no PR, once that branch's checks are green. Any other
+  repository keeps its own way in.
 - One logical change per landing.
 - A red integration branch keeps merging; promotion waits for a green run, and
   each failing promotion check has one fixer task until it is green (§1.1).
