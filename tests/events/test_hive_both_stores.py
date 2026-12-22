@@ -165,23 +165,32 @@ def test_a_login_write_nats_missed_is_raised_only_while_readers_look_it_up_there
 
 
 @pytest.mark.feature("hive-both-stores")
-def test_a_revocation_nats_missed_is_refused_as_incomplete_and_running_it_again_finishes_it(
-    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("readers", ["", LOGINS])
+def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_a_second_run_finishes_it(
+    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
 ) -> None:
     ledger = _member(redis, MEMBER, "credential")
     working = copies[LOGINS]
-    monkeypatch.setattr(auth.redis_acl, "drop", lambda *_: None)
+    dropped: list[str] = []
+
+    def drop(_: Any, user: str) -> None:
+        dropped.append(user)
+
+    monkeypatch.setattr(auth.redis_acl, "drop", drop)
     monkeypatch.setattr(auth.redis_acl, "save", lambda *_: None)
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
     monkeypatch.setitem(copies, LOGINS, Down())
 
     with pytest.raises(auth.HiveError, match=f"revoking {MEMBER} is incomplete"):
         auth.revoke(redis, MEMBER)
-    assert auth.ledger_member(redis, "credential") is None
+    assert dropped == [f"hive-{MEMBER}"]
     assert working.get(ledger).value == json.dumps(MEMBER).encode()
 
     monkeypatch.setitem(copies, LOGINS, working)
+    assert not _same(redis, target, LOGINS)
     auth.revoke(redis, MEMBER)
     assert working.get(ledger).value == b""
+    assert auth.ledger_member(redis, "credential") is None
     assert _same(redis, target, LOGINS)
 
 
@@ -194,6 +203,7 @@ def test_a_write_decides_from_redis_even_when_nats_holds_an_older_login(
     new = _member(redis, MEMBER, "new")
     for key, value in held.items():
         copies[LOGINS].update(key, value, copies[LOGINS].get(key).revision)
+    assert not _same(redis, target, LOGINS)
     monkeypatch.setattr(auth.redis_acl, "drop", lambda *_: None)
     monkeypatch.setattr(auth.redis_acl, "save", lambda *_: None)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
