@@ -2,6 +2,56 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1562 · 2026-12-22
+
+### 2026-12-22 · 769e0972a68f · direct commit · @Nestor Colt
+
+**Say what fence_key returns now that no script is registered**
+
+This change updates the documentation for fence_key to reflect that it no longer relies on a registered script, clarifying exactly what value the function returns now. It matters because without this clarification, anyone reading or maintaining the code could be misled about the function's behavior after the script removal, risking confusion or incorrect assumptions during future debugging or feature work. The fix is small but improves code clarity and long-term maintainability.
+
+### 2026-12-22 · 6cd45515cc14 · direct commit · @Nestor Colt
+
+**Swap the night watch state in one step on Redis and on NATS records**
+
+This change updates how the night watch state is toggled, making the swap happen in a single atomic step across both Redis and the NATS-backed records instead of updating them separately. This matters because previously there was a risk of the two stores drifting out of sync if one update succeeded while the other failed or lagged, potentially causing inconsistent state and subtle bugs. By combining the swap into one coordinated operation, the system now guarantees consistency between Redis and NATS, improving reliability and reducing the chance of hard-to-diagnose state mismatches in production.
+
+### 2026-12-22 · 8254d9f335cc · direct commit · @Nestor Colt
+
+**Append a quota sample in one step on Redis and on NATS records**
+
+This change updates both the Redis and NATS record implementations so that appending a new quota sample now happens in a single atomic step instead of multiple separate operations. This reduces the chance of race conditions or partial updates when multiple clients write quota data concurrently, and it improves performance by cutting down on round trips to the store. The affected files include the core logic plus related tests, ensuring the new one-step append behaves consistently across both backends.
+
+### 2026-12-22 · 9bd6aba23c28 · direct commit · @Nestor Colt
+
+**Admit a launch in one step on Redis and on NATS records**
+
+This change updates launch admission so that both the Redis and NATS records are written in a single step instead of separate, sequential writes. By combining these into one operation, we reduce the risk of the two stores falling out of sync if a failure occurs between writes, and we cut down on redundant round-trips. The result is more reliable launch tracking and slightly better performance, with no change to how launches are consumed downstream.
+
+### 2026-12-22 · 6c4625995a49 · direct commit · @Nestor Colt
+
+**Release an exit's claim in one step on Redis and on NATS records**
+
+This change combines releasing an exit's claim across both Redis and NATS into a single, atomic-style operation instead of handling them separately. It matters because previously inconsistent or partial updates could leave Redis and NATS out of sync if one step failed or was interrupted, potentially causing stale claims or double-assignment of exits. Consolidating the release logic into one step improves reliability, simplifies the codebase, and reduces the risk of race conditions when exits are reclaimed or reassigned under load.
+
+### 2026-12-22 · 98e47555ba23 · direct commit · @Nestor Colt
+
+**Take a launch slot in one step on Redis and on NATS records**
+
+This change updates how we reserve a launch slot so it happens in a single atomic step on both the Redis and NATS record stores, instead of separate read-then-write operations. That removes a window where two processes could race to claim the same slot, which previously risked double-booking or inconsistent state under concurrent load. Consolidating the logic also makes the two backends behave consistently and simplifies future maintenance, since slot allocation now follows one clear, safe pattern rather than diverging implementations per store.
+
+### 2026-12-22 · 6da360b3057b · direct commit · @Nestor Colt
+
+**Count a started life in one step on Redis and on NATS records**
+
+This change updates how a started life gets counted, making it happen in a single atomic step across both Redis and NATS records instead of multiple separate updates. This matters because it removes the risk of the two stores drifting out of sync if a process crashes or a network hiccup occurs between steps, giving us more reliable life-count tracking and reducing the chance of double-counting or undercounting during high-traffic periods.
+
+### 2026-12-22 · 8a325bc74154 · direct commit · @Nestor Colt
+
+**Commit the swarm's fenced batch in one step on Redis and on NATS records**
+
+This change updates how swarm batches are committed to storage, ensuring that the fenced batch is written atomically in a single step on both Redis and NATS-backed records, rather than in separate operations. This matters because it removes the risk of partial or inconsistent writes between the two backends if a failure occurs mid-commit, improving data integrity and reliability for swarm state tracking across the supported storage systems.
+
 ## v2.17.1561 · 2026-12-22
 
 ### 2026-12-22 · 98b5e017c4d7 · direct commit · @Nestor Colt
