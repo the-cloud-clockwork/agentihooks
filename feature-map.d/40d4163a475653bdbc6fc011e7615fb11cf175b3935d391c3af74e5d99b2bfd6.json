@@ -1,11 +1,12 @@
 {
   "id": "lab-verdict-bus",
   "origin": "inventory",
-  "behaviour": "With CI_LAB_VERDICTS_ON_BUS set to true the lab keeps its verdict index in two event bus buckets, static and test verdicts in one whose maximum age is seven days and every other kind in one with no age; with any other value the index stays on Redis and no bus is opened. A grade's verdicts are read together before the grade is written, 32 exact reads at a time and never through one bulk read. A bus that does not answer is never a missing verdict: a starting head waits unchanged and a failed write ends its pass. python -m scripts.ci_lab verdict-buckets creates the missing buckets and leaves existing ones as they are.",
+  "behaviour": "With CI_LAB_VERDICTS_ON_BUS set to true the lab keeps its verdict index in two event bus buckets, static and test verdicts in one whose maximum age is seven days and every other kind in one with no age; with any other value the index stays on Redis and no bus is opened. A grade's verdicts are read together before the grade is written, 32 exact reads at a time and never through one bulk read. A bus that does not answer is never a missing verdict: a starting head waits unchanged and a failed write ends its pass, while a head of disabled kinds only starts. An entry that holds no verdict counts as missing and the next put replaces it. python -m scripts.ci_lab verdict-buckets creates the missing buckets and leaves existing ones as they are; the buckets refuse rollups, so a write cannot empty them.",
   "seam": "scripts.ci_lab.verdict_bus.opened, BusIndex read, write and ahead; scripts.ci_lab.store.Store.reader; scripts.ci_lab.scheduler.Scheduler._start; scripts.ci_lab.scheduler.MirrorExpander.expand; python -m scripts.ci_lab verdict-buckets",
   "tests": [
     "tests/ci_lab/test_verdict_bus.py::test_without_the_switch_the_index_is_redis_and_no_bus_is_opened",
     "tests/ci_lab/test_verdict_bus.py::test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass",
+    "tests/ci_lab/test_verdict_bus.py::test_the_redis_lookup_asks_redis_only_when_it_is_called",
     "tests/ci_lab/test_verdict_bus.py::test_the_switch_opens_both_buckets_without_creating_them",
     "tests/ci_lab/test_verdict_bus.py::test_a_verdict_is_written_once_in_the_bucket_of_its_kind_and_never_in_redis",
     "tests/ci_lab/test_verdict_bus.py::test_a_new_report_replaces_a_stale_entry_and_a_missing_entry_is_indexed_again",
@@ -13,6 +14,10 @@
     "tests/ci_lab/test_verdict_bus.py::test_a_write_that_never_wins_stops_after_five_tries",
     "tests/ci_lab/test_verdict_bus.py::test_the_lookup_reads_each_unit_once_at_most_thirty_two_at_a_time_and_never_in_bulk",
     "tests/ci_lab/test_verdict_bus.py::test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict",
+    "tests/ci_lab/test_verdict_bus.py::test_a_programming_error_is_not_taken_for_an_outage",
+    "tests/ci_lab/test_verdict_bus.py::test_a_closed_nats_bus_is_an_unreachable_index",
+    "tests/ci_lab/test_verdict_bus.py::test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_it",
+    "tests/ci_lab/test_verdict_bus.py::test_a_head_of_disabled_kinds_only_starts_while_the_bus_is_silent",
     "tests/ci_lab/test_verdict_bus.py::test_reads_ahead_never_use_more_than_thirty_two_threads",
     "tests/ci_lab/test_verdict_bus.py::test_a_service_grades_and_reads_ahead_through_the_index_its_environment_names",
     "tests/ci_lab/test_verdict_bus.py::test_a_failed_read_stops_the_reads_still_waiting",
@@ -22,6 +27,7 @@
     "tests/ci_lab/test_verdict_bus.py::test_a_merge_group_asks_for_the_verdicts_of_its_suite_in_one_call",
     "tests/ci_lab/test_verdict_bus.py::test_the_command_creates_the_missing_buckets_once_with_their_ages",
     "tests/ci_lab/test_verdict_bus.py::test_an_entry_leaves_its_bucket_at_its_age_and_the_next_put_indexes_it_again",
+    "tests/ci_lab/test_verdict_bus.py::test_a_write_cannot_empty_a_verdict_bucket_through_a_rollup",
     "tests/ci_lab/test_verdict_bus.py::test_a_missing_bucket_stops_the_lab_at_its_start"
   ]
 }

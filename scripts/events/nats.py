@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -34,6 +34,7 @@ from . import nats_batch, nats_payload, nats_replicas, nkey
 from .bus import (
     SERVE_WAITED_MS,
     Bus,
+    BusClosed,
     Delivery,
     EventLog,
     NoStream,
@@ -74,6 +75,7 @@ STATE_LIMITS = {
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
 }
+SEALED = frozenset({"ci-lab-verdicts", "ci-lab-verdicts-kept"})
 # nats-py refuses a zero fetch timeout, and the server needs a moment to answer one that is nearly zero.
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
@@ -202,7 +204,7 @@ class _Loop:
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         if self.closed:
             coro.close()
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=LOOP_RUN_S)
@@ -214,7 +216,7 @@ class _Loop:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
         if self.closed:
             coro.close()
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
     def close(self) -> None:
@@ -582,10 +584,29 @@ async def provision_queue(js: JetStreamContext, names: QueueNames, config: BusCo
     )
 
 
+async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limits: Mapping[str, int]) -> KeyValue:
+    """Create a bucket whose stream refuses rollups, which `create_key_value` always allows: with them, a login that may
+    write one key can empty the whole bucket."""
+    config = api.StreamConfig(
+        name=f"KV_{bucket}",
+        subjects=[f"$KV.{bucket}.>"],
+        max_msgs_per_subject=limits["history"],
+        max_bytes=limits["max_bytes"],
+        max_age=limits.get("ttl"),
+        discard=api.DiscardPolicy.NEW,
+        deny_delete=True,
+        allow_rollup_hdrs=False,
+    )
+    await js.add_stream(config, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    return await js.key_value(bucket)
+
+
 async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
     try:
+        if bucket in SEALED:
+            return await _create_sealed(js, bucket, replicas, limits)
         return await js.create_key_value(bucket=bucket, replicas=replicas, **limits)
     except APIError as exc:
         if exc.err_code != nats_replicas.NAME_IN_USE:
@@ -902,7 +923,7 @@ class NatsBus:
 
         event_subject(swarm, "events")
         if self._loop.closed:
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         if not self._config.scoped:
             return self
         with self._lock:

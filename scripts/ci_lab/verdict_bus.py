@@ -4,8 +4,9 @@ Entries of the `store.EXPIRING` kinds go to a bucket whose maximum age is `store
 no age. The disabled and unfiled records stay on Redis. Nothing is copied from the Redis index: a unit with no verdict
 runs."""
 
+import json
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
@@ -13,8 +14,8 @@ from functools import partial
 from typing import Any
 
 from scripts.ci_lab.objects import Objects
-from scripts.ci_lab.store import EXPIRING, Read, Store
-from scripts.events.bus import Bus, StateConflict, StateRefused, StateStore
+from scripts.ci_lab.store import EXPIRING, Read, Store, Verdict
+from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateRefused, StateStore
 from scripts.events.config import BusConfig
 
 __all__ = [
@@ -50,8 +51,20 @@ def _asked[T](call: Callable[[], T]) -> T:
 
     try:
         return call()
-    except (Error, OSError, RuntimeError, StateRefused) as error:
+    except (BusClosed, Error, OSError, StateRefused) as error:
         raise VerdictsUnreachable(f"verdict index: {type(error).__name__}: {error}") from error
+
+
+def _legible(entry: StateEntry) -> str | None:
+    """Return the entry's text, or None with a printed line when it holds no verdict: its unit runs and the put that
+    follows replaces it."""
+    try:
+        text = entry.value.decode()
+        Verdict(**json.loads(text))
+    except (TypeError, ValueError) as error:
+        print(f"verdict index: {entry.key} holds no verdict: {type(error).__name__}", flush=True)
+        return None
+    return text
 
 
 class BusIndex:
@@ -65,27 +78,29 @@ class BusIndex:
         return self.aged if kind in EXPIRING else self.kept
 
     def read(self, kind: str, key: str) -> str | None:
-        """Return the entry, None once it is missing, and raise VerdictsUnreachable when the bus does not answer."""
+        """Return the entry, None once it is missing or holds no verdict, and raise VerdictsUnreachable when the bus does
+        not answer."""
         entry = _asked(partial(self._bucket(kind).get, _entry(kind, key)))
-        return None if entry is None else entry.value.decode()
+        return None if entry is None else _legible(entry)
 
     def write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
-        """Write the entry where none is held, or over the held one with replace, and return whether it was written."""
+        """Write the entry where no verdict is held, or over the held one with replace, and return whether it was
+        written."""
         bucket, name, entry = self._bucket(kind), _entry(kind, key), value.encode()
         for _ in range(TRIES):
             with suppress(StateConflict):
                 _asked(partial(bucket.create, name, entry))
                 return True
-            if not replace:
-                return False
             held = _asked(partial(bucket.get, name))
             if held is not None:
+                if not replace and _legible(held) is not None:
+                    return False
                 with suppress(StateConflict):
                     _asked(partial(bucket.update, name, entry, held.revision))
                     return True
         raise VerdictsUnreachable(f"verdict index: {name} changed under each of {TRIES} writes")
 
-    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
+    def ahead(self, names: Iterable[tuple[str, str]]) -> Read:
         """Read these entries now, `READERS` at a time, and return a lookup of what was read. Each is an exact read,
         whose cost the size of the bucket leaves alone; `get_many` over a whole suite reads every entry."""
         asked = list(dict.fromkeys(names))

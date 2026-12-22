@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +13,11 @@ from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import scheduler, verdict_bus
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
-from scripts.ci_lab.store import INDEX, RedisIndex, Store, Verdict
+from scripts.ci_lab.store import DISABLED, INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
 from scripts.events import factory, nats
-from scripts.events.bus import StateConflict, StateEntry, StateRefused
+from scripts.events.bus import BusClosed, StateConflict, StateEntry, StateRefused
 from scripts.events.config import BusConfig
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
@@ -127,6 +128,23 @@ def test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass(tmp_path: Pat
 
 
 @pytest.mark.feature("lab-verdict-bus")
+def test_the_redis_lookup_asks_redis_only_when_it_is_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = fake_redis()
+    asked: list[tuple[Any, ...]] = []
+    execute = client.execute_command
+
+    def record(*command: Any, **options: Any) -> Any:
+        asked.append(command)
+        return execute(*command, **options)
+
+    monkeypatch.setattr(client, "execute_command", record)
+    lookup = Store(client, LocalObjects(tmp_path)).reader([unit(1, "test"), unit(2, "static")])
+    assert asked == []
+    assert lookup("test", key("test", 1)) is None
+    assert asked == [("SISMEMBER", DISABLED, "test"), ("GET", f"{INDEX}test:{key('test', 1)}")]
+
+
+@pytest.mark.feature("lab-verdict-bus")
 def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[tuple[str, bool]] = []
     configs: list[BusConfig] = []
@@ -193,11 +211,12 @@ def test_a_write_that_loses_a_race_reads_the_entry_again(index: Index, monkeypat
         return held
 
     monkeypatch.setattr(index.aged, "get", get)
-    assert index.store.index.write("test", "one", "new", replace=True) is True
-    assert (index.aged.held["test.one"].value, index.aged.held["test.one"].revision) == (b"new", 3)
-    assert index.store.index.write("test", "one", "newer", replace=False) is False
-    assert index.aged.held["test.one"].value == b"new"
-    assert index.store.index.write("test", "two", "first", replace=False) is True
+    new, newer = (json.dumps(asdict(_verdict("test", number))) for number in (1, 2))
+    assert index.store.index.write("test", "one", new, replace=True) is True
+    assert (index.aged.held["test.one"].value, index.aged.held["test.one"].revision) == (new.encode(), 3)
+    assert index.store.index.write("test", "one", newer, replace=False) is False
+    assert index.aged.held["test.one"].value == new.encode()
+    assert index.store.index.write("test", "two", newer, replace=False) is True
 
 
 @pytest.mark.feature("lab-verdict-bus")
@@ -223,7 +242,7 @@ def test_the_lookup_reads_each_unit_once_at_most_thirty_two_at_a_time_and_never_
     index.store.disable("static")
     index.aged.wait = 0.01
     lookup = index.store.reader([*units, *units])
-    assert sorted(index.aged.read) == sorted(f"{item.kind}.{item.key}" for item in [*units[:100], units[101]])
+    assert sorted(index.aged.read) == sorted(f"test.{item.key}" for item in units[:100])
     assert index.kept.read == [f"stats.{units[100].key}"]
     assert 1 < index.aged.most <= READERS == 32
     found = [lookup(item.kind, item.key) for item in units]
@@ -240,7 +259,7 @@ def test_the_lookup_reads_each_unit_once_at_most_thirty_two_at_a_time_and_never_
 @pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.parametrize(
     "error",
-    [nats.FetchTimeout(), TimeoutError(), ConnectionError("gone"), RuntimeError("closed"), StateRefused("grant")],
+    [nats.FetchTimeout(), TimeoutError(), ConnectionError("gone"), BusClosed("closed"), StateRefused("grant")],
 )
 def test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict(index: Index, error: Exception) -> None:
     index.aged.error = error
@@ -251,6 +270,56 @@ def test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict(inde
     ):
         with pytest.raises(VerdictsUnreachable, match=type(error).__name__):
             call()
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_programming_error_is_not_taken_for_an_outage(index: Index) -> None:
+    index.aged.error = RuntimeError("a bug")
+    with pytest.raises(RuntimeError, match="^a bug$") as raised:
+        index.store.reader([unit(1, "test")])
+    assert not isinstance(raised.value, VerdictsUnreachable)
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_closed_nats_bus_is_an_unreachable_index(url: str, tmp_path: Path) -> None:
+    bus = nats.open_bus(BusConfig(url=url))
+    found = Store(fake_redis(), LocalObjects(tmp_path / "objects"), BusIndex(bus.state(AGED), bus.state(KEPT)))
+    bus.close()
+    with pytest.raises(VerdictsUnreachable, match="BusClosed: bus is closed"):
+        found.get("test", key("test", 1))
+
+
+@pytest.mark.feature("lab-verdict-bus")
+@pytest.mark.parametrize("value", [b"\xff", b"{", b"[]", b"{}", b'{"flaky": true, "passed": false}'])
+def test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_it(
+    index: Index, monkeypatch: pytest.MonkeyPatch, value: bytes
+) -> None:
+    printed: list[tuple[str, bool]] = []
+    monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
+    verdict = _verdict("test")
+    name = f"test.{verdict.key}"
+    index.store.put(verdict, {}, b"")
+    index.aged.update(name, value, 1)
+    assert index.store.reader([unit(1, "test")])("test", verdict.key) is None
+    assert index.store.get("test", verdict.key) is None
+    [(line, flushed), again] = printed
+    assert line.startswith(f"verdict index: {name} holds no verdict: ") and flushed
+    assert again == (line, flushed)
+    assert index.store.put(verdict, {}, b"") is False
+    assert index.store.get("test", verdict.key) == verdict
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_head_of_disabled_kinds_only_starts_while_the_bus_is_silent(lab: Callable[..., Run], index: Index) -> None:
+    item = unit(1, "test")
+    run = lab({HEAD_A: plan({"lint": (item,)})})
+    _on_bus(run, index)
+    run.store.disable("test")
+    index.aged.error = TimeoutError("no answer")
+    run.push(HEAD_A)
+    run.tick(1000)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    assert index.aged.read == []
 
 
 @pytest.mark.feature("lab-verdict-bus")
@@ -421,6 +490,10 @@ def test_the_command_creates_the_missing_buckets_once_with_their_ages(
     aged, kept = _config(environ, AGED), _config(environ, KEPT)
     assert (aged.max_age, aged.max_msgs_per_subject, aged.max_bytes) == (604800, 1, 1 << 29)
     assert (kept.max_age or 0, kept.max_msgs_per_subject, kept.max_bytes) == (0, 1, 1 << 27)
+    for bucket, config in ((AGED, aged), (KEPT, kept)):
+        assert (config.subjects, config.num_replicas) == ([f"$KV.{bucket}.>"], 1)
+        assert (config.deny_delete, bool(config.allow_rollup_hdrs), bool(config.allow_direct)) == (True, False, False)
+        assert config.discard == "new"
     assert cli.main(["verdict-buckets"], environ) == 0
     assert capsys.readouterr().out == f"{AGED}: exists\n{KEPT}: exists\n"
     assert cli.main(["verdict-buckets", "--apply"], environ) == 2
@@ -449,6 +522,28 @@ def test_an_entry_leaves_its_bucket_at_its_age_and_the_next_put_indexes_it_again
     assert found.get("test", aged.key) == aged
 
 
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_write_cannot_empty_a_verdict_bucket_through_a_rollup(url: str, tmp_path: Path) -> None:
+    from nats.js.errors import APIError
+
+    environ = _environ(url)
+    verdict_bus.buckets(environ)
+    found = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path / "objects"))
+    assert found.put(_verdict("test"), {}, b"") and found.put(_verdict("stats"), {}, b"")
+    bus = nats.open_bus(BusConfig(url=url))
+    try:
+        for bucket in (AGED, KEPT):
+            for scope in ("all", "sub"):
+                write = bus._js.publish(f"$KV.{bucket}.other", b"{}", headers={"Nats-Rollup": scope})
+                with pytest.raises(APIError, match="rollup not permitted"):
+                    bus._loop.run(write)
+    finally:
+        bus.close()
+    assert found.get("test", key("test", 1)) == _verdict("test")
+    assert found.get("stats", key("stats", 1)) == _verdict("stats")
+
+
+@pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.feature("lab-verdict-bus")
 def test_a_missing_bucket_stops_the_lab_at_its_start(url: str, tmp_path: Path) -> None:
     from nats.js.errors import NotFoundError

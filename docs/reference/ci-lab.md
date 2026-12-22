@@ -4340,6 +4340,7 @@ on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put
 A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
 about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
 one: with it, writes would also look for pages of large values, which verdicts never have.
+The buckets refuse the `Nats-Rollup` header, through which any login that may write one key could otherwise empty them.
 
 The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
 exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
@@ -4356,6 +4357,10 @@ more than 256 keys it reads every entry of the bucket, which timed out on 561,44
 When the bus does not answer, no verdict counts as missing. A head that was starting stays in the waiting set with
 `holding <head>: verdict index: ...` and starts on a later pass, and a verdict that cannot be written ends its pass, as
 a Redis error does.
+
+Entries of disabled kinds are not read, so a head whose units are all of disabled kinds starts even then. An entry that
+holds no verdict prints `verdict index: <entry> holds no verdict: <error type>` and counts as missing: its unit runs, and the
+put that follows replaces it.
 
 `reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
 seven more days.
