@@ -8,6 +8,7 @@
     "tests/swarm/test_store_steps_nats.py::test_a_dump_reads_every_kind_of_key_the_same",
     "tests/swarm/test_store_steps_nats.py::test_the_store_tests_hold_on_records",
     "tests/swarm/test_store_steps_nats.py::test_a_row_that_changes_before_the_commit_is_not_retired",
-    "tests/swarm/test_store_steps_nats.py::test_a_delivery_that_closes_during_a_dump_is_exported_whole"
+    "tests/swarm/test_store_steps_nats.py::test_a_delivery_that_closes_during_a_dump_is_exported_whole",
+    "tests/swarm/test_store_steps_nats.py::test_an_agent_that_retires_during_a_dump_is_in_the_registry_or_in_the_history"
   ]
 }

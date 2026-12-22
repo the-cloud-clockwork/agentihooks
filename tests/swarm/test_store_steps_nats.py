@@ -120,6 +120,21 @@ def test_a_row_that_changes_before_the_commit_is_not_retired(clients: tuple[Any,
 
 
 @pytest.mark.feature("swarm-store-steps-on-records")
+def test_an_agent_that_retires_during_a_dump_is_in_the_registry_or_in_the_history(
+    clients: tuple[Any, Any], catalog: None
+) -> None:
+    _, records = clients
+    store = store_module.RedisStore(records)
+    seed(store, "sw")
+    eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
+    before_commit(records, store.key("sw", "agents"), lambda: store.drop_agent("sw", eng))
+    exported = store.export("sw")["keys"]
+    assert eng not in store.redis.hgetall(store.key("sw", "agents"))
+    assert eng not in exported[store.key("sw", "agents")]["value"]
+    assert any(eng in row for row in exported[store.key("sw", "history")]["value"])
+
+
+@pytest.mark.feature("swarm-store-steps-on-records")
 def test_a_delivery_that_closes_during_a_dump_is_exported_whole(clients: tuple[Any, Any], catalog: None) -> None:
     _, records = clients
     store, inbox = store_module.RedisStore(records), InboxStore(records)
