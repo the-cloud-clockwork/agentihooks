@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import scheduler, verdict_bus
 from scripts.ci_lab.objects import LocalObjects
+from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
@@ -178,17 +180,37 @@ def test_a_new_report_replaces_a_stale_entry_and_a_missing_entry_is_indexed_agai
 
 @pytest.mark.feature("lab-verdict-bus")
 def test_a_write_that_loses_a_race_reads_the_entry_again(index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
-    fresh = _verdict("test")
-    name = f"test.{fresh.key}"
-    index.aged.create(name, b"{}")
-    read, answers = index.aged.get, [None]
+    index.aged.create("test.one", b"old")
+    read, gone = index.aged.get, [True]
 
     def get(key: str) -> StateEntry | None:
-        return answers.pop() if answers else read(key)
+        if gone:
+            gone.pop()
+            return None
+        held = read(key)
+        if len(index.aged.read) == 1:
+            index.aged.update(key, b"other", 1)
+        return held
 
     monkeypatch.setattr(index.aged, "get", get)
-    index.store.put(fresh, {}, b"")
-    assert json.loads(index.aged.held[name].value)["key"] == fresh.key
+    assert index.store.index.write("test", "one", "new", replace=True) is True
+    assert (index.aged.held["test.one"].value, index.aged.held["test.one"].revision) == (b"new", 3)
+    assert index.store.index.write("test", "one", "newer", replace=False) is False
+    assert index.aged.held["test.one"].value == b"new"
+    assert index.store.index.write("test", "two", "first", replace=False) is True
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_write_that_never_wins_stops_after_five_tries(index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
+    index.aged.create("test.one", b"old")
+
+    def update(key: str, value: bytes, revision: int) -> int:
+        raise StateConflict(key)
+
+    monkeypatch.setattr(index.aged, "update", update)
+    with pytest.raises(VerdictsUnreachable, match="^verdict index: test.one changed under each of 5 writes$"):
+        index.store.index.write("test", "one", "new", replace=True)
+    assert len(index.aged.read) == 5
 
 
 @pytest.mark.feature("lab-verdict-bus")
@@ -229,6 +251,41 @@ def test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict(inde
     ):
         with pytest.raises(VerdictsUnreachable, match=type(error).__name__):
             call()
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_reads_ahead_never_use_more_than_thirty_two_threads(index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes: list[int | None] = []
+
+    class Pool(ThreadPoolExecutor):
+        def __init__(self, workers: int | None = None) -> None:
+            sizes.append(workers)
+            super().__init__(workers)
+
+    monkeypatch.setattr(verdict_bus, "ThreadPoolExecutor", Pool)
+    assert index.store.reader([])("test", "one") is None
+    assert sizes == [32]
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_service_grades_and_reads_ahead_through_the_index_its_environment_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scheduler.MirrorExpander, "trusted", lambda self, repo: frozenset({repo}))
+    monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: Policy())
+    monkeypatch.setattr(scheduler, "worker_pods", lambda environ: fixtures.FakeKube())
+    environ = {
+        scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
+        scheduler.MIRROR_STORE: str(tmp_path / "stores"),
+        scheduler.REPOSITORY: "repository",
+    }
+    for setting, kind in (({}, RedisIndex), ({SWITCH: "true", "AGENTIHOOKS_BUS": "memory"}, BusIndex)):
+        built = scheduler.build({**environ, **setting}, fake_redis(), LocalObjects(tmp_path), fixtures.Consumer([]))
+        expander = built.ports.expander
+        assert isinstance(built.store.index, kind)
+        assert isinstance(expander, scheduler.MirrorExpander)
+        assert expander.verdicts == built.store.get
+        assert expander.reader == built.store.reader
 
 
 @pytest.mark.feature("lab-verdict-bus")
@@ -288,8 +345,10 @@ def test_a_head_whose_verdicts_cannot_be_read_waits_unchanged_and_is_graded_once
 
 @pytest.mark.feature("lab-verdict-bus")
 def test_a_verdict_that_cannot_be_written_ends_its_pass_and_the_next_pass_writes_it(
-    lab: Callable[..., Run], index: Index, capsys: pytest.CaptureFixture[str]
+    lab: Callable[..., Run], index: Index, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    printed: list[tuple[str, bool]] = []
+    monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
     item = unit(1, "test")
     run = lab({HEAD_A: plan({"lint": (item,)})})
     _on_bus(run, index)
@@ -307,7 +366,7 @@ def test_a_verdict_that_cannot_be_written_ends_its_pass_and_the_next_pass_writes
 
     index.aged.error = TimeoutError("no answer")
     assert scheduler.serve(run.engine, Relay(), 0.0, 2, lambda: 1.1, recover) == 0
-    assert "pass 1 skipped: verdict index: TimeoutError: no answer" in capsys.readouterr().out
+    assert ("pass 1 skipped: verdict index: TimeoutError: no answer", True) in printed
     assert run.grade(HEAD_A).conclusion == "success"
     verdict = run.store.get("test", item.key)
     assert verdict is not None and verdict.passed

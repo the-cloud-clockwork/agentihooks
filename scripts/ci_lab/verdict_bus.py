@@ -10,26 +10,35 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 
 from scripts.ci_lab.objects import Objects
 from scripts.ci_lab.store import EXPIRING, Read, Store
 from scripts.events.bus import Bus, StateConflict, StateRefused, StateStore
 from scripts.events.config import BusConfig
 
-if TYPE_CHECKING:
-    from scripts.events.nats import NatsBus
-
-__all__ = ["AGED", "KEPT", "READERS", "SWITCH", "BusIndex", "VerdictsUnreachable", "buckets", "main", "opened"]
+__all__ = [
+    "AGED",
+    "KEPT",
+    "READERS",
+    "SWITCH",
+    "TRIES",
+    "BusIndex",
+    "VerdictsUnreachable",
+    "buckets",
+    "main",
+    "opened",
+]
 
 SWITCH = "CI_LAB_VERDICTS_ON_BUS"
 AGED = "ci-lab-verdicts"
 KEPT = "ci-lab-verdicts-kept"
 READERS = 32
+TRIES = 5
 
 
 class VerdictsUnreachable(RuntimeError):
-    """The bus did not answer a read or a write of the verdict index, so no unit's verdict is known."""
+    """The bus did not settle a read or a write of the verdict index, so no unit's verdict is known."""
 
 
 def _entry(kind: str, key: str) -> str:
@@ -62,18 +71,19 @@ class BusIndex:
 
     def write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
         """Write the entry where none is held, or over the held one with replace, and return whether it was written."""
-        bucket, name = self._bucket(kind), _entry(kind, key)
-        while True:
+        bucket, name, entry = self._bucket(kind), _entry(kind, key), value.encode()
+        for _ in range(TRIES):
             with suppress(StateConflict):
-                _asked(partial(bucket.create, name, value.encode()))
+                _asked(partial(bucket.create, name, entry))
                 return True
             if not replace:
                 return False
             held = _asked(partial(bucket.get, name))
             if held is not None:
                 with suppress(StateConflict):
-                    _asked(partial(bucket.update, name, value.encode(), held.revision))
+                    _asked(partial(bucket.update, name, entry, held.revision))
                     return True
+        raise VerdictsUnreachable(f"verdict index: {name} changed under each of {TRIES} writes")
 
     def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
         """Read these entries now, `READERS` at a time, and return a lookup of what was read. Each is an exact read,
@@ -89,9 +99,8 @@ def _bus(environ: Mapping[str, str], provision: bool) -> tuple[Bus, Callable[[st
 
     config = replace(BusConfig.from_environ(environ), provision=provision, scoped=False)
     bus = open_bus(config)
-    if config.backend != "nats":
-        return bus, bus.state
-    return bus, lambda bucket: cast("NatsBus", bus).state(bucket, fleet=True)
+    state: Any = bus.state
+    return bus, partial(state, fleet=True) if config.backend == "nats" else state
 
 
 def opened(environ: Mapping[str, str], client: Any, objects: Objects) -> Store:
