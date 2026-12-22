@@ -44,7 +44,9 @@ NAMED = re.compile(
     r"(?<!\bturn on )(?<!\bswitch on )(?<!\bput on )(?<!\bactivate )(?<!\benable )\b(?:the|a|an|your|my)\s+$",
     re.IGNORECASE,
 )
-ASKED = re.compile(r"\b(?:did|do|does|should|shall)\s+(?:the\s+)?[\w-]+\s+(?:still\s+|just\s+)?$", re.IGNORECASE)
+ASKED = re.compile(
+    r"\b(?:did|do|does|should|shall)\s+(?:i|you|u|we|they|he|she)\s+(?:still\s+|just\s+)?$", re.IGNORECASE
+)
 NEGATION = re.compile(
     r"\w+n['’]t|(?:do|does|did|should|must|can|could|would|will)nt|cant|wont|donot|not|cannot|never|without|nor",
     re.IGNORECASE,
