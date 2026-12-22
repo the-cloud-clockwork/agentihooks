@@ -97,7 +97,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   service records, and ledger mappings held only in legacy keys. `--apply` deletes them and writes those mappings,
   keeping any record that changed since the scan and every legacy key, and adds the live service records to the
   store's `services` index. It prints counts only. Issuing a hub or controller service credential deletes the expired
-  records that index lists.
+  records that index lists, on Redis and on NATS alike.
 - `agentihooks hive remove <name>` reverses `hive create` in one run; the name may also be the member id. It runs
   its steps in order and prints each one: drain sets `draining=yes`, so placement puts no new agent or master there,
   sends every live agent on the hive one inbox order to hand off and reports the agents that did; member revokes the
