@@ -24,6 +24,7 @@ from nats.js.errors import APIError, NotFoundError
 
 from scripts.events import nats_batch, nats_payload, nats_replicas
 from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
 
 ATTEMPTS = 8
@@ -180,6 +181,7 @@ class Records:
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
         self._clock = (0.0, Moment())
+        self._direct = publishes(bus._config.credentials, DIRECT + self._stream)
 
     @property
     def bus(self) -> Any:
@@ -229,9 +231,10 @@ class Records:
 
     async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
         """The gate is asked for with every page, because an answer that holds nothing does not say how far its server
-        is. What an answer had no room for is asked for again."""
-        if len(keys) <= 1:
-            return await self._from_leader(keys), True
+        is. What an answer had no room for is asked for again. A login that may not ask for such an answer reads key by
+        key, so not of one moment."""
+        if len(keys) <= 1 or not self._direct:
+            return await self._from_leader(keys), len(keys) <= 1
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
             return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
@@ -322,10 +325,11 @@ class Records:
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
-        (found, upto, left), newest = await asyncio.gather(self._together(subjects), self._newest())
-        if upto >= newest and not left:
-            found.pop(self._prefix + beside, None)
-            return found
+        if self._direct:
+            (found, upto, left), newest = await asyncio.gather(self._together(subjects), self._newest())
+            if upto >= newest and not left:
+                found.pop(self._prefix + beside, None)
+                return found
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
             mark = found.pop(self._prefix + beside, None) if beside else None
