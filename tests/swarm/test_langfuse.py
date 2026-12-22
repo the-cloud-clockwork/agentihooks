@@ -295,11 +295,11 @@ def test_scheduled_breach_uses_execution_identity_and_persists_success_state(mon
     redis, summary, bindings, limits = recorded_case()
     registry_calls = []
 
-    def records(slug):
-        registry_calls.append(slug)
+    def newest(slug, names):
+        registry_calls.append((slug, names))
         return bindings
 
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=records))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=newest))
     monkeypatch.setenv("TZ", "EST5")
     time.tzset()
     try:
@@ -309,7 +309,7 @@ def test_scheduled_breach_uses_execution_identity_and_persists_success_state(mon
     finally:
         monkeypatch.undo()
         time.tzset()
-    assert registry_calls == ["rig-grade-swarm"]
+    assert registry_calls == [("rig-grade-swarm", [row["agent"] for row in summary["agents"]])]
     rows = standing.read(redis, "rig-grade-swarm")
     assert len(rows) == 2
     assert all(row["updated_at"] == 7200000 for row in rows.values())
