@@ -255,7 +255,8 @@ class Records:
         return [found[key] for key in keys], one
 
     async def _from_leader(self, keys: list[str]) -> list[Any]:
-        """The last message of each key as the stream's leader holds it, one request a key."""
+        """The last message of each key as the stream's leader holds it, one request a key. The first that fails ends the
+        others, which would go on asking a leader that does not answer."""
         gate = asyncio.Semaphore(READERS)
 
         async def last(key: str) -> Any:
@@ -267,7 +268,12 @@ class Records:
                         raise
                     return None
 
-        return list(await asyncio.gather(*(last(key) for key in keys)))
+        reads = [asyncio.ensure_future(last(key)) for key in keys]
+        try:
+            return list(await asyncio.gather(*reads))
+        finally:
+            for read in reads:
+                read.cancel()
 
     async def _newest(self) -> int:
         """The sequence of the last message the stream's leader stored."""
