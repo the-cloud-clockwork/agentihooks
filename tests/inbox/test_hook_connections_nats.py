@@ -17,6 +17,7 @@ from scripts.inbox import hook_records
 from scripts.swarm import hook_redis
 from scripts.swarm.hook_redis import client as hook_client
 from scripts.swarm.keyspace import ROOT
+from tests.events import nats_server
 from tests.events.nats_server import running
 
 CHECKOUT = Path(__file__).resolve().parents[2]
@@ -132,6 +133,55 @@ def test_every_way_to_the_store_shares_the_one_connection_of_a_hook(
     assert door.came - before == 1
     hook_records._opened.cache_clear()
     store._pooled_client.cache_clear()
+
+
+@pytest.fixture
+def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """A server that never greets a client which waits for the greeting before it starts TLS."""
+    cert, key, config = (tmp_path / name for name in ("cert.pem", "key.pem", "tls.conf"))
+    name = ("-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost")
+    made = ("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", *name)
+    subprocess.run([*made, "-keyout", key, "-out", cert], check=True, capture_output=True)
+    config.write_text(
+        f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\njetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
+        f'tls {{cert_file: "{cert}", key_file: "{key}", handshake_first: true}}\n'
+    )
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    server = nats_server.binary()
+    with (tmp_path / "tls.log").open("w") as log:
+        process = subprocess.Popen([server, "-c", str(config)], stdout=log, stderr=log)
+    try:
+        found = nats_server._wait_url(tmp_path / f"{Path(server).name}_{process.pid}.ports", process)
+        yield f"tls://localhost:{found.rpartition(':')[2]}"
+    finally:
+        process.terminate()
+        process.wait(10)
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_a_hook_starts_tls_without_waiting_for_the_servers_greeting(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.inbox.record_client import BUCKET, GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+
+    with pytest.raises(TimeoutError):
+        open_bus(BusConfig(backend="nats", url=tls_url, provision=False, scoped=True, connect_s=0.5))
+    bus = open_bus(BusConfig(backend="nats", url=tls_url, tls_first=True))
+    records = Answering(bus, BUCKET)
+    records.provision()
+    records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+    StoreClient(None, lambda: records).set("probe", "seen")
+    for name, value in settings(tls_url, tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(hook_redis, "client", hook_client)
+    monkeypatch.setattr(hook_redis, "_clients", {})
+    hook_records._opened.cache_clear()
+    assert hook_redis.client().get("probe") == "seen"
+    hook_records._opened.cache_clear()
+    bus.close()
 
 
 @pytest.mark.feature("hooks-follow-the-records")

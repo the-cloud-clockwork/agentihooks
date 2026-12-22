@@ -1,7 +1,7 @@
 {
   "id": "hooks-follow-the-records",
   "origin": "inventory",
-  "behaviour": "With the records switched on, a hook process, a worker's claim watch, the hive's clients, the operator's private store and the readers that go on without the swarm's keys read them where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim. One hook opens one connection at most, and after an outage, one in which the gate could not be read, hooks skip NATS for 15 seconds.",
+  "behaviour": "With the records switched on, a hook process, a worker's claim watch, the hive's clients, the operator's private store and the readers that go on without the swarm's keys read them where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim. One hook opens one connection at most, and after an outage, one in which the gate could not be read, hooks skip NATS for 15 seconds. Over TLS a hook starts the handshake at once and does not wait for the server's greeting.",
   "seam": "scripts.swarm.hook_redis.client, scripts.swarm.store.shared_client, hooks.context.claim_watch, scripts.hive.daemon.clients and publications.connect, over a real nats-server",
   "tests": [
     "tests/inbox/test_hook_records_nats.py::test_a_hook_process_reads_the_keys_on_nats_without_redis",
@@ -14,6 +14,7 @@
     "tests/inbox/test_hook_records_nats.py::test_the_hives_clients_follow_the_keys_when_switched_on",
     "tests/inbox/test_hook_connections_nats.py::test_a_hook_of_a_worker_opens_one_connection",
     "tests/inbox/test_hook_connections_nats.py::test_every_way_to_the_store_shares_the_one_connection_of_a_hook",
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_starts_tls_without_waiting_for_the_servers_greeting",
     "tests/inbox/test_hook_connections_nats.py::test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while",
     "tests/inbox/test_hook_connections_nats.py::test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats"
   ]
