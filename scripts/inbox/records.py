@@ -1,0 +1,336 @@
+"""Records of one JetStream key value bucket that several keys of change in one transaction.
+
+A step reads records, stages writes and commits them as one atomic batch (nats-server 2.12). Every record the step read,
+written or not, must still be at the revision it read, or nothing is stored and the step runs again on fresh reads. It
+is what WATCH, MULTI and EXEC are on Redis.
+"""
+
+import asyncio
+import json
+import re
+import time
+import uuid
+import zlib
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from itertools import batched
+from typing import Any
+
+from nats.errors import TimeoutError as BusTimeout
+from nats.js import api
+from nats.js.errors import APIError, NotFoundError
+
+from scripts.events import nats_batch, nats_payload
+from scripts.events.bus import StateConflict
+
+ATTEMPTS = 8
+BATCH_LIMIT = 1000
+READERS = 64
+COMMIT_S = 5.0
+DROPPED_LIFE_S = 3600
+CLOCK_S = 60.0
+STEP = "AgentiHooks-Step"
+LAST = "Nats-Expected-Last-Subject-Sequence"
+LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
+LIFE = "Nats-TTL"
+OPERATION = "KV-Operation"
+DELETE = "DEL"
+CHECKS = "_check"
+CHANGED = frozenset({10071, 10164})
+PLAIN = re.compile(r"[^A-Za-z0-9_-]")
+ESCAPED = re.compile(rb"=([0-9A-F]{2})")
+
+Message = tuple[str, bytes, dict[str, str]]
+
+
+@dataclass(frozen=True)
+class Record:
+    """value is None when no record is held; revision is then what a write must still find there."""
+
+    value: bytes | None
+    revision: int
+
+
+class TooLarge(ValueError):
+    """One step changes more records than one atomic batch may hold."""
+
+
+@dataclass(frozen=True)
+class Write:
+    value: bytes | None
+    life_s: int = 0
+    notes: Mapping[str, str] = field(default_factory=dict[str, str])
+
+
+@dataclass
+class Step:
+    records: "Records"
+    read: dict[str, Record] = field(default_factory=dict[str, Record])
+    writes: dict[str, Write] = field(default_factory=dict[str, Write])
+    unchecked: dict[str, Write] = field(default_factory=dict[str, Write])
+    fresh: dict[str, Write] = field(default_factory=dict[str, Write])
+    split: bool = False
+
+    def prefetch(self, keys: Iterable[str]) -> None:
+        """Read keys together; one that was read before keeps what was read first."""
+        if wanted := [key for key in dict.fromkeys(keys) if key not in self.read]:
+            self.read.update(self.records.many(wanted))
+
+    def parts(self, names: list[str]) -> dict[str, bytes]:
+        """Records read beside the checked one that names them; split says a reader has to check that one again."""
+        self.split = True
+        return {name: found.value for name, found in self.records.many(names).items() if found.value is not None}
+
+    def parts_under(self, root: str) -> dict[str, bytes]:
+        self.split = True
+        return {name: found.value for name, found in self.records.below(root).items() if found.value is not None}
+
+    def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
+        """Stage a record that is only written together with the checked record that names it."""
+        (self.fresh if fresh else self.unchecked)[name] = Write(value, 0 if value is not None else DROPPED_LIFE_S)
+
+    def get(self, key: str) -> bytes | None:
+        """The record as this step sees it: its own staged write, else what it read first."""
+        if key in self.writes:
+            return self.writes[key].value
+        if key not in self.read:
+            self.read[key] = self.records.get(key)
+        return self.read[key].value
+
+    def put(self, key: str, value: bytes, life_s: int = 0, notes: Mapping[str, str] | None = None) -> None:
+        """Stage a record; with life_s the server removes it that many seconds after the commit. notes are headers."""
+        self.get(key)
+        self.writes[key] = Write(value, life_s, notes or {})
+
+    def drop(self, key: str) -> None:
+        if self.get(key) is not None:
+            self.writes[key] = Write(None, DROPPED_LIFE_S)
+
+
+def _record(found: Any) -> Record:
+    if found is None:
+        return Record(None, 0)
+    dropped = (found.headers or {}).get(OPERATION)
+    return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
+
+
+def token(part: str) -> str:
+    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
+    if not part:
+        return "="
+    return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
+
+
+def key_of(*parts: str) -> str:
+    return ".".join(token(part) for part in parts)
+
+
+def parts_of(key: str) -> list[str]:
+    def plain(part: str) -> str:
+        return ESCAPED.sub(lambda found: bytes([int(found.group(1), 16)]), part.encode()).decode()
+
+    return ["" if part == "=" else plain(part) for part in key.split(".")]
+
+
+class Records:
+    def __init__(self, bus: Any, bucket: str) -> None:
+        self._bus = bus
+        self._stream = f"KV_{bucket}"
+        self._prefix = f"$KV.{bucket}."
+        self._clock = (0.0, float("-inf"))
+
+    @property
+    def bus(self) -> Any:
+        return self._bus
+
+    def provision(self, replicas: int = 1) -> None:
+        config = api.StreamConfig(
+            name=self._stream,
+            subjects=[f"{self._prefix}>"],
+            max_msgs_per_subject=1,
+            num_replicas=replicas,
+            discard=api.DiscardPolicy.NEW,
+            deny_delete=True,
+            allow_atomic=True,
+            allow_msg_ttl=True,
+        )
+        self._run(self._bus._js.add_stream(config))
+
+    def _run(self, call: Any) -> Any:
+        return self._bus._loop.run(call)
+
+    def get(self, key: str) -> Record:
+        """The record as the stream's leader holds it."""
+        return self.many([key])[key]
+
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        """Each of keys as the stream's leader holds it, READERS at a time."""
+        return {key: _record(found) for key, found in zip(keys, self._run(self._last_all(keys)))}
+
+    async def _last_all(self, keys: list[str]) -> list[Any]:
+        gate = asyncio.Semaphore(READERS)
+
+        async def last(key: str) -> Any:
+            async with gate:
+                try:
+                    return await self._bus._js.get_msg(self._stream, subject=self._prefix + key)
+                except NotFoundError:
+                    return None
+
+        return list(await asyncio.gather(*(last(key) for key in keys)))
+
+    def under(self, *parts: str) -> dict[str, Record]:
+        """Every record held below the key parts name, all of them for no part."""
+        return self.below(key_of(*parts))
+
+    def below(self, root: str) -> dict[str, Record]:
+        """Every record held below the stored name root, all of them for an empty one."""
+        wanted = f"{self._prefix}{root}.>" if root else f"{self._prefix}>"
+        found = self._run(nats_batch.last_per_subject(self._bus._js, self._stream, [wanted]))
+        return {
+            subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
+        }
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        """The headers of every record held below the stored name root."""
+        wanted = [f"{self._prefix}{root}.>"]
+        found = self._run(nats_batch.last_per_subject(self._bus._js, self._stream, wanted, headers_only=True))
+        return {
+            subject.removeprefix(self._prefix): last.headers
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None
+        }
+
+    def now_ms(self) -> int:
+        """The server's clock, so an end means the same moment on every host; its distance is measured each CLOCK_S."""
+        apart, read_at = self._clock
+        if time.monotonic() - read_at > CLOCK_S:
+            before = time.time()
+            served = self._run(self._served_at())
+            apart = served - (before + time.time()) / 2
+            self._clock = (apart, time.monotonic())
+        return int((time.time() + apart) * 1000)
+
+    async def _served_at(self) -> float:
+        answer = await self._bus._nc.request(f"$JS.API.STREAM.INFO.{self._stream}", b"", timeout=COMMIT_S)
+        found = json.loads(answer.data)
+        if error := found.get("error"):
+            raise APIError.from_error(error)
+        return datetime.fromisoformat(found["ts"]).timestamp()
+
+    def names(self, *parts: str) -> list[str]:
+        """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
+        root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
+        subjects = self._run(self._subjects(f"{root}>"))
+        checks = f"{self._prefix}{CHECKS}."
+        return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
+
+    async def _subjects(self, wanted: str) -> list[str]:
+        """The subjects of the stream that match wanted, page by page as the server lists them."""
+        found: list[str] = []
+        while True:
+            asked = json.dumps({"subjects_filter": wanted, "offset": len(found)}).encode()
+            answer = await self._bus._nc.request(f"$JS.API.STREAM.INFO.{self._stream}", asked, timeout=COMMIT_S)
+            page = json.loads(answer.data)
+            if error := page.get("error"):
+                raise APIError.from_error(error)
+            listed = page["state"].get("subjects") or {}
+            found += listed
+            if not listed or len(found) >= page.get("total", 0):
+                return found
+
+    def run[T](self, body: Callable[[Step], T]) -> T:
+        """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""
+        for _ in range(ATTEMPTS):
+            step = Step(self)
+            result = body(step)
+            try:
+                self.commit(step)
+            except StateConflict:
+                continue
+            return result
+        raise StateConflict(f"the records of {self._stream} kept changing")
+
+    def commit(self, step: Step) -> None:
+        """Store what step staged if every record it read is unchanged, else raise StateConflict and store nothing.
+
+        A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
+        of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
+        go in batches of their own first: nothing names them before this step is stored."""
+        if not step.writes:
+            return self.verify(step, list(step.read))
+        name, rest = uuid.uuid4().hex, {**step.writes, **step.unchecked}
+        if len(rest) > BATCH_LIMIT:
+            raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
+        if len(rest) + len(step.fresh) <= BATCH_LIMIT:
+            rest |= step.fresh
+        else:
+            for ahead in batched(step.fresh.items(), BATCH_LIMIT):
+                self._send([self._message(step, key, write, "") for key, write in ahead], uuid.uuid4().hex)
+        only_read = [key for key in step.read if key not in step.writes]
+        room = BATCH_LIMIT - len(rest)
+        self.verify(step, only_read[room:])
+        messages = [self._message(step, key, write, name) for key, write in rest.items()]
+        messages += self._checks(step, only_read[:room])
+        with self._settled(step, name):
+            self._send(messages, name)
+
+    def _send(self, messages: list[Message], name: str) -> None:
+        for subject, data, headers in messages:
+            nats_payload.validate(self._bus._nc, subject, data, headers)
+        self._run(self._publish(messages, name))
+
+    def verify(self, step: Step, keys: list[str]) -> None:
+        """Raise StateConflict unless each of keys is still at the revision step read."""
+        if any(found.revision != step.read[key].revision for key, found in self.many(keys).items()):
+            raise StateConflict(f"a record of {self._stream} changed meanwhile")
+
+    def _message(self, step: Step, key: str, write: Write, name: str) -> Message:
+        limit = self._bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
+        headers = {**write.notes}
+        if key in step.writes:
+            headers |= {STEP: name, LAST: str(step.read[key].revision)}
+        if write.life_s:
+            headers[LIFE] = f"{write.life_s}s"
+        if write.value is None:
+            headers[OPERATION] = DELETE
+        value = write.value or b""
+        if len(value) > limit:
+            value = nats_payload.COMPRESSED + zlib.compress(value)
+        return self._prefix + key, value, headers
+
+    def _checks(self, step: Step, only_read: list[str]) -> Iterator[Message]:
+        for number, key in enumerate(only_read):
+            headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
+            yield f"{self._prefix}{CHECKS}.{number}", b"", headers
+
+    async def _publish(self, messages: list[Message], name: str) -> None:
+        nc = self._bus._nc
+        for number, (subject, data, headers) in enumerate(messages, 1):
+            batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
+            if number == len(messages):
+                batch["Nats-Batch-Commit"] = "1"
+            elif number > 1:
+                await nc.publish(subject, data, headers=batch)
+                continue
+            answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
+            if answer.data and (error := json.loads(answer.data).get("error")):
+                raise APIError.from_error(error)
+
+    @contextmanager
+    def _settled(self, step: Step, name: str) -> Iterator[None]:
+        """A lost answer is settled by reading one written record back: it names the step that wrote it."""
+        try:
+            yield
+        except APIError as error:
+            if error.err_code in CHANGED:
+                raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
+            raise
+        except BusTimeout:
+            [found] = self._run(self._last_all([next(iter(step.writes))]))
+            if found is None or (found.headers or {}).get(STEP) != name:
+                raise

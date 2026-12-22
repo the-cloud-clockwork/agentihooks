@@ -1,0 +1,190 @@
+"""Runs Redis commands on the records of one bucket: each step sees its own changes and stores all of them or none."""
+
+import fnmatch
+import random
+import re
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from functools import partial
+from typing import Any
+
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError, WatchError
+from redis.exceptions import TimeoutError as RedisTimeout
+
+from scripts.events.bus import StateConflict
+from scripts.inbox import record_commands
+from scripts.inbox.record_layout import ENDS, HEADS, KIND, Parts, Table, View, head_of
+from scripts.inbox.records import Record, Records, Step, TooLarge, key_of, parts_of
+
+TRIES = 64
+PAUSE_S = 0.002
+LONGEST_PAUSE_S = 0.1
+STEP = "step"
+WILDCARD = re.compile(r"[*?\[]")
+
+Call = tuple[str, tuple[Any, ...], dict[str, Any]]
+
+
+@contextmanager
+def as_redis() -> Iterator[None]:
+    """A bus failure raised as the Redis error the callers already handle."""
+    from nats.errors import Error as BusError
+    from nats.errors import TimeoutError as BusTimeout
+
+    try:
+        yield
+    except BusTimeout as error:
+        raise RedisTimeout(f"nats did not answer: {error}") from error
+    except (BusError, RuntimeError, OSError) as error:
+        raise RedisConnectionError(f"nats is unreachable: {error}") from error
+
+
+class Answering(Records):
+    """Records whose bus failures are Redis errors."""
+
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        with as_redis():
+            return super().many(keys)
+
+    def below(self, root: str) -> dict[str, Record]:
+        with as_redis():
+            return super().below(root)
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        with as_redis():
+            return super().notes(root)
+
+    def now_ms(self) -> int:
+        with as_redis():
+            return super().now_ms()
+
+    def commit(self, step: Step) -> None:
+        with as_redis():
+            super().commit(step)
+
+
+class Commands:
+    """The Redis commands on one step: each sees the changes before it, and none is stored before the step ends."""
+
+    def __init__(self, view: View) -> None:
+        self._view = view
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        if name not in record_commands.COMMANDS:
+            raise AttributeError(name)
+        return partial(record_commands.COMMANDS[name], self._view)
+
+
+def _pause(attempt: int) -> None:
+    time.sleep(random.uniform(0, min(PAUSE_S * 2**attempt, LONGEST_PAUSE_S)))
+
+
+def _keys(calls: Iterable[Call]) -> list[str]:
+    """The keys calls name; a step names the ones it wants read together."""
+    return [
+        key
+        for name, args, kwargs in calls
+        for key in (args[1] if name == STEP else record_commands.keys_in(name, args, kwargs))
+    ]
+
+
+def _apply(view: View, calls: list[Call]) -> list[Any]:
+    return [
+        args[0](Commands(view)) if name == STEP else record_commands.COMMANDS[name](view, *args, **kwargs)
+        for name, args, kwargs in calls
+    ]
+
+
+class RecordStore:
+    def __init__(self, records: Records) -> None:
+        self.records = records
+
+    def step(self) -> Step:
+        return Step(self.records)
+
+    def watch(self, step: Step, keys: Iterable[str]) -> None:
+        step.prefetch(head_of(key) for key in keys)
+
+    def _view(self, step: Step, calls: list[Call]) -> View:
+        """What a step sees, with the heads of the keys and the members its calls name already read together."""
+        self.watch(step, _keys(calls))
+        view = View(step, self.records.now_ms())
+        wanted: list[tuple[Parts, dict[str, str]]] = []
+        for name, args, kwargs in calls:
+            if members := record_commands.members_in(name, args, kwargs):
+                body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
+                if isinstance(body, Table) and body.parts is not None:
+                    wanted.append((body.parts, body.parts.missing(body.part_of(member) for member in members)))
+        if names := [full for _, missing in wanted for full in missing]:
+            found = step.parts([*dict.fromkeys(names)])
+            for parts, missing in wanted:
+                parts.take(missing, found)
+        return view
+
+    def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
+        """The answers to calls that only read. Values read in parts, and every key of calls read together, are read
+        again when they changed meanwhile; a key that changed since watched raises WatchError."""
+        for attempt in range(TRIES):
+            step = self.step()
+            if watched is not None:
+                names = map(head_of, _keys(calls))
+                step.read.update({name: watched.read[name] for name in names if name in watched.read})
+            answers = _apply(self._view(step, calls), calls)
+            if not step.split and not (together and len(step.read) > 1):
+                return answers
+            try:
+                self.records.verify(step, list(step.read))
+                return answers
+            except StateConflict:
+                self._still(watched)
+            _pause(attempt)
+        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+
+    def transact(self, calls: list[Call], watched: Step | None = None) -> list[Any]:
+        for attempt in range(TRIES):
+            step = self.step()
+            if watched is not None:
+                step.read.update(watched.read)
+            view = self._view(step, calls)
+            answers = _apply(view, calls)
+            view.flush()
+            try:
+                self.records.commit(step)
+                return answers
+            except TooLarge as error:
+                raise ResponseError(str(error)) from error
+            except StateConflict:
+                self._still(watched)
+            _pause(attempt)
+        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+
+    def _still(self, watched: Step | None) -> None:
+        """Raise WatchError when a watched key is what changed."""
+        if watched is None:
+            return
+        try:
+            self.records.verify(watched, list(watched.read))
+        except StateConflict:
+            raise WatchError("Watched variable changed.") from None
+
+    def scan(self, pattern: str = "*", kind: str | None = None) -> list[str]:
+        """The keys that match a Redis glob pattern, of one type when kind names it."""
+        head = WILDCARD.split(pattern, maxsplit=1)[0]
+        if head == pattern:
+            [found] = self.read([("type", (pattern,), {})])
+            return [pattern] if found != "none" and kind in (None, found) else []
+        root = ".".join((HEADS, *(key_of(part) for part in head.split(":")[:-1])))
+        now, matches = self.records.now_ms(), re.compile(fnmatch.translate(pattern)).match
+        found_keys: list[str] = []
+        for name, notes in self.records.notes(root).items():
+            key = ":".join(parts_of(name)[1:])
+            if matches(key) and _lives(notes, now) and kind in (None, notes.get(KIND)):
+                found_keys.append(key)
+        return found_keys
+
+
+def _lives(notes: Mapping[str, str], now: int) -> bool:
+    ends = int(notes.get(ENDS) or 0)
+    return not ends or ends > now
