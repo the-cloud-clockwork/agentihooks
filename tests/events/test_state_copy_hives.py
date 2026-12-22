@@ -183,7 +183,8 @@ def test_a_login_only_nats_holds_never_stops_a_cutover_whose_list_does_not_add_t
     _member(redis, MEMBER, "credential")
     RedisStateStore(redis, "routing").create("settings", b"{}")
     target.write(LOGINS, "service.gone", b"{}")
-    every, switch = list(state.FLEET_BUCKETS), state.BUS_BUCKETS_ENV
+    every: list[str] = [*state.FLEET_BUCKETS]
+    switch = state.BUS_BUCKETS_ENV
 
     assert state_copy.cutover(every, redis, target, {switch: "routing"}, "") == 0
     assert f"{LOGINS}: not copied, this switch does not add it\n" in capsys.readouterr().out
