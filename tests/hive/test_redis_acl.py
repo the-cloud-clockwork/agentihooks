@@ -37,6 +37,19 @@ class Recorder:
     def acl_save(self, *args, **kwargs):
         self._record("acl_save", *args, **kwargs)
 
+    def acl_whoami(self):
+        self._record("acl_whoami")
+        return "swarm"
+
+    def acl_getuser(self, user):
+        self._record("acl_getuser", user)
+
+
+def test_a_login_whose_user_is_gone_has_no_keys():
+    client = Recorder()
+    assert redis_acl.own_keys(client) == []
+    assert client.calls == [("acl_whoami", (), {}), ("acl_getuser", ("swarm",), {})]
+
 
 def test_set_user_resets_the_user_with_its_hashed_password_and_grants():
     client = Recorder()
@@ -89,6 +102,7 @@ def test_a_real_user_is_created_and_dropped(client):
         lambda client: redis_acl.set_user(client, "u", "d", (), (), ()),
         lambda client: redis_acl.regrant(client, "u", (), (), ()),
         lambda client: redis_acl.drop(client, "u"),
+        redis_acl.own_keys,
         redis_acl.save,
     ],
 )
