@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1572 · 2026-12-22
+
+### 2026-12-23 · 9c6eb9188baf · direct commit · @Nestor Colt
+
+**Grade the lab scheduler grant under the API name of its account**
+
+This change fixes how the lab scheduler grant is evaluated by grading it against the API name tied to its actual account rather than a generic or mismatched identifier. Previously, grants could be checked against the wrong reference, risking incorrect permission results or failed validations. Now the grading logic correctly resolves and uses the account's own API name, ensuring the scheduler's access rights are assessed accurately and consistently, reducing the chance of misconfigured permissions slipping through unnoticed in production.
+
+### 2026-12-22 · 6332f8235e14 · direct commit · @Nestor Colt
+
+**Keep the database guard with the feature suite, whose pull request selection reads that folder**
+
+This change relocates the database guard so it lives alongside the feature test suite, since the pull request selection logic reads directly from that folder to decide what runs. Previously the guard sat elsewhere, risking it being skipped or mismatched when selections were made. Keeping it co-located ensures the guard is reliably picked up and applied whenever feature tests run, preventing accidental test runs against unprotected or production databases.
+
+### 2026-12-22 · 0d933f912148 · direct commit · @Nestor Colt
+
+**Move the refocus and plan decision state folders into the test home**
+
+I've moved the refocus and plan decision state folders into the test home directory. This keeps test-generated state files isolated from the real working environment, preventing test runs from accidentally reading or overwriting actual user data. It makes tests more reliable and reduces the risk of cross-contamination between test and production state, especially when running the test suite repeatedly or in parallel.
+
+### 2026-12-22 · a55f28554f21 · direct commit · @Nestor Colt
+
+**Take a time that only describes a behaviour for no time limit**
+
+This change updates how we represent "no time limit" so that it's expressed through a distinct, explicit value rather than relying on special-case numbers or ambiguous zero/null states that only described behavior by convention. It touches five files, mainly adjusting the relevant time-handling logic and its callers, plus added tests covering the new behavior. This matters because it removes a source of subtle bugs where "no limit" could be misread as "immediate" or "undefined," making the intent clearer in code and safer for anyone extending or reviewing this logic later.
+
+### 2026-12-22 · c6b749944d57 · direct commit · @Nestor Colt
+
+**Keep test runs and scratch folders out of the shared ledger**
+
+This change adds ignore rules so temporary test runs and scratch/working folders no longer get tracked in the shared project ledger. Previously, every test execution or throwaway directory risked cluttering version history and syncing noise into the repository, making it harder to spot meaningful changes. By explicitly excluding these paths, the project stays cleaner, diffs remain focused on real code changes, and contributors avoid accidentally committing disposable files that have no lasting value to the codebase.
+
 ## v2.17.1571 · 2026-12-22
 
 ### 2026-12-22 · a9f9b00c903c · direct commit · @Nestor Colt
