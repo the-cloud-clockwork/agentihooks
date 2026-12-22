@@ -1522,7 +1522,6 @@
   "tests/swarm_ledger/test_ledger_alerts.py": 3,
   "tests/swarm_ledger/test_ledger_answer.py": 2,
   "tests/swarm_ledger/test_ledger_authority.py": 26,
-  "tests/swarm_ledger/test_ledger_bin.py": 5,
   "tests/swarm_ledger/test_ledger_ca.py": 1,
   "tests/swarm_ledger/test_ledger_closed.py": 7,
   "tests/swarm_ledger/test_ledger_complexity.py": 1,
