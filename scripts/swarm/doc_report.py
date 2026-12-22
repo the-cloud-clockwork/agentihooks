@@ -3,6 +3,7 @@
 import hashlib
 import os
 from datetime import UTC, datetime
+from typing import Any
 
 from scripts.inbox.store import CLOSED_LIFE_S, DuplicateItem, InboxError, InboxStore, replied
 
@@ -88,8 +89,8 @@ def _answer(inbox: InboxStore, item) -> str | None:
     return detail
 
 
-def _settle(inbox: InboxStore, ledger, slug: str, task: dict, at_ms: int) -> str:
-    record = task[FIELD]
+def _settle(inbox: InboxStore, ledger: Any, slug: str, task: dict[str, Any], at_ms: int) -> str:
+    record: dict[str, Any] = task[FIELD]
     if record.get("acked_at"):
         return ""
     try:
