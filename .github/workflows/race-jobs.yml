@@ -11,11 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - run: 'echo "marker=1 graded=${{ github.sha }} file=${{ job.workflow_sha }}"; sleep 45'
+      - run: 'echo "marker=2 graded=${{ github.sha }} file=${{ job.workflow_sha }}"; sleep 45'
 
   second:
     needs: first
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - run: 'echo "marker=1 graded=${{ github.sha }} file=${{ job.workflow_sha }}"'
+      - run: 'echo "marker=2 graded=${{ github.sha }} file=${{ job.workflow_sha }}"'
