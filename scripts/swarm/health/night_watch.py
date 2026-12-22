@@ -8,13 +8,14 @@ import sys
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.gates import modes
 from scripts.gates.base import Who
 from scripts.gates.enforcement import NIGHT_WATCH
 from scripts.hive import placement_waits
 from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
+from scripts.inbox.record_step import Script, step
 from scripts.swarm import capacity, lease, master_start, operator_email, redis_budget, tick_master, timing
 from scripts.swarm.health import merge_stall, spawn_stall
 from scripts.swarm.health.findings import MINUTE_MS, Finding
@@ -22,6 +23,9 @@ from scripts.swarm.store import MASTER
 from scripts.swarm_v2 import front_door
 from scripts.tick import cpu_worker
 from scripts.tick.deadline import Deadline
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 KEY = "night-watch"
 SENDER = "swarm"
@@ -62,6 +66,18 @@ class Watch:
 
 CAS = "if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end redis.call('SET', KEYS[1], ARGV[2]) return 1"
 STALE = "night watch skipped a stale worker decision"
+
+
+def swapped(client: Any, key: str, expected: str, value: str) -> bool:
+    """Store value while key still holds expected, where a missing key reads as empty; whether it did."""
+
+    def body(commands: "Commands") -> int:
+        if (commands.get(key) or "") != expected:
+            return 0
+        commands.set(key, value)
+        return 1
+
+    return bool(step(client, body, Script(CAS, (key,), (expected, value))))
 
 
 @dataclass(frozen=True)
@@ -191,7 +207,7 @@ def apply(
     state["generation"] = decision["generation"] + 1
     reserved = json.dumps(state)
     key = watch.store.key(watch.slug, KEY)
-    if not watch.store.redis.eval(CAS, 1, key, expected or "", reserved):
+    if not swapped(watch.store.redis, key, expected or "", reserved):
         return [STALE]
     token = CURRENT.set(Application(watch, observed, reserved, deadline))
     actions, respawned = [], False
@@ -207,7 +223,7 @@ def apply(
             respawned = respawned or action[0] == "respawn"
     finally:
         CURRENT.reset(token)
-        watch.store.redis.eval(CAS, 1, key, reserved, json.dumps(state))
+        swapped(watch.store.redis, key, reserved, json.dumps(state))
     return actions
 
 
@@ -247,7 +263,7 @@ def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
             return wait
         state[respawn_key(seat)] = [*recent, now_ms]
         state["generation"] = state.get("generation", 0) + 1
-        if store.redis.eval(CAS, 1, key, raw or "", json.dumps(state)):
+        if swapped(store.redis, key, raw or "", json.dumps(state)):
             return 0
     return now_ms + REVIVE_GAP_MS
 
@@ -277,7 +293,7 @@ def run(watch: Watch) -> list[str]:
         if marks is not None:
             marks.update(at=watch.now_ms, generation=marks.get("generation", 0) + 1)
             try:
-                client.eval(CAS, 1, watch.store.key(watch.slug, KEY), expected or "", json.dumps(marks))
+                swapped(client, watch.store.key(watch.slug, KEY), expected or "", json.dumps(marks))
             except RedisError as failed:
                 budget.why = budget.why or f"Redis failed: {failed}"
     except cpu_worker.WorkerError as exc:
