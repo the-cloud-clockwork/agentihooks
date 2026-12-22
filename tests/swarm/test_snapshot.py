@@ -348,7 +348,7 @@ def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:
     """A fake Redis client that appends the keys and set checks of every DUMP_KEYS script it runs to calls."""
     import fakeredis
 
-    from scripts.swarm.store_steps import DUMP_KEYS
+    from scripts.swarm.store import DUMP_KEYS
 
     class Recording(fakeredis.FakeRedis):
         def execute_command(self, *args: object, **options: object) -> object:

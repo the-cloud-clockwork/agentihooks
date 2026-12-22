@@ -10,13 +10,17 @@ def _batches(
     yield from groups
 
 
-def dump_keys(client: Any, keys: list[str], pairs: list[tuple[str, list[str]]]) -> Any:
-    return client, keys, pairs
+def Script(text: str, keys: tuple[str, ...], args: tuple[Any, ...]) -> Any:
+    return text, keys, args
+
+
+def step(client: Any, body: Any, script: Any) -> Any:
+    return client, body, script
 
 
 def _dump_batch(redis: Any, keys: list[str], sets: dict[str, list[str]]) -> Any:
     # ok: snapshot-dump-unbatched-eval
-    return dump_keys(redis, keys, [*sets.items()])
+    return step(redis, None, Script(DUMP_KEYS, (*keys, *sets), (len(keys),)))
 
 
 def _dump(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]) -> list[Any]:
@@ -42,7 +46,7 @@ def whole_dump(redis: Any, keys: list[str]) -> Any:
 
 def whole_step(redis: Any, keys: list[str]) -> Any:
     # ruleid: snapshot-dump-unbatched-eval
-    return dump_keys(redis, keys, [])
+    return step(redis, None, Script(DUMP_KEYS, tuple(keys), (len(keys),)))
 
 
 def registered_dump(redis: Any, keys: list[str]) -> Any:
