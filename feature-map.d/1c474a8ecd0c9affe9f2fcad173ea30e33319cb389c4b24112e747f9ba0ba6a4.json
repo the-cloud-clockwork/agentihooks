@@ -2,7 +2,7 @@
   "id": "master-login-expiry-warning",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-login-expires-after-login",
-  "behaviour": "Each stored master login that ends within three days, or that the provider refuses to refresh, gives one message to the slave seat and one mail to the operator per login and end date, checked at every start of a master or its slave and once a day, with a refused mail or message tried again and nothing done where no login is stored.",
+  "behaviour": "Each stored master login that ends within three days, or that the provider refuses to refresh, gives one message to the slave seat and one mail to the operator per login and end date, checked at every start of a master or its slave and once a day; the refresh call never locks a slot, a login of which OpenBao holds a later copy is left alone, a refused mail or message is tried again and nothing is done where no login is stored.",
   "seam": "hooks.lifecycle.login_warning_kick.kick; scripts.routing.login_expiry.warn_ahead",
   "tests": [
     "tests/routing/test_login_warning.py::test_a_login_ending_within_three_days_warns_the_slave_and_the_operator_once",
@@ -10,6 +10,9 @@
     "tests/routing/test_login_warning.py::test_a_refused_refresh_warns_once_and_the_login_is_tried_last",
     "tests/routing/test_login_warning.py::test_a_login_that_failed_a_launch_is_asked_at_the_next_start",
     "tests/routing/test_login_warning.py::test_a_daily_check_refreshes_a_free_login_and_leaves_a_held_one_to_its_master",
+    "tests/routing/test_login_warning.py::test_the_refresh_call_leaves_every_slot_unlocked_and_shares_its_home_with_a_launch",
+    "tests/routing/test_login_warning.py::test_a_login_another_computer_uses_is_neither_asked_nor_announced",
+    "tests/routing/test_login_warning.py::test_an_unreadable_record_keeps_the_date_warning_and_asks_nothing",
     "tests/routing/test_login_warning.py::test_a_refused_mail_and_an_undelivered_message_are_each_tried_again",
     "tests/routing/test_login_warning.py::test_a_message_already_in_the_inbox_counts_as_delivered",
     "tests/routing/test_login_warning.py::test_no_stored_login_warns_nobody",

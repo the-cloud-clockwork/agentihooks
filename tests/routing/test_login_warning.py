@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import time
@@ -125,6 +126,57 @@ def test_a_daily_check_refreshes_a_free_login_and_leaves_a_held_one_to_its_maste
     assert kept == [str(login.home(2))]
     sent[0].assert_not_called()
     sent[1].assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_the_refresh_call_leaves_every_slot_unlocked_and_shares_its_home_with_a_launch(
+    sent: tuple[Mock, Mock], asked: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launched = {"master@a1b2c3-2": os.getppid()}
+    monkeypatch.setenv(login.SLOT_ENV, "2")
+    _stored(2, 10)
+
+    def hanging(environ: dict[str, str], account: str) -> bool:
+        with (login.root(2) / login.LOCK).open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        login.prune_all()
+        assert login.holders(login.root(2)) == {login.CHECK: os.getpid()}
+        login.claim(*next(iter(launched.items())))
+        return False
+
+    asked.side_effect = hanging
+    login_expiry.warn_ahead(True)
+    asked.assert_called_once()
+    assert login.holders(login.root(2)) == launched
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+@pytest.mark.parametrize("later", [{"epoch": "9", "generation": "1"}, {"epoch": "0", "generation": "2"}])
+@pytest.mark.parametrize("days", [1, 10])
+def test_a_login_another_computer_uses_is_neither_asked_nor_announced(
+    sent: tuple[Mock, Mock], asked: Mock, monkeypatch: pytest.MonkeyPatch, later: dict[str, str], days: float
+) -> None:
+    monkeypatch.setattr(login.openbao_kv, "from_env", Mock(return_value="bao"))
+    monkeypatch.setattr(login.openbao_kv, "read", Mock(return_value=(later, 1)))
+    asked.return_value = True
+    _stored(2, days)
+    login_expiry.warn_ahead(True)
+    asked.assert_not_called()
+    sent[0].assert_not_called()
+    sent[1].assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_an_unreadable_record_keeps_the_date_warning_and_asks_nothing(
+    sent: tuple[Mock, Mock], asked: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login.openbao_kv, "from_env", Mock(return_value="bao"))
+    monkeypatch.setattr(login.openbao_kv, "read", Mock(side_effect=login.openbao_kv.OpenBaoError("sealed")))
+    _stored(2, 1)
+    _stored(3, 10)
+    login_expiry.warn_ahead(True)
+    asked.assert_not_called()
+    sent[0].assert_called_once()
 
 
 @pytest.mark.feature("master-login-expiry-warning")
