@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1544 · 2026-12-22
+
+### 2026-12-22 · 956553fb9212 · direct commit · @Nestor Colt
+
+**Run fifteen more jobs through the protected executor: nine focused proof jobs, both swarm image jobs, both worker image jobs, the worker base copy and the dev test count record.**
+
+This change routes fifteen additional jobs—nine focused proof tasks, both swarm image builds, both worker image builds, the worker base copy, and the dev test count recording—through the protected executor instead of running them unguarded. Doing so ensures these steps benefit from the same safeguards (retries, failure handling, consistent logging, and resource limits) already applied elsewhere, reducing the chance of silent failures or inconsistent behavior across the build and test pipeline, and making the overall process more reliable and easier to diagnose when something goes wrong.
+
 ## v2.17.1543 · 2026-12-22
 
 ### 2026-12-22 · 304f8e1ba9c9 · direct commit · @Nestor Colt
