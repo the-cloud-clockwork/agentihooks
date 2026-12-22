@@ -1163,7 +1163,7 @@ def test_only_the_jobs_running_recorded_tests_decide_a_collection_change(edit, e
     import yaml
 
     old = yaml.safe_dump({"jobs": UNIT_JOBS})
-    jobs = plan.COLLECTING_JOBS[plan.TEST_WORKFLOW]
+    jobs = plan.COLLECTING_JOBS[plan.TESTS_WORKFLOWS[0]]
     assert plan.collection_changed(old, yaml.safe_dump(edit), jobs) is expected
     assert plan.collection_changed(old, old, jobs) is False
     assert plan.collection_changed(old, "jobs: [", jobs) is True
@@ -1172,7 +1172,7 @@ def test_only_the_jobs_running_recorded_tests_decide_a_collection_change(edit, e
         plan.collection_changed(unit_only, yaml.safe_dump({"jobs": {"unit": UNIT_JOBS["unit"], "lint": {}}}), jobs)
         is False
     )
-    assert list(plan.COLLECTING_JOBS) == [plan.TEST_WORKFLOW]
+    assert tuple(plan.COLLECTING_JOBS) == plan.TESTS_WORKFLOWS
 
 
 @pytest.mark.parametrize(

@@ -9,9 +9,7 @@ from pathlib import Path
 from typing import IO, Any, cast
 from urllib.parse import quote
 
-import yaml
-
-from scripts import ci_jobs
+from scripts import ci_jobs, ci_tests_file
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
@@ -298,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     minutes = args.grace_minutes
     if minutes is None:
         minutes = 0 if args.cluster else GRACE_MINUTES
-    workflow = yaml.safe_load((WORKFLOWS / args.workflow).read_text())
+    workflow = ci_tests_file.load(Path("."), args.workflow)
     grace = timedelta(minutes=minutes)
     runs = [run_state(args.repo, run_id) for run_id in args.run_id] or open_runs(args.repo, args.workflow)
     reports, suspects = cast(list[dict[str, Any]], []), cast(list[dict[str, Any]], [])

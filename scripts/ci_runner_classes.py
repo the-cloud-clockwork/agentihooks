@@ -90,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         if path.suffix in (".yml", ".yaml")
     }
     policy = json.loads(Path(ACTORS).read_text())
+    from scripts import ci_tests_file
+
+    workflows = ci_tests_file.view(workflows, policy)
     problems = check(workflows, json.loads((args.root / TABLE).read_text()), policy)
     jobs = sum(len(workflow.get("jobs") or {}) for workflow in workflows.values())
     print(f"Runner classes: {len(workflows)} workflows, {jobs} jobs, {len(problems)} problems")
