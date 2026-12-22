@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -280,6 +281,21 @@ def test_the_watched_master_reopens_its_closed_doctor_as_itself(env, monkeypatch
     assert doctor.main([WATCHED, "start", *QUOTED]) == 0, capsys.readouterr().err
     assert not state(DOCTOR)["closed_at"]
     assert state(DOCTOR)["_meta"]["stamps"]["closed_at"]["by"] == MASTER
+
+
+@pytest.mark.feature("ledger-life-restore")
+def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
+    env: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    store, _, _ = env
+    assert doctor.main([WATCHED, "start"]) == 0
+    store.update(DOCTOR, state="stopped")
+    assert bin_storage.archive(DOCTOR) is True
+    assert doctor.main([WATCHED, "start"]) == 0, capsys.readouterr().err
+    assert bin_storage.marks().where(DOCTOR) == "home"
+    assert store.config(DOCTOR).state == "running"
 
 
 def test_the_watched_master_stops_its_doctor_as_itself(env, pinned_master, capsys):

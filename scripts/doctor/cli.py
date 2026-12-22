@@ -219,7 +219,7 @@ def cmd_start(store: RedisStore, args: Namespace) -> None:
         store.update(doctor, **caps, caps_pinned=True)
     _pair(store, slug, doctor)
     loop.reset(store, doctor)
-    if ledger.closed(doctor):
+    if ledger.binned(doctor) or ledger.closed(doctor):
         swarm.cmd_reopen(store, Namespace(slug=doctor, name=_name(), tick=_no_tick))
         print(ledger_link.page_line(doctor))
     else:
