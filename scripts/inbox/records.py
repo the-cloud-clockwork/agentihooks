@@ -184,6 +184,7 @@ def parts_of(key: str) -> list[str]:
 class Records:
     def __init__(self, bus: Any, bucket: str) -> None:
         self._bus = bus
+        self.bucket = bucket
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
         self._clock = (0.0, Moment())
@@ -210,7 +211,7 @@ class Records:
         try:
             return self._bus._loop.run(call)
         except BusTimeout as error:
-            if refusal := self._bus._refusals.naming(self._stream.removeprefix("KV_"), since):
+            if refusal := self._bus._refusals.naming(self.bucket, since):
                 raise StateRefused(refusal) from error
             raise
 
@@ -356,6 +357,18 @@ class Records:
             if last is not None:
                 found[subject] = nats_batch.Last(b"", last.headers or {}, last.seq)
         return found
+
+    def written(self, names: list[str]) -> dict[str, int]:
+        """When each part of names that is held was written, read without its value."""
+        subjects = [self._prefix + name for name in names]
+        found: dict[str, nats_batch.Last] = self._run(
+            nats_batch.last_per_subject(self._bus._js, self._stream, subjects, headers_only=True, paced=True)
+        )
+        return {
+            subject.removeprefix(self._prefix): int(last.headers.get(WRITTEN) or 0)
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None
+        }
 
     def now_ms(self) -> int:
         """The server's clock, so an end means the same moment on every host. Its distance from the boot clock, which no

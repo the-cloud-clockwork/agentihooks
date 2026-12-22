@@ -1,0 +1,237 @@
+"""The sweep of old parts on a real server: only while the gate says NATS, never a part in use, some at a time."""
+
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from scripts.events.bus import StateConflict
+from scripts.events.config import BusConfig
+from scripts.events.factory import open_bus
+from scripts.events.record_names import LOGIN_BUCKET
+from scripts.inbox import record_sweep
+from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreClient
+from scripts.inbox.record_layout import PARTS
+from scripts.inbox.record_store import Answering, RecordStore
+from scripts.inbox.record_sweep import Sweeper, Swept
+from tests.events.nats_server import running
+
+pytestmark = [pytest.mark.xdist_group("nats-inbox"), pytest.mark.feature("swarm-record-sweep")]
+MOVING_BACK = f"{HELD} {ON_RECORDS} a-move"
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with running(tmp_path_factory.mktemp("sweep") / "nats") as found:
+        yield found
+
+
+@pytest.fixture
+def bus(url: str) -> Iterator[Any]:
+    opened = open_bus(BusConfig(backend="nats", url=url))
+    yield opened
+    opened.close()
+
+
+@pytest.fixture
+def records(bus: Any, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Answering:
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
+    found = Answering(bus, f"swarm-{abs(hash(request.node.name))}")
+    found.provision()
+    gate(found, ON_RECORDS)
+    return found
+
+
+def gate(records: Answering, side: str) -> None:
+    records.run(lambda step: step.put(GATE, side.encode()))
+
+
+def leave_parts(records: Answering, *keys: str) -> None:
+    """500 parts of each key that no key uses any more."""
+    store = RecordStore(records)
+    for key in keys:
+        store.transact([("hset", (key,), {"mapping": {f"f{number}": "v" for number in range(500)}})])
+        store.transact([("delete", (key,), {})])
+
+
+@pytest.mark.parametrize("side", [ON_REDIS, MOVING_BACK, f"{HELD} {ON_REDIS} a-move"])
+def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, side: str) -> None:
+    leave_parts(records, "old")
+    gate(records, side)
+    assert Sweeper(records).sweep() is None
+    assert len(records.under(PARTS)) == 500
+
+
+@pytest.mark.parametrize(
+    ("name", "call"),
+    [pytest.param("written", 2, id="between two steps"), pytest.param("now_ms", 102, id="inside the second step")],
+)
+def test_a_gate_that_is_held_during_a_sweep_stops_it(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, name: str, call: int
+) -> None:
+    leave_parts(records, "old")
+    monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 100)
+    real, calls = getattr(records, name), list[int]()
+
+    def holding(*args: Any) -> Any:
+        calls.append(1)
+        found = real(*args)
+        if len(calls) == call:
+            gate(records, MOVING_BACK)
+        return found
+
+    monkeypatch.setattr(records, name, holding)
+    sweeper = Sweeper(records)
+    assert sweeper.sweep() == Swept(200, 100, True)
+    assert len(records.under(PARTS)) == 400
+    assert sweeper.sweep() is None
+    gate(records, ON_RECORDS)
+    assert sweeper.sweep() == Swept(500, 400, False)
+    assert records.under(PARTS) == {}
+
+
+def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering) -> None:
+    client, done = StoreClient(None, lambda: records), threading.Event()
+    value: dict[str, str] = {}
+
+    def sweeping() -> int:
+        sweeper, gone = Sweeper(records), 0
+        while not done.is_set():
+            found = sweeper.sweep()
+            gone += found.gone if found else 0
+        return gone
+
+    with ThreadPoolExecutor(1) as pool:
+        swept = pool.submit(sweeping)
+        try:
+            for turn in range(12):
+                value = {f"f{number}": f"{turn}-{number}" for number in range(1200)}
+                with client.pipeline() as pipe:
+                    pipe.delete("big")
+                    pipe.hset("big", mapping=value)
+                    pipe.execute()
+                assert client.hgetall("big") == value
+        finally:
+            done.set()
+    assert swept.result() > 1200
+    Sweeper(records).sweep()
+    assert client.hgetall("big") == value and len(records.under(PARTS)) == 1200
+
+
+def test_a_bucket_whose_gate_is_in_another_one_follows_that_gate(bus: Any, records: Answering) -> None:
+    logins = Answering(bus, f"{records.bucket}-logins")
+    assert Sweeper(logins, records).sweep() is None and Sweeper(logins).sweep() is None
+    logins.provision()
+    leave_parts(logins, "old")
+    gate(records, MOVING_BACK)
+    assert Sweeper(logins, records).sweep() is None
+    gate(records, ON_RECORDS)
+    assert Sweeper(logins, records).sweep() == Swept(500, 500, False)
+
+
+def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_parts(records, "a", "b", "c")
+    monkeypatch.setattr(record_sweep, "KEYS_AT_ONCE", 1)
+    sweeper = Sweeper(records)
+    assert sweeper.sweep(lambda: False) == Swept(0, 0, True)
+    monkeypatch.setattr(record_sweep, "LONGEST_S", -1.0)
+    assert sweeper.sweep() == Swept(0, 0, True)
+    monkeypatch.setattr(record_sweep, "LONGEST_S", 20.0)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
+    allowed = iter([True, True, True, False])
+    assert sweeper.sweep(lambda: next(allowed)) == Swept(750, 0, True)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
+    assert sweeper.sweep() == Swept(1000, 1000, False)
+    monkeypatch.setattr(record_sweep, "MOST", 200)
+    assert sweeper.sweep() == Swept(250, 250, True)
+
+
+def test_a_key_that_keeps_changing_is_left_for_the_next_call(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_parts(records, "a", "b")
+    run, calls = records.run, list[int]()
+
+    def busy(body: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise StateConflict("kept changing")
+        return run(body)
+
+    monkeypatch.setattr(records, "run", busy)
+    sweeper = Sweeper(records)
+    assert sweeper.sweep() == Swept(1000, 750, False)
+    assert sweeper.sweep() == Swept(1000, 250, False)
+
+
+def test_a_server_that_does_not_answer_is_an_error(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
+    def gone(key: str) -> Any:
+        raise RedisConnectionError("nats is unreachable")
+
+    monkeypatch.setattr(records, "get", gone)
+    with pytest.raises(RedisConnectionError, match="unreachable"):
+        Sweeper(records).sweep()
+
+
+def test_each_call_logs_one_line_and_none_for_a_bucket_it_passes_over(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leave_parts(records, "old")
+    monkeypatch.setattr(record_sweep, "MOST", 250)
+    sweeper = Sweeper(records)
+    sweeper.report()
+    sweeper.report()
+    gate(records, ON_REDIS)
+    sweeper.report()
+    assert capsys.readouterr().out.splitlines() == [
+        f"record sweep: {records.bucket} looked at 250, removed 250, more waiting",
+        f"record sweep: {records.bucket} looked at 500, removed 250, none waiting",
+    ]
+
+
+def test_a_sweep_that_fails_is_logged_and_the_next_bucket_is_still_swept(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def down(key: str) -> Any:
+        raise RedisConnectionError("nats is unreachable")
+
+    leave_parts(records, "old")
+    broken = Answering(records.bus, "broken")
+    monkeypatch.setattr(broken, "get", down)
+    record_sweep.Sweeps(lambda: [Sweeper(broken), Sweeper(records)]).run()
+    said = capsys.readouterr()
+    assert said.err == "record sweep: broken failed: nats is unreachable\n"
+    assert records.under(PARTS) == {} and "removed 500" in said.out
+
+
+def test_the_buckets_are_opened_again_until_nats_answers(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leave_parts(records, "old")
+    monkeypatch.setattr(record_sweep, "EVERY_S", 0.0)
+    monkeypatch.setattr(record_sweep, "open_records", lambda: records)
+    stop, opened = threading.Event(), list[int]()
+
+    def open_them() -> list[Sweeper]:
+        opened.append(1)
+        if len(opened) == 1:
+            raise OSError("no route")
+        stop.set()
+        return record_sweep.hub_sweepers()
+
+    record_sweep.Sweeps(open_them).keep_running(stop)
+    assert capsys.readouterr().err == "record sweep: nats is unreachable: no route\n"
+    assert opened == [1, 1] and records.under(PARTS) == {}
+
+
+def test_the_login_bucket_follows_the_gate_of_the_swarms_keys(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_sweep, "open_records", lambda: records)
+    [sweeper] = record_sweep.login_sweepers()
+    assert (sweeper.records.bucket, sweeper.gate) == (LOGIN_BUCKET, records)

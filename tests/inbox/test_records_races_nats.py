@@ -17,7 +17,7 @@ from redis.exceptions import TimeoutError as RedisTimeout
 from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox import record_client, record_store
+from scripts.inbox import record_client, record_sweep
 from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
@@ -195,8 +195,8 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, moment: str
 ) -> None:
     monkeypatch.setattr(records_module, "BATCH_LIMIT", 50)
-    monkeypatch.setattr(record_store, "SWEPT_AT_ONCE", 20)
-    monkeypatch.setattr(record_store, "UNNAMED_MS", -1)
+    monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 20)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     firsts: Callable[[Any], dict[str, Record]] = records._firsts
     swept: list[int] = []
 
@@ -204,7 +204,8 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
         found = firsts(step) if moment == "after the check" else None
         if not swept:
             swept.append(0)
-            swept[0] = record_store.sweep(records)
+            pass_ = record_sweep.Sweeper(records).sweep()
+            swept[0] = pass_.gone if pass_ else -1
         return firsts(step) if found is None else found
 
     monkeypatch.setattr(records, "_firsts", slept)

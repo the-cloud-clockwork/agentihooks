@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -393,8 +394,21 @@ def _serve(args: argparse.Namespace) -> int:
     )
     scheme = "https" if tls else "http"
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
+    _sweep_logins()
     httpd.serve_forever()
     return 0
+
+
+def _sweep_logins() -> None:
+    """Sweep the login records in a thread, since no other login may write them; the endpoint runs once."""
+    from scripts.events.config import BusConfig
+
+    if BusConfig.from_environ().backend != "nats":
+        return
+    from scripts.inbox import record_sweep
+
+    sweeps = record_sweep.Sweeps(record_sweep.login_sweepers)
+    threading.Thread(target=sweeps.keep_running, args=(threading.Event(),), name="record-sweep", daemon=True).start()
 
 
 def _open_hive_buckets(signer: "Signer | None") -> None:
