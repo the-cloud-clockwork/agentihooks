@@ -311,7 +311,7 @@ def on_session_start(payload: dict) -> None:
     from hooks.context import keep_going, operator_mode
 
     operator_mode.reset(payload)
-    keep_going.compacted(payload)
+    keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     seat_notes.forget(session_id)
     _run_start_conditions(payload)
     try:
