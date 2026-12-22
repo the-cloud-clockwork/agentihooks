@@ -255,6 +255,15 @@ class TestLocalOnlyListing:
         assert conditions._git_reason(kept) == "no default branch on origin"
 
     @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_pushed_condition_is_listed_when_git_cannot_run(
+        self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        found = conditions.inventory(pushed_bundle.parent)
+        assert conditions.local_only(found) == []
+        monkeypatch.setenv("PATH", str(pushed_bundle / "profiles"))
+        assert [e["reason"] for e in conditions.local_only(found)] == ["not in a git checkout"]
+
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_pushed_shared_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
         shared = pushed_bundle.parent / "shared"
         path = _write(shared / ".claude" / "conditions", "pre-bash-shared.sh")

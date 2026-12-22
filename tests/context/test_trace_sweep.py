@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -150,6 +151,16 @@ def test_a_planted_directive_is_found_in_every_layer(layers):
         ("broadcast", "bc-op", "clear"),
         ("brain", "operator-intent", "followup"),
     }
+
+
+def test_a_note_or_a_folder_beside_the_conditions_is_no_hit(layers: dict[str, Path]) -> None:
+    folder = layers["loose_condition"].parent
+    (folder / "README.md").write_text(TEXT)
+    (folder / "pre-bash-old.sh").mkdir()
+
+    found = {location for layer, location, _ in _plan(layers) if layer == "condition"}
+
+    assert found == {str(layers["loose_condition"]), str(layers["runtime_condition"])}
 
 
 def _apply(layers, filed=None):

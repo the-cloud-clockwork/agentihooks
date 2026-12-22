@@ -149,6 +149,16 @@ def test_reading_and_committing_stay_open_to_every_session(
     assert _verdict("mcp__agentihooks__condition_list", {}, tmp_path) == PAST
 
 
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_copy_to_a_relative_file_is_refused_when_the_session_folder_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *REFUSED["engineer"])
+    copy = {"command": "cat .claude/conditions/pre-bash-x.sh > copy.sh"}
+    assert conditions.write_guard("Bash", copy, SID, str(tmp_path)) is None
+    assert conditions.write_guard("Bash", copy, SID) == conditions.MASTER_ONLY.format(slug="demo")
+
+
 @pytest.mark.parametrize(
     ("tool", "tool_input"),
     [
