@@ -72,6 +72,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     )
     ledger.update_task = lambda *args, **kwargs: row.update(args[2])
     ledger.notify = lambda slug, text: ledger.notices.append(text)
+    ledger.tasks_where = lambda _slug, states, fields: [dict(row)] if row["state"] in states else []
     ledger.state = lambda _slug: {"tasks": [dict(row)]}
     returned: list[tuple[Any, ...]] = []
 
