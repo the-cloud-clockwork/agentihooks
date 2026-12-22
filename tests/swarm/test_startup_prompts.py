@@ -305,7 +305,7 @@ def test_the_spawn_prompt_names_each_running_task_that_shares_an_area():
         "Task t1, claimed by engineer@a1b2c3-0001, shares hooks.",
         "Task t2, claimed by engineer@a1b2c3-0002, shares docs/a.md and scripts/swarm/tick.py.",
     ]
-    assert "inbox" in prompt.OVERLAP_LINE and "merge dev only on a real conflict" in prompt.OVERLAP_LINE
+    assert "inbox" in prompt.OVERLAP_LINE and "rebase on origin/dev before you land" in prompt.OVERLAP_LINE
     assert "before your own merge" not in prompt.OVERLAP_LINE
 
 
@@ -357,8 +357,7 @@ def test_the_code_steps_push_and_record_the_branch_at_the_first_commit(kind):
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_the_code_steps_start_each_review_round_with_the_review_command(kind):
     assert _step(_steps({"kind": kind}), 4).endswith(
-        "review closes after three rounds. Start every review round with agentihooks swarm sw review; "
-        "the third round closes review and a fourth is refused."
+        "the Claude Code gate that opens it counts both names. Start the review with agentihooks swarm sw review."
     )
 
 
@@ -448,7 +447,7 @@ def test_a_parked_task_finishes_from_its_branch_after_a_restack():
     worktree = _step(lines, 2)
     assert f"{CUT} --from origin/eng-parked " in worktree
     assert "agentihooks swarm sw restack" in worktree and "git rebase --continue" in worktree
-    assert "agentihooks swarm sw pr <pr url>" in _step(lines, 5)
+    assert "git push origin HEAD:dev" in _step(lines, 5) and "no pull request" in _step(lines, 5)
     assert "ready <handoff doc>" in _step(lines, 6)
     assert "HEAD:eng-parked" not in text
 
@@ -569,7 +568,7 @@ RECON_BLOCK = (
     "- Recon plan: launch scouter sub agents of more than one kind and, from their results, write recon.md in your "
     "task work folder: at most 500 lines, six non empty headings in this order: What will be built, Code areas "
     "touched, What might break, Regression tests, Resources needed, Protection plan. The regression tests and "
-    "feature map entries it adds for touched behaviour land in your pull request, written against the current code "
+    "feature map entries it adds for touched behaviour land in your delivery, written against the current code "
     "before you modify it. A successor reads the recon.md its predecessor left.",
     "- Traced plan: a planner sub agent writes plan.md in your task work folder, one piece per line "
     "(- what | area, area | why); with no sub agent tool, write it yourself. Then run agentihooks swarm sw trace-plan: "

@@ -97,7 +97,7 @@ def test_only_scheduler_constructors_choose_the_atomic_store(monkeypatch: pytest
     import fakeredis
 
     from scripts.events import scheduler_state
-    from scripts.hive import daemon, hive_state
+    from scripts.hive import hive_state
     from scripts.swarm import seat_crons, store
 
     client = fakeredis.FakeRedis(decode_responses=True)
@@ -106,7 +106,6 @@ def test_only_scheduler_constructors_choose_the_atomic_store(monkeypatch: pytest
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.delenv("AGENTIHOOKS_STATE_BUS_BUCKETS", raising=False)
     assert isinstance(scheduler_state.open_scheduler_state("scheduler-member"), AtomicStateStore)
-    assert isinstance(daemon.timer_state(client), AtomicStateStore)
     assert isinstance(seat_crons.document(store.RedisStore(client), "sw").state, AtomicStateStore)
     assert type(hive_state.records(client, "member")) is RedisStateStore
     assert type(hive_state.credentials(client, "fixture")) is RedisStateStore

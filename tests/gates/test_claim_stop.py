@@ -237,7 +237,10 @@ def test_a_merged_code_or_ci_task_owes_done_whatever_it_waits_on(kind):
     [
         ("ops", '--command "<command>" --output "<its output>"'),
         ("tune", '--command "<command>" --output "<its output>"'),
-        ("troubleshoot", '--root-cause "<cause>" --evidence "<what shows it>" --fix <pr url> | --filed "<follow up>"'),
+        (
+            "troubleshoot",
+            '--root-cause "<cause>" --evidence "<what shows it>" --fix <pr or commit url> | --filed "<follow up>"',
+        ),
         ("research", "--finding <link>"),
     ],
 )

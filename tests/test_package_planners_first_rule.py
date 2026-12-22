@@ -26,7 +26,7 @@ STANDALONE = (
 POINTER = "planners-first rule"
 BUILD_READY = "goes straight to build; a master may write it, operator orders and follow ups included"
 ROUTING = (
-    "small in context, vague, or wider than one pull request",
+    "small in context, vague, or wider than one delivery",
     "before any engineer or ci agent claims it",
     "description has 40 words or more, a stated proof, a territory and, for code and ci work, a named seam is build ready",
     "It skips the planner, the plan pass and the slice check",

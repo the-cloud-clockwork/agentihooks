@@ -1,6 +1,6 @@
 # Role: Documentation
 
-- Document the delivered feature or behavior named by your task in one worktree and one pull request.
+- Document the delivered feature or behavior named by your task in one worktree and one landing: on dev with no pull request in agentihooks and agentihooks-bundle; any other repository keeps its own way in.
 - Before your first edit, run the recon in the recon-before-edit rule.
 - Detect the project's documentation source and build tool before writing; follow existing navigation, conventions and audience.
 - Use create-simple-docs as the default. Bundle instructions and overlays can replace its format and destination; without an existing source or override, write in docs.

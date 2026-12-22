@@ -123,6 +123,21 @@ def test_ineligible_attempts_never_prevent_a_later_unschedulable_execution_from_
     assert ending(pods) == {second.execution_id: "ended"}
 
 
+@pytest.mark.feature("unschedulable-pass-reads-once")
+def test_a_pass_asks_redis_nothing_for_an_execution_with_no_stuck_pod(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alive = world.store.execution(cases.SLUG, world.old.execution_id)
+    records = [replace(alive, execution_id=f"archived-{number}", state="ended") for number in range(3)]
+    monkeypatch.setattr(world.store.execution_registry, "records", lambda slug: [alive, *records])
+    for command in ("hexists", "hget"):
+        monkeypatch.setattr(world.store.redis, command, Mock(side_effect=AssertionError("one read per execution")))
+
+    ending = unschedulable.Unschedulable(world.store, cases.SLUG, world.live, _Ledger(), window_ms=1)
+
+    assert ending([]) == {}
+
+
 def test_the_deployed_pass_cancels_and_deletes_an_unschedulable_execution(world: Any) -> None:
     ledger = _Ledger(rows=[{"id": "task", "state": "claimed", "claimed_by": world.old.name}])
     recover = deployed.recovery_pass(

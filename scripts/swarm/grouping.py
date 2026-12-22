@@ -17,15 +17,15 @@ PER_TICK = 3
 APPLIES = ("delegate", "full")
 PURPOSE = "task-grouping"
 SEEN = "groupings"
-PROPOSE = "Group {n} small tasks into one pull request led by this task."
+PROPOSE = "Group {n} small tasks into one delivery led by this task."
 ASK = (
-    "The swarm proposes one pull request for tasks {lead} and {members}, led by {lead}. If the operator agrees, apply "
+    "The swarm proposes one delivery for tasks {lead} and {members}, led by {lead}. If the operator agrees, apply "
     "it with agentihooks ledger --slug {slug} --as <your name> task group {lead} {members_args}."
 )
 RELEASE_CLOSED = "closed without its pull request"
 RELEASE_BLOCKED = "is blocked and its agent let it go"
 RELEASE_REOPENED = "was reopened"
-TOLD = "For your information: the swarm grouped tasks {members} under task {lead}, whose agent delivers all of them in one pull request."
+TOLD = "For your information: the swarm grouped tasks {members} under task {lead}, whose agent delivers all of them in one landing."
 
 
 def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, doc: dict[str, Any]) -> list[str]:

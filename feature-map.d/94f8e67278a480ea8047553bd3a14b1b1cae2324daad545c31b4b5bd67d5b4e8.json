@@ -1,0 +1,9 @@
+{
+  "id": "unschedulable-pass-reads-once",
+  "origin": "inventory",
+  "behaviour": "The pass that ends attempts whose Pod cannot be placed reads the waiting attempts once. An execution with no stuck Pod and no wait on record costs no Redis read of its own, however many are archived.",
+  "seam": "scripts.swarm_v2.kubernetes.unschedulable.Unschedulable",
+  "tests": [
+    "tests/test_swarm_v2_unschedulable_boundaries.py::test_a_pass_asks_redis_nothing_for_an_execution_with_no_stuck_pod"
+  ]
+}

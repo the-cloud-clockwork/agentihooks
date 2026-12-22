@@ -28,7 +28,7 @@ goes to a lane as a task.
 - A build ready spec, 40 words or more with a stated proof, a territory and,
   for code and ci work, a named seam, goes straight to build; a master may write it, operator
   orders and follow ups included. Work with no spec, vague work or work wider
-  than one pull request goes to a planner before any engineer claims it:
+  than one delivery goes to a planner before any engineer claims it:
   follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
@@ -217,7 +217,14 @@ takes the claude ai login and Remote Control.
   run the tick-step scaffold from the spec alone.
 - Work beyond code carries what must be true, how it is checked and who judges:
   `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --kind troubleshoot --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.
-- The proof each kind closes with: code and ci a merged pull request; ops a
+- A worker that landed on dev with no pull request asks you to close its task:
+  check that the commit is on `origin/dev` and its runs are green, record both
+  with `agentihooks api --slug <slug> --as <name> comment tasks/<id> "<commit and run ids>"`,
+  because the ledger asks no proof for code, then set
+  `agentihooks api --slug <slug> --as <name> task set <id> state=done` and
+  reply on its item. For a group lead, set each of its group members done first,
+  then the lead; otherwise the members are released and built again.
+- The proof each kind closes with: code and ci a commit on dev with green runs; ops a
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;
   research a link to the finding.

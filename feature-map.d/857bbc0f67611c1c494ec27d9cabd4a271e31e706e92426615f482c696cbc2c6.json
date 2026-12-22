@@ -1,0 +1,9 @@
+{
+  "id": "delivery-mark-in-the-pending-row-counts",
+  "origin": "inventory",
+  "behaviour": "A schedule that calls a function runs its effect once per delivery whichever of two releases picks the delivery up: a mark in the schedule's own pending row counts as well as the mark under a key of its own, which this release still writes.",
+  "seam": "scripts.scheduler.core.Scheduler.run_due",
+  "tests": [
+    "tests/scheduler/test_storage_regressions.py::test_a_mark_in_the_pending_row_keeps_a_delivery_from_running_again"
+  ]
+}
