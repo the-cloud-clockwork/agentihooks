@@ -38,7 +38,6 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon, "hive_id", lambda: "local")
     monkeypatch.setattr(daemon, "_moved", lambda loaded: False)
     monkeypatch.setattr(daemon, "revision", Mock())
-    monkeypatch.setattr(daemon, "timer_state", lambda client: client)
     monkeypatch.setattr(daemon.dispatch, "busy", lambda: False)
     monkeypatch.setattr(daemon.quota_refresh, "refresh", Mock())
     monkeypatch.setattr(daemon.quota_refresh, "start", Mock(return_value=(None, 0)))
@@ -94,24 +93,21 @@ def test_backoff_never_exceeds_the_reconnect_setting(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.feature("hive-recoverable-writes")
 @pytest.mark.wall_clock
-def test_daemon_beats_twice_when_the_scheduler_conflicts(monkeypatch: pytest.MonkeyPatch, isolated: None) -> None:
-    from scripts.scheduler import core, process_timer
+def test_daemon_beats_twice_without_asking_its_wait_connection(monkeypatch: pytest.MonkeyPatch, isolated: None) -> None:
+    from scripts.scheduler import process_timer
 
-    store = Mock()
-    store.get.return_value = None
-    store.create.side_effect = store.update.side_effect = StateConflict("conflict")
+    waiter = Mock()
     beat = Mock(side_effect=[None, KeyboardInterrupt])
+    monkeypatch.setattr(process_timer.service, "ensure_running", Mock())
     monkeypatch.setattr(daemon, "_keep_helpers", Mock())
     monkeypatch.setattr(daemon, "beat", beat)
     monkeypatch.setattr(daemon, "BEAT_SECONDS", 0.2)
     monkeypatch.setattr(daemon, "WAKE_SLACK_S", 0.02)
-    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
-    monkeypatch.setattr(core, "CHANGE_SECONDS", 0.02)
     started = time.monotonic()
     with pytest.raises(KeyboardInterrupt):
-        daemon.run(lambda: (Mock(), store))
+        daemon.run(lambda: (Mock(), waiter))
     assert beat.call_count == 2
-    assert store.create.called
+    assert waiter.mock_calls == []
     assert time.monotonic() - started < 2 * daemon.BEAT_SECONDS
 
 
@@ -125,7 +121,7 @@ def test_a_write_failure_after_the_heartbeat_keeps_the_connection(
     join = Mock(side_effect=exceptions.ResponseError("late refusal"))
     backoff = Mock()
 
-    def wait(delay: float, state: object, timeout: float) -> None:
+    def wait(delay: float, timeout: float) -> None:
         clock[0] += 15
         if clock[0] >= 60:
             raise KeyboardInterrupt

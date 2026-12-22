@@ -110,7 +110,6 @@ The output is one JSON document:
  "consumers": {
   "controller": {
    "commands": {
-    "BLPOP": ["scripts.scheduler.process_timer:Timer.wait"],
     "INCRBY": ["scripts.inbox.store:InboxStore._move_address", "..."]
    },
    "keys": {

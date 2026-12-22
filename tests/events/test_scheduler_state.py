@@ -85,24 +85,19 @@ def test_a_scoped_bus_without_a_swarm_setting_opens_the_unscoped_scheduler_state
 def test_the_controller_process_timer_fires_on_a_scoped_bus_without_a_swarm_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.scheduler import process_timer
-
     scheduler_state._bus.cache_clear()
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
     monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     monkeypatch.setenv("AGENTIHOOKS_BUS_SCOPED", "1")
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
-    monkeypatch.setattr(process_timer.service, "ensure_running", Mock())
     monkeypatch.setattr(scheduler_state, "atexit", Mock())
     try:
-        with process_timer.Timer(2) as timer:
-            entry = timer.entry
-            supervisor = Scheduler()
-            assert supervisor.document()["entries"][entry.id]["state"] == "active"
-            assert supervisor.run_due(now=entry.record["due"]) == 1
-            timer.wait(timeout=5)
-            assert entry.state == "fired"
-        assert entry.state == "cancelled"
+        entry = Scheduler().timer(owner="controller", payload="due", delay=2)
+        entry.start()
+        supervisor = Scheduler()
+        assert supervisor.document()["entries"][entry.id]["state"] == "active"
+        assert supervisor.run_due(now=entry.record["due"]) == 1
+        assert entry.state == "fired"
     finally:
         scheduler_state._bus.cache_clear()
 
@@ -276,20 +271,3 @@ def test_a_migration_that_never_settles_is_refused(redis_state, monkeypatch):
         scheduler_state.read(redis_state, "entries", "legacy:entries")
     assert str(refused.value) == "scheduler migration 'entries' kept changing"
     assert attempts == ["entries"] * WRITE_TRIES
-
-
-def test_a_redis_wake_keeps_only_the_latest_delivery(redis_state):
-    redis_state.redis.rpush("wake:key", "s1", "s2", "s3")
-    scheduler_state.wake(redis_state, "wake:key", "d0")
-    assert redis_state.redis.lrange("wake:key", 0, -1) == ["d0"]
-    for delivery in ("d1", "d2", "d3"):
-        scheduler_state.wake(redis_state, "wake:key", delivery)
-    assert redis_state.redis.lrange("wake:key", 0, -1) == ["d3"]
-
-
-def test_a_bus_wake_records_the_first_delivery_under_a_dotted_key():
-    store = _Store()
-    scheduler_state.wake(store, "wake:key", "d1")
-    scheduler_state.wake(store, "wake:key", "d2")
-    assert list(store.rows) == ["wake.key"]
-    assert store.rows["wake.key"].value == b"d1"

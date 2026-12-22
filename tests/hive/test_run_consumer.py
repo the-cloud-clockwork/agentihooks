@@ -237,7 +237,6 @@ def test_a_daemon_beat_polls_run_orders_only_on_a_hive_neither_fenced_nor_draini
 
     redis, run_consumer, _, _, _ = setup
     polls: list[str] = []
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )

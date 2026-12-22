@@ -35,7 +35,6 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(daemon, "carry_lab", lambda environ: None)
     monkeypatch.setattr(daemon, "_keep_helpers", lambda helpers, args: None)
     monkeypatch.setattr(daemon, "hive_id", lambda: "machine")
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     clock = [0.0]
 
     def wait(*args: Any, **kwargs: Any) -> None:

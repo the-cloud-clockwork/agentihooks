@@ -11,8 +11,7 @@ permalink: /docs/pillars/hives/
 A hive is one machine that runs swarm agents: a workstation, a VM or a Kubernetes pod. Each hive joins the swarm
 once, beats every fifteen seconds, and takes every agent type its `excluded` setting allows.
 
-If the scheduler takes more than five seconds to create a process timer or the store fails, the process waits
-on its local clock for the remaining interval. It uses local waits for the next sixty seconds.
+Between beats the daemon sleeps in its own process, so a store that is slow or down never lengthens a wait.
 After `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` without a successful heartbeat (default 120 seconds), the daemon
 closes both Redis clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
 
@@ -1393,7 +1392,7 @@ workstation its CPU limit counts the local agents at the same CPU per agent, see
   stamped with the heartbeat time. A beat that fails after the heartbeat still leaves a fresh reading.
 - **Every 10 seconds on its own thread.** A launch inside a beat can run `init-agent` for minutes; the thread keeps
   the reading fresh while it does, and also renews the daemon's order consumer marker (45 seconds), so a launch it
-  still holds is not taken for an orphan. The thread paces with the scheduler process timer, like the beat. A Redis
+  still holds is not taken for an orphan. The thread sleeps in its own process between readings, like the beat. A Redis
   error, or a reading that cannot be parsed, prints `hive headroom publish failed (<error>: <detail>)` to stderr and
   the thread keeps going. A lost or timed out timer wait prints `hive headroom wait failed (<error>: <detail>)` and
   ends the thread; any other error ends it with a traceback.
@@ -3753,7 +3752,7 @@ The beat loop treats two redis-py errors as a lost connection:
 - `TimeoutError`.
 
 Either one counts wherever the loop meets it: while connecting, during a beat (heartbeat, registry record, launch
-orders, reports) or during the scheduler process timer wait between beats. Any other error, such as a `NOPERM`
+orders, reports). The wait between beats asks Redis nothing. Any other error, such as a `NOPERM`
 answer to a member credential or a `ResponseError`, ends `hive run` with a traceback as before. The
 `agentihooks-hive` user service then restarts it after 5 seconds (`Restart=always`), and a worker pod restarts its
 container.
@@ -3802,7 +3801,7 @@ instead of being retried inside one command:
 | Client | Connect timeout | Read timeout | Used for |
 |---|---|---|---|
 | Command client | 3 seconds | 5 seconds | Beats, reports and the helper threads' writes. |
-| Wait client | 3 seconds | 15 seconds | The scheduler process timer waits between beats and in both helper threads. |
+| Wait client | 3 seconds | 15 seconds | Opened and closed with the command client. No wait uses it any more. |
 
 Both send TCP keepalives. A connection with no reply for more than 15 seconds gets a `PING` health check before its
 next command.
