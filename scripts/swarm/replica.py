@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from time import monotonic
 from typing import Any
 
+from scripts.swarm import held_key
 from scripts.swarm.keyspace import ROOT
 
 REPLICA_ENV = "AGENTIHOOKS_CONTROLLER_REPLICA"
@@ -18,16 +19,6 @@ KEEP_S = 60.0
 NEVER = float("-inf")
 BEAT_THREAD = "controller-replica-beat"
 KEEP_THREAD = "controller-credential-keep"
-TAKE = """
-local held = redis.call('GET', KEYS[1])
-if held and held ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-return 1
-"""
-RELEASE = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
-return 0
-"""
 
 
 class ReplicaLock:
@@ -43,7 +34,7 @@ class ReplicaLock:
     def take(self) -> bool:
         """Take or renew the lock; answer False while another replica holds it."""
         asked_at = self.clock()
-        taken = bool(self.redis.eval(TAKE, 1, self.key, self.owner, self.lock_ms))
+        taken = held_key.take(self.redis, self.key, self.owner, self.lock_ms)
         if taken:
             self.taken_at = asked_at
         return taken
@@ -54,7 +45,7 @@ class ReplicaLock:
 
     def release(self) -> bool:
         """Drop the lock when this replica holds it, so a standby takes over at its next poll."""
-        return bool(self.redis.eval(RELEASE, 1, self.key, self.owner))
+        return held_key.drop(self.redis, self.key, self.owner)
 
     def holder(self) -> str:
         """Name the replica holding the lock, or an empty string."""
