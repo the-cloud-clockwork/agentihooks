@@ -34,8 +34,6 @@ LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
 CHECKS = "_check"
-BELLS = "agentihooks.bell"
-SHORTEST_WAIT_S = 0.001
 CHANGED = frozenset({10071, 10164})
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
@@ -155,28 +153,6 @@ class Records:
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
-
-    def tell(self, bell: str, data: bytes) -> None:
-        """Ring bell for whoever listens now; nothing is stored."""
-        self._run(self._bus._nc.publish(f"{BELLS}.{bell}", data))
-
-    def listen(self, bell: str) -> Any:
-        async def opened() -> Any:
-            listening = await self._bus._nc.subscribe(f"{BELLS}.{bell}")
-            await self._bus._nc.flush()
-            return listening
-
-        return self._run(opened())
-
-    def heard(self, listening: Any, wait_s: float) -> bytes | None:
-        """What bell rang within wait_s seconds, None when it stayed silent."""
-        try:
-            return bytes(self._run(listening.next_msg(timeout=max(wait_s, SHORTEST_WAIT_S))).data)
-        except BusTimeout:
-            return None
-
-    def unlisten(self, listening: Any) -> None:
-        self._run(listening.unsubscribe())
 
     def run[T](self, body: Callable[[Step], T]) -> T:
         """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""
