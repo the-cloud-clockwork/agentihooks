@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1555 · 2026-12-22
+
+### 2026-12-22 · 99e4e2e4ddf8 · direct commit · @Nestor Colt
+
+**Let wt.sh done take a head that is on the base branch as landed**
+
+This change updates the wt.sh tooling so that a worktree head already present on the base branch is now correctly recognized as "landed" during the done workflow, rather than being treated as unmerged or missing. Previously the logic likely required a merge commit or ancestry check that didn't account for the case where the branch tip itself sits directly on the base branch, which could cause valid completed work to be flagged incorrectly or left unresolved. With this fix, cleanup and status reporting become more accurate, reducing confusion and manual intervention when wrapping up worktrees whose changes have already made it onto the base branch through means like fast-forward merges or rebases.
+
 ## v2.17.1554 · 2026-12-22
 
 ### 2026-12-22 · c44d4c741fa4 · direct commit · @Nestor Colt
