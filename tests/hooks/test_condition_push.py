@@ -92,6 +92,7 @@ def test_a_repository_with_no_conditions_folder_is_never_refused(plain: Path, mo
 def test_a_missing_origin_ref_names_the_fetch_and_the_same_push_passes_after_it(tree: Path) -> None:
     _git(tree, "update-ref", "-d", "refs/remotes/origin/dev")
     assert "Run git fetch origin as its own command" in str(_guard(tree, TO_DEV))
+    assert _guard(tree, "git push origin main") is None
     _git(tree, "fetch", "-q", "origin")
     assert _guard(tree, TO_DEV) is None
 

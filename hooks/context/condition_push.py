@@ -12,6 +12,7 @@ from typing import Any
 from hooks.context.conditions import GATE_MESSAGE, repo_root
 
 GIT_TIMEOUT_S = 5
+CLOSED = frozenset({"main", "master"})
 EVERY_BRANCH = frozenset({"--all", "--branches", "--mirror"})
 COMMITS = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
 APP_WRAPPER = re.compile(r"\S*python[\d.]*\s+-m\s+scripts\.github_app_cli\s+exec\s+(?:--\s+)?")
@@ -40,7 +41,10 @@ TOGETHER = (
 
 
 def refusal(command: str, cwd: str | None, defaults: Callable[[Path], frozenset[str]], named: bool) -> str:
-    """Why a push in *command* that writes a default branch is held, empty when none is."""
+    """Why a push in *command* that writes a default branch is held, empty when none is.
+
+    An unreadable push to main or master is left to the branch guard, which refuses every direct push there.
+    """
     commits = bool(COMMITS.search(command))
     for where, source, base in _landings(command, cwd, defaults):
         files = _changed(where, "diff", "--name-only", "--no-renames", f"origin/{base}...{source}")
@@ -48,7 +52,7 @@ def refusal(command: str, cwd: str | None, defaults: Callable[[Path], frozenset[
             return CARRIES.format(files=", ".join(files[:3]), base=base)
         if commits and (named or _uncommitted(where)):
             return TOGETHER.format(base=base)
-        if files is None and _holds_conditions(where):
+        if files is None and base not in CLOSED and _holds_conditions(where):
             return UNREADABLE.format(base=base)
     return ""
 
