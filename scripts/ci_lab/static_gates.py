@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from scripts import ci_wiring
+from scripts import ci_tests_file, ci_wiring
 from scripts.ci_lab import expressions, grader
 
 __all__ = [
@@ -400,7 +400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ci-only", action="store_true")
     args = parser.parse_args(argv)
     root = Path(args.root)
-    workflow = (root / WORKFLOW).read_text()
+    workflow = ci_tests_file.jobs_path(root).read_text()
     if args.ci_only:
         for entry in ci_only(workflow, ci_wiring.load(root)):
             print(json.dumps(asdict(entry)))

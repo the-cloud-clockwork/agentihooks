@@ -29,6 +29,7 @@ from scripts.collection_imports import SDK_GROUP, loads_heavy, loads_sdk_when_ru
 from scripts.dep_manifest import (
     GLOBAL_FILES,
     MEASURED,
+    TESTS_WORKFLOWS,
     _git,
     _show,
     _spans,
@@ -47,10 +48,7 @@ MAX_SHARD_CEILING = BATCH_RUNNERS * MAX_RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
-TEST_WORKFLOW = ".github/workflows/test.yml"
-COLLECTING_JOBS = {
-    TEST_WORKFLOW: ("unit", "unit-selected", "mutation-stats"),
-}
+COLLECTING_JOBS = dict.fromkeys(TESTS_WORKFLOWS, ("unit", "unit-selected", "mutation-stats"))
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
 

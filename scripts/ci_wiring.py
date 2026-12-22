@@ -6,6 +6,8 @@ from typing import Any, TypedDict, cast
 
 import yaml
 
+from scripts import ci_tests_file
+
 GATE = "Gate — Required"
 PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target", "merge_group")
 GATE_EVENTS = ("pull_request", "merge_group")
@@ -63,7 +65,11 @@ def on_pull_requests(job: dict[str, Any]) -> bool:
 def load(root: Path) -> dict[str, dict[Any, Any]]:
     folder = root / ".github/workflows"
     paths = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
-    return {path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths}
+    workflows: dict[str, dict[Any, Any]] = {
+        path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths
+    }
+    policy = folder / "trusted-actors.json"
+    return ci_tests_file.view(workflows, json.loads(policy.read_text())) if policy.is_file() else workflows
 
 
 def _gate_problems(file: str, workflow: dict[Any, Any], events: tuple[str, ...]) -> list[str]:

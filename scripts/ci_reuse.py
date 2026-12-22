@@ -15,6 +15,8 @@ from typing import Any, cast
 
 import yaml
 
+from scripts import ci_tests_file
+
 EVIDENCE = ("artifacts.jsonl", "proof.zip", "jobs.jsonl", "reuse.log")
 UNUSABLE = (
     subprocess.CalledProcessError,
@@ -591,7 +593,7 @@ def _find(args: argparse.Namespace, current: dict[str, Any]) -> dict[str, Any] |
     if _git("rev-parse", f"{current['commit']}:.github") != current["inputs"]["workflow"]:
         print("No reuse: the queue tree changes workflow files")
         return None
-    workflow = yaml.safe_load(Path(".github/workflows/test.yml").read_text())
+    workflow = ci_tests_file.load(Path("."))
     runs = json.loads((args.evidence / "runs.json").read_text())["workflow_runs"]
     if not runs:
         print("No passed pull request run for this head")
