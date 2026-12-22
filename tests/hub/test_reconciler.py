@@ -43,6 +43,7 @@ def rig():
     store.redis.set(store.key("rig", "claim", agent.task), agent.name)
     row = {"id": "task", "state": "claimed", "claimed_by": agent.name, "claim_generation": 7, "done": False}
     ledger = SimpleNamespace(task=lambda *_: dict(row), writes=[])
+    ledger.tasks_where = lambda slug, states, fields: [dict(row)] if row["state"] in states else []
 
     def update(*args: Any, **kwargs: Any) -> dict[str, Any]:
         ledger.writes.append((args, kwargs))
@@ -778,6 +779,73 @@ def test_skipped_executions_ahead_in_the_scan_do_not_end_the_pass(rig):
     rig.react.poll()
     assert len(rig.returned) == 1
     assert rig.row["state"] == "open"
+
+
+def _archived(rig: SimpleNamespace, *agents: Any) -> None:
+    """Move the rig's execution to the archive of a swarm with single records, with other agents' old ones beside it."""
+    from scripts.swarm import fencing
+
+    executions = rig.store.key("rig", "executions")
+    for agent in (rig.agent, *agents):
+        rig.store.redis.hdel(executions, agent.execution_id)
+        row = {**asdict(agent), "state": "ended"}
+        rig.store.redis.hset(rig.store.key("rig", "executions-archive"), agent.execution_id, json.dumps(row))
+    rig.store.redis.hdel(rig.store.key("rig", "agents"), rig.agent.name)
+    fencing.migrate_records(rig.store, "rig", writers_upgraded=True)
+
+
+@pytest.mark.feature("hub-reconciler-archived-holders")
+def test_a_task_an_archived_execution_still_holds_is_opened_without_reading_the_archive(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import execution_events
+    from tests.swarm.test_managed_index import archive_reads
+
+    old = [
+        replace(rig.agent, name=f"old-{number}", execution_id=f"old-{number}", seat=f"eng-{number + 2}")
+        for number in range(5)
+    ]
+    _archived(rig, *old)
+    claim = {"state": "exiting", "claim_revision": 1, "execution": "execution", "generation": 3, "returned": True}
+    claims = rig.bus.state("spoke-work")
+    claims.update("claim", json.dumps(claim).encode(), claims.get("claim").revision)
+    reads, asked = archive_reads(monkeypatch), list[str]()
+    starts = rig.bus.state(execution_events.STARTS)
+    get = starts.get
+    monkeypatch.setattr(starts, "get", lambda key: (asked.append(key), get(key))[1])
+
+    rig.react.poll()
+
+    assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
+    assert json.loads(rig.bus.state("spoke-work").get("claim").value)["state"] == "exited"
+    assert reads == [] and set(asked) == {execution_events.identity("rig", "engineer", 3)}
+
+
+@pytest.mark.feature("hub-reconciler-archived-holders")
+def test_archived_executions_that_hold_no_task_are_not_looked_at(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hub import reconciler
+
+    _archived(rig)
+    rig.row.update(state="done")
+    monkeypatch.setattr(reconciler, "_start", Mock(side_effect=AssertionError("asked for an archived execution")))
+    rig.react.poll()
+    assert rig.returned == [] and rig.ledger.writes == []
+    assert rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED) is not None
+
+
+@pytest.mark.feature("hub-reconciler-archived-holders")
+def test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hub import reconciler
+
+    monkeypatch.setattr(rig.ledger, "tasks_where", Mock(side_effect=OSError("no route")))
+    rig.react.poll()
+    assert rig.row["state"] == "open" and len(rig.returned) == 1
+    assert "swarm rig archived executions skipped (OSError: no route)" in capsys.readouterr().err
+    assert rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED) is not None
 
 
 def test_the_default_registry_reconciler_uses_the_hub_clock(rig, monkeypatch):
