@@ -83,7 +83,8 @@ def refresh(
     record = {**cached, "tried_at": now_ms}
     try:
         sample = read(slug, window, limits.read_timeout_seconds)
-        count = apply(store.redis, slug, sample, store.execution_registry.records(slug), now_ms, limits)
+        agents = store.execution_registry.newest(slug, [row["agent"] for row in sample["agents"]])
+        count = apply(store.redis, slug, sample, agents, now_ms, limits)
     except Exception as exc:
         record["error"] = type(exc).__name__
         store.redis.set(key, json.dumps(record))

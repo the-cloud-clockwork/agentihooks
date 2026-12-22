@@ -222,15 +222,15 @@ class Controller:
 
     def intents(self) -> list[dict]:
         self._authorize()
-        return list(fencing.read(self.store, self.slug)["intents"].values())
+        return list(fencing.read_live(self.store, self.slug)["intents"].values())
 
     def controller_leader_changes_total(self) -> int:
         self._authorize()
-        return fencing.read(self.store, self.slug)["leader_changes"]
+        return fencing.read_live(self.store, self.slug)["leader_changes"]
 
     def controller_orphans_by_class(self) -> dict[str, int]:
         self._authorize()
-        counts = fencing.read(self.store, self.slug)["orphans"]
+        counts = fencing.read_live(self.store, self.slug)["orphans"]
         return {name: int(counts.get(name, 0)) for name in CLASSES}
 
     def spawn_refusals(self) -> dict[str, dict]:

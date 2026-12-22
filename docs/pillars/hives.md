@@ -91,7 +91,8 @@ agentihooks hive install          # user service that runs agentihooks hive run
   a resume in flight finishes on the old code before the restart. An order worker or resume order process that never
   exits holds the restart until it exits.
 - `agentihooks hive refresh` mints a new Redis credential; `agentihooks hive revoke <id>` deletes a member's
-  ledger credential and Redis user.
+  ledger credential and Redis user. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
+  got up to that second and leaves the member as it is.
 - `agentihooks hive prune-credentials` counts the dead records of the Redis hive credential store: member agent
   maps, per-token agent records, agent records whose ledger credential no longer maps to their member, expired
   service records, and ledger mappings held only in legacy keys. `--apply` deletes them and writes those mappings,

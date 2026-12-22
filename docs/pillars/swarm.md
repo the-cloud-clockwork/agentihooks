@@ -1383,7 +1383,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set master-per=N\|hive\|off` | Overrides `masters-step`. The master count follows the swarm size: one seat per N working agents rounded up, or one per hive (agents with no hive count as the local hive), with a floor of one; `off` (default) hands sizing back to `masters-step`. A larger swarm raises the count at once. A swarm smaller for ten minutes asks each extra master to hand off, and the count falls only past seats whose master has left. When an asked seat empties, its handoff and its other open items go to the lead and its retire request is withdrawn; until the count falls past it, items for its phases reach the lead. Each change rebalances phase owners and posts them on the masters channel. |
 | `agentihooks swarm <id> set slave-effort=high\|medium slave-harness=claude\|codex` | The effort and harness each slave launches at: `slave-effort` defaults to `high` and never goes above it, `slave-harness` defaults to empty, the master's own harness. A slave on its master's harness keeps the master's model and account; a slave on the other harness takes that harness's default model and no account, so a Codex slave takes no claude ai login and no Remote Control. Any other value is refused. |
 | `agentihooks swarm <id> set load-high=N load-low=N memory-per-agent=MB swap-full-share=N swap-floor=MB` | The local host budget behind host room; see [Local host room](#local-host-room). |
-| `agentihooks swarm <id> set compact-limit=N` | Launch this swarm's next agents with `AGENTIHOOKS_COMPACT_LIMIT=N` (thousands of tokens); 0 keeps the default. |
+| `agentihooks swarm <id> set compact-limit=N` | The context limit of this swarm, in thousands of tokens: its sessions are warned, prepared and blocked by it, a running session from its next tool call on. 1 to 99 is refused. 0 gives the limit back to the computer's `AGENTIHOOKS_COMPACT_LIMIT`; see [Context recycle](#context-recycle). |
 | `agentihooks swarm <id> set autonomy=LEVEL` | Set how far agents go without the operator: at `manual` and `assist`, engineers in agentihooks and agentihooks-bundle open no pull request: they push the branch, ask on the ledger task and land it on `dev` only after an operator approval line there. In a repository that takes pull requests, `manual` engineers open a draft pull request and stop for the operator, and `assist` engineers open a pull request and merge only after that line. `delegate` (default) engineers land green work on `dev` themselves in the same two repositories and elsewhere release a reviewed pull request to the merge pass with `ready`; `full` is delegate, and the master also turns follow ups into tasks without asking. Agents spawned next get it in their prompt and as `AGENTIHOOKS_SWARM_AUTONOMY`; the ledger page swarm panel shows it. |
 | `agentihooks swarm <id> set master-agent=claude\|codex` | Master affinity, the master lane's `agent`. The ledger page's Capacity dropdown writes the same field through Apply. When the value differs from the live master's harness, one durable inbox order reaches the master seat: hand off with Handoff v2 and stop. The tick ends the old process before it starts the successor in the same seat on the chosen harness, with the original profile and the frontier model of that harness. An unchanged value orders nothing. A failed successor launch shows on `swarm status` and the page, keeps the handoff and the seat inbox, and retries each tick. Templates, snapshots and restore carry the value. |
 | `agentihooks swarm <id> set effort-min=E effort-max=E` | The effort range every lane agent starts inside, default `medium` to `high`. The classifier's pick, a lane or template effort, a resume and the `init-agent` launch of a swarm lane are each clamped into it; the levels are `low`, `medium`, `high` and `xhigh`, the same on both harnesses. Nobody runs at `max`: an effort-min, effort-max or lane effort at `max` is refused, and a launch that still asks for `max` is held at `xhigh`. Setting a lane effort outside the range is refused with the range named. The swarm panel caps row edits both ends. |
@@ -4102,7 +4102,12 @@ editing files under `~/scratchpad`, `agentihooks swarm <id> handoff <doc> [--rec
 reason repeats the handoff command. The task stays claimed, and the next tick starts a
 successor on the same task with the document in its opening prompt. A task that already has a pull request
 keeps it and stays in `pr` state under its successor. `agentihooks swarm <id> set compact-limit=N`
-sets the limit for one swarm's next agents; 0 keeps the default.
+sets the limit of one swarm, so swarms on one computer can have different limits. A running session follows a change
+at its next tool call; the last limit read holds while Redis cannot be reached. With 0 the swarm has no limit of its
+own and `AGENTIHOOKS_COMPACT_LIMIT` of the session's process holds, which for a session launched while the swarm had
+a limit is that limit.
+
+A number of 1 to 99 is refused, because it would block every running session of the swarm at once.
 
 Every agent's opening prompt carries its seat's priming chain, in order: the handoff document, the swarm
 culture, the latest recap, the learned notes, then up to three older recaps (the count of any further ones is
@@ -4135,7 +4140,8 @@ The operator can lift the limit of one master session by typing in its pane.
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
-inside quotation marks is a mention, and a denied one ("don't keep going") or a handoff meant for another agent ("tell
+inside quotation marks or after an article ("the keep going") is a mention, and one asked about ("why did you keep
+going"), a denied one ("don't keep going") or a handoff meant for another agent ("tell
 inbox6 to do the handoff now") changes nothing.
 
 The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a compaction and a restart, needs no
@@ -4159,7 +4165,8 @@ markers: `~/.agentihooks/context_usage/<session id>.swarm`, a JSON object with t
 ```
 
 Each tick pass writes the same pin for every live agent whose pane reports a conversation, with the swarm's
-configured `compact-limit` (or the default when none is set). A pin is written once and never overwritten. A later
+configured `compact-limit`. The swarm of a pin never changes; its limit follows
+the setting, from the tick and from the session's own tool calls, and 0 stands for a swarm with no limit of its own. A later
 hook in that session that finds no swarm identity reads the slug from the pin, so the session still gets the
 preparation directive at the compact limit and, past the margin, the hard gate with its handoff command.
 
@@ -4171,9 +4178,8 @@ preparation directive at the compact limit and, past the margin, the hard gate w
 | Operator lane (`AGENTIHOOKS_SWARM_LANE=operator`) | No, and never pinned |
 | Nested session started from a swarm agent | Not from the parent's pin: it has its own session id |
 
-The preparation directive and the hard gate use the compact limit and margin of the hook process
-(`AGENTIHOOKS_COMPACT_LIMIT`, `AGENTIHOOKS_HANDOFF_MARGIN`). The limit stored in the pin is read by the Doctor
-detector below.
+The preparation directive, the hard gate and the Doctor detector below use the limit stored in the pin, and
+`AGENTIHOOKS_COMPACT_LIMIT` where the pin holds none. The margin is `AGENTIHOOKS_HANDOFF_MARGIN` of the hook process.
 
 ### Doctor context overrun detector
 
@@ -4199,7 +4205,7 @@ The command prints 0 once the finding is gone.
 |---|---|---|
 | A swarm agent is past the hard gate and keeps working | `ls ~/.agentihooks/context_usage/<session id>.*` | No `.prepare` or `.recycle` marker and no `.swarm` pin: the session lost its identity before any hook or tick pinned it. The `context overrun` finding reports it; ask the agent for a handoff through the inbox. |
 | The snapshot reads under the limit while the pane shows more | `<session id>.json`, field `used_tokens` | The statusline has not refreshed the snapshot; the directive fires on the next hook after it does. |
-| A `context overrun` finding names the wrong limit | `<session id>.swarm`, field `compact_limit` | The pin keeps the limit from when it was written; `swarm set compact-limit` reaches only agents launched after it. |
+| A `context overrun` finding names the wrong limit | `<session id>.swarm`, field `compact_limit` | The pin follows `swarm set compact-limit` at the session's next tool call; a session that makes none keeps the old number until the tick or its next call. |
 | An operator lane session gets no directive | `AGENTIHOOKS_SWARM_LANE` | Expected: operator sessions are never recycled or pinned. |
 
 [Pull request #4024](https://github.com/the-cloud-clockwork/agentihooks/pull/4024) delivered the pin and the

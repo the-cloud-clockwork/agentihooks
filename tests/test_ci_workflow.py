@@ -19,6 +19,7 @@ from scripts import ci_gate_queue
 from tests import refresh_durations
 from tests.carried_jobs import carried
 from tests.helpers.workflow_yaml import load_yaml
+from tests.records_limit import on_records
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
 pytestmark = pytest.mark.unit
@@ -52,7 +53,8 @@ def _slowest_committed_test(skip_rearmed: bool = True, skip_own_timeout: bool = 
     rearmed = {
         path.relative_to(_ROOT).as_posix()
         for path, source in ((path, path.read_text()) for path in (_ROOT / "tests").rglob("test_*.py"))
-        if skip_rearmed
+        if on_records(path)
+        or skip_rearmed
         and "dump_traceback_later" in source
         and any(isinstance(node, ast.FunctionDef) and _rearms_hung_test_dump(node) for node in ast.parse(source).body)
         or skip_own_timeout

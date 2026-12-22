@@ -113,6 +113,7 @@ from scripts.swarm import (
     reaper,
     reboot,
     remote_control,
+    restore_parts,
     review_rounds,
     run_window,
     seat_crons,
@@ -142,6 +143,7 @@ from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
 from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
+    MIN_COMPACT_LIMIT,
     agent_hive,
     auto_snapshot,
     findings,
@@ -1171,9 +1173,10 @@ def cmd_close(store: RedisStore, args: argparse.Namespace) -> None:
         exits.close_swarm(InboxStore(store.redis), args.slug)
 
 
-def cmd_reopen(store, args):
+def cmd_reopen(store: RedisStore, args: argparse.Namespace) -> None:
     runtime = routed(herdr=HerdrRuntime())
     live = runtime.live_names()
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, live)
     if any(a.name in live for a in store.agents(args.slug)):
@@ -1186,8 +1189,9 @@ def cmd_reopen(store, args):
     _state(store, args, "running")
 
 
-def cmd_take_master(store, args):
+def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
     runtime = routed(herdr=HerdrRuntime())
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, runtime.live_names())
     from scripts.gates import Who
@@ -1231,6 +1235,7 @@ def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
         return
     on_ledger_host(args.slug)
     runtime = routed(herdr=HerdrRuntime())
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, runtime.live_names())
     launched = master_launch.up(store, args.slug, runtime, now_ms(), args.choice, input, print)
@@ -1410,6 +1415,13 @@ def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
 
+def _whole_setting(key: str, value: int) -> int:
+    """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
+    if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
+        raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
+    return value
+
+
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes, lanes = {}, {key: dict(value) for key, value in store.config(args.slug).lanes.items()}
     counts, pairs = _split_master_pairs(args.pairs, "masters", masters.count_of)
@@ -1455,7 +1467,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
-        changes[SETTABLE[key]] = int(value)
+        changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
     config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})

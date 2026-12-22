@@ -4,6 +4,8 @@ import threading
 
 import pytest
 
+from tests.inbox import records_backend
+
 _setitimer = signal.setitimer
 
 
@@ -48,7 +50,7 @@ def recovery_deadline(mcp_sdk, monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", paused)
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, 5)
+    signal.setitimer(signal.ITIMER_REAL, 60 if records_backend.URL else 5)
     try:
         yield
     finally:

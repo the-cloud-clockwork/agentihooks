@@ -28,12 +28,11 @@ def unwritable_cache(monkeypatch):
 def test_the_watch_loop_keeps_passing_when_the_scheduler_lock_folder_cannot_be_created(
     unwritable_cache: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import time
     from types import SimpleNamespace
 
     passes: list[int] = []
     slept: list[float] = []
-    clock = [time.monotonic()]
+    clock = [0.0]
 
     def sleep(seconds: float) -> None:
         slept.append(seconds)

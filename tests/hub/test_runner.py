@@ -562,6 +562,38 @@ def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, mon
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_refused_ledger_credential_leaves_a_line_and_the_detached_loop_goes_on(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger.ledger import Unauthenticated
+
+    monkeypatch.setattr(runner, "IDLE_S", 0.001)
+    swept = threading.Semaphore(0)
+
+    def refused(_: Callable[[], bool]) -> None:
+        raise Unauthenticated("unauthenticated: expired")
+
+    def sweep(_: Callable[[], bool]) -> None:
+        swept.release()
+
+    detached = [
+        registry.Reactor(name, f"swarm.*.{name}.requested", lambda _: None, singleton=True, poll=poll)
+        for name, poll in (("reconciler", refused), ("record-sweep", sweep))
+    ]
+    hosted = runner.HubRunner(bus, registry.Registry(detached=detached), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        reported = hosted.run_once(timeout_ms=0)
+        assert swept.acquire(timeout=10) and swept.acquire(timeout=10)
+        for name, outcomes in hosted.run_once(timeout_ms=0).items():
+            reported.setdefault(name, []).extend(outcomes)
+        assert {*reported["reconciler"]} == {"failed"}
+        assert "failed" not in reported.get("record-sweep", [])
+    finally:
+        hosted.stop()
+    assert "unauthenticated: expired" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
 def test_a_detached_reactor_on_standby_reports_standby_once_per_pass(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "IDLE_S", 0.001)
     reconciler = registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True)

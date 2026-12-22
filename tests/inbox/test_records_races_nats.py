@@ -316,6 +316,7 @@ def test_a_listener_fails_after_nats_dropped_the_connection(client: StoreClient)
 
 
 @pytest.mark.feature("swarm-record-store")
+@pytest.mark.wall_clock
 def test_a_long_wait_ends_soon_after_the_connection_was_cut(client: StoreClient) -> None:
     bus = client.store.records.bus
     listener = client.pubsub()
@@ -336,6 +337,7 @@ def test_a_long_wait_ends_soon_after_the_connection_was_cut(client: StoreClient)
 
 
 @pytest.mark.feature("swarm-record-store")
+@pytest.mark.wall_clock
 def test_a_long_wait_ends_soon_after_the_keys_moved(client: StoreClient, records: Answering) -> None:
     listener = client.pubsub()
     listener.subscribe("bell")

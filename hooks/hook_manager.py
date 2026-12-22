@@ -1111,7 +1111,7 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
     if sys.platform == "win32":
         return
     try:
-        from hooks.context.swarm_heartbeat import beat, heard, report
+        from hooks.context.swarm_heartbeat import beat, follow_limit, heard, report
         from scripts.swarm.safety_nudge import record
 
         record(os.environ)
@@ -1120,6 +1120,8 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
             heard(prompt)
         if payload is not None and not payload.get("agent_id"):
             report(payload.get("model", ""))
+        if payload is not None:
+            follow_limit(payload.get("session_id", ""))
     except Exception as e:
         log("swarm heartbeat failed", {"error": str(e)})
 

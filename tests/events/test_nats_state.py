@@ -23,6 +23,7 @@ def root(metadata=None, provision=False):
 
     js = SimpleNamespace(
         _nc=client,
+        _prefix="$JS.API",
         stream_info=AsyncMock(side_effect=stream_info),
         add_stream=AsyncMock(),
         publish=AsyncMock(return_value=SimpleNamespace(seq=8)),

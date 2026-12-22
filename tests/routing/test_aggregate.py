@@ -130,10 +130,10 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
         if counts is not None:
             redis.set(f"{registry.key(hive)}:sessions", json.dumps(counts))
     slots = LaunchSlots(redis)
-    assert slots.reserve("claude:one", "mine", 20, 1000)
-    assert slots.reserve("claude:one", "starting", 20, 1000)
-    assert slots.reserve("codex:two:b", "spawning", 9, 1000)
-    assert slots.reserve("codex:three", "done", 9, 1000)
+    assert slots.reserve("claude:one", "mine", 20, 60_000)
+    assert slots.reserve("claude:one", "starting", 20, 60_000)
+    assert slots.reserve("codex:two:b", "spawning", 9, 60_000)
+    assert slots.reserve("codex:three", "done", 9, 60_000)
     assert slots.release("done")
     monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
@@ -148,9 +148,9 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
     assert account_sessions.sessions_by_account() == {"one": 10}
     assert account_sessions.sessions_by_account(local=True) == {"one": 1}
     assert account_sessions.codex_sessions_by_account() == {"one": 2, "two:b": 1, "three": 0}
-    assert not slots.reserve("claude:one", "next", 10, 1000)
-    assert not slots.reserve("codex:one", "codex-next", 2, 1000)
-    assert slots.reserve("codex:one", "codex-next", 3, 1000)
+    assert not slots.reserve("claude:one", "next", 10, 60_000)
+    assert not slots.reserve("codex:one", "codex-next", 2, 60_000)
+    assert slots.reserve("codex:one", "codex-next", 3, 60_000)
 
     window = balancer.QuotaWindow(used=10)
     result = balancer.ProbeResult("one", "allowed", "NORMAL", 90, window, window)
@@ -158,7 +158,7 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([], "cached"))
     (row,) = capacity._claude({"AH_CC_TOKEN_one": "fake"}, time.time())
     assert row.sessions == 10
-    assert slots.reserve("claude:one", "next", 11, 1000)
+    assert slots.reserve("claude:one", "next", 11, 60_000)
 
 
 @pytest.mark.parametrize("connected", [False, True])
@@ -184,7 +184,7 @@ def test_aggregate_includes_reservations_once_and_exit_releases(redis, monkeypat
     monkeypatch.setattr("time.time", lambda: 100)
     report(redis, "a", {"claude:one": 0}, 95)
     slots = reservation.LaunchSlots(redis)
-    assert slots.reserve("claude:one", "first", 1, 1000)
+    assert slots.reserve("claude:one", "first", 1, 60_000)
     assert aggregate.read(redis, 100)["claude:one"]["sessions"] == 1
     assert slots.acknowledge("first")
     redis.set(
@@ -198,12 +198,12 @@ def test_aggregate_includes_reservations_once_and_exit_releases(redis, monkeypat
         ex=45,
     )
     assert aggregate.read(redis, 100)["claude:one"]["sessions"] == 1
-    assert not slots.reserve("claude:one", "second", 1, 1000)
+    assert not slots.reserve("claude:one", "second", 1, 60_000)
     before = redis.get(f"{registry.key('a')}:sessions")
     assert slots.release("first")
     assert redis.get(f"{registry.key('a')}:sessions") == before
     assert aggregate.read(redis, 100)["claude:one"]["sessions"] == 0
-    assert slots.reserve("claude:one", "second", 1, 1000)
+    assert slots.reserve("claude:one", "second", 1, 60_000)
 
 
 def test_local_process_snapshot_preserves_harness_and_account(tmp_path, monkeypatch):
@@ -245,7 +245,7 @@ def test_aggregate_excludes_stale_reports_and_handles_missing_quota(redis):
 def test_aggregate_retains_the_complete_unreported_reservation_slot(redis, account):
     from scripts.routing import reservation
 
-    assert reservation.LaunchSlots(redis).reserve(f"codex:{account}", "pending", 1, 1000)
+    assert reservation.LaunchSlots(redis).reserve(f"codex:{account}", "pending", 1, 60_000)
     assert aggregate.read(redis, 100) == {
         f"codex:{account}": {
             "harness": "codex",
@@ -396,7 +396,7 @@ def test_dashed_and_underscore_spellings_of_one_account_read_as_one_quota_row(re
 def test_an_account_holding_a_colon_keeps_every_part_in_its_key_and_count(redis, monkeypatch):
     from scripts.routing import reservation
 
-    assert reservation.LaunchSlots(redis).reserve("codex:tenant_x:one_y", "pending", 1, 1000)
+    assert reservation.LaunchSlots(redis).reserve("codex:tenant_x:one_y", "pending", 1, 60_000)
     monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
     assert aggregate.name("codex:tenant_x:one_y") == "codex:tenant-x:one-y"
     assert list(aggregate.read(redis, 100)) == ["codex:tenant-x:one-y"]
@@ -410,8 +410,8 @@ def test_held_elsewhere_merges_dashed_and_underscore_spellings_under_the_token_s
         registry.update(redis, hive, ["max-agents=8"])
         registry.beat(redis, hive, {"heartbeat_at": 100000})
         redis.set(f"{registry.key(hive)}:sessions", json.dumps(counts))
-    assert LaunchSlots(redis).reserve("claude:one-x", "pending", 9, 1000)
-    assert LaunchSlots(redis).reserve("codex:two-y", "starting", 9, 1000)
+    assert LaunchSlots(redis).reserve("claude:one-x", "pending", 9, 60_000)
+    assert LaunchSlots(redis).reserve("codex:two-y", "starting", 9, 60_000)
     assert aggregate.elsewhere(redis, "claude", 100, "own") == {"one_x": 4}
     assert aggregate.elsewhere(redis, "codex", 100, "own") == {"two_y": 2}
 
@@ -428,5 +428,5 @@ def test_a_launch_reservation_counts_hive_sessions_reported_under_either_spellin
     registry.beat(redis, "far", {"heartbeat_at": int(time.time() * 1000)})
     redis.set(f"{registry.key('far')}:sessions", json.dumps({reported: 2}))
     slots = LaunchSlots(redis)
-    assert slots.reserve(slot, "next", 3, 1000)
-    assert not slots.reserve(slot, "full", 3, 1000)
+    assert slots.reserve(slot, "next", 3, 60_000)
+    assert not slots.reserve(slot, "full", 3, 60_000)

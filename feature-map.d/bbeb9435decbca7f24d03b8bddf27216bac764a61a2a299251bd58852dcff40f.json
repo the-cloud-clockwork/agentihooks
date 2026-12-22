@@ -1,0 +1,13 @@
+{
+  "id": "account-update-waits-for-every-server",
+  "origin": "inventory",
+  "behaviour": "An account update waits for every NATS server. The servers are asked who they are, each has to confirm, and the update is sent again to reach the ones that did not. When the time is up it fails and names the missing servers, one that is down included; a refusal of any server fails it at once. Several accounts go in their order, each confirmed by all before the next.",
+  "seam": "scripts.hive.nats_grant.push and push_all over three signed nats-servers",
+  "tests": [
+    "tests/hive/test_account_push_nats.py::test_a_push_ends_once_every_server_confirmed",
+    "tests/hive/test_account_push_nats.py::test_a_push_names_the_servers_that_did_not_confirm",
+    "tests/hive/test_account_push_nats.py::test_a_push_ends_at_the_first_server_that_refuses",
+    "tests/hive/test_account_push_nats.py::test_several_accounts_go_in_order_and_stop_at_the_first_that_fails",
+    "tests/hive/test_account_push_nats.py::test_a_push_names_a_server_that_is_down_and_a_repeat_reaches_it"
+  ]
+}

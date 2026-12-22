@@ -1,0 +1,11 @@
+{
+  "id": "ci-records-test-limit",
+  "origin": "inventory",
+  "behaviour": "A test in a file that runs on NATS records, by its name ending in _nats.py or on_records.py and its use of the records client, may take 180 s instead of the 60 s of a unit shard, because each of its writes waits for the runner's drive. A limit the test or its file sets itself stays, and every other test keeps 60 s. The checks that recorded test durations stay under the limits of a unit shard leave these files out.",
+  "seam": "tests.records_limit on_records, tests.conftest pytest_itemcollected",
+  "tests": [
+    "tests/test_records_limit.py::test_only_the_files_on_nats_records_get_the_longer_limit",
+    "tests/test_records_limit.py::test_a_collected_test_takes_its_own_limit_before_the_one_of_records",
+    "tests/test_records_limit.py::test_the_bound_on_recorded_durations_leaves_out_the_files_on_nats_records"
+  ]
+}
