@@ -210,6 +210,7 @@ class Done(WtBase):
 
     def test_done_deletes_the_remote_branch_only_after_the_pull_request_merges(self):
         dest = self._new("remote-queue")
+        _git(dest, "commit", "--quiet", "--allow-empty", "-m", "queued work", env=self.gitenv)
         _git(dest, "push", "--quiet", "-u", "origin", "remote-queue", env=self.gitenv)
         state = Path(self.tmp) / "remote-pr-state"
         gh = self.bin / "gh"
@@ -559,6 +560,99 @@ done
 [[ "$head" == "{merged}" ]] || exit 0
 case "$fields" in number|number,headRefOid) echo 7 ;; headRefOid) echo {oid} ;; *) echo MERGED ;; esac
 """
+
+
+class TestDoneLandedByPush(WtBase):
+    def _published(self, name: str) -> Path:
+        dest = Path(self.run_wt("new", name, "--repo", str(self.primary)).stdout.strip())
+        (dest / "work.txt").write_text(f"{name}\n")
+        _git(dest, "add", "work.txt", env=self.gitenv)
+        _git(dest, "commit", "--quiet", "-m", "work", env=self.gitenv)
+        _git(dest, "push", "--quiet", "-u", "origin", name, env=self.gitenv)
+        gh = self.bin / "gh"
+        gh.write_text(f"#!{BASH}\nexit 0\n")
+        gh.chmod(0o755)
+        return dest
+
+    def _on_origin(self, branch: str) -> bool:
+        listed = subprocess.run(
+            ["git", "-C", str(self.origin), "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
+            env=self.gitenv,
+        )
+        return listed.returncode == 0
+
+    def _kept(self, dest: Path, reason: str, *flags: str) -> None:
+        result = self.run_wt("done", dest.name, "--repo", str(self.primary), *flags)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(reason, result.stderr)
+        self.assertTrue(dest.is_dir())
+        self.assertTrue(self.branch_exists(dest.name))
+        self.assertTrue(self._on_origin(dest.name))
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_removes_a_worktree_whose_head_was_pushed_to_dev(self) -> None:
+        dest = self._published("landed")
+        _git(dest, "push", "--quiet", "origin", "HEAD:dev", env=self.gitenv)
+        result = self.run_wt("done", "landed", "--repo", str(self.primary))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(dest.exists())
+        self.assertFalse(self.branch_exists("landed"))
+        self.assertFalse(self._on_origin("landed"))
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_keeps_the_remote_branch_that_holds_commits_dev_does_not(self) -> None:
+        dest = self._published("rebased")
+        _git(dest, "commit", "--quiet", "--amend", "-m", "work, rebased", env=self.gitenv)
+        _git(dest, "push", "--quiet", "origin", "HEAD:dev", env=self.gitenv)
+        result = self.run_wt("done", "rebased", "--repo", str(self.primary))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(dest.exists())
+        self.assertTrue(self._on_origin("rebased"))
+        self.assertIn("remote branch 'rebased' holds commits that are not on origin/dev", result.stderr)
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_never_deletes_a_protected_branch_the_landed_branch_follows(self) -> None:
+        for upstream in ("dev", "main", "master", "v1", "trunk"):
+            for merged in (False, True):
+                with self.subTest(upstream=upstream, merged=merged):
+                    dest = self._published(f"follows-{upstream}-{merged}".lower())
+                    _git(dest, "push", "--quiet", "--force", "-u", "origin", f"HEAD:{upstream}", env=self.gitenv)
+                    _git(dest, "push", "--quiet", "--force", "origin", "HEAD:dev", env=self.gitenv)
+                    if upstream == "trunk":
+                        _git(self.origin, "symbolic-ref", "HEAD", "refs/heads/trunk", env=self.gitenv)
+                    if merged:
+                        oid = subprocess.check_output(["git", "-C", str(dest), "rev-parse", "HEAD"], text=True).strip()
+                        (self.bin / "gh").write_text(UPSTREAM_GH.format(bash=BASH, merged=upstream, oid=oid))
+                    result = self.run_wt("done", dest.name, "--repo", str(self.primary))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse(dest.exists())
+                    self.assertTrue(self._on_origin(upstream))
+                    self.assertIn(f"remote branch '{upstream}' is protected — never deleted", result.stderr)
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_keeps_a_worktree_whose_head_is_only_on_its_own_remote_branch(self) -> None:
+        dest = self._published("not-landed")
+        self._kept(dest, "is not on origin/dev and has no confirmed merged pull request")
+        self._kept(dest, "is not on origin/dev and has no confirmed merged pull request", "--force")
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_keeps_a_dirty_worktree_whose_head_is_on_dev(self) -> None:
+        dest = self._published("landed-dirty")
+        _git(dest, "push", "--quiet", "origin", "HEAD:dev", env=self.gitenv)
+        (dest / "later.txt").write_text("later\n")
+        self._kept(dest, "uncommitted changes")
+        self._kept(dest, "worktree kept", "--force")
+
+    @pytest.mark.feature("worktree-done-landed-by-push")
+    def test_done_keeps_a_landed_worktree_when_dev_cannot_be_fetched(self) -> None:
+        dest = self._published("landed-unfetched")
+        _git(dest, "push", "--quiet", "origin", "HEAD:dev", env=self.gitenv)
+        git = self.bin / "git"
+        real = os.readlink(git)
+        git.unlink()
+        git.write_text(f'#!{BASH}\nfor word in "$@"; do [[ "$word" == fetch ]] && exit 1; done\nexec "{real}" "$@"\n')
+        git.chmod(0o755)
+        self._kept(dest, "cannot fetch origin/dev")
 
 
 class TestDoneUpstream(WtBase):
