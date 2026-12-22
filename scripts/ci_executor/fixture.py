@@ -2,10 +2,12 @@
 
 The fixture is the candidate with only its admission decision replaced by a hosted one that admits ubuntu-latest and
 the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
-sequence as a producer, a failing producer, a two leg matrix with one failing leg and a skipped caller, then compares
-every returned output and result with the expected ones. Regenerate both workflows with --write .github/workflows.
+sequence as a producer, a failing producer, a two leg matrix with one failing leg, a skipped caller, a carried job
+that moves an artifact and a cache, a stray job no composite carries and an overdue job, then compares
+every returned output and result with the expected ones. Regenerate the executor, the fixture and the proof with --write .github/workflows.
 """
 
+import json
 import os
 import re
 import sys
@@ -19,6 +21,7 @@ from . import candidate_contract
 HOSTED = "ubuntu-latest"
 FIXTURE = "protected-execution-fixture.yml"
 PROOF = "protected-execution-proof.yml"
+EXECUTOR_NAME = "Protected execution"
 FIXTURE_NAME = "Protected execution fixture"
 PROOF_NAME = "Protected execution proof"
 PROOF_BRANCHES = "diffcheck/protected-execution-*"
@@ -33,6 +36,10 @@ PRODUCER = (
     '"$(head -c 16384 /dev/zero | tr \'\\0\' x)" >> "$GITHUB_OUTPUT"'
 )
 FAILING = "printf 'failed=true\\n' >> \"$GITHUB_OUTPUT\"\nexit 1"
+CARRIED = "admitted context"
+CARRIER = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 10, "forwarded": CARRIED})
+STRAY = json.dumps({"job": "protected-execution-proof/stray", "minutes": 10})
+OVERDUE = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 121, "forwarded": CARRIED})
 LEGS = {
     "pass": "printf 'legs=pass\\n' >> \"$GITHUB_OUTPUT\"",
     "fail": "exit 1",
@@ -55,6 +62,12 @@ EXPECTED = {
     ("matrix", "legs"): "pass",
     ("skipped", "result"): "skipped",
     ("skipped", "legs"): "",
+    ("carrier", "result"): "success",
+    ("carrier", "forwarded"): CARRIED,
+    ("carrier", "collected"): CARRIED,
+    ("carrier", "hit"): "true",
+    ("stray", "result"): "failure",
+    ("overdue", "result"): "failure",
 }
 
 
@@ -77,7 +90,6 @@ def fixture_contract() -> dict[str, Any]:
             "group": called + LANE + " || format('protected-execution-fixture-{0}', github.run_id) }}",
             "queue": called + "'max' || 'single' }}",
         },
-        "permissions": contract["permissions"],
         "jobs": contract["jobs"],
     }
 
@@ -101,7 +113,7 @@ def proof_workflow() -> dict[str, Any]:
     }
     legs = [{"leg": leg, "command": command} for leg, command in LEGS.items()]
     checkout = {
-        "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_executor/\n",
+        "sparse-checkout": "/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_runner_trust.py\n/scripts/ci_executor/\n",
         "sparse-checkout-cone-mode": False,
         "persist-credentials": False,
     }
@@ -120,8 +132,16 @@ def proof_workflow() -> dict[str, Any]:
                 **_call("command", "${{ matrix.command }}"),
             },
             "skipped": {"if": "${{ false }}", **_call("state", PRODUCER)},
+            "carrier": {
+                "needs": "matrix",
+                "if": "${{ !cancelled() }}",
+                "permissions": {"actions": "read", "contents": "read"},
+                **_call("job", CARRIER),
+            },
+            "stray": {"needs": "carrier", "if": "${{ !cancelled() }}", **_call("job", STRAY)},
+            "overdue": {"needs": "stray", "if": "${{ !cancelled() }}", **_call("job", OVERDUE)},
             "verify": {
-                "needs": ["state", "failed", "matrix", "skipped"],
+                "needs": ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"],
                 "if": "${{ !cancelled() }}",
                 "runs-on": HOSTED,
                 "timeout-minutes": 5,
@@ -139,8 +159,14 @@ def proof_workflow() -> dict[str, Any]:
 
 
 def workflows() -> dict[str, dict[str, Any]]:
-    """Both generated workflow documents by file name."""
-    return {FIXTURE: fixture_contract(), PROOF: proof_workflow()}
+    """Every generated workflow document by file name."""
+    from scripts.ci_runner_trust import EXECUTOR_FILE
+
+    return {
+        EXECUTOR_FILE: {"name": EXECUTOR_NAME, **candidate_contract()},
+        FIXTURE: fixture_contract(),
+        PROOF: proof_workflow(),
+    }
 
 
 def text(workflow: Mapping[str, Any]) -> str:
@@ -151,7 +177,7 @@ def text(workflow: Mapping[str, Any]) -> str:
 
 
 def write(folder: Path) -> list[Path]:
-    """Regenerate both workflow files in folder and return their paths."""
+    """Regenerate every workflow file in folder and return their paths."""
     paths: list[Path] = []
     for name, workflow in workflows().items():
         path = folder / name

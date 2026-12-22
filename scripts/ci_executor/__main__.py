@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import CheckoutStep, Revision, recipe
+from .carriers import minutes
 
 
 def select(name: str, environ: Mapping[str, str]) -> str:
@@ -13,7 +14,8 @@ def select(name: str, environ: Mapping[str, str]) -> str:
     base = environ.get("BASE", "") if needs_base else ""
     if needs_base and not re.fullmatch(r"[0-9a-f]{40}", base):
         raise ValueError("The selected recipe needs an explicit base commit")
-    return f"recipe={selected.name}\nbase={base}\n"
+    carried = f"minutes={minutes(environ['COMMAND'])}\n" if selected.budget.caller else ""
+    return f"recipe={selected.name}\nbase={base}\n{carried}"
 
 
 def main(argv: list[str] | None = None) -> int:

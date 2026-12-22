@@ -151,8 +151,10 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     root = Path(__file__).resolve().parents[1]
     folder = root / ".github/workflows"
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
-    assert text == fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert ci_executor.is_candidate(yaml.safe_load(text))
+    installed = yaml.safe_load(text)
+    rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
+    assert text == rendered
+    assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
         for path in folder.iterdir()
@@ -922,13 +924,14 @@ def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
     assert decide(fork) == (ci_runner_trust.HOSTED, f"pull request 7 comes from outside {REPOSITORY}")
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     contract = ci_executor.candidate_contract()
-    held = {
-        name: authority.authority_of(job, contract["permissions"])
-        for name, job in contract["jobs"].items()
-        if name != "admission"
-    }
+    held = {name: authority.authority_of(job, None) for name, job in contract["jobs"].items() if name != "admission"}
     privileged = sorted(name for name, value in held.items() if value is None or value.privileged)
-    assert privileged == ["execute_credentials", "execute_registry"]
+    assert privileged == sorted(
+        [
+            "execute_credentials",
+            *("execute_" + name for name, held in ci_executor.CARRIERS.items() if held.privileged),
+        ]
+    )
     for name in privileged:
         selection = "${{ needs.admission.outputs.recipe == '" + name.removeprefix("execute_") + "' }}"
         assert contract["jobs"][name]["if"] == authority.guard(selection)

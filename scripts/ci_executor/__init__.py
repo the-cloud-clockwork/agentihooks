@@ -5,6 +5,7 @@ from typing import Any, cast
 
 from .authority import Authority, authorized
 from .budgets import Budget
+from .carriers import ACTION, CARRIERS, MINUTES, SERVED, selection
 from .services import OTEL_COLLECTOR, PGVECTOR, REDIS, service
 from .services import Service as Service
 from .state import INPUTS as INPUTS
@@ -28,11 +29,11 @@ RECIPE_NAMES = (
     "state",
     "transfers",
     "services",
-    "registry",
     "credentials",
     "long",
     "coverage",
     "queue_check",
+    *CARRIERS,
 )
 SONAR = ("SONAR_HOST_URL", "SONAR_TOKEN")
 OUTPUTS = (
@@ -77,6 +78,8 @@ OUTPUTS = (
     "queue_312",
     "queue_legs",
     "queued",
+    "requeue",
+    "restored",
     "reused",
     "run",
     "scope",
@@ -132,6 +135,22 @@ def _state_recipe(command: RunStep, relay: dict[str, str]) -> Recipe:
             "state_soft": "steps.judged.outputs.state_soft",
             "state_cleanup": "steps.cleanup.outputs.state_cleanup",
         },
+    )
+
+
+def _carrier(name: str, held: Authority, relay: dict[str, str]) -> Recipe:
+    inputs = {"context": "${{ inputs.command }}"} | {
+        secret_name: secret(secret_name) for secret_name in sorted(held.secrets)
+    }
+    return Recipe(
+        name,
+        (ActionStep(ACTION, inputs, Revision.HEAD, "source", state=StepState("command")),),
+        outputs=relay,
+        authority=held,
+        budget=Budget(MINUTES, caller=True),
+        services=tuple(service(entry) for entry in SERVED.get(name, ())),
+        source={"sparse-checkout": ".github"},
+        restored=True,
     )
 
 
@@ -278,22 +297,6 @@ def recipe(name: str) -> Recipe:
             },
             services=(service(OTEL_COLLECTOR), service(PGVECTOR), service(REDIS)),
         ),
-        "registry": Recipe(
-            "registry",
-            (
-                ActionStep(
-                    "docker/login-action@v3",
-                    {
-                        "registry": "ghcr.io",
-                        "username": "${{ github.actor }}",
-                        "password": secret("GITHUB_TOKEN"),
-                    },
-                ),
-                command,
-            ),
-            outputs=relay,
-            authority=Authority("write-packages"),
-        ),
         "credentials": Recipe(
             "credentials",
             (
@@ -312,6 +315,7 @@ def recipe(name: str) -> Recipe:
             "long": Recipe("long", (command,), outputs=relay, budget=Budget(120)),
             "coverage": Recipe("coverage", (command,), outputs=relay, budget=Budget(60, dev_push=90)),
             "queue_check": Recipe("queue_check", (command,), outputs=relay, budget=Budget(60, merge_group=42)),
+            **{carrier: _carrier(carrier, held, relay) for carrier, held in CARRIERS.items()},
         }
     )
     if name not in RECIPE_NAMES:
@@ -325,6 +329,7 @@ def candidate_contract() -> dict[str, Any]:
     contract = deepcopy(executor_contract())
     contract["on"]["workflow_call"]["inputs"]["recipe"] = {"type": "string", "required": False, "default": "command"}
     admission = contract["jobs"]["admission"]
+    admission["permissions"] = contract.pop("permissions")
     admission["steps"][0]["with"]["sparse-checkout"] += "/scripts/ci_executor/\n"
     admission["steps"].insert(
         1,
@@ -334,12 +339,15 @@ def candidate_contract() -> dict[str, Any]:
             "working-directory": "policy",
             "env": {
                 "RECIPE": "${{ inputs.recipe }}",
+                "COMMAND": "${{ inputs.command }}",
                 "BASE": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
             },
             "run": 'python3 -m scripts.ci_executor "$RECIPE"',
         },
     )
-    admission["outputs"].update({name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")})
+    admission["outputs"].update(
+        {name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")}
+    )
     execute = contract["jobs"]["execute"]
     execute["timeout-minutes"] = recipe("command").budget.expression()
     execute["if"] = "${{ needs.admission.outputs.recipe == 'command' }}"
@@ -348,7 +356,7 @@ def candidate_contract() -> dict[str, Any]:
     for name in RECIPE_NAMES[1:]:
         contract["jobs"]["execute_" + name] = {
             "needs": "admission",
-            "if": "${{ needs.admission.outputs.recipe == '" + name + "' }}",
+            "if": selection(name),
             "runs-on": execute["runs-on"],
             "timeout-minutes": recipe(name).budget.expression(),
             **render_job(recipe(name)),
@@ -370,7 +378,7 @@ def candidate_digest() -> str:
 
 
 def is_candidate(workflow: object) -> bool:
-    from .digests import CANDIDATE_DIGEST
+    from .digests import CANDIDATE_DIGEST, PREVIOUS_DIGEST
 
     if not isinstance(workflow, dict):
         return False
@@ -379,4 +387,10 @@ def is_candidate(workflow: object) -> bool:
         for key, value in cast(dict[object, object], workflow).items()
         if key != "name"
     }
-    return shape == candidate_contract() and candidate_digest() == CANDIDATE_DIGEST
+    if shape == candidate_contract() and candidate_digest() == CANDIDATE_DIGEST:
+        return True
+    try:
+        canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False
+    return hashlib.sha256(canonical.encode()).hexdigest() == PREVIOUS_DIGEST
