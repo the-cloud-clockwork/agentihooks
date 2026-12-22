@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1558 · 2026-12-22
+
+### 2026-12-22 · 8e29a892ae96 · direct commit · @Nestor Colt
+
+**Expect the dropped admission marks in the quick seat's exports**
+
+This update adjusts the test expectations for the quick seat export feature so that dropped admission marks are correctly accounted for in the exported output. Previously, the test data didn't reflect this scenario, which could let regressions in how dropped admissions are handled slip through unnoticed. With this change, the test suite now verifies that these marks appear as expected, giving us more confidence that future edits to the export logic won't silently break this behavior.
+
+### 2026-12-22 · cac4b285b0c4 · direct commit · @Nestor Colt
+
+**Start a quick seat's successor without asking for Redis**
+
+This update changes how a quick seat's successor process starts up so it no longer requires a Redis connection to initialize, removing an unnecessary dependency and point of failure during restarts or handoffs. By decoupling startup from Redis availability, the successor can launch more reliably even if Redis is temporarily unreachable, reducing downtime risk and making seat transitions smoother. The broad diff across many files reflects supporting refactors and tests needed to safely restructure the startup sequence without breaking existing behavior.
+
 ## v2.17.1557 · 2026-12-22
 
 ### 2026-12-22 · 9c5f503c37e8 · direct commit · @Nestor Colt
