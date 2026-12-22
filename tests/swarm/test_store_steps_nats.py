@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm.store_steps import dump_keys, retire_row
+from scripts.swarm import store as store_module
+from scripts.swarm.store_steps import retire_row
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
 
@@ -42,19 +43,6 @@ def clients(url: str, request: pytest.FixtureRequest) -> Iterator[tuple[Any, Any
         yield fakeredis.FakeRedis(decode_responses=True), records
 
 
-def normal(answer: list[Any]) -> list[Any]:
-    """The answer with a set's members in order, a score as a number and a time to live as whether there is one."""
-    rows, found = answer
-    shown: list[Any] = []
-    for kind, value, left in rows:
-        if kind == "set":
-            value = sorted(value)
-        if kind == "zset":
-            value = [float(word) if place % 2 else word for place, word in enumerate(value)]
-        shown.append((kind, value, left > 0 or left))
-    return [shown, found]
-
-
 @pytest.mark.feature("swarm-store-steps-on-records")
 def test_random_retirements_answer_and_store_the_same(clients: tuple[Any, Any]) -> None:
     pick, answers = random.Random(3), set[bool]()
@@ -84,11 +72,15 @@ def test_a_dump_reads_every_kind_of_key_the_same(clients: tuple[Any, Any]) -> No
         client.sadd("set", "x", "y", "z")
         client.zadd("zset", {"m": 1.5, "n": 2})
         client.xadd("stream", {"f": "v"})
-    checks = [("set", ["x", "absent", "z"]), ("nothing", ["x"])]
-    redis, records = (normal(dump_keys(client, KEYS, checks)) for client in clients)
-    assert records == redis
-    assert [kind for kind, _, _ in redis[0]] == ["string", "hash", "list", "set", "zset", "stream", "none"]
-    assert redis[1] == [["x", "z"], []]
+    groups = [(list(KEYS), {"set": ["x", "absent", "z"], "nothing": ["x"], "unasked": []})]
+    (redis, held), (records, held_there) = (store_module._dump(client, groups) for client in clients)
+    ends = [{key: row.pop("ttl_ms") for key, row in dumped.items()} for dumped in (redis, records)]
+    assert list(redis) == list(KEYS[:5])
+    assert [key for key in KEYS if records.get(key) != redis.get(key)] == []
+    assert redis["zset"]["value"] == [("m", 1.5), ("n", 2.0)]
+    assert held_there == held == {"set": ["x", "z"]}
+    assert all(0 < found.pop("text") <= 60_000 for found in ends)
+    assert ends[0] == ends[1] == dict.fromkeys(KEYS[1:5], 0)
 
 
 @pytest.mark.feature("swarm-store-steps-on-records")
