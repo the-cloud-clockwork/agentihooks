@@ -2,6 +2,62 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1559 · 2026-12-22
+
+### 2026-12-22 · e236ffecdd6a · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch it lands from**
+
+This change simply renames the changelog fragment file so its filename matches the branch it originates from, making it easier to trace which branch introduced which entry. It's a small housekeeping fix touching only two files with minimal line changes, with no functional code impact, but it improves consistency and traceability in the changelog process going forward, helping maintainers and contributors quickly identify the source of each change when reviewing history or debugging release notes.
+
+### 2026-12-22 · fd209427a081 · direct commit · @Nestor Colt
+
+**Subscribe again once a second and only after a lost connection, and leave every other error to the caller**
+
+This update changes the automatic resubscribe logic so it only kicks in after an actual lost connection, retrying once per second until it succeeds, instead of reacting to any error. All other errors are now passed back up to the caller to handle, rather than being silently retried internally. This makes error handling more predictable, avoids masking unrelated failures with retry loops, and ensures reconnection logic is reserved specifically for genuine connection drops.
+
+### 2026-12-22 · 34b9e92c7da4 · direct commit · @Nestor Colt
+
+**List the records by the names their leader holds, and end a long wait soon after a cut, a move or a sleep**
+
+This change sorts the records listing by the leader's display name instead of its previous ordering, making it easier to find entries at a glance. It also fixes a responsiveness issue where the app would keep users waiting even after a cut, move, or sleep operation completed, ensuring these actions resolve the pending wait state promptly rather than leaving the UI or process hanging longer than necessary.
+
+### 2026-12-22 · 471263e8d329 · direct commit · @Nestor Colt
+
+**Test the records against lost and rewritten messages, a sleep no clock counts and a cut in a long wait**
+
+This change hardens the system's reliability by adding tests that verify records survive scenarios where messages are lost or rewritten mid-flight, where a process sleeps through time untracked by any clock, and where a long-running wait gets interrupted partway through. These are edge cases that are easy to overlook but common in real-world distributed or asynchronous operation, so confirming correct behavior here reduces the risk of silent data corruption or stuck processes once deployed.
+
+### 2026-12-22 · fdb99a6069d5 · direct commit · @Nestor Colt
+
+**Read a hive login's own Redis rights through redis_acl, so a fault there undoes the join**
+
+This change ensures that when a hive login joins, its own Redis permissions are read through redis_acl rather than assumed, so if that lookup fails the join is rolled back instead of leaving the login with incorrect or default access. This matters because it closes a gap where a Redis ACL read failure could silently grant unintended permissions, keeping access control consistent and preventing logins from operating with stale or wrong rights when the underlying check can't be verified.
+
+### 2026-12-22 · 6583d1c367b0 · direct commit · @Nestor Colt
+
+**Give a hive that joined during the write stop its rights from the records it is in**
+
+This change fixes a bug where a hive that joins the network while writes are temporarily halted wasn't being granted the access rights it should have based on the records it already belongs to. Now, when such a hive joins mid-stop, it correctly inherits its rights from those records instead of being left without proper permissions, preventing potential access issues once writing resumes.
+
+### 2026-12-22 · 8bc193d2bde4 · direct commit · @Nestor Colt
+
+**Test a hive that joins during the write stop, and give the inbox tests on records 180 s**
+
+I added a test covering the edge case where a hive joins the cluster right while writes are being stopped, confirming that scenario is handled correctly and doesn't cause data loss or crashes. I also bumped the timeout on the inbox tests that work with records from the default to 180 seconds, since the previous limit was too tight and caused flaky failures on slower runs; this gives the tests enough headroom to complete reliably.
+
+### 2026-12-22 · d844937bd3f6 · direct commit · @Nestor Colt
+
+**Run the write stop's tests on a real Redis in every test run.**
+
+This update changes the write stop's test suite to run against a real Redis instance on every test run, rather than relying on mocks or stubs. This gives us much higher confidence that the write stop logic actually works correctly with Redis's real behavior, catching edge cases and integration issues that fake implementations could easily miss or hide, before they reach production.
+
+### 2026-12-22 · e6007a6e6bbe · direct commit · @Nestor Colt
+
+**Let nobody write the swarm's keys on Redis while they are in NATS.**
+
+This change prevents a race condition where swarm key data could be written to Redis while the same keys are still actively stored in NATS, which could lead to inconsistent or conflicting state between the two systems. By adding safeguards that block concurrent writes during the migration or dual-storage window, we ensure the swarm's cryptographic keys remain consistent and trustworthy regardless of which backend is queried, reducing the risk of data corruption or security issues during transitions between storage systems.
+
 ## v2.17.1558 · 2026-12-22
 
 ### 2026-12-22 · 8e29a892ae96 · direct commit · @Nestor Colt
