@@ -30,7 +30,7 @@ def unexpiring(client: Any, keys: Sequence[str]) -> list[str]:
         pipe = client.pipeline(transaction=False)
         for key in page:
             pipe.ttl(key)
-        found.extend(key for key, ttl in zip(page, pipe.execute(), strict=True) if ttl == -1)
+        found.extend(key for key, ttl in zip(page, pipe.execute()) if ttl == -1)
     return found
 
 

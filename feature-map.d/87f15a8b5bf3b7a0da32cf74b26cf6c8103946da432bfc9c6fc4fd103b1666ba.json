@@ -13,6 +13,7 @@
     "tests/ci_lab/test_verdict_expiry.py::test_apply_leaves_an_entry_that_took_an_expiry_or_left_after_the_count",
     "tests/ci_lab/test_verdict_expiry.py::test_clear_takes_the_expiry_off_every_entry_of_the_two_kinds",
     "tests/ci_lab/test_verdict_expiry.py::test_it_refuses_both_flags_and_an_unnamed_redis",
+    "tests/ci_lab/test_verdict_expiry.py::test_it_scans_in_pages_and_never_opens_a_transaction",
     "tests/ci_lab/test_verdict_expiry.py::test_an_expired_verdict_runs_its_unit_and_the_run_alone_decides_the_grade",
     "tests/ci_lab/test_verdict_expiry.py::test_a_merge_group_without_verdicts_runs_the_whole_suite_and_never_fewer_units"
   ]
