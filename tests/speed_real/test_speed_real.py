@@ -15,6 +15,7 @@ import redis as redis_py
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.hive import write_stop
 from scripts.inbox import record_sweep, records_move
 from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering, RecordStore
@@ -47,6 +48,12 @@ def records(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Answering]:
         found.provision(replicas=3)
         yield found
         bus.close()
+
+
+@pytest.fixture(autouse=True)
+def told() -> Iterator[None]:
+    yield
+    Path("speed.txt").write_text("\n".join(notes) + "\n")
 
 
 def fill(redis: Any) -> None:
@@ -208,9 +215,6 @@ def listings(url: str, readers: int) -> str:
 def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
     fill(redis)
     redis.set("warm", 1)
-    begun = time.perf_counter()
-    moved = records_move.move(redis, records, ON_RECORDS, settle_s=0)
-    notes.append(f"move {moved}, whole {time.perf_counter() - begun:.1f} s, {redis.dbsize()} keys on Redis")
     on_redis, on_nats = Trips(), Trips()
     with pytest.MonkeyPatch.context() as patch:
         pipeline = redis_py.client.Pipeline
@@ -221,17 +225,22 @@ def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
         ):
             patch.setattr(owner, name, on_redis.around(getattr(owner, name)))
         before = paths(redis, on_redis)
+    begun = time.perf_counter()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(write_stop, "unknown", lambda redis: [])
+        moved = records_move.move(redis, records, ON_RECORDS, settle_s=0)
+    notes.append(f"move {moved}, whole {time.perf_counter() - begun:.1f} s, {redis.dbsize()} keys on Redis")
     client = StoreClient(None, lambda: records)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(Answering, "_run", on_nats.around(Answering._run))
         after = paths(client, on_nats)
         notes.append(listener(client, on_nats))
-    url = records.bus._nc.connected_url.geturl()
-    notes.extend(listings(url, readers) for readers in (1, 4, 12))
-    lines = [
+    notes.extend(
         f"{label:58} redis {one:9.2f} ms {trips:7.1f} trips | nats {two:9.2f} ms {asked:7.1f} trips | x{two / max(one, 0.001):.1f}"
         for (label, one, trips), (_, two, asked) in zip(before, after)
-    ]
+    )
+    url = records.bus._nc.connected_url.geturl()
+    notes.extend(listings(url, readers) for readers in (1, 4, 12))
     client.hset(BIG, "row-8", "z")
     RecordStore(records).transact([("delete", (BIG,), {})])
     with pytest.MonkeyPatch.context() as patch:
@@ -240,5 +249,4 @@ def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
         for _ in range(3):
             begun = time.perf_counter()
             notes.append(f"{sweeper.sweep()} in {time.perf_counter() - begun:.1f} s")
-    Path("speed.txt").write_text("\n".join([*lines, *notes]) + "\n")
     warnings.warn("done", stacklevel=1)
