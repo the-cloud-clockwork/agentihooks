@@ -19,6 +19,7 @@ REPOSITORY = "the-cloud-clockwork/agentihooks"
 FOLDER = ".github/workflows"
 TRIGGER = "test.yml"
 JOBS = "tests-jobs.yml"
+LAB_JOBS = "lab-jobs.yml"
 ADMISSION = "lab-admission"
 POOLS = ("light", "standard", "batch")
 DEV_CALL = f"{REPOSITORY}/{FOLDER}/{JOBS}@dev"
@@ -170,7 +171,7 @@ def choose(run: Mapping[str, Any], graded: str) -> tuple[str, list[str]]:
     return ("own" if changed else "dev"), changed
 
 
-def _jobs(workflow: Mapping[Any, Any]) -> dict[str, Workflow]:
+def jobs_of(workflow: Mapping[Any, Any]) -> dict[str, Workflow]:
     return cast("dict[str, Workflow]", workflow.get("jobs") or {})
 
 
@@ -198,9 +199,11 @@ def _plain(job: Workflow, policy: dict[str, Any]) -> Workflow:
 
 def view(workflows: Mapping[str, Workflow], policy: dict[str, Any]) -> dict[str, Workflow]:
     """Return the workflows with the jobs file read as part of test.yml and the admission wiring read as selectors."""
+    from scripts import ci_lab_jobs
+
     seen: dict[str, Workflow] = {}
-    for file, workflow in workflows.items():
-        jobs = _jobs(workflow)
+    for file, workflow in ci_lab_jobs.inline(workflows, policy).items():
+        jobs = jobs_of(workflow)
         if ADMISSION in jobs:
             plain = {name: _plain(job, policy) for name, job in jobs.items() if name != ADMISSION}
             workflow = {**workflow, "jobs": plain}
@@ -214,14 +217,14 @@ def view(workflows: Mapping[str, Workflow], policy: dict[str, Any]) -> dict[str,
 
 def calls(trigger: Mapping[Any, Any]) -> bool:
     """Say whether the workflow calls the jobs file, however it spells the path."""
-    return any(Path(str(job.get("uses")).partition("@")[0]).name == JOBS for job in _jobs(trigger).values())
+    return any(Path(str(job.get("uses")).partition("@")[0]).name == JOBS for job in jobs_of(trigger).values())
 
 
 def problems(workflows: Mapping[str, Workflow]) -> list[str]:
     """Return what the raw files hold that `view` would hide: anything but the reviewed wiring."""
     found: list[str] = []
     for file, workflow in workflows.items():
-        jobs = _jobs(workflow)
+        jobs = jobs_of(workflow)
         if ADMISSION not in jobs and file != JOBS:
             found += [
                 f"{file}/{name}: the file has no admission job to take a runner from"
@@ -238,16 +241,18 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
             admitted = ADMITTED.fullmatch(str(runner)) is not None and ADMISSION in _needs(job)
             if runner not in (None, "ubuntu-latest") and not admitted:
                 found.append(f"{file}/{name}: a job takes its runner from its own file's admission output alone")
-    if JOBS in workflows and set(_events(workflows[JOBS])) != {"workflow_call"}:
+    if JOBS in workflows and set(events(workflows[JOBS])) != {"workflow_call"}:
         found.append(f"{JOBS}: the jobs file runs only when it is called")
     if set(workflows.get(JOBS, {})) - {"name", "on", True, "permissions", "jobs"}:
         found.append(f"{JOBS}: the jobs file sets only its name, its call, its permissions and its jobs")
-    return found + _trigger_problems(workflows)
+    from scripts import ci_lab_jobs
+
+    return found + _trigger_problems(workflows) + ci_lab_jobs.problems(workflows)
 
 
-def _events(workflow: Mapping[Any, Any]) -> list[str]:
-    events = cast("str | list[str] | dict[str, Any]", workflow.get("on", workflow.get(True)) or [])
-    return [events] if isinstance(events, str) else list(events)
+def events(workflow: Mapping[Any, Any]) -> list[str]:
+    declared = cast("str | list[str] | dict[str, Any]", workflow.get("on", workflow.get(True)) or [])
+    return [declared] if isinstance(declared, str) else list(declared)
 
 
 def _trigger_problems(workflows: Mapping[str, Workflow]) -> list[str]:
@@ -256,11 +261,11 @@ def _trigger_problems(workflows: Mapping[str, Workflow]) -> list[str]:
         return []
     found = [] if JOBS in workflows else [f"{TRIGGER}: the workflow calls {JOBS}, which is missing"]
     jobs = {
-        name: {key: value for key, value in job.items() if key != "secrets"} for name, job in _jobs(trigger).items()
+        name: {key: value for key, value in job.items() if key != "secrets"} for name, job in jobs_of(trigger).items()
     }
     if jobs != TRIGGER_JOBS:
         found.append(f"{TRIGGER}: the jobs beside the call and the call itself differ from the reviewed ones")
-    held = [job["secrets"] for job in _jobs(trigger).values() if "secrets" in job]
+    held = [job["secrets"] for job in jobs_of(trigger).values() if "secrets" in job]
     if any(secrets not in CALL_SECRETS for secrets in held):
         found.append(f"{TRIGGER}: no reviewed form hands the called file its secrets")
     if set(trigger) & {"env", "defaults"} or trigger.get("permissions") != {"contents": "read"}:
