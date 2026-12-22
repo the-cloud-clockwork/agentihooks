@@ -1,0 +1,17 @@
+name: Nested identity, file called in turn
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  inner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Print this job's identity
+        env:
+          IDENTITY: 'job=${{ github.job }} job.workflow_ref=${{ job.workflow_ref }} job.workflow_sha=${{ job.workflow_sha }} github.workflow_ref=${{ github.workflow_ref }} secret=${{ secrets.TCC_CI_CLIENT_ID != '''' }}'
+        run: echo "$IDENTITY"

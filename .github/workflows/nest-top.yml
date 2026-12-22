@@ -1,0 +1,33 @@
+name: Nested identity
+
+on:
+  push:
+    branches: [master-323133-1650-6]
+    paths: ['.github/workflows/nest-*.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  fixed:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/nest-a.yml@master-323133-1650-6
+    secrets: inherit
+
+  local:
+    uses: ./.github/workflows/nest-a.yml
+    secrets: inherit
+
+  main:
+    if: ${{ false }}
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/writer-lock.yml@main
+
+  outside:
+    needs: [fixed, local]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Print what the caller sees
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS"
