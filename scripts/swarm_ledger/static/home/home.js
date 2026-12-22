@@ -112,7 +112,7 @@ function lifeTip(s) {
   const at = s.leaves_at && `${stamp(s.leaves_at)} ${clock(s.leaves_at)}`;
   if (view === "archive") return at ? `Goes to the bin on ${at}.` : "Stays in the archive until you move it to the bin.";
   if (!at) return "Stays on HOME as long as it works.";
-  return s.active ? `Paused. Goes to the archive on ${at}, unless it works again.` : `Goes to the archive on ${at}, unless you check Active.`;
+  return s.active ? `Goes to the archive on ${at}, unless it works before then.` : `Goes to the archive on ${at}, unless you check Active.`;
 }
 
 function lifeCell(s, now) {

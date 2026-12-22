@@ -5,7 +5,7 @@ import { seed } from "./seed.js";
 import { showArtifacts } from "./artifacts.js";
 import { render } from "./render.js";
 import { renderStats } from "./stats.js";
-import { renderLife, wireLife } from "./life.js";
+import { wireLife } from "./life.js";
 import { editOverview, editTitle, saveOverview, saveTitle } from "./edits.js";
 import { clearNotification, clearPriority, showAlerts, showNotifications } from "./notices.js";
 import { completeList, foldSections, markOutline, outlineBoxes, reveal, sectionBoxes, showOutline, wireOutline } from "./outline.js";
@@ -102,7 +102,6 @@ function start() {
   });
   setInterval(refreshQuota, QUOTA_REFRESH_MS);
   setInterval(renderStats, 30000);
-  setInterval(renderLife, 30000);
   setInterval(renderSync, 1000);
 }
 

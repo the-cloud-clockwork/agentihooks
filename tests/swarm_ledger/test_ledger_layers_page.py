@@ -9,9 +9,9 @@ import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
 from scripts.swarm_ledger import ledger_server as server
-from tests.swarm_ledger.ledger_page import MODULES, fulfill_events, is_events, ledger_state, served, shell_html
+from tests.swarm_ledger.ledger_page import MODULES, served, shell_html
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
-from tests.swarm_ledger.test_swarm_layout import DOC, NOW_MS
+from tests.swarm_ledger.test_swarm_layout import NOW_MS
 from tests.swarm_ledger.test_swarm_layout import Page as SwarmPage
 from tests.swarm_ledger.test_swarm_layout import status as swarm_status
 
@@ -120,7 +120,7 @@ def test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays(open_hom
         expect(home.check(slug)).to_have_accessible_description(text)
     expect(home.page.locator("label.soon")).to_have_count(1)
     expect(home.page.locator("#life-rule")).to_have_text(
-        "Check Active and a ledger stays here until it has been paused for 30 days. "
+        "Check Active and a ledger stays here until it has been paused or untouched for 30 days. "
         "Without the check it goes to the archive after 8 hours and its swarm stops."
     )
 
@@ -272,18 +272,18 @@ def test_a_phone_shows_every_row_whole_with_controls_a_finger_can_hit(
 
 
 class LifePage(SwarmPage):
-    """The swarm tab of a ledger whose metadata carries its place, check and leaving time."""
+    """The swarm tab over a canned life read of its ledger: where it is, its check and when it leaves."""
 
-    def __init__(self, browser: Any, life: dict[str, Any] | None, width: int = 1920) -> None:
-        self.life, self.sent, self.fails = life, [], False
-        super().__init__(browser, swarm_status(), width)
+    def __init__(self, browser: Any, life: dict[str, Any] | None, width: int = 1920, **options: Any) -> None:
+        self.life, self.sent, self.fails, self.reads = life, [], False, 0
+        super().__init__(browser, swarm_status(), width, **options)
         self.tab.set_default_timeout(5000)
 
     def route(self, route: Route, html: str) -> None:
         url = route.request.url
-        if is_events(url):
-            meta = {"_meta": {"life": dict(self.life)}} if self.life else {}
-            return fulfill_events(route, ledger_state({**DOC, **meta}), self.payload)
+        if url.endswith("/life"):
+            self.reads += 1
+            return route.fulfill(json={"data": self.life}) if self.life else route.fulfill(status=404, body="no")
         if url.endswith("/api/v1/bin/actions"):
             body = route.request.post_data_json
             self.sent.append((body["action"], body["slug"]))
@@ -309,8 +309,8 @@ def open_life(browser: Any) -> Iterator[Callable[..., LifePage]]:
         page.context.close()
 
 
-def life_of(place: str = "home", active: bool = False, leaves_at: int | None = None) -> dict[str, Any]:
-    return {"place": place, "active": active, "leaves_at": leaves_at}
+def life_of(where: str = "home", active: bool = False, leaves_at: int | None = None) -> dict[str, Any]:
+    return {"where": where, "active": active, "leaves_at": leaves_at}
 
 
 @pytest.mark.feature("ledger-layers-page")
@@ -331,6 +331,7 @@ def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callabl
     expect(check).not_to_be_checked()
     slug = page.tab.locator('meta[name="ledger-slug"]').get_attribute("content")
     assert page.sent == [("activate", slug), ("deactivate", slug)]
+    assert page.reads == 3
     assert page.puts == []
 
 
@@ -361,7 +362,7 @@ def test_the_swarm_tab_names_an_unreachable_server(open_life: Callable[..., Life
     [
         (life_of("archive", False, NOW_MS + 6 * DAY), "In the archive.", "to the bin in 6 d", True),
         (life_of("archive", True), "In the archive.", "stays: active", True),
-        (life_of("bin", False, NOW_MS + 29 * DAY), "In the bin: deleted for good", "deleted in 29 d", False),
+        (life_of("trash", False, NOW_MS + 29 * DAY), "In the bin: deleted for good", "deleted in 29 d", False),
     ],
 )
 def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
@@ -371,6 +372,18 @@ def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
     expect(page.tab.locator("#life-rule")).to_contain_text(rule)
     expect(page.tab.locator("#life-when")).to_have_text(leaves)
     expect(page.tab.locator("#life-active")).to_be_enabled(enabled=enabled)
+
+
+def test_the_swarm_tab_reads_the_state_again_every_minute(browser: Any) -> None:
+    page = LifePage(browser, life_of(leaves_at=NOW_MS + 5 * HOUR), clock=True)
+    try:
+        expect(page.tab.locator("#life-when")).to_have_text("archive in 5 h")
+        page.life = life_of(active=True)
+        page.tab.clock.run_for(60_500)
+        expect(page.tab.locator("#life-when")).to_have_text("stays: active")
+        assert page.errors == []
+    finally:
+        page.context.close()
 
 
 def test_the_swarm_tab_shows_no_check_before_the_server_tells_its_state(open_life: Callable[..., LifePage]) -> None:
@@ -408,11 +421,12 @@ def test_the_time_left_reads_in_its_largest_plain_unit() -> None:
 
 def test_the_rules_take_their_numbers_from_the_server_and_leave_them_out_without() -> None:
     values = json.dumps({"home_hours": 3, "archive_days": 4, "paused_days": 5, "bin_days": 6})
-    told = life_js(f"['home', 'archive', 'bin'].flatMap((p) => [lifeRule(p, {values}), swarmRule(p, {values})])")
-    for text, number in zip(told, ("3 hours", "3 hours", "4 days", "4 days", "6 days", "6 days"), strict=True):
+    rules = "[...['home', 'archive', 'bin'].map((p) => lifeRule(p, V)), ...['home', 'archive', 'trash'].map((p) => swarmRule(p, V))]"
+    told = life_js(rules.replace("V", values))
+    for text, number in zip(told, ("3 hours", "4 days", "6 days") * 2, strict=True):
         assert number in text
-    assert all("5 days" in text for text in told[:2])
-    bare = life_js("['home', 'archive', 'bin'].flatMap((p) => [lifeRule(p, null), swarmRule(p, null)])")
+    assert "5 days" in told[0] and "5 days" in told[3]
+    bare = life_js(rules.replace("V", "null"))
     assert not any(character.isdigit() for text in bare for character in text)
     assert not any("undefined" in text for text in bare)
 

@@ -207,10 +207,6 @@ function refreshSummary(names = []) {
   }, 300);
 }
 
-export function rereadMeta() {
-  refreshSummary(["meta"]);
-}
-
 export function receiveOpen(at) {
   if (at === null || at === undefined) return false;
   newest = Math.max(newest, at);

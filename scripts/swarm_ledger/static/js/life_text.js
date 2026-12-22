@@ -1,5 +1,5 @@
 const MINUTE = 60000;
-const NEXT = { home: "archive", archive: "to the bin", bin: "deleted" };
+const NEXT = { home: "archive", archive: "to the bin", trash: "deleted" };
 
 export function within(ms) {
   const minutes = Math.max(0, Math.ceil(ms / MINUTE)), hours = Math.round(minutes / 60);
@@ -21,20 +21,20 @@ function after(count, unit) {
   return count ? ` after ${count} ${unit}` : "";
 }
 
-function paused(values) {
-  return values.paused_days ? ` until it has been paused for ${values.paused_days} days` : "";
+function paused(values, rest) {
+  return values.paused_days ? ` until it has been ${rest} for ${values.paused_days} days` : "";
 }
 
 export function lifeRule(place, values) {
   const v = values || {};
   if (place === "bin") return `Everything here is deleted for good${after(v.bin_days, "days")}. Restore brings a ledger back to HOME.`;
   if (place === "archive") return `Without the Active check a ledger goes to the bin${after(v.archive_days, "days")}. With it, the ledger stays here until you move it.`;
-  return `Check Active and a ledger stays here${paused(v)}. Without the check it goes to the archive${after(v.home_hours, "hours")} and its swarm stops.`;
+  return `Check Active and a ledger stays here${paused(v, "paused or untouched")}. Without the check it goes to the archive${after(v.home_hours, "hours")} and its swarm stops.`;
 }
 
 export function swarmRule(place, values) {
   const v = values || {};
-  if (place === "bin") return `In the bin: deleted for good${after(v.bin_days, "days")}. Restore it from the bin on HOME.`;
+  if (place === "trash") return `In the bin: deleted for good${after(v.bin_days, "days")}. Restore it from the bin on HOME.`;
   if (place === "archive") return `In the archive. Checked, this swarm stays there. Unchecked, it goes to the bin${after(v.archive_days, "days")}.`;
-  return `Checked, this swarm stays${paused(v)}. Unchecked, it goes to the archive${after(v.home_hours, "hours")} and stops.`;
+  return `Checked, this swarm stays${paused(v, "paused")}. Unchecked, it goes to the archive${after(v.home_hours, "hours")} and stops.`;
 }
