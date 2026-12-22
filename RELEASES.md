@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1545 · 2026-12-22
+
+### 2026-12-22 · c91f2d53e29e · direct commit · @Nestor Colt
+
+**Count unit shards behind the protected executor in the baseline lookups, and read a job behind it in the promotion watch and the queue retry.**
+
+This change routes unit shard counting through the protected executor when establishing baseline lookups, and similarly wraps job reads behind the executor during promotion watches and queue retries. By funneling these read paths through the same protection layer used elsewhere, we avoid race conditions and inconsistent state when shards or jobs are concurrently modified, ensuring counts and reads reflect a consistent snapshot. This reduces the chance of flaky promotion decisions or retry loops caused by reading stale or partially-updated data during normal operation.
+
 ## v2.17.1544 · 2026-12-22
 
 ### 2026-12-22 · 956553fb9212 · direct commit · @Nestor Colt
