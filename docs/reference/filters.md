@@ -211,10 +211,8 @@ changing the intent or question asks again.
 
 ## Setting a filter from a session
 
-Filters are created only when the operator asks, under the same
-[gate](../hooks/conditions.md#creating-conditions-from-a-session) as conditions.
-The gate also opens on filter wording: *set*, *add*, *create*, *update* or
-*remove* a filter or classifier, as in *set a ui slop filter*.
+A filter is a condition, so only a master sets one, under the same
+[gate](../hooks/conditions.md#creating-conditions-from-a-session).
 
 ```
 condition_set(step="pre", matcher="edit+write+multiedit", name="ui_slop",

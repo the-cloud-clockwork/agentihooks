@@ -252,10 +252,8 @@ def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str
     return task
 
 
-def publishing_root(
-    repo: str, task: dict[str, Any], agent: AgentRecord, cwd: Path | None = None
-) -> tuple[Path | None, Path, dict[str, Any]]:
-    current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, cwd=cwd)
+def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tuple[Path | None, Path, dict[str, Any]]:
+    current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     root = None
     if current.returncode == 0 and (Path(current.stdout.strip()) / ".git").is_file():
         root = Path(current.stdout.strip())
@@ -281,21 +279,6 @@ def publishing_root(
         return root, primary, scoped
     except SwarmError as exc:
         raise PublicationRefusal(primary, refusal_branch(primary, task), str(exc)) from exc
-
-
-def session_root(slug: str, cwd: Path) -> Path | None:
-    """The root publishing_root selects from *cwd* for this session's claimed task, or None on any failure."""
-    try:
-        from scripts.swarm.runtime import REPO_VARIABLE
-
-        environ = os.environ
-        agent = AgentRecord(
-            environ["AGENTIHOOKS_AGENT_NAME"], environ["AGENTIHOOKS_SWARM_LANE"], environ["AGENTIHOOKS_SWARM_TASK"]
-        )
-        task = task_row(slug, agent, LedgerClient())
-        return publishing_root(environ.get(REPO_VARIABLE) or str(cwd), task, agent, cwd)[0]
-    except Exception:
-        return None
 
 
 def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:

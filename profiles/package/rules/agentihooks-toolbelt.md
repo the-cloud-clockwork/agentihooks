@@ -9,8 +9,7 @@ AgentiHooks coordinates Claude, Codex and Copilot sessions. Every
 - No fix ships before its root cause is proven with evidence; label
   hypotheses.
 - Durable knowledge: brain markers or `brain_ingest`; channels live only.
-- Conditions change (`condition_set`, `condition_clear`) only when the
-  operator asks.
+- Only a master changes conditions (`condition_set`, `condition_clear`).
 - Quota directives (`QUOTA HANDOFF REQUIRED`, `WAIT`, `STOP`, `PUSH`) are
   code: obey them.
 - Reach sessions via `agentihooks msg`; close every item with where its

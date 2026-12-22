@@ -66,18 +66,12 @@ def test_a_machine_without_a_user_bundle_keeps_its_condition_layers(layers_world
     assert [source for source, _ in layers] == ["package", "bundle", "profile:alpha", "runtime"]
 
 
-def test_the_user_scope_is_a_destination_and_never_the_permission_to_create(layers_world):
+def test_the_user_scope_writes_into_the_user_bundle(layers_world):
     from hooks.context import conditions
 
     _bundle_state(bundle=layers_world["root"], user_bundle=layers_world["user"])
-    args = {"step": "pre", "matcher": "bash", "name": "guard", "script": "exit 0", "session_id": "sid-p84"}
 
-    with pytest.raises(conditions.ConditionError, match="operator's own prompt"):
-        conditions.create_condition(**args, scope="user")
-    assert not (layers_world["user"] / ".claude" / "conditions").exists()
-
-    conditions.arm_gate("sid-p84")
-    made = conditions.create_condition(**args, scope="user")
+    made = conditions.create_condition(step="pre", matcher="bash", name="guard", script="exit 0", scope="user")
 
     assert made["layer"] == "user-bundle"
     assert Path(made["path"]) == layers_world["user"] / ".claude" / "conditions" / "pre-bash-guard.sh"
@@ -88,11 +82,8 @@ def test_the_global_scope_still_writes_to_the_root_bundle_when_a_user_bundle_is_
     from hooks.context import conditions
 
     _bundle_state(bundle=layers_world["root"], user_bundle=layers_world["user"])
-    conditions.arm_gate("sid-p84b")
 
-    made = conditions.create_condition(
-        step="pre", matcher="bash", name="guard", script="exit 0", session_id="sid-p84b", scope="global"
-    )
+    made = conditions.create_condition(step="pre", matcher="bash", name="guard", script="exit 0", scope="global")
 
     assert made["layer"] == "bundle"
     assert not (layers_world["user"] / ".claude" / "conditions").exists()
@@ -102,12 +93,9 @@ def test_the_user_scope_without_a_user_bundle_names_the_missing_link(layers_worl
     from hooks.context import conditions
 
     _bundle_state(bundle=layers_world["root"])
-    conditions.arm_gate("sid-p84c")
 
     with pytest.raises(conditions.ConditionError, match="needs a linked user bundle"):
-        conditions.create_condition(
-            step="pre", matcher="bash", name="guard", script="exit 0", session_id="sid-p84c", scope="user"
-        )
+        conditions.create_condition(step="pre", matcher="bash", name="guard", script="exit 0", scope="user")
 
 
 def test_removing_a_condition_by_user_scope_leaves_the_root_file(layers_world):
@@ -117,9 +105,8 @@ def test_removing_a_condition_by_user_scope_leaves_the_root_file(layers_world):
     for bundle in (layers_world["root"], layers_world["user"]):
         _write(bundle / ".claude" / "conditions" / name, "#!/bin/sh\n")
     _bundle_state(bundle=layers_world["root"], user_bundle=layers_world["user"])
-    conditions.arm_gate("sid-p84d")
 
-    removed = conditions.remove_condition(file=name, session_id="sid-p84d", scope="user")
+    removed = conditions.remove_condition(file=name, scope="user")
 
     assert removed["layer"] == "user-bundle"
     assert not (layers_world["user"] / ".claude" / "conditions" / name).exists()

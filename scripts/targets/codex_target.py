@@ -806,7 +806,11 @@ class CodexAdapter:
         python_bin = str(_i._detect_venv() or sys.executable)
         transport = _i._resolve_installer_mcp_transport()
         if transport == "stdio":
-            entry: dict = {"command": python_bin, "args": ["-m", "hooks.mcp"]}
+            entry: dict[str, Any] = {
+                "command": python_bin,
+                "args": ["-m", "hooks.mcp"],
+                "env_vars": ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"],
+            }
         else:
             entry = {"url": _i._build_mcp_config("")["mcpServers"][MCP_SERVER_NAME]["url"]}
         config_path = self.home() / "config.toml"

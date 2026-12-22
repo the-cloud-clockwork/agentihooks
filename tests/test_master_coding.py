@@ -55,7 +55,7 @@ def test_a_hand_launched_session_without_env_opens_edits_once_seated(unseated):
     master_coding.observe(SID, "allow-master-coding", typed=True)
     assert guard(unseated, tree / "hooks" / "x.py") == ""
     assert "stay closed" in guard(unseated, tree / ".env")
-    assert "stay closed" in guard(unseated, tree / ".claude" / "conditions" / "pre-bash-x.py")
+    assert guard(unseated, tree / ".claude" / "conditions" / "pre-bash-x.py") == ""
     assert "cannot edit outside" in guard(unseated, unseated / "dev" / "tcc-ecosystem" / "x.py")
 
 
@@ -143,11 +143,12 @@ def test_a_master_subagent_edits_only_inside_a_worktree_without_a_window(master,
         "cwd": "/",
     }
     assert GUARD["deny_reason"](payload, "master", master) == ""
+    payload["tool_input"] = {key: str(tree / ".claude" / "conditions" / "pre-bash-x.py")}
+    assert GUARD["deny_reason"](payload, "master", master) == ""
     for target in [
         master / "dev" / "tcc-ecosystem" / "agentihooks" / "x.py",
         tree / ".env",
         tree / ".npmrc",
-        tree / ".claude" / "conditions" / "pre-bash-x.py",
     ]:
         payload["tool_input"] = {key: str(target)}
         assert GUARD["deny_reason"](payload, "master", master)
@@ -184,12 +185,12 @@ def test_a_master_subagent_cannot_follow_a_worktree_symlink_outside(master):
     assert GUARD["deny_reason"](payload, "master", master)
 
 
-def test_the_window_opens_worktree_edits_but_keeps_conditions_and_credentials_closed(master):
+def test_the_window_opens_worktree_and_condition_edits_but_keeps_credentials_closed(master):
     tree = master / "dev" / "worktrees" / "agentihooks" / "master-1"
     assert "cannot edit outside" in guard(master, tree / "hooks" / "x.py")
     master_coding.observe(SID, "allow-master-coding", typed=True)
     assert guard(master, tree / "hooks" / "x.py") == ""
-    assert "stay closed" in guard(master, tree / ".claude" / "conditions" / "pre-bash-x.py")
+    assert guard(master, tree / ".claude" / "conditions" / "pre-bash-x.py") == ""
     assert "stay closed" in guard(master, tree / ".env")
     assert guard(master, tree / ".env.example") == ""
     assert "cannot edit outside" in guard(master, master / "dev" / "tcc-ecosystem" / "agentihooks" / "x.py")
@@ -206,7 +207,7 @@ def test_the_window_opens_serena_edits_by_project_relative_path(master):
     master_coding.observe(SID, "allow-master-coding", typed=True)
     assert GUARD["deny_reason"](payload, "master", master) == ""
     payload["tool_input"] = {"relative_path": ".claude/conditions/pre-bash-x.py"}
-    assert "stay closed" in GUARD["deny_reason"](payload, "master", master)
+    assert GUARD["deny_reason"](payload, "master", master) == ""
     payload["tool_input"] = {"relative_path": ""}
     assert "cannot edit outside" in GUARD["deny_reason"](payload, "master", master)
     payload["tool_name"] = "mcp__serena__rename_symbol"
@@ -231,7 +232,7 @@ def test_the_typed_prompt_opens_the_window_and_tells_the_master(master, monkeypa
     shown.assert_called_once_with(
         "Master hotfix window open until deny-master-coding or a session restart: the master may create a worktree with wt.sh new, edit "
         "inside it, commit, push its branch and, in agentihooks and agentihooks-bundle, push it straight to dev on green, "
-        "no pull request. Main, rulesets, branch protection, condition folders, credential files and secrets stay closed. deny-master-coding ends it.",
+        "no pull request. Main, rulesets, branch protection, credential files and secrets stay closed. deny-master-coding ends it.",
         also_log=False,
         skip_compression=True,
         kind="alert",

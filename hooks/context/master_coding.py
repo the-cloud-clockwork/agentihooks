@@ -18,7 +18,7 @@ PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/bran
 NOTICES = {
     "open": "Master hotfix window open until deny-master-coding or a session restart: the master may create a worktree with wt.sh new, edit "
     "inside it, commit, push its branch and, in agentihooks and agentihooks-bundle, push it straight to dev on green, "
-    "no pull request. Main, rulesets, branch protection, condition folders, credential files and secrets stay closed. deny-master-coding ends it.",
+    "no pull request. Main, rulesets, branch protection, credential files and secrets stay closed. deny-master-coding ends it.",
     "closed": "Master hotfix window closed: the master no longer edits code.",
 }
 CREDENTIALS = re.compile(
@@ -94,10 +94,9 @@ def is_open(session_id: str) -> bool:
 
 
 def closed_in_window(value: str, cwd: Path) -> bool:
-    """Condition folders and credential files stay closed even while the window is open."""
+    """Credential files stay closed even while the window is open."""
     target = (cwd / Path(value).expanduser()).resolve()
-    credential = CREDENTIALS.search(str(target)) and not str(target).endswith(TEMPLATES)
-    return "conditions" in target.parts or bool(credential)
+    return bool(CREDENTIALS.search(str(target))) and not str(target).endswith(TEMPLATES)
 
 
 def asks_operator(tool_name: str, session_id: str | None) -> bool:

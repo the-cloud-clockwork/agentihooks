@@ -1427,6 +1427,7 @@ class TestHooksUtilsTransport:
     def test_stdio_is_a_command_entry(self, monkeypatch):
         entry = self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="stdio")
         assert entry["args"] == ["-m", "hooks.mcp"]
+        assert entry["env_vars"] == ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"]
         assert "url" not in entry
 
     def test_url_mode_defaults_to_http_on_loopback(self, monkeypatch):
