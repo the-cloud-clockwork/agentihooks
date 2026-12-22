@@ -2300,7 +2300,7 @@ def test_a_reclaimed_task_continues_from_its_recorded_branch_read_through_github
         "fresh_reason": "none",
     }
     assert admitted["task"]["reclaim"] == expected
-    assert rig.store.reclaims(SLUG) == {admitted["name"]: expected}
+    assert not rig.store.redis.exists(rig.store.key(SLUG, "reclaims"))
     assert asked == [{"owner": "acme", "name": "app", "b0": "refs/heads/engineer-old"}]
     json.dumps(admitted)
 
@@ -2325,7 +2325,6 @@ def test_a_handed_off_task_carries_its_handoff_and_resolved_envelope(
         "fresh_reason": "none",
     }
     assert "reclaim" not in admitted["task"]
-    assert rig.store.reclaims(SLUG) == {}
 
 
 @pytest.mark.feature("hub-admission-claim-context")
@@ -2449,7 +2448,6 @@ def test_a_first_life_with_no_branch_reads_no_branch_heads(
     admitted = rig.admitter.admit(SLUG, ask())
 
     assert "reclaim" not in admitted["task"]
-    assert rig.store.reclaims(SLUG) == {}
 
 
 @pytest.mark.feature("hub-admission-claim-context")
@@ -2508,7 +2506,6 @@ def test_a_life_the_hub_freed_before_any_hive_started_it_reads_no_branch_heads_o
     [life] = [json.loads(raw) for raw in rig.store.redis.lrange(rig.store.key(SLUG, "history"), 0, -1)]
     assert (life["name"], life["state"], life["pane_id"]) == (first["name"], "starting", "")
     assert "reclaim" not in admitted["task"]
-    assert rig.store.reclaims(SLUG) == {}
 
 
 @pytest.mark.feature("hub-admission-claim-context")

@@ -204,16 +204,13 @@ def test_a_launch_order_outliving_a_day_starts_once_after_a_crash_before_its_ack
     assert setup.redis.hexists(receipt, "started")
 
 
-def test_wrong_host_cannot_admit_execution(setup):
+def test_wrong_host_cannot_admit_execution(setup, capsys):
     from scripts.hive.orders import Consumer
 
     item = setup.orders.send("other", setup.order)
     Consumer(setup.redis, "other", setup.runtime).poll()
-    assert json.loads(setup.redis.hget(f"{setup.orders.stream('other')}:acks", item)) == {
-        "status": "failed",
-        "target": {},
-        "failure": "identity",
-    }
+    assert capsys.readouterr().err == f"hive other dropped launch order {item}: identity\n"
+    assert not setup.redis.xrange(setup.orders.stream("other"))
     assert setup.orders.ack(setup.order) is None
     assert not setup.redis.xrange(setup.orders.stream("other"))
     setup.runtime.spawn.assert_not_called()
@@ -332,7 +329,8 @@ def test_started_order_expires_at_its_deadline_without_relaunch(setup, monkeypat
     setup.runtime.spawn.assert_not_called()
 
 
-def test_finish_publishes_the_canonical_ack_for_every_delivery(setup):
+@pytest.mark.feature("unread-redis-keys")
+def test_finish_keeps_the_first_ack_on_the_receipt_and_no_list_of_acks(setup):
     from scripts.hive.orders import Ack
 
     first = setup.orders.send("host", setup.order)
@@ -341,31 +339,30 @@ def test_finish_publishes_the_canonical_ack_for_every_delivery(setup):
     second = setup.orders.send("host", setup.order)
     setup.orders.finish("host", second, setup.order, Ack("failed", {}, "expired"))
     assert setup.orders.ack(setup.order) == live
-    assert json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", second)) == {
-        "status": "live",
-        "target": {"host_id": "host"},
-        "failure": "",
-    }
+    assert not setup.redis.xrange(setup.orders.stream("host"))
+    assert not setup.redis.exists(f"{setup.orders.stream('host')}:acks")
 
 
+@pytest.mark.feature("unread-redis-keys")
 @pytest.mark.parametrize("raw", ["not json", "{}", "[]"])
-def test_malformed_delivery_is_acknowledged_and_does_not_block_the_stream(setup, raw):
+def test_malformed_delivery_is_dropped_and_does_not_block_the_stream(setup, raw, capsys):
     item = setup.redis.xadd(setup.orders.stream("host"), {"order": raw})
     setup.orders.send("host", setup.order)
     setup.consumer.poll()
-    ack = json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", item))
-    assert ack == {"status": "failed", "target": {}, "failure": "invalid_order"}
+    assert f"hive host dropped launch order {item}: invalid_order\n" in capsys.readouterr().err
+    assert not setup.redis.exists(f"{setup.orders.stream('host')}:acks")
     assert not setup.redis.xrange(setup.orders.stream("host"))
     assert setup.orders.ack(setup.order).status == "live"
 
 
-def test_missing_delivery_payload_is_acknowledged(setup):
+def test_missing_delivery_payload_is_dropped(setup, capsys):
     item = setup.redis.xadd(setup.orders.stream("host"), {"bad": "payload"})
     setup.consumer.poll()
-    assert json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", item))["failure"] == "invalid_order"
+    assert capsys.readouterr().err == f"hive host dropped launch order {item}: invalid_order\n"
+    assert not setup.redis.xrange(setup.orders.stream("host"))
 
 
-def test_a_delivery_redis_refuses_is_acknowledged_refused_and_leaves_the_stream(setup, monkeypatch):
+def test_a_delivery_redis_refuses_is_dropped_as_refused_and_leaves_the_stream(setup, monkeypatch, capsys):
     from redis.exceptions import NoPermissionError
 
     item = setup.orders.send("host", setup.order)
@@ -375,12 +372,11 @@ def test_a_delivery_redis_refuses_is_acknowledged_refused_and_leaves_the_stream(
 
     monkeypatch.setattr(setup.consumer, "apply", refuse)
     assert setup.consumer.poll() == 1
-    ack = json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", item))
-    assert ack == {"status": "failed", "target": {}, "failure": "refused"}
+    assert capsys.readouterr().err == f"hive host dropped launch order {item}: refused\n"
     assert not setup.redis.xrange(setup.orders.stream("host"))
 
 
-def test_a_refused_receipt_write_for_an_acknowledged_order_still_leaves_the_stream(setup, monkeypatch):
+def test_a_refused_receipt_write_for_an_acknowledged_order_still_leaves_the_stream(setup, monkeypatch, capsys):
     from redis.exceptions import NoPermissionError
 
     from scripts.hive.orders import Ack
@@ -393,8 +389,7 @@ def test_a_refused_receipt_write_for_an_acknowledged_order_still_leaves_the_stre
 
     monkeypatch.setattr(setup.consumer.orders, "finish", refuse)
     assert setup.consumer.poll() == 1
-    ack = json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", item))
-    assert ack == {"status": "failed", "target": {}, "failure": "refused"}
+    assert capsys.readouterr().err == f"hive host dropped launch order {item}: refused\n"
     assert not setup.redis.xrange(setup.orders.stream("host"))
 
 
@@ -806,11 +801,11 @@ def test_a_refused_launch_terminates_the_placed_pane_and_process(setup):
     assert stopped.pane_id == "pane"
 
 
-def test_an_order_for_another_hive_does_not_hold_back_the_rest_of_the_batch(setup):
+def test_an_order_for_another_hive_does_not_hold_back_the_rest_of_the_batch(setup, capsys):
     stray = setup.orders.send("host", replace(setup.order, hive="other"))
     setup.orders.send("host", setup.order)
     assert setup.consumer.poll() == 2
-    assert json.loads(setup.redis.hget(f"{setup.orders.stream('host')}:acks", stray))["failure"] == "identity"
+    assert f"hive host dropped launch order {stray}: identity\n" in capsys.readouterr().err
     assert setup.orders.ack(setup.order).status == "live"
     assert not setup.redis.xrange(setup.orders.stream("host"))
 

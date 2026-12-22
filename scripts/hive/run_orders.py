@@ -73,8 +73,4 @@ class RunOrders:
     def finish(self, hive: str, item: str, order: RunOrder, ack: Ack) -> None:
         """Records the first ack on the receipt and removes the stream entry."""
         self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
-        canonical = self.redis.hget(self.receipt(order), "ack")
-        with self.redis.pipeline() as pipe:
-            pipe.hset(f"{self.stream(hive)}:acks", item, canonical)
-            pipe.xdel(self.stream(hive), item)
-            pipe.execute()
+        self.redis.xdel(self.stream(hive), item)

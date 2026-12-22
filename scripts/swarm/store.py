@@ -561,12 +561,6 @@ class RedisStore:
             self.key(slug, "handoff-envelope", task),
         )
 
-    def put_reclaim(self, slug: str, name: str, verdict: dict) -> None:
-        self.redis.hset(self.key(slug, "reclaims"), name, json.dumps(verdict))
-
-    def reclaims(self, slug: str) -> dict[str, dict]:
-        return {name: json.loads(raw) for name, raw in self.redis.hgetall(self.key(slug, "reclaims")).items()}
-
     def earlier_lives(self, slug: str, task: str) -> list[str]:
         """The task's earlier worker agents, last ended first, leaving out one retired while still starting with no
         pane: no hive ever ran it, so it pushed no branch to continue."""

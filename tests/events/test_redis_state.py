@@ -25,8 +25,9 @@ def test_a_guarded_transaction_aborts_when_the_bucket_changes(store_type: type[R
     assert client.get("probe") is None
 
 
+@pytest.mark.feature("unread-redis-keys")
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
-def test_writes_keep_current_and_only_one_prior_revision(store_type: type[RedisStateStore]) -> None:
+def test_writes_keep_the_current_value_alone_and_no_history_list(store_type: type[RedisStateStore]) -> None:
     import base64
     import json
 
@@ -39,21 +40,22 @@ def test_writes_keep_current_and_only_one_prior_revision(store_type: type[RedisS
     revision = states.create("doc", b"first")
     revision = states.update("doc", b"second", revision)
     revision = states.update("doc", b"third", revision)
-    assert [(row.revision, row.value) for row in states.watch("doc")] == [(2, b"second"), (3, b"third")]
+    with client.pipeline() as pipe:
+        pipe.multi()
+        states.queue_write(pipe, "moved", b"queued", revision)
+        pipe.execute()
+    assert [(row.revision, row.value) for row in states.watch("doc")] == [(3, b"third")]
     assert [(row.revision, row.value) for row in states.watch("doc", 3)] == [(3, b"third")]
-    expected = {"revision": 3, "value": base64.b64encode(b"third").decode()}
+    assert list(states.watch("doc", 4)) == []
     current = client.hget("fixture:state:probe:current", "doc")
-    latest = client.lindex("fixture:state:probe:history:doc", -1)
     assert isinstance(current, str)
-    assert isinstance(latest, str)
-    assert json.loads(current) == expected
-    assert json.loads(latest) == expected
+    assert json.loads(current) == {"revision": 3, "value": base64.b64encode(b"third").decode()}
     with pytest.raises(StateConflict):
         states.update("doc", b"conflict", 1)
-    assert [(row.revision, row.value) for row in states.watch("doc")] == [(2, b"second"), (3, b"third")]
     entry = states.get("doc")
     assert entry is not None
     assert entry.value == b"third"
+    assert sorted(client.keys("*")) == ["fixture:state:probe:current", "fixture:state:probe:revision"]
 
 
 @pytest.mark.feature("hive-credentials-prune")
@@ -65,6 +67,7 @@ def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision(store
     states = store_type(client, "probe", prefix="fixture")
     revision = states.update("doc", b"second", states.create("doc", b"first"))
     states.create("other", b"kept")
+    client.rpush("fixture:state:probe:history:doc", "a revision an earlier release kept")
 
     deleted = states.delete("doc", revision)
 
@@ -99,7 +102,6 @@ def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
     doc = states.get("doc")
     assert doc is not None and doc.value == b"second"
     assert client.get("fixture:state:probe:revision") == str(latest)
-    assert client.llen("fixture:state:probe:history:doc") == 2
 
 
 @pytest.mark.parametrize("deadline", [1.0, float("inf")])
