@@ -12,6 +12,7 @@
     "tests/events/test_hive_both_stores.py::test_a_revocation_that_only_missed_the_member_record_is_incomplete_until_a_second_run",
     "tests/events/test_hive_both_stores.py::test_a_service_login_is_handed_out_when_nats_goes_away_after_the_login_landed",
     "tests/hive/test_nats_grant.py::test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member",
+    "tests/hive/test_nats_grant.py::test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that_one",
     "tests/events/test_hive_both_stores.py::test_a_write_decides_from_redis_even_when_nats_holds_an_older_login",
     "tests/events/test_hive_both_stores.py::test_an_older_value_never_lands_over_a_newer_one_when_two_writers_settle_one_key",
     "tests/events/test_hive_both_stores.py::test_the_first_fill_brings_nats_to_redis_deletes_included_and_never_empties_it_after_an_empty_redis",
