@@ -79,10 +79,14 @@ def _indexed(store: RedisStore, slug: str) -> None:
         return
     known = set(redis.zrange(listed, 0, -1))
     for page in batched([row for row in redis.hkeys(key) if row not in known], PAGE):
-        with redis.pipeline() as pipe:
-            for row in _rows(store, slug, page):
-                _place(pipe, store, slug, row)
-            pipe.execute()
+
+        def place(pipe: Any, page: tuple[str, ...] = page) -> None:
+            found = pipe.hmget(key, page)
+            pipe.multi()
+            for raw in filter(None, found):
+                _place(pipe, store, slug, json.loads(raw))
+
+        redis.transaction(place, key)
 
 
 def _rows(store: RedisStore, slug: str, ids: Iterable[str]) -> list[dict[str, Any]]:
@@ -125,6 +129,13 @@ def _of_task(store: RedisStore, slug: str, task: str) -> Iterator[dict[str, Any]
     redis: Any = store.redis
     for page in batched(redis.zrevrange(_index(store, slug, f"task:{task}"), 0, -1), PAGE):
         yield from reversed(_ordered(_rows(store, slug, page)))
+
+
+def _taken(store: RedisStore, slug: str, agent: Any) -> list[dict[str, Any]]:
+    """The transfers of its task the agent took and that are not live, read by task because an older release attaches
+    without the unbound index."""
+    rows = _of_task(store, slug, agent.task)
+    return _ordered(row for row in rows if row["successor"] == agent.name and _is_unbound(row))
 
 
 def _unbound(store: RedisStore, slug: str) -> list[dict[str, Any]]:
@@ -199,9 +210,7 @@ def fresh(store, slug: str, transfer: str, at: int) -> dict:
 
 
 def failed(store: RedisStore, slug: str, agent: AgentRecord, reason: str = LAUNCH_FAILED) -> None:
-    for row in _unbound(store, slug):
-        if row["successor"] != agent.name:
-            continue
+    for row in _taken(store, slug, agent):
         at = now_ms()
 
         def change(current: dict[str, Any], at: int = at) -> None:
@@ -224,9 +233,7 @@ def failed(store: RedisStore, slug: str, agent: AgentRecord, reason: str = LAUNC
 
 def detach(store, slug: str, agent) -> None:
     """A spawn that waits on capacity hands its transfer back to the next spawn, recording no failed binding."""
-    for row in _unbound(store, slug):
-        if row["successor"] != agent.name:
-            continue
+    for row in _taken(store, slug, agent):
 
         def change(current):
             current["successor"] = ""

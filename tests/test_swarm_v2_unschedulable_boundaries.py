@@ -112,7 +112,7 @@ def test_ineligible_attempts_never_prevent_a_later_unschedulable_execution_from_
     else:
         retention.finalize(world.store, cases.SLUG, world.live.require, first.execution_id, "cancelled", 0)
     found = {first.execution_id: first, second.execution_id: second}
-    monkeypatch.setattr(world.store, "execution_or_none", lambda slug, execution_id: found.get(execution_id))
+    monkeypatch.setattr(world.store.execution_registry, "found", lambda slug, execution_ids: found)
     ledger = _Ledger()
     ending = unschedulable.Unschedulable(world.store, cases.SLUG, world.live, ledger, window_ms=1)
     pods = list(world.api.objects.values())

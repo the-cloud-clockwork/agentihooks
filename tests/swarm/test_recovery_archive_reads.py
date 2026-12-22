@@ -20,11 +20,13 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("recovery-reads-no-archive")
+@pytest.mark.parametrize("migrated", [True, False])
 def test_a_recovery_pass_that_completes_and_cancels_reads_no_archive(
-    world: Any, monkeypatch: pytest.MonkeyPatch
+    world: Any, monkeypatch: pytest.MonkeyPatch, migrated: bool
 ) -> None:
     stuck = world.launch(world.live, world.fx["first"], seat="eng-2")
-    fencing.migrate_records(world.store, cases.SLUG, writers_upgraded=True)
+    if migrated:
+        fencing.migrate_records(world.store, cases.SLUG, writers_upgraded=True)
     world.show(world.old, "clean_exit", world.fx["first"]["node"])
     done = world.api.objects[f"swarm-{world.old.execution_id}"]
     done["status"]["containerStatuses"][0]["state"]["terminated"]["message"] = json.dumps(
@@ -101,3 +103,32 @@ def test_a_journal_a_registration_and_an_operation_are_read_without_the_archive(
     assert store.operation_journal.records("fixture") == []
     assert store.operation_journal.get("fixture", "op-none") is None
     assert reads == []
+
+
+@pytest.mark.feature("recovery-reads-no-archive")
+@pytest.mark.parametrize("migrated", [True, False])
+def test_several_executions_cost_one_whole_read_at_most_before_the_swarm_is_migrated(
+    monkeypatch: pytest.MonkeyPatch, migrated: bool
+) -> None:
+    from tests.sv2_ctl02_cases import build
+
+    store, _, _, _, start = build(monkeypatch)
+    first, _ = start()
+    second, _ = start(previous=first.execution_id)
+    store.drop_agent("fixture", first.name)
+    registry = store.execution_registry
+    assert registry.archive("fixture") == 1
+    if migrated:
+        fencing.migrate_records(store, "fixture", writers_upgraded=True)
+    whole: list[str] = []
+    records = registry.records
+    monkeypatch.setattr(registry, "records", lambda slug: whole.append(slug) or records(slug))
+
+    found = registry.found("fixture", {first.execution_id, second.execution_id, "exe-none"})
+
+    assert {key: agent.name for key, agent in found.items()} == {
+        first.execution_id: first.name,
+        second.execution_id: second.name,
+    }
+    assert registry.found("fixture", set()) == {}
+    assert whole == ([] if migrated else ["fixture"])

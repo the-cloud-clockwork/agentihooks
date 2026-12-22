@@ -6,7 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from types import SimpleNamespace
 
     from scripts.inbox.store import InboxStore, Item
@@ -194,11 +194,11 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
             settle(inbox, name, goes_to, exit_text, worlds)
     marked = _mark_settled(worlds, [name for name, _ in pending])
+    held = store.seats.swept_seats(slug, {seat for _, seat in seats})
     if not worlds.skipped:
         if unsettled is None:
             store.seats.list_exits(slug, {name for name, _ in seats} - settled - marked)
         store.seats.close_exits(slug, marked)
-    held = store.seats.swept_seats(slug, {seat for _, seat in seats})
     _move_seat_mail(inbox, worlds, live)
     for world in list(worlds.up):
         worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
@@ -207,6 +207,13 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
 
 def _take_reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> None:
     """Hand the swarm's agents that mail reached since the last sweep back to it, before their note is dropped."""
+    for world, names in _reopened(worlds, slug, store):
+        store.seats.reopen_exits(slug, names)
+        worlds.run(world, lambda w: w.take_reopened(names))
+
+
+def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator[tuple[InboxStore, list[str]]]":
+    """Each world that notes agents of the swarm mail reached, with their names."""
     from scripts.swarm.naming import legacy_slug, parse
 
     code = store.names.code_of(slug)
@@ -217,8 +224,15 @@ def _take_reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> None
             if (found.code == code if (found := parse(name)) else legacy_slug(name) == slug)
         ]
         if names:
-            store.seats.reopen_exits(slug, names)
-            worlds.run(world, lambda w: w.take_reopened(names))
+            yield world, names
+
+
+def forget_swarm(inbox: "InboxStore", slug: str, store: "RedisStore") -> None:
+    """Drop what the sweep keeps of a swarm that is removed, while its code still names its agents."""
+    worlds = _WorldPass(inbox.worlds())
+    for world, names in _reopened(worlds, slug, store):
+        worlds.run(world, lambda w: w.take_reopened(names))
+    store.seats.forget_sweep(slug)
 
 
 def _settled_everywhere(worlds: "_WorldPass") -> set[str]:

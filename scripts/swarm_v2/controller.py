@@ -160,8 +160,7 @@ class Controller:
         }
         pods = self.pods.sync().pods()
         labelled = {pod.labels.get(EXECUTION_LABEL, "") for pod in pods} - journals - {""}
-        superseded = {key for key in labelled if self.store.execution_or_none(self.slug, key) is not None}
-        plan = self.reconciler.plan(journals, pods, superseded)
+        plan = self.reconciler.plan(journals, pods, self.store.execution_registry.found(self.slug, labelled))
         for pod in plan.delete:
             self._delete_orphan(pod)
         self._authority()

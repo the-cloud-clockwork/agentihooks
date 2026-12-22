@@ -79,7 +79,9 @@ No step of a pass reads the whole of a collection that grows with the swarm's ag
 
 A read of the transfers compares the number of rows with the number `at` lists and indexes the missing ones, so a
 transfer written by an older release is found. The sweep lists every seated name again when
-`<seats>:exits-listed` is absent: on its first run, after a restore and once a day. A snapshot leaves the transfer
+`<seats>:exits-listed` is absent: on its first run, after a restore and every fifteen minutes, which finds an agent
+that a process of an older release seated or sent mail to. With 59,820 names a listing took about 2.9 s from the
+workstation. A snapshot leaves the transfer
 indexes out, and the first read after a restore builds them.
 
 The recovery after a pass looks executions up by id and does not load the archive.
