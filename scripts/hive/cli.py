@@ -261,6 +261,10 @@ def _retire(args: argparse.Namespace) -> str:
         return auth.backfill_holders(redis_client())
     if args.command == "prune-credentials":
         return auth.prune_credentials(redis_client(), args.apply)
+    if args.command == "settle-stores":
+        from scripts.hive import both_stores
+
+        return both_stores.settle_all(redis_client(), args.apply)
     return "\n".join(_remove(args))
 
 
@@ -378,9 +382,10 @@ def _serve(args: argparse.Namespace) -> int:
 def _open_hive_buckets(signer: "Signer | None") -> None:
     """Sign the hive endpoint its own bus user when a hive bucket is listed on the bus; otherwise change nothing."""
     from scripts.events import state
-    from scripts.hive import hive_state, nats_grant
+    from scripts.hive import both_stores, hive_state, nats_grant
 
-    if signer is not None and state.bus_buckets().intersection((hive_state.RECORDS, hive_state.CREDENTIALS)):
+    listed = state.bus_buckets() | both_stores.buckets()
+    if signer is not None and listed.intersection((hive_state.RECORDS, hive_state.CREDENTIALS)):
         os.environ.update(nats_grant.hive_join_env(signer))
 
 
@@ -466,6 +471,10 @@ def _parser() -> argparse.ArgumentParser:
     ).add_mutually_exclusive_group()
     pruned.add_argument("--dry-run", dest="apply", action="store_false", default=False, help="count only (the default)")
     pruned.add_argument("--apply", dest="apply", action="store_true", help="remove the records counted")
+    settled = sub.add_parser(
+        "settle-stores", help="Count, and with --apply write, the hive records and logins where NATS is behind Redis"
+    )
+    settled.add_argument("--apply", action="store_true", help="bring NATS to what Redis holds, deletes included")
     removed = sub.add_parser(
         "remove", help="Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore"
     )
@@ -788,7 +797,7 @@ def _run(args: argparse.Namespace) -> int:
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the Redis credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
-        elif args.command in ("revoke", "remove", "drain", "holders", "prune-credentials"):
+        elif args.command in ("revoke", "remove", "drain", "holders", "prune-credentials", "settle-stores"):
             print(_retire(args))
         elif args.command in ("run", "install"):
             return _daemon(args.command)

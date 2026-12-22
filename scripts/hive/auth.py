@@ -20,7 +20,7 @@ from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
 from scripts.events.redis_state import RedisStateStore, _entry
-from scripts.hive import hive_state, redis_acl
+from scripts.hive import both_stores, hive_state, redis_acl
 from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
@@ -380,11 +380,11 @@ def _lapsed(held: Any, now: float) -> bool:
     return not held or held.get("expires", float("inf")) <= now
 
 
-def _sweep_services(store: RedisStateStore, kept: str, now: float) -> None:
+def _sweep_services(store: Any, kept: str, now: float) -> None:
     """Delete the lapsed service records the service index lists and index kept, so records stop piling up."""
-    removed: set[str] = set()
-    for key in hive_state.read(store, SERVICES) or ():
-        entry = store.get(key)
+    held, removed = both_stores.authority(store), set[str]()
+    for key in hive_state.read(held, SERVICES) or ():
+        entry = held.get(key)
         if entry is None:
             removed.add(key)
             continue
@@ -569,7 +569,7 @@ def issue_controller(redis: object, holder: str = NO_HOLDER) -> str:
 def issue_service(redis: Any, holder: str) -> str:
     credential = f"{holder}.{secrets.token_urlsafe()}"
     keep_service(redis, credential)
-    if isinstance(store := _store(redis), RedisStateStore):
+    if isinstance(both_stores.authority(store := _store(redis)), RedisStateStore):
         _sweep_services(store, _service_key(holder), time.time())
     return credential
 
@@ -689,6 +689,8 @@ def env_text(url: str, grant: dict) -> str:
         bus += f"AGENTIHOOKS_BUS_SWARMS={','.join(grant['bus_swarms'])}\n"
     if "state_bus_buckets" in grant:
         bus += f"{state.BUS_BUCKETS_ENV}={grant['state_bus_buckets']}\n"
+    if "hive_write_both" in grant:
+        bus += f"{both_stores.BOTH_ENV}={grant['hive_write_both']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"AGENTIHOOKS_HIVE_URL={url}\n"
