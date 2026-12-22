@@ -761,7 +761,7 @@ def run_tick(
                 _end_hold(store, slug, token, keeping, renewal.revoke)
 
 
-def cmd_list(store, args):
+def cmd_list(store: Any, args: Any) -> None:
     for slug in store.slugs():
         if not store.redis.exists(store.key(slug, "config")):
             print(f"-\t{slug}\thas no config, its removal stopped part way; run agentihooks swarm {slug} remove again")
@@ -802,7 +802,7 @@ def run_waits(store: RedisStore, slug: str, ledger=None) -> list[str]:
     return _end_waits(store, slug, ledger)
 
 
-def _end_waits(store: RedisStore, slug: str, ledger=None) -> list[str]:
+def _end_waits(store: RedisStore, slug: str, ledger: Any = None) -> list[str]:
     from scripts.swarm import commands, lease
 
     if restore_parts.refusal(store, slug):
@@ -1539,7 +1539,7 @@ def cmd_save_template(store, args):
     print(json.dumps({"swarm": args.slug, "template": args.template_name, "path": str(path)}))
 
 
-def cmd_remove(store, args):
+def cmd_remove(store: Any, args: Any) -> None:
     store.remove(args.slug, HerdrRuntime().live_names() if restore_parts.refusal(store, args.slug) else ())
     activity.clear(args.slug)
     print(json.dumps({"removed": args.slug, "kept": restore_parts.KEPT}))

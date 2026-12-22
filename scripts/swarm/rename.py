@@ -10,7 +10,7 @@ LOCK_MS = 600_000
 CONNECT_S = 5.0
 
 
-def rename_swarm(store, slug, ledger, runtime, at):
+def rename_swarm(store: Any, slug: str, ledger: Any, runtime: Any, at: int) -> list[str]:
     held = lease.acquire(store, slug, commands.hive_id())
     if held is None:
         raise SwarmError(f"swarm {slug}: belongs to another hive")
