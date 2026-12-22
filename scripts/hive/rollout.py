@@ -36,6 +36,7 @@ RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
 SETTLE_ATTEMPTS = 60
 OWN_IMAGE_ATTEMPTS = 30
 WRITE_ATTEMPTS = 3
+WINDOW_CLOSED_EXIT = 75
 
 
 class Conflict(Exception):
@@ -768,24 +769,28 @@ def main() -> None:
         else Kubernetes()
     )
     if args.action == "acquire":
-        acquire(
-            api,
-            args.namespace,
-            args.name,
-            args.owner,
-            cool_off_seconds=args.cool_off_seconds,
-            hive=Hive(
-                args.hive_namespace,
-                SyncWindow(
-                    args.sync_window_schedule,
-                    args.sync_window_seconds,
-                    args.sync_window_time_zone,
-                    args.rollout_seconds,
-                )
-                if args.sync_window_schedule
-                else None,
-            ),
-        )
+        try:
+            acquire(
+                api,
+                args.namespace,
+                args.name,
+                args.owner,
+                cool_off_seconds=args.cool_off_seconds,
+                hive=Hive(
+                    args.hive_namespace,
+                    SyncWindow(
+                        args.sync_window_schedule,
+                        args.sync_window_seconds,
+                        args.sync_window_time_zone,
+                        args.rollout_seconds,
+                    )
+                    if args.sync_window_schedule
+                    else None,
+                ),
+            )
+        except WindowClosed as closed:
+            print(f"WindowClosed: {closed}")
+            raise SystemExit(WINDOW_CLOSED_EXIT) from closed
         if args.release:
             keep(api, args.hive_namespace, args.deployment, args.release)
     elif args.action == "abandon":

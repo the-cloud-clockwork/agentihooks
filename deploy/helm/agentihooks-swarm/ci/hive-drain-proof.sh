@@ -37,7 +37,7 @@ values=(
 redis() { kubectl exec "$release-redis-0" -- redis-cli -n 7 "$@"; }
 holder() { kubectl get lease "$lease" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || true; }
 rollout_objects() {
-  helm template "$release" "$chart" "${values[@]}" --show-only templates/hive-rollout.yaml | python3 -c '
+  helm template "$release" "$chart" "${values[@]}" "${@:2}" --show-only templates/hive-rollout.yaml | python3 -c '
 import sys, yaml
 wanted = sys.argv[1]
 docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
@@ -225,4 +225,22 @@ if [[ -n "$(holder)" ]]; then
   exit 1
 fi
 printf 'the replacement hive serves and the release job freed the roll lease\n'
+
+kubectl delete job "$release-rollout-acquire" --wait=true
+closed_month=$((($(date -u +%-m) + 5) % 12 + 1))
+rollout_objects acquire --set "workers.rollout.syncWindow.schedule=0 0 1 $closed_month *" --set workers.rollout.syncWindow.duration=1h \
+  | kubectl apply -f -
+if ! kubectl wait --for=condition=failed "job/$release-rollout-acquire" --timeout 3m; then
+  kubectl logs "job/$release-rollout-acquire" --tail 50 || true
+  printf 'the acquire job did not fail on a closed sync window\n' >&2
+  exit 1
+fi
+closed="$(kubectl get job "$release-rollout-acquire" -o jsonpath='{.status.failed} {.status.conditions[?(@.type=="Failed")].reason}')"
+closed_log="$(kubectl logs "job/$release-rollout-acquire")"
+if [[ $closed != "1 PodFailurePolicy" || $closed_log != *"has no room left"*"no lease was taken"* || -n "$(holder)" ]]; then
+  printf '%s\n' "$closed_log" | tail -n 50
+  printf 'a closed sync window ended the acquire job as %s with the lease held by %s\n' "$closed" "$(holder)" >&2
+  exit 1
+fi
+printf 'a closed sync window failed the acquire job after one pod and took no lease\n'
 kubectl delete deployment "$hive" --wait=false
