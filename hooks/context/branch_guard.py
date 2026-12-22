@@ -312,7 +312,7 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
             raise BlockAction(
                 "BLOCKED: gh pr create needs an explicit --base.\n"
                 "A bare `gh pr create` targets the default branch implicitly.\n"
-                "Use --base dev for a worktree PR or --base main for a PR into main; merging into main stays with CI."
+                "Work into dev needs no PR: rebase and push HEAD:dev. Use --base main for a PR into main; merging into main stays with CI."
             )
         base = bases[-1]
         if base == "dev" or base in PROTECTED_PR_BASES:

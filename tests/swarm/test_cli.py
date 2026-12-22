@@ -1797,12 +1797,14 @@ def test_agent_prompt_ends_at_swarm_ready():
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "phase": "p1"})
     merge = next(line for line in text.splitlines() if line.startswith("6. "))
     assert merge == (
-        "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "
-        "the handoff skill: what the pull request delivers, how review closed and what a successor fixes if its "
-        "checks go red. Leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0001 leave, then "
-        "release your seat: agentihooks swarm sw ready <handoff doc>. The swarm watches the checks, queues the "
-        "pull request on green, waits for the merge, closes the task and removes your worktree; red checks reopen "
-        "the task for the next engineer with your handoff. The swarm then closes this session; stop working."
+        "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the "
+        "front door master with the msg send command above: landed on dev as <commit>, green runs <ids>, close this "
+        "task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew with agentihooks api --slug sw --as "
+        "engineer@a1b2c3-0001 leave and stop once the master answers. Only where a GitHub rule demands a pull request "
+        "into dev: open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
+        "both reviews closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
+        "green and closes the task; red checks reopen the task for the next engineer with your handoff. The swarm then "
+        "closes this session; stop working."
     )
     assert not any(line.startswith("7. ") for line in text.splitlines())
 
@@ -1849,7 +1851,7 @@ def test_agent_prompt_runs_gates_and_review_before_the_merge_and_ends_with_leave
     review = next(i for i, s in enumerate(steps) if "Gates green" in s and "review per the dev-cycle skill" in s)
     merge = next(i for i, s in enumerate(steps) if "ready <handoff doc>" in s)
     assert review < merge
-    assert "Standards and Spec" in steps[review] and "three rounds" in steps[review]
+    assert "reads the diff once" in steps[review] and "with no second round" in steps[review]
     last = steps[-1]
     assert last.index("agentihooks api --slug sw --as engineer@a1b2c3-0001 leave") < last.index(
         "agentihooks swarm sw ready <handoff doc>"

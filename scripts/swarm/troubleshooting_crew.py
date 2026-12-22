@@ -81,7 +81,7 @@ CANON_TEXT = (
 )
 CRON_TEXT = "Troubleshooting crew on {slug}, the operator's order: {order} This run's layout: {layout}."
 CRITIC_TEXT = (
-    "Critic for the troubleshooting crew on: {problem}. Proven causes: {causes}. Review every pull request of the "
+    "Critic for the troubleshooting crew on: {problem}. Proven causes: {causes}. Review every change of the "
     "tasks {fixers}. Edit nothing; send every finding with its evidence to the fixer that owns it."
 )
 STOP_TEXT = (

@@ -17,7 +17,7 @@ MASTER_TASK = re.compile(r"master(?:-\d+)?")
 PROTECTION = re.compile(r"\bgh\s+(?:ruleset\b|api\b[^\n;&|]*(?:/rulesets\b|/branches/[^\s/]+/protection\b))")
 NOTICES = {
     "open": "Master hotfix window open until deny-master-coding or a session restart: the master may create a worktree with wt.sh new, edit "
-    "inside it, commit, push its branch and merge its pull request into dev on green. Main, rulesets, branch "
+    "inside it, commit, push its branch and push it straight to dev on green, no pull request. Main, rulesets, branch "
     "protection, condition folders, credential files and secrets stay closed. deny-master-coding ends it.",
     "closed": "Master hotfix window closed: the master no longer edits code.",
 }
