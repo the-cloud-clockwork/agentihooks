@@ -452,6 +452,12 @@ def _lock_raw(pipe: Any, key: str) -> str | None:
     return pipe.get(key)
 
 
+def ticking(store: RedisStore, slug: str) -> bool:
+    """Whether a live pass holds the swarm's tick lock."""
+    raw = store.redis.get(store.key(slug, "tick-lock"))
+    return raw is not None and not _dead(raw)
+
+
 def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int, caller: str = "unnamed") -> str | None:
     from redis.exceptions import WatchError
 
