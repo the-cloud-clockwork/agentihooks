@@ -1,7 +1,7 @@
 """Lab queue state in Redis: pending, leased and done jobs, globally and per head."""
 
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -21,6 +21,7 @@ LAG = BAND // 2
 QUEUE = CLASSES.index("queue")
 PAGE = 64
 BATCH = 500
+STEP = 400
 RETENTION_MS = 6 * 60 * 60 * 1000
 
 
@@ -356,27 +357,34 @@ class Queue:
 
     def drop(self, head: str) -> list[str]:
         """Remove the head's pending jobs and return them by name; its leased jobs run to completion. The jobs are
-        read from the head's own pending set and dropped in one pipeline, so the whole pending order is never read."""
-        jobs = sorted(self.members(head, "pending"))
+        read from the head's own pending set, so the whole pending order is never read, and a crash part way leaves the
+        rest there for the next call."""
         keys = [_key("pending"), _head(head, "pending")]
-        pipe = self.client.pipeline()
-        for job in jobs:
-            self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
-        return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
+        return self._in_steps(
+            sorted(self.members(head, "pending")),
+            lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe),
+        )
 
     def retire(self, jobs: Sequence[str]) -> list[str]:
-        names = sorted(set(jobs))
-        pipe = self.client.pipeline()
-        for job in names:
-            head = job.partition(":")[0]
-            self._retire(keys=[_job(job), _key("pending"), _head(head, "pending")], args=[job], client=pipe)
-        return [job for job, dropped in zip(names, pipe.execute()) if dropped]
+        def one(job: str, pipe: Any) -> None:
+            keys = [_job(job), _key("pending"), _head(job.partition(":")[0], "pending")]
+            self._retire(keys=keys, args=[job], client=pipe)
+
+        return self._in_steps(sorted(set(jobs)), one)
 
     def retain(self, jobs: Sequence[str]) -> None:
-        pipe = self.client.pipeline()
-        for job in jobs:
-            pipe.hdel(_job(job), "retired")
-        pipe.execute()
+        self._in_steps(jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
+
+    def _in_steps(self, jobs: Sequence[str], stage: Callable[[str, Any], object]) -> list[str]:
+        """Stage a change of each job, STEP jobs a transaction; return the jobs whose change answered yes. One
+        transaction may change 1,000 records on NATS, and dropping STEP jobs of a head changes at most 914."""
+        changed: list[str] = []
+        for some in batched(jobs, STEP):
+            pipe = self.client.pipeline()
+            for job in some:
+                stage(job, pipe)
+            changed += [job for job, answer in zip(some, pipe.execute()) if answer]
+        return changed
 
     def demote(self, head: str) -> list[str]:
         """Mark every job of the head ranked in the queue class with LAG, half a class band, and move its pending
