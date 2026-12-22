@@ -613,6 +613,27 @@ def test_a_restored_ledger_brings_the_active_check_its_snapshot_holds(
 
 
 @pytest.mark.feature("ledger-life-arrival")
+@pytest.mark.parametrize(("slug", "checked"), [("rig-grade-swarm", True), ("sw", False)])
+def test_a_snapshot_from_before_the_check_gives_it_only_to_the_first_active_ledger(
+    store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slug: str, checked: bool
+) -> None:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    seed(store, slug)
+    for name in ("taken", "empty"):
+        (tmp_path / name).mkdir()
+    monkeypatch.setattr(core, "LEDGER_DIR", tmp_path / "taken")
+    legacy_page.store(tmp_path / "taken", slug, {"tasks": [{"id": "t1"}]})
+    source = snapshot.take(store, slug, 99, run=_no_git)
+    doc = json.loads(source.read_text())
+    del doc["active"]
+    source.write_text(json.dumps(doc))
+    monkeypatch.setattr(core, "LEDGER_DIR", tmp_path / "empty")
+    snapshot.restore(store, slug, live=set())
+    assert (slug in bin_storage.marks().active) is checked
+
+
+@pytest.mark.feature("ledger-life-arrival")
 def test_a_restore_brings_a_ledger_that_left_home_back(
     store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

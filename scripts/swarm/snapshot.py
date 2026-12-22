@@ -337,7 +337,7 @@ def restore(
     store.restore(slug, doc["state"], str(source))
     store.update(slug, state="paused")
     if doc["ledger"] is not None:
-        from scripts.swarm_ledger import storage
+        from scripts.swarm_ledger import ledger_life, storage
         from scripts.swarm_ledger.repository import bin_storage
 
         repository = storage.default()
@@ -346,7 +346,7 @@ def restore(
             repository.restore(slug)
         else:
             repository.import_document(slug, doc["ledger"])
-            if doc.get("active"):
+            if doc.get("active", slug in ledger_life.FIRST_ACTIVE):
                 bin_storage.set_active(slug, True, "snapshot")
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     return resume.reopen(store, slug, doc["worktrees"], runtime, now_ms, ledger_source(slug), has_quota)

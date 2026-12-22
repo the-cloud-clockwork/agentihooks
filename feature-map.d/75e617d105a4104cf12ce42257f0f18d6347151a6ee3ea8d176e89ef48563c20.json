@@ -5,6 +5,7 @@
   "seam": "arrived_at of the ledger summaries, scripts.swarm.snapshot.take and restore",
   "tests": [
     "tests/swarm/test_snapshot.py::test_a_restored_ledger_brings_the_active_check_its_snapshot_holds",
+    "tests/swarm/test_snapshot.py::test_a_snapshot_from_before_the_check_gives_it_only_to_the_first_active_ledger",
     "tests/swarm/test_snapshot.py::test_a_restore_brings_a_ledger_that_left_home_back",
     "tests/swarm_ledger/test_ledger_life.py::test_an_imported_ledger_counts_from_its_arrival",
     "tests/swarm_ledger/test_ledger_life.py::test_a_ledger_that_arrives_with_an_old_archive_mark_gets_seven_days"
