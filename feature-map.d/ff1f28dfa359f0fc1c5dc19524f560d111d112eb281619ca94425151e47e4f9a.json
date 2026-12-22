@@ -1,0 +1,14 @@
+{
+  "id": "hooks-follow-the-records",
+  "origin": "inventory",
+  "behaviour": "With the records switched on, a hook process, a worker's claim watch and the hive's clients read the swarm's keys where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim.",
+  "seam": "scripts.swarm.hook_redis.client, hooks.context.claim_watch and scripts.hive.daemon.clients, over a real nats-server",
+  "tests": [
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_process_reads_the_keys_on_nats_without_redis",
+    "tests/inbox/test_hook_records_nats.py::test_a_worker_keeps_the_claim_that_names_it_on_nats",
+    "tests/inbox/test_hook_records_nats.py::test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim",
+    "tests/inbox/test_hook_records_nats.py::test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only",
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_without_nats_settings_says_so",
+    "tests/inbox/test_hook_records_nats.py::test_the_hives_clients_follow_the_keys_when_switched_on"
+  ]
+}

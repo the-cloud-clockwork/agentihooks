@@ -1226,7 +1226,11 @@ def _hive_recovered(redis, environ, refused):
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    client = factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10))
+
+
+def following(client: Any) -> Any:
+    """client, or one that follows the swarm's keys to NATS in a process that has the records switched on."""
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
         return client
     from scripts.inbox import record_client
