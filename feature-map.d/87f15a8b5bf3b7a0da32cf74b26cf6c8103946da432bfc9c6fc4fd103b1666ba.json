@@ -1,0 +1,19 @@
+{
+  "id": "lab-verdict-expiry",
+  "origin": "inventory",
+  "behaviour": "A static or test verdict leaves the lab's Redis index seven days after its write, a rebuilt entry included, and no read, second put or rebuild renews it, while every other kind of verdict never expires. A unit whose verdict expired is queued and run, its grade stays open until then and the run alone decides it, and a merge group with fewer verdicts runs the same units or the whole suite. python -m scripts.ci_lab verdict-expiry counts the entries of the two kinds and writes nothing; --apply gives seven days to those with no expiry and --clear takes the expiry off them all.",
+  "seam": "scripts.ci_lab.store.Store put, get and reindex; scripts.ci_lab.scheduler.Scheduler._place; scripts.ci_lab.interaction.decide; python -m scripts.ci_lab verdict-expiry",
+  "tests": [
+    "tests/ci_lab/test_verdict_expiry.py::test_the_expiry_is_seven_days_for_test_and_static_verdicts_only",
+    "tests/ci_lab/test_verdict_expiry.py::test_a_stored_verdict_expires_seven_days_from_its_write_and_no_read_or_second_put_renews_it",
+    "tests/ci_lab/test_verdict_expiry.py::test_a_rebuilt_index_entry_expires_too",
+    "tests/ci_lab/test_verdict_expiry.py::test_a_verdict_of_any_other_kind_never_expires",
+    "tests/ci_lab/test_verdict_expiry.py::test_with_no_flag_it_counts_and_writes_nothing",
+    "tests/ci_lab/test_verdict_expiry.py::test_apply_expires_only_unexpiring_entries_of_the_two_kinds_and_a_rerun_renews_nothing",
+    "tests/ci_lab/test_verdict_expiry.py::test_apply_leaves_an_entry_that_took_an_expiry_or_left_after_the_count",
+    "tests/ci_lab/test_verdict_expiry.py::test_clear_takes_the_expiry_off_every_entry_of_the_two_kinds",
+    "tests/ci_lab/test_verdict_expiry.py::test_it_refuses_both_flags_and_an_unnamed_redis",
+    "tests/ci_lab/test_verdict_expiry.py::test_an_expired_verdict_runs_its_unit_and_the_run_alone_decides_the_grade",
+    "tests/ci_lab/test_verdict_expiry.py::test_a_merge_group_without_verdicts_runs_the_whole_suite_and_never_fewer_units"
+  ]
+}
