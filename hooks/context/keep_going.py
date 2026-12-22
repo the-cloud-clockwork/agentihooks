@@ -139,4 +139,4 @@ def tell(payload: dict[str, Any], typed: bool) -> None:
         if text:
             common.inject_context(text, also_log=False, skip_compression=True, kind="alert")
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
-        common.log("keep going failed", {"error": str(e)})
+        common.log("keep going failed", {"error": str(e)})  # pyright: ignore[reportUnknownMemberType]
