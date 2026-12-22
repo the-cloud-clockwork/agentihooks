@@ -80,7 +80,7 @@ class BusIndex:
         whose cost the size of the bucket leaves alone; `get_many` over a whole suite reads every entry."""
         asked = list(dict.fromkeys(names))
         with ThreadPoolExecutor(READERS) as pool:
-            held = dict(zip(asked, pool.map(lambda name: self.read(*name), asked)))
+            held = dict(zip(asked, pool.map(self.read, [kind for kind, _ in asked], [key for _, key in asked])))
         return lambda kind, key: held.get((kind, key))
 
 
