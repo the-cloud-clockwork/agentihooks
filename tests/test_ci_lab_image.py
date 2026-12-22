@@ -312,7 +312,7 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     ]
     assert checkout == {
         "uses": "actions/checkout@v4",
-        "with": {"fetch-depth": "${{ github.event_name == 'release' && '0' || '1' }}", "persist-credentials": False},
+        "with": {"persist-credentials": False},
     }
     assert guard["if"] == release["if"] == "github.event_name == 'release'"
     assert login["uses"] == "docker/login-action@v3"

@@ -1,0 +1,11 @@
+{
+  "id": "release-image-builds-export-no-unread-cache",
+  "origin": "regression",
+  "behaviour": "A release run of the swarm and worker image jobs saves no build cache, which no other tag or branch could read, while a push to dev saves it as before. The three release image jobs check out one commit, fetch only main's commits to prove the release is on main, and read the newest release tag from the remote, so a tag off main or an unreachable remote stops the job before it publishes.",
+  "seam": ".github/jobs release image composites: checkout, Require a release tag on main, and the build cache export",
+  "tests": [
+    "tests/contracts/promotion/test_release_images.py::test_a_release_run_saves_no_build_cache_and_a_dev_push_does",
+    "tests/contracts/promotion/test_release_images.py::test_a_release_tag_off_main_publishes_nothing",
+    "tests/contracts/promotion/test_release_images.py::test_a_release_whose_remote_cannot_answer_publishes_nothing"
+  ]
+}

@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from tests.carried_jobs import carried
-from tests.test_ci_hosted_lanes import _resolve
+from tests.test_ci_hosted_lanes import _evaluate, _resolve
 
 pytestmark = pytest.mark.unit
 
@@ -52,7 +52,7 @@ def test_each_image_workflow_publishes_on_a_published_release_in_its_own_run(nam
 def test_a_release_build_refuses_a_tag_that_main_does_not_hold(name):
     job = _job(name)
     checkout = job["steps"][0]
-    assert checkout["with"]["fetch-depth"] == "${{ github.event_name == 'release' && '0' || '1' }}"
+    assert checkout["with"] == {"persist-credentials": False}
     guard = _step(job, "Require a release tag on main")
     assert guard["if"] == "github.event_name == 'release'"
     position = job["steps"].index(guard)
@@ -61,22 +61,30 @@ def test_a_release_build_refuses_a_tag_that_main_does_not_hold(name):
     assert position < publishing[0]
 
 
-def _guard(tmp_path, ref_name, on_main=True):
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+def _guard(tmp_path: Path, ref_name: str, on_main: bool = True, reachable: bool = True) -> tuple[int, str]:
+    origin, checkout = tmp_path / "origin", tmp_path / "checkout"
+    git = ["git", "-C", str(origin), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(origin)], check=True)
+    subprocess.run([*git, "config", "uploadpack.allowFilter", "true"], check=True)
     for tag in ("v2.9.0", "v2.10.0", "v2.9.1"):
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", tag], check=True)
         subprocess.run([*git, "tag", tag], check=True)
-    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
     if not on_main:
         subprocess.run([*git, "checkout", "-q", "--orphan", "side"], check=True)
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "side"], check=True)
         subprocess.run([*git, "tag", "v9.0.0"], check=True)
     sha = subprocess.run([*git, "rev-parse", f"{ref_name}^{{commit}}"], capture_output=True, text=True, check=True)
+    held = f"+refs/tags/{ref_name}:refs/tags/{ref_name}"
+    work = ["git", "-C", str(checkout)]
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run([*work, "remote", "add", "origin", f"file://{origin}"], check=True)
+    subprocess.run([*work, "fetch", "-q", "--no-tags", "--depth=1", "origin", held], check=True)
+    if not reachable:
+        subprocess.run([*work, "remote", "set-url", "origin", f"file://{tmp_path}/gone"], check=True)
     output = tmp_path / "output"
-    run = _step(_job("swarm-image.yml"), "Require a release tag on main")["run"]
+    run = "sleep() { :; }\n" + _step(_job("swarm-image.yml"), "Require a release tag on main")["run"]
     env = {**os.environ, "GITHUB_SHA": sha.stdout.strip(), "GITHUB_REF_NAME": ref_name, "GITHUB_OUTPUT": str(output)}
-    done = subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, env=env)
+    done = subprocess.run(["bash", "-e", "-c", run], cwd=checkout, env=env)
     return done.returncode, output.read_text() if output.exists() else ""
 
 
@@ -90,10 +98,30 @@ def test_only_the_newest_stable_tag_on_main_moves_the_release_tag(tmp_path, ref_
     assert _guard(tmp_path, ref_name) == (0, f"latest={latest}\n")
 
 
-def test_a_release_tag_off_main_publishes_nothing(tmp_path):
+@pytest.mark.feature("release-image-builds-export-no-unread-cache")
+def test_a_release_tag_off_main_publishes_nothing(tmp_path: Path) -> None:
     code, output = _guard(tmp_path, "v9.0.0", on_main=False)
     assert code != 0
     assert output == ""
+
+
+@pytest.mark.feature("release-image-builds-export-no-unread-cache")
+def test_a_release_whose_remote_cannot_answer_publishes_nothing(tmp_path: Path) -> None:
+    code, output = _guard(tmp_path, "v2.9.1", reachable=False)
+    assert code != 0
+    assert output == ""
+
+
+@pytest.mark.feature("release-image-builds-export-no-unread-cache")
+def test_a_release_run_saves_no_build_cache_and_a_dev_push_does() -> None:
+    cache_to = _step(_job("swarm-image.yml"), "Build and push")["with"]["cache-to"]
+    assert _evaluate(cache_to, event_name="release") == ""
+    assert _evaluate(cache_to, event_name="push") == "type=gha,mode=max,scope=swarm"
+    worker = _job("swarm-node-image.yml")
+    unsaved = "github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'"
+    assert _step(worker, "Build the candidate")["env"]["LAYERS_TO"].startswith(f"${{{{ {unsaved} && ")
+    for name in ("Keep the qualified candidate layers", "Save the qualified candidate layers"):
+        assert _step(worker, name)["if"] == unsaved
 
 
 @pytest.mark.feature("swarm-release-tag-moves-only-for-the-newest-published-release")
