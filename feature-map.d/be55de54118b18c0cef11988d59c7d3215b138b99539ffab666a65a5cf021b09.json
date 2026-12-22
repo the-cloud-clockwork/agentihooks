@@ -7,6 +7,7 @@
     "tests/routing/test_launch_slots_step_nats.py::test_random_launches_answer_and_store_the_same",
     "tests/routing/test_launch_slots_step_nats.py::test_the_launch_slot_tests_hold_on_records",
     "tests/routing/test_launch_slots_step_nats.py::test_a_heartbeat_does_not_make_a_reservation_run_again",
-    "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_comes_alive_during_a_reservation_is_kept"
+    "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_comes_alive_during_a_reservation_is_kept",
+    "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_ends_while_its_first_report_arrives_still_counts"
   ]
 }
