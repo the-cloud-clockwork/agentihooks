@@ -1,5 +1,6 @@
 """Time whole tick passes on a real Redis and, after the real move, on three real NATS servers, with made up data."""
 
+import asyncio
 import collections
 import functools
 import json
@@ -164,6 +165,64 @@ def offline(stack):
     stack.enter_context(patch.object(difficulty, "decide", Mock(side_effect=ClassifierUnavailable("offline"))))
 
 
+def count_drops():
+    """The messages the client drops because too much waits on one subscription."""
+    from nats import errors
+
+    drops, real = [], errors.SlowConsumerError.__init__
+
+    def counted(self, *args, **kwargs):
+        drops.append(time.monotonic())
+        real(self, *args, **kwargs)
+
+    errors.SlowConsumerError.__init__ = counted
+    return drops
+
+
+def evidence(bus, plain, records, drops):
+    """What the client saw, and how many messages of the largest hash one consumer gets when it is read again."""
+    from scripts.events import nats_batch
+    from scripts.inbox.records import key_of
+
+    key = next(iter(plain.scan_iter(match="*:fence:archive")))
+    say(
+        "move failed",
+        archive_bytes=plain.memory_usage(key, samples=0),
+        rows=plain.hlen(key),
+        stats=dict(bus._nc.stats),
+        connected=bus._nc.is_connected,
+        drops=len(drops),
+    )
+    subject = f"$KV.replay.p.{key_of(*key.split(':'))}.>"
+
+    async def reread():
+        dropped = len(drops)
+        sub, info = await nats_batch._consumer(bus._js, "KV_replay", [subject], False)
+        begun, sizes, longest = time.monotonic(), [], 0.0
+        try:
+            while True:
+                at = time.monotonic()
+                msg = await sub.next_msg(timeout=20)
+                longest = max(longest, time.monotonic() - at)
+                sizes.append(len(msg.data))
+        except Exception as error:
+            say(
+                "read again",
+                subject=subject,
+                promised=info["num_pending"] + info["delivered"]["consumer_seq"],
+                got=len(sizes),
+                bytes=sum(sizes),
+                largest=max(sizes, default=0),
+                longest_wait_s=round(longest, 2),
+                seconds=round(time.monotonic() - begun - 20, 1),
+                drops=len(drops) - dropped,
+                ended=repr(error)[:200],
+                stats=dict(bus._nc.stats),
+            )
+
+    asyncio.run_coroutine_threadsafe(reread(), bus._loop._loop).result(120)
+
+
 def main():
     import redis
 
@@ -180,11 +239,16 @@ def main():
     with ExitStack() as stack:
         offline(stack)
         passes("redis", RedisStore(plain), agents)
+        drops = count_drops()
         bus = open_bus(BusConfig(backend="nats", url=NATS))
         records = Answering(bus, "replay")
         records.provision(3)
         begun = time.monotonic()
-        moved = records_move.move(plain, records, ON_RECORDS)
+        try:
+            moved = records_move.move(plain, records, ON_RECORDS, settle_s=1)
+        except Exception:
+            evidence(bus, plain, records, drops)
+            raise
         say("moved", seconds=round(time.monotonic() - begun, 1), **moved)
         client = StoreClient(plain, lambda: records)
         assert client.on_records()
