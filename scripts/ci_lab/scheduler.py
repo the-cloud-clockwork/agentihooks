@@ -83,7 +83,6 @@ from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.verdict_bus import VerdictsUnreachable
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, HEAD_SUBJECT, PLANT, HeadEvent
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
@@ -1400,10 +1399,10 @@ class Scheduler:
                 try:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
-                except (FetchPending, merges.MergePending, VerdictsUnreachable) as error:
+                except (FetchPending, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
                     self.client.hset(WAITING, name, raw)
                     actions.append(f"holding {request.head}: {error}")
-                    if isinstance(error, VerdictsUnreachable):
+                    if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
                 except FetchUnanswered as error:
                     fetches = held.get("unanswered", 0) + 1
@@ -1645,7 +1644,7 @@ class Scheduler:
         across passes and restarts."""
         try:
             return [self._start(request, state.lane, state.ref, now_ms, name="", tries=state.unmerged)]
-        except (FetchPending, FetchUnanswered, merges.MergePending, VerdictsUnreachable) as error:
+        except (FetchPending, FetchUnanswered, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
             return [f"holding the required-frame regrade of {state.head}: {error}"]
         except (Unmerged, merges.MergeRefused) as error:
             state.unmerged += 1
@@ -2859,8 +2858,10 @@ def serve(
                 print(action, flush=True)
             for action in relaying.tick():
                 print(action, flush=True)
-        except (RedisError, VerdictsUnreachable) as error:
+        except RedisError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
+        except verdict_bus.VerdictsUnreachable as error:
+            print(f"pass {done + 1} skipped: {error}", flush=True)
         done += 1
         sleep(interval_s)
     return 0
