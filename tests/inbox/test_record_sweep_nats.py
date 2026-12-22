@@ -6,7 +6,11 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from nats.errors import TimeoutError as BusTimeout
+from nats.js.errors import APIError, NotFoundError
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ResponseError
+from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.bus import StateConflict
 from scripts.events.config import BusConfig
@@ -15,8 +19,9 @@ from scripts.events.record_names import LAB_BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_sweep
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_layout import PARTS
-from scripts.inbox.record_store import Answering, RecordStore
+from scripts.inbox.record_store import Answering, RecordStore, as_redis
 from scripts.inbox.record_sweep import Sweeper, Swept
+from scripts.inbox.records import Write
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -180,6 +185,70 @@ def test_a_key_that_keeps_changing_is_left_for_the_next_call(
 
 
 @pytest.mark.feature("swarm-record-sweep")
+def test_parts_stored_one_after_another_are_judged_at_one_time(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step stored them ahead and may still name them, so its first part must not stay alone."""
+    leave_parts(records, "old")
+    monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 100)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
+    real, calls = records.now_ms, list[int]()
+
+    def slept_after_the_first() -> int:
+        calls.append(1)
+        return real() + (0 if len(calls) == 1 else 120_000)
+
+    monkeypatch.setattr(records, "now_ms", slept_after_the_first)
+    assert Sweeper(records).sweep() == Swept(500, 0, False)
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_a_key_that_fails_does_not_keep_the_next_ones_from_their_sweep(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    leave_parts(records, "a", "b", "c")
+    records.load({"k.a": Write(b"no json")})
+    run = records.run
+
+    def failing(body: Any) -> Any:
+        if body.args[0] == "b":
+            raise ResponseError("not this one")
+        return run(body)
+
+    monkeypatch.setattr(records, "run", failing)
+    Sweeper(records).report()
+    said = capsys.readouterr()
+    assert "looked at 1000, removed 500, none waiting" in said.out
+    assert "left out 2 keys, a for JSONDecodeError" in said.err
+    assert {name.split(".")[1] for name in records.under(PARTS)} == {"a", "b"}
+
+
+@pytest.mark.feature("swarm-record-sweep")
+@pytest.mark.parametrize(
+    ("error", "ends"),
+    [(BusTimeout(), True), (NotFoundError(), True), (APIError(), False)],
+    ids=["timeout", "missing bucket", "one refused batch"],
+)
+def test_only_what_fails_for_every_key_ends_the_call(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, error: Exception, ends: bool
+) -> None:
+    leave_parts(records, "a", "b")
+
+    def failing(body: Any) -> Any:
+        with as_redis():
+            raise error
+
+    monkeypatch.setattr(records, "run", failing)
+    sweeper = Sweeper(records)
+    if isinstance(error, BusTimeout):
+        with pytest.raises(RedisTimeout):
+            sweeper.sweep()
+    else:
+        assert sweeper.sweep() == (None if ends else Swept(1000, 0, False))
+    assert len(sweeper.failed) == (0 if ends else 2)
+
+
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_server_that_does_not_answer_is_an_error(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
     def gone(key: str) -> Any:
         raise RedisConnectionError("nats is unreachable")
@@ -239,7 +308,7 @@ def test_the_buckets_are_opened_again_until_nats_answers(
     sweeps = record_sweep.Sweeps(open_them)
     for _ in range(3):
         sweeps.run()
-    assert capsys.readouterr().err == "record sweep: nats is unreachable: no route\n"
+    assert capsys.readouterr().err == "record sweep: ConnectionError: nats is unreachable: no route\n"
     assert opened == [1, 1] and records.under(PARTS) == {}
 
 

@@ -180,6 +180,7 @@ class Records:
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
         self._clock = (0.0, Moment())
+        self._room = asyncio.Semaphore(ANSWERS)
 
     @property
     def bus(self) -> Any:
@@ -227,10 +228,9 @@ class Records:
         is. What an answer had no room for is asked for again."""
         if len(keys) <= 1:
             return await self._from_leader(keys), True
-        room = asyncio.Semaphore(ANSWERS)
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-            async with room:
+            async with self._room:
                 return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
 
         pages = [[*page] for page in batched(keys, TOGETHER)]
@@ -500,14 +500,15 @@ class Records:
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
-        """A lost answer is settled by reading one written record back: it names the step that wrote it."""
+        """A lost answer is settled by reading one written record back: it names the step that wrote it. So is a refusal,
+        which may be one of another thread that came while the answer was lost."""
         try:
             yield
         except APIError as error:
             if error.err_code in CHANGED:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
-        except BusTimeout:
+        except (BusTimeout, StateRefused):
             if not step.writes:
                 raise
             [found], _ = self._run(self._last_all([next(iter(step.writes))]))

@@ -9,9 +9,11 @@ from functools import partial
 from itertools import batched, groupby
 from typing import Any
 
-from nats.js.errors import NotFoundError
+from nats.errors import Error as BusError
+from nats.js.errors import APIError, NotFoundError
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
+from redis.exceptions import NoPermissionError
+from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.bus import StateConflict
 from scripts.events.record_names import HEADS, LAB_BUCKET, PARTS
@@ -25,6 +27,7 @@ PARTS_AT_ONCE = 250
 MOST = 5_000
 LONGEST_S = 20.0
 EVERY_S = 600.0
+EVERY_KEY = (RedisConnectionError, RedisTimeout, NoPermissionError, BusError, OSError, RuntimeError)
 
 Head = Mapping[str, Any] | None
 
@@ -40,6 +43,10 @@ class Swept:
 
 def _key_of(name: str) -> str:
     return name.removeprefix(f"{PARTS}.").rsplit(".", 2)[0]
+
+
+def _head(raw: bytes | None) -> Head:
+    return json.loads(raw) if raw is not None else None
 
 
 def _unused(name: str, head: Head) -> bool:
@@ -63,6 +70,7 @@ class Sweeper:
 
     def __init__(self, records: Records, gate: Records | None = None) -> None:
         self.records, self.gate = records, gate or records
+        self.failed: dict[str, str] = {}
         self._after = ""
 
     def sweep(self, may_go_on: Callable[[], bool] = lambda: True) -> Swept | None:
@@ -86,8 +94,10 @@ class Sweeper:
         return side_of(self.gate.get(GATE).value) == ON_RECORDS
 
     def _sweep(self, may_go_on: Callable[[], bool]) -> Swept:
-        stop = time.monotonic() + LONGEST_S
+        """One time stands for the whole call, so of parts stored one after another no later one looks older."""
+        stop, now = time.monotonic() + LONGEST_S, self.records.now_ms()
         looked = gone = 0
+        self.failed = {}
         for page in self._pages():
             if gone >= MOST or time.monotonic() > stop or not may_go_on():
                 return Swept(looked, gone, True)
@@ -96,13 +106,24 @@ class Sweeper:
             for key, rows in groupby(page, key=lambda row: row[0]):
                 held = {name: written[name] for _, name in rows if name in written}
                 try:
-                    dropped = self.records.run(partial(self._drop, key, held)) if held else 0
+                    dropped = self.records.run(partial(self._drop, key, held, now)) if held else 0
                 except StateConflict:
+                    continue
+                except Exception as error:
+                    self._leave_out(key, error)
                     continue
                 if dropped is None:
                     return Swept(looked, gone, True)
                 gone += dropped
         return Swept(looked, gone, False)
+
+    def _leave_out(self, key: str, error: Exception) -> None:
+        """Go on without a key that fails by itself. What fails for every key ends the call: a timeout, a lost
+        connection, a missing right or a missing bucket."""
+        cause = error.__cause__ or error
+        if isinstance(cause, NotFoundError) or isinstance(error, EVERY_KEY) and not isinstance(cause, APIError):
+            raise error
+        self.failed.setdefault(key, f"{type(error).__name__}: {error}")
 
     def _pages(self) -> Generator[list[tuple[str, str]], None, None]:
         """The unused parts with their keys, PARTS_AT_ONCE together, from the key after the last one that was done."""
@@ -113,20 +134,21 @@ class Sweeper:
             heads = self.records.many([f"{HEADS}.{key}" for key in keys])
             unused: list[tuple[str, str]] = []
             for key in keys:
-                raw = heads[f"{HEADS}.{key}"].value
-                head: Head = json.loads(raw) if raw is not None else None
-                unused += [(key, name) for name in sorted(owned[key]) if _unused(name, head)]
+                try:
+                    head = _head(heads[f"{HEADS}.{key}"].value)
+                    unused += [(key, name) for name in sorted(owned[key]) if _unused(name, head)]
+                except Exception as error:
+                    self._leave_out(key, error)
             for page in batched(unused, PARTS_AT_ONCE):
                 yield [*page]
             self._after = keys[-1]
         self._after = ""
 
-    def _drop(self, key: str, written: Mapping[str, int], step: Step) -> int | None:
+    def _drop(self, key: str, written: Mapping[str, int], now: int, step: Step) -> int | None:
         """How many of a key's parts went, None once its keys are not in NATS any more."""
         if not self._open(step):
             return None
-        raw, now = step.get(f"{HEADS}.{key}"), self.records.now_ms()
-        head: Head = json.loads(raw) if raw is not None else None
+        head = _head(step.get(f"{HEADS}.{key}"))
         stale = [name for name, written_at in written.items() if _left_over(name, head, written_at, now)]
         for name in stale:
             step.put_part(name, None, False)
@@ -140,6 +162,11 @@ class Sweeper:
         except Exception as error:
             print(f"record sweep: {name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             return
+        if self.failed and swept is not None:
+            key, why = next(iter(self.failed.items()))
+            print(
+                f"record sweep: {name} left out {len(self.failed)} keys, {key} for {why}", file=sys.stderr, flush=True
+            )
         if swept is not None:
             more = "more waiting" if swept.more else "none waiting"
             print(f"record sweep: {name} looked at {swept.looked}, removed {swept.gone}, {more}", flush=True)
@@ -168,7 +195,7 @@ class Sweeps:
         try:
             with as_redis():
                 self._sweepers = self._sweepers or self._opened()
-        except RedisError as error:
-            print(f"record sweep: {error}", file=sys.stderr, flush=True)
+        except Exception as error:
+            print(f"record sweep: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         for sweeper in self._sweepers:
             sweeper.report(may_go_on)
