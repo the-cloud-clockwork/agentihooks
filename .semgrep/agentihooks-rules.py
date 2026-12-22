@@ -106,6 +106,80 @@ def reconnect(connect):
             delay = min(delay * 2, 30.0)
 
 
+def scheduled_with_fallback(stop: threading.Event, beat, delay):
+    from scripts.scheduler.process_timer import wait as scheduled_wait
+
+    while not stop.is_set():
+        try:
+            scheduled_wait(delay, timeout=delay + 1)
+        except (OSError, ValueError) as exc:
+            print(exc)
+            # ok: periodic-sleep-loop
+            stop.wait(delay)
+            continue
+        beat()
+
+
+async def reconnect_named(connect):
+    while True:
+        try:
+            await connect()
+        except OSError as exc:
+            print(exc)
+            # ok: periodic-sleep-loop
+            await asyncio.sleep(1.0)
+
+
+def paced_inside_named_try(stop: threading.Event):
+    while not stop.is_set():
+        try:
+            # ruleid: periodic-sleep-loop
+            stop.wait(60)
+        except OSError as exc:
+            print(exc)
+
+
+def paced_beside_handler_sleep(stop: threading.Event, push):
+    while not stop.is_set():
+        try:
+            push()
+            # ruleid: periodic-sleep-beside-handler-sleep
+            stop.wait(60)
+        except OSError:
+            print("retry")
+            stop.wait(60)
+
+
+def paced_beside_named_handler_sleep(stop: threading.Event, push):
+    while not stop.is_set():
+        try:
+            push()
+            # ruleid: periodic-sleep-beside-handler-sleep
+            stop.wait(60)
+        except OSError as exc:
+            print(exc)
+            stop.wait(60)
+
+
+def backoff_on_stop(stop: threading.Event, push):
+    while not stop.is_set():
+        try:
+            push()
+        except OSError:
+            # ok: periodic-sleep-loop, periodic-sleep-beside-handler-sleep
+            stop.wait(60)
+
+
+def paced_after_named_handler(stop: threading.Event, work):
+    while not stop.is_set():
+        try:
+            work()
+        except OSError as exc:
+            print(exc)
+        # ruleid: periodic-sleep-loop
+        stop.wait(5)
+
+
 class Pump:
     def run(self, timing):
         while True:

@@ -293,10 +293,10 @@ def acquire(
             if lease is not None and lease["spec"].get("holderIdentity") == owner:
                 if window is None or has_room(window, now):
                     return
-                abandon(api, namespace, name, owner)
+                outcome = abandon_outcome(api, namespace, name, owner)
                 raise WindowClosed(
                     f"the hive sync window {window.schedule} {window.time_zone} of {window.seconds}s has no room left "
-                    f"for a {window.budget}s rollout; the held lease was freed"
+                    f"for a {window.budget}s rollout; {outcome}"
                 )
             halt_expired(api, lease, now, hive, owner)
             if window is not None and not has_room(window, now):
@@ -348,6 +348,21 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
     lease["spec"]["holderIdentity"] = ""
     annotations.pop(HEALTHY_ANNOTATION, None)
     api.request("PUT", path, lease)
+
+
+def abandon_outcome(api: Kubernetes, namespace: str, name: str, owner: str) -> str:
+    """Abandon the rollout lease, then read it back and tell whether owner still holds it and in which state."""
+    abandon(api, namespace, name, owner)
+    try:
+        lease = api.request("GET", lease_path(namespace, name))
+    except (RuntimeError, OSError):
+        return f"the lease {namespace}/{name} could not be read back, so whether it was freed is unknown"
+    if lease is None or lease["spec"].get("holderIdentity") != owner:
+        return "the held lease was freed"
+    metadata: Json = lease.get("metadata") or {}
+    annotations: Json = metadata.get("annotations") or {}
+    marker = annotations.get(RELEASE_FAILED_ANNOTATION)
+    return f"the lease {namespace}/{name} is still held by {owner} with {RELEASE_FAILED_ANNOTATION}={marker}"
 
 
 def owned_lease(api: Kubernetes, path: str, owner: str) -> Json:

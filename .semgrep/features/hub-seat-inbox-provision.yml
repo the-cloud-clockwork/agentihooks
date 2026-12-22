@@ -6,14 +6,12 @@ rules:
     patterns:
       - pattern: $MAIL.send(...)
       - pattern-not-inside: |
-          if $SWARM:
+          if is_seat($ADDRESS):
+              $MAIL.provision($ADDRESS)
+          try:
+              $MAIL.send($ADDRESS, ...)
+          except $ERROR:
               ...
-              if is_seat($ADDRESS):
-                  $MAIL.provision($ADDRESS)
-              try:
-                  $MAIL.send($ADDRESS, ...)
-              except $ERROR:
-                  ...
     paths:
       include:
         - /scripts/hub/inbox_wake.py
