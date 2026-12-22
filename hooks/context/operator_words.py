@@ -199,10 +199,11 @@ def _shared_match(name, needle, since):
     return None
 
 
-def _shared_forget(swarm):
-    def drop(shared):
+def _shared_forget(swarms: frozenset[str]) -> None:
+    def drop(shared: Any) -> None:
         for name in _read(shared, NAMES_KEY):
-            _amend(shared, _rows_key(name), lambda rows: [row for row in rows if row["swarm"] != swarm])
+            if any(row["swarm"] in swarms for row in _read(shared, _rows_key(name))):
+                _amend(shared, _rows_key(name), lambda rows: [row for row in rows if row["swarm"] not in swarms])
 
     _shared_call(drop, None)
 
@@ -258,10 +259,10 @@ def _line_match(connection: sqlite3.Connection, name: str, needle: str, since: f
     ).fetchone()
 
 
-def forget(swarm: str) -> None:
+def forget(*swarms: str) -> None:
     with _store() as connection:
-        connection.execute("DELETE FROM entries WHERE swarm = ?", (swarm,))
-    _shared_forget(swarm)
+        connection.executemany("DELETE FROM entries WHERE swarm = ?", [(swarm,) for swarm in swarms])
+    _shared_forget(frozenset(swarms))
 
 
 def _load(name):

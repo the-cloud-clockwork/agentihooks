@@ -84,11 +84,11 @@ creates it joins it as its worker through
 records its steps and findings there. A swarm ledger is created with its swarm by one command,
 `agentihooks swarm init <name> --plan <plan-file> --repo <dir>` (the init-swarm skill); `ledger new --size swarm`
 is refused except for proof and demo ledgers named by code. HOME shows each size.
-A small ledger moves itself to the bin once every phase, follow-up and task is
-done and every question answered, or after 7 days with no change; the bin
-deletes it 30 days later. A restored one stays on HOME until it changes again or
-sits 7 more days. Swarm ledgers, and ledgers made before sizes, never move on
-their own.
+Every ledger, small or swarm, leaves HOME for the archive 8 hours after it was
+made unless the operator or a master sets its active check. The archive passes it
+to the bin after 7 days, the bin deletes it 30 days later. A restored one gets 8
+new hours. Keep a ledger: the check on the page, or
+`agentihooks swarm <name> set active=on`.
 
 The slug is built by code, never typed: `<plan-file-stem>-<YYYY-MM-DD>` with
 `--plan`, `small-<session>` for a small ledger with no plan, and

@@ -184,7 +184,7 @@ from scripts.tick.steps.place import (  # noqa: F401
 )
 from scripts.tick.steps.territory import (  # noqa: F401
     _area,
-    _bin_closed,
+    _close_inbox,
     _close_space,
     _end_awaiting_seats,
     _nested,

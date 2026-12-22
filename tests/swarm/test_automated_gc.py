@@ -268,7 +268,7 @@ def test_stopped_proof_swarm_still_collects_its_automated_master(world, monkeypa
     monkeypatch.setattr(store, "ensure_code", lambda _: config)
     monkeypatch.setattr(tick, "_woken", lambda *_: False)
     monkeypatch.setattr(tick, "_close_space", lambda *_: [])
-    monkeypatch.setattr(tick, "_bin_closed", lambda *_: [])
+    monkeypatch.setattr(tick, "_close_inbox", lambda *_: [])
     ledger.state = lambda _: {"tasks": []}
 
     def receive(actual, text):
@@ -406,7 +406,7 @@ def test_tick_collects_with_the_current_ledger_rows(world, monkeypatch, swarm_st
     ledger.state.return_value = {"tasks": list(rows.values())}
     monkeypatch.setattr(store, "ensure_code", lambda slug: config if slug == SLUG else None)
     monkeypatch.setattr(tick, "_woken", lambda *_: False)
-    monkeypatch.setattr(tick, "_bin_closed", lambda *_: [])
+    monkeypatch.setattr(tick, "_close_inbox", lambda *_: [])
     monkeypatch.setattr(tick, "skip_refused", lambda *_: [])
     monkeypatch.setattr(tick, "skip_dropped", lambda *_: [])
     monkeypatch.setattr(tick.freeze, "watched", lambda slug, actual_store, actual_ledger, doc: doc)

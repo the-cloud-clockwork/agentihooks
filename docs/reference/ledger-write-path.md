@@ -260,8 +260,8 @@ At start the service:
    `ledger folder <dir> already has an active writer, pid <pid> on <host>; a second writer is refused`.
 2. Adopts legacy ledger files into the store and reloads the operator writes an earlier server recorded as not yet
    relayed to the inbox, so the upkeep loop replays them.
-3. Starts the upkeep loop, every two seconds: bin purge on each pass; binning closed ledgers without a swarm and
-   alert expiry every fifteen passes; the unrelayed write replay every five passes.
+3. Starts the upkeep loop, every two seconds: [the ledgers' clock](#the-life-of-a-ledger) and alert expiry every
+   fifteen passes; the unrelayed write replay every five passes.
 4. Starts the outbox relay to the bus.
 
 It then prints one start line that names the methods it answers, so a method routing rule can be read against it:
@@ -271,6 +271,37 @@ ledger API service on http://0.0.0.0:8766 answering GET, POST, PUT, PATCH, OPTIO
 ```
 
 `SIGTERM` stops the listener, ends the upkeep loop and, on a SQLite folder, releases the writer lease.
+
+### The life of a ledger
+
+A ledger stands on HOME, in the archive or in the bin, the trash. The active check, which somebody sets and nothing
+sets by itself, decides how long. The rules hold for a ledger with a swarm and for one without.
+
+| Where | Without the active check | With it |
+|---|---|---|
+| HOME | 8 hours after it was created or restored: to the archive | Stays while it works; 30 days paused, stopped or closed without a break: to the archive |
+| Archive | 7 days after it came there: to the bin | Stays until a person moves it |
+| Bin | 30 days after it came there: deleted from the database for good | The same; only a person brought it there |
+
+- A swarm still running when its ledger leaves HOME is told to stop first, and the tick keeps running it until it is
+  stopped. A ledger whose swarm cannot be told to stop, or cannot be read, stays and is tried again.
+- A ledger without a swarm works when it is changed, so its 30 days count from its last change.
+- Restoring from the archive or the bin gives 8 new hours and keeps the check. Clearing the check of a ledger older
+  than 8 hours sends it to the archive on the next turn.
+- The first turn of a new installation moves nothing: ledgers already there count from that moment.
+- The operator sets the check on the page, a master with `agentihooks swarm <id> set active=on|off` or `--active` at
+  creation. Every other lane is refused.
+
+The clock turns every thirty seconds in the ledger API service. With several services one does the work of a turn, and
+a turn with nothing to do takes no writer lock. Each move writes one line to the service's log:
+
+```text
+ledger demo-swarm from home to archive: 8 hours without the active check
+```
+
+`POST /api/v1/bin/actions` takes `delete`, `restore`, `archive`, `activate` and `deactivate` with a `slug`.
+`GET /api/v1/ledgers`, `/api/v1/archive` and `/api/v1/bin` list the three places, and `GET
+/api/v1/ledgers/<slug>/life` tells where one ledger stands and when it moves next.
 
 ## The read only ledger server
 

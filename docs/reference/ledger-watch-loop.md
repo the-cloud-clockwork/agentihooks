@@ -18,8 +18,8 @@ establish that background maintenance is working.
 
 ## Maintenance and waiting
 
-`watch_ledgers` checks for code reloads when enabled, tidies the bin, periodically
-bins closed ledgers and expires alerts, replays unrelayed writes, samples
+`watch_ledgers` checks for code reloads when enabled, periodically
+expires alerts, replays unrelayed writes, samples
 streams and journals request metrics. The scheduler failure no longer prevents
 later passes from reaching those operations. Each operation retains its own
 cadence; fallback does not make every operation run on every pass.

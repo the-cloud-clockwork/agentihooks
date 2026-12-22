@@ -1,0 +1,11 @@
+{
+  "id": "ledger-off-home-stops-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The controller and host ticks still tick a swarm whose ledger is in the archive or the bin until that swarm is stopped, so its stop command and its agents' end are carried out.",
+  "seam": "scripts.swarm.controller.run_once, scripts.swarm.cli._tick_one and scripts.swarm.ledger_layers.running_off_home",
+  "tests": [
+    "tests/swarm/test_stale_swarm_tick.py::test_the_controller_ticks_a_swarm_whose_ledger_left_home_until_it_stopped",
+    "tests/swarm/test_tick_selection.py::test_the_host_ticks_a_swarm_whose_ledger_left_home_until_it_stopped"
+  ]
+}

@@ -560,8 +560,11 @@ class LedgerClient:
         except OSError as exc:
             raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
 
-    def bin_closed(self, slug, closed_at):
-        return self._lifecycle(slug, {"action": "bin_closed", "closed_at": closed_at})
+    def set_active(self, slug: str, on: bool) -> None:
+        self._lifecycle(slug, {"action": "activate" if on else "deactivate"})
+
+    def active(self, slug: str) -> bool:
+        return bool(self._resource(slug, "life")["active"])
 
     def closed(self, slug):
         return bool(self._resource(slug, "metadata").get("closed_at"))
