@@ -64,6 +64,7 @@ def switched_on(url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_REDIS_URL", raising=False)
     monkeypatch.setattr(hook_redis, "_clients", {})
+    hook_records._opened.cache_clear()
     bus = open_bus(BusConfig(backend="nats", url=url))
     records = Answering(bus, BUCKET)
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
