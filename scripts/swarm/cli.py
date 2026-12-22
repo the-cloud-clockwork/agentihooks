@@ -679,7 +679,7 @@ def run_tick(
     messenger: object | None = None,
     scheduled: bool = False,
 ) -> list[str]:
-    from scripts.swarm import commands, controller, lease, tick_activity
+    from scripts.swarm import controller, lease, tick_activity
 
     if not ledger_link.local_mode(os.environ) and not scheduled:
         return [CONTROLLER_TICKS]
@@ -687,12 +687,10 @@ def run_tick(
     ledger = ledger or LedgerClient()
     outbox.flush(InboxStore(store.redis))
     runtime = runtime or routed(herdr=deferring(HerdrRuntime()))
-    held = lease.acquire(store, slug, commands.hive_id())
-    if held is None:
-        return ["the swarm belongs to another hive"]
-    token = controller.take_tick_lock(store, slug, held, TICK_LOCK_MS, "pass")
-    if token is None:
-        return ["another tick is running"]
+    begun = controller.begin_pass(store, slug, TICK_LOCK_MS)
+    if isinstance(begun, str):
+        return [begun]
+    held, token = begun
     tick_stop.hold(token, lambda: controller.release_tick_lock(store, slug, token, "pass stop"))
 
     renewal = tick_activity.Renewal(
@@ -804,6 +802,8 @@ def run_waits(store: RedisStore, slug: str, ledger=None) -> list[str]:
 def _end_waits(store: RedisStore, slug: str, ledger=None) -> list[str]:
     from scripts.swarm import commands, lease
 
+    if restore_parts.refusal(store, slug):
+        return []
     held = lease.acquire(store, slug, commands.hive_id())
     if held is None:
         return []
@@ -1065,6 +1065,7 @@ def _state(store, args, state):
 
 
 def cmd_start(store: RedisStore, args: argparse.Namespace) -> None:
+    restore_parts.check(store, args.slug)
     shape = plan_shape.report(LedgerClient().tasks(args.slug), store.config(args.slug).max_eng)
     print(shape["summary"], flush=True)
     if shape["warning"]:
@@ -1536,9 +1537,9 @@ def cmd_save_template(store, args):
 
 
 def cmd_remove(store, args):
-    store.remove(args.slug)
+    store.remove(args.slug, HerdrRuntime().live_names() if restore_parts.refusal(store, args.slug) else ())
     activity.clear(args.slug)
-    print(json.dumps({"removed": args.slug}))
+    print(json.dumps({"removed": args.slug, "kept": restore_parts.KEPT}))
 
 
 def _snapshot(store, slug):
