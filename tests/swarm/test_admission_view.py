@@ -449,7 +449,8 @@ def test_the_snapshot_holds_the_rows_the_view_read_under_its_swarm_and_fix_phase
 
     assert view.snapshot.slug == SLUG
     assert view.snapshot.fix == ""
-    assert view.snapshot.doc == {"tasks": list(view.rows.values()), "phases": [], "freezes": []}
+    trimmed = {"tasks": list(view.rows.values()), "phases": [], "freezes": [], change_class.TRIMMED: True}
+    assert view.snapshot.doc == trimmed
     assert judged == [(SLUG, sorted(view.rows))]
 
 
