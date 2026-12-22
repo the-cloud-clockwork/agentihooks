@@ -9,6 +9,7 @@ from scripts import gc_cli
 from scripts.events.redis_state import RedisStateStore
 from scripts.host_guard import sync
 from scripts.scheduler.slots import first_delivery
+from tests.scheduler.deliveries import pending
 
 pytestmark = pytest.mark.unit
 
@@ -467,10 +468,11 @@ def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
     monkeypatch.setattr(sync.shutil, "which", lambda name: "/usr/bin/timeout" if name == "timeout" else None)
     monkeypatch.setattr(sync.subprocess, "Popen", lambda command, **options: started.append((command, options)))
     redis = fakeredis.FakeRedis(decode_responses=True)
-    event = {"payload": json.dumps({"script": "/home/me/guard-daemon.sh"})}
+    payload = json.dumps({"script": "/home/me/guard-daemon.sh"})
     state = RedisStateStore(redis, "scheduler")
-    sync.tick(event, "delivery", state)
-    sync.tick(event, "delivery", state)
+    event, delivery = pending(state, payload)
+    sync.tick(event, delivery, state)
+    sync.tick(event, delivery, state)
     devnull = sync.subprocess.DEVNULL
     assert started == [
         (
@@ -479,8 +481,8 @@ def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
         )
     ]
     assert len(redis.hkeys(state._current)) == 1
-    assert first_delivery(state, sync.OWNER, "delivery") is False
-    sync.tick(event, "next", state)
+    assert first_delivery(state, event, delivery) is False
+    sync.tick(*pending(state, payload), state)
     assert len(started) == 2
 
 
@@ -498,11 +500,8 @@ def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
 
     monkeypatch.setattr(sync.subprocess, "Popen", refuse)
     monkeypatch.setattr(common, "log", lambda message, data: logged.append((message, data)))
-    sync.tick(
-        {"payload": json.dumps({"script": "/g.sh"})},
-        "one",
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"),
-    )
+    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    sync.tick(*pending(state, json.dumps({"script": "/g.sh"})), state)
     assert started == [["/g.sh"]]
     assert logged == [("host guard failed to start", {"error": "denied"})]
 

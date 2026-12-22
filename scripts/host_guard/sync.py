@@ -4,7 +4,7 @@ import pwd
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
@@ -179,10 +179,10 @@ def reconcile(home: Path) -> str:
     return install(home, enable=linked or bool(_for(home, records)))
 
 
-def tick(event: dict, delivery_id: str, state: "StateStore") -> None:
+def tick(event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
     from scripts.scheduler.slots import first_delivery
 
-    if not first_delivery(state, OWNER, delivery_id):
+    if not first_delivery(state, event, delivery_id):
         return
     script = json.loads(event["payload"])["script"]
     limit = ["timeout", str(EVERY * 2)] if shutil.which("timeout") else []

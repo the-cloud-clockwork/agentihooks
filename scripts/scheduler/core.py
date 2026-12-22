@@ -331,6 +331,7 @@ class Scheduler:
             **entry,
             "scheduled_at": pending["scheduled_at"],
             "fired_at": pending["fired_at"],
+            "document": self.key("entries").removesuffix(":entries"),
         }
         failed = []
         for connection in pending["slots"]:
