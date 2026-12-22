@@ -11,6 +11,8 @@
     "tests/swarm/test_restore_parts_nats.py::test_a_half_restored_swarm_can_be_removed",
     "tests/swarm/test_restore_parts_nats.py::test_nothing_else_touches_a_swarm_while_its_restore_runs",
     "tests/swarm/test_restore_parts_nats.py::test_a_snapshot_that_cannot_be_written_whole_changes_nothing",
-    "tests/swarm/test_restore_parts_nats.py::test_a_large_fencing_document_is_replaced_in_pages"
+    "tests/swarm/test_restore_parts_nats.py::test_a_large_fencing_document_is_replaced_in_pages",
+    "tests/swarm/test_restore_parts_nats.py::test_a_fenced_row_changed_between_two_pages_is_replaced_all_the_same",
+    "tests/swarm/test_restore_parts_nats.py::test_a_fenced_row_that_changes_before_every_page_ends_the_restore"
   ]
 }
