@@ -77,6 +77,7 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     from scripts.hub.pulls import Pulls
     from scripts.hub.readiness import Readiness
     from scripts.hub.reconciler import Reconciler
+    from scripts.hub.record_sweep import RecordSweep
     from scripts.hub.timers import Timers
     from scripts.hub.wait_ends import WaitEnds
 
@@ -96,5 +97,5 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             LaunchChecks(bus, clock=clock).reactor(),
         ],
         own_loop=WaitEnds(clock=clock).reactors(),
-        detached=[Reconciler(bus, clock=clock).reactor()],
+        detached=[Reconciler(bus, clock=clock).reactor(), RecordSweep(clock).reactor()],
     )

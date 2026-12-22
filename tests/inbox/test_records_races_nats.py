@@ -17,7 +17,7 @@ from redis.exceptions import TimeoutError as RedisTimeout
 from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox import record_client, record_store
+from scripts.inbox import record_client, record_sweep
 from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
@@ -104,8 +104,8 @@ def test_one_read_of_several_keys_shows_one_moment(
     from_leader = records._from_leader
     torn: list[int] = []
 
-    async def lagging(subjects: list[str]) -> tuple[dict[str, Any], int]:
-        return {}, -1
+    async def lagging(subjects: list[str]) -> tuple[dict[str, Any], int, int]:
+        return {}, -1, 0
 
     async def between(keys: list[str]) -> list[Any]:
         if len(keys) != 2 or torn:
@@ -183,8 +183,13 @@ def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
 def test_a_listing_that_lost_a_message_fails(
     client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
 ) -> None:
+    async def lose_one(subscription: Any) -> None:
+        heartbeat = True
+        while heartbeat:
+            heartbeat = "Status" in ((await subscription.next_msg(timeout=5)).headers or {})
+
     both(client, "1")
-    listing(lambda subscription: subscription.next_msg(timeout=5))
+    listing(lose_one)
     with pytest.raises(RedisTimeout):
         client.scan_iter()
 
@@ -195,8 +200,8 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, moment: str
 ) -> None:
     monkeypatch.setattr(records_module, "BATCH_LIMIT", 50)
-    monkeypatch.setattr(record_store, "SWEPT_AT_ONCE", 20)
-    monkeypatch.setattr(record_store, "UNNAMED_MS", -1)
+    monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 20)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     firsts: Callable[[Any], dict[str, Record]] = records._firsts
     swept: list[int] = []
 
@@ -204,7 +209,8 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
         found = firsts(step) if moment == "after the check" else None
         if not swept:
             swept.append(0)
-            swept[0] = record_store.sweep(records)
+            pass_ = record_sweep.Sweeper(records).sweep()
+            swept[0] = pass_.gone if pass_ else -1
         return firsts(step) if found is None else found
 
     monkeypatch.setattr(records, "_firsts", slept)

@@ -49,6 +49,13 @@ refuses a pull request into `dev` from a swarm master or slave and its sub agent
 whose `dev` takes a direct push. A pull request into `main`, one into any other
 repository and one from any other seat pass.
 
+The `master` folder carries a second condition, ending in `order_limit.py`. While a time
+limit the operator typed has passed and is not closed, it refuses a master's start of a
+builder, a sub agent that is no plain reader or an `agentihooks init-agent` session, until
+the master has started an expert; the refusal repeats his words and how late the limit is.
+A call that starts an expert passes and opens the builders again. When the limits cannot be
+read, the call passes and the guard says so.
+
 Each shim of the table runs `main(role)` from `profiles/package/roles/_guards/no_code_edits.py`,
 with the role taken from the name of the folder the shim sits in.
 `deny_reason` sends a `Bash` payload to the shell reader,

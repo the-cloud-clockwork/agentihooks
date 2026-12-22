@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
-from hooks.context.context_usage import used_tokens
+from hooks.context import keep_going
+from hooks.context.context_usage import left_pct, used_tokens
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
 from scripts.quick import handoff as quick_handoff
@@ -43,6 +44,11 @@ _EXPERT_INSTRUCTIONS = (
 )
 _HEAD = "CONTEXT RECYCLE — this session holds {used}k tokens, at or over the {limit}k limit. Write a handoff document "
 _DIRECTIVE = _HEAD + _INSTRUCTIONS
+_ORDERED = (
+    "HANDOFF ORDERED — the operator typed it in this pane and the context limit is back. Take no further work and hand "
+    "off now, whatever the size of this session. Write a handoff document "
+)
+WINDOW_LEFT_PCT = 5
 _QUICK_INSTRUCTIONS = (
     "in Handoff v2 form: the line # Handoff v2, then ## Intent, ## Done, ## Stopped at, ## Decisions and promises, "
     "## Next and ## Read first, each once and in that order, None under a heading with nothing to say, and "
@@ -93,7 +99,7 @@ def _used(session_id: str) -> int | None:
 def _overrun(session_id: str, environ) -> tuple[str, int] | None:
     slug = _swarm_of(os.environ if environ is None else environ, session_id)
     used = _used(session_id) if slug and session_id else None
-    if used is None or used < _gate_limit() * 1000:
+    if used is None or used < _gate_limit() * 1000 or keep_going.held(session_id):
         return None
     return slug, used
 
@@ -150,6 +156,8 @@ def directive(
 ) -> str | None:
     if agent_id:
         return None
+    if keep_going.held(session_id):
+        return _window_warning(session_id)
     env = os.environ if environ is None else environ
     slug = _swarm_of(env, session_id)
     found = None if slug else _quick(env)
@@ -173,6 +181,33 @@ def directive(
     )
 
 
+def _window_left(session_id: str) -> float | None:
+    """The percent of the model's own window the harness reports as left."""
+    left = left_pct(session_id)
+    if left is None and (codex := codex_context(session_id)) and codex.window:
+        left = 100 - 100 * codex.used / codex.window
+    return left
+
+
+def _window_warning(session_id: str) -> str | None:
+    """One line, once, for a session past its lifted limit whose model window is nearly full."""
+    left = _window_left(session_id)
+    marker = _marker(session_id, "window")
+    if left is None or left >= WINDOW_LEFT_PCT:
+        marker.unlink(missing_ok=True)
+        return None
+    if marker.exists():
+        return None
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    return f"MODEL WINDOW: {left:.1f} percent of this model's own context window is left. Nothing is blocked."
+
+
+def ordered(slug: str) -> str:
+    """The directive for a handoff the operator ordered, whatever the size of the session."""
+    return _ORDERED + _INSTRUCTIONS.format(slug=slug)
+
+
 def _expert(environ: Mapping[str, str]) -> bool:
     return naming.lane_of(environ.get("AGENTIHOOKS_AGENT_NAME")) == expert_launch.LANE
 
@@ -194,7 +229,7 @@ def _quick_instructions(found: Member) -> str:
 def unmarked_overrun(session_id: str, compact_limit: int) -> int | None:
     used = _used(session_id)
     limit = _pinned_swarm(session_id).get("compact_limit", compact_limit)
-    if used is None or used < _gate_limit(limit) * 1000:
+    if used is None or used < _gate_limit(limit) * 1000 or keep_going.held(session_id):
         return None
     return None if any(_marker(session_id, stage).exists() for stage in ("prepare", "recycle")) else used
 

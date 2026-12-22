@@ -110,6 +110,13 @@ def ledger_read(slug: str) -> str:
     return f"agentihooks ledger --slug {slug} show"
 
 
+def operator_lines(slug: str) -> list[str]:
+    """Everything the operator typed in the master pane in the last day, as this computer's checkpoints hold it."""
+    from scripts.swarm import limits
+
+    return [words] if (words := limits.block(slug).rstrip()) else []
+
+
 def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
     from scripts.profiles import codex_master
     from scripts.swarm import capabilities
@@ -131,6 +138,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
     ]
     lines += [
         *priming_lines(task),
+        *operator_lines(slug),
         *summary,
         "",
         f"Never run {ledger_read(slug)}: it downloads the whole ledger and slows every write for the swarm. Read "
