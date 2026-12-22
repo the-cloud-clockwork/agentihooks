@@ -9045,16 +9045,17 @@ make that visible.
   `tasks` (every other task under it with its `lane`, `state` and `verdict`) and `unclaimed_minutes`: the minutes
   since the focus while a task under it is open and none is claimed or in a pull request, otherwise null.
   `get focus/<target>` (`GET .../focus/<target>`) answers one target in the same shape, or `404 resource_missing`
-  when the target does not exist. The target `ids:<id>,<id>` names tasks one by one and leaves out an id the ledger
-  does not hold; no freeze or focus takes it. `get focus/<target>/tasks` (`GET .../focus/<target>/tasks`) lists the tasks under
-  one target that are not done, each with its `id`, `lane`, `state` and `verdict`, through the cursor paging every
-  collection uses (`cursor`, `limit`, `next_cursor`), and the command line reads it to its end. A list that changes
-  between two pages answers `409 revision_conflict` and is read again from its first page. A name that is itself a
-  plan node, such as a task whose id is `tasks`, keeps its one reply read. Each reply is held to the reply limit:
-  past it the focus list answers `413 resource_too_large` and names `get freezes` for the records and
-  `get focus/<target>/tasks` for the tasks of one, and the read of one target names its own paged read. A ledger
-  server on a release older than the paged read answers it `404 resource_missing`. The swarm's Doctor fix phase is
-  read from the swarm store; without one the read uses no fix phase.
+  when the target does not exist. The target `ids:<id>,<id>` names tasks one by one, pages at `/tasks` like any other,
+  and leaves out an id the ledger does not hold, so ids it holds none of answer an empty list and no 404; no freeze or
+  focus takes it. `get focus/<target>/tasks` (`GET .../focus/<target>/tasks`) lists the tasks under one target that are
+  not done, each with its `id`, `lane`, `state` and `verdict`, through the cursor paging every collection uses
+  (`cursor`, `limit`, `next_cursor`), and the command line reads it to its end. A list that changes between two pages
+  answers `409 revision_conflict` and is read again from its first page. A name that is itself a plan node, such as a
+  task whose id is `tasks`, keeps its one reply read. Each reply is held to the reply limit: past it the focus list
+  answers `413 resource_too_large` and names `get freezes` for the records and `get focus/<target>/tasks` for the tasks
+  of one, and the read of one target names its own paged read. A ledger server on a release older than the paged read
+  answers it `404 resource_missing`. The swarm's Doctor fix phase is read from the swarm store; without one the read
+  uses no fix phase.
 - **One orders read.** `agentihooks api --slug <id> get orders` (ledger API `GET /api/v1/ledgers/<id>/orders`) lists
   every phase or task that carries the operator's order and is neither done nor out of scope, oldest order first:
   `item`, `title`, `by`, `at`, his `quote` or the `request` entry id, `claimable`, `busy` (the count claimed or in a
