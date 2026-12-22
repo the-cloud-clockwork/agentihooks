@@ -150,7 +150,13 @@ The hub and the controllers, which sign in as `swarm-controller`, and the ledger
 the ones its Redis user may write: `CONTROLLER_LOGINS` in `scripts/hive/nats_grant.py` and `LEDGER_LOGINS` in
 `scripts/ci_hive_nats_grants.py`.
 
-Every login that reads one of the two buckets may publish on `$JS.FC.KV_<bucket>.>`. A consumer with flow control sends
+The CI lab's keys, `agentihooks-ci:*`, go to a third bucket, `ci-lab-records`, with a gate of its own that the swarm's move
+never touches. The hub creates the bucket and its gate only when it starts with `CI_LAB_STATE_ON_BUS=true`, which is off
+by default; [Keep the lab's state on the bus](ci-lab.md#keep-the-labs-state-on-the-bus) describes the switch. The lab
+scheduler, `swarm-ci-lab-scheduler`, writes every record there but `_gate`, the hub writes the gate and removes old
+parts, and no hive may read or write the bucket.
+
+Every login that reads one of these buckets may publish on `$JS.FC.KV_<bucket>.>`. A consumer with flow control sends
 about 2 MiB ahead and then waits until its reader confirms there, so a login without this right stops in a larger read.
 
 Account slot accounting spans every swarm on a hive, so its two buckets, `account-slots` and

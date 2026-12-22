@@ -144,6 +144,8 @@ def test_the_lab_may_not_write_its_gate_nor_the_hub_the_labs_keys(
 def test_the_lab_refuses_to_start_without_its_bucket_or_with_a_gate_that_does_not_name_it(
     environ: dict[str, str], owner: Any, hub: Any
 ) -> None:
+    lab_records.provision(hub, {})
+    assert f"KV_{BUCKET}" not in [info.config.name for info in owner._loop.run(owner._js.streams_info())]
     with pytest.raises(RedisConnectionError):
         lab_records.opened(environ, "redis://never-asked")
     records = Answering(owner, BUCKET)
@@ -158,8 +160,9 @@ def test_the_lab_refuses_to_start_without_its_bucket_or_with_a_gate_that_does_no
 
 
 @pytest.mark.feature("lab-state-on-records")
-def test_a_hub_that_cannot_make_the_labs_bucket_starts_and_names_it(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("setting", ["true", "false", None])
+def test_a_hub_start_asks_for_the_labs_bucket_only_with_the_setting_and_names_one_it_cannot_make(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], setting: str | None
 ) -> None:
     passes: list[object] = []
 
@@ -171,11 +174,14 @@ def test_a_hub_that_cannot_make_the_labs_bucket_starts_and_names_it(
     monkeypatch.setattr(runner.HubRunner, "run_once", once)
     monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
-    monkeypatch.setenv(SWITCH, "true")
+    monkeypatch.delenv(SWITCH, raising=False)
+    if setting is not None:
+        monkeypatch.setenv(SWITCH, setting)
     monkeypatch.delenv("LEDGER_URL", raising=False)
     assert runner.main(["run", "--once"]) == 0
     assert len(passes) == 1
-    assert f"hub: the lab bucket {BUCKET} is not there (" in capsys.readouterr().err
+    asked = f"hub: the lab bucket {BUCKET} is not there (" in capsys.readouterr().err
+    assert asked is (setting == "true")
 
 
 @pytest.mark.feature("lab-state-on-records")

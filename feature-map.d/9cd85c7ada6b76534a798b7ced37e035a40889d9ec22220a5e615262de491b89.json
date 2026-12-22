@@ -8,7 +8,7 @@
     "tests/ci_lab/test_lab_records.py::test_the_hub_makes_the_bucket_once_and_the_lab_keeps_its_queue_there_under_its_own_login",
     "tests/ci_lab/test_lab_records.py::test_the_lab_may_not_write_its_gate_nor_the_hub_the_labs_keys",
     "tests/ci_lab/test_lab_records.py::test_the_lab_refuses_to_start_without_its_bucket_or_with_a_gate_that_does_not_name_it",
-    "tests/ci_lab/test_lab_records.py::test_a_hub_that_cannot_make_the_labs_bucket_starts_and_names_it",
+    "tests/ci_lab/test_lab_records.py::test_a_hub_start_asks_for_the_labs_bucket_only_with_the_setting_and_names_one_it_cannot_make",
     "tests/ci_lab/test_lab_records.py::test_a_key_of_the_lab_belongs_in_its_bucket_and_only_the_lab_and_the_hub_reach_it"
   ]
 }
