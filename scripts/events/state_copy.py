@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
@@ -42,6 +43,8 @@ LEFT_OUT = {
     LOGINS: "expires of service logins",
 }
 SCAN_PAGE = 1000
+AGREE_READINGS = 31
+AGREE_PAUSE_S = 3.0
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -115,6 +118,15 @@ class Source:
     ttl_ms: int
 
 
+def _stored(bucket: str, key: str, raw: str) -> bytes:
+    """The value of one store row; a row that cannot be read is refused by its kind, never by its key or content."""
+    try:
+        return base64.b64decode(json.loads(raw)["value"])
+    except (KeyError, TypeError, ValueError):
+        kind = f"{key.partition('.')[0]} value" if "." in key and bucket != HIVES else "value"
+        raise Refused(f"{bucket}: cannot be read; Redis holds a malformed {kind}") from None
+
+
 def read_redis(redis: Any, bucket: str) -> Source:
     values: dict[str, bytes] = {}
     holders: dict[str, str] = {}
@@ -131,7 +143,7 @@ def read_redis(redis: Any, bucket: str) -> Source:
                 raise Refused(f"{bucket}: key {key!r} is held by both {holders[name]} and {current}")
             holders[name] = current
             mapped += name != key
-            values[name] = base64.b64decode(json.loads(raw)["value"])
+            values[name] = _stored(bucket, key, raw)
     return Source(values, mapped, ttl_ms)
 
 
@@ -267,9 +279,15 @@ class NatsTarget:
         return self._writer.state(bucket, fleet=True)
 
     def close(self) -> None:
+        """Close every connection; one NATS dropped before is named and never replaces the answer already given."""
+        closes: list[Callable[[], object]] = [lambda: self._loop.run_until_complete(self._client.close())]
         if self._writer is not None:
-            self._writer.close()
-        self._loop.run_until_complete(self._client.close())
+            closes.insert(0, self._writer.close)
+        for close in closes:
+            try:
+                close()
+            except (*unanswered(), RuntimeError) as error:
+                print(f"state-copy: a NATS connection did not close cleanly ({_named(error)})", file=sys.stderr)
         self._loop.close()
 
 
@@ -385,7 +403,47 @@ def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
     )
 
 
+def unanswered() -> tuple[type[BaseException], ...]:
+    from redis.exceptions import RedisError
+
+    return (NatsError, OSError, RedisError)
+
+
+def _named(error: BaseException) -> str:
+    return f"{type(error).__module__.partition('.')[0]} {type(error).__name__}"
+
+
+def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
+    """Whether a store written to both sides holds each key the same on both at some reading of this check.
+
+    One reading asks Redis first and NATS after it, so a beat, a renewal or a new login in between differs in that
+    reading alone, and a reading NATS does not answer counts for nothing. A key no reading finds the same has a writer
+    that reaches one side only, or a write NATS missed."""
+    left: set[str] | None = None
+    answered = 0
+    for reading in range(1, AGREE_READINGS + 1):
+        try:
+            want = read_redis(redis, bucket).values
+            held = target.entries(bucket) or {}
+        except Unreadable as refusal:
+            return False, f"{bucket}: cannot be read; {refusal}"
+        except unanswered() as error:
+            print(f"{bucket}: reading {reading} went unanswered ({_named(error)})", file=sys.stderr)
+        else:
+            answered += 1
+            differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
+            left = differing if left is None else left & differing
+            if not left:
+                return True, f"{bucket}: same; redis keys {len(want)}, nats keys {len(held)}, readings {reading}"
+        time.sleep(AGREE_PAUSE_S)
+    if left is None:
+        return False, f"{bucket}: cannot be read; none of {AGREE_READINGS} readings was answered"
+    return False, f"{bucket}: differs; {len(left)} keys never the same in {answered} readings"
+
+
 def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
+    from scripts.hive import both_stores
+
     status = 0
     for bucket in buckets:
         try:
@@ -394,7 +452,8 @@ def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: 
                 raise Refused(reason)
             source = read_redis(redis, bucket)
             if mode == "verify":
-                same, line = verify(bucket, source, target)
+                both = bucket in both_stores.buckets(environ)
+                same, line = agreed(bucket, redis, target) if both else verify(bucket, source, target)
                 status = max(status, int(not same))
             else:
                 line = apply(bucket, source, target) if mode == "apply" else count(bucket, source, target)
@@ -429,13 +488,12 @@ def live_switch(api: Api, namespace: str, workload: str) -> str:
     return entry.get("value", "")
 
 
-def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+def ended(buckets: list[str], environ: Mapping[str, str], live: str) -> int | None:
+    """The exit code of a cutover that has nothing to copy or check, or is refused; None when it has."""
     from scripts.hive import both_stores
 
-    held = {**environ, state.BUS_BUCKETS_ENV: live}
     try:
-        on = state.bus_buckets(held)
-        switching = state.bus_buckets(environ) - on
+        switching = state.bus_buckets(environ) - state.bus_buckets({state.BUS_BUCKETS_ENV: live})
         written = both_stores.buckets(environ)
     except ValueError as refusal:
         print(f"state-copy: refused {refusal}", file=sys.stderr)
@@ -446,6 +504,18 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
     if not switching.intersection(buckets):
         print(f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}")
         return 0
+    return None
+
+
+def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+    from scripts.hive import both_stores
+
+    if (code := ended(buckets, environ, live)) is not None:
+        return code
+    held = {**environ, state.BUS_BUCKETS_ENV: live}
+    on = state.bus_buckets(held)
+    switching = state.bus_buckets(environ) - on
+    written = both_stores.buckets(environ)
     status = 0
     for bucket in buckets:
         if bucket in on:
@@ -481,7 +551,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--back goes alone or with --apply")
     from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
-    redis = redis_client()
     config = BusConfig.from_environ()
     if config.backend != "nats":
         print(f"state-copy: {BACKEND_ENV} is {config.backend!r}; the copy needs the nats bus", file=sys.stderr)
@@ -498,8 +567,12 @@ def main(argv: list[str] | None = None) -> int:
         except (Refused, OSError, KeyError) as refusal:
             print(f"state-copy: refused the cutover, its live switch is unread: {refusal}", file=sys.stderr)
             return 2
-    target = NatsTarget(config)
+        if (code := ended(buckets, os.environ, live)) is not None:
+            return code
+    target: NatsTarget | None = None
     try:
+        redis = redis_client()
+        target = NatsTarget(config)
         if args.back:
             from . import state_back
 
@@ -507,5 +580,11 @@ def main(argv: list[str] | None = None) -> int:
         if live is not None:
             return cutover(buckets, redis, target, os.environ, live)
         return run(buckets, mode, redis, target, os.environ)
+    except unanswered() as error:
+        if live is None:
+            raise
+        print(f"state-copy: refused, a store cannot be read ({_named(error)}); nothing is switched", file=sys.stderr)
+        return 2
     finally:
-        target.close()
+        if target is not None:
+            target.close()

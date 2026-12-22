@@ -393,8 +393,13 @@ def test_writing_both_is_off_until_listed_and_refuses_another_store(
 
 @pytest.mark.feature("fleet-state-cutover")
 def test_a_cutover_adds_logins_written_to_both_stores_by_checking_them_and_copying_nothing(
-    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0)
     key = _member(redis, MEMBER, "kept")
     environ = {state.BUS_BUCKETS_ENV: LOGINS, both_stores.BOTH_ENV: LOGINS}
 
@@ -406,3 +411,260 @@ def test_a_cutover_adds_logins_written_to_both_stores_by_checking_them_and_copyi
     assert state_copy.cutover([LOGINS], redis, target, environ, "") == 1
     assert f"{LOGINS}: differs" in capsys.readouterr().out
     assert copies[LOGINS].get(key).value == b'"other"'
+
+
+BOTH = {both_stores.BOTH_ENV: f"{RECORDS},{LOGINS}"}
+LISTED = {**BOTH, state.BUS_BUCKETS_ENV: f"{RECORDS},{LOGINS}"}
+
+
+class Between:
+    def __init__(self, target: state_copy.NatsTarget, write: Any, always: bool) -> None:
+        self.target = target
+        self.write = write
+        self.always = always
+        self.read: list[str] = []
+
+    def entries(self, bucket: str) -> Any:
+        if self.always or bucket not in self.read:
+            self.write(len(self.read))
+        self.read.append(bucket)
+        return self.target.entries(bucket)
+
+
+def _fleet(redis: Any) -> None:
+    _member(redis, MEMBER, "kept")
+    registry.beat(redis, "box", {"heartbeat_at": 1000})
+    auth.issue_service(redis, "hub-0")
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_beat_a_renewal_or_a_new_login_between_the_two_reads_never_stops_the_sync(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+
+    def busy(turn: int) -> None:
+        registry.beat(redis, "box", {"heartbeat_at": 9000 + turn})
+        auth.keep_service(redis, auth.issue_service(redis, f"ledger-{turn}"))
+        auth.issue_agent(redis, MEMBER, "rig", f"ci-{turn}")
+
+    racing: Any = Between(target, busy, False)
+    assert state_copy.cutover([RECORDS, LOGINS], redis, racing, LISTED, "") == 0
+    said = capsys.readouterr().out
+    assert f"{RECORDS}: same; redis keys 1, nats keys 1, readings 2\n" in said
+    assert f"{LOGINS}: same; " in said and said.endswith(", readings 2\n")
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("bucket", [RECORDS, LOGINS])
+def test_a_writer_that_reaches_redis_alone_stops_the_release_that_adds_the_store(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bucket: str,
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+    credential = auth.issue_service(redis, "ledger-0")
+    monkeypatch.setenv(both_stores.BOTH_ENV, "")
+
+    def behind(turn: int) -> None:
+        registry.beat(redis, "box", {"heartbeat_at": 9000 + turn})
+        auth.keep_service(redis, credential)
+
+    behind(99)
+    stale: Any = Between(target, behind, True)
+    assert state_copy.cutover([bucket], redis, stale, {**BOTH, state.BUS_BUCKETS_ENV: bucket}, "") == 1
+    assert f"{bucket}: differs; 1 keys never the same in 31 readings\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize(("missed", "code"), [(3, 0), (99, 1)])
+def test_a_reading_nats_does_not_answer_counts_for_nothing_and_none_answered_stops_the_release(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missed: int,
+    code: int,
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+
+    def silent(turn: int) -> None:
+        if turn < missed:
+            raise BusTimeout
+
+    class Silent(Between):
+        def entries(self, bucket: str) -> Any:
+            self.read.append(bucket)
+            self.write(len(self.read) - 1)
+            return self.target.entries(bucket)
+
+    flaky: Any = Silent(target, silent, True)
+    listed = {**BOTH, state.BUS_BUCKETS_ENV: RECORDS}
+    assert state_copy.cutover([RECORDS], redis, flaky, listed, "") == code
+    said = "cannot be read; none of 31 readings was answered" if code else "same; redis keys 1, nats keys 1, readings 4"
+    assert f"{RECORDS}: {said}\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("live", ["", f"{RECORDS},{LOGINS}"], ids=["not-listed", "already-live"])
+def test_a_release_that_adds_no_store_passes_the_hook_while_redis_and_nats_are_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], live: str
+) -> None:
+    from scripts.swarm import store
+    from scripts.swarm_v2.kubernetes import client
+
+    def unreachable(*_: object) -> Any:
+        raise ConnectionError("nats: no server answered")
+
+    def switched(*_: object) -> str:
+        return live
+
+    def in_cluster(environ: object) -> None:
+        return None
+
+    (tmp_path / "namespace").write_text("swarm\n")
+    monkeypatch.setattr(client, "ACCOUNT", tmp_path)
+    monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(in_cluster))
+    monkeypatch.setattr(state_copy, "live_switch", switched)
+    monkeypatch.setattr(state_copy, "NatsTarget", unreachable)
+    monkeypatch.setattr(store, "redis_client", unreachable)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv(both_stores.BOTH_ENV, BOTH[both_stores.BOTH_ENV])
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, live)
+
+    assert state_copy.main(["all", "--cutover", "controller/controller"]) == 0
+    assert capsys.readouterr().out == f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}\n"
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("down", ["redis", "nats"])
+def test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], down: str
+) -> None:
+    from nats.errors import NoServersError
+    from redis.exceptions import ConnectionError as Unreachable
+
+    from scripts.swarm import store
+    from scripts.swarm_v2.kubernetes import client
+
+    def opened() -> Any:
+        if down == "redis":
+            raise Unreachable("closed")
+        return redis
+
+    def unreachable(*_: object) -> Any:
+        raise NoServersError
+
+    def in_cluster(environ: object) -> None:
+        return None
+
+    def switched(*_: object) -> str:
+        return ""
+
+    (tmp_path / "namespace").write_text("swarm\n")
+    monkeypatch.setattr(client, "ACCOUNT", tmp_path)
+    monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(in_cluster))
+    monkeypatch.setattr(state_copy, "live_switch", switched)
+    monkeypatch.setattr(state_copy, "NatsTarget", unreachable)
+    monkeypatch.setattr(store, "redis_client", opened)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    for name, value in LISTED.items():
+        monkeypatch.setenv(name, value)
+
+    assert state_copy.main(["all", "--cutover", "controller/controller"]) == 2
+    kind = "redis ConnectionError" if down == "redis" else "nats NoServersError"
+    said = capsys.readouterr()
+    assert (said.out, said.err) == (
+        "",
+        f"state-copy: refused, a store cannot be read ({kind}); nothing is switched\n",
+    )
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("raw", ['{"revision": 1}', "[]", "secret-content", '{"value": 7}'])
+@pytest.mark.parametrize(
+    ("bucket", "key", "kind"), [(LOGINS, "ledger.secret-key", "ledger value"), (RECORDS, "box", "value")]
+)
+def test_a_malformed_redis_value_is_refused_by_its_kind_and_never_shown(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    capsys: pytest.CaptureFixture[str],
+    bucket: str,
+    key: str,
+    kind: str,
+    raw: str,
+) -> None:
+    records, logins = RedisStateStore(redis, "hive-box"), RedisStateStore(redis, "credentials", auth.PREFIX)
+    held = logins if bucket == LOGINS else records
+    redis.hset(held.watch_key, key, raw)
+
+    assert state_copy.cutover([bucket], redis, target, {**BOTH, state.BUS_BUCKETS_ENV: bucket}, "") == 2
+    said = capsys.readouterr()
+    assert said.err == f"state-copy: refused {bucket}: cannot be read; Redis holds a malformed {kind}\n"
+    assert "secret" not in said.out + said.err
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_difference_names_only_the_readings_that_were_answered(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0)
+    _fleet(redis)
+    copies[RECORDS].update("box", b"{}", copies[RECORDS].get("box").revision)
+
+    def silent(turn: int) -> None:
+        if turn < 3:
+            raise BusTimeout
+
+    class Silent(Between):
+        def entries(self, bucket: str) -> Any:
+            self.read.append(bucket)
+            self.write(len(self.read) - 1)
+            return self.target.entries(bucket)
+
+    flaky: Any = Silent(target, silent, True)
+    assert state_copy.cutover([RECORDS], redis, flaky, {**BOTH, state.BUS_BUCKETS_ENV: RECORDS}, "") == 1
+    assert f"{RECORDS}: differs; 1 keys never the same in 28 readings\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("wrote", [False, True])
+def test_closing_never_raises_once_nats_is_gone(tmp_path: Path, wrote: bool) -> None:
+    with nats_server.running(tmp_path / "gone") as found:
+        opened = state_copy.NatsTarget(BusConfig(backend="nats", url=found))
+        if wrote:
+            opened.write(RECORDS, "box", b"{}")
+        assert opened.entries(RECORDS) == ({"box": b"{}"} if wrote else None)
+    opened.close()
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_close_that_fails_is_named_and_closes_the_rest(url: str, capsys: pytest.CaptureFixture[str]) -> None:
+    opened = state_copy.NatsTarget(BusConfig(backend="nats", url=url))
+    client = opened._client  # pyright: ignore[reportPrivateUsage]
+
+    class Broken:
+        async def close(self) -> None:
+            await client.close()
+            raise BusTimeout
+
+    broken: Any = Broken()
+    opened._client = broken  # pyright: ignore[reportPrivateUsage]
+    opened.close()
+    assert client.is_closed
+    assert capsys.readouterr().err == "state-copy: a NATS connection did not close cleanly (nats TimeoutError)\n"

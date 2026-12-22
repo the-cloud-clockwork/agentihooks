@@ -197,7 +197,7 @@ def _create(args: argparse.Namespace) -> str:
 
 def _remove(args: argparse.Namespace) -> list[str]:
     from scripts import openbao_kv
-    from scripts.hive import invite, machine, member_swarms, remove
+    from scripts.hive import bus_revocations, invite, machine, member_swarms, remove
     from scripts.swarm.store import RedisStore
 
     bao = openbao_kv.from_env(os.environ)
@@ -205,7 +205,9 @@ def _remove(args: argparse.Namespace) -> list[str]:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
     store = RedisStore(redis_client())
     if args.label:
-        hive, label = machine.named_member(store.redis, args.id) or args.id, args.label
+        unsent = [args.id] if auth.member(store.redis, args.id) else bus_revocations.unsent(store.redis, args.id)
+        hive = machine.named_member(store.redis, args.id) or next(iter(unsent), args.id)
+        label = args.label
     else:
         hive, label = remove.resolve(store.redis, args.id)
     given = {"repo": args.repo, "base": args.base}
@@ -246,14 +248,27 @@ def _revoke_member(redis: "Redis", member_id: str) -> None:
     auth.revoke(redis, member_id, openbao_kv.from_env(os.environ))
 
 
+def _ending(redis: "Redis", given: str) -> str:
+    """The member id a hive revoke means: an id, or the name of one member, or of one NATS has yet to end."""
+    from scripts.hive import bus_revocations
+
+    if auth.recorded_name(redis, given) is not None:
+        return given
+    named = [member_id for member_id, found in auth.members(redis).items() if found["name"] == given]
+    if len(named) > 1:
+        raise auth.HiveError(f"{given} names the members {', '.join(sorted(named))}; pass the id of one")
+    return next(iter([*named, *bus_revocations.unsent(redis, given)]), given)
+
+
 def _retire(args: argparse.Namespace) -> str:
     if args.command == "revoke":
         from scripts.hive import nats_grant
 
-        unlisted = _unlist(args.id)
-        redis, signer = redis_client(), _signer()
-        bus = nats_grant.revoke_with(redis, signer, args.id, lambda: _revoke_member(redis, args.id))
-        return "\n".join([*unlisted, *bus, f"revoked {args.id}"])
+        redis = redis_client()
+        member = _ending(redis, args.id)
+        unlisted = _unlist(member)
+        bus, _ = nats_grant.retire(redis, _signer(), member, lambda: _revoke_member(redis, member))
+        return "\n".join([*unlisted, *bus, f"revoked {member}"])
     if args.command == "drain":
         return _drain(args.wait)
     if args.command == "holders":
@@ -355,6 +370,7 @@ def _root_bus(args: argparse.Namespace) -> str:
 
 
 def _serve(args: argparse.Namespace) -> int:
+    from scripts.hive import bus_revocations
     from scripts.swarm.store import redis_url
 
     if bool(args.tls_cert) != bool(args.tls_key):
@@ -362,7 +378,9 @@ def _serve(args: argparse.Namespace) -> int:
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = _reached_redis()
     auth.settle_masters(redis, os.environ)
-    _open_hive_buckets(_signer())
+    if (signer := _signer()) is not None:
+        bus_revocations.issued(redis)
+    _open_hive_buckets(signer)
     httpd = server.make_server(
         redis,
         args.redis_url or redis_url(os.environ),
