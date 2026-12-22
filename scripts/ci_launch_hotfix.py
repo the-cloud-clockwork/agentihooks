@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import quote
 
+from scripts import ci_jobs
+
 LABEL = "launch hotfix"
 SUITE = ("select", "split", "shard-check", "test-count")
 UNIT = ("unit", "unit-lost", "unit-rerun")
@@ -70,7 +72,16 @@ def head_green(repo: str, head: str, run: Callable[..., Any] = subprocess.run) -
     """Whether the pull request's own required grade passed on its head commit."""
     path = f"repos/{repo}/commits/{head}/check-runs?check_name={quote(GRADE)}"
     done = run(["gh", "api", path, "--jq", ".check_runs[].conclusion"], capture_output=True, text=True, check=True)
-    return "success" in done.stdout.split()
+    if named := done.stdout.split():
+        return "success" in named
+
+    def read(endpoint: str) -> dict[str, Any]:
+        return json.loads(run(["gh", "api", endpoint], capture_output=True, text=True, check=True).stdout)
+
+    query = f"head_sha={head}&event=pull_request&per_page=1"
+    runs = read(f"repos/{repo}/actions/workflows/test.yml/runs?{query}")["workflow_runs"]
+    grade = ci_jobs.protected_job(read, repo, runs[0], GRADE) if runs else None
+    return grade is not None and grade["conclusion"] == "success"
 
 
 def pulls_of(repo: str, sha: str, run: Callable[..., Any] = subprocess.run) -> list[dict[str, Any]]:
