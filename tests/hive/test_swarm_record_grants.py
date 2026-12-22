@@ -129,12 +129,12 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
 
 @pytest.mark.feature("swarm-record-grants")
 def test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes() -> None:
-    swarms = ("agentihooks", "rig-grade-swarm-doctor", "agentihooks-first-class-codex")
+    swarms = ("a" * 9, "b" * 16, "c" * 32)
     signed = replace(_offline_signer(), member_swarms={"0123456789abcdef": swarms})
 
     login = nats_grant.mint(signed, "0123456789abcdef", master=True)
 
-    assert len(login) < root_bus.CONTROL_LINE - root_bus.CONNECT_ROOM
+    assert len(login) <= 60_000 < root_bus.CONTROL_LINE - root_bus.CONNECT_ROOM
 
 
 @pytest.mark.feature("swarm-record-grants")
