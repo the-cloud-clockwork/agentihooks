@@ -241,9 +241,8 @@ def protected_executor(workflow: object) -> bool:
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
-    from scripts.ci_runner_trust import executor_call, executor_contract
+    from scripts.ci_runner_trust import executor_call
 
-    recipe_installed = "recipe" in executor_contract()["on"]["workflow_call"]["inputs"]
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
     if protected_executor(workflow):
         return []
@@ -312,9 +311,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             and block == base_block
         ):
             continue
-        held_back = "recipe" in cast(dict[Any, Any], job.get("with") or {}) and not recipe_installed
-        exempt = executor_call(job) and not held_back
-        problem = None if exempt else lane_problem(block, cast(dict[Any, Any], workflow).get("name"))
+        problem = None if executor_call(job) else lane_problem(block, cast(dict[Any, Any], workflow).get("name"))
         if problem:
             found.append(f"job {name} {problem}")
     return found

@@ -45,7 +45,8 @@ def _owners(path: str) -> list[str]:
 
 def _workflow_modules():
     modules = set()
-    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+    github = ROOT / ".github"
+    for workflow in (*github.glob("workflows/*.yml"), *github.glob("jobs/*/*/action.yml")):
         modules |= set(re.findall(r"python -m ((?:scripts|tests)(?:\.\w+)+)", workflow.read_text()))
     paths = []
     for module in sorted(modules):
