@@ -10,6 +10,7 @@ import secrets
 import sys
 import time
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
 from scripts.events.redis_state import RedisStateStore, _entry
-from scripts.hive import hive_state, redis_acl
+from scripts.hive import both_stores, hive_state, redis_acl
 from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
@@ -80,7 +81,7 @@ WORKER_KEYS = (
     "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
-MASTERS = "masters"
+MASTERS = both_stores.MASTERS
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
 STATE_ADMINS_ENV = "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
@@ -101,7 +102,7 @@ NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
 CONTROLLER_ENV_FILE = "controller/credential.env"
 SERVICE_TTL_S = 300
-SERVICES = "services"
+SERVICES = both_stores.SERVICES
 NO_HOLDER = ""
 CONTROLLER_HOLDER = "controller-"
 
@@ -171,7 +172,8 @@ def _legacy_member(member_id: str):
 
 
 def _refusals() -> tuple[type[BaseException], ...]:
-    return (*state.unavailable(), *state.refused(), redis_acl.Refused)
+    missed = both_stores.failures() if hive_state.CREDENTIALS in both_stores.buckets() else ()
+    return (*state.unavailable(), *state.refused(), *missed, redis_acl.Refused)
 
 
 def _refused(exc: BaseException, what: str) -> StoreRefused:
@@ -179,8 +181,12 @@ def _refused(exc: BaseException, what: str) -> StoreRefused:
     return StoreRefused(f"{source} refused {what}", str(exc))
 
 
-def member(client, member_id: str) -> dict | None:
-    return hive_state.read(_store(client), f"member.{member_id}", _legacy(client, _legacy_member(member_id)))
+def member(client: Any, member_id: str) -> dict[str, Any] | None:
+    return _member(client, _store(client), member_id)
+
+
+def _member(client: Any, store: StateStore, member_id: str) -> dict[str, Any] | None:
+    return hive_state.read(store, f"member.{member_id}", _legacy(client, _legacy_member(member_id)))
 
 
 def members(client) -> dict[str, dict]:
@@ -221,15 +227,16 @@ def member_of(redis, credential: str) -> str | None:
         raise _refused(exc, "the member lookup") from exc
 
 
-def refresh(redis, credential: str, redis_url: str) -> dict:
+def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
     password = secrets.token_urlsafe()
+    held = both_stores.authority(_store(redis))
     try:
-        member_id = ledger_member(redis, credential)
+        member_id = _ledger_member(redis, held, credential)
         if member_id is None:
             raise HiveError("the ledger credential belongs to no hive member")
         hive_state.indexed(redis, member_id, True)
         _set_user(redis, member_id, password)
-        if ledger_member(redis, credential) != member_id:
+        if _ledger_member(redis, held, credential) != member_id:
             hive_state.indexed(redis, member_id, False)
             redis_acl.drop(redis, f"hive-{member_id}")
             redis_acl.save(redis)
@@ -271,7 +278,7 @@ def regrant(redis: Any) -> None:
 
 def masters(client: Any) -> frozenset[str]:
     """The member ids the hive endpoint last settled as master capable, read from the credential store."""
-    return frozenset(hive_state.read(_store(client), MASTERS) or ())
+    return frozenset(hive_state.read(both_stores.authority(_store(client)), MASTERS) or ())
 
 
 def _member_ids(environ: Mapping[str, str], name: str) -> tuple[str, ...] | None:
@@ -324,11 +331,13 @@ def _with_user(url: str, user: str, password: str) -> str:
     return urlunsplit(parts._replace(netloc=f"{user}:{password}@{host}"))
 
 
-def ledger_member(redis, credential: str) -> str | None:
+def ledger_member(redis: Any, credential: str) -> str | None:
+    return _ledger_member(redis, _store(redis), credential)
+
+
+def _ledger_member(redis: Any, store: StateStore, credential: str) -> str | None:
     digest = _digest(credential)
-    return hive_state.read(
-        _store(redis), f"ledger.{digest}", _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
-    )
+    return hive_state.read(store, f"ledger.{digest}", _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}")))
 
 
 def _mapped(redis: object, store: object, digest: str | None, member_id: str) -> bool:
@@ -343,9 +352,10 @@ def _mapped(redis: object, store: object, digest: str | None, member_id: str) ->
 
 def _backfill(redis: object, store: StateStore, member_id: str) -> str | None:
     """Write a member's holder record from its member record when its ledger credential still maps to it."""
-    found: dict[str, Any] | None = member(redis, member_id)
+    source = both_stores.authority(store)
+    found: dict[str, Any] | None = _member(redis, source, member_id)
     digest: str | None = found["ledger"] if found else None
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         return None
 
     def held(_: object) -> str | None:
@@ -361,7 +371,8 @@ def backfill_holders(redis: object) -> str:
     written: list[str] = []
     indexed: list[str] = hive_state.index(redis)
     for member_id in indexed:
-        if hive_state.read(store, f"holder.{member_id}") is None and _backfill(redis, store, member_id):
+        held = hive_state.read(both_stores.authority(store), f"holder.{member_id}")
+        if held is None and _backfill(redis, store, member_id):
             written.append(member_id)
     return f"wrote the holder record of {', '.join(written)}" if written else "wrote no holder record"
 
@@ -380,11 +391,11 @@ def _lapsed(held: Any, now: float) -> bool:
     return not held or held.get("expires", float("inf")) <= now
 
 
-def _sweep_services(store: RedisStateStore, kept: str, now: float) -> None:
+def _sweep_services(store: Any, kept: str, now: float) -> None:
     """Delete the lapsed service records the service index lists and index kept, so records stop piling up."""
-    removed: set[str] = set()
-    for key in hive_state.read(store, SERVICES) or ():
-        entry = store.get(key)
+    held, removed = both_stores.authority(store), set[str]()
+    for key in hive_state.read(held, SERVICES) or ():
+        entry = held.get(key)
         if entry is None:
             removed.add(key)
             continue
@@ -532,16 +543,17 @@ def _unheld(redis: object, store: StateStore, member_id: str) -> str | None:
 def issue_agent(redis: object, member_id: str, slug: str, name: str) -> str:
     """A hive agent token scoped to one ledger and agent, recorded on its own from the member's holder record."""
     store = _store(redis)
-    digest = hive_state.read(store, f"holder.{member_id}")
+    source = both_stores.authority(store)
+    digest = hive_state.read(source, f"holder.{member_id}")
     if digest is None:
         digest = _unheld(redis, store, member_id)
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         raise HiveError("Hive membership was revoked")
     token = f"hive.{member_id}.{secrets.token_urlsafe()}"
     held = _digest(token)
     key = _agent_key(member_id, slug, name)
     hive_state.amend(store, key, partial(_with_token, digest=digest, slug=slug, name=name, held=held))
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         hive_state.amend(store, key, partial(_without_token, held=held))
         raise HiveError("Hive membership was revoked")
     return token
@@ -569,7 +581,7 @@ def issue_controller(redis: object, holder: str = NO_HOLDER) -> str:
 def issue_service(redis: Any, holder: str) -> str:
     credential = f"{holder}.{secrets.token_urlsafe()}"
     keep_service(redis, credential)
-    if isinstance(store := _store(redis), RedisStateStore):
+    if isinstance(both_stores.authority(store := _store(redis)), RedisStateStore):
         _sweep_services(store, _service_key(holder), time.time())
     return credential
 
@@ -599,30 +611,48 @@ def controller(redis, credential: str) -> bool:
     return bool(expected) and hmac.compare_digest(expected, _digest(credential))
 
 
-def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
-    found = member(redis, member_id)
-    if not found:
-        raise HiveError(f"no hive member {member_id}")
-    store = _store(redis)
-    digest = found["ledger"]
-    if accessor := _accessor(found):
-        _revoke_token(bao, member_id, accessor)
+@contextmanager
+def _revoking(member_id: str) -> Iterator[None]:
     try:
-        if accessor:
-            hive_state.amend(store, f"member.{member_id}", _without_accessor)
-        hive_state.amend(
-            store, f"ledger.{digest}", lambda _: None, _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
-        )
-        hive_state.indexed(redis, member_id, False)
-        redis_acl.drop(redis, f"hive-{member_id}")
-        redis_acl.save(redis)
-        hive_state.amend(store, f"holder.{member_id}", lambda _: None)
-        hive_state.amend(store, f"member.{member_id}", lambda _: None, _legacy(redis, _legacy_member(member_id)))
+        yield
     except _refusals() as exc:
         raise HiveError(
             f"revoking {member_id} is incomplete and a Redis restart before it completes revives its Redis user; "
             f"run revoke again ({exc})"
         ) from exc
+
+
+def _finished(store: StateStore, *keys: str) -> bool:
+    """Bring these keys to NATS or raise when logins are written to both stores; True when NATS was behind."""
+    return isinstance(store, both_stores.BothStores) and store.finish(*keys)
+
+
+def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
+    """End every credential of a member, the Redis ones before NATS is asked, so a NATS outage never keeps them."""
+    store = _store(redis)
+    held = both_stores.authority(store)
+    found = _member(redis, held, member_id)
+    if not found:
+        with _revoking(member_id):
+            if _finished(store, f"member.{member_id}"):
+                return
+        raise HiveError(f"no hive member {member_id}")
+    digest = found["ledger"]
+    if accessor := _accessor(found):
+        _revoke_token(bao, member_id, accessor)
+    with _revoking(member_id):
+        if accessor:
+            hive_state.amend(held, f"member.{member_id}", _without_accessor)
+        hive_state.amend(
+            held, f"ledger.{digest}", lambda _: None, _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
+        )
+        redis_acl.drop(redis, f"hive-{member_id}")
+        redis_acl.save(redis)
+        hive_state.indexed(redis, member_id, False)
+        hive_state.amend(held, f"holder.{member_id}", lambda _: None)
+        _finished(store, f"ledger.{digest}", f"holder.{member_id}")
+        hive_state.amend(held, f"member.{member_id}", lambda _: None, _legacy(redis, _legacy_member(member_id)))
+        _finished(store, f"member.{member_id}")
 
 
 def _accessor(record: dict[str, object]) -> str:
@@ -689,6 +719,8 @@ def env_text(url: str, grant: dict) -> str:
         bus += f"AGENTIHOOKS_BUS_SWARMS={','.join(grant['bus_swarms'])}\n"
     if "state_bus_buckets" in grant:
         bus += f"{state.BUS_BUCKETS_ENV}={grant['state_bus_buckets']}\n"
+    if "hive_write_both" in grant:
+        bus += f"{both_stores.BOTH_ENV}={grant['hive_write_both']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"AGENTIHOOKS_HIVE_URL={url}\n"

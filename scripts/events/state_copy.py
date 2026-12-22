@@ -3,8 +3,8 @@
 With no flag it counts and writes nothing; --apply copies, and a rerun writes nothing; --verify compares the key sets
 and value digests of both sides. --cutover reads a Deployment container's live switch list, copies every store
 it lacks and verifies each store this process's list adds; with nothing added it copies nothing. Hive logins are
-counted and verified but never copied, and a cutover that adds them is refused. It never deletes from Redis or NATS
-and never changes a store switch.
+counted and verified but never copied, and a cutover that adds them is refused. --back goes the other way for the
+stores live on NATS (state_back). It never deletes from Redis or NATS and never changes a store switch.
 """
 
 import argparse
@@ -168,6 +168,19 @@ async def _entries(js: JetStreamContext, bucket: str) -> dict[str, bytes] | None
     return {key: await nats_payload.decode(read, value) for key, value in held.items() if not key.startswith(CHUNKS)}
 
 
+async def _past(js: JetStreamContext, stream: str, subject: str) -> list[bytes]:
+    """Every value NATS still keeps for one key, oldest first; a paged one stays a reference no store value equals."""
+    values: list[bytes] = []
+    sequence = 1
+    while True:
+        try:
+            message = await js.get_msg(stream, seq=sequence, subject=subject, next=True)
+        except NotFoundError:
+            return values
+        sequence = (message.seq or sequence) + 1
+        values.append(nats_payload.expanded(message.data or b""))
+
+
 async def _account(js: JetStreamContext) -> tuple[int, int]:
     account = await js.account_info()
     return account.storage, account.limits.max_storage
@@ -224,6 +237,10 @@ class NatsTarget:
         return self._read(
             _entries(self._js, bucket), f"$JS.API.STREAM.INFO.{stream}", f"$JS.API.CONSUMER.CREATE.{stream}"
         )
+
+    def past(self, bucket: str, key: str) -> list[bytes]:
+        stream = f"KV_{bucket}"
+        return self._read(_past(self._js, stream, f"$KV.{bucket}.{key}"), f"$JS.API.STREAM.MSG.GET.{stream}")
 
     def room(self, bucket: str) -> Room:
         stream = self._reading(_stream(self._js, bucket), f"$JS.API.STREAM.INFO.KV_{bucket}")
@@ -413,14 +430,17 @@ def live_switch(api: Api, namespace: str, workload: str) -> str:
 
 
 def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+    from scripts.hive import both_stores
+
     held = {**environ, state.BUS_BUCKETS_ENV: live}
     try:
         on = state.bus_buckets(held)
         switching = state.bus_buckets(environ) - on
+        written = both_stores.buckets(environ)
     except ValueError as refusal:
         print(f"state-copy: refused {refusal}", file=sys.stderr)
         return 2
-    if LOGINS in switching:
+    if LOGINS in switching - written:
         print(f"state-copy: refused {NO_LOGIN_COPY}", file=sys.stderr)
         return 2
     if not switching.intersection(buckets):
@@ -431,10 +451,12 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
         if bucket in on:
             print(f"{bucket}: kept, its switch is already on")
             continue
-        if bucket == LOGINS:
+        if bucket in written:
+            print(f"{bucket}: not copied, every write already reaches both stores")
+        elif bucket == LOGINS:
             print(f"{bucket}: left alone, logins are never copied")
-            continue
-        status = max(status, run([bucket], "apply", redis, target, held))
+        else:
+            status = max(status, run([bucket], "apply", redis, target, held))
         if bucket in switching:
             status = max(status, run([bucket], "verify", redis, target, held))
     return status
@@ -451,7 +473,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DEPLOYMENT/CONTAINER",
         help="Copy every store that container's live switch lacks and verify each store this switch list adds",
     )
+    parser.add_argument(
+        "--back", action="store_true", help="Count, or with --apply write, what Redis lacks of the stores live on NATS"
+    )
     args = parser.parse_args(argv)
+    if args.back and (args.verify or args.cutover):
+        parser.error("--back goes alone or with --apply")
     from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
     redis = redis_client()
@@ -473,6 +500,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     target = NatsTarget(config)
     try:
+        if args.back:
+            from . import state_back
+
+            return state_back.run(args.store, args.apply, redis, target, os.environ)
         if live is not None:
             return cutover(buckets, redis, target, os.environ, live)
         return run(buckets, mode, redis, target, os.environ)
