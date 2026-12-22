@@ -12,10 +12,10 @@ from itertools import batched
 from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError, WatchError
+from redis.exceptions import NoPermissionError, ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeout
 
-from scripts.events.bus import StateConflict
+from scripts.events.bus import StateConflict, StateRefused
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, HEADS, KIND, PARTS, Parts, Table, View, head_of
 from scripts.inbox.records import WRITTEN, Record, Records, Step, TooLarge, key_of, parts_of
@@ -39,6 +39,8 @@ def as_redis() -> Generator[None, None, None]:
 
     try:
         yield
+    except StateRefused as error:
+        raise NoPermissionError(str(error)) from error
     except BusTimeout as error:
         raise RedisTimeout(f"nats did not answer: {error}") from error
     except (BusError, RuntimeError, OSError) as error:

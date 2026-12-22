@@ -23,7 +23,7 @@ from nats.js import api
 from nats.js.errors import APIError, NotFoundError
 
 from scripts.events import nats_batch, nats_payload, nats_replicas
-from scripts.events.bus import StateConflict
+from scripts.events.bus import StateConflict, StateRefused
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -206,7 +206,13 @@ class Records:
         self._run(nats_replicas.create(self._bus._js, replicas, self._stream, config))
 
     def _run(self, call: Any) -> Any:
-        return self._bus._loop.run(call)
+        since = time.monotonic()
+        try:
+            return self._bus._loop.run(call)
+        except BusTimeout as error:
+            if refusal := self._bus._refusals.naming(self._stream.removeprefix("KV_"), since):
+                raise StateRefused(refusal) from error
+            raise
 
     def get(self, key: str) -> Record:
         """The record as the stream's leader holds it."""

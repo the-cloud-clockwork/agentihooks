@@ -16,7 +16,7 @@ from importlib import import_module
 from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseError, WatchError
+from redis.exceptions import LockError, LockNotOwnedError, NoPermissionError, RedisError, ResponseError, WatchError
 
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore, as_redis
@@ -369,8 +369,8 @@ def _sliced(store: RecordStore, calls: list[Call]) -> list[Any]:
     """Commands with no transaction around them, in halves when together they change too many records for one step."""
     try:
         return store.transact(calls)
-    except ResponseError:
-        if len(calls) == 1:
+    except ResponseError as error:
+        if len(calls) == 1 or isinstance(error, NoPermissionError):
             raise
         half = len(calls) // 2
         return _sliced(store, calls[:half]) + _sliced(store, calls[half:])

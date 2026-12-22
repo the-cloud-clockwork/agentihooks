@@ -34,8 +34,11 @@ class _Sub:
     async def next_msg(self, timeout: float | None = 1.0) -> SimpleNamespace:
         self.timeouts.append(timeout)
         while self.messages:
+            found = self.messages.pop(0)
+            if found is not None and "Status" in (found.headers or {}):
+                return found
             self.number += 1
-            if (found := self.messages.pop(0)) is not None:
+            if found is not None:
                 found.metadata.sequence.consumer = self.number
                 return found
         raise BusTimeout
@@ -51,9 +54,13 @@ class _Client:
         self.max_payload = max_payload
         self.requests: list[tuple[str, dict[str, Any], float]] = []
         self.subscribed: list[str] = []
+        self.published: list[str] = []
 
     def new_inbox(self) -> str:
         return "_INBOX.batch"
+
+    async def publish(self, subject: str, payload: bytes) -> None:
+        self.published.append(subject)
 
     async def subscribe(self, subject: str) -> _Sub:
         self.subscribed.append(subject)
@@ -179,6 +186,28 @@ def test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and
     named = _Client({"num_pending": 0, "delivered": {"consumer_seq": 0}}, [])
     assert asyncio.run(nats_batch.last_per_subject(_js(named), "KV_names", asked[:-1])) == {}
     assert [request[1]["config"]["filter_subjects"] for request in named.requests] == [asked[:-1]]
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_heartbeats(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = iter([100.0, 101.0, 103.0, 110.0])
+    monkeypatch.setattr(nats_batch, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    control = {"Status": "100"}
+    messages = [
+        SimpleNamespace(reply="$JS.FC.KV_S.c.1", headers=control),
+        SimpleNamespace(reply="", headers=control),
+        SimpleNamespace(reply="", headers={**control, "Nats-Consumer-Stalled": "$JS.FC.KV_S.c.2"}),
+        _msg("s.a", b"one", None, 4),
+    ]
+    client = _Client({"num_pending": 1, "delivered": {"consumer_seq": 0}}, messages)
+    found = asyncio.run(nats_batch.last_per_subject(_js(client), "KV_S", ["s.a"], paced=True))
+    assert found == {"s.a": nats_batch.Last(b"one", {}, 4)}
+    assert client.published == ["$JS.FC.KV_S.c.1", "$JS.FC.KV_S.c.2"]
+    assert client.sub.timeouts == [5.0, 4.0, 2.0, 0.001]
+    config = client.requests[0][1]["config"]
+    assert config["flow_control"] and config["idle_heartbeat"] == 1_000_000_000
 
 
 @pytest.mark.feature("bus-state-batch")
