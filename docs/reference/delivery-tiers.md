@@ -697,7 +697,7 @@ The reader expects the plain form the workflow uses today:
   unit:
     steps:
       - name: Run tests
-        timeout-minutes: 12
+        timeout-minutes: 16
 ```
 
 A renamed job or step, a step without `timeout-minutes`, or a timeout written as an expression stops the read with a Python error: `IndexError: list index out of range` when the job or step name is not found, `TypeError: 'NoneType' object is not subscriptable` when the step holds no integer `timeout-minutes` line. For the planner that error happens at import, so the merge group `split` job fails before it plans. Rename the step and its entry in `STEPS` in the same pull request.
@@ -764,7 +764,7 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|---|
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
-| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 12 minutes |
+| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 16 minutes |
 | A selected leg passes 960 s and nothing turns red | `shard-check` never runs beside `unit-selected` | Grade the leg's artifact by hand as above |
 | `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` or `unit-selected` | Add the job and its step to `STEPS` |
 
