@@ -998,9 +998,7 @@ class RedisStore:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
             pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
-                _WRITE[entry["type"]](pipe, key, entry["value"])
-                if entry["ttl_ms"] > 0:
-                    pipe.pexpire(key, entry["ttl_ms"])
+                write_back(pipe, key, entry)
             for key, found in state["members"].items():
                 pipe.sadd(key, *found)
             for key, ends in state.get("endings", {}).items():
@@ -1077,6 +1075,14 @@ _WRITE = {
     "set": lambda pipe, key, value: pipe.sadd(key, *value),
     "zset": lambda pipe, key, value: pipe.zadd(key, dict(value)),
 }
+EXPORTED_TYPES = frozenset(_WRITE)
+
+
+def write_back(pipe: Any, key: str, entry: dict[str, Any]) -> None:
+    """Stage an exported key with its time to live; the key must be gone before."""
+    _WRITE[entry["type"]](pipe, key, entry["value"])
+    if entry["ttl_ms"] > 0:
+        pipe.pexpire(key, entry["ttl_ms"])
 
 
 def _dump(
