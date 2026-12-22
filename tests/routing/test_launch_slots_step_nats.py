@@ -3,14 +3,15 @@ step."""
 
 import json
 import random
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.hive import registry
-from scripts.routing.reservation import LaunchSlots
+from scripts.routing import reservation
+from scripts.routing.reservation import LaunchSlots, SlotReading
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
@@ -66,6 +67,58 @@ def test_random_launches_answer_and_store_the_same(url: str, monkeypatch: pytest
             answers.append(on_redis)
     assert {found for found in answers if isinstance(found, bool)} == {True, False}
     assert {found.accepted for found in answers if not isinstance(found, bool)} == {True, False}
+
+
+def meanwhile(monkeypatch: pytest.MonkeyPatch, change: Callable[[], object]) -> list[str]:
+    """Make change once, after a reservation read everything and before it commits. The answer names the execution of
+    every row a step then stages, once more for each time the step runs again."""
+    store, staged = reservation._Launch.store, list[str]()
+
+    def late(launch: Any, commands: Any, row: dict[str, str], life_ms: int) -> None:
+        staged.append(launch.execution)
+        if len(staged) == 1:
+            change()
+        store(launch, commands, row, life_ms)
+
+    monkeypatch.setattr(reservation._Launch, "store", late)
+    return staged
+
+
+@pytest.mark.feature("launch-slots-on-records")
+def test_a_heartbeat_does_not_make_a_reservation_run_again(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    held = ["e0", "e1", "e2"]
+    with opened(url, "heartbeats") as records:
+        hives = [{"id": "one", "heartbeat_at": records.time()[0] * 1000}]
+        monkeypatch.setattr(registry, "hives", lambda client: hives)
+        slots = LaunchSlots(records)
+        for execution in held:
+            assert slots.acknowledge(execution, "claude:one")
+
+        def heartbeat() -> None:
+            records.set(f"{ROOT}:hive:one:sessions", json.dumps({"claude:one": 3}))
+            slots.refresh(held, 200_000)
+
+        staged = meanwhile(monkeypatch, heartbeat)
+        assert slots.reserve_reading("claude:one", "e9", 4, 300_000) == SlotReading(True, 3)
+        assert staged == ["e9"]
+        assert records.pttl(f"{ROOT}:launch-slot:e0") > 45_000
+
+
+@pytest.mark.feature("launch-slots-on-records")
+@pytest.mark.parametrize("expired", [True, False])
+def test_a_row_that_comes_alive_during_a_reservation_is_kept(
+    url: str, monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    monkeypatch.setattr(registry, "hives", lambda client: [])
+    with opened(url, f"alive-{expired}") as records:
+        slots = LaunchSlots(records)
+        assert slots.reserve("claude:one", "e0", 1, 300_000)
+        if expired:
+            records.delete(f"{ROOT}:launch-slot:e0")
+        meanwhile(monkeypatch, lambda: slots.acknowledge("e0", "claude:one"))
+        assert slots.reserve_reading("claude:one", "e9", 4, 300_000, "e0") == SlotReading(True, 1)
+        assert records.smembers(f"{ROOT}:launch-slots") == {"e0", "e9"}
+        assert json.loads(records.get(f"{ROOT}:launch-slot:e0"))["state"] == "live"
 
 
 @pytest.mark.feature("launch-slots-on-records")
