@@ -41,8 +41,3 @@ class Hooks:
         from hooks.context import profile_chain
 
         return profile_chain
-
-    def redis(self):
-        from hooks._redis import get_redis
-
-        return get_redis()

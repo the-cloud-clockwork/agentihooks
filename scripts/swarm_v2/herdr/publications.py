@@ -63,14 +63,14 @@ def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: C
 
     url = private_url(environ, lookup)
     try:
-        client = (factory or Redis.from_url)(url, **OPTIONS)
+        client = following((factory or Redis.from_url)(url, **OPTIONS))
         client.ping()
     except RedisError as error:
         host = urlsplit(url).hostname
         raise TransportRefused(
             f"the private swarm Redis at {host} refused the connection: {type(error).__name__}"
         ) from None
-    return RedisStore(following(client))
+    return RedisStore(client)
 
 
 def host_keys(environ: Mapping[str, str], lookup: Lookup | None = None, factory: Callable | None = None) -> HostKeys:

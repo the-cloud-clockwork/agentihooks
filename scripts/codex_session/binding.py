@@ -64,10 +64,9 @@ def decode(raw: str) -> TransportRecord:
 
 def transport_records() -> list[str] | None:
     """Every swarm's raw transport records; None while no store is configured."""
-    from hooks._redis import get_redis
-    from scripts.swarm.store import RedisStore
+    from scripts.swarm.store import RedisStore, shared_client
 
-    redis = get_redis()
+    redis = shared_client()
     if redis is None:
         return None
     store = RedisStore(redis)
