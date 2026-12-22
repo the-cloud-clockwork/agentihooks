@@ -22,6 +22,7 @@ from . import nats_server
 pytestmark = pytest.mark.unit
 
 PAGED = os.urandom(1_500_000)
+COPIED: list[str] = [bucket for bucket in state.FLEET_BUCKETS if bucket != "hive-credentials"]
 
 
 @pytest.fixture
@@ -49,7 +50,7 @@ def _seed(redis: Any) -> None:
     RedisStateStore(redis, "names").create("name." + "a" * 64, b'"dummy"')
     RedisStateStore(redis, "operator-words").create("names", b'["dummy"]')
     RedisStateStore(redis, "metrics-interval").create("rig", b"1000")
-    RedisStateStore(redis, "fleet-checkpoint").create("rig", b"{}")
+    RedisStateStore(redis, "fleet-checkpoint").create("rig", PAGED)
     RedisStateStore(redis, "hive-alpha").create("alpha", b'{"id": "alpha"}')
     RedisStateStore(redis, "hive-_index").create("_index", b'["alpha"]')
     credentials = RedisStateStore(redis, "credentials", auth.PREFIX)
@@ -102,20 +103,19 @@ def test_apply_copies_every_store_and_a_rerun_writes_nothing(
     _seed(redis)
     before = redis.hgetall(RedisStateStore(redis, "routing").watch_key)
 
-    assert state_copy.run(list(state.FLEET_BUCKETS), "apply", redis, target, {}) == 0
+    assert state_copy.run(COPIED, "apply", redis, target, {}) == 0
 
     lines = capsys.readouterr().out.splitlines()
     assert "routing: wrote 1 of 1 keys, 0 unchanged, 0 only in nats kept" in lines
     assert "hives: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
-    assert "hive-credentials: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
-    assert _bus_value(url, "hive-credentials", "holder.0123456789abcdef") == PAGED
+    assert _bus_value(url, "fleet-checkpoint", "rig") == PAGED
     assert _bus_value(url, "names", "name." + "a" * 64) == b'"dummy"'
     assert redis.hgetall(RedisStateStore(redis, "routing").watch_key) == before
     written = _streams(url)
-    assert sorted(written) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS)
+    assert sorted(written) == sorted(f"KV_{bucket}" for bucket in COPIED)
 
-    assert state_copy.run(list(state.FLEET_BUCKETS), "apply", redis, target, {}) == 0
-    assert state_copy.run(list(state.FLEET_BUCKETS), "count", redis, target, {}) == 0
+    assert state_copy.run(COPIED, "apply", redis, target, {}) == 0
+    assert state_copy.run(COPIED, "count", redis, target, {}) == 0
 
     assert "routing: wrote 0 of 1 keys, 1 unchanged, 0 only in nats kept" in capsys.readouterr().out
     assert _streams(url) == written
@@ -131,13 +131,11 @@ def test_verify_compares_digests_and_counts_every_gap_without_printing_values(
     redis: Any, target: state_copy.NatsTarget, url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _seed(redis)
-    state_copy.run(["routing", "names", "hive-credentials"], "apply", redis, target, {})
+    state_copy.run(["routing", "names", "hives"], "apply", redis, target, {})
     capsys.readouterr()
 
-    assert state_copy.run(["routing", "names", "hive-credentials"], "verify", redis, target, {}) == 0
-    assert "hive-credentials: same; redis keys 2, nats keys 2, missing 0, only in nats 0, differing 0" in (
-        capsys.readouterr().out
-    )
+    assert state_copy.run(["routing", "names", "hives"], "verify", redis, target, {}) == 0
+    assert "hives: same; redis keys 2, nats keys 2, missing 0, only in nats 0, differing 0" in (capsys.readouterr().out)
 
     routing = RedisStateStore(redis, "routing")
     routing.update("settings", b'{"changed": "dummy"}', 1)
@@ -447,8 +445,8 @@ def test_a_cutover_copies_every_store_off_the_live_switch_and_verifies_each_one_
         "hive-credentials",
     ]
     assert "operator-words: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0" in lines
-    assert "hive-credentials: not copied, this switch does not add it" in lines
-    assert sorted(_streams(url)) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS[:-1])
+    assert "hive-credentials: left alone, logins are never copied" in lines
+    assert sorted(_streams(url)) == sorted(f"KV_{bucket}" for bucket in COPIED)
 
 
 @pytest.mark.feature("fleet-state-cutover")
