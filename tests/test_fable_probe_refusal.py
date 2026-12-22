@@ -6,6 +6,8 @@ import pytest
 
 from scripts import claude_quota_balancer as balancer
 
+pytestmark = pytest.mark.feature("fable-failed-probe-reading")
+
 RESET = 1798081200
 NOW = RESET - 10000
 
