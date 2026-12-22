@@ -54,6 +54,7 @@ LEDGER_PUBLISH = (
 )
 LEDGER_SUBSCRIBE = ("swarm.>", "_INBOX.>", f"{record_names.BELL}*")
 EVERYTHING = frozenset({">"})
+DEFAULT_API = "$JS.API"
 LAB_USER = "swarm-ci-lab-scheduler"
 LAB_LEAF = "scripts/events/lab_names.py"
 LAB_NAMES = ((LAB_LEAF, "LAB_STREAM"), (LAB_LEAF, "LAB_CONSUMER"))
@@ -138,10 +139,24 @@ def source_name(agentihooks: str, source: str, name: str) -> str:
     return names[-1]
 
 
-def lab_grants(agentihooks: str) -> dict[str, dict[str, frozenset[str]]]:
+def lab_grants(agentihooks: str, api: str = DEFAULT_API) -> dict[str, dict[str, frozenset[str]]]:
     consumer = ".".join(source_name(agentihooks, source, name) for source, name in LAB_NAMES)
-    publish = [f"$JS.API.CONSUMER.INFO.{consumer}", f"$JS.API.CONSUMER.MSG.NEXT.{consumer}", f"$JS.ACK.{consumer}.>"]
+    publish = [f"{api}.CONSUMER.INFO.{consumer}", f"{api}.CONSUMER.MSG.NEXT.{consumer}", f"$JS.ACK.{consumer}.>"]
     return {"publish": _direction(publish), "subscribe": _direction(SHARED_INBOX)}
+
+
+def user_api(antoncore: Path, name: str) -> str:
+    values = yaml.safe_load((antoncore / HIVE_VALUES).read_text())
+    if values["config"]["merge"].get("accounts") is not None:
+        return DEFAULT_API
+    listed = yaml.safe_load((antoncore / SERVICE_USERS).read_text())
+    account = next((user.get("account") for user in listed["users"] if user["user"] == name), None)
+    if account is None:
+        return DEFAULT_API
+    api = next((one["api"] for one in listed.get("accounts") or () if one["name"] == account), None)
+    if api is None:
+        raise ValueError(f"the {name} user names the account {account}, which {SERVICE_USERS} does not list")
+    return api
 
 
 def user_grants(antoncore: Path, name: str) -> dict[str, dict[str, frozenset[str]]] | None:
@@ -226,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
             ("ledger", f"ledger grant ({LEDGER_SOURCE})", LEDGER_USER, ledger_grants()),
         )
         compared = [(*check, user_grants(args.antoncore, check[2])) for check in checks]
-        lab = lab_grants(args.agentihooks)
+        lab = lab_grants(args.agentihooks, user_api(args.antoncore, LAB_USER))
         found = user_grants(args.antoncore, LAB_USER)
         granted = cast("dict[str, Any]", found)  # pragma: no mutate
     except (

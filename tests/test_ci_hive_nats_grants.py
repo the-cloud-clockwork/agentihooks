@@ -643,6 +643,41 @@ def test_each_lab_consumer_subject_the_antoncore_user_lacks_is_red(
     assert _run(capsys, agentihooks, antoncore) == (1, [_unnamed("publish", subject)])
 
 
+def _account_lab(tmp_path: Path, publish: list[str], accounts: list[dict[str, Any]]) -> Path:
+    root = _lab_antoncore(tmp_path, {"publish": {"allow": publish}, "subscribe": {"allow": SUBSCRIBE}})
+    path = root / grants.SERVICE_USERS
+    listed = yaml.safe_load(path.read_text())
+    listed["users"][3]["account"] = "LAB"
+    path.write_text(yaml.safe_dump({**listed, "accounts": accounts}))
+    return root
+
+
+@pytest.mark.feature("lab-scheduler-nats-grants")
+def test_a_lab_scheduler_user_of_a_listed_account_is_graded_under_that_accounts_api_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agentihooks, _ = _matching(tmp_path)
+    accounts = [{"name": "OTHER", "api": "JS.other.API"}, {"name": "LAB", "api": "JS.lab.API"}]
+    named = [subject.replace("$JS.API.", "JS.lab.API.") for subject in _lab_publish()]
+    assert _run(capsys, agentihooks, _account_lab(tmp_path / "named", named, accounts)) == (0, MATCH)
+    assert _run(capsys, agentihooks, _account_lab(tmp_path / "default", _lab_publish(), accounts)) == (
+        1,
+        [_unnamed("publish", subject) for subject in named[:2]],
+    )
+
+
+@pytest.mark.feature("lab-scheduler-nats-grants")
+def test_a_lab_scheduler_user_of_an_unlisted_account_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agentihooks, _ = _matching(tmp_path)
+    problem = f"the {LAB_USER} user names the account LAB, which {grants.SERVICE_USERS} does not list"
+    assert _run(capsys, agentihooks, _account_lab(tmp_path, _lab_publish(), [])) == (
+        1,
+        [f"::error::The swarm NATS grants cannot be read (ValueError: {problem})."],
+    )
+
+
 @pytest.mark.feature("lab-scheduler-nats-grants")
 def test_a_lab_scheduler_user_without_the_reply_inbox_is_red(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
