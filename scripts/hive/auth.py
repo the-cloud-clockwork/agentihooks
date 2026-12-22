@@ -21,7 +21,7 @@ from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
 from scripts.events.redis_state import RedisStateStore, _entry
-from scripts.hive import both_stores, bus_revocations, hive_state, redis_acl
+from scripts.hive import both_stores, bus_revocations, hive_state, redis_acl, write_stop
 from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
@@ -258,7 +258,7 @@ def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
 
 
 def _set_user(client: Any, member_id: str, password: str) -> None:
-    keys = _acl_keys(member_id, member_id in masters(client))
+    keys = write_stop.member_keys(client, _acl_keys(member_id, member_id in masters(client)))
     redis_acl.set_user(client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, keys, ACL_PATTERNS)
 
 
@@ -283,7 +283,7 @@ def writable_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
 def regrant(redis: Any) -> None:
     capable = masters(redis)
     for member_id in hive_state.index(redis):
-        keys = _acl_keys(member_id, member_id in capable)
+        keys = write_stop.member_keys(redis, _acl_keys(member_id, member_id in capable))
         redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, keys, ACL_PATTERNS)
     redis_acl.save(redis)
 
