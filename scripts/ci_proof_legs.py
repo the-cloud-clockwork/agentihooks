@@ -102,14 +102,18 @@ def write_plan(environ: Mapping[str, str]) -> None:
         output.write(f"matrix={json.dumps({'include': include})}\npaths={' '.join(requested)}\n")
 
 
+def newest(reports: Path) -> dict[int, Mapping[str, Any]]:
+    """The case record of each leg's newest attempt; a rerun of the failed legs leaves the older ones beside it."""
+    found = [json.loads(path.read_text()) for path in reports.rglob(RECORD.format("*"))]
+    return {record["leg"]: record for record in sorted(found, key=lambda record: record["attempt"])}
+
+
 def grade(reports: Path, environ: Mapping[str, str]) -> int:
     """Print each leg's cases and their total, and fail unless the plan and the legs prove every requested case ran."""
     if environ["PLAN_RESULT"] != "success":
         print(f"::error title=Focused proof legs::the plan job ended {environ['PLAN_RESULT']}")
         return 1
-    records = {
-        found["leg"]: found for found in (json.loads(path.read_text()) for path in reports.glob(RECORD.format("*")))
-    }
+    records = newest(reports)
     total: Counter[str] = Counter()
     for number, found in sorted(records.items()):
         total.update(found["counts"])
