@@ -136,7 +136,24 @@ def checkpoint_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str
 
 def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
     prefix = checkpoint_prefix(brief, max_bytes)
-    return prefix + render(brief, max_bytes - len(prefix.encode("utf-8")))
+    return with_words(brief, prefix) + render(brief, max_bytes - len(prefix.encode("utf-8")))
+
+
+def with_words(brief: sources.Brief, prefix: str) -> str:
+    """The checkpoint block with the operator's words of the last day under its header, whole and outside the budget."""
+    if not prefix:
+        return prefix
+    from scripts.swarm import checkpoints
+
+    return prefix.replace("\n", "\n" + checkpoints.spoken(brief.seat.removeprefix("master@")), 1)
+
+
+def offline_words(environ: Mapping[str, str]) -> str:
+    """A master's operator words from this computer's own files, for when the swarm store cannot be reached."""
+    from scripts.swarm import checkpoints, naming
+
+    seat = sources.swarm_seat(environ)
+    return checkpoints.spoken(seat.slug) if seat and naming.lane_of(seat.name) == "master" else ""
 
 
 def checkpoint_prefix(brief: sources.Brief, max_bytes: int) -> str:
@@ -203,6 +220,7 @@ def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
         unavailable = argv == ["brief"] and isinstance(exc, (Unreachable, *store_errors()))
         if unavailable:
             print(UNREACHABLE, flush=True)
+            print(offline_words(environ), end="", flush=True)
         print(f"seat brief: {exc}", file=sys.stderr)
         return 0 if unavailable else 1
     print(output)

@@ -1,0 +1,12 @@
+{
+  "id": "operator-words-in-brief",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-checkpoint-every-interaction",
+  "behaviour": "A master's seat brief and opening prompt hold everything the operator typed in that seat's pane in the last 24 hours, whole and newest first, with each pasted block cut to one line. Code builds the block from the checkpoints, the byte budget never cuts it, and the brief prints it from this computer's files when the swarm store cannot be reached.",
+  "seam": "scripts.swarm.checkpoints.typed and spoken; scripts.seat_brief.brief_text and main; scripts.swarm.prompt.build_master",
+  "tests": [
+    "tests/seat_brief/test_checkpoints.py::test_a_brief_over_its_budget_still_holds_an_order_typed_eight_hours_earlier",
+    "tests/seat_brief/test_checkpoints.py::test_a_pasted_block_is_cut_to_one_line_and_an_unreadable_or_undated_record_is_left_out",
+    "tests/seat_brief/test_checkpoints.py::test_a_master_opening_prompt_and_an_unreachable_store_still_print_the_operator_words"
+  ]
+}
