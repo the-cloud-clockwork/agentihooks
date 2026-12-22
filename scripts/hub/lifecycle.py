@@ -10,6 +10,7 @@ from scripts.hive.launch import release as release_slot
 from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, CommandOrder, Orders
 from scripts.hub import exit_holds
 from scripts.hub.registry import Reactor
+from scripts.inbox.record_step import Script, step
 from scripts.swarm import dead_resume, deliberate_exit
 from scripts.swarm.dead_resume import FRESH_NOTICE, RESUME_TEXT
 from scripts.swarm.ledger_client import LedgerClient
@@ -19,12 +20,23 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 if TYPE_CHECKING:
     from redis.client import Pipeline
 
+    from scripts.inbox.record_store import Commands
+
 _RELEASE_CLAIM = """
 if redis.call("get", KEYS[1]) == ARGV[1] then
     return redis.call("del", KEYS[1])
 end
 return 0
 """
+
+
+def release_claim(client: Any, key: str, holder: str) -> Any:
+    """Drop a claim while holder still holds it; on a pipeline the answer comes from its execute."""
+
+    def body(commands: "Commands") -> int:
+        return commands.delete(key) if commands.get(key) == holder else 0
+
+    return step(client, body, Script(_RELEASE_CLAIM, (key,), (holder,)))
 
 
 class Lifecycle:
@@ -210,7 +222,7 @@ class Lifecycle:
         deliberate_exit.take(store, event.swarm, agent.name)
         self.release(store, event.swarm, agent)
         if not self.store.authority_held(event.swarm, agent.task):
-            pipe.eval(_RELEASE_CLAIM, 1, store.key(event.swarm, "claim", agent.task), agent.name)
+            release_claim(pipe, store.key(event.swarm, "claim", agent.task), agent.name)
 
     def _settle(self, event: Envelope, agent: AgentRecord) -> None:
         row = self.ledger.task(event.swarm, agent.task)
