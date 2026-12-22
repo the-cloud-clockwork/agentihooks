@@ -1,0 +1,10 @@
+{
+  "id": "handoff-without-redis-outside-a-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A handoff of an ordinary session outside any ledger swarm starts its successor on a computer where no Redis answers and carries no admission mark; where a Redis answers its agent caps are checked, and a launch of a ledger swarm is refused without one.",
+  "seam": "scripts.init_agent._check_successor over the real scripts.launch_admission.check with a Redis address nothing answers on",
+  "tests": [
+    "tests/quick/test_no_redis.py::test_an_ordinary_handoff_without_redis_is_admitted_with_no_mark_left"
+  ]
+}

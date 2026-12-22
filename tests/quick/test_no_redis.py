@@ -1,6 +1,7 @@
 """A quick swarm on a computer with no Redis: every seat's handoff starts its successor through the real admission
 check, a start that cannot work is refused before the session ends, and a failed start names the way back."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -33,6 +34,7 @@ class Host:
         self.alive: bool | None = True
         self.openings: list[str] = []
         self.shown: list[str] = []
+        self.closed: set[str] = set()
         self.environ = {
             "HOME": str(tmp_path),
             "AGENTIHOOKS_HOME": str(tmp_path / ".agentihooks"),
@@ -87,6 +89,12 @@ def _default(monkeypatch: pytest.MonkeyPatch, function: Callable[..., object], n
     monkeypatch.setitem(defaults, name, value)
 
 
+def _elsewhere(host: Host) -> dict[str, str]:
+    """A plain shell on the same computer: no herdr pane and no seat variables."""
+    seated = ("HERDR_PANE_ID", member.DIR_ENV, member.SEAT_ENV)
+    return {name: value for name, value in host.environ.items() if name not in seated}
+
+
 @pytest.fixture
 def host(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
     found = Host(tmp_path, getattr(request, "param", "master"))
@@ -99,6 +107,7 @@ def host(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
     paths.handoff(found.folder, found.seat).write_text(VALID)
     monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(herdr_host, "server_running", lambda environ: True)
+    monkeypatch.setattr(herdr_host, "gone", lambda pane_id, environ: pane_id in found.closed)
     monkeypatch.setattr(tick, "LiveHerdr", lambda environ: found)
     monkeypatch.setattr(subprocess, "run", found.run)
     _default(monkeypatch, launch.relaunch, "sleep", lambda seconds: None)
@@ -306,6 +315,7 @@ def test_a_quick_seat_never_asks_a_redis_that_answers_and_leaves_no_admission_ma
     args = ["--host", "herdr", "--agent", "claude", "--dir", str(tmp_path), "--name", "n", "--prompt", "x", "--dry-run"]
     assert init_agent.main(args, environ) == 0
     launcher = next((tmp_path / "agentihooks-claude-terminal").glob("n-*.sh")).read_text()
+    assert "server:inbox" not in launcher
     for name in launch_admission.EXPORTS:
         assert f"unset {name}\n" in launcher and f"export {name}=" not in launcher
 
@@ -314,10 +324,85 @@ def test_a_quick_seat_never_asks_a_redis_that_answers_and_leaves_no_admission_ma
 @pytest.mark.parametrize("quick", [True, False])
 def test_a_launch_of_a_ledger_swarm_is_still_refused_without_redis(tmp_path: Path, quick: bool) -> None:
     environ = {"AGENTIHOOKS_SWARM_REDIS_URL": f"unix://{tmp_path / 'none.sock'}", "HOME": str(tmp_path)}
-    if quick:
-        environ |= {member.DIR_ENV: str(tmp_path), launch_admission.SWARM: "mine"}
+    environ |= {launch_admission.SWARM: "mine", **({member.DIR_ENV: str(tmp_path)} if quick else {})}
     with pytest.raises(Unreachable, match="Redis is unreachable"):
         launch_admission.check(environ, "n", "claude", dry_run=True)
+
+
+@pytest.mark.feature("handoff-without-redis-outside-a-swarm")
+def test_an_ordinary_handoff_without_redis_is_admitted_with_no_mark_left(tmp_path: Path) -> None:
+    kept = {"AGENTIHOOKS_SWARM_REDIS_URL": f"unix://{tmp_path / 'none.sock'}", "HOME": str(tmp_path)}
+    environ = {**kept, **dict.fromkeys(launch_admission.EXPORTS, "stale"), launch_admission.SWARM: ""}
+    args = argparse.Namespace(handoff=True, dry_run=False, execution="")
+    init_agent._check_successor(args, environ, "n", "claude")
+    assert environ == kept
+
+
+@pytest.mark.feature("quick-seat-reopens-a-closed-pane")
+@pytest.mark.parametrize("neighbour", [True, False])
+def test_a_seat_whose_pane_was_closed_starts_in_a_new_pane_at_once(
+    host: Host, monkeypatch: pytest.MonkeyPatch, neighbour: bool
+) -> None:
+    opened: list[tuple[object, ...]] = []
+
+    def split(pane_id: str, directory: Path, environ: dict[str, str], ratio: float) -> herdr_host.Placement:
+        opened.append(("beside", pane_id, directory))
+        return herdr_host.Placement("w1", "t1", "w1:p9")
+
+    def tab(directory: Path, title: str, *rest: object) -> herdr_host.Placement:
+        opened.append(("tab", title, directory))
+        return herdr_host.Placement("w1", "t2", "w1:p9")
+
+    monkeypatch.setattr(herdr_host, "split_right", split)
+    monkeypatch.setattr(herdr_host, "open_pane", tab)
+    _default(monkeypatch, launch.force, "end", lambda name: None)
+    _default(monkeypatch, launch.force, "sleep", lambda seconds: None)
+    host.closed = {"w1:p1"} if neighbour else set(SEATS.values())
+    host.pane, host.alive = "w1:p9", False
+    directory = Path(host.environ["HOME"])
+    assert cli.main(["relaunch", "master", "--folder", str(host.folder), "--force"], _elsewhere(host)) == 0
+    assert opened == [("beside", "w1:p2", directory) if neighbour else ("tab", f"{QUICK}-master", directory)]
+    seat = host.record()
+    assert (seat.state, seat.pane_id, seat.session_id) == (registry.READY, "w1:p9", "successor-session")
+
+
+@pytest.mark.feature("quick-seat-reopens-a-closed-pane")
+def test_a_closed_pane_herdr_cannot_replace_is_named_at_once_with_the_way_out(
+    host: Host, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(*args: object) -> herdr_host.Placement:
+        raise herdr_host.HerdrError("no room")
+
+    monkeypatch.setattr(herdr_host, "split_right", refuse)
+    host.closed = {"w1:p1"}
+    registry.set_state(host.folder, "master", registry.PENDING)
+    assert cli.main(["relaunch", "master", "--folder", str(host.folder)], _elsewhere(host)) == 2
+    said = capsys.readouterr().err
+    assert "the pane of master is closed and herdr opened no new one: no room" in said
+    assert f"agentihooks quick relaunch master --folder {host.folder} --adopt" in said
+    assert (host.record().state, host.record().pane_id) == (registry.PENDING, "w1:p1")
+
+
+@pytest.mark.feature("quick-seat-reopens-a-closed-pane")
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (herdr_host.HerdrError("herdr pane get: pane w1:p1 not found"), True),
+        (herdr_host.HerdrError("herdr is not installed"), False),
+        (subprocess.TimeoutExpired([], 30), False),
+        (None, False),
+    ],
+)
+def test_only_herdrs_own_answer_makes_a_pane_gone(
+    monkeypatch: pytest.MonkeyPatch, error: Exception | None, expected: bool
+) -> None:
+    def answer(args: list[str], environ: dict[str, str]) -> dict[str, Any]:
+        if error is not None:
+            raise error
+        return {"pane": {"workspace_id": "w1", "tab_id": "t1", "pane_id": "w1:p1"}}
+
+    monkeypatch.setattr(herdr_host, "_cli", answer)
+    assert herdr_host.gone("w1:p1", {}) is expected
 
 
 @pytest.mark.feature("quick-handoff-without-redis")

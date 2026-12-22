@@ -97,6 +97,11 @@ CONTROLLER_BUCKETS = (
     "inbox-wake",
     "inbox_legacy",
 )
+CONTROLLER_LOGINS = (
+    f"{auth.PREFIX}:controller",
+    f"{auth.PREFIX}:controller:*",
+    f"{auth.PREFIX}:state:credentials:*",
+)
 # Queue stream names hash the swarm and lane into one token, so stream level API grants take any stream name.
 CONTROLLER_PUBLISH = (
     f"{subjects.PREFIX}.>",
@@ -117,6 +122,7 @@ CONTROLLER_PUBLISH = (
     "$JS.API.CONSUMER.MSG.NEXT.>",
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
+    *record_names.service_publish(CONTROLLER_LOGINS),
     "_INBOX.>",
 )
 
@@ -351,7 +357,7 @@ def controller_claims() -> dict:
     return {
         **user_claims(),
         "pub": {"allow": list(CONTROLLER_PUBLISH)},
-        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", f"{subjects.SLOTS}.*.*", f"{subjects.EXITS}.*.*"]},
+        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", f"{subjects.SLOTS}.*.*", f"{subjects.EXITS}.*.*", BELLS]},
     }
 
 

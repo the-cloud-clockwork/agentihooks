@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts import ci_hive_nats_grants
 from scripts.events import record_names
 from scripts.events.memory import subject_matches
 from scripts.events.nats_batch import last_per_subject
@@ -13,6 +14,7 @@ from scripts.swarm.keyspace import ROOT
 from tests.hive.test_nats_grant import (
     _offline_signer,  # pyright: ignore[reportPrivateUsage]
     _publish_refusals,  # pyright: ignore[reportPrivateUsage]
+    _signed,  # pyright: ignore[reportPrivateUsage]
     _user_creds,  # pyright: ignore[reportPrivateUsage]
     _violations,  # pyright: ignore[reportPrivateUsage]
 )
@@ -97,6 +99,77 @@ def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> N
         allow = claims["pub"]["allow"]
         assert reads <= set(allow)
         assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
+
+
+SERVICES = {
+    "controller": (nats_grant.controller_claims, ("controller", "controller:epoch", "state:credentials:current")),
+    "ledger": (
+        lambda: {
+            "pub": {"allow": list(ci_hive_nats_grants.LEDGER_PUBLISH)},
+            "sub": {"allow": list(ci_hive_nats_grants.LEDGER_SUBSCRIBE)},
+        },
+        ("member:m1", "state:credentials:current"),
+    ),
+}
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("service", SERVICES)
+def test_a_service_writes_every_swarm_key_and_the_login_keys_its_redis_user_may_write(service: str) -> None:
+    claims, own = SERVICES[service]
+    allow = claims()["pub"]["allow"]
+    logins = {"controller", "controller:epoch", "member:m1", "state:credentials:current", "nats-revoked", "masters"}
+
+    assert all(_writes(allow, subject) for key in (*OWN, *MASTERS, *FOREIGN[:3]) for subject in _records(key))
+    for login in logins:
+        name = ".".join(record_names.token(part) for part in f"{auth.PREFIX}:{login}".split(":"))
+        for subject in (f"k.{name}", f"p.{name}.0a1b2c.f"):
+            assert _writes(allow, f"$KV.swarm-login-records.{subject}") is (login in own), subject
+            assert not _writes(allow, f"{BUCKET}{subject}")
+    assert not _writes(allow, f"{BUCKET}_gate")
+    assert record_names.LOGIN_ROOT == auth.PREFIX
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("service", SERVICES)
+def test_a_service_uses_both_buckets_through_the_record_client_on_a_real_server(
+    signer: nats_grant.Signer, service: str
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox import record_bell
+    from scripts.inbox.record_store import Answering, RecordStore
+
+    claims, own = SERVICES[service]
+    hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
+    used = nats.open_bus(
+        BusConfig(
+            backend="nats",
+            url=signer.url,
+            credentials=_signed(signer, service, {**nats_grant.user_claims(), **claims()}),
+            provision=False,
+        )
+    )
+    try:
+        for bucket, key in (
+            (record_names.BUCKET, OWN[0]),
+            (record_names.LOGIN_BUCKET, f"{auth.PREFIX}:{own[-1]}"),
+        ):
+            Answering(hub, bucket).provision()
+            store = RecordStore(Answering(used, bucket))
+            large = {f"f{number}": "x" * 200 for number in range(500)}
+            store.transact([("hset", (key,), {"mapping": large})])
+            assert store.read([("hgetall", (key,), {})]) == [large]
+            assert store.scan(f"{key.rpartition(':')[0]}:*") == [key]
+        bell = record_bell.Bell(used)
+        bell.subscribe("agentihooks:wake")
+        record_bell.publish(used, "agentihooks:wake", "ring")
+        heard = [bell.get_message(timeout=5), bell.get_message(timeout=5)]
+        assert [message and message["data"] for message in heard] == [1, "ring"]
+        bell.close()
+    finally:
+        used.close()
+        hub.close()
 
 
 @pytest.mark.feature("swarm-record-grants")

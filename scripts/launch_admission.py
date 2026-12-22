@@ -242,12 +242,25 @@ def alone(environ: Mapping[str, str]) -> bool:
     return bool(environ.get(DIR_ENV)) and not (environ.get(SWARM) or environ.get("AGENTIHOOKS_SWARM"))
 
 
-def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> None:
+def _store(environ: Mapping[str, str]) -> RedisStore | None:
+    """The store that holds the caps; None for a quick seat and, outside a ledger swarm, where no Redis answers."""
     if alone(environ):
+        return None
+    try:
+        return connect(environ)
+    except swarm_store.Unreachable:
+        if environ.get(SWARM) or environ.get("AGENTIHOOKS_SWARM"):
+            raise
+        return None
+
+
+def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> bool:
+    """Hold the agent caps for a launch; False, with every admission mark dropped, when no store holds any."""
+    store = _store(environ)
+    if store is None:
         for export in EXPORTS:
             environ.pop(export, None)
-        return
-    store = connect(environ)
+        return False
     live = sessions()
     if not environ.get(DIR_ENV) and not (environ.get(SESSION) or environ.get("AGENTIHOOKS_PREDECESSOR_SESSION")):
         from scripts.profiles import binding
@@ -270,6 +283,7 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
             CURRENT.set((store, request))
     if not dry_run:
         _account_identity(environ, scope, live)
+    return True
 
 
 def check_account(harness: str, account: str, environ: Mapping[str, str]) -> None:
