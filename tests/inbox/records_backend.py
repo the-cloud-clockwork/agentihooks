@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 URL_ENV = "AGENTIHOOKS_TEST_RECORDS_URL"
 STORED_ENV = "AGENTIHOOKS_TEST_RECORDS_STORED"
 SHARE_ENV = "AGENTIHOOKS_TEST_RECORDS_SHARE"
-URL, STORED = (os.environ.get(name, "") for name in (URL_ENV, STORED_ENV))
+URL, STORED, SHARE = (os.environ.get(name, "") for name in (URL_ENV, STORED_ENV, SHARE_ENV))
 _numbers = itertools.count()
 _buses: list[Any] = []
 
@@ -58,8 +58,8 @@ def shares(name: str, count: int) -> list[str]:
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    if share := os.environ.get(SHARE_ENV):
-        number, count = map(int, share.split("/"))
+    if SHARE:
+        number, count = map(int, SHARE.split("/"))
         items[:] = items[number - 1 :: count]
 
 

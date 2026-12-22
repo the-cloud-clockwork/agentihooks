@@ -124,7 +124,7 @@ database of your own, in one process with no test workers as the workflow does, 
 the floor row every writer on that database reads:
 
 ```bash
-LEDGER_TEST_POSTGRES_URL=postgresql://postgres@<postgres host>:5432/ledger \
+LEDGER_TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/ledger \
   python -m pytest tests/swarm_ledger/test_warm_writer_parity.py -n 0 -v -rs --tb=short
 ```
 
@@ -144,6 +144,15 @@ The route code writes the store the process is configured for:
 
 Since every writer reaches the store directly, access to the shared database is the write trust boundary. A process
 holding the database URL can write any ledger on it.
+
+A scratch `LEDGER_DIR` alone does not make a proof private, since the database URL decides the store. A swarm session,
+a master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
+`LEDGER_DIR` for the shared store, or set `AGENTIHOOKS_SWARM_DATABASE_URL=""` to keep the proof in its folder.
+Unsetting the URL is not enough: the files under `~/.agentihooks` fill an unset name again and leave an empty one
+alone. A folder under `~/scratchpad` keeps its own store by itself.
+
+Test runs drop the URL and the addresses of the ledger servers (`LEDGER_URL`, `SWARM_URL`) before collection, and a
+test that connects to a database on another machine fails.
 
 ### Who a call acts as
 
