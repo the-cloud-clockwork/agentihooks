@@ -28,8 +28,9 @@ def reading(ledger: Any, slug: str) -> str:
 def set_active(store: Any, ledger: Any, slug: str, values: list[bool]) -> None:
     if not values:
         return
-    who = Who.from_env()
-    if not (clearance.is_operator(store, who) or clearance.live(store, who, (MASTER,))):
+    who = Who.from_env()  # pyright: ignore[reportUnknownMemberType]
+    operator = clearance.is_operator(store, who)  # pyright: ignore[reportUnknownMemberType]
+    if not (operator or clearance.live(store, who, (MASTER,))):
         raise SwarmError("only the operator or a master sets the active check")
     ledger.set_active(slug, values[-1])
     print(json.dumps({"swarm": slug, "active": values[-1]}))

@@ -25,7 +25,7 @@ class Marks:
     archive: Mapping[str, int]
     active: Mapping[str, int]
     paused: Mapping[str, int]
-    restored: Mapping[str, int]
+    fresh: Mapping[str, int]
     began: int | None
 
     def where(self, slug: str) -> str:
@@ -44,7 +44,7 @@ def leaves_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> int 
     if marks.began is None:
         return None
     slug = row["slug"]
-    since: int = max(marks.began, marks.restored.get(slug, 0), row["created_at"] or 0)
+    since: int = max(marks.began, marks.fresh.get(slug, 0), row["created_at"] or 0)
     if slug not in marks.active:
         return since + HOME_HOURS * HOUR_MS
     if state is None:
@@ -54,7 +54,9 @@ def leaves_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> int 
 
 
 def leaves_archive(slug: str, marks: Marks) -> int | None:
-    return None if slug in marks.active else marks.archive[slug] + ARCHIVE_DAYS * DAY_MS
+    if slug in marks.active:
+        return None
+    return max(marks.archive[slug], marks.fresh.get(slug, 0)) + ARCHIVE_DAYS * DAY_MS
 
 
 def on_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> dict[str, Any]:

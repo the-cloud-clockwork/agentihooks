@@ -42,9 +42,9 @@ def test_remote_reopen_restores_on_the_server(live, mode):
     original = bin_storage.restore
     calls: list[tuple[object, ...]] = []
 
-    def server_restore(*args: object, **kwargs: object) -> bool:
-        calls.append(args)
-        return original(*args, **kwargs)
+    def server_restore(slug: str) -> bool:
+        calls.append((slug,))
+        return original(slug)
 
     core.sync(SLUG, ops=[{"op": "close", "id": "close-for-remote", "by": "operator"}])
     bin_storage.delete(SLUG)

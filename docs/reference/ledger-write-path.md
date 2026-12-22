@@ -295,8 +295,8 @@ sets by itself, decides how long. The rules hold for a ledger with a swarm and f
 - A swarm still running when its ledger leaves HOME is told to stop first, and the tick keeps running it until it is
   stopped. A ledger whose swarm cannot be told to stop, or cannot be read, stays and is tried again.
 - A ledger without a swarm works when it is changed, so its 30 days count from its last change.
-- Restoring from the archive or the bin gives 8 new hours and keeps the check. Clearing the check of a ledger older
-  than 8 hours sends it to the archive on the next turn.
+- Restoring from the archive or the bin gives 8 new hours and keeps the check. Clearing the check starts the time
+  again from that moment: 8 hours on HOME, 7 days in the archive.
 - The first turn of a new installation moves nothing: ledgers already there count from that moment.
 - The operator sets the check on the page, a master with `agentihooks swarm <id> set active=on|off` or `--active` at
   creation. Every other lane is refused.

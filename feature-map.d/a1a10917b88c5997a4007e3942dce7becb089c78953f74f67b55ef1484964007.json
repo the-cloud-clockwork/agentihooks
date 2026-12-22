@@ -1,0 +1,11 @@
+{
+  "id": "ledger-life-cleared-check",
+  "origin": "inventory",
+  "behaviour": "Clearing the active check starts the time again from that moment, 8 hours on HOME and 7 days in the archive; clearing one nobody set gives no time.",
+  "seam": "scripts.swarm_ledger.repository.bin_storage.set_active and the ledger clock",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_life.py::test_clearing_the_check_on_home_gives_eight_hours_from_that_moment",
+    "tests/swarm_ledger/test_ledger_life.py::test_clearing_the_check_in_the_archive_gives_seven_days_from_that_moment",
+    "tests/swarm_ledger/test_ledger_life.py::test_clearing_a_check_nobody_set_gives_no_time"
+  ]
+}

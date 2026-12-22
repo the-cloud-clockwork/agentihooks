@@ -90,7 +90,7 @@ def _marks(connection: Any) -> life.Marks:
         archive=found[ARCHIVE],
         active=found[ACTIVE],
         paused=found[PAUSED],
-        restored=found[RESTORED],
+        fresh=found[RESTORED],
         began=found[CLOCK].get(BEGAN),
     )
 
@@ -160,11 +160,12 @@ def restore(slug: str, now: int | None = None) -> bool:
 
 
 def set_active(slug: str, on: bool, by: str, now: int | None = None) -> None:
+    now = core.now_ms() if now is None else now
     with _changing() as registers:
         if on:
-            registers[ACTIVE].setdefault(slug, core.now_ms() if now is None else now)
-        else:
-            registers.drop(slug, ACTIVE)
+            registers[ACTIVE].setdefault(slug, now)
+        elif registers.drop(slug, ACTIVE):
+            registers[RESTORED][slug] = now
     sys.stderr.write(f"ledger {slug} active {'on' if on else 'off'} by {by}\n")
 
 

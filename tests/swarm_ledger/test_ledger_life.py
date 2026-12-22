@@ -1,21 +1,18 @@
+import importlib
 import re
-import sys
 import threading
 from collections.abc import Iterable, Iterator
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
 
 from scripts.swarm_ledger import ledger_clock, ledger_life
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.repository import artifact_files, bin_storage, media_files, outbox
 from scripts.swarm_ledger.storage import default as default_repository
 
+core: Any = importlib.import_module("ledger_core")
 repository: Any = default_repository()
 HOUR = 60 * 60 * 1000
 DAY = 24 * HOUR
@@ -208,6 +205,40 @@ def test_a_restored_ledger_whose_swarm_still_stands_still_gets_thirty_days_again
     assert turn(host, T0 + 90 * DAY) == []
     assert turn(host, T0 + 120 * DAY - 1) == []
     assert turn(host, T0 + 120 * DAY) == [("rests", "home", "archive")]
+
+
+@pytest.mark.feature("ledger-life-cleared-check")
+def test_clearing_the_check_on_home_gives_eight_hours_from_that_moment() -> None:
+    made("cleared")
+    bin_storage.set_active("cleared", True, "operator", now=T0)
+    host = Host(cleared="running")
+    bin_storage.set_active("cleared", False, "operator", now=T0 + 20 * DAY)
+    assert turn(host, T0 + 20 * DAY) == []
+    assert turn(host, T0 + 20 * DAY + 8 * HOUR - 1) == []
+    assert host.stopped == []
+    assert turn(host, T0 + 20 * DAY + 8 * HOUR) == [("cleared", "home", "archive")]
+
+
+@pytest.mark.feature("ledger-life-cleared-check")
+def test_clearing_the_check_in_the_archive_gives_seven_days_from_that_moment() -> None:
+    made("cleared")
+    bin_storage.set_active("cleared", True, "operator", now=T0)
+    bin_storage.archive("cleared", now=T0)
+    bin_storage.set_active("cleared", False, "operator", now=T0 + 90 * DAY)
+    assert ledger_life.in_archive("cleared", bin_storage.marks()) == {
+        "active": False,
+        "archived_at": T0,
+        "leaves_at": T0 + 97 * DAY,
+    }
+    assert turn(Host(), T0 + 97 * DAY - 1) == []
+    assert turn(Host(), T0 + 97 * DAY) == [("cleared", "archive", "trash")]
+
+
+@pytest.mark.feature("ledger-life-cleared-check")
+def test_clearing_a_check_nobody_set_gives_no_time() -> None:
+    made("bare")
+    bin_storage.set_active("bare", False, "operator", now=T0 + 7 * HOUR)
+    assert turn(Host(), T0 + 8 * HOUR) == [("bare", "home", "archive")]
 
 
 @pytest.mark.feature("ledger-life-stops-swarm")
