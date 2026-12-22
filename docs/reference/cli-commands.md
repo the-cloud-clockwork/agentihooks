@@ -1097,8 +1097,8 @@ agentihooks seat limits drop <id> "<reason>"
 agentihooks seat limits hold "<words>" --slug <slug>
 ```
 
-`close` is refused unless the commit is on `origin/dev` of the folder it runs in and the
-line is given. `drop` ends a wrong catch and keeps the reason. `hold` keeps a limit that
+`close` is refused unless the commit is on `origin/dev` of the folder it runs in, was made
+after the limit was set, and the line is given. `drop` ends a wrong catch and keeps the reason. `hold` keeps a limit that
 is due at once on the given words. No command moves a deadline: only words the operator
 types set one.
 

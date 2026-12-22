@@ -3,7 +3,9 @@ until an expert starts, closed only on a commit on dev."""
 
 import io
 import json
+import os
 import subprocess
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -74,8 +76,11 @@ def test_a_timer_that_cannot_start_and_a_file_that_cannot_be_read_change_nothing
     second = limits.hold("sw", "other words", NOW + timedelta(minutes=10), NOW)
     (limits.directory("sw") / "broken.json").write_text("{not json")
     (limits.directory("sw") / "short.json").write_text('{"id": "x"}')
+    for name, change in (("naive", {"due": "2026-12-22T10:00:00"}), ("number", {"words": 5}), ("date", {"due": 5})):
+        (limits.directory("sw") / f"{name}.json").write_text(json.dumps(asdict(first) | {"id": name} | change))
     assert (first.id, second.id) == ("1222-092212", "1222-092212-2")
     assert limits.kept("sw") == [first, second] == limits.opened("sw")
+    assert limits.block("sw").startswith(f"{limits.STATUS}\n{first.id}: due ")
 
 
 @pytest.mark.feature("order-time-limits")
@@ -95,6 +100,8 @@ def test_past_the_deadline_a_master_starts_no_builder_until_it_started_an_expert
     assert guard.deny_reason(call("Agent", subagent_type="Explore")) == ""
     assert guard.deny_reason(call("Agent", subagent_type="task-completion-reviewer")) == ""
     assert guard.deny_reason(call("Bash", command="agentihooks seat limits")) == ""
+    assert guard.deny_reason(call("Bash", command="agentihooks init-agent --handoff")) == ""
+    assert guard.deny_reason(call("Bash", command="agentihooks init-agent --handoff=doc.md --profile master")) == ""
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(builder)))
     assert guard.main() == 2
     assert capsys.readouterr().err == f"{refused}\n"
@@ -115,7 +122,7 @@ def test_past_the_deadline_a_master_starts_no_builder_until_it_started_an_expert
     monkeypatch.setattr(limits, "refusal", lambda *_: 1 / 0)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(builder)))
     assert guard.main() == 0
-    assert capsys.readouterr().err == guard.BROKEN.format(error="division by zero") + "\n"
+    assert capsys.readouterr().out == guard.BROKEN.format(error="division by zero") + "\n"
 
 
 @pytest.mark.feature("order-time-limits")
@@ -125,6 +132,9 @@ def test_a_limit_closes_only_on_a_commit_on_dev_with_a_line_seen_live_and_a_wron
     repo = tmp_path / "repo"
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    before = {**os.environ, "GIT_COMMITTER_DATE": "2026-12-21T00:00:00+00:00"}
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "before the order"], check=True, env=before)
+    old = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "on dev"], check=True)
     on_dev = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     subprocess.run([*git, "update-ref", "refs/remotes/origin/dev", on_dev], check=True)
@@ -141,6 +151,8 @@ def test_a_limit_closes_only_on_a_commit_on_dev_with_a_line_seen_live_and_a_wron
     for arguments, fault in (
         (["close", kept.id, "--commit", on_dev], limits.CLOSING),
         (["close", kept.id, "--commit", ahead, "--seen", "saw it"], f"commit {ahead} is not on origin/dev in "),
+        (["close", kept.id, "--commit", old, "--seen", "saw it"], f"commit {old} is not on origin/dev in "),
+        (["close", kept.id, "--commit", "0" * 40, "--seen", "saw it"], f"commit {'0' * 40} is not on origin/dev in "),
         (["close", "nope", "--commit", on_dev, "--seen", "saw it"], f"no open time limit nope; {lists}"),
         (["close"], f"no open time limit (no id given); {lists}"),
         (["drop", wrong.id], f'agentihooks seat limits drop {wrong.id} "<reason>" needs the reason'),
