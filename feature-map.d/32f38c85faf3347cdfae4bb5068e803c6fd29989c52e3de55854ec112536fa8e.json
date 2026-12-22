@@ -1,0 +1,18 @@
+{
+  "id": "hive-host-store-mode",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-host-store-mode",
+  "behaviour": "Commands on a joined hive infer distributed mode from the saved hive Redis address when no deployment mode is explicit; explicit mode wins, and dependency and terminal checks use the same hive client.",
+  "seam": "scripts.swarm_ledger.ledger_link.local_mode, scripts.swarm.store.redis_url and redis_client, deps_preflight.main and operator_setup.main",
+  "tests": [
+    "tests/swarm/test_hive_host_store_mode.py::test_without_a_saved_hive_address_preserves_local_defaults",
+    "tests/swarm/test_hive_host_store_mode.py::test_saved_hive_address_selects_distributed_mode_and_redis",
+    "tests/swarm/test_hive_host_store_mode.py::test_explicit_mode_wins_over_saved_hive",
+    "tests/swarm/test_hive_host_store_mode.py::test_distributed_mode_without_saved_hive_keeps_swarm_redis",
+    "tests/swarm/test_hive_host_store_mode.py::test_current_hive_address_remains_ahead_of_saved_address",
+    "tests/swarm/test_hive_host_store_mode.py::test_client_adopts_saved_membership_when_current_address_is_missing",
+    "tests/swarm/test_hive_host_store_mode.py::test_swarm_terminal_check_from_plain_login_uses_hive_redis",
+    "tests/swarm/test_hive_host_store_mode.py::test_deps_check_reaches_hive_redis_through_terminal_check"
+  ],
+  "semgrep_rule": "feature-hive-host-store-mode"
+}
