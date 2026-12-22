@@ -32,7 +32,7 @@ def test_a_collected_test_takes_its_own_limit_before_the_one_of_records(
         module = pytest.Module.from_parent(request.session, path=path)
         for item in module.collect():
             assert isinstance(item, pytest.Item)
-            item.ihook.pytest_itemcollected(item=item)
+            request.config.hook.pytest_itemcollected(item=item)
             mark = item.get_closest_marker("timeout")
             limits[item.name] = mark and mark.args
     assert limits == {"test_a": (180,), "test_b": (5,), "test_c": None}
