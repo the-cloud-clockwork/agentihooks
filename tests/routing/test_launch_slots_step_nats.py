@@ -105,6 +105,30 @@ def test_a_heartbeat_does_not_make_a_reservation_run_again(url: str, monkeypatch
 
 
 @pytest.mark.feature("launch-slots-on-records")
+def test_a_row_that_ends_while_its_first_report_arrives_still_counts(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox.record_store import Commands
+
+    with opened(url, "first-report") as records:
+        monkeypatch.setattr(registry, "hives", lambda client: [{"id": "one", "heartbeat_at": records.time()[0] * 1000}])
+        slots = LaunchSlots(records)
+        assert slots.acknowledge("e0", "claude:one")
+        glance, asked = Commands.glance, list[int]()
+
+        def then_reported(commands: Any, keys: list[str]) -> list[str | None]:
+            found = glance(commands, keys)
+            asked.append(len(keys))
+            if len(asked) == 1:
+                report = {"claude:one": 1, "_executions": {"claude:one": ["e0"]}}
+                records.set(f"{ROOT}:hive:one:sessions", json.dumps(report))
+                records.delete(f"{ROOT}:launch-slot:e0")
+            return found
+
+        monkeypatch.setattr(Commands, "glance", then_reported)
+        assert slots.reserve_reading("claude:one", "e9", 1, 300_000) == SlotReading(False, 1)
+        assert asked == [2]
+
+
+@pytest.mark.feature("launch-slots-on-records")
 @pytest.mark.parametrize("expired", [True, False])
 def test_a_row_that_comes_alive_during_a_reservation_is_kept(
     url: str, monkeypatch: pytest.MonkeyPatch, expired: bool
