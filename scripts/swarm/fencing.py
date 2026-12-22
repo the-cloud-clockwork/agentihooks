@@ -635,8 +635,7 @@ def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], b
                 between()
                 port.fenced_batch(slug, FencedBatch(page))
         except RevisionConflict:
-            _retry(attempt)
-            continue
+            raise
         return
     raise SwarmError(CONTENTION)
 
