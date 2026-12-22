@@ -275,8 +275,7 @@ def fleet_publish(member: str, master: bool = False, state_admin: bool = False) 
 
 
 def _record_reads(bucket: str) -> list[str]:
-    verbs = (*FLEET_READ_VERBS, "DIRECT.GET")
-    return [*(f"$JS.API.{verb}.KV_{bucket}" for verb in verbs), f"$JS.API.CONSUMER.INFO.KV_{bucket}.*"]
+    return [f"$JS.API.{verb}.KV_{bucket}" for verb in (*FLEET_READ_VERBS, "DIRECT.GET")]
 
 
 def every_record() -> list[str]:

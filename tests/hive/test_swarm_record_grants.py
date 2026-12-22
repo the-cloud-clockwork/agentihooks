@@ -98,6 +98,7 @@ def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> N
     for claims in (admin, nats_grant.hive_join_claims("user")):
         allow = claims["pub"]["allow"]
         assert reads <= set(allow)
+        assert not [subject for subject in allow if subject.startswith("$JS.API.CONSUMER.INFO.KV_swarm-")]
         assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
 
 
@@ -199,8 +200,7 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             config = {**listing, "deliver_subject": nc.new_inbox(), "inactive_threshold": 5_000_000_000}
             wanted = json.dumps({"stream_name": stream, "config": config}).encode()
             created = json.loads((await nc.request(f"$JS.API.CONSUMER.CREATE.{stream}", wanted, timeout=5)).data)
-            about = f"$JS.API.CONSUMER.INFO.{stream}.{created['name']}"
-            seen.append(json.loads((await nc.request(about, b"", timeout=5)).data)["num_pending"])
+            seen.append(created["num_pending"])
             seen.append((await member.get_last_msg(stream, f"{BUCKET}_gate")).data)
             seen.append((await member.stream_info(stream)).state.messages)
             replies = await nc.subscribe(nc.new_inbox())
