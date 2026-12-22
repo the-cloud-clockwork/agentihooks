@@ -160,7 +160,7 @@ def test_a_check_that_cannot_start_never_breaks_the_hook(
     assert not login_warning_kick.kick(start=True)
 
 
-class Reached(Exception):
+class Reached(BaseException):
     pass
 
 
