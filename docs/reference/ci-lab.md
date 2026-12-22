@@ -5133,6 +5133,8 @@ agentihooks ci lab flakes \
 | `--objects ROOT` | the lab object store | A local objects folder to read instead of the object store |
 | `CI_LAB_MINIO_ENDPOINT`, `CI_LAB_MINIO_BUCKET`, `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY` | none | The object store it lists and reads without `--objects`; a read only key is enough |
 
+No CI job runs this export; the dev push `flake-budget` job counts GitHub Actions flakes only.
+
 The rows land in path order, unchanged. On success the command prints the file path and exits 0;
 an empty store writes an empty file, which the budget still reads. A missing setting, an object
 store error, a listing longer than the store backend's page cap or an `--objects` path that is not a
