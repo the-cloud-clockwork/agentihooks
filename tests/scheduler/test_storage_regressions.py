@@ -12,6 +12,7 @@ from scripts.scheduler import service, slots
 from scripts.scheduler.core import Scheduler
 
 pytestmark = pytest.mark.unit
+STARTED: list[str] = []
 
 
 @pytest.fixture
@@ -59,6 +60,30 @@ def test_a_delivery_key_holding_another_id_is_refused(state):
     state.create(key, b"B")
     with pytest.raises(StateConflict):
         slots.first_delivery(state, "owner", "A")
+
+
+def record_start(event, delivery_id, state):
+    STARTED.append(event["payload"])
+
+
+@pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
+def test_a_mark_in_the_pending_row_keeps_a_delivery_from_running_again(state):
+    STARTED.clear()
+    scheduler = Scheduler(state, machine="proof")
+    entry = scheduler.interval(owner="owner", payload="sweep", every=60, now=0)
+    entry.timeout.connect(record_start)
+    entry.start(now=0)
+    scheduler.change(lambda document: Scheduler._claim(document, 60))
+    pending = entry.record["pending"]
+    started = [f"{pending['id']}:{pending['slots'][0]['id']}"]
+    scheduler.update(entry.id, lambda current: current["pending"].update(started=started))
+
+    scheduler.run_due(now=61)
+    assert STARTED == []
+    assert entry.state == "active" and "pending" not in entry.record
+
+    scheduler.run_due(now=180)
+    assert STARTED == ["sweep"]
 
 
 def test_legacy_schedules_preserve_pending_delivery_and_retirement(state, monkeypatch):
