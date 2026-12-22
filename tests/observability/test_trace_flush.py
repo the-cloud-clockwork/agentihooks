@@ -1103,15 +1103,13 @@ def test_a_missing_owner_record_does_not_stop_the_final_drain(home, tmp_path):
 def test_default_supervisor_wait_uses_local_sleep(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
-    from scripts.scheduler import process_timer
-
     transcript = tmp_path / "transcript.jsonl"
     _grow(transcript)
     _request("session", transcript)
     clock, state = Clock(), {"alive": True}
     clock.hooks.append((1, lambda: state.update(alive=False)))
     timer = Mock(side_effect=AssertionError("local cadence must not create a scheduler timer"))
-    monkeypatch.setattr(process_timer, "Timer", timer)
+    monkeypatch.setattr(trace_flush, "timer_wait", timer)
     assert (
         trace_flush.supervise(
             "session",
@@ -1183,12 +1181,9 @@ def test_unanswered_scheduler_does_not_delay_source_acceptance(
 def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    from unittest.mock import Mock, call
-
     from redis.exceptions import ConnectionError, TimeoutError
 
     from scripts.events.bus import StateConflict
-    from scripts.scheduler import process_timer
 
     transcript = tmp_path / "transcript.jsonl"
     _grow(transcript)
@@ -1196,27 +1191,17 @@ def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
     clock, state, accepted = Clock(), {"alive": True}, []
     clock.hooks += [(1, lambda: _grow(transcript)), (20, lambda: _grow(transcript))]
     clock.hooks += [(40, lambda: state.update(alive=False))]
-    timers = []
-    scheduler = Mock()
+    waits: list[float] = []
 
-    def timer(**kwargs):
-        assert kwargs["delay"] == trace_flush.POLL_SEC
-        clock.sleep(trace_flush.POLL_SEC)
-        if not timers:
-            timers.append(None)
+    def wait(delay: float, timeout: float) -> None:
+        waits.append(delay)
+        if len(waits) == 1:
             error = {"timeout": TimeoutError, "connection": ConnectionError, "conflict": StateConflict}[failure]
             raise error("scheduler did not answer")
-        entry = Mock(state="fired", id=f"timer-{len(timers)}", scheduler=scheduler)
-        timers.append(entry)
-        return entry
+        clock.sleep(delay)
 
-    scheduler.timer.side_effect = timer
-    monkeypatch.setattr(process_timer, "Scheduler", Mock(return_value=scheduler))
-    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
-    monkeypatch.setattr(process_timer, "_cooldown", lambda: None)
-    starts = Mock()
-    starts.side_effect = lambda: starts.call_count > 1000 and pytest.fail("restarted the scheduler 1000 times")
-    monkeypatch.setattr(process_timer.service, "ensure_running", starts)
+    monkeypatch.setattr(trace_flush, "timer_wait", wait)
+    monkeypatch.setattr(trace_flush.time, "sleep", clock.sleep)
 
     def send(session, path, timeout, trigger):
         assert session == "session"
@@ -1236,10 +1221,10 @@ def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
         )
         == "owner exited"
     )
-    assert len(timers) > 1
+    assert len(waits) > 1
+    assert set(waits) == {trace_flush.POLL_SEC}
     assert len(accepted) == 3
     assert accepted[0] < accepted[1] < accepted[2] == transcript.stat().st_size
-    assert scheduler.retire.call_args_list == [call(entry.id) for entry in timers[1:]]
 
 
 @pytest.mark.parametrize("failure", ["timeout", "connection"])

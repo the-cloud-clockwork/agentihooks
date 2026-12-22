@@ -34,7 +34,6 @@ def _hive(
     monkeypatch.setattr(daemon.quota_refresh, "start", lambda environ, worker, attempted_at: (None, attempted_at))
     monkeypatch.setattr(daemon.github_app_cli, "renew", lambda renewed, now: renewed)
     monkeypatch.setattr(daemon.bundle_refresh, "refresh", lambda last, now, environ: last)
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     return roots, beats
 
