@@ -72,7 +72,7 @@ def test_dotted_logical_consumers_never_query_an_invalid_legacy_name():
     ],
 )
 def test_root_selection_respects_credential_discovery_permissions(monkeypatch, permissions, expected, queried):
-    js = SimpleNamespace(stream_info=AsyncMock(side_effect=NotFoundError()))
+    js = SimpleNamespace(stream_info=AsyncMock(side_effect=NotFoundError()), _prefix="$JS.API")
 
     parse = Mock(return_value=("jwt", "key"))
     claims = Mock(return_value={"nats": {"pub": permissions}})

@@ -21,6 +21,8 @@ CREDS = (
     "-----BEGIN USER NKEY SEED-----\n{seed}\n------END USER NKEY SEED------\n"
 )
 NOT_CLAIMS = "not a JWT with a claims object"
+API_TAG = "api:"
+DEFAULT_API = "$JS.API"
 BLOCK = re.compile(r"^-{3,}BEGIN [A-Z ]+-{3,}\n(\S+)\n-{3,}END ", re.MULTILINE)
 
 
@@ -119,3 +121,12 @@ def parse_creds(text: str) -> tuple[str, KeyPair]:
     if len(blocks) != 2:
         raise NkeyError("a NATS creds file holds one user JWT and one seed")
     return blocks[0], from_seed(blocks[1])
+
+
+def api_name(credentials: str | None) -> str:
+    """The subject prefix under which a login reaches the JetStream API: the one its credential's api tag names when the
+    login is in an account of its own, else the server's own."""
+    if credentials is None:
+        return DEFAULT_API
+    tags: list[str] = claims(parse_creds(credentials)[0]).get("nats", {}).get("tags") or []
+    return next((tag.removeprefix(API_TAG) for tag in tags if tag.startswith(API_TAG)), DEFAULT_API)
