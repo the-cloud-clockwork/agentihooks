@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -302,6 +303,96 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
         "document.querySelector('#cap-eng').value === '7'",
         timeout=5000,
     )
+    context.close()
+
+
+def _until(page: Any, ready: Callable[[], object]) -> None:
+    for _ in range(500):
+        if ready():
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError("the page never got there")
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.parametrize("reason", [None, ""], ids=["stream", "no-reason"])
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        ({"status": 200, "json": {"data": [{"name": "engineer readable", "lane": "eng"}]}}, "engineer readable"),
+        ({"status": 503, "body": "temporarily unavailable"}, "unreadable"),
+    ],
+    ids=["answered", "failed"],
+)
+def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost(
+    browser: Any, live: Any, answer: dict[str, Any], shown: str, reason: str | None
+) -> None:
+    base, status = live
+    full = status["value"]
+    status["value"] = {name: value for name, value in full.items() if name != "agents"}
+    listed = re.search(r"SWARM_PARTS = \[(.*?)\]", EVENTS_JS.read_text(encoding="utf-8"), re.DOTALL)
+    assert listed
+    others = {*re.findall(r'"(\w+)"', listed[1])} - {"agents"}
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    held: list[Any] = []
+    answered: set[str] = set()
+    context.on("response", lambda response: answered.add(response.url.split("?")[0].rsplit("/", 1)[1]))
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents?*", lambda route: held.append(route))
+    page = context.new_page()
+    page.on("pageerror", lambda error: print(error.stack))
+    page.goto(f"{base}/{SLUG}")
+    page.locator("#tab-swarm").click()
+    _until(page, lambda: held and others <= answered and server.HUB.resource(SLUG, "swarm"))
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    if reason is None:
+        server.HUB.publish(SLUG, "swarm", None)
+    else:
+        page.evaluate(
+            "async reason => (await import(performance.getEntriesByType('resource').map(entry => entry.name)"
+            ".find(name => name.endsWith('/js/swarm.js')))).swarmLost(reason)",
+            reason,
+        )
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
+    )
+    held[0].fulfill(**answer)
+    page.wait_for_function("shown => document.querySelector('#swarm-agents').textContent.includes(shown)", arg=shown)
+    assert "Last observed state shown" in (page.locator("#swarm-note").text_content() or "")
+    assert page.locator("#capacity-unavailable").is_visible()
+    server.HUB.publish(SLUG, "swarm", full)
+    page.wait_for_function("() => !document.querySelector('#swarm-note').textContent")
+    assert not page.locator("#capacity-unavailable").is_visible()
+    context.close()
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_stream_that_comes_back_without_a_change_ends_only_the_loss_of_the_connection(
+    browser: Any, live: Any, gone: bool
+) -> None:
+    base, _ = live
+    note = "text => document.querySelector('#swarm-note').textContent.includes(text)"
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    page.on("pageerror", lambda error: print(error.stack))
+    page.goto(f"{base}/{SLUG}")
+    page.locator("#tab-swarm").click()
+    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'running'")
+    _until(page, lambda: server.HUB.resource(SLUG, "swarm"))
+    if gone:
+        server.HUB.publish(SLUG, "swarm", None)
+        page.wait_for_function(note, arg="no swarm for this ledger")
+    events = f"{base}/api/v1/ledgers/{SLUG}/events"
+    context.route(events, lambda route: route.fulfill(status=503, body="temporarily unavailable"))
+    server.HUB.drain()
+    page.wait_for_function(note, arg="server answered 503")
+    server.HUB.closing = False
+    context.unroute(events)
+    if gone:
+        page.wait_for_function(note, arg="no swarm for this ledger")
+    else:
+        page.wait_for_function("() => !document.querySelector('#swarm-note').textContent")
+    assert page.locator("#capacity-unavailable").is_visible() is gone
     context.close()
 
 
