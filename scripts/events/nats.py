@@ -75,7 +75,6 @@ STATE_LIMITS = {
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
 }
-SEALED = frozenset({"ci-lab-verdicts", "ci-lab-verdicts-kept"})
 # nats-py refuses a zero fetch timeout, and the server needs a moment to answer one that is nearly zero.
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
@@ -591,7 +590,7 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
         name=f"KV_{bucket}",
         subjects=[f"$KV.{bucket}.>"],
         max_msgs_per_subject=limits["history"],
-        max_bytes=limits["max_bytes"],
+        max_bytes=limits.get("max_bytes", -1),
         max_age=limits.get("ttl"),
         discard=api.DiscardPolicy.NEW,
         deny_delete=True,
@@ -605,21 +604,17 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) 
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
     try:
-        if bucket in SEALED:
-            return await _create_sealed(js, bucket, replicas, limits)
-        return await js.create_key_value(bucket=bucket, replicas=replicas, **limits)
+        return await _create_sealed(js, bucket, replicas, limits)
     except APIError as exc:
         if exc.err_code != nats_replicas.NAME_IN_USE:
             raise
         info = await js.stream_info(stream)
-        sealed = not info.config.allow_rollup_hdrs and info.config.max_msgs_per_subject == limits["history"]
-        if bucket not in STATE_LIMITS and nats_replicas.held(info) == replicas and not sealed:
+        if bucket not in STATE_LIMITS and info.config.max_msgs_per_subject != limits["history"]:
             raise
-    info = await nats_replicas.raised(js, info, replicas)
-    if bucket not in STATE_LIMITS and sealed:
+    info = await nats_replicas.sealed(js, await nats_replicas.raised(js, info, replicas))
+    held = (info.config.max_msgs_per_subject, info.config.max_bytes)
+    if bucket not in STATE_LIMITS or held == (limits["history"], limits["max_bytes"]):
         return await js.key_value(bucket)
-    if bucket not in STATE_LIMITS:
-        return await js.create_key_value(bucket=bucket, replicas=nats_replicas.held(info), **limits)  # pyright: ignore[reportUnknownMemberType]
     await js.update_stream(config=replace(info.config, max_msgs_per_subject=limits["history"]))
     await nats_payload.reclaim_all(js, stream, f"$KV.{bucket}.")
     bounded = replace(info.config, max_msgs_per_subject=limits["history"], max_bytes=limits["max_bytes"])
@@ -879,6 +874,7 @@ class NatsBus:
             if config.provision:
                 window = _seconds(config.dedupe_window_ms)
                 self._loop.run(nats_replicas.raise_all(self._js, config.replicas))
+                self._loop.run(nats_replicas.seal_all(self._js))
                 self._loop.run(provision_events(self._js, event_stream, window, config.replicas))
                 for name, subject in ((dead_stream, DEAD_SUBJECT), (LAB_STREAM, LAB_SUBJECT)):
                     self._loop.run(

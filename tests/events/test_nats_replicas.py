@@ -240,8 +240,8 @@ def _faked_bus(monkeypatch: pytest.MonkeyPatch, config: BusConfig) -> tuple[nats
     return nats.NatsBus(config, "nats://localhost:4222"), js
 
 
-@pytest.mark.parametrize(("count", "listings"), [(1, 0), (2, 1)])
-def test_a_provisioning_bus_lists_the_account_only_above_one_replica(
+@pytest.mark.parametrize(("count", "listings"), [(1, 1), (2, 2)])
+def test_a_provisioning_bus_lists_the_account_for_its_seal_and_again_above_one_replica(
     monkeypatch: pytest.MonkeyPatch, count: int, listings: int
 ) -> None:
     bus, js = _faked_bus(monkeypatch, BusConfig(replicas=count))
@@ -255,30 +255,33 @@ def test_a_provisioning_bus_creates_its_streams_and_buckets_at_its_count(monkeyp
     bus, js = _faked_bus(monkeypatch, BusConfig(replicas=COUNT))
     try:
         bus.state("hub-github")
-        created = [(made.kwargs["name"], made.kwargs["num_replicas"]) for made in js.add_stream.await_args_list]
-        assert created == [(nats.EVENT_STREAM, COUNT), (nats.DEAD_STREAM, COUNT), (nats.LAB_STREAM, COUNT)]
-        js.create_key_value.assert_awaited_once_with(bucket="hub-github", replicas=COUNT, history=nats.KV_HISTORY)
+        made = js.add_stream.await_args_list
+        names = [one.kwargs.get("name") or one.args[0].name for one in made]
+        assert names == [nats.EVENT_STREAM, nats.DEAD_STREAM, nats.LAB_STREAM, "KV_hub-github"]
+        assert [one.kwargs["num_replicas"] for one in made] == [COUNT] * 4
     finally:
         bus.close()
 
 
 def test_a_state_store_provisions_its_bucket_at_one_replica_unless_given_a_count() -> None:
-    js: Any = SimpleNamespace(create_key_value=AsyncMock())
+    js: Any = SimpleNamespace(add_stream=AsyncMock(), key_value=AsyncMock())
     loop: Any = SimpleNamespace(run=asyncio.run)
     nats.NatsStateStore(loop, js, "hub-github", True)
     nats.NatsStateStore(loop, js, "hub-github", True, COUNT)
-    assert [made.kwargs["replicas"] for made in js.create_key_value.await_args_list] == [1, COUNT]
+    assert [made.kwargs["num_replicas"] for made in js.add_stream.await_args_list] == [1, COUNT]
 
 
 def test_provisioning_raises_a_bucket_outside_the_state_limits_that_holds_fewer_replicas() -> None:
+    held = _info("KV_hub-github", 1)
+    held.config.max_msgs_per_subject = nats.KV_HISTORY
     js: Any = SimpleNamespace(
-        create_key_value=AsyncMock(side_effect=[APIError(err_code=nats_replicas.NAME_IN_USE), "raised"]),
-        stream_info=AsyncMock(return_value=_info("KV_hub-github", 1)),
+        add_stream=AsyncMock(side_effect=APIError(err_code=nats_replicas.NAME_IN_USE)),
+        key_value=AsyncMock(return_value="raised"),
+        stream_info=AsyncMock(return_value=held),
         update_stream=AsyncMock(side_effect=lambda config: SimpleNamespace(config=config)),
     )
     assert asyncio.run(nats.provision_state(js, "hub-github", COUNT)) == "raised"
     js.stream_info.assert_awaited_once_with("KV_hub-github")
     [update] = js.update_stream.await_args_list
     assert (update.kwargs["config"].name, update.kwargs["config"].num_replicas) == ("KV_hub-github", COUNT)
-    wanted = call(bucket="hub-github", replicas=COUNT, history=nats.KV_HISTORY)
-    assert js.create_key_value.await_args_list == [wanted, wanted]
+    js.add_stream.assert_awaited_once()

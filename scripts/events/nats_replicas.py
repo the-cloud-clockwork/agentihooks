@@ -1,12 +1,16 @@
 """Creates the bus's JetStream streams at its replica count and raises existing streams in place, never lowering one."""
 
+import asyncio
+import sys
 from dataclasses import replace
 
+from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.api import StreamConfig, StreamInfo
 from nats.js.errors import APIError
 
 NAME_IN_USE = 10058
+SEAL_S = 20
 
 
 def held(info: StreamInfo) -> int:
@@ -52,3 +56,35 @@ async def raise_all(js: JetStreamContext, replicas: int) -> None:
         for info in page:
             await raised(js, info, replicas)
         offset += len(page)
+
+
+async def sealed(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
+    """Return the stream refusing rollups, its data and other settings kept. One that cannot be changed is named and
+    returned as it is, so the process that opens it still starts."""
+    if not info.config.allow_rollup_hdrs:
+        return info
+    try:
+        return await js.update_stream(config=replace(info.config, allow_rollup_hdrs=False))  # pyright: ignore[reportUnknownMemberType]
+    except NatsError as error:
+        print(f"nats: {info.config.name} still accepts rollups ({type(error).__name__})", file=sys.stderr)
+        return info
+
+
+async def rollup_buckets(js: JetStreamContext) -> list[StreamInfo]:
+    """Every key value bucket of the account that accepts rollups, through which one writer can empty it."""
+    found: list[StreamInfo] = []
+    offset = 0
+    while page := await js.streams_info(offset=offset):
+        found += [info for info in page if (info.config.name or "").startswith("KV_") and info.config.allow_rollup_hdrs]
+        offset += len(page)
+    return found
+
+
+async def seal_all(js: JetStreamContext) -> None:
+    """Make every bucket of the account refuse rollups. It never fails or holds up the process that starts."""
+    try:
+        async with asyncio.timeout(SEAL_S):
+            for info in await rollup_buckets(js):
+                await sealed(js, info)
+    except (NatsError, TimeoutError) as error:
+        print(f"nats: not every bucket was checked for rollups ({type(error).__name__})", file=sys.stderr)

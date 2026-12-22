@@ -144,7 +144,7 @@ def test_existing_unbounded_events_stream_is_updated_to_the_limits(url: str) -> 
 def _limited_js(error_code: int) -> SimpleNamespace:
     config = StreamConfig(name=f"KV_{TIMERS}", subjects=[f"$KV.{TIMERS}.>"], max_msgs_per_subject=64, max_msgs=7)
     return SimpleNamespace(
-        create_key_value=AsyncMock(side_effect=APIError(err_code=error_code)),
+        add_stream=AsyncMock(side_effect=APIError(err_code=error_code)),
         stream_info=AsyncMock(return_value=SimpleNamespace(config=config, state=SimpleNamespace(subjects={}))),
         update_stream=AsyncMock(),
         key_value=AsyncMock(),
@@ -154,7 +154,10 @@ def _limited_js(error_code: int) -> SimpleNamespace:
 def test_bounded_bucket_conflict_updates_only_the_limits() -> None:
     js = _limited_js(10058)
     found = asyncio.run(nats.provision_state(js, TIMERS))
-    js.create_key_value.assert_awaited_once_with(bucket=TIMERS, replicas=1, **nats.STATE_LIMITS[TIMERS])
+    [made] = js.add_stream.await_args_list
+    wanted = made.args[0]
+    assert (wanted.name, wanted.allow_rollup_hdrs, made.kwargs) == (f"KV_{TIMERS}", False, {"num_replicas": 1})
+    assert {"history": wanted.max_msgs_per_subject, "max_bytes": wanted.max_bytes} == nats.STATE_LIMITS[TIMERS]
     assert js.stream_info.await_args_list == [
         call(f"KV_{TIMERS}"),
         call(f"KV_{TIMERS}", subjects_filter=f"$KV.{TIMERS}.>"),
@@ -174,6 +177,7 @@ def test_bounded_bucket_conflict_updates_only_the_limits() -> None:
 @pytest.mark.parametrize("bucket,code", [(TIMERS, 10059), ("hub-github", 10058)])
 def test_other_provisioning_errors_are_raised(bucket: str, code: int) -> None:
     js = _limited_js(code)
+    js.stream_info.return_value.config.max_msgs_per_subject = 5
     with pytest.raises(APIError) as caught:
         asyncio.run(nats.provision_state(js, bucket))
     assert caught.value.err_code == code
