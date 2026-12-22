@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1541 · 2026-12-22
+
+### 2026-12-22 · 51acc3f48776 · direct commit · @Nestor Colt
+
+**Put the Semgrep feature tests back on the light runner pool, since their two fixture workers now fit its memory limit.**
+
+We moved the Semgrep feature tests back onto the light runner pool. Since these tests now only spin up two fixture workers instead of more, their memory footprint fits comfortably within the light pool's limits, so there's no need to keep them on the heavier, more expensive runner pool. This change lowers CI costs and keeps resource allocation matched to actual usage without affecting test coverage or reliability.
+
 ## v2.17.1540 · 2026-12-22
 
 ### 2026-12-22 · be0a998c3e42 · direct commit · @Nestor Colt
