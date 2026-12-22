@@ -10,7 +10,7 @@ import fnmatch
 import secrets
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import cached_property
 from importlib import import_module
 from typing import Any
@@ -19,6 +19,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseError, WatchError
 
 from scripts.inbox import record_bell, record_commands
+from scripts.inbox.record_step import Script
+from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore, as_redis
 from scripts.inbox.records import boot_s
 
@@ -35,26 +37,6 @@ SERVER = frozenset(
     "connection_pool close get_connection_kwargs set_retry config_get acl_setuser acl_deluser acl_save acl_whoami "
     "acl_getuser".split()
 )
-
-
-@dataclass(frozen=True)
-class Script:
-    """The Lua a step runs while the keys are in Redis."""
-
-    text: str
-    keys: tuple[str, ...] = ()
-    args: tuple[Any, ...] = ()
-
-
-def step[T](client: Any, body: Callable[[Commands], T], script: Script) -> T:
-    """One atomic change of several keys: script on Redis, body on records. body gets an object with the redis-py
-    command names, sees its own changes, may run more than once, and stores nothing when it raises.
-
-    client may be a pipeline, which then stages the step and answers it from execute."""
-    run = getattr(client, "run_step", None)
-    if run is not None:
-        return run(body, script)
-    return client.eval(script.text, len(script.keys), *script.keys, *script.args)
 
 
 def side_of(gate: bytes | None) -> str:
