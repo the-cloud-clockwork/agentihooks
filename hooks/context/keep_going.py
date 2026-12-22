@@ -1,15 +1,18 @@
-"""The operator's typed keep going: it lifts a master session's context limit until he types an order to hand off.
+"""The operator's typed keep going: it lifts a master session's context limit until that session is compacted once or he
+types an order to hand off.
 
 Only his own words in the master pane count, the last phrase of a message wins, and the state is one file per session.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
 from hooks import common
-from hooks.context import master_coding
+from hooks.context import context_usage, master_coding
+from hooks.targets import current_target
 
 HAND = r"(?:hand[\s-]?(?:off|of|over)|handoof|hanoff|hanov)"
 END = r"(?=\s*(?:$|[.,;:!)'\"\n]|(?:and|then|please|again|now|immediately|right|but|so|because)\b))"
@@ -44,6 +47,10 @@ NAMED = re.compile(
     r"(?<!\bturn on )(?<!\bswitch on )(?<!\bput on )(?<!\bactivate )(?<!\benable )\b(?:the|a|an|your|my)\s+$",
     re.IGNORECASE,
 )
+THIS = re.compile(r"\b(?:this|that)\s+$", re.IGNORECASE)
+SPOKEN_OF = re.compile(
+    r"[ \t]+(?:is|was|isn['’]?t|wasn['’]?t|thing|feature|window|mode|words?|phrase|works|ends|closes)\b", re.IGNORECASE
+)
 ASKED = re.compile(
     r"\b(?:did|do|does|should|shall)\s+(?:i|you|u|we|they|he|she)\s+(?:still\s+|just\s+)?$", re.IGNORECASE
 )
@@ -60,15 +67,16 @@ TURNS = re.compile(
 REACH = 5
 OPEN_NOTICE = (
     "Keep going: the operator lifted the context limit for this session and its sub agents. No handoff is prepared or "
-    "asked for its context until he types continue with handoff, do the handoff now, handoff on or handoff now. "
-    "Confirm it to him in one line and keep working."
+    "asked for its context until this session is compacted once, or until he types continue with handoff, do the "
+    "handoff now, handoff on or handoff now. Confirm it to him in one line and keep working."
 )
+BOUNDARY = "compact_boundary"
 
 
-def _path(session_id: str) -> Path:
+def _path(session_id: str, state: str = "on") -> Path:
     from hooks.config import AGENTIHOOKS_HOME
 
-    return AGENTIHOOKS_HOME / "keep_going" / (re.sub(r"[^A-Za-z0-9_.@-]", "_", session_id) + ".on")
+    return AGENTIHOOKS_HOME / "keep_going" / (re.sub(r"[^A-Za-z0-9_.@-]", "_", session_id) + f".{state}")
 
 
 def held(session_id: str | None) -> bool:
@@ -77,6 +85,67 @@ def held(session_id: str | None) -> bool:
         return bool(session_id) and _path(session_id).is_file()
     except OSError:
         return False
+
+
+def compacted(payload: dict[str, Any]) -> None:
+    """Note that a compaction ended under this session id while its window is open. A sub agent's compaction arrives
+    with the same id and transcript as its master's, so whose it was is read later, in closed()."""
+    session_id = payload.get("session_id")
+    if payload.get("source") != "compact" or payload.get("agent_id") or not session_id or not held(session_id):
+        return
+    transcript = Path(str(payload.get("transcript_path") or "")) if current_target() == "claude" else Path()
+    if transcript.name and transcript.stem != session_id:
+        return
+    try:
+        if not _path(session_id, "compacted").exists():
+            offset = transcript.stat().st_size if transcript.is_file() else 0
+            note = {"transcript": str(transcript) if transcript.is_file() else "", "offset": offset}
+            _path(session_id, "compacted").write_text(json.dumps(note))
+    except OSError as e:
+        common.log("keep going compaction note failed", {"error": str(e)})  # pyright: ignore[reportUnknownMemberType]
+
+
+def _own_boundary(transcript: Path, offset: int) -> bool:
+    """Whether the master's own conversation was compacted after the offset of its transcript."""
+    with transcript.open("rb") as source:
+        source.seek(offset)
+        for line in source:
+            if BOUNDARY.encode() not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if entry.get("subtype") == BOUNDARY and not entry.get("isSidechain") and not entry.get("agentId"):
+                return True
+    return False
+
+
+def closed(session_id: str) -> bool:
+    """Close the window at the master's first step after its own compaction, and say whether it closed just now."""
+    try:
+        if not session_id or not _path(session_id, "compacted").is_file():
+            return False
+    except OSError:
+        return False
+    try:
+        note = json.loads(_path(session_id, "compacted").read_text())
+        own = not note["transcript"] or _own_boundary(Path(note["transcript"]), note["offset"])
+    except (OSError, ValueError, LookupError):
+        own = True
+    _path(session_id, "compacted").unlink(missing_ok=True)
+    if own:
+        _close(session_id)
+        context_usage.forget(session_id)
+    return own
+
+
+def _close(session_id: str) -> None:
+    from hooks.context.context_recycle import forget_told
+
+    for state in ("on", "compacted"):
+        _path(session_id, state).unlink(missing_ok=True)
+    forget_told(session_id)
 
 
 def _denied(clause: str, phrase: str) -> bool:
@@ -100,6 +169,8 @@ def _ordered(text: str, found: re.Match[str]) -> bool:
     sentence = SENTENCE.split(before)[-1]
     clause = CLAUSE.split(sentence)[-1]
     if (OTHERS_HANDOFF if found.re is HANDOFF else NAMED).search(clause) or ASKED.search(clause):
+        return False
+    if found.re is KEEP and THIS.search(clause) and SPOKEN_OF.match(text, found.end()):
         return False
     return not REPORTED.search(sentence) and not _denied(clause, found.group())
 
@@ -127,12 +198,13 @@ def notice(payload: dict[str, Any], typed: bool) -> str:
     if said == "keep":
         _path(session_id).parent.mkdir(parents=True, exist_ok=True)
         _path(session_id).touch()
+        _path(session_id, "compacted").unlink(missing_ok=True)
         return OPEN_NOTICE
     if said == "handoff":
         from hooks.context.context_recycle import ordered
         from hooks.context.master_checkpoints import slug_for
 
-        _path(session_id).unlink(missing_ok=True)
+        _close(session_id)
         return ordered(slug_for(session_id))
     return ""
 
@@ -142,7 +214,11 @@ def tell(payload: dict[str, Any], typed: bool) -> None:
     if sys.platform == "win32":
         return
     try:
-        text = notice(payload, typed)
+        from hooks.context.context_recycle import limit_back
+
+        session_id = "" if payload.get("agent_id") else str(payload.get("session_id") or "")
+        ended = closed(session_id)
+        text = notice(payload, typed) or (limit_back(session_id) if ended else "")
         if text:
             common.inject_context(text, also_log=False, skip_compression=True, kind="alert")
     except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:

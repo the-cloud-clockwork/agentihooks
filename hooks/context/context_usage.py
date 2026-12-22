@@ -52,6 +52,11 @@ def left_pct(session_id: str) -> float | None:
         return None
 
 
+def forget(session_id: str) -> None:
+    """Drop the size read before a compaction; the status line writes the new one."""
+    _snapshot_path(session_id).unlink(missing_ok=True)
+
+
 def session_cost(session_id: str) -> float | None:
     if not session_id:
         return None

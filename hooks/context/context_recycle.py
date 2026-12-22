@@ -155,8 +155,13 @@ def follow_limit(session_id: str, slug: str, configured: int) -> None:
     before = _limit(session_id)
     _write_pin(session_id, pinned.get("swarm") or slug, configured)
     if _limit(session_id) != before:
-        for stage in ("prepare", "recycle"):
-            _marker(session_id, stage).unlink(missing_ok=True)
+        forget_told(session_id)
+
+
+def forget_told(session_id: str) -> None:
+    """Forget the directives this session was told, so each comes again when its size calls for it."""
+    for stage in ("prepare", "recycle"):
+        _marker(session_id, stage).unlink(missing_ok=True)
 
 
 def pinned_slug(environ: Mapping[str, str], session_id: str) -> str:
@@ -186,6 +191,8 @@ def directive(
 ) -> str | None:
     if agent_id:
         return None
+    if keep_going.closed(session_id):
+        return limit_back(session_id)
     if keep_going.held(session_id):
         return _window_warning(session_id)
     env = os.environ if environ is None else environ
@@ -237,6 +244,17 @@ def _window_warning(session_id: str) -> str | None:
 def ordered(slug: str) -> str:
     """The directive for a handoff the operator ordered, whatever the size of the session."""
     return _ORDERED + _INSTRUCTIONS.format(slug=slug)
+
+
+def limit_back(session_id: str) -> str:
+    """The line a master gets when the compaction of its session has closed the keep going window."""
+    limit = _limit(session_id)
+    return (
+        "KEEP GOING HAS ENDED: this session was compacted, so its context limit is back and only the operator can open "
+        f"it again, by typing keep going. The handoff preparation comes at {limit}k and at {_gate_limit(limit)}k every "
+        "tool call is blocked, those of your sub agents too: start no new ones, let each running one finish its piece "
+        "and write its handoff before that. Tell him in one line that the window has closed."
+    )
 
 
 def _expert(environ: Mapping[str, str]) -> bool:
