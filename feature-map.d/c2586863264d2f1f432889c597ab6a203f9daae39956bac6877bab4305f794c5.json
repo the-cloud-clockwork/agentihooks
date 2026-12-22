@@ -1,0 +1,11 @@
+{
+  "id": "hub-reconciler-archived-holders",
+  "origin": "inventory",
+  "behaviour": "A pass of the hub reconciler looks at every live execution and, of the archived ones, only at the newest of each agent that still holds a claimed task, found by one ledger query and the index of archived names. It never reads the archive whole and asks the bus nothing about any other archived execution, whose exit has nothing left to give back. A ledger that does not answer is logged and leaves the archived ones to the next pass.",
+  "seam": "scripts.hub.reconciler._unsettled",
+  "tests": [
+    "tests/hub/test_reconciler.py::test_a_task_an_archived_execution_still_holds_is_opened_without_reading_the_archive",
+    "tests/hub/test_reconciler.py::test_archived_executions_that_hold_no_task_are_not_looked_at",
+    "tests/hub/test_reconciler.py::test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass"
+  ]
+}
