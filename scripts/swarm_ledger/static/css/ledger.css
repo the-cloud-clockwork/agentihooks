@@ -479,7 +479,19 @@ input, textarea { caret-color: var(--accent-2); }
 .sw-row { padding: var(--space-row); border-top: 1px solid var(--rule); }
 .sw-row:first-child { border-top: 0; }
 .sw-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight) var(--space-group); }
-.sw-title { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; font-size: var(--fs-item); font-weight: 700; letter-spacing: .04em; color: var(--text); }
+.sw-lead { flex: 1 1 0; min-width: min(100%, 360px); }
+.sw-life { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-row); margin-top: var(--space-tight); font-size: var(--fs-meta); color: var(--muted); }
+.sw-life[hidden] { display: none; }
+.sw-life-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text); cursor: pointer; }
+.sw-life-name input[type=checkbox] { margin: 0; }
+#life-active:not(:checked) { border-color: var(--muted); }
+#life-active:not(:checked):hover:not(:disabled) { border-color: var(--text); }
+.sw-life-name input[type=checkbox]:disabled { opacity: .35; cursor: not-allowed; }
+#life-when { color: var(--text-2); }
+#life-when.soon { color: var(--warn); }
+#life-when:empty { display: none; }
+#life-rule { flex: 1 1 100%; }
+.sw-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; font-size: var(--fs-item); font-weight: 700; letter-spacing: .04em; color: var(--text); }
 .sw-word { letter-spacing: .16em; text-transform: uppercase; color: var(--accent-2); }
 .sw-sep { color: var(--muted); font-weight: 400; }
 .sw-title .sw-state { margin: 0; font-size: var(--fs-item); letter-spacing: .04em; }
@@ -822,7 +834,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 @media (max-width: 399px) { header .status { font-size: 0; gap: 0; } }
 @media (pointer: coarse) {
-  .sw-head .sw-btn, .tab { min-height: 44px; }
+  .sw-head .sw-btn, .sw-life-name, .tab { min-height: 44px; }
   .prio > .link, .item-actions .link, .sec-tools > button { min-height: 44px; }
   .stats-toggle { width: 32px; }
   .sw-btn, .link, .scope, .freeze { min-height: 32px; }

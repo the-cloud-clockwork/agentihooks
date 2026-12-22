@@ -65,6 +65,10 @@ export function readArtifact(id) {
   return fetch(artifactUrl(id));
 }
 
+export function readLife() {
+  return fetch(`${API_V1}/life`, { cache: "no-store" });
+}
+
 export function readRouting() {
   return fetch(ROUTING_API, { cache: "no-store" });
 }

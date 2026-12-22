@@ -5,6 +5,7 @@ import { seed } from "./seed.js";
 import { showArtifacts } from "./artifacts.js";
 import { render } from "./render.js";
 import { renderStats } from "./stats.js";
+import { wireLife } from "./life.js";
 import { editOverview, editTitle, saveOverview, saveTitle } from "./edits.js";
 import { clearNotification, clearPriority, showAlerts, showNotifications } from "./notices.js";
 import { completeList, foldSections, markOutline, outlineBoxes, reveal, sectionBoxes, showOutline, wireOutline } from "./outline.js";
@@ -106,6 +107,7 @@ function start() {
 
 await keepSession();
 wireSwarm();
+wireLife();
 window.addEventListener("pagehide", () => flush(true));
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(true); });
 start();
