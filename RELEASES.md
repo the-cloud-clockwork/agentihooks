@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1569 · 2026-12-22
+
+### 2026-12-22 · 26726a50bc92 · direct commit · @Nestor Colt
+
+**Silence the one type error of the untyped session start payload**
+
+This change adds a type-checking suppression on the session start payload, which is constructed without strict typing. The underlying data structure isn't fully typed, so the type checker flags a legitimate mismatch here; rather than refactor the payload's typing right now, we silence that specific error so it doesn't clutter type-check output or block the build. It's a small, low-risk tweak that keeps our type-checking signal clean while we defer the more thorough typing work on the session payload to later.
+
+### 2026-12-22 · bde4e607d99c · direct commit · @Nestor Colt
+
+**Keep an order whose next line starts with is or was**
+
+This update adjusts the order-filtering logic so that an order is retained when the line immediately following it begins with "is" or "was," rather than being discarded. Previously such entries may have been incorrectly filtered out, causing valid orders tied to descriptive follow-up lines to be lost. The fix ensures these orders are properly preserved during processing, improving accuracy and preventing silent data loss in downstream results.
+
+### 2026-12-22 · eedad8de4553 · direct commit · @Nestor Colt
+
+**Close the keep going window at the first compaction of the master's own session**
+
+This change closes the "keep going" window as soon as the master's own session completes its first compaction, rather than waiting longer. It matters because it tightens the window during which the system allows continued processing after a leadership or session transition, reducing the risk of stale or conflicting operations running against outdated state, and ensuring the master's view of compaction progress is reflected sooner and more accurately.
+
+### 2026-12-22 · c0c7b416328b · direct commit · @Nestor Colt
+
+**Test that the first compaction closes the keep going window**
+
+This change adds a test verifying that the first compaction run properly closes the "keep going" window, ensuring the system doesn't continue attempting unnecessary follow-up compactions once the initial pass completes its work. This matters because without this safeguard, the compaction logic could loop or trigger extra cycles beyond what's needed, wasting resources and potentially masking bugs in how compaction completion is detected. Having explicit test coverage here locks in the correct behavior and protects against future regressions in the compaction scheduling logic.
+
 ## v2.17.1568 · 2026-12-22
 
 ### 2026-12-22 · 95133d438d27 · direct commit · @Nestor Colt
