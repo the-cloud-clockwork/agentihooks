@@ -1149,8 +1149,8 @@ def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
 
 def write_guard(tool_name: str, tool_input: dict | None, session_id: str, cwd: str | None = None) -> str | None:
     """Block an agent touching live condition files or the condition tools unless the operator asked."""
-    call = (tool_name, tool_input or {}, cwd or None)
-    held = GATE_MESSAGE if _touches_live(*call) else _push_refusal(*call)
+    held = GATE_MESSAGE if _touches_live(tool_name, tool_input or {}, cwd or None) else ""
+    held = held or _push_refusal(tool_name, tool_input or {}, cwd or None)
     if held and not is_armed(session_id):
         if not _requested_on_task(session_id):
             return held
