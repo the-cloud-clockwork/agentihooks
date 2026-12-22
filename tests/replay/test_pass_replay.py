@@ -54,15 +54,3 @@ def replayed(root: Path, sizes: dict[str, int], limit_s: float) -> list[str]:
 def test_replay(tmp_path: Path) -> None:
     told = replayed(tmp_path / "most", MOST, 330) + replayed(tmp_path / "full", FULL, 270)
     pytest.fail("\n".join(told), pytrace=False)
-
-
-def test_the_type_errors_of_one_file() -> None:
-    found = subprocess.run(
-        ["basedpyright", "--outputjson", "tests/swarm/test_store_steps_nats.py"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    rows = json.loads(found.stdout)["generalDiagnostics"]
-    told = [f"{row['range']['start']['line'] + 1} {row['severity']} {row.get('rule')} {row['message']}" for row in rows]
-    pytest.fail("\n".join(told), pytrace=False)
