@@ -208,7 +208,7 @@ def bin_summaries(now: int | None = None) -> list[dict[str, Any]]:
 def archive_summaries() -> list[dict[str, Any]]:
     marks = ledger_bin.marks()
     found = [
-        {**s, **ledger_life.in_archive(s["slug"], marks)}
+        {**s, **ledger_life.in_archive(s, marks)}
         for s in all_summaries()
         if marks.where(s["slug"]) == ledger_life.ARCHIVE
     ]

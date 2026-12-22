@@ -1,10 +1,11 @@
 {
   "id": "ledger-life-stops-swarm",
   "origin": "inventory",
-  "behaviour": "A swarm still running when its ledger is due for the archive is told to stop before the ledger moves; a ledger whose swarm cannot be stopped or read stays on HOME and is tried again.",
+  "behaviour": "A swarm still running when its ledger is due for the archive is told to stop before the ledger moves; a ledger whose swarm cannot be stopped or read stays on HOME and is tried again. Only the clock of the shared store sends that stop, so a clock on a copy in a folder stops nothing.",
   "seam": "scripts.swarm_ledger.ledger_clock.turn and its stop call",
   "tests": [
     "tests/swarm_ledger/test_ledger_life.py::test_a_swarm_running_at_eight_hours_is_stopped_before_its_ledger_leaves",
-    "tests/swarm_ledger/test_ledger_life.py::test_a_ledger_whose_swarm_cannot_be_stopped_or_read_stays_and_is_tried_again"
+    "tests/swarm_ledger/test_ledger_life.py::test_a_ledger_whose_swarm_cannot_be_stopped_or_read_stays_and_is_tried_again",
+    "tests/swarm_ledger/test_ledger_server.py::test_only_the_clock_of_the_shared_store_tells_a_swarm_to_stop"
   ]
 }

@@ -5,6 +5,7 @@
   "seam": "scripts.swarm_ledger.repository.bin_storage.claim",
   "tests": [
     "tests/swarm_ledger/test_ledger_life.py::test_two_services_turn_the_clock_at_once_and_one_does_the_work",
+    "tests/swarm_ledger/test_ledger_life.py::test_the_clock_of_a_shared_store_reads_the_time_of_the_database",
     "tests/swarm_ledger/test_ledger_life.py::test_a_turn_that_ended_part_way_is_done_by_the_next_one"
   ]
 }

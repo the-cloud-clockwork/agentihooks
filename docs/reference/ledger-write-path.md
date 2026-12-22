@@ -297,12 +297,15 @@ sets by itself, decides how long. The rules hold for a ledger with a swarm and f
 - A ledger without a swarm works when it is changed, so its 30 days count from its last change.
 - Restoring from the archive or the bin gives 8 new hours and keeps the check. Clearing the check starts the time
   again from that moment: 8 hours on HOME, 7 days in the archive.
-- The first turn of a new installation moves nothing: ledgers already there count from that moment.
+- The first turn of a new installation moves nothing: ledgers already there count from that moment. A ledger that
+  arrives by an import or a swarm restore counts from its arrival, and a swarm snapshot carries its check.
 - The operator sets the check on the page, a master with `agentihooks swarm <id> set active=on|off` or `--active` at
   creation. Every other lane is refused.
 
-The clock turns every thirty seconds in the ledger API service. With several services one does the work of a turn, and
-a turn with nothing to do takes no writer lock. Each move writes one line to the service's log:
+The clock turns every thirty seconds in the ledger API service, by the time of the shared database. With several
+services one does the work of a turn, and a turn with nothing to do takes no writer lock. On a ledger folder without a
+shared database, which may be a copy, it moves ledgers but sends no stop: the tick stops a swarm whose own ledger left
+HOME. Each move writes one line to the service's log:
 
 ```text
 ledger demo-swarm from home to archive: 8 hours without the active check

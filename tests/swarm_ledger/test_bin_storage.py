@@ -90,7 +90,7 @@ def _locks_taken(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _row(slug: str, created_at: int) -> dict[str, Any]:
-    return {"slug": slug, "updated_at": created_at, "created_at": created_at, "closed_at": None}
+    return {"slug": slug, "updated_at": created_at, "created_at": created_at, "closed_at": None, "arrived_at": 0}
 
 
 def _turn(now: int) -> list[str]:

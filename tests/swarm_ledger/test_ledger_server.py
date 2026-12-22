@@ -343,8 +343,12 @@ def test_the_swarm_states_name_no_swarm_and_leave_out_what_could_not_be_read(
         assert capsys.readouterr().err == "swarm states: Redis is down\n"
 
 
-def test_a_swarm_that_cannot_be_told_to_stop_says_why() -> None:
+@pytest.mark.feature("ledger-life-stops-swarm")
+def test_only_the_clock_of_the_shared_store_tells_a_swarm_to_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     with patch.object(api_service, "swarm_control", return_value=({}, "")) as control:
+        assert api_service.stop_swarm("told") == ""
+        control.assert_not_called()
+        monkeypatch.setattr(api_service.storage, "shared", lambda: "postgresql://shared")
         assert api_service.stop_swarm("told") == ""
     control.assert_called_once_with("told", ["stop", "--now"])
     with patch.object(api_service, "swarm_control", side_effect=ConnectionError("refused")):

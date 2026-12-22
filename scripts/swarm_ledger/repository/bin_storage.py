@@ -7,7 +7,6 @@ from itertools import batched
 from typing import Any
 
 import ledger_bin as domain
-import ledger_core as core
 import ledger_media
 
 from scripts.swarm_ledger import ledger_life as life
@@ -22,6 +21,7 @@ BEGAN, TURNED = "began", "turned"
 TURN_MS = 20_000
 PURGED_AT_ONCE = 10
 ASKED = "asked for"
+MISSING = object()
 
 
 def _repository():
@@ -64,7 +64,10 @@ class Registers:
         return self.held[name]
 
     def drop(self, slug: str, *names: str) -> bool:
-        return any([self[name].pop(slug, None) is not None for name in names])
+        return any([self[name].pop(slug, MISSING) is not MISSING for name in names])
+
+    def now(self) -> int:
+        return self.repository.now(self.connection)
 
     def save(self) -> None:
         for name, values in self.held.items():
@@ -85,6 +88,8 @@ def _marks(connection: Any) -> life.Marks:
         at = json.loads(value)
         if isinstance(at, int):
             found[name][key] = at
+        elif name == ACTIVE:
+            found[name][key] = 0
     return life.Marks(
         trash=found[TRASH],
         archive=found[ARCHIVE],
@@ -98,6 +103,12 @@ def _marks(connection: Any) -> life.Marks:
 def _log(moves: Iterable[life.Move]) -> None:
     for move in moves:
         sys.stderr.write(f"ledger {move.slug} from {move.source} to {move.target}: {move.why}\n")
+
+
+def clock() -> int:
+    """The time of the store."""
+    with _reading() as (repository, connection):
+        return repository.now(connection)
 
 
 def marks() -> life.Marks:
@@ -132,7 +143,7 @@ def delete(slug: str, now: int | None = None) -> None:
     with _changing() as registers:
         source = life.ARCHIVE if slug in registers[ARCHIVE] else life.HOME
         moved = slug not in registers[TRASH]
-        registers[TRASH].setdefault(slug, core.now_ms() if now is None else now)
+        registers[TRASH].setdefault(slug, registers.now() if now is None else now)
         registers.drop(slug, ARCHIVE, PAUSED)
     if moved:
         _log([life.Move(slug, source, life.TRASH, ASKED)])
@@ -142,7 +153,7 @@ def archive(slug: str, now: int | None = None) -> bool:
     with _changing() as registers:
         if slug in registers[TRASH] or slug in registers[ARCHIVE]:
             return False
-        registers[ARCHIVE][slug] = core.now_ms() if now is None else now
+        registers[ARCHIVE][slug] = registers.now() if now is None else now
         registers.drop(slug, PAUSED)
     _log([life.Move(slug, life.HOME, life.ARCHIVE, ASKED)])
     return True
@@ -153,15 +164,15 @@ def restore(slug: str, now: int | None = None) -> bool:
         source = life.TRASH if slug in registers[TRASH] else life.ARCHIVE
         if not registers.drop(slug, TRASH, ARCHIVE):
             return False
-        registers[RESTORED][slug] = core.now_ms() if now is None else now
+        registers[RESTORED][slug] = registers.now() if now is None else now
         registers.drop(slug, PAUSED)
     _log([life.Move(slug, source, life.HOME, ASKED)])
     return True
 
 
 def set_active(slug: str, on: bool, by: str, now: int | None = None) -> None:
-    now = core.now_ms() if now is None else now
     with _changing() as registers:
+        now = registers.now() if now is None else now
         if on:
             registers[ACTIVE].setdefault(slug, now)
         elif registers.drop(slug, ACTIVE):
@@ -215,7 +226,6 @@ def purge(now: int) -> list[life.Move]:
     due = life.expired(marks().trash, now)
     if not due:
         return []
-    ports.hooks().operator_words.forget(*due)
     gone: list[life.Move] = []
     for batch in batched(due, PURGED_AT_ONCE):
         with _changing() as registers:
@@ -226,6 +236,7 @@ def purge(now: int) -> list[life.Move]:
                 registers.drop(slug, *PER_SLUG)
         for slug in leaving:
             ledger_media.purge(slug)
+        ports.hooks().operator_words.forget(*leaving)
         moves = [life.Move(slug, life.TRASH, life.DELETED, life.EXPIRED) for slug in leaving]
         _log(moves)
         gone += moves
@@ -233,4 +244,4 @@ def purge(now: int) -> list[life.Move]:
 
 
 def purge_expired(now: int | None = None) -> list[str]:
-    return [move.slug for move in purge(core.now_ms() if now is None else now)]
+    return [move.slug for move in purge(clock() if now is None else now)]

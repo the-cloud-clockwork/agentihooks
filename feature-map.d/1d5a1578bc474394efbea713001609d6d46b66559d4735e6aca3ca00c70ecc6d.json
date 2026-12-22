@@ -1,0 +1,9 @@
+{
+  "id": "ledger-life-doctor-notice",
+  "origin": "inventory",
+  "behaviour": "Starting a Doctor sets no active check and says in one line that it goes to the archive after 8 hours unless somebody checks Active.",
+  "seam": "scripts.doctor.cli.cmd_start",
+  "tests": [
+    "tests/doctor/test_doctor_cli.py::test_starting_a_doctor_says_when_it_goes_and_sets_no_check"
+  ]
+}

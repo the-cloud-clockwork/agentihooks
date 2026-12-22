@@ -529,6 +529,9 @@ def swarm_states(slugs: Iterable[str]) -> dict[str, str | None]:
 
 
 def stop_swarm(slug: str) -> str:
+    """Why the swarm could not be told to stop; a folder store, which may be a copy, tells none."""
+    if not storage.shared():
+        return ""
     try:
         return swarm_control(slug, ["stop", "--now"])[1]
     except Exception as exc:

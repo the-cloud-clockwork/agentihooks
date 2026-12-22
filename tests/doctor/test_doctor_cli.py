@@ -298,6 +298,19 @@ def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
     assert store.config(DOCTOR).state == "running"
 
 
+@pytest.mark.feature("ledger-life-doctor-notice")
+def test_starting_a_doctor_says_when_it_goes_and_sets_no_check(env: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    notice = "The Doctor goes to the archive after 8 hours unless somebody checks Active.\n"
+    assert doctor.main([WATCHED, "start"]) == 0
+    assert notice in capsys.readouterr().out
+    assert DOCTOR not in bin_storage.marks().active
+    bin_storage.set_active(DOCTOR, True, "operator")
+    assert doctor.main([WATCHED, "start"]) == 0
+    assert notice not in capsys.readouterr().out
+
+
 def test_the_watched_master_stops_its_doctor_as_itself(env, pinned_master, capsys):
     store, _, _ = env
     assert doctor.main([WATCHED, "start", *QUOTED]) == 0, capsys.readouterr().err

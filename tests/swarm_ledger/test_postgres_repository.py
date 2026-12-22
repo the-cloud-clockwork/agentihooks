@@ -101,6 +101,9 @@ def _lives_out(shared: Any, slug: str, monkeypatch: pytest.MonkeyPatch) -> None:
         connection.execute("BEGIN IMMEDIATE")
         shared.save_registry(connection, bin_storage.CLOCK, {})
     start = shared.domain.now_ms()
+    monkeypatch.setattr(shared.domain, "now_ms", lambda: 0)
+    assert abs(bin_storage.clock() - start) < 60_000
+    monkeypatch.setattr(shared.domain, "now_ms", lambda: start)
     assert turn(start) == []
     shared.hold_revision("relay", slug, 1)
     artifact_files.save(slug, "a.md", b"artifact")

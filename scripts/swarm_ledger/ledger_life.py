@@ -44,7 +44,7 @@ def leaves_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> int 
     if marks.began is None:
         return None
     slug = row["slug"]
-    since: int = max(marks.began, marks.fresh.get(slug, 0), row["created_at"] or 0)
+    since: int = max(marks.began, marks.fresh.get(slug, 0), row["created_at"] or 0, row["arrived_at"])
     if slug not in marks.active:
         return since + HOME_HOURS * HOUR_MS
     if state is None:
@@ -53,10 +53,12 @@ def leaves_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> int 
     return None if paused is None else paused + PAUSED_DAYS * DAY_MS
 
 
-def leaves_archive(slug: str, marks: Marks) -> int | None:
+def leaves_archive(row: Mapping[str, Any], marks: Marks) -> int | None:
+    slug = row["slug"]
     if slug in marks.active:
         return None
-    return max(marks.archive[slug], marks.fresh.get(slug, 0)) + ARCHIVE_DAYS * DAY_MS
+    since: int = max(marks.archive[slug], marks.fresh.get(slug, 0), row["arrived_at"])
+    return since + ARCHIVE_DAYS * DAY_MS
 
 
 def on_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> dict[str, Any]:
@@ -68,11 +70,12 @@ def on_home(row: Mapping[str, Any], marks: Marks, state: str | None) -> dict[str
     }
 
 
-def in_archive(slug: str, marks: Marks) -> dict[str, Any]:
+def in_archive(row: Mapping[str, Any], marks: Marks) -> dict[str, Any]:
+    slug = row["slug"]
     return {
         "active": slug in marks.active,
         "archived_at": marks.archive[slug],
-        "leaves_at": leaves_archive(slug, marks),
+        "leaves_at": leaves_archive(row, marks),
     }
 
 
@@ -83,7 +86,7 @@ def of(row: Mapping[str, Any], marks: Marks, state: str | None) -> dict[str, Any
     if where == HOME:
         return {**found, **on_home(row, marks, state)}
     if where == ARCHIVE:
-        return {**found, **in_archive(slug, marks)}
+        return {**found, **in_archive(row, marks)}
     return {**found, "active": slug in marks.active, "leaves_at": marks.trash[slug] + TRASH_DAYS * DAY_MS}
 
 
@@ -114,7 +117,7 @@ def due(rows: Iterable[Mapping[str, Any]], marks: Marks, states: Mapping[str, st
             move = Move(slug, HOME, ARCHIVE, PAUSED if slug in marks.active else UNCHECKED)
             at = leaves_home(row, marks, states[slug])
         elif where == ARCHIVE:
-            move, at = Move(slug, ARCHIVE, TRASH, KEPT), leaves_archive(slug, marks)
+            move, at = Move(slug, ARCHIVE, TRASH, KEPT), leaves_archive(row, marks)
         else:
             continue
         if at is not None and at <= now:

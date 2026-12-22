@@ -131,6 +131,12 @@ def stored_ledger(slug):
     return repository.export_document(slug) if repository.exists(slug) else None
 
 
+def active_ledger(slug: str) -> bool:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    return slug in bin_storage.marks().active
+
+
 def worktrees(repo, names, run=subprocess.run):
     """Each agent's worktree path: the worktree of repo checked out on the branch named after the agent."""
     try:
@@ -275,6 +281,7 @@ def take(
         "worktrees": found,
         "sources": sources(slug, found, environ),
         "natives": natives(slug, agents, config.repo, found, environ, run),
+        "active": active_ledger(slug),
     }
     target = target or path(slug)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -331,10 +338,15 @@ def restore(
     store.update(slug, state="paused")
     if doc["ledger"] is not None:
         from scripts.swarm_ledger import storage
+        from scripts.swarm_ledger.repository import bin_storage
 
         repository = storage.default()
 
-        if not repository.exists(slug):
+        if repository.exists(slug):
+            repository.restore(slug)
+        else:
             repository.import_document(slug, doc["ledger"])
+            if doc.get("active"):
+                bin_storage.set_active(slug, True, "snapshot")
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     return resume.reopen(store, slug, doc["worktrees"], runtime, now_ms, ledger_source(slug), has_quota)

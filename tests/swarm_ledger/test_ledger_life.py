@@ -9,7 +9,7 @@ import pytest
 
 from scripts.swarm_ledger import ledger_clock, ledger_life
 from scripts.swarm_ledger import ledger_server as server
-from scripts.swarm_ledger.repository import artifact_files, bin_storage, media_files, outbox
+from scripts.swarm_ledger.repository import artifact_files, bin_storage, media_files, outbox, postgres
 from scripts.swarm_ledger.storage import default as default_repository
 
 core: Any = importlib.import_module("ledger_core")
@@ -225,7 +225,8 @@ def test_clearing_the_check_in_the_archive_gives_seven_days_from_that_moment() -
     bin_storage.set_active("cleared", True, "operator", now=T0)
     bin_storage.archive("cleared", now=T0)
     bin_storage.set_active("cleared", False, "operator", now=T0 + 90 * DAY)
-    assert ledger_life.in_archive("cleared", bin_storage.marks()) == {
+    [row] = repository.summaries()
+    assert ledger_life.in_archive(row, bin_storage.marks()) == {
         "active": False,
         "archived_at": T0,
         "leaves_at": T0 + 97 * DAY,
@@ -315,11 +316,38 @@ def test_two_services_turn_the_clock_at_once_and_one_does_the_work(capsys: pytes
 
 
 @pytest.mark.feature("ledger-life-one-clock")
+def test_the_clock_of_a_shared_store_reads_the_time_of_the_database() -> None:
+    asked: list[str] = []
+
+    class Connection:
+        def execute(self, sql: str) -> "Connection":
+            asked.append(sql)
+            return self
+
+        def fetchone(self) -> tuple[int]:
+            return (T0,)
+
+    shared: Any = postgres.PostgresLedgerRepository("postgresql://nowhere")
+    assert shared.now(Connection()) == T0
+    assert asked == [postgres.DATABASE_TIME]
+
+
+@pytest.mark.feature("ledger-life-one-clock")
 def test_a_turn_that_ended_part_way_is_done_by_the_next_one() -> None:
     made("runs")
     assert bin_storage.claim(T0 + 8 * HOUR) is True
     assert turn(Host(), T0 + 8 * HOUR + bin_storage.TURN_MS - 1) == []
     assert turn(Host(), T0 + 8 * HOUR + bin_storage.TURN_MS) == [("runs", "home", "archive")]
+
+
+def test_a_turn_without_a_given_time_takes_the_stores_own() -> None:
+    made("runs")
+    with patch.object(core, "now_ms", return_value=T0 + 8 * HOUR):
+        assert ledger_clock.turn(Host().read, Host().stop) == [
+            ledger_life.Move("runs", "home", "archive", ledger_life.UNCHECKED)
+        ]
+        bin_storage.restore("runs")
+        assert bin_storage.marks().fresh == {"runs": T0 + 8 * HOUR}
 
 
 @pytest.mark.feature("ledger-life-deletion")
@@ -367,22 +395,77 @@ def held(slug: str) -> set[str]:
 
 
 @pytest.mark.feature("ledger-life-deletion")
-def test_many_expired_ledgers_go_in_short_transactions_and_one_pass_over_the_operators_words(
+def test_many_expired_ledgers_go_in_short_transactions_and_the_operators_words_go_after_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hooks.context import operator_words
 
-    asked: list[tuple[str, ...]] = []
+    asked: list[tuple[int, int]] = []
     locks: list[str] = []
-    monkeypatch.setattr(operator_words, "forget", lambda *swarms: asked.append(swarms))
-    slugs = tuple(f"old-{number:02}" for number in range(25))
+    monkeypatch.setattr(
+        operator_words, "forget", lambda *swarms: asked.append((len(swarms), len(bin_storage.entries())))
+    )
+    slugs = [f"old-{number:02}" for number in range(25)]
     for slug in slugs:
         bin_storage.delete(slug, now=T0)
     monkeypatch.setattr(repository, "trace", lambda text: locks.append(text) if text == "BEGIN IMMEDIATE" else None)
-    assert bin_storage.purge_expired(now=T0 + 30 * DAY + 1) == list(slugs)
-    assert asked == [slugs]
+    assert bin_storage.purge_expired(now=T0 + 30 * DAY + 1) == slugs
+    assert asked == [(10, 15), (10, 5), (5, 0)]
     assert len(locks) == 3
-    assert bin_storage.entries() == {}
+
+
+@pytest.mark.feature("ledger-life-deletion")
+def test_a_deletion_that_fails_keeps_the_operators_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import operator_words
+
+    asked: list[tuple[str, ...]] = []
+    monkeypatch.setattr(operator_words, "forget", lambda *swarms: asked.append(swarms))
+    made("stuck")
+    bin_storage.delete("stuck", now=T0)
+
+    def refuse(slug: str, connection: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(repository, "purge", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        bin_storage.purge_expired(now=T0 + 30 * DAY + 1)
+    assert asked == []
+    assert bin_storage.entries() == {"stuck": T0}
+
+
+@pytest.mark.feature("ledger-life-arrival")
+def test_an_imported_ledger_counts_from_its_arrival() -> None:
+    document = repository.export_document(made("old-one", at=T0 - 100 * DAY))
+    with repository.connect() as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        repository.purge("old-one", connection)
+    with patch.object(core, "now_ms", return_value=T0 + 50 * DAY):
+        repository.import_document("old-one", document)
+    host = Host(**{"old-one": "running"})
+    [row] = repository.summaries()
+    assert (row["created_at"], row["arrived_at"]) == (T0 - 100 * DAY, T0 + 50 * DAY)
+    assert turn(host, T0 + 50 * DAY + 8 * HOUR - 1) == []
+    assert host.stopped == []
+    assert turn(host, T0 + 50 * DAY + 8 * HOUR) == [("old-one", "home", "archive")]
+
+
+@pytest.mark.feature("ledger-life-arrival")
+def test_a_ledger_that_arrives_with_an_old_archive_mark_gets_seven_days() -> None:
+    made("moved", at=T0 + 50 * DAY)
+    bin_storage.archive("moved", now=T0)
+    assert turn(Host(), T0 + 57 * DAY - 1) == []
+    assert turn(Host(), T0 + 57 * DAY) == [("moved", "archive", "trash")]
+
+
+def test_an_active_mark_counts_whatever_its_value_and_is_cleared() -> None:
+    made("marked")
+    with repository.connect() as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        repository.save_registry(connection, "active", {"marked": None})
+    assert turn(Host(marked="running"), T0 + 9 * HOUR) == []
+    bin_storage.set_active("marked", False, "operator", now=T0 + 9 * HOUR)
+    assert bin_storage.marks().active == {}
+    assert bin_storage.marks().fresh == {"marked": T0 + 9 * HOUR}
 
 
 @pytest.mark.feature("ledger-life-lists")

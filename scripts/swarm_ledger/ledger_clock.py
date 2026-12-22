@@ -4,8 +4,6 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 
-import ledger_core as core
-
 from scripts.swarm_ledger import ledger_life as life
 from scripts.swarm_ledger.repository import bin_storage
 
@@ -13,7 +11,7 @@ States = Callable[[Iterable[str]], Mapping[str, str | None]]
 
 
 def turn(states: States, stop: Callable[[str], str], now: int | None = None) -> list[life.Move]:
-    now = core.now_ms() if now is None else now
+    now = bin_storage.clock() if now is None else now
     if bin_storage.begin(now):
         return []
     rows, marks = bin_storage.standing()
