@@ -9,6 +9,7 @@
     "tests/events/test_nats_sealed.py::test_a_process_that_provisions_seals_every_bucket_before_any_is_opened_and_keeps_every_key",
     "tests/events/test_nats_sealed.py::test_a_seal_that_fails_is_named_and_the_process_starts_and_opens_its_bucket",
     "tests/events/test_nats_sealed.py::test_a_seal_that_hangs_gives_up_and_the_process_starts",
+    "tests/events/test_nats_sealed.py::test_a_seal_keeps_a_change_made_after_the_listing",
     "tests/events/test_nats_sealed.py::test_verify_names_each_bucket_that_accepts_rollups"
   ]
 }

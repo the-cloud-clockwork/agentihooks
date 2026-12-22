@@ -81,10 +81,11 @@ async def rollup_buckets(js: JetStreamContext) -> list[StreamInfo]:
 
 
 async def seal_all(js: JetStreamContext) -> None:
-    """Make every bucket of the account refuse rollups. It never fails or holds up the process that starts."""
+    """Make every bucket of the account refuse rollups, each from its settings read just before, so a change another
+    process made since the listing stays. It never fails or holds up the process that starts."""
     try:
         async with asyncio.timeout(SEAL_S):
             for info in await rollup_buckets(js):
-                await sealed(js, info)
+                await sealed(js, await js.stream_info(info.config.name or ""))
     except (NatsError, TimeoutError) as error:
         print(f"nats: not every bucket was checked for rollups ({type(error).__name__})", file=sys.stderr)

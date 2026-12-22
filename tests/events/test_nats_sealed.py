@@ -2,10 +2,13 @@ import asyncio
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from nats.js import JetStreamContext
+from nats.js.api import StreamConfig
 from nats.js.errors import APIError, BadRequestError
 
 from scripts.events import nats, nats_replicas, state_copy
@@ -145,6 +148,23 @@ def test_a_seal_that_hangs_gives_up_and_the_process_starts(
     nats.open_bus(BusConfig(backend="nats", url=url)).close()
 
     assert "nats: not every bucket was checked for rollups (TimeoutError)\n" in capsys.readouterr().err
+
+
+@pytest.mark.feature("state-buckets-sealed")
+def test_a_seal_keeps_a_change_made_after_the_listing() -> None:
+    def held(replicas: int) -> SimpleNamespace:
+        return SimpleNamespace(config=StreamConfig(name="KV_hives", num_replicas=replicas, allow_rollup_hdrs=True))
+
+    js: Any = SimpleNamespace(
+        streams_info=AsyncMock(side_effect=[[held(1)], []]),
+        stream_info=AsyncMock(return_value=held(3)),
+        update_stream=AsyncMock(),
+    )
+    asyncio.run(nats_replicas.seal_all(js))
+    js.stream_info.assert_awaited_once_with("KV_hives")
+    [update] = js.update_stream.await_args_list
+    config = update.kwargs["config"]
+    assert (config.name, config.num_replicas, config.allow_rollup_hdrs) == ("KV_hives", 3, False)
 
 
 @pytest.mark.feature("state-buckets-sealed")
