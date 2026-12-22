@@ -16,7 +16,6 @@ from .bus import StateEntry
 
 INACTIVE_NS = 5_000_000_000
 TIMEOUT_S = 5.0
-QUIET_S = 0.25
 WIDE = 256
 KV_OPERATION = "KV-Operation"
 
@@ -111,14 +110,22 @@ def _read(msg: Msg) -> Last:
     return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
 
 
+async def _numbered(sub: Subscription, number: int) -> Msg:
+    """The next message of a consumer, which numbers them from 1: one lost while the client reconnected is a gap."""
+    msg = await sub.next_msg(timeout=TIMEOUT_S)
+    if msg.metadata.sequence.consumer != number:
+        raise BusTimeout
+    return msg
+
+
 async def _last(js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool) -> dict[str, Last]:
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     found: dict[str, Last] = {}
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only)
         try:
-            for _ in range(info["num_pending"] + info["delivered"]["consumer_seq"]):
-                msg = await sub.next_msg(timeout=TIMEOUT_S)
+            for number in range(1, info["num_pending"] + info["delivered"]["consumer_seq"] + 1):
+                msg = await _numbered(sub, number)
                 found[msg.subject] = _read(msg)
         finally:
             await sub.unsubscribe()
@@ -126,33 +133,23 @@ async def _last(js: JetStreamContext, stream: str, wanted: list[str], headers_on
 
 
 async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], mark: str) -> dict[str, Last]:
-    """The last message of each of subjects and of mark, without data, read until the server sent mark and has no more.
+    """The last message of each of subjects, without data, as a server has them that holds mark.
 
-    mark is stored just before the call. A server that lags sends it only once it holds what was stored up to it, and a
-    subject that is written again before it was sent is sent later, so none that was held all along is left out.
+    mark is stored just before the call. A server that lags sends mark only after everything stored before it, so no
+    answer is older than the call. A subject that is written again before it was sent is sent after mark and is left
+    out here, so the caller has to look for it. The server's own count of what is left cannot tell: a message that is
+    replaced leaves that count at once, and the one that replaces it joins it later.
     """
-    nc = js._nc  # pyright: ignore[reportPrivateUsage]
-    sub, info = await _consumer(js, stream, [*subjects, mark], True)
-    about = f"{js._prefix}.CONSUMER.INFO.{stream}.{info['name']}"  # pyright: ignore[reportPrivateUsage]
+    sub, _ = await _consumer(js, stream, [*subjects, mark], True)
     found: dict[str, Last] = {}
-    quiet_s = 0.0
+    number = 1
     try:
-        while True:
-            try:
-                msg = await sub.next_msg(timeout=QUIET_S)
-            except BusTimeout:
-                quiet_s += QUIET_S
-                if mark in found and not json.loads((await nc.request(about, timeout=TIMEOUT_S)).data)["num_pending"]:
-                    return found
-                if quiet_s >= TIMEOUT_S:
-                    raise
-                continue
-            quiet_s = 0.0
+        while (msg := await _numbered(sub, number)).subject != mark:
             found[msg.subject] = _read(msg)
-            if mark in found and not msg.metadata.num_pending:
-                return found
+            number += 1
     finally:
         await sub.unsubscribe()
+    return found
 
 
 async def read_entries(
