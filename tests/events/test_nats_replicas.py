@@ -671,3 +671,77 @@ def test_measure_the_restore_of_an_exported_set(tmp_path: Path, copies: int) -> 
     assert found == held
     assert revision == 1502
     assert count == copies
+
+
+@pytest.mark.timeout(800)
+@pytest.mark.parametrize(
+    ("case", "shapes", "limit"),
+    [
+        ("first", ((83123, 1404, 4529, 64), (11629, 894, 11629, 64)), ""),
+        ("versions", ((1123344, 190, 633768, 64),), ""),
+        ("events", ((994040, 1274, 17644, -1),), ""),
+        ("events-limited", ((994040, 1274, 17644, -1),), "2GiB"),
+    ],
+)
+def test_measure_the_highest_memory_while_one_large_stream_is_copied(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    shapes: tuple[tuple[int, int, int, int], ...],
+    limit: str,
+) -> None:
+    if limit:
+        monkeypatch.setenv("GOMEMLIMIT", limit)
+    lines: list[str] = []
+
+    async def work(urls: list[str]) -> None:
+        pids = _pids(tmp_path)
+        client = await nats_py.connect(urls[0], pending_size=64 << 20)
+        js = client.jetstream(timeout=60)
+
+        def told(step: str) -> None:
+            lines.append(f"{step}: {[_resident(pids[url]) for url in urls]} MiB")
+
+        for index, (messages, size, subjects, kept) in enumerate(shapes):
+            name = f"P{index:02}"
+            await js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=1, max_msgs_per_subject=kept)
+            for number in range(messages):
+                await client.publish(f"{name}.{number % subjects:040}", b"x" * max(1, size - 110))
+                if number % 2000 == 0:
+                    await js.publish(f"{name}.synced", b"")
+            await js.publish(f"{name}.last", b"")
+        told("filled")
+        await asyncio.sleep(20)
+        told("rested")
+        highest = dict.fromkeys(urls, 0)
+        done = asyncio.Event()
+
+        async def watch() -> None:
+            while not done.is_set():
+                for url in urls:
+                    highest[url] = max(highest[url], _resident(pids[url]))
+                await asyncio.sleep(0.05)
+
+        watcher = asyncio.create_task(watch())
+        for index in range(len(shapes)):
+            name = f"P{index:02}"
+            info = await js.stream_info(name)
+            began = time.monotonic()
+            await js.update_stream(config=replace(info.config, num_replicas=COUNT))
+            took = await _until_current(client, name, 400)
+            now = (await js.stream_info(name)).state
+            assert (now.messages, now.last_seq) == (info.state.messages, info.state.last_seq)
+            lines.append(f"{info.state.bytes >> 20} MiB current after {time.monotonic() - began:.1f} s ({took:.1f})")
+        await asyncio.sleep(5)
+        done.set()
+        await watcher
+        lines.append(f"highest {list(highest.values())} MiB")
+        await asyncio.sleep(40)
+        told("rested after")
+        await client.close()
+
+    try:
+        with nats_server.cluster(tmp_path) as urls:
+            asyncio.run(work(urls))
+    finally:
+        warnings.warn(f"COPIES peak {case} | " + " | ".join(lines), stacklevel=1)
