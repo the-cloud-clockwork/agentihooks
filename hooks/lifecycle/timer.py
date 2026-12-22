@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hooks.compat import real_home
 
@@ -106,7 +106,7 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
     return f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
 
 
-def sweep(event: dict, delivery_id: str, state: "StateStore") -> None:
+def sweep(event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
     from scripts.scheduler.slots import first_delivery
 
     if not first_delivery(state, event, delivery_id):
