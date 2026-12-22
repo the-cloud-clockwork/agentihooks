@@ -10,9 +10,9 @@ from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.scheduler import service, slots
 from scripts.scheduler.core import Scheduler
-from tests.scheduler.deliveries import pending
 
 pytestmark = pytest.mark.unit
+STARTED: list[str] = []
 
 
 @pytest.fixture
@@ -22,19 +22,14 @@ def state():
     bus.close()
 
 
-def _first(state, event, delivery):
-    return slots.first_delivery(state, "owner", delivery, event)
-
-
 def test_interleaved_deliveries_keep_their_history(state):
-    one, other = pending(state, "one"), pending(state, "other")
-    assert _first(state, *one) is True
-    assert _first(state, *other) is True
-    assert _first(state, *one) is False
+    assert slots.first_delivery(state, "owner", "A") is True
+    assert slots.first_delivery(state, "owner", "B") is True
+    assert slots.first_delivery(state, "owner", "A") is False
+    assert slots.first_delivery(state, "other", "A") is True
 
 
 def test_distinct_concurrent_deliveries_are_not_acknowledged_without_delivery(state, monkeypatch):
-    deliveries = [pending(state, "one"), pending(state, "other")]
     barrier = Barrier(2)
     create = state.create
 
@@ -44,38 +39,51 @@ def test_distinct_concurrent_deliveries_are_not_acknowledged_without_delivery(st
 
     monkeypatch.setattr(state, "create", together)
     with ThreadPoolExecutor(2) as workers:
-        results = list(workers.map(lambda delivery: _first(state, *delivery), deliveries))
+        results = list(workers.map(lambda delivery: slots.first_delivery(state, "owner", delivery), ["A", "B"]))
     assert results == [True, True]
 
 
-def _marked(delivery):
+def test_a_delivery_is_kept_under_its_hashed_owner_and_id(state):
     import hashlib
 
-    return "delivered." + hashlib.sha256(json.dumps(["owner", delivery]).encode()).hexdigest()
-
-
-def test_a_delivery_is_kept_under_its_hashed_owner_and_id(state):
-    event, delivery = pending(state, "one")
-    assert _first(state, event, delivery) is True
-    assert state.get(_marked(delivery)).value == delivery.encode()
+    assert slots.first_delivery(state, "owner", "A") is True
+    key = "delivered." + hashlib.sha256(json.dumps(["owner", "A"]).encode()).hexdigest()
+    assert state.get(key).value == b"A"
 
 
 def test_a_delivery_key_holding_another_id_is_refused(state):
+    import hashlib
+
     from scripts.events.bus import StateConflict
 
-    event, delivery = pending(state, "one")
-    state.create(_marked(delivery), b"B")
+    key = "delivered." + hashlib.sha256(json.dumps(["owner", "A"]).encode()).hexdigest()
+    state.create(key, b"B")
     with pytest.raises(StateConflict):
-        _first(state, event, delivery)
+        slots.first_delivery(state, "owner", "A")
+
+
+def record_start(event, delivery_id, state):
+    STARTED.append(event["payload"])
 
 
 @pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
 def test_a_mark_in_the_pending_row_keeps_a_delivery_from_running_again(state):
-    event, delivery = pending(state, "one")
+    STARTED.clear()
     scheduler = Scheduler(state, machine="proof")
-    scheduler.update(event["id"], lambda entry: entry["pending"].update(started=[delivery]))
-    assert _first(state, event, delivery) is False
-    assert state.get(_marked(delivery)) is None
+    entry = scheduler.interval(owner="owner", payload="sweep", every=60, now=0)
+    entry.timeout.connect(record_start)
+    entry.start(now=0)
+    scheduler.change(lambda document: Scheduler._claim(document, 60))
+    pending = entry.record["pending"]
+    started = [f"{pending['id']}:{pending['slots'][0]['id']}"]
+    scheduler.update(entry.id, lambda current: current["pending"].update(started=started))
+
+    scheduler.run_due(now=61)
+    assert STARTED == []
+    assert entry.state == "active" and "pending" not in entry.record
+
+    scheduler.run_due(now=180)
+    assert STARTED == ["sweep"]
 
 
 def test_legacy_schedules_preserve_pending_delivery_and_retirement(state, monkeypatch):
