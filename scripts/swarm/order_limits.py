@@ -254,12 +254,19 @@ def sentences(text: str) -> list[list[str]]:
 
 
 def quoted(typed: list[str], start: int, end: int) -> bool:
-    """Whether a quotation that opens at or right before start closes at end: then he speaks of the words."""
-    opened = any(word[0] in QUOTES for word in typed[max(start - 2, 0) : start + 1])
-    return opened and typed[end - 1].rstrip(".,;:!?")[-1:] in tuple(QUOTES)
+    """Whether a time stands alone in quotation marks, its number included: then he speaks of the words. An order he
+    quotes for others, as in tell them "finish it in 2 hours", is not one."""
+    numbered = start > 0 and number(plain(typed[start - 1])) is not None and typed[start - 1][0] in QUOTES
+    return (numbered or typed[start][0] in QUOTES) and typed[end - 1].rstrip(".,;:!?")[-1:] in tuple(QUOTES)
 
 
-def meant(tokens: list[str], start: int, end: int) -> bool:
+def paused(typed: list[str], start: int) -> int:
+    """The index after the last comma, colon or lone dash before start: what he says there is a thought of its own."""
+    pauses = [at + 1 for at in range(start) if typed[at].endswith((",", ":")) or typed[at] in ("-", "--")]
+    return max(pauses, default=0)
+
+
+def meant(tokens: list[str], start: int, end: int, pause: int) -> bool:
     """Whether a duration sets a limit: next and time he gave always do, hurry unless he denies it, have when he, you,
     we or his agents have the time, and every other one unless the words around it describe."""
     leads = tokens[start:end]
@@ -270,15 +277,15 @@ def meant(tokens: list[str], start: int, end: int) -> bool:
     if tokens[start] in HAVE:
         owners = ADDRESSED.intersection(tokens[max(start - 3, 0) : start])
         return not WITHIN.intersection(leads) and (tokens[start] in YOURS or bool(owners))
-    return not described(tokens, start, end)
+    return not described(tokens, start, end, pause)
 
 
-def described(tokens: list[str], start: int, end: int) -> bool:
-    """Whether the words before a duration say how a thing behaves, as in it goes to the archive in 8 hours, and none
-    near it orders work: want, need, must, has to, or the thing to do right before the time, as in fix it. In doubt a
-    duration is a limit, because one command drops a wrong one and a lost one starts no timer."""
+def described(tokens: list[str], start: int, end: int, pause: int) -> bool:
+    """Whether the words between the last pause and a duration say how a thing behaves, as in it goes to the archive in
+    8 hours, and none near it orders work: want, need, must, has to, or the thing to do right before the time, as in
+    fix it. In doubt a duration is a limit, because one command drops a wrong one and a lost one starts no timer."""
     before = tokens[max(start - NEAR, 0) : start]
-    if not DESCRIBES.intersection(before):
+    if not DESCRIBES.intersection(tokens[max(start - NEAR, pause) : start]):
         return False
     around = [*before, *tokens[end : end + NEAR]]
     owed = any(first in OWED and then == "to" for first, then in zip(around, around[1:]))
@@ -296,7 +303,7 @@ def caught(words: str, now: datetime) -> Limit | None:
                 found = by_duration(tokens, at, now)
                 if found is None or quoted(typed, found[1], found[2]):
                     continue
-                if not meant(tokens, found[1], found[2]):
+                if not meant(tokens, found[1], found[2], paused(typed, found[1])):
                     continue
             return Limit(found[0].astimezone(UTC), " ".join(typed[found[1] : found[2]]).strip(EDGES))
     return None
