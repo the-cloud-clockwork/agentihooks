@@ -336,6 +336,14 @@ def _resident(pid: int) -> int:
     return int(next(line for line in lines if line.startswith("VmRSS")).split()[1]) // MEBI
 
 
+def _lost(root: Path, pids: list[int], numbers: list[int]) -> None:
+    for pid in pids:
+        os.kill(pid, signal.SIGKILL)
+    time.sleep(10)
+    for number in numbers:
+        shutil.rmtree(root / f"store-{number}")
+
+
 async def _raw(client: Any, name: str) -> dict[str, Any]:
     try:
         return json.loads((await client.request(f"$JS.API.STREAM.INFO.{name}", b"", timeout=5)).data)
@@ -749,7 +757,8 @@ def test_measure_the_highest_memory_while_one_large_stream_is_copied(
 
 @pytest.mark.timeout(400)
 @pytest.mark.parametrize("survivor", [0, 1, 2])
-def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int) -> None:
+@pytest.mark.parametrize("round_", [1, 2])
+def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int, round_: int) -> None:
     lines: list[str] = []
     names = [f"KEPT{index}" for index in range(8)]
     each = 2000
@@ -774,6 +783,14 @@ def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int) 
             await _until_current(client, name)
         await client.close()
 
+    async def whole(url: str) -> None:
+        client = await nats_py.connect(url)
+        js = client.jetstream(timeout=10)
+        for name in names:
+            await _until_current(client, name)
+            assert len(await _payloads(js, name)) == each, name
+        await client.close()
+
     def started(number: int) -> subprocess.Popen[bytes]:
         config = str(tmp_path / f"server-{number}.conf")
         return subprocess.Popen(
@@ -787,23 +804,14 @@ def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int) 
             lines.append(f"before {asyncio.run(counted(urls[survivor]))}")
             gone = [number for number in range(COUNT) if number != survivor]
             pids = _pids(tmp_path)
-            for number in gone:
-                os.kill(pids[urls[number]], signal.SIGKILL)
-            time.sleep(10)
+            _lost(tmp_path, [pids[urls[number]] for number in gone], gone)
             lines.append(f"one left {asyncio.run(counted(urls[survivor]))}")
-            shutil.copytree(tmp_path / f"store-{survivor}", tmp_path / "copy")
             for number in gone:
-                shutil.rmtree(tmp_path / f"store-{number}")
-            back = [started(number) for number in gone]
-            for waited in (15, 45):
-                time.sleep(waited)
-                lines.append(f"both back empty, after {waited} s more {asyncio.run(counted(urls[survivor]))}")
-        for process in back:
-            process.terminate()
-            process.wait(20)
-        with nats_server.running(tmp_path / "copy") as url:
-            time.sleep(3)
-            lines.append(f"the survivor's copied disk alone {asyncio.run(counted(url))}")
+                back.append(started(number))
+                time.sleep(25)
+                lines.append(f"server {number} back empty, 25 s later {asyncio.run(counted(urls[survivor]))}")
+            asyncio.run(whole(urls[survivor]))
+            lines.append("all three current, every message read back")
     finally:
         for process in back:
             process.kill()
