@@ -213,8 +213,8 @@ def view(workflows: Mapping[str, Workflow], policy: dict[str, Any]) -> dict[str,
 
 
 def calls(trigger: Mapping[Any, Any]) -> bool:
-    """Say whether the workflow calls the jobs file."""
-    return any(job.get("uses") in (DEV_CALL, OWN_CALL) for job in _jobs(trigger).values())
+    """Say whether the workflow calls the jobs file, however it spells the path."""
+    return any(Path(str(job.get("uses")).partition("@")[0]).name == JOBS for job in _jobs(trigger).values())
 
 
 def problems(workflows: Mapping[str, Workflow]) -> list[str]:
@@ -240,6 +240,8 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
                 found.append(f"{file}/{name}: a job takes its runner from its own file's admission output alone")
     if JOBS in workflows and set(_events(workflows[JOBS])) != {"workflow_call"}:
         found.append(f"{JOBS}: the jobs file runs only when it is called")
+    if set(workflows.get(JOBS, {})) - {"name", "on", True, "permissions", "jobs"}:
+        found.append(f"{JOBS}: the jobs file sets only its name, its call, its permissions and its jobs")
     return found + _trigger_problems(workflows)
 
 
@@ -272,11 +274,10 @@ def load(root: Path, file: str = TRIGGER) -> Workflow:
 
     folder = root / FOLDER
     policy = folder / "trusted-actors.json"
-    if not policy.is_file():
-        return yaml.safe_load((folder / file).read_text())
-    workflows: dict[str, Workflow] = {
-        path.name: yaml.safe_load(path.read_text()) or {} for path in sorted(folder.glob("*.y*ml"))
-    }
+    paths = [folder / file, *([folder / JOBS] if file == TRIGGER and (folder / JOBS).is_file() else [])]
+    workflows: dict[str, Workflow] = {path.name: yaml.safe_load(path.read_text()) for path in paths}
+    if len(paths) == 1 and ADMISSION not in _jobs(workflows[file]):
+        return workflows[file]
     return view(workflows, json.loads(policy.read_text()))[file]
 
 

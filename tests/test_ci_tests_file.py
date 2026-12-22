@@ -178,6 +178,15 @@ def _wider(split: dict[str, Any]) -> None:
     split["test.yml"]["jobs"]["tests"]["permissions"] = "write-all"
 
 
+def _spelled(split: dict[str, Any]) -> None:
+    calls = {"uses": "./.github/workflows/./tests-jobs.yml", "permissions": "write-all"}
+    split["test.yml"]["jobs"] = {"tests": calls}
+
+
+def _lane(split: dict[str, Any]) -> None:
+    split["tests-jobs.yml"]["concurrency"] = "x"
+
+
 def _secrets(split: dict[str, Any]) -> None:
     split["test.yml"]["jobs"]["tests"]["secrets"] = "inherit"
 
@@ -208,6 +217,8 @@ PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read
         (_gate, REVIEWED),
         (_choice, REVIEWED),
         (_wider, REVIEWED),
+        (_spelled, REVIEWED),
+        (_lane, "tests-jobs.yml: the jobs file sets only its name, its call, its permissions and its jobs"),
         (_secrets, "test.yml: no reviewed form hands the called file its secrets"),
         (_token, PLAIN),
         (_environment, PLAIN),
@@ -256,7 +267,7 @@ def _row(name: str, conclusion: str | None = "success") -> Job:
 
 
 def _read(rows: list[Job], *called: dict[str, str]) -> list[tuple[str, str | None]]:
-    found = ci_jobs.logical(rows, lambda: {"referenced_workflows": list(called)})
+    found = ci_jobs.logical(rows, lambda: {"path": ci_jobs.TESTS_WORKFLOW, "referenced_workflows": list(called)})
     return sorted((str(row["name"]), row["conclusion"]) for row in found)
 
 
@@ -300,6 +311,11 @@ def test_the_same_names_in_a_run_that_never_called_the_file_stay_as_they_are(rec
     assert _read(CALLED, record) == sorted((str(row["name"]), row["conclusion"]) for row in CALLED)
 
 
+def test_another_workflow_that_calls_the_jobs_file_is_no_tests_run() -> None:
+    run = {"path": ".github/workflows/other.yml", "referenced_workflows": [OWN]}
+    assert ci_jobs.logical(CALLED, lambda: run) == CALLED
+
+
 @pytest.mark.parametrize("extra", [_row("tests / unit (3.12, 1)", "failure"), _row("unit (3.12, 1)", "failure")])
 def test_a_job_listed_twice_never_reads_as_one(extra: Job) -> None:
     rows = [*CALLED, extra]
@@ -330,7 +346,13 @@ def test_the_promotion_scripts_read_the_called_file_alike() -> None:
         "Promise.all(runs.flatMap(run => cases.map(jobs => logicalJobs(jobs, async () => run))))"
         ".then(found => console.log(JSON.stringify(found)));"
     )
-    runs = [{"referenced_workflows": [record]} for record in (DEV, OWN, {**DEV, "ref": "refs/tags/dev"})]
+    path = ci_jobs.TESTS_WORKFLOW
+    runs = [
+        {"path": path, "referenced_workflows": [DEV]},
+        {"path": path, "referenced_workflows": [OWN]},
+        {"path": path, "referenced_workflows": [{**DEV, "ref": "refs/tags/dev"}]},
+        {"path": ".github/workflows/other.yml", "referenced_workflows": [OWN]},
+    ]
     body = json.dumps({"cases": cases, "runs": runs})
     done = subprocess.run(["node", "-e", script], input=body, capture_output=True, text=True, check=True)
     assert json.loads(done.stdout) == [ci_jobs.logical(rows, lambda run=run: run) for run in runs for rows in cases]
