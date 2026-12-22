@@ -1,6 +1,10 @@
+import os
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,10 +16,24 @@ from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_layout, record_store
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
+from scripts.swarm import store
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 MANY = 1500
+ROOT = Path(__file__).resolve().parents[2]
+OPENED_WITHOUT_NATS = """
+import sys
+sys.modules["nats"] = None
+import redis
+from scripts.swarm import store
+try:
+    client = store._pooled_client(redis.Redis.from_url, "redis://127.0.0.1:1/0", 0)
+except ModuleNotFoundError as error:
+    print(type(error).__name__)
+else:
+    print(type(client).__name__, "scripts.inbox.record_client" in sys.modules)
+"""
 
 
 @pytest.fixture(scope="module")
@@ -62,10 +80,25 @@ class Plain(dict[str, str]):
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_the_client_is_plain_redis_while_the_setting_is_off() -> None:
+@pytest.mark.parametrize(
+    ("setting", "answer"),
+    [(None, "Redis False"), ("redis", "Redis False"), ("records", "ModuleNotFoundError")],
+)
+def test_the_client_is_plain_redis_while_the_setting_is_off(setting: str | None, answer: str) -> None:
+    environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
+    environ |= {"AGENTIHOOKS_SWARM_STORE": setting} if setting else {}
+    found = subprocess.run(
+        [sys.executable, "-c", OPENED_WITHOUT_NATS], cwd=ROOT, env=environ, capture_output=True, text=True, check=True
+    )
+    assert found.stdout.strip() == answer
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_client_follows_the_gate_while_the_setting_is_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records")
     redis = Recorder()
-    assert record_client.opened(redis, {}) is redis
-    assert record_client.opened(redis, {record_client.SETTING: "redis"}) is redis
+    client = store._pooled_client(lambda url, **options: redis, "redis://follows-the-gate", 0)
+    assert isinstance(client, StoreClient) and client.base is redis
 
 
 @pytest.mark.feature("swarm-record-store")

@@ -7,10 +7,9 @@ no transaction is ever split. A gate that says held makes every command wait whi
 
 import contextlib
 import fnmatch
-import os
 import secrets
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from importlib import import_module
@@ -22,8 +21,6 @@ from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseE
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore
 
-SETTING = "AGENTIHOOKS_SWARM_STORE"
-RECORDS = "records"
 BUCKET = "swarm-records"
 GATE = "_gate"
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
@@ -59,19 +56,13 @@ def step[T](client: Any, body: Callable[[Commands], T], script: Script) -> T:
     return client.eval(script.text, len(script.keys), *script.keys, *script.args)
 
 
-def opened(redis: Any, environ: Mapping[str, str] | None = None) -> Any:
-    """redis itself while the setting is off, else the client that follows the gate over it."""
-    chosen = (os.environ if environ is None else environ).get(SETTING)
-    return StoreClient(redis, open_records) if chosen == RECORDS else redis
-
-
 def open_records() -> Answering:
     """The store's bucket, over the one connection this process keeps to its root bus."""
     from scripts.events.config import BusConfig
 
     config = BusConfig.from_environ()
     if config.backend != "nats":
-        raise RedisConnectionError(f"{SETTING} is {RECORDS} and this process has no NATS settings")
+        raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
     state: Any = import_module("scripts.events.state")
     return Answering(state._root(replace(config, scoped=False)), BUCKET)
 
