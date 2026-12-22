@@ -50,7 +50,7 @@ def records(client: Any, hive_id: str) -> StateStore:
     return _chosen(RECORDS, RedisStateStore(client, f"hive-{hive_id}"))
 
 
-def credentials(client, prefix: str) -> StateStore:
+def credentials(client: Any, prefix: str) -> StateStore:
     return _chosen(CREDENTIALS, RedisStateStore(client, "credentials", prefix))
 
 
@@ -61,7 +61,9 @@ def read(store: StateStore, key: str, legacy: Callable[[], object] = lambda: Non
     return json.loads(entry.value) if entry.value else None
 
 
-def amend(store: StateStore, key: str, change: Callable, legacy: Callable[[], object] = lambda: None):
+def amend(
+    store: StateStore, key: str, change: Callable[[Any], Any], legacy: Callable[[], object] = lambda: None
+) -> Any:
     """Writes change(current) at the revision it read, retrying on a race; KEEP writes nothing, None removes."""
     held = both_stores.authority(store)
     for _ in range(TRIES):
@@ -74,8 +76,6 @@ def amend(store: StateStore, key: str, change: Callable, legacy: Callable[[], ob
         if changed is KEEP:
             return current
         if changed is None and current is None:
-            if isinstance(store, both_stores.BothStores):
-                store.follow(key)
             return None
         value = b"" if changed is None else json.dumps(changed).encode()
         try:

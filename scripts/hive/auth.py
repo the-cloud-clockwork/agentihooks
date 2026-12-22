@@ -180,7 +180,7 @@ def _refused(exc: BaseException, what: str) -> StoreRefused:
     return StoreRefused(f"{source} refused {what}", str(exc))
 
 
-def member(client, member_id: str) -> dict | None:
+def member(client: Any, member_id: str) -> dict[str, Any] | None:
     return _member(client, _store(client), member_id)
 
 
@@ -625,6 +625,8 @@ def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None)
         redis_acl.drop(redis, f"hive-{member_id}")
         redis_acl.save(redis)
         hive_state.amend(store, f"holder.{member_id}", lambda _: None)
+        if isinstance(store, both_stores.BothStores):
+            store.finish(f"ledger.{digest}", f"holder.{member_id}")
         hive_state.amend(store, f"member.{member_id}", lambda _: None, _legacy(redis, _legacy_member(member_id)))
     except _refusals() as exc:
         raise HiveError(
