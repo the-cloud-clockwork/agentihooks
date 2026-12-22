@@ -48,6 +48,7 @@ ENDING = "ending"
 CLOSED_LIFE_S = DEFAULT_TTL_MS // 1000
 OPEN_LIFE_S = 10 * 365 * 86_400
 SWEEP_ROWS = 1000
+SWEEP_EVERY_MS = 600_000
 SWEEP_RETRY_MS = 3_600_000
 
 
@@ -344,16 +345,19 @@ class InboxStore:
         rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
         return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
 
-    def _sweep_ended(self, due: list[str], now: int) -> None:
+    def _sweep_ended(self, now: int) -> None:
         """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
-        looked at again after SWEEP_RETRY_MS."""
+        looked at again after SWEEP_RETRY_MS. The next sweep waits SWEEP_EVERY_MS, unless this one took a full page."""
         index = self.key(ENDING)
+        due: list[str] = self.redis.zrangebyscore(index, "-inf", now, start=0, num=SWEEP_ROWS)
         owners = {item_id: address for item_id, _, address in (member.partition("\n") for member in due)}
         ended = {_ending(item_id, owners[item_id]) for item_id in self._drop_missing(owners)}
         if ended:
             self.redis.zrem(index, *ended)
         if kept := {member: now + SWEEP_RETRY_MS for member in due if member not in ended}:
             self.redis.zadd(index, kept, xx=True)
+        if len(due) < SWEEP_ROWS:
+            self.redis.set(self.key(ENDING, "after"), now + SWEEP_EVERY_MS)
 
     def get(self, item_id: str) -> Item:
         return _item(self.redis.hgetall(self.key("item", item_id)), item_id)
@@ -1190,10 +1194,10 @@ class InboxStore:
         with self.redis.pipeline() as pipe:
             pipe.exists(self.key("delivered", "built"))
             pipe.zrangebyscore(self.key("delivered"), "-inf", cutoff)
-            pipe.zrangebyscore(self.key(ENDING), "-inf", now, start=0, num=SWEEP_ROWS)
-            built, stale, ended = pipe.execute()
-        if ended:
-            self._sweep_ended(ended, now)
+            pipe.get(self.key(ENDING, "after"))
+            built, stale, after = pipe.execute()
+        if now >= int(after or 0):
+            self._sweep_ended(now)
         if not built:
             self._build_delivered(cutoff)
         moved = [item for item_id in stale if (item := self.requeue(item_id, REDELIVERER, REDELIVERED, cutoff))]

@@ -1,7 +1,7 @@
 import pytest
 
 import hooks.context.inbox_delivery as delivery
-from scripts.inbox.store import InboxError, InboxStore
+from scripts.inbox.store import InboxError, InboxStore, now_ms
 
 
 class CountingRedis:
@@ -71,7 +71,7 @@ def test_delivery_reads_only_the_pending_set_with_a_thousand_closed_items(redis,
     counting = CountingRedis(redis)
     store = InboxStore(counting)
     store.pending_items("bob")
-    store.redeliver(0, 0)
+    store.redeliver(now_ms(), 0)
     monkeypatch.setattr(delivery, "connect", lambda environ=None: store)
     counting.calls.clear()
 

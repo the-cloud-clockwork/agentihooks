@@ -1,10 +1,21 @@
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from scripts.hive import auth
 from scripts.inbox import closed_life, relay
-from scripts.inbox.store import CLOSED_LIFE_S, ENDING, ITEM_KEYS, DuplicateItem, Gone, InboxStore, now_ms
+from scripts.inbox import store as inbox_store
+from scripts.inbox.store import (
+    CLOSED_LIFE_S,
+    ENDING,
+    ITEM_KEYS,
+    SWEEP_EVERY_MS,
+    DuplicateItem,
+    Gone,
+    InboxStore,
+    now_ms,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -86,6 +97,51 @@ def test_the_sweep_keeps_an_item_that_still_has_a_record(store: InboxStore) -> N
     store.redeliver(after_life(), WINDOW)
     assert store.redis.zrange(store.key("address", "bob"), 0, -1) == [item_id]
     assert store.redis.zscore(store.key(ENDING), f"{item_id}\nbob") > after_life()
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_pass_within_ten_minutes_of_a_sweep_reads_no_ending_index(store: InboxStore) -> None:
+    from redis.exceptions import ResponseError
+
+    swept_at = now_ms()
+    store.redeliver(swept_at, WINDOW)
+    item = store.send("alice", "bob", "never confirmed")
+    store.deliver(item.id, "bob")
+    store.redis.set(store.key(ENDING), "a read of this as an index is refused")
+    before_the_end = swept_at + SWEEP_EVERY_MS - 1
+    assert [moved.id for moved in store.redeliver(before_the_end, WINDOW)] == [item.id]
+    with pytest.raises(ResponseError):
+        store.redeliver(before_the_end + 1, WINDOW)
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_sweep_that_took_a_full_page_goes_on_in_the_next_pass(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inbox_store, "SWEEP_ROWS", 2)
+    ended(store, *(close(store) for _ in range(3)))
+    at = after_life()
+    left: list[int] = []
+    for later in (0, 1):
+        store.redeliver(at + later, WINDOW)
+        left.append(store.redis.zcard(store.key("address", "bob")))
+    assert left == [1, 0]
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_sweep_that_failed_is_tried_again_in_the_next_pass(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    ended(store, close(store))
+    at = after_life()
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_drop_missing", Mock(side_effect=RedisConnectionError("cut off")))
+        with pytest.raises(RedisConnectionError):
+            store.redeliver(at, WINDOW)
+    store.redeliver(at + 1, WINDOW)
+    assert store.redis.zcard(store.key("address", "bob")) == 0
 
 
 @pytest.mark.feature("inbox-closed-life")
