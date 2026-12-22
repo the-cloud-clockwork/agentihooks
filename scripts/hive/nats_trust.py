@@ -144,10 +144,10 @@ def retire(
 
 def end_moved(redis: "Redis", swarm: nkey.KeyPair, moved: Sequence[str]) -> list[str]:
     """Revoke the login each moved user had in the swarm account; its record holds the new one and stays."""
-    now, lines = int(time.time()), list[str]()
+    lines = list[str]()
     for name in moved:
         user = service_user(swarm, name).public
-        redis.hsetnx(nats_grant.REVOKED, user, now)
+        redis.hsetnx(nats_grant.REVOKED, user, int(time.time()))
         lines.append(f"{name}: revoked its earlier login {user} in the swarm account")
     return lines
 
