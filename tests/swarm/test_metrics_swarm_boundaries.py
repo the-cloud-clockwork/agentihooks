@@ -260,7 +260,16 @@ def test_all_row_families_enter_the_outbox_and_replay_without_loss(box, tmp_path
     for row in old:
         store.redis.rpush(store.key(SLUG, "history"), json.dumps(row))
     store.put_agent(SLUG, AgentRecord(**{**AGENT, "execution_id": ""}))
-    transfer = {"id": "transfer", "at": NOW, "predecessor": "worker", "task": "t", "reason": "recycle"}
+    transfer = {
+        "id": "transfer",
+        "at": NOW,
+        "predecessor": "worker",
+        "successor": "",
+        "seat": f"eng-1@{SLUG}",
+        "task": "t",
+        "reason": "recycle",
+        "binding": {"state": "pending"},
+    }
     store.redis.hset(store.key(SLUG, "transfers"), "transfer", json.dumps(transfer))
     quota = {
         "configured": {"eng": 4},

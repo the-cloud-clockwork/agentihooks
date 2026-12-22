@@ -189,3 +189,14 @@ def test_a_live_agent_an_older_release_seated_is_swept_once_it_is_gone(store: Re
     store.drop_agent("sw", agent.name)
     exits.sweep(inbox, "sw", store, dict)
     assert store.seats.exit_of(agent.name)["reason"] == "exited"
+
+
+@pytest.mark.feature("tick-pass-reads-by-index")
+def test_a_restore_builds_the_transfer_indexes_the_snapshot_left_out(store: RedisStore) -> None:
+    row = handed(store, "sw-eng-1", "t1", 1)
+    state = store.export("sw")
+    assert [key for key in state["keys"] if key.endswith(":transfers")] == [store.key("sw", "transfers")]
+    store.redis.flushall()
+    store.restore("sw", json.loads(json.dumps(state)))
+    assert transfers.latest_for_seat(store, "sw", "t1", "eng-1@sw") == row
+    assert store.seats.unsettled_seats("sw") is None
