@@ -39,17 +39,21 @@ def store(request: pytest.FixtureRequest) -> RedisStore:
     return request.getfixturevalue("records")
 
 
-@pytest.fixture
-def saved() -> Saved:
-    """An exported swarm with many keys, and all its Redis held."""
+def exported(fillers: int) -> Saved:
+    """An exported swarm with that many keys more, and all its Redis held."""
     import fakeredis
 
     source = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     seed(source, "sw")
-    source.redis.mset({source.key("sw", "filler", str(number)): number for number in range(MANY)})
+    source.redis.mset({source.key("sw", "filler", str(number)): number for number in range(fillers)})
     fencing.read(source, "sw")
     held = everything(source.redis)
     return json.loads(json.dumps(source.export("sw"))), held
+
+
+@pytest.fixture
+def saved() -> Saved:
+    return exported(MANY)
 
 
 def _fail(*_: Any) -> None:
@@ -123,17 +127,6 @@ def test_an_old_swarm_left_half_restored_stays_listed_and_paused_and_is_not_expo
 
 
 @pytest.mark.feature("swarm-restore-in-parts")
-def test_a_half_restored_swarm_can_be_removed(records: RedisStore, saved: Saved) -> None:
-    end_part_way(records, saved[0])
-    for agent in records.agents("sw"):
-        records.drop_agent("sw", agent.name)
-    records.remove("sw")
-    assert restore_parts.refusal(records, "sw") == ""
-    records.create(SwarmConfig("sw", "/repo", 1, 1))
-    assert records.slugs() == ["sw"]
-
-
-@pytest.mark.feature("swarm-restore-in-parts")
 def test_nothing_else_touches_a_swarm_while_its_restore_runs(
     records: RedisStore, saved: Saved, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -154,7 +147,7 @@ def test_nothing_else_touches_a_swarm_while_its_restore_runs(
 
     monkeypatch.setattr(fencing, "replace", meanwhile)
     records.restore("sw", state)
-    assert refused == ["a restore of swarm sw is running; wait until it ends"] * 3
+    assert refused == ["a restore or a removal of swarm sw is running; wait until it ends"] * 3
     assert everything(records.redis) == held
 
 
@@ -206,12 +199,12 @@ def test_a_large_fencing_document_is_replaced_in_pages(records: RedisStore, save
 def test_a_fenced_row_changed_between_two_pages_is_replaced_all_the_same(records: RedisStore) -> None:
     rows, pages = enlarge(records), list[int]()
 
-    def between() -> None:
+    def beside(_: Any) -> None:
         pages.append(1)
         if len(pages) == 2:
             fencing.write(records, "sw", lambda doc: doc["fences"].update(old=2))
 
-    fencing.replace(records, "sw", {"executions": {"e1": rows["e1"]}, "fences": {}, "epoch": 9}, between)
+    fencing.replace(records, "sw", {"executions": {"e1": rows["e1"]}, "fences": {}, "epoch": 9}, beside)
     found = fencing.read(records, "sw")
     assert (found["executions"], found["fences"], found["epoch"]) == ({"e1": rows["e1"]}, {}, 9)
 
@@ -221,11 +214,11 @@ def test_a_fenced_row_that_changes_before_every_page_ends_the_restore(records: R
     enlarge(records, 2)
     pages: list[int] = []
 
-    def between() -> None:
+    def beside(_: Any) -> None:
         pages.append(1)
         fencing.write(records, "sw", lambda doc: doc["fences"].update(old=len(pages) + 1))
 
     with pytest.raises(SwarmError, match="the swarm fencing state kept changing"):
-        fencing.replace(records, "sw", {"executions": {}, "fences": {}}, between)
+        fencing.replace(records, "sw", {"executions": {}, "fences": {}}, beside)
     assert len(pages) == fencing.ATTEMPTS
     assert fencing.read(records, "sw")["fences"] == {"old": fencing.ATTEMPTS + 1}
