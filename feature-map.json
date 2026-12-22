@@ -18820,7 +18820,7 @@
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
-      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
+      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, superseded, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
       "seam": "Scheduler.tick over persisted grade identity and ancestry, exact job ownership and Queue pending, lease, retry and reap boundaries",
       "tests": [
         "tests/ci_lab/test_scheduler_obsolete_merged.py::test_registered_newer_development_grade_retires_merged_pending_work",
