@@ -1,13 +1,21 @@
+import fcntl
 import hashlib
+import json
+import os
 import socket
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
 from redis.exceptions import RedisError
 
+from hooks import config as hooks_config
 from scripts import master_claude_login as login
 from scripts.inbox import store
+
+WARN_MS = 3 * 24 * 3600 * 1000
+WARNING = "expiry-warning.json"
 
 
 def _slot(environ: Mapping[str, str]) -> int | None:
@@ -50,3 +58,72 @@ def notify(environ: Mapping[str, str]) -> None:
         pass
     except (OSError, RedisError, store.InboxError):
         print("[agenti] master login expiry alert could not be delivered", file=sys.stderr)
+
+
+def _record(path: Path, key: str) -> dict[str, object]:
+    try:
+        found: dict[str, object] = json.loads(path.read_text())
+    except (OSError, ValueError):
+        found = {}
+    return found if found.get("key") == key else {"key": key, "item": False, "mail": False}
+
+
+def _item(text: str, key: str, environ: Mapping[str, str]) -> bool:
+    from scripts.swarm_v2 import front_door, slave_seats
+    from scripts.swarm_v2.masters_channel import SWARM
+
+    swarm = environ["AGENTIHOOKS_SWARM"]
+    identity = repr((socket.gethostname(), key))
+    try:
+        store.connect(environ).send(
+            SWARM,
+            slave_seats.slave_seat_address(swarm, front_door.seat(swarm)),
+            text,
+            item_id="login-warning-" + hashlib.sha256(identity.encode()).hexdigest(),
+        )
+    except store.DuplicateItem:
+        return True
+    except (OSError, RedisError, store.InboxError) as exc:
+        print(f"[agenti] master login warning not delivered: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _mail(text: str, key: str, environ: Mapping[str, str]) -> bool:
+    from scripts.swarm import operator_email
+
+    subject = "A stored master login needs a new sign in"
+    refused = operator_email.send(subject, text, dict(environ), str(Path.cwd()))  # pyright: ignore[reportUnknownMemberType]
+    if refused:
+        print(f"[agenti] master login warning not mailed: {refused}", file=sys.stderr)
+    return not refused
+
+
+def _warn(number: int, account: str, environ: Mapping[str, str]) -> None:
+    expires, now = login.refresh_expires(number), time.time() * 1000
+    if expires is None or expires - now > WARN_MS:
+        return
+    key = f"{account}:{expires}"
+    path = login.root(number) / WARNING
+    record = _record(path, key)
+    ends = "expires" if expires > now else "expired"
+    at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires / 1000))
+    others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
+    text = (
+        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {at}. It then needs a new sign "
+        f"in before a master can start on it: agentihooks claude login --master --slot {number}, while no master "
+        f"holds the slot. Other stored logins: {', '.join(others) or 'none'}."
+    )
+    for name, send in (("item", _item), ("mail", _mail)):
+        if not record[name]:
+            record[name] = send(text, key, environ)
+            path.write_text(json.dumps(record))
+
+
+def warn_ahead() -> None:
+    """Warn the slave seat and the operator once of each stored master login whose stored end date is within WARN_MS.
+    It only reads: it never calls Claude and takes no slot's lock."""
+    with (Path(hooks_config.AGENTIHOOKS_HOME) / "login-warning.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for number, account in login.logins().items():
+            _warn(number, account, os.environ)

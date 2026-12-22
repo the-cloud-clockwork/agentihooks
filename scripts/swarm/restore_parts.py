@@ -1,26 +1,64 @@
-"""Puts a snapshot back in parts when the swarm's keys live in NATS records, where one step holds a limited number of
-changes. On Redis a restore is one transaction and nothing here runs.
+"""Puts a snapshot back when the swarm's keys live in NATS records, where one step holds a limited number of changes, and
+keeps a restore and a removal of one swarm apart. On Redis a restore is one transaction, and only the removal's lease
+runs here.
 
-Every key is replaced whole. The keys the snapshot does not hold go last, and the last part writes the config and lists
-the swarm. A restore holds a lease while it runs. One that ended part way leaves a mark that names its source, and runs
-again from the start; until then only a restore or a removal may change the swarm."""
+The keys of a swarm that fits one step are replaced in one. Any other goes back in parts: every key is replaced whole,
+and the keys the snapshot does not hold go last. The fencing document and the names follow in steps of their own, and
+the last step writes the config and lists the swarm.
+
+A restore on records holds a lease, and so does a removal on either side. Each step checks and renews it, so one whose
+lease is gone stores and deletes nothing more. From its first change to its last a restore leaves a mark that names its
+source. One that ended part way runs again from the start; until then no tick, start or hub pass works on the swarm."""
 
 import secrets
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from itertools import batched
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE
 from scripts.swarm import held_key
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 KEYS_AT_ONCE = 400
 ONE_STEP = 900
 SET_RECORDS = 257
 LEASE_MS = 300_000
+PASS_WAIT_S = 180.0
+PAUSE_S = 1.0
 RUNS, UNFINISHED = "restore-runs", "restore-unfinished"
-MARKS = (RUNS, UNFINISHED)
-RUNNING = "a restore of swarm {slug} is running; wait until it ends"
-HALF = "a restore of swarm {slug} ended part way; run agentihooks swarm {slug} restore{source} again"
+NOT_ON_REDIS = "return redis.error_reply('a restore checks its lease only on NATS records')"
+DROP = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+for place = 3, #KEYS do redis.call('DEL', KEYS[place]) end
+if ARGV[3] ~= '' then redis.call('SREM', KEYS[2], ARGV[3]) end
+return 1
+"""
+RUNNING = "a restore or a removal of swarm {slug} is running; wait until it ends"
+LOST = (
+    "the restore or removal of swarm {slug} lost its lease and stopped; "
+    "see what holds the swarm now before you run it again"
+)
+TICKING = "a tick of swarm {slug} is still running; run the restore again when it ended"
+HALF = (
+    "a restore of swarm {slug} ended part way; run agentihooks swarm {slug} restore{source} again, "
+    "or clear the swarm with agentihooks swarm {slug} remove"
+)
+KEPT = (
+    "seat memory",
+    "inbox mail",
+    "used agent names",
+    "the fencing epoch",
+    "archived executions kept as single records",
+    "snapshot files",
+    "the ledger",
+)
+Hold = Callable[[Any], object]
 
 
 def on_records(client: Any) -> bool:
@@ -46,94 +84,174 @@ def check(store: Any, slug: str) -> None:
         raise SwarmError(refused)
 
 
-def ended_part_way(store: Any, slug: str) -> bool:
-    """Whether a restore left the swarm half written, so that a removal needs no config; refuses while one runs."""
+def marks(store: Any, slug: str) -> set[str]:
+    return {store.key(slug, RUNS), store.key(slug, UNFINISHED)}
+
+
+class _Lease:
+    """The one restore or removal that may change a swarm now. Whoever's lease ended, or went to another, is stopped."""
+
+    def __init__(self, store: Any, slug: str) -> None:
+        from scripts.swarm.store import PREFIX
+
+        self.redis, self.slug, self.index = store.redis, slug, f"{PREFIX}:index"
+        self.key, self.holder = store.key(slug, RUNS), secrets.token_hex(8)
+
+    def stage(self, client: Any) -> None:
+        """What each step of a restore on NATS records stages first: it renews the lease, or the step stores nothing."""
+        client.run_step(self._held, Script(NOT_ON_REDIS, (self.key,)))
+
+    def _held(self, commands: "Commands") -> None:
+        from scripts.swarm.store import SwarmError
+
+        if commands.get(self.key) != self.holder:
+            raise SwarmError(LOST.format(slug=self.slug))
+        commands.set(self.key, self.holder, px=LEASE_MS)
+
+    def drop(self, *keys: str, unlist: str = "") -> None:
+        """Renews the lease and, in the same step, deletes keys and takes unlist off the list of swarms."""
+        from scripts.swarm.store import SwarmError
+
+        def body(commands: "Commands") -> int:
+            self._held(commands)
+            if keys:
+                commands.delete(*keys)
+            if unlist:
+                commands.srem(self.index, unlist)
+            return 1
+
+        script = Script(DROP, (self.key, self.index, *keys), (self.holder, LEASE_MS, unlist))
+        if not step(self.redis, body, script):
+            raise SwarmError(LOST.format(slug=self.slug))
+
+
+@contextmanager
+def _alone(store: Any, slug: str) -> Generator[_Lease, None, None]:
+    """Keeps every other restore and removal of the swarm out."""
     from scripts.swarm.store import SwarmError
 
-    refused = refusal(store, slug)
-    if refused == RUNNING.format(slug=slug):
-        raise SwarmError(refused)
-    return bool(refused)
+    lease = _Lease(store, slug)
+    if not held_key.take(lease.redis, lease.key, lease.holder, LEASE_MS):
+        raise SwarmError(RUNNING.format(slug=slug))
+    try:
+        yield lease
+    finally:
+        held_key.drop(lease.redis, lease.key, lease.holder)
 
 
-def needed(store: Any, slug: str, state: dict[str, Any]) -> bool:
-    """Whether the snapshot has to go back in parts: on records, when it does not fit one step or a restore in parts ran
-    or runs."""
-    redis = store.redis
-    if not on_records(redis):
-        return False
-    keys = {*redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE), *state["keys"]}
-    shared = [*state["members"].values(), *state.get("endings", {}).values()]
-    changes = len(keys) + sum(min(len(found), SET_RECORDS) for found in shared)
-    return changes > ONE_STEP or bool(refusal(store, slug))
+@contextmanager
+def removal(store: Any, slug: str) -> Generator[tuple[bool, Callable[..., None]], None, None]:
+    """Keeps a restore out while the swarm is removed. Yields whether one left it half written, and the call that
+    deletes keys for the removal and stops it when its lease is gone. The config, the list entry and that mark go last,
+    so one that stopped part way can run again."""
+    with _alone(store, slug) as lease:
+        yield bool(store.redis.exists(store.key(slug, UNFINISHED))), lease.drop
+        lease.drop(store.key(slug, "config"), store.key(slug, UNFINISHED), unlist=slug)
+
+
+@contextmanager
+def _step(redis: Any, hold: Hold) -> Generator[Any, None, None]:
+    with redis.pipeline() as pipe:
+        hold(pipe)
+        yield pipe
+        pipe.execute()
 
 
 def run(store: Any, slug: str, state: dict[str, Any], source: str) -> None:
+    from scripts.swarm import fencing
     from scripts.swarm.store import EXPORTED_TYPES, PREFIX, SwarmError, write_back
 
-    redis = store.redis
-    config, index = store.key(slug, "config"), f"{PREFIX}:index"
+    redis, config = store.redis, store.key(slug, "config")
     if config not in state["keys"] or any(entry["type"] not in EXPORTED_TYPES for entry in state["keys"].values()):
         raise SwarmError(f"the snapshot of swarm {slug} holds no config or a key of an unknown type")
-    runs, unfinished, holder = store.key(slug, RUNS), store.key(slug, UNFINISHED), secrets.token_hex(8)
-
-    def hold() -> None:
-        if not held_key.take(redis, runs, holder, LEASE_MS):
-            raise SwarmError(RUNNING.format(slug=slug))
-
-    hold()
-    try:
-        redis.set(unfinished, source)
-        if redis.exists(config):
-            redis.hset(config, "state", "paused")
-        _write(store, slug, state, hold)
-        _drop_the_rest(store, slug, state, hold)
-        hold()
-        with redis.pipeline() as pipe:
+    with _alone(store, slug) as lease:
+        hold = lease.stage
+        _wait_for_the_tick(store, slug)
+        at_once = _fits_one_step(store, slug, state)
+        (_write_at_once if at_once else _write_in_parts)(store, slug, state, source, hold)
+        fencing.replace(store, slug, state.get("fencing"), hold)
+        for some in batched(state.get("names", {}).items(), KEYS_AT_ONCE):
+            hold(redis)
+            store.names.names_state.restore(dict(some))
+        if not at_once:
+            _drop_the_rest(store, slug, state, hold)
+        with _step(redis, hold) as pipe:
             pipe.delete(config)
             write_back(pipe, config, state["keys"][config])
-            pipe.sadd(index, slug)
-            pipe.delete(unfinished)
-            pipe.execute()
+            pipe.sadd(f"{PREFIX}:index", slug)
+            pipe.delete(store.key(slug, UNFINISHED))
         store.ensure_code(slug)
-    finally:
-        held_key.drop(redis, runs, holder)
 
 
-def _write(store: Any, slug: str, state: dict[str, Any], hold: Callable[[], None]) -> None:
-    """Everything the snapshot holds but the config and the swarm's place in the index, which the last part writes."""
-    from scripts.swarm import fencing
+def _wait_for_the_tick(store: Any, slug: str) -> None:
+    """A tick that began before the lease was taken ends first; one that begins after it leaves the swarm alone."""
+    from scripts.swarm import controller
+    from scripts.swarm.store import SwarmError
+
+    stop = time.monotonic() + PASS_WAIT_S
+    while controller.ticking(store, slug):
+        if time.monotonic() > stop:
+            raise SwarmError(TICKING.format(slug=slug))
+        time.sleep(PAUSE_S)
+
+
+def _old_keys(store: Any, slug: str) -> set[str]:
+    found = {*store.redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE)}
+    found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.memory.learned_listed(slug)}
+    return found - marks(store, slug)
+
+
+def _fits_one_step(store: Any, slug: str, state: dict[str, Any]) -> bool:
+    shared = [*state["members"].values(), *state.get("endings", {}).values()]
+    changes = len(_old_keys(store, slug) | state["keys"].keys())
+    return changes + sum(min(len(found), SET_RECORDS) for found in shared) <= ONE_STEP
+
+
+def _write_at_once(store: Any, slug: str, state: dict[str, Any], source: str, hold: Hold) -> None:
+    from scripts.swarm.store import write_back
+
+    with _step(store.redis, hold) as pipe:
+        pipe.set(store.key(slug, UNFINISHED), source)
+        pipe.delete(*(_old_keys(store, slug) | state["keys"].keys()))
+        for key, entry in state["keys"].items():
+            write_back(pipe, key, entry)
+        for key, found in state["members"].items():
+            pipe.sadd(key, *found)
+        for key, ends in state.get("endings", {}).items():
+            if ends:
+                pipe.zadd(key, ends)
+        pipe.hset(store.key(slug, "config"), "state", "paused")
+
+
+def _write_in_parts(store: Any, slug: str, state: dict[str, Any], source: str, hold: Hold) -> None:
+    """Everything the snapshot holds but the config and the swarm's place in the index, which the last step writes."""
     from scripts.swarm.store import PREFIX, write_back
 
-    redis = store.redis
-    last = (store.key(slug, "config"), f"{PREFIX}:index")
+    redis, config = store.redis, store.key(slug, "config")
+    known = redis.exists(config)
+    with _step(redis, hold) as pipe:
+        pipe.set(store.key(slug, UNFINISHED), source)
+        if known:
+            pipe.hset(config, "state", "paused")
+    last = (config, f"{PREFIX}:index")
     entries = [(key, entry) for key, entry in state["keys"].items() if key not in last]
     for part in batched(entries, KEYS_AT_ONCE):
-        hold()
-        with redis.pipeline() as pipe:
+        with _step(redis, hold) as pipe:
             for key, entry in part:
                 pipe.delete(key)
                 write_back(pipe, key, entry)
-            pipe.execute()
     for key, found in state["members"].items():
         for members in batched(found if key not in last else (), KEYS_AT_ONCE):
-            hold()
-            redis.sadd(key, *members)
+            with _step(redis, hold) as pipe:
+                pipe.sadd(key, *members)
     for key, ends in state.get("endings", {}).items():
         for some in batched(ends.items(), KEYS_AT_ONCE):
-            hold()
-            redis.zadd(key, dict(some))
-    fencing.replace(store, slug, state.get("fencing"), hold)
-    hold()
-    store.names.names_state.restore(state.get("names", {}))
+            with _step(redis, hold) as pipe:
+                pipe.zadd(key, dict(some))
 
 
-def _drop_the_rest(store: Any, slug: str, state: dict[str, Any], hold: Callable[[], None]) -> None:
+def _drop_the_rest(store: Any, slug: str, state: dict[str, Any], hold: Hold) -> None:
     """The swarm's keys the snapshot does not hold."""
-    redis = store.redis
-    found = [*redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE)]
-    found += [store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.memory.learned_listed(slug)]
-    marks = {store.key(slug, mark) for mark in MARKS}
-    for part in batched([key for key in found if key not in state["keys"] and key not in marks], KEYS_AT_ONCE):
-        hold()
-        redis.delete(*part)
+    for part in batched(sorted(_old_keys(store, slug) - state["keys"].keys()), KEYS_AT_ONCE):
+        with _step(store.redis, hold) as pipe:
+            pipe.delete(*part)

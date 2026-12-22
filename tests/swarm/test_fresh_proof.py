@@ -86,6 +86,25 @@ def test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted(source: Path) -> None:
+    git(source, "commit", "-q", "--allow-empty", "-m", "Repair the rule with no pull request")
+    sha = git(source, "rev-parse", "HEAD")
+    link = f"https://github.com/o/r/commit/{sha}"
+    store = redis()
+    fresh_proof.require(store, "s", fix(pr_url=link))
+    found = fresh_proof.runtime(source)
+    assert found is not None
+    assert not fresh_proof.contains(source, found, link.replace("o/r", "o/other"))
+    assert not fresh_proof.contains(source, found, f"https://github.com/o/r/commit/{'0' * 40}")
+    [receipt] = fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert (receipt["passed"], receipt["pr_url"]) == (True, link)
+    assert fresh_proof.require(store, "s", fix(pr_url=link)) == ""
+    git(source, "commit", "-q", "--allow-empty", "-m", f"Revert the repair\n\nThis reverts commit {sha}.")
+    found = fresh_proof.runtime(source)
+    assert found is not None and not fresh_proof.contains(source, found, link)
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.parametrize("offset", [-1000, 0])
 def test_a_session_started_before_or_when_the_release_went_live_writes_no_receipt(source: Path, offset: int) -> None:
     store = redis()

@@ -318,11 +318,11 @@ def on_session_start(payload: dict) -> None:
         from hooks.lifecycle.deps_kick import kick as deps_kick
 
         deps_kick()
-    except Exception as e:
-        log("deps kick failed", {"error": str(e)})
-    from hooks.lifecycle.codex_refresh_kick import kick as codex_refresh_kick
+        from hooks.lifecycle.start_kicks import kick as start_kicks
 
-    codex_refresh_kick()
+        start_kicks()
+    except Exception as e:
+        log("start kicks failed", {"error": str(e)})
     _herdr_resume(payload)
     _swarm_ledger(payload)
     _hive_join(payload, "start")
@@ -1144,9 +1144,9 @@ def _master_login_checkpoint() -> None:
     if sys.platform == "win32":
         return
     try:
-        from scripts import master_claude_login
+        from hooks.lifecycle import login_warning_kick
 
-        master_claude_login.checkpoint(os.environ)
+        login_warning_kick.stop()
     except Exception as e:
         log("master login checkpoint failed", {"error": str(e)})
 

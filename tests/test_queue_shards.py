@@ -31,7 +31,7 @@ def _a_420_second_step(monkeypatch):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
 
-def test_the_planner_step_timeout_is_the_unit_run_tests_step_timeout():
+def test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free():
     steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
     minutes = next(step for step in steps if step.get("name") == "Run tests")["timeout-minutes"]
     result = subprocess.run(
@@ -41,7 +41,7 @@ def test_the_planner_step_timeout_is_the_unit_run_tests_step_timeout():
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    assert int(result.stdout) == minutes * 60
+    assert int(result.stdout) == minutes * 60 - 240
 
 
 def test_a_merge_group_over_the_target_asks_for_twenty_four_unit_shards_of_the_shared_queue_pool(
