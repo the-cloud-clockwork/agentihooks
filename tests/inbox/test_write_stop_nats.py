@@ -1,7 +1,6 @@
 """Who may write the swarm's keys on a real Redis before, during and after a move to NATS and back."""
 
 import hashlib
-import os
 import secrets
 import shutil
 import subprocess
@@ -25,7 +24,6 @@ from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import free_port, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
-REQUIRED_ENV = "REDIS_SERVER_REQUIRED"
 PW = secrets.token_urlsafe()
 DIGEST = hashlib.sha256(PW.encode()).hexdigest()
 HIVE = f"{ROOT}-hive"
@@ -78,10 +76,7 @@ class RealRedis:
 
 @pytest.fixture
 def server(tmp_path: Path) -> Iterator[RealRedis]:
-    if shutil.which("redis-server") is None:
-        if os.environ.get(REQUIRED_ENV) == "1":
-            pytest.fail("redis-server is required on PATH")
-        pytest.skip("redis-server is not on PATH")
+    assert shutil.which("redis-server"), "redis-server is required on PATH"
     found = RealRedis(tmp_path)
     found.users.touch()
     try:
@@ -140,16 +135,14 @@ def allowed(server: RealRedis) -> list[str]:
 
 def held(server: RealRedis) -> dict[str, Any]:
     admin = server.user("swarm")
-    return {
-        user: {name: sorted(map(str, value)) for name, value in admin.acl_getuser(user).items()}
-        for user in admin.acl_users()
-    }
+    return {user: admin.acl_getuser(user) for user in admin.acl_users()}
 
 
 def may_write(server: RealRedis, records: Answering) -> Any:
     return records_move.counts(server.user("swarm"), records)["may write the swarm's keys on Redis"]
 
 
+@pytest.mark.feature("swarm-record-store")
 def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(server: RealRedis, records: Answering) -> None:
     admin, opened_before = server.user("swarm"), server.user("swarm-controller")
     assert opened_before.get(f"{ROOT}:text") == "kept"
@@ -182,6 +175,7 @@ def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(server: R
         records_move.stop_again(server.user("swarm"), records)
 
 
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("killed", [False, True])
 def test_a_move_that_fails_or_is_released_gives_the_rights_back(
     server: RealRedis, records: Answering, monkeypatch: pytest.MonkeyPatch, killed: bool
@@ -215,6 +209,7 @@ def test_a_move_that_fails_or_is_released_gives_the_rights_back(
     assert held(server) == before and allowed(server) == list(writes(server))
 
 
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("stranger", ["a user", "a key"])
 def test_a_move_refuses_to_start_on_a_user_or_a_key_it_does_not_know(
     server: RealRedis, records: Answering, stranger: str
@@ -239,6 +234,7 @@ def test_a_move_refuses_to_start_on_a_user_or_a_key_it_does_not_know(
     [
         (["~*"], ["%R~*", "~agentihooks-ci:*"]),
         ([f"~{ROOT}:*", f"%RW~{HIVE}:a", f"%W~{ROOT}:b"], [f"%R~{ROOT}:*", f"%R~{HIVE}:a"]),
+        ([f"~{ROOT[:5]}*", f"~{HIVE}:?", "~else:*"], [f"%R~{ROOT[:5]}*", f"%R~{HIVE}:?", "~else:*"]),
         ([f"%R~{ROOT}:*", "%R~*", "~agentihooks-ci:*"], [f"%R~{ROOT}:*", "%R~*", "~agentihooks-ci:*"]),
     ],
 )

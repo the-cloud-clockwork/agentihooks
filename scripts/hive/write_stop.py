@@ -4,6 +4,7 @@ Reads stay, and so does every right on keys that are not the swarm's. A Redis th
 from its own file and so undoes the stop; writers names who may write.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from typing import Any
@@ -14,6 +15,7 @@ from scripts.swarm.keyspace import ROOT
 SWARM = (ROOT, f"{ROOT}-hive")
 LAB = "agentihooks-ci"
 MEMBER = "hive-"
+WILDCARD = re.compile(r"[*?\[]")
 USERS = frozenset(
     {"swarm", "swarm-worker", "swarm-ledger", "swarm-controller", "swarm-service", "swarm-nats-trust"}
 )  # fmt: skip
@@ -33,7 +35,7 @@ def _known(user: str) -> bool:
 
 def _rule(selector: Any) -> str:
     """A selector as ACL SETUSER takes it."""
-    held: dict[str, str] = selector if isinstance(selector, dict) else dict(zip(selector[::2], selector[1::2]))
+    held: dict[str, str] = dict(zip(selector[::2], selector[1::2]))
     return f"({' '.join(part for name in ('commands', 'keys', 'channels') if (part := held.get(name)))})"
 
 
@@ -46,6 +48,12 @@ def rights(redis: Any) -> dict[str, Rights]:
     }
 
 
+def _covers_the_swarm(keys: str) -> bool:
+    """Whether a key pattern may match a swarm's key, one that is wider than the swarm's keys included."""
+    fixed = WILDCARD.split(keys, maxsplit=1)[0]
+    return any(fixed.startswith(f"{root}:") or f"{root}:".startswith(fixed) for root in SWARM)
+
+
 def reading(patterns: Iterable[str]) -> list[str]:
     """patterns without the right to write the swarm's keys."""
     kept: list[str] = []
@@ -53,8 +61,9 @@ def reading(patterns: Iterable[str]) -> list[str]:
         kind, _, keys = pattern.partition("~")
         if keys == "*" and kind != "%R":
             kept += ["%R~*", f"~{LAB}:*"]
-        elif kind != "%R" and any(keys == root or keys.startswith(f"{root}:") for root in SWARM):
-            kept += [] if kind == "%W" else [f"%R~{keys}"]
+        elif kind != "%R" and _covers_the_swarm(keys):
+            if kind != "%W":
+                kept.append(f"%R~{keys}")
         else:
             kept.append(pattern)
     return [*dict.fromkeys(kept)]
@@ -88,7 +97,7 @@ def give(redis: Any, users: dict[str, Rights]) -> None:
     for user, held in users.items():
         if user in there:
             redis.execute_command("ACL SETUSER", user, "resetkeys", *held["keys"], "clearselectors", *held["selectors"])
-    redis_acl.save(redis)
+    redis_acl.save(redis)  # pyright: ignore[reportUnknownMemberType]
 
 
 def stop(redis: Any) -> None:

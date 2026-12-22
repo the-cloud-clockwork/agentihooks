@@ -41,6 +41,9 @@
     "tests/inbox/test_records_races_nats.py::test_nats_down_at_the_start_is_a_redis_error",
     "tests/inbox/test_records_races_nats.py::test_a_listener_fails_once_the_keys_moved",
     "tests/inbox/test_records_races_nats.py::test_a_listener_fails_after_nats_dropped_the_connection",
+    "tests/inbox/test_write_stop_nats.py::test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats",
+    "tests/inbox/test_write_stop_nats.py::test_a_move_that_fails_or_is_released_gives_the_rights_back",
+    "tests/inbox/test_write_stop_nats.py::test_a_move_refuses_to_start_on_a_user_or_a_key_it_does_not_know",
     "tests/inbox/test_write_stop_nats.py::test_only_the_right_to_write_the_swarms_keys_is_taken"
   ]
 }
