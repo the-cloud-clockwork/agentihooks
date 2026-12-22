@@ -284,6 +284,14 @@ def test_the_comparison_follows_every_local_call_of_the_workflows() -> None:
         assert [f"./{found}" for found in ci_tests_file.LOCAL.findall(path.read_text())] == local, path.name
 
 
+def test_no_file_that_may_admit_declares_a_secret_its_caller_could_name() -> None:
+    present = [ROOT / FOLDER / name for name in ci_lab_admission.COMPARES if (ROOT / FOLDER / name).is_file()]
+    assert present
+    for path in present:
+        workflow = yaml.safe_load(path.read_text())
+        assert "secrets" not in (workflow[True]["workflow_call"] or {}), path.name
+
+
 @pytest.mark.parametrize(
     ("chosen", "dev", "own", "green"),
     [
