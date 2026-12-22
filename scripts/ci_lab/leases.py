@@ -124,10 +124,10 @@ class Leases:
         if free_slots <= 0:
             return grants
         held: bool | None = None
-        for job_id in self.queue.ordered():
+        for job_id, read in self.queue.waiting():
             if deadline is not None and self.clock() >= deadline:
                 break
-            job = self.queue.job(job_id)
+            job = read()
             if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
                 continue
             token = secrets.token_hex(16)

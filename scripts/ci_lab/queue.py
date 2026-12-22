@@ -1,15 +1,18 @@
 """Lab queue state in Redis: pending, leased and done jobs, globally and per head."""
 
 import json
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from itertools import batched
+from threading import Lock
 from typing import Any
 
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
-from scripts.ci_lab.queue_steps import BAND, LAG, QUEUE, RANKS, Change
+from scripts.ci_lab.queue_steps import BAND, LAG, QUEUE, RANKS, Change, in_turn, on_records
 from scripts.ci_lab.units import Unit
 
 __all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
@@ -20,6 +23,7 @@ PAGE = 64
 BATCH = 500
 STEP = 400
 RETENTION_MS = 6 * 60 * 60 * 1000
+TAKEN_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -280,23 +284,29 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
     )
 
 
+def _same(record: Job | None) -> Job | None:
+    return record
+
+
 class Queue:
     """Job records and their state sets; every transition is one Lua script, so a crash never strands a job."""
 
     def __init__(self, client: Any) -> None:
         self.client = client
-        self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue)
-        self._drop = Change(client, DROP, queue_steps.drop)
-        self._retire = Change(client, RETIRE, queue_steps.retire)
-        self._claim = Change(client, CLAIM, queue_steps.claim)
-        self._extend = Change(client, EXTEND, queue_steps.extend)
-        self._finish = Change(client, FINISH, queue_steps.finish)
-        self._reap = Change(client, REAP, queue_steps.reap)
-        self._retry = Change(client, RETRY, queue_steps.retry)
-        self._prune = Change(client, PRUNE, queue_steps.prune)
-        self._tally = Change(client, TALLY, queue_steps.tally)
+        self.turn = Lock()
+        self._taken: dict[str, float] = {}
+        self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue, self.turn)
+        self._drop = Change(client, DROP, queue_steps.drop, self.turn)
+        self._retire = Change(client, RETIRE, queue_steps.retire, self.turn)
+        self._claim = Change(client, CLAIM, queue_steps.claim, self.turn)
+        self._extend = Change(client, EXTEND, queue_steps.extend, self.turn)
+        self._finish = Change(client, FINISH, queue_steps.finish, self.turn)
+        self._reap = Change(client, REAP, queue_steps.reap, self.turn)
+        self._retry = Change(client, RETRY, queue_steps.retry, self.turn)
+        self._prune = Change(client, PRUNE, queue_steps.prune, self.turn)
+        self._tally = Change(client, TALLY, queue_steps.tally, self.turn)
         self._drain = client.register_script(DRAIN)
-        self._demote = Change(client, DEMOTE, queue_steps.demote)
+        self._demote = Change(client, DEMOTE, queue_steps.demote, self.turn)
 
     def enqueue(
         self,
@@ -386,7 +396,9 @@ class Queue:
             pipe = self.client.pipeline(transaction=transaction)
             for job in some:
                 stage(job, pipe)
-            changed += [job for job, answer in zip(some, pipe.execute()) if answer]
+            with in_turn(self.client, self.turn):
+                answers = pipe.execute()
+            changed += [job for job, answer in zip(some, answers) if answer]
         return changed
 
     def demote(self, head: str) -> list[str]:
@@ -403,7 +415,9 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
             self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
-        return [job for job, marked in zip(jobs, pipe.execute()) if marked]
+        with in_turn(self.client, self.turn):
+            answers = pipe.execute()
+        return [job for job, marked in zip(jobs, answers) if marked]
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
@@ -419,6 +433,20 @@ class Queue:
             if len(rows) < page:
                 return
             after = f"({rows[-1][1]}"
+
+    def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
+        """Yield the pending jobs in lease order, each with the call that reads its record. On records every page of the
+        order reads the whole pending set, so the order is read once and the jobs a page at a time, and a job claimed
+        since is left out."""
+        if not on_records(self.client):
+            for job in self.ordered():
+                yield job, partial(self.job, job)
+            return
+        began = time.monotonic()
+        for page in batched(self.pending(), PAGE):
+            for job, record in zip(page, list(self.jobs(page))):
+                if self._taken.get(job, 0.0) < began:
+                    yield job, partial(_same, record)
 
     def members(self, head: str, state: str) -> set[str]:
         return set(self.client.smembers(_head(head, state)))
@@ -468,22 +496,28 @@ class Queue:
         memory_bytes: int = resources.UNBOUNDED,
     ) -> bool:
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
-        return bool(
-            self._claim(
-                keys=keys,
-                args=[
-                    job.id,
-                    worker,
-                    token,
-                    expires_ms,
-                    leased_ms,
-                    memory_bytes,
-                    job.requirement.memory_bytes,
-                    _job(""),
-                    max(resources.MEMORY.values()),
-                ],
-            )
-        )
+        args = [
+            job.id,
+            worker,
+            token,
+            expires_ms,
+            leased_ms,
+            memory_bytes,
+            job.requirement.memory_bytes,
+            _job(""),
+            max(resources.MEMORY.values()),
+        ]
+        if not on_records(self.client):
+            return bool(self._claim(keys=keys, args=args))
+        won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
+        if won:
+            now = time.monotonic()
+            self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
+        return won
+
+    def _held(self) -> list[str]:
+        """The records of every leased job, which a claim adds up."""
+        return [_job(job) for job in self.leased()]
 
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt."""
@@ -511,7 +545,8 @@ class Queue:
 
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
         """Record the free slots a worker offered on its latest lease poll and when."""
-        self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
+        with in_turn(self.client, self.turn):
+            self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:
         """Return each worker's latest offered free slots and the millisecond it offered them, for offers made at or

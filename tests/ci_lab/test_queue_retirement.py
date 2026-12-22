@@ -22,11 +22,12 @@ def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) ->
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
-@pytest.mark.parametrize("call", ["drop", "retire", "retain"])
+@pytest.mark.parametrize("call", ["drop", "retire", "retain", "enqueue"])
 def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_one_that_stopped(
     jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch, call: str
 ) -> None:
-    names = sorted(jobs.enqueue([unit(f"u{number}") for number in range(900)], "old", {}))
+    units = [unit(f"u{number}") for number in range(900)]
+    names = sorted(jobs.enqueue(units, "old", {}))
     leased = names[0]
     assert take(jobs, leased)
     if call == "retain":
@@ -52,6 +53,8 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
     monkeypatch.setattr(jobs.client, "pipeline", pipeline)
 
     def again() -> Any:
+        if call == "enqueue":
+            return jobs.enqueue(units, "new", {})
         return jobs.drop("old") if call == "drop" else getattr(jobs, call)(names)
 
     with pytest.raises(ConnectionError, match="stopped"):
@@ -62,6 +65,10 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
     assert max(sizes) == 400
     if call == "retain":
         assert not any(jobs.client.hexists(f"{queue.PREFIX}job:{name}", "retired") for name in names)
+    elif call == "enqueue":
+        added = [f"new:test:{one.key}" for one in units]
+        assert second == added[400:]
+        assert jobs.pending()[len(left) :] == added
     else:
         assert len(left) == (499 if call == "drop" else 500)
         assert set(second) == left
