@@ -4,12 +4,24 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Protocol
 
 from scripts.ci_lab.objects import ROOT, Objects, is_report, unit_path
 from scripts.ci_lab.units import Unit
 
-__all__ = ["DISABLED", "EXPIRING", "EXPIRY_S", "INDEX", "PREFIX", "UNFILED", "Store", "Verdict"]
+__all__ = [
+    "DISABLED",
+    "EXPIRING",
+    "EXPIRY_S",
+    "INDEX",
+    "PREFIX",
+    "UNFILED",
+    "Index",
+    "Read",
+    "RedisIndex",
+    "Store",
+    "Verdict",
+]
 
 PREFIX = "agentihooks-ci:"
 INDEX = f"{PREFIX}verdict:"
@@ -17,6 +29,8 @@ DISABLED = f"{PREFIX}disabled"
 UNFILED = f"{PREFIX}unfiled"
 EXPIRING = ("static", "test")
 EXPIRY_S = 7 * 24 * 60 * 60
+
+Read = Callable[[str, str], str | None]
 
 
 @dataclass(frozen=True)
@@ -41,24 +55,65 @@ def _stored(report: bytes) -> Verdict:
     return Verdict(**json.loads(report)["verdict"])
 
 
+class Index(Protocol):
+    """Where the verdicts are held as JSON by unit kind and key."""
+
+    def read(self, kind: str, key: str) -> str | None:
+        """Return the entry, or None where none is held."""
+        ...
+
+    def write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
+        """Write the entry where none is held, or over the held one with replace, and return whether it was written."""
+        ...
+
+    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
+        """Return the lookup to read these entries through, which may read them now."""
+        ...
+
+
+class RedisIndex:
+    """The verdict index in the lab's Redis, read one entry per call."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+
+    def read(self, kind: str, key: str) -> str | None:
+        return self.client.get(f"{INDEX}{kind}:{key}")
+
+    def write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
+        expiry = EXPIRY_S if kind in EXPIRING else None
+        return bool(self.client.set(f"{INDEX}{kind}:{key}", value, nx=not replace, ex=expiry))
+
+    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
+        return self.read
+
+
 class Store:
     """Verdicts by unit key: a write once Redis index over the report and log objects it rebuilds from. An entry of an
     `EXPIRING` kind lives `EXPIRY_S` from its write, which no read renews; an entry of any other kind never expires."""
 
-    def __init__(self, client: Any, objects: Objects) -> None:
+    def __init__(self, client: Any, objects: Objects, index: Index | None = None) -> None:
         self.client = client
         self.objects = objects
+        self.index = index or RedisIndex(client)
 
     def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
         """Return the stored verdict, or None for an unknown key, a disabled kind or a bypassed negative verdict."""
-        if self._disabled(kind):
-            return None
-        raw = self._read(kind, key)
-        return None if raw is None else self._usable(raw, bypass_negative)
+        return self._answer(self.index.read, bypass_negative, kind, key)
 
     def reader(self, units: Sequence[Unit], *, bypass_negative: bool = False) -> Callable[[str, str], Verdict | None]:
-        """Return the lookup a caller asks for each of these units, here one `get` per call."""
-        return partial(self.get, bypass_negative=bypass_negative)
+        """Return the lookup to ask for each of these units: `get`, its entries read ahead where the index does so."""
+        read = self.index.ahead([(unit.kind, unit.key) for unit in units])
+        return partial(self._answer, read, bypass_negative)
+
+    def _answer(self, read: Read, bypass_negative: bool, kind: str, key: str) -> Verdict | None:
+        if self.client.sismember(DISABLED, kind):
+            return None
+        raw = read(kind, key)
+        if raw is None:
+            return None
+        verdict = Verdict(**json.loads(raw))
+        return None if bypass_negative and not verdict.passed else verdict
 
     def put(self, verdict: Verdict, report: Mapping[str, object], log: bytes) -> bool:
         """Store a verdict once; return False when its report exists, indexing that report only where unindexed."""
@@ -98,19 +153,4 @@ class Store:
         return sum(self._index(_stored(self.objects.read(path)), replace=False) for path in reports)
 
     def _index(self, verdict: Verdict, *, replace: bool) -> bool:
-        return self._write(verdict.kind, verdict.key, _json(asdict(verdict)), replace=replace)
-
-    def _disabled(self, kind: str) -> bool:
-        return bool(self.client.sismember(DISABLED, kind))
-
-    @staticmethod
-    def _usable(raw: str, bypass_negative: bool) -> Verdict | None:
-        verdict = Verdict(**json.loads(raw))
-        return None if bypass_negative and not verdict.passed else verdict
-
-    def _read(self, kind: str, key: str) -> str | None:
-        return self.client.get(f"{INDEX}{kind}:{key}")
-
-    def _write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
-        expiry = EXPIRY_S if kind in EXPIRING else None
-        return bool(self.client.set(f"{INDEX}{kind}:{key}", value, nx=not replace, ex=expiry))
+        return self.index.write(verdict.kind, verdict.key, _json(asdict(verdict)), replace=replace)

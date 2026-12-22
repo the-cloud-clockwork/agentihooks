@@ -13,15 +13,14 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.ci_lab.objects import Objects
-from scripts.ci_lab.store import EXPIRING, Store, Verdict
-from scripts.ci_lab.units import Unit
+from scripts.ci_lab.store import EXPIRING, Read, Store
 from scripts.events.bus import Bus, StateConflict, StateRefused, StateStore
 from scripts.events.config import BusConfig
 
 if TYPE_CHECKING:
     from scripts.events.nats import NatsBus
 
-__all__ = ["AGED", "KEPT", "READERS", "SWITCH", "BusStore", "VerdictsUnreachable", "buckets", "main", "opened"]
+__all__ = ["AGED", "KEPT", "READERS", "SWITCH", "BusIndex", "VerdictsUnreachable", "buckets", "main", "opened"]
 
 SWITCH = "CI_LAB_VERDICTS_ON_BUS"
 AGED = "ci-lab-verdicts"
@@ -42,26 +41,27 @@ def _asked[T](call: Callable[[], T]) -> T:
 
     try:
         return call()
-    except (Error, OSError, StateRefused) as error:
+    except (Error, OSError, RuntimeError, StateRefused) as error:
         raise VerdictsUnreachable(f"verdict index: {type(error).__name__}: {error}") from error
 
 
-class BusStore(Store):
-    """A verdict store whose index is two bus buckets, one of them with a maximum age."""
+class BusIndex:
+    """The verdict index over two bus buckets, one of them with a maximum age."""
 
-    def __init__(self, client: Any, objects: Objects, aged: StateStore, kept: StateStore) -> None:
-        super().__init__(client, objects)
+    def __init__(self, aged: StateStore, kept: StateStore) -> None:
         self.aged = aged
         self.kept = kept
 
     def _bucket(self, kind: str) -> StateStore:
         return self.aged if kind in EXPIRING else self.kept
 
-    def _read(self, kind: str, key: str) -> str | None:
-        entry = _asked(lambda: self._bucket(kind).get(_entry(kind, key)))
+    def read(self, kind: str, key: str) -> str | None:
+        """Return the entry, None once it is missing, and raise VerdictsUnreachable when the bus does not answer."""
+        entry = _asked(partial(self._bucket(kind).get, _entry(kind, key)))
         return None if entry is None else entry.value.decode()
 
-    def _write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
+    def write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
+        """Write the entry where none is held, or over the held one with replace, and return whether it was written."""
         bucket, name = self._bucket(kind), _entry(kind, key)
         while True:
             with suppress(StateConflict):
@@ -75,16 +75,13 @@ class BusStore(Store):
                     _asked(partial(bucket.update, name, value.encode(), held.revision))
                     return True
 
-    def reader(self, units: Sequence[Unit], *, bypass_negative: bool = False) -> Callable[[str, str], Verdict | None]:
-        """Read the verdicts of these units now, `READERS` at a time, and return a lookup of what was read. Each is an
-        exact read, whose cost the size of the bucket leaves alone; `get_many` over a whole suite reads every entry."""
-        names = dict.fromkeys((unit.kind, unit.key) for unit in units)
-        disabled = {kind for kind in {kind for kind, _ in names} if self._disabled(kind)}
-        asked = [(kind, key) for kind, key in names if kind not in disabled]
+    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
+        """Read these entries now, `READERS` at a time, and return a lookup of what was read. Each is an exact read,
+        whose cost the size of the bucket leaves alone; `get_many` over a whole suite reads every entry."""
+        asked = list(dict.fromkeys(names))
         with ThreadPoolExecutor(READERS) as pool:
-            held = dict(zip(asked, pool.map(lambda name: self._read(*name), asked)))
-        found = {name: self._usable(raw, bypass_negative) for name, raw in held.items() if raw is not None}
-        return lambda kind, key: found.get((kind, key))
+            held = dict(zip(asked, pool.map(lambda name: self.read(*name), asked)))
+        return lambda kind, key: held.get((kind, key))
 
 
 def _bus(environ: Mapping[str, str], provision: bool) -> tuple[Bus, Callable[[str], StateStore]]:
@@ -102,7 +99,7 @@ def opened(environ: Mapping[str, str], client: Any, objects: Objects) -> Store:
     if environ.get(SWITCH) != "true":
         return Store(client, objects)
     _, state = _bus(environ, provision=False)
-    return BusStore(client, objects, state(AGED), state(KEPT))
+    return Store(client, objects, BusIndex(state(AGED), state(KEPT)))
 
 
 def buckets(environ: Mapping[str, str]) -> list[str]:

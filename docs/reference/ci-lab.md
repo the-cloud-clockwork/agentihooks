@@ -4329,13 +4329,17 @@ exists, those stored with it included. The command reads `CI_LAB_REDIS_URL` or `
 With `CI_LAB_VERDICTS_ON_BUS=true` the scheduler and the `audit` command read and write the index in two NATS key
 value buckets. With any other value nothing changes: the index is the Redis keys above and no bucket is opened.
 
-| Bucket | Kinds | Life |
-|---|---|---|
-| `ci-lab-verdicts` | `static`, `test` | The bucket's maximum age, seven days from the write |
-| `ci-lab-verdicts-kept` | every other kind | No age |
+| Bucket | Kinds | Life | Cap |
+|---|---|---|---|
+| `ci-lab-verdicts` | `static`, `test` | The bucket's maximum age, seven days from the write | 512 MiB |
+| `ci-lab-verdicts-kept` | every other kind | No age | 128 MiB |
 
 An entry's key is `<kind>.<key>` and its value the same JSON as on Redis. The disabled set and the unfiled record stay
 on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put indexes it.
+
+A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
+about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
+one: with it, writes would also look for pages of large values, which verdicts never have.
 
 The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
 exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
