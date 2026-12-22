@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -73,6 +74,19 @@ def test_a_proof_swarm_on_a_scratch_folder_spare_port_and_own_redis_is_created(e
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://127.0.0.1:6390/0")
     assert run("sw", "create", "--repo", "/repo") == 0 and "sw" in store.slugs()
     assert store.config("sw").scratch is True
+
+
+@pytest.mark.feature("scratch-ledger-on-the-shared-database-refused")
+@pytest.mark.parametrize(("lane", "code"), [("eng", 1), ("master", 1), ("operator", 0)])
+def test_no_swarm_session_makes_a_swarm_on_a_data_folder_with_the_shared_database(
+    env: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lane: str, code: int
+) -> None:
+    store, _, _ = env
+    as_lane(monkeypatch, lane, tmp_path / "data")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://127.0.0.1:6390/0")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_DATABASE_URL", "postgresql://ledger@live/ledger")
+    assert run("sw", "create", "--repo", "/repo") == code
+    assert ("sw" in store.slugs()) is (code == 0)
 
 
 def test_a_doctor_crew_needs_a_master_or_the_operator_but_no_task_floor(env, monkeypatch, capsys):

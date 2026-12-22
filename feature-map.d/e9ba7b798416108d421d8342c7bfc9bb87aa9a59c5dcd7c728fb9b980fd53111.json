@@ -1,0 +1,14 @@
+{
+  "id": "tests-never-reach-the-shared-database",
+  "origin": "inventory",
+  "behaviour": "A test run started from an agent session never reaches the shared ledger, by its database or by its server. The root conftest drops every AGENTIHOOKS_ setting and sets the addresses of the database and of the ledger servers empty before collection, in the controller and in every worker process, so neither collection nor a session or module fixture sees one, also when a file under ~/.agentihooks names it; the feature suite forgets the ledger servers too. A connection to a Postgres server on another machine is refused in the unit suite and in the feature suite, and a unit test that asked for one fails even when its code swallowed the refusal; a database on this machine keeps working; a run that a test starts for one share of a file still runs only that share.",
+  "seam": "tests/conftest.py and tests/features/conftest.py over tests.database_guard, read through storage.shared and ledger_link.remote, in pytest runs of their own",
+  "tests": [
+    "tests/test_database_guard.py::test_the_address_of_an_agent_session_reaches_no_scope_of_a_test_run",
+    "tests/test_database_guard.py::test_a_test_that_reaches_for_a_database_elsewhere_fails",
+    "tests/test_database_guard.py::test_the_feature_suite_refuses_a_database_elsewhere",
+    "tests/test_database_guard.py::test_the_guard_forgets_every_ledger_server",
+    "tests/test_database_guard.py::test_only_a_database_on_this_machine_is_a_test_database",
+    "tests/test_database_guard.py::test_a_nested_run_still_takes_only_its_share_of_a_file"
+  ]
+}

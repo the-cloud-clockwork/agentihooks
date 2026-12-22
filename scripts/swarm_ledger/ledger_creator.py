@@ -1,8 +1,11 @@
 """Who may create a ledger or a swarm.
 
 In the shared ledger folder only a master seat or the operator creates one, and only for at least three tasks unless
-the operator asked. Any other folder takes any port, as the server allows; a swarm there needs its own Redis.
+the operator asked. Any other folder takes any port, as the server allows; a swarm there needs its own Redis. No swarm
+session, a master included, creates in another folder while its ledgers land in the shared database.
 """
+
+from collections.abc import Mapping
 
 MIN_TASKS = 3
 CREATORS = ("master", "operator")
@@ -10,6 +13,10 @@ QUOTE_WORDS = 3
 CALLER = (
     "only a master or the operator creates a ledger or a swarm in the shared ledger folder; run a proof on a "
     "scratch ledger folder (LEDGER_DIR)"
+)
+DATABASE = (
+    "LEDGER_DIR names a scratch folder but AGENTIHOOKS_SWARM_DATABASE_URL names the shared database, where the ledger "
+    "would land; unset LEDGER_DIR for the shared store, or set AGENTIHOOKS_SWARM_DATABASE_URL to empty for a scratch one"
 )
 REDIS = "a swarm on a scratch ledger folder needs its own Redis: set AGENTIHOOKS_SWARM_REDIS_URL to a proof Redis"
 FLOOR = (
@@ -43,9 +50,13 @@ def shared(environ) -> bool:
     return shared_directory(environ=environ)
 
 
-def creator_refusal(environ) -> str:
+def creator_refusal(environ: Mapping[str, str]) -> str:
     """Why this session may not create a ledger here; an empty string when it may."""
-    return CALLER if shared(environ) and caller(environ) not in CREATORS else ""
+    from scripts.swarm_ledger.repository import postgres
+
+    if shared(environ):
+        return "" if caller(environ) in CREATORS else CALLER
+    return DATABASE if environ.get("AGENTIHOOKS_SWARM") and postgres.url(environ) else ""
 
 
 def swarm_refusal(environ) -> str:

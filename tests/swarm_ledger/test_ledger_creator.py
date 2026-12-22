@@ -8,6 +8,7 @@ import pytest
 from scripts.swarm import naming
 from scripts.swarm.store import DEFAULT_URL
 from scripts.swarm_ledger import ledger_creator, new_ledger
+from scripts.swarm_ledger.repository import postgres
 from scripts.swarm_ledger.storage import default as default_repository
 
 repository = default_repository()
@@ -222,6 +223,42 @@ def test_a_swarm_takes_the_ledger_rules_before_its_own_redis(environ, refusal):
 def test_without_a_ledger_folder_the_shared_one_is_judged():
     environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_SWARM_LANE": "eng"}
     assert ledger_creator.creator_refusal(environ) == ledger_creator.CALLER
+
+
+@pytest.mark.feature("scratch-ledger-on-the-shared-database-refused")
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "review", "master"])
+def test_a_scratch_folder_with_the_shared_database_creates_no_ledger(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lane: str
+) -> None:
+    as_lane(monkeypatch, lane)
+    monkeypatch.setenv(postgres.URL, "postgresql://ledger@live/ledger")
+    with pytest.raises(SystemExit, match=f"unset LEDGER_DIR .* or set {postgres.URL} to empty") as refused:
+        new(monkeypatch, tmp_path, tmp_path / "scratch", 3)
+    assert str(refused.value) == ledger_creator.DATABASE
+    slug = naming.plan_slug(tmp_path / "creator-plan.md", datetime.date.today().isoformat())
+    assert not repository.exists(slug)
+
+
+@pytest.mark.feature("scratch-ledger-on-the-shared-database-refused")
+@pytest.mark.parametrize(
+    ("folder", "address", "lane", "refused"),
+    [
+        ("/data", "postgresql://ledger@live/ledger", "eng", True),
+        ("/data", "postgresql://ledger@live/ledger", "master", True),
+        ("/data", "postgresql://ledger@live/ledger", "operator", False),
+        ("~/development-ledger", "postgresql://ledger@live/ledger", "master", False),
+        ("/data", "", "master", False),
+        ("~/scratchpad/proof", "postgresql://ledger@live/ledger", "master", False),
+    ],
+)
+def test_the_store_a_folder_writes_to_decides_who_may_create(
+    folder: str, address: str, lane: str, refused: bool
+) -> None:
+    environ = {"LEDGER_DIR": folder, "AGENTIHOOKS_SWARM_REDIS_URL": "redis://x:1/0", postgres.URL: address}
+    if lane != "operator":
+        environ |= {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_SWARM_LANE": lane}
+    assert (postgres.URL in ledger_creator.creator_refusal(environ)) is refused
+    assert (postgres.URL in ledger_creator.swarm_refusal(environ)) is refused
 
 
 def test_swarm_tasks_count_each_waiting_automatic_phase():

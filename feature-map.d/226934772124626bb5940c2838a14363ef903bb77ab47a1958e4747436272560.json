@@ -1,0 +1,11 @@
+{
+  "id": "scratch-ledger-on-the-shared-database-refused",
+  "origin": "inventory",
+  "behaviour": "With a ledger folder of its own and the shared database's address set, a swarm session, a master included, is refused a new ledger or swarm, with one sentence that says to unset LEDGER_DIR for the shared store or to set AGENTIHOOKS_SWARM_DATABASE_URL to empty for a scratch one. The operator and the services of a stack or a hosted controller, which carry no swarm session, create as before, and so does a session whose folder keeps its own store.",
+  "seam": "scripts.swarm_ledger.ledger_creator.creator_refusal over repository.postgres.url, through agentihooks ledger new and agentihooks swarm create",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_creator.py::test_a_scratch_folder_with_the_shared_database_creates_no_ledger",
+    "tests/swarm_ledger/test_ledger_creator.py::test_the_store_a_folder_writes_to_decides_who_may_create",
+    "tests/swarm/test_create_gate.py::test_no_swarm_session_makes_a_swarm_on_a_data_folder_with_the_shared_database"
+  ]
+}
