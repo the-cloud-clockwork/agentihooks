@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,11 @@ KEEP = [
     "it should work keep going",
     "you did it keep going",
     "turn on the keep going",
+    "do this keep going",
+    "fix that, this keep going",
+    '<pasted_content id="20fe">\nno swarm\n</pasted_content id="20fe">\n\n -- you need to investigate this issue keep going until '
+    "you find the reaosn and fix this priobelm in th ledger\n\nwhile you have the window opened, i need the window opened "
+    "for kepe going closes after one compact so afetr every compact I must re open the window again.",
     "activate the keep going",
 ]
 HANDOFF = [
@@ -113,6 +119,9 @@ NEITHER = [
     "do the handoff now of the builder",
     "what were we working on the reason WHY I told you we need it the keep going ? so the context was not lose for a reason?",
     "the keep going works now",
+    "but the intent was NEVER have masters unbloc for hours this keep going is puntual the idea is to let the masters recycle",
+    "that keep going thing",
+    "this keep pushing window",
     "should we keep going?",
     "why did you keep going after I said stop",
     "did you do the handoff now?",
@@ -322,18 +331,197 @@ def test_a_master_seated_by_hand_is_told_to_hand_off_in_its_own_swarm(monkeypatc
     assert "agentihooks swarm other handoff" in say("handoff now")
 
 
-@pytest.mark.feature("master-keep-going")
-@pytest.mark.parametrize("source", ["compact", "resume"])
-def test_the_lifted_limit_survives_a_compaction_and_a_restart(monkeypatch: pytest.MonkeyPatch, source: str) -> None:
-    def stop() -> None:
-        raise RuntimeError("session event reached")
+class Started(Exception):
+    pass
 
+
+@pytest.fixture
+def transcript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The master's own transcript, in the shape Claude Code writes it, and a session start that ends after its state."""
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setattr(hook_manager, "_inject_refocus", Mock())
-    monkeypatch.setattr("hooks.lifecycle.guard.session_event", stop)
+    monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
+    monkeypatch.setattr("hooks.context.operator_mode.reset", Mock())
+    monkeypatch.setattr(hook_manager.seat_notes, "forget", Mock(side_effect=Started))
+    path = tmp_path / "project" / f"{SID}.jsonl"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"type": "user", "message": {"content": "work"}}) + "\n")
+    return path
+
+
+def start(path: Path | None, source: str = "compact", **payload: Any) -> None:
+    given = {"session_id": SID, "source": source, **payload}
+    if path:
+        given["transcript_path"] = str(path)
+    with pytest.raises(Started):
+        hook_manager.on_session_start(given)
+
+
+def boundary(path: Path, **fields: Any) -> None:
+    with path.open("a") as target:
+        target.write(
+            json.dumps({"type": "system", "subtype": "compact_boundary", "isSidechain": False, **fields}) + "\n"
+        )
+
+
+def prompted(monkeypatch: pytest.MonkeyPatch, prompt: str, typed: bool = True, **payload: Any) -> str:
+    shown = Mock()
+    monkeypatch.setattr("hooks.common.inject_context", shown)
+    keep_going.tell({"session_id": SID, "prompt": prompt, **payload}, typed)
+    return shown.call_args.args[0] if shown.called else ""
+
+
+@pytest.mark.feature("master-keep-going")
+def test_the_first_compaction_closes_the_window_and_tells_the_master_once(transcript: Path) -> None:
+    size(700)
     say("keep going")
-    with pytest.raises(RuntimeError, match="session event reached"):
-        hook_manager.on_session_start({"session_id": SID, "source": source})
+    start(transcript)
+    boundary(transcript)
+    told = context_recycle.directive(SID) or ""
+    assert told.startswith("KEEP GOING HAS ENDED")
+    assert "only the operator can open it again" in told
+    assert "sub agents" in told and "650k" in told
+    assert "\n" not in told
+    assert not keep_going.held(SID)
+    assert context_recycle.directive(SID) is None
+    size(660)
+    assert blocked()
+
+
+@pytest.mark.feature("master-keep-going")
+def test_the_preparation_told_before_the_window_comes_again_after_it(transcript: Path) -> None:
+    size(600)
+    assert "HANDOFF PREPARATION" in (context_recycle.directive(SID) or "")
+    say("keep going")
+    size(700)
+    start(transcript)
+    boundary(transcript)
+    context_recycle.directive(SID)
+    size(100)
+    assert context_recycle.directive(SID) is None
+    size(600)
+    assert "HANDOFF PREPARATION" in (context_recycle.directive(SID) or "")
+    size(650)
+    assert "CONTEXT RECYCLE" in (context_recycle.directive(SID) or "")
+
+
+def test_a_size_read_before_the_compaction_freezes_nobody_after_it(transcript: Path) -> None:
+    size(770)
+    say("keep going")
+    start(transcript)
+    boundary(transcript)
+    context_recycle.directive(SID)
+    assert not blocked()
+    size(25)
+    assert not blocked()
+
+
+@pytest.mark.feature("master-keep-going")
+def test_the_compaction_of_a_sub_agent_leaves_the_window_open(transcript: Path) -> None:
+    size(700)
+    say("keep going")
+    start(transcript)
+    assert context_recycle.directive(SID, agent_id="child") is None
+    assert context_recycle.directive(SID) is None
     assert keep_going.held(SID)
+    boundary(transcript, isSidechain=True)
+    start(transcript)
+    boundary(transcript, agentId="child")
+    boundary(transcript, isSidechain=True)
+    assert context_recycle.directive(SID) is None
+    start(transcript, agent_id="child")
+    start(transcript.with_name("agent-child.jsonl"))
+    boundary(transcript)
+    assert context_recycle.directive(SID) is None
+    assert keep_going.held(SID)
+
+
+def test_a_sub_agent_that_compacts_right_after_its_master_does_not_hide_it(transcript: Path) -> None:
+    say("keep going")
+    start(transcript)
+    boundary(transcript)
+    start(transcript)
+    assert context_recycle.directive(SID, agent_id="child") is None
+    assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
+
+
+def test_a_boundary_older_than_the_event_or_only_quoted_closes_nothing(transcript: Path) -> None:
+    boundary(transcript)
+    say("keep going")
+    start(transcript)
+    with transcript.open("a") as target:
+        target.write('{"type": "user", "message": {"content": "compact_boundary"}}\nbroken compact_boundary\n')
+    assert context_recycle.directive(SID) is None
+    assert keep_going.held(SID)
+
+
+@pytest.mark.parametrize("source", ["resume", "startup", None])
+def test_a_restart_that_is_no_compaction_keeps_the_window_open(transcript: Path, source: str) -> None:
+    say("keep going")
+    start(transcript, source)
+    boundary(transcript)
+    assert context_recycle.directive(SID) is None
+    assert keep_going.held(SID)
+
+
+@pytest.mark.feature("master-keep-going")
+def test_after_a_compaction_only_his_typed_phrase_opens_the_window_again(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    say("keep going")
+    for prompt, typed in (("go on", True), ("keep going", False)):
+        start(transcript)
+        boundary(transcript)
+        assert prompted(monkeypatch, prompt, typed).startswith("KEEP GOING HAS ENDED")
+        assert not keep_going.held(SID)
+        say("keep going")
+    start(transcript)
+    boundary(transcript)
+    assert prompted(monkeypatch, "keep going") == keep_going.OPEN_NOTICE
+    assert context_recycle.directive(SID) is None
+    assert keep_going.held(SID)
+    start(transcript)
+    boundary(transcript)
+    assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
+
+
+def test_a_handoff_order_before_the_compaction_ends_the_window_for_good(transcript: Path) -> None:
+    say("keep going")
+    start(transcript)
+    boundary(transcript)
+    assert say("handoff now").startswith("HANDOFF ORDERED")
+    assert context_recycle.directive(SID) is None
+    assert not keep_going.held(SID)
+
+
+def test_a_compaction_with_no_window_open_leaves_no_trace(transcript: Path) -> None:
+    start(transcript)
+    boundary(transcript)
+    assert context_recycle.directive(SID) is None
+    say("keep going")
+    assert context_recycle.directive(SID) is None
+    assert keep_going.held(SID)
+
+
+@pytest.mark.parametrize("target,given", [("codex", True), ("claude", False)])
+def test_without_a_claude_transcript_the_event_alone_closes_the_window(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch, target: str, given: bool
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    say("keep going")
+    start(transcript if given else None)
+    assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
+
+
+def test_a_compaction_that_cannot_be_noted_is_logged_and_ends_no_hook(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged = Mock()
+    monkeypatch.setattr("hooks.common.log", logged)
+    say("keep going")
+    monkeypatch.setattr(Path, "write_text", Mock(side_effect=OSError("full")))
+    start(transcript)
+    logged.assert_called_with("keep going compaction note failed", {"error": "full"})
 
 
 def test_the_limit_is_lifted_and_set_again_without_redis(monkeypatch: pytest.MonkeyPatch) -> None:
