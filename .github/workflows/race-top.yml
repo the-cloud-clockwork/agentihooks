@@ -1,0 +1,16 @@
+name: Push race
+
+on:
+  push:
+    branches: [master-323133-1650-8]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: push-race
+  queue: max
+
+jobs:
+  called:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/race-jobs.yml@master-323133-1650-8
