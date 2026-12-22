@@ -2,6 +2,68 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1549 · 2026-12-22
+
+### 2026-12-22 · f620f8ec78e5 · direct commit · @Nestor Colt
+
+**Prove that ending a long gone member by id leaves the live member of its name alone**
+
+This change adds a test confirming that when a long-gone member is removed from the cluster using its specific id, the currently active member sharing the same name remains unaffected. It matters because it guards against a potential bug where removing a stale, outdated entry could accidentally also remove or disrupt the live member, which would cause unwanted downtime or data inconsistency in production clusters.
+
+### 2026-12-22 · 674b8b6e37a8 · direct commit · @Nestor Colt
+
+**Refuse a malformed Redis value by its kind, count only answered readings, and never lose the hook's answer to a failed close**
+
+This change makes the system more resilient when talking to Redis and running hooks. Malformed Redis values are now rejected based on their specific type rather than causing generic failures, giving clearer diagnostics. Metrics now only count readings that actually received an answer, so counts reflect real completed work instead of attempts that never resolved. Finally, a hook's result is preserved even if the connection close afterward fails, so a late-stage close error no longer wipes out a valid answer you already received.
+
+### 2026-12-22 · d80149c52e7c · direct commit · @Nestor Colt
+
+**Name both outcomes plainly in the test of unanswered readings**
+
+This change updates a test related to unanswered readings so that both possible outcomes are labeled clearly and explicitly rather than relying on vague or implicit naming. It's a small, two-line edit that improves readability and makes the test's intent easier to understand at a glance, which helps future maintainers quickly grasp what each branch of the test is checking without needing to dig into the surrounding logic for context.
+
+### 2026-12-22 · 2c1c56062419 · direct commit · @Nestor Colt
+
+**Say in one line whether a cutover stopped for a real difference or an unreadable store, and refuse a misspelt store when the chart renders**
+
+When a cutover halts, the system now reports in a single clear line whether it stopped because of an actual data mismatch or because a store couldn't be read, instead of leaving that ambiguous. Additionally, if someone misspells a store name while generating a chart, that invalid store is now rejected immediately at render time rather than silently failing or producing confusing results later. Together these changes make failures easier to diagnose and prevent bad input from slipping through unnoticed.
+
+### 2026-12-22 · 77baf434b963 · direct commit · @Nestor Colt
+
+**End a hook with nothing to add before it reaches Redis, and let a reading NATS does not answer count for nothing**
+
+This update stops a subscription hook from making an empty write to Redis when it has nothing new to record, avoiding wasted connections and unnecessary noise in storage. It also changes how we treat a NATS read that gets no response, now counting it as a non-event rather than letting it register as a result, which prevents misleading data from slipping into downstream processing. Together these changes make the pipeline more efficient and keep the recorded data accurate when there's genuinely nothing to report.
+
+### 2026-12-22 · a5a3f8ee32fb · direct commit · @Nestor Colt
+
+**Stop a sync only for a store key that never reads the same on both sides, not for a beat or renewal between the hook's two reads**
+
+This change refines the synchronization check for store-backed state so that a sync is only halted when the stored value actually differs between the two reads the hook performs, rather than being tripped up by an unrelated re-render (a beat) or a lease renewal happening in between those reads. Previously, any timing overlap could falsely signal instability and abort syncing; now the logic correctly distinguishes real data drift from incidental timing noise, making state syncing more reliable and less prone to spurious interruptions.
+
+### 2026-12-22 · f92de3235651 · direct commit · @Nestor Colt
+
+**Wait for the second revocation itself, not for three seconds, in the test of two at once**
+
+This change fixes a flaky test that checks whether two revocations happening at once are handled correctly. Instead of using a fixed three-second sleep to hope the second revocation finishes in time, the test now explicitly waits for the second revocation to actually complete before proceeding. This makes the test more reliable and faster when the operation finishes early, while avoiding false failures on slower systems where three seconds wasn't always enough.
+
+### 2026-12-22 · 296220e810c1 · direct commit · @Nestor Colt
+
+**End the Redis login when Redis drops the bus revocation, and test the way back on compressed, paged and malformed input**
+
+This change makes the Redis-backed session login end automatically when Redis reports that the bus revocation key has expired or been removed, instead of leaving stale sessions active after a revocation signal is lost. It also adds tests covering the reverse path—decoding responses that are compressed, delivered across multiple pages, or malformed—to confirm the system degrades safely and doesn't crash or silently accept bad data. This closes a gap where a dropped revocation could leave users logged in indefinitely and hardens the decoder against real-world edge cases.
+
+### 2026-12-22 · 60d6f360ccf5 · direct commit · @Nestor Colt
+
+**Mark a swarm as using the bus when its hive endpoint starts with a signer, so members of an older release count too**
+
+This change updates how we detect whether a swarm relies on the message bus: instead of only checking an explicit flag, it now also marks a swarm as bus-enabled when its hive endpoint starts with a signer. This matters because swarms created by an older release of the software never set that flag explicitly, so they were being misidentified as not using the bus. Catching the signer prefix as well ensures members running that earlier version are correctly counted and treated consistently, avoiding mismatched behavior or inaccurate stats across mixed-version swarms.
+
+### 2026-12-22 · 62a18d565dba · direct commit · @Nestor Colt
+
+**Count a hive as revoked only once NATS confirmed the end of its credential, whoever ends it and with whatever settings**
+
+This change makes hive revocation tracking rely on NATS actually confirming that a credential's access has ended, rather than assuming revocation happened as soon as we issued the request. It applies no matter who initiated the end of the credential or what settings were used, closing a gap where a hive could be mistakenly marked revoked before the server truly cut it off. This matters because it prevents false confidence in access control state, ensuring operators can trust that "revoked" always means NATS has actually enforced it.
+
 ## v2.17.1548 · 2026-12-22
 
 ### 2026-12-22 · 923a0175e377 · direct commit · @Nestor Colt
