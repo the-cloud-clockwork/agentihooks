@@ -19,7 +19,7 @@ from scripts.events.bus import StateConflict
 from scripts.events.record_names import HEADS, LAB_BUCKET, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_store import Answering, as_redis
-from scripts.inbox.records import Records, Step
+from scripts.inbox.records import WRITTEN, Records, Step
 
 UNNAMED_MS = 15 * 60_000
 KEYS_AT_ONCE = 50
@@ -30,6 +30,16 @@ EVERY_S = 600.0
 EVERY_KEY = (RedisConnectionError, RedisTimeout, NoPermissionError, BusError, OSError, RuntimeError)
 
 Head = Mapping[str, Any] | None
+
+
+@dataclass(frozen=True)
+class Unused:
+    """The parts of one generation that no key uses, in order. named says the key still uses other parts of it."""
+
+    key: str
+    root: str
+    names: list[str]
+    named: bool
 
 
 @dataclass(frozen=True)
@@ -58,11 +68,20 @@ def _unused(name: str, head: Head) -> bool:
     return "a" in head and not head["a"] <= int(element) < head["z"]
 
 
-def _left_over(name: str, head: Head, written_at: int, now: int) -> bool:
-    """Whether no reader can reach the part. A generation no head names is left alone for a while, because its step may
-    not be stored yet."""
-    named = head is not None and head.get("g") == name.rsplit(".", 2)[1]
-    return _unused(name, head) and (named or now - written_at > UNNAMED_MS)
+def _unused_of(key: str, names: list[str], head: Head) -> list[Unused]:
+    found: list[Unused] = []
+    for root, parts in groupby(sorted(names), key=lambda name: name.rpartition(".")[0]):
+        if unused := [name for name in parts if _unused(name, head)]:
+            found.append(Unused(key, root, unused, head is not None and head.get("g") == root.rpartition(".")[2]))
+    return found
+
+
+def _old(unused: Unused, written: Mapping[str, int], now: int) -> list[str]:
+    """The parts to drop: those that are still held, all of them or none while no head names their generation."""
+    held = [name for name in unused.names if name in written]
+    if unused.named or all(now - written[name] > UNNAMED_MS for name in held):
+        return held
+    return []
 
 
 class Sweeper:
@@ -74,10 +93,11 @@ class Sweeper:
         self._after = ""
 
     def sweep(self, may_go_on: Callable[[], bool] = lambda: True) -> Swept | None:
-        """Drop up to MOST unused parts within LONGEST_S; None when the bucket is missing or its keys are not in NATS.
+        """Drop about MOST unused parts in about LONGEST_S; None when the bucket is missing or its keys are not in NATS.
 
-        Each step that drops something reads the gate and the key's head first, and the first part of a generation goes
-        before its others, because a step that is about to name them checks that one."""
+        Each step that drops something reads the gate and the key's head first. A generation no head names goes as a
+        whole, once its youngest part is older than UNNAMED_MS, because its step may not be stored yet. Its first part
+        goes first, and no other one unless that one went: a step that is about to name them checks that one."""
         with as_redis():
             try:
                 return self._sweep(may_go_on) if self._open() else None
@@ -94,28 +114,39 @@ class Sweeper:
         return side_of(self.gate.get(GATE).value) == ON_RECORDS
 
     def _sweep(self, may_go_on: Callable[[], bool]) -> Swept:
-        """One time stands for the whole call, so of parts stored one after another no later one looks older."""
         stop, now = time.monotonic() + LONGEST_S, self.records.now_ms()
         looked = gone = 0
         self.failed = {}
+
+        def enough() -> bool:
+            return gone >= MOST or time.monotonic() > stop or not may_go_on()
+
         for page in self._pages():
-            if gone >= MOST or time.monotonic() > stop or not may_go_on():
+            if enough():
                 return Swept(looked, gone, True)
-            looked += len(page)
-            written = self.records.written([name for _, name in page])
-            for key, rows in groupby(page, key=lambda row: row[0]):
-                held = {name: written[name] for _, name in rows if name in written}
-                try:
-                    dropped = self.records.run(partial(self._drop, key, held, now)) if held else 0
-                except StateConflict:
-                    continue
-                except Exception as error:
-                    self._leave_out(key, error)
-                    continue
-                if dropped is None:
-                    return Swept(looked, gone, True)
-                gone += dropped
+            looked += sum(len(unused.names) for unused in page)
+            written = self._written(page)
+            for unused in page:
+                for number, some in enumerate(batched(_old(unused, written, now), PARTS_AT_ONCE)):
+                    if number and enough():
+                        return Swept(looked, gone, True)
+                    try:
+                        dropped = self.records.run(partial(self._drop, unused.key, some))
+                    except StateConflict:
+                        break
+                    except Exception as error:
+                        self._leave_out(unused.key, error)
+                        break
+                    if dropped is None:
+                        return Swept(looked, gone, True)
+                    gone += dropped
         return Swept(looked, gone, False)
+
+    def _written(self, page: list[Unused]) -> dict[str, int]:
+        """When each part of a page that is held was written; a large generation is read in one listing."""
+        if len(page) == 1 and len(page[0].names) > PARTS_AT_ONCE:
+            return {name: int(notes.get(WRITTEN) or 0) for name, notes in self.records.notes(page[0].root).items()}
+        return self.records.written([name for unused in page for name in unused.names])
 
     def _leave_out(self, key: str, error: Exception) -> None:
         """Go on without a key that fails by itself. What fails for every key ends the call: a timeout, a lost
@@ -125,31 +156,37 @@ class Sweeper:
             raise error
         self.failed.setdefault(key, f"{type(error).__name__}: {error}")
 
-    def _pages(self) -> Generator[list[tuple[str, str]], None, None]:
-        """The unused parts with their keys, PARTS_AT_ONCE together, from the key after the last one that was done."""
+    def _pages(self) -> Generator[list[Unused], None, None]:
+        """The unused parts by generation, about PARTS_AT_ONCE together, from the key after the last one that was done.
+        A generation of more parts is a page of its own."""
         owned: dict[str, list[str]] = {}
         for name in self.records.names(PARTS):
             owned.setdefault(_key_of(name), []).append(name)
         for keys in batched(sorted(key for key in owned if key > self._after), KEYS_AT_ONCE):
             heads = self.records.many([f"{HEADS}.{key}" for key in keys])
-            unused: list[tuple[str, str]] = []
+            page: list[Unused] = []
             for key in keys:
                 try:
-                    head = _head(heads[f"{HEADS}.{key}"].value)
-                    unused += [(key, name) for name in sorted(owned[key]) if _unused(name, head)]
+                    found = _unused_of(key, owned[key], _head(heads[f"{HEADS}.{key}"].value))
                 except Exception as error:
                     self._leave_out(key, error)
-            for page in batched(unused, PARTS_AT_ONCE):
-                yield [*page]
+                    continue
+                for unused in found:
+                    if page and sum(len(held.names) for held in page) + len(unused.names) > PARTS_AT_ONCE:
+                        yield page
+                        page = []
+                    page.append(unused)
+            if page:
+                yield page
             self._after = keys[-1]
         self._after = ""
 
-    def _drop(self, key: str, written: Mapping[str, int], now: int, step: Step) -> int | None:
+    def _drop(self, key: str, names: tuple[str, ...], step: Step) -> int | None:
         """How many of a key's parts went, None once its keys are not in NATS any more."""
         if not self._open(step):
             return None
         head = _head(step.get(f"{HEADS}.{key}"))
-        stale = [name for name, written_at in written.items() if _left_over(name, head, written_at, now)]
+        stale = [name for name in names if _unused(name, head)]
         for name in stale:
             step.put_part(name, None, False)
         return len(stale)

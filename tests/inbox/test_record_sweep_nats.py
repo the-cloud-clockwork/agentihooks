@@ -21,7 +21,7 @@ from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreC
 from scripts.inbox.record_layout import PARTS
 from scripts.inbox.record_store import Answering, RecordStore, as_redis
 from scripts.inbox.record_sweep import Sweeper, Swept
-from scripts.inbox.records import Write
+from scripts.inbox.records import WRITTEN, Write
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -73,7 +73,7 @@ def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, s
 
 @pytest.mark.parametrize(
     ("name", "call"),
-    [pytest.param("written", 2, id="between two steps"), pytest.param("now_ms", 102, id="inside the second step")],
+    [pytest.param("run", 2, id="between two steps"), pytest.param("now_ms", 102, id="inside the second step")],
 )
 @pytest.mark.feature("swarm-record-sweep")
 def test_a_gate_that_is_held_during_a_sweep_stops_it(
@@ -85,14 +85,13 @@ def test_a_gate_that_is_held_during_a_sweep_stops_it(
 
     def holding(*args: Any) -> Any:
         calls.append(1)
-        found = real(*args)
         if len(calls) == call:
             gate(records, MOVING_BACK)
-        return found
+        return real(*args)
 
     monkeypatch.setattr(records, name, holding)
     sweeper = Sweeper(records)
-    assert sweeper.sweep() == Swept(200, 100, True)
+    assert sweeper.sweep() == Swept(500, 100, True)
     assert len(records.under(PARTS)) == 400
     assert sweeper.sweep() is None
     gate(records, ON_RECORDS)
@@ -157,12 +156,12 @@ def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
     assert sweeper.sweep() == Swept(0, 0, True)
     monkeypatch.setattr(record_sweep, "LONGEST_S", 20.0)
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
-    allowed = iter([True, True, True, False])
-    assert sweeper.sweep(lambda: next(allowed)) == Swept(750, 0, True)
+    allowed = iter([True, True, False])
+    assert sweeper.sweep(lambda: next(allowed)) == Swept(1000, 0, True)
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
-    assert sweeper.sweep() == Swept(1000, 1000, False)
+    assert sweeper.sweep() == Swept(500, 500, False)
     monkeypatch.setattr(record_sweep, "MOST", 200)
-    assert sweeper.sweep() == Swept(250, 250, True)
+    assert sweeper.sweep() == Swept(500, 250, True)
 
 
 @pytest.mark.feature("swarm-record-sweep")
@@ -180,8 +179,9 @@ def test_a_key_that_keeps_changing_is_left_for_the_next_call(
 
     monkeypatch.setattr(records, "run", busy)
     sweeper = Sweeper(records)
-    assert sweeper.sweep() == Swept(1000, 750, False)
-    assert sweeper.sweep() == Swept(1000, 250, False)
+    assert sweeper.sweep() == Swept(1000, 500, False)
+    assert {name.split(".")[1] for name in records.under(PARTS)} == {"a"}
+    assert sweeper.sweep() == Swept(1000, 500, False)
 
 
 @pytest.mark.feature("swarm-record-sweep")
@@ -200,6 +200,70 @@ def test_parts_stored_one_after_another_are_judged_at_one_time(
 
     monkeypatch.setattr(records, "now_ms", slept_after_the_first)
     assert Sweeper(records).sweep() == Swept(500, 0, False)
+
+
+@pytest.mark.feature("swarm-record-sweep")
+@pytest.mark.parametrize("young", ["f000", "f299", "f499"])
+def test_no_part_of_a_generation_goes_while_another_one_is_young(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, young: str
+) -> None:
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
+    now = records.now_ms()
+    for generation in ("0a", "0b"):
+        ages = {
+            name: 0 if (generation, name) == ("0a", young) else 3_600_000 for name in map("f{:03}".format, range(500))
+        }
+        records.load(
+            {
+                f"{PARTS}.old.{generation}.{name}": Write(b"1", notes={WRITTEN: str(now - age)})
+                for name, age in ages.items()
+            }
+        )
+    assert Sweeper(records).sweep() == Swept(1000, 500, False)
+    assert {name.split(".")[2] for name in records.under(PARTS)} == {"0a"} and len(records.under(PARTS)) == 500
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_two_sweeps_at_once_remove_the_unused_parts_and_no_other(
+    url: str, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 50)
+    leave_parts(records, *"abcdef")
+    client = StoreClient(None, lambda: records)
+    buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(2)]
+    ready = threading.Barrier(3)
+
+    def sweeping(bus: Any) -> int:
+        sweeper, gone = Sweeper(Answering(bus, records.bucket)), 0
+        ready.wait(10)
+        for _ in range(6):
+            found = sweeper.sweep()
+            assert found is not None and not sweeper.failed
+            gone += found.gone
+        return gone
+
+    value: dict[str, str] = {}
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            swept = [pool.submit(sweeping, bus) for bus in buses]
+            ready.wait(10)
+            for turn in range(6):
+                value = {f"f{number}": f"{turn}-{number}" for number in range(1200)}
+                with client.pipeline() as pipe:
+                    pipe.delete("kept")
+                    pipe.hset("kept", mapping=value)
+                    pipe.execute()
+                assert client.hgetall("kept") == value
+            assert sum(each.result() for each in swept) >= 3000
+    finally:
+        for bus in buses:
+            bus.close()
+    sweeper, more = Sweeper(records), True
+    while more:
+        found = sweeper.sweep()
+        more = found is not None and found.more
+    assert client.hgetall("kept") == value
+    assert {name.split(".")[1] for name in records.under(PARTS)} == {"kept"} and len(records.under(PARTS)) == 1200
 
 
 @pytest.mark.feature("swarm-record-sweep")
@@ -270,7 +334,7 @@ def test_each_call_logs_one_line_and_none_for_a_bucket_it_passes_over(
     gate(records, ON_REDIS)
     sweeper.report()
     assert capsys.readouterr().out.splitlines() == [
-        f"record sweep: {records.bucket} looked at 250, removed 250, more waiting",
+        f"record sweep: {records.bucket} looked at 500, removed 250, more waiting",
         f"record sweep: {records.bucket} looked at 500, removed 250, none waiting",
     ]
 

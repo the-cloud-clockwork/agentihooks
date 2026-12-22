@@ -140,6 +140,8 @@ the swarm's Redis keys as records, and write there exactly the keys its Redis us
 value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`. `scripts.hive.auth.writable_keys` lists the key
 patterns for both. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
+Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
+buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 
