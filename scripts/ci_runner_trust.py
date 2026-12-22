@@ -35,6 +35,8 @@ GUARD = (
 EXECUTOR_FILE = "protected-execution.yml"
 EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
 EXECUTOR_CALL = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@main"
+LAB_ADMISSION = "the-cloud-clockwork/agentihooks/.github/workflows/lab-admission.yml@refs/heads/dev"
+ADMITTING = (EXECUTOR, LAB_ADMISSION)
 EXECUTOR_INPUTS = frozenset({"pool", "command"})
 EXECUTOR_SECRETS = ("TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY")
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
@@ -606,8 +608,8 @@ def _identities(source: Source, api: Api) -> set[str]:
 
 
 def _refusal(source: Source, pool: str, api: Api, actors: Collection[str]) -> str | None:
-    if source.workflow_ref != EXECUTOR:
-        return f"the executor runs as {source.workflow_ref or 'an unnamed workflow'}, not {EXECUTOR}"
+    if source.workflow_ref not in ADMITTING:
+        return f"admission runs as {source.workflow_ref or 'an unnamed workflow'}, not {' or '.join(ADMITTING)}"
     if source.repository not in REPOSITORIES:
         return f"{source.repository or 'an unnamed repository'} is not a protected repository"
     if pool not in CLASS_POOLS:
@@ -727,7 +729,9 @@ def main(argv: list[str] | None = None) -> int:
         for path in (args.root / ".github/workflows").iterdir()
         if path.suffix in (".yml", ".yaml")
     }
-    problems = check(workflows, policy)
+    from scripts import ci_tests_file
+
+    problems = ci_tests_file.problems(workflows) + check(ci_tests_file.view(workflows, policy), policy)
     print(
         f"Runner trust: {len(workflows)} workflows, {sum(len(workflow.get('jobs', {})) for workflow in workflows.values())} jobs, {len(problems)} problems"
     )
