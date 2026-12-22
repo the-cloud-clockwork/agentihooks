@@ -18,7 +18,7 @@ pytestmark = pytest.mark.xdist_group("nats-inbox")
 
 @pytest.fixture
 def url(tmp_path: Path) -> Iterator[str]:
-    with running(tmp_path / "nats") as found:
+    with running(tmp_path / "nats", on_disk=True) as found:
         yield found
 
 

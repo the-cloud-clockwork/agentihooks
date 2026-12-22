@@ -4,9 +4,10 @@ import os
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import nats as nats_py
@@ -24,6 +25,9 @@ READY_STREAM = "CLUSTER_READY"
 LISTENING = "Listening for client connections on"
 PORT_TAKEN = "address already in use"
 LOG_LINES = 20
+MEMORY = Path("/dev/shm")
+MEMORY_ROOM = 32 << 20
+STORE_LIMIT = 1 << 40
 
 
 def binary() -> str:
@@ -134,22 +138,43 @@ def wait_forgotten(bus, subject: str, stream: str, event_id: str, deadline_s: fl
 
 
 @contextmanager
-def running(store: Path) -> Iterator[str]:
+def _in_memory(store: Path) -> Iterator[Path]:
+    """Yield the folder in memory a server keeps `store` in, and copy it back at the end for a later server on `store`.
+
+    With less than MEMORY_ROOM free, `store` itself is yielded. The servers get STORE_LIMIT, because one without a
+    limit takes it from the free room of its folder and refuses streams that reserve more than memory holds.
+    """
+    if not MEMORY.is_dir() or shutil.disk_usage(MEMORY).free < MEMORY_ROOM:
+        yield store
+        return
+    with tempfile.TemporaryDirectory(dir=MEMORY, prefix="nats-", ignore_cleanup_errors=True) as folder:
+        held = Path(folder) / store.name
+        if store.exists():
+            shutil.copytree(store, held)
+        try:
+            yield held
+        finally:
+            if held.exists():
+                shutil.rmtree(store, ignore_errors=True)
+                shutil.copytree(held, store)
+
+
+@contextmanager
+def running(store: Path, on_disk: bool = False) -> Iterator[str]:
+    """Run a server on `store` and yield its url. A test that stores more than MEMORY_ROOM asks for `on_disk`."""
     executable = binary()
     ports = store.parent / f"{store.name}-ports"
     ports.mkdir(parents=True, exist_ok=True)
-    log = ports / "server.log"
-    with log.open("w") as out:
-        process = subprocess.Popen(
-            [executable, "-js", "-a", "127.0.0.1", "-p", "-1", "-sd", str(store), "--ports_file_dir", str(ports)],
-            stdout=out,
-            stderr=out,
-        )
-    try:
-        yield _wait_url(ports / f"{Path(executable).name}_{process.pid}.ports", process, log=log)
-    finally:
-        process.terminate()
-        process.wait(10)
+    config, log = ports / "server.conf", ports / "server.log"
+    config.write_text(json.dumps({"jetstream": {"max_file_store": STORE_LIMIT}}))
+    with nullcontext(store) if on_disk else _in_memory(store) as held, log.open("w") as out:
+        command = [executable, "-c", str(config), "-js", "-a", "127.0.0.1", "-p", "-1", "-sd", str(held)]
+        process = subprocess.Popen([*command, "--ports_file_dir", str(ports)], stdout=out, stderr=out)
+        try:
+            yield _wait_url(ports / f"{Path(executable).name}_{process.pid}.ports", process, log=log)
+        finally:
+            process.terminate()
+            process.wait(10)
 
 
 def _replicated(url: str, size: int, deadline_s: float = 30) -> None:
@@ -196,32 +221,34 @@ def cluster(root: Path, size: int = 3) -> Iterator[list[str]]:
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     routes = [f"nats://{listen}" for listen in listens]
     processes: list[subprocess.Popen] = []
-    try:
-        for index, listen in enumerate(listens):
-            config = root / f"server-{index}.conf"
-            config.write_text(
-                json.dumps(
-                    {
-                        "server_name": f"{CLUSTER}-{index}",
-                        "listen": "127.0.0.1:-1",
-                        "ports_file_dir": str(ports),
-                        "jetstream": {"store_dir": str(root / f"store-{index}")},
-                        "cluster": {"name": CLUSTER, "listen": listen, "routes": routes},
-                    }
+    with _in_memory(root / "stores") as stores:
+        try:
+            for index, listen in enumerate(listens):
+                config = root / f"server-{index}.conf"
+                config.write_text(
+                    json.dumps(
+                        {
+                            "server_name": f"{CLUSTER}-{index}",
+                            "listen": "127.0.0.1:-1",
+                            "ports_file_dir": str(ports),
+                            "jetstream": {"store_dir": str(stores / f"store-{index}"), "max_file_store": STORE_LIMIT},
+                            "cluster": {"name": CLUSTER, "listen": listen, "routes": routes},
+                        }
+                    )
                 )
-            )
-            with (root / f"server-{index}.log").open("w") as out:
-                processes.append(subprocess.Popen([executable, "-c", str(config)], stdout=out, stderr=out))
-        urls = [
-            _wait_url(ports / f"{Path(executable).name}_{process.pid}.ports", process, log=root / f"server-{index}.log")
-            for index, process in enumerate(processes)
-        ]
-        _replicated(urls[0], size)
-        yield urls
-    finally:
-        for hold in holds:
-            hold.close()
-        for process in processes:
-            process.terminate()
-        for process in processes:
-            process.wait(10)
+                with (root / f"server-{index}.log").open("w") as out:
+                    processes.append(subprocess.Popen([executable, "-c", str(config)], stdout=out, stderr=out))
+            name = Path(executable).name
+            urls = [
+                _wait_url(ports / f"{name}_{process.pid}.ports", process, log=root / f"server-{index}.log")
+                for index, process in enumerate(processes)
+            ]
+            _replicated(urls[0], size)
+            yield urls
+        finally:
+            for hold in holds:
+                hold.close()
+            for process in processes:
+                process.terminate()
+            for process in processes:
+                process.wait(10)
