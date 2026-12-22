@@ -187,8 +187,8 @@ def layer_dirs(state: dict, cwd: str | Path | None = None) -> tuple[list[tuple[s
     return layers, probed
 
 
-def _remote_owner(repo: Path) -> str | None:
-    """Owner segment of the origin remote; ``""`` when the repo has no remote."""
+def _origin_url(repo: Path) -> str | None:
+    """The origin remote's url; ``""`` when the repo has no remote, None when it cannot be read."""
     try:
         out = subprocess.run(
             ["git", "-C", str(repo), "config", "--get", "remote.origin.url"],
@@ -203,10 +203,14 @@ def _remote_owner(repo: Path) -> str | None:
         url = _config_origin(repo)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if url is None:
-        return None
+    return url
+
+
+def _remote_owner(repo: Path) -> str | None:
+    """Owner segment of the origin remote; ``""`` when the repo has no remote."""
+    url = _origin_url(repo)
     if not url:
-        return ""
+        return url
     match = re.search(r"[:/]([^/:]+)/[^/]+?/?$", url)
     return match.group(1).lower() if match else None
 
@@ -839,6 +843,7 @@ _CAT_HEREDOC = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 _DEFAULT_BRANCHES = frozenset({"main", "master", "dev"})
+DIRECT_PUSH = frozenset({"agentihooks", "agentihooks-bundle"})
 _GATE_TTL_SEC = 3600
 GATE_MESSAGE = (
     "BLOCKED: conditions are created, changed or removed only when the operator asks: the operator's own prompt "
@@ -913,7 +918,8 @@ def gate_source(session_id: str) -> dict:
 
 
 def _touches_conditions(text: str) -> bool:
-    return any(fragment in text for fragment in (".claude/conditions", ".agentihooks/conditions", str(runtime_dir())))
+    folders = (".claude/conditions", ".agentihooks/conditions", "profiles/package/conditions", str(runtime_dir()))
+    return any(fragment in text for fragment in folders)
 
 
 def _git_out(directory: Path, *args: str) -> str:
@@ -939,7 +945,20 @@ def _live_dirs() -> list[Path]:
     return [d.resolve() for d in (*(d for _, d in layers), *(p / ".claude" / "conditions" for p in probed))]
 
 
+def _takes_direct_push(path: Path) -> bool:
+    """Whether *path* sits in a checkout whose dev takes a push with no review, or whose origin cannot be read."""
+    root = repo_root(path)
+    url = "" if root is None else _origin_url(root)
+    return url is None or re.split(r"[:/]", url.rstrip("/"))[-1].removesuffix(".git").lower() in DIRECT_PUSH
+
+
 def _staged(paths: list[Path]) -> bool:
+    """Every path is off the live layers, and each condition path needs a pull request to reach one."""
+    held = any(_takes_direct_push(p) for p in map(Path.resolve, paths) if "conditions" in p.parts)
+    return not held and _off_live(paths)
+
+
+def _off_live(paths: list[Path]) -> bool:
     """No path overlaps a live layer, and each condition path sits in a checkout on a feature branch."""
     live = _live_dirs()
     real = [p.resolve() for p in paths]
@@ -991,7 +1010,7 @@ def _staged_command(command: str, cwd: str | None) -> bool:
     """
     root, files = _publish_target(command, cwd)
     if root is not None:
-        return _staged([root / name for name in files])
+        return _off_live([root / name for name in files])
     bases = _bases(command, cwd)
     paths: list[Path] = []
     for word in _PATH_TOKEN.findall(command):

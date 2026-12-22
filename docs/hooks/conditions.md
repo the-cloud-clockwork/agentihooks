@@ -127,7 +127,8 @@ and injected context never open the gate. It closes at the end of the turn
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
   MCP server itself;
 - `Write`, `Edit`, `MultiEdit` and `NotebookEdit` on a live path under
-  `.claude/conditions/` or `.agentihooks/conditions/` are denied;
+  `.claude/conditions/`, `.agentihooks/conditions/` or `profiles/package/conditions/`
+  are denied;
 - `Bash` commands that touch a live conditions folder are denied unless every
   program in them only reads (`ls`, `cat`, `grep`, `find` without
   `-delete`/`-exec`, `git add/commit/status/diff/log/push`, …) and every redirect
@@ -138,12 +139,17 @@ outside the bundle, profile and runtime layers hooks read now and sits in a git
 checkout on a branch other than `main`, `master`, `dev`, `WT_BASE_BRANCH` or
 origin's HEAD: a worktree file goes live once its commit is on the default branch
 and the primary checkout that is a live layer pulls it, with no `agentihooks init`.
+In a checkout whose origin is agentihooks or agentihooks-bundle no conditions path
+is staged, because their `dev` takes a push with no pull request: writing, changing
+or removing one needs your request there on every branch. Reading, committing and
+pushing the file stay open. An origin that cannot be read counts as one of the two.
 Every other conditions path is live.
 A relative path counts as staged only when it resolves against the session's
 directory and each `cd` target; a path behind a shell variable counts as live.
 
-The Bash check is a pattern match and cannot see every indirect write; the MCP
-gate and the file-tool gate are exact.
+The Bash check is a pattern match and cannot see every indirect write: a write
+hidden in a script the command runs is not seen. The MCP gate and the file-tool gate
+are exact.
 
 ## Filename grammar
 

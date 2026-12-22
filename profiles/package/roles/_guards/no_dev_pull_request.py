@@ -11,7 +11,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-DIRECT = frozenset({"agentihooks", "agentihooks-bundle"})
 BASE = "dev"
 MCP_CREATE = re.compile(r"mcp__.*create_pull_request")
 REMOTE = re.compile(r"github\.com[\w.-]*[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
@@ -118,12 +117,13 @@ def opens(payload: dict[str, Any]) -> Iterator[tuple[str, str, Path]]:
 def deny_reason(payload: dict[str, Any]) -> str:
     """The refusal for a pull request into a dev that takes a direct push, empty for every other call."""
     from hooks.context import master_coding
+    from hooks.context.conditions import DIRECT_PUSH
 
     if not master_coding.is_master(str(payload.get("session_id") or "")):
         return ""
     for base, repository, here in opens(payload):
         name = (repository or checkout_repository(here)).lower().rpartition("/")[2]
-        if base.removeprefix("refs/heads/") == BASE and name in DIRECT:
+        if base.removeprefix("refs/heads/") == BASE and name in DIRECT_PUSH:
             return REASON
     return ""
 

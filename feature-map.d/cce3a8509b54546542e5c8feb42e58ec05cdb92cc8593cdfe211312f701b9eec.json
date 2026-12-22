@@ -1,0 +1,13 @@
+{
+  "id": "direct-push-condition-writes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "In a checkout whose origin is agentihooks or agentihooks-bundle a condition file is never staged, because their dev takes a push with no pull request: writing, changing or removing one needs the operator's words, on a feature branch too. An origin that cannot be read counts as one of them. Any other repository keeps the exemption for a feature branch, and reading, committing and pushing the file stay open everywhere.",
+  "seam": "hooks.context.conditions.write_guard on a Write, Edit or Bash call",
+  "tests": [
+    "tests/hooks/test_direct_push_conditions.py::test_a_condition_write_there_needs_the_operators_words",
+    "tests/hooks/test_direct_push_conditions.py::test_the_same_write_on_another_repositorys_feature_branch_passes",
+    "tests/hooks/test_direct_push_conditions.py::test_a_checkout_whose_origin_cannot_be_read_is_held",
+    "tests/hooks/test_direct_push_conditions.py::test_reading_committing_and_pushing_the_file_is_not_held"
+  ]
+}
