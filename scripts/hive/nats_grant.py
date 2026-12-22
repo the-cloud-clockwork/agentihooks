@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from scripts import openbao_kv
-from scripts.events import config, nkey, scope, state, subjects
+from scripts.events import config, nkey, record_names, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
 from scripts.hive import auth, both_stores, buckets, bus_revocations, stop_names
@@ -81,6 +81,7 @@ CONTROLLER_FLEET_BUCKETS = state.FLEET_BUCKETS
 HIVE_JOIN_BUCKETS = (HIVE_RECORDS, HIVE_CREDENTIALS)
 HIVE_JOIN_VERBS = ("STREAM.INFO", "STREAM.MSG.GET", "STREAM.PURGE", "CONSUMER.CREATE")
 HIVE_JOIN_LABEL = ":hive-join"
+BELLS = f"{record_names.BELL}*"
 CONTROLLER_BUCKETS = (
     *buckets.NAMES,
     *slots.BUCKETS,
@@ -143,17 +144,15 @@ def member_swarms(value) -> dict[str, tuple[str, ...]]:
 
 
 def swarm_publish(swarm: str) -> list[str]:
+    """A member's grants on one swarm's streams. Of a stream under its old name it may only learn that there is none,
+    which it asks before it binds the new one."""
     resources = (
         "EVENTS",
         "DEAD",
         *(f"QUEUE_{lane}" for lane in scope.LANES),
         *(f"STATE_{bucket}" for bucket in buckets.NAMES),
     )
-    streams = [
-        name
-        for resource in resources
-        for name in (subjects.stream_name(swarm, resource), legacy_stream_name(swarm, resource))
-    ]
+    streams = [subjects.stream_name(swarm, resource) for resource in resources]
     return [
         f"{subjects.PREFIX}.{swarm}.>",
         *(
@@ -167,6 +166,7 @@ def swarm_publish(swarm: str) -> list[str]:
                 f"$JS.ACK.{stream}.>",
             )
         ),
+        *(f"$JS.API.STREAM.INFO.{legacy_stream_name(swarm, resource)}" for resource in resources),
     ]
 
 
@@ -185,12 +185,14 @@ def scheduler_publish(member: str, swarms: tuple[str, ...] | None) -> list[str]:
     bucket = f"{SCHEDULER_BUCKET}-{member}"
     if swarms is None:
         return [f"$KV.{bucket}.>", *(f"$JS.API.STREAM.{verb}.KV_{bucket}" for verb in SCHEDULER_STREAM_VERBS)]
-    streams = [
-        name
-        for swarm in swarms
-        for name in (subjects.stream_name(swarm, f"STATE_{bucket}"), legacy_stream_name(swarm, f"STATE_{bucket}"))
+    return [
+        *(
+            f"$JS.API.STREAM.{verb}.{subjects.stream_name(swarm, f'STATE_{bucket}')}"
+            for swarm in swarms
+            for verb in SCHEDULER_STREAM_VERBS
+        ),
+        *(f"$JS.API.STREAM.INFO.{legacy_stream_name(swarm, f'STATE_{bucket}')}" for swarm in swarms),
     ]
-    return [f"$JS.API.STREAM.{verb}.{stream}" for stream in streams for verb in SCHEDULER_STREAM_VERBS]
 
 
 def from_environ(environ: Mapping[str, str]) -> Signer | None:
@@ -266,6 +268,18 @@ def fleet_publish(member: str, master: bool = False, state_admin: bool = False) 
     return granted if HIVE_RECORDS in writable else [*granted, f"$KV.{HIVE_RECORDS}.{member}"]
 
 
+def swarm_record_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
+    """A member's grants on the swarm's Redis keys once they are records: read them all, write the ones its Redis user
+    may write, and all of them, the gate included, for a state admin."""
+    bucket = record_names.BUCKET
+    granted = [f"$JS.API.{verb}.KV_{bucket}" for verb in (*FLEET_READ_VERBS, "DIRECT.GET")]
+    if state_admin:
+        return [*granted, f"$KV.{bucket}.>", BELLS]
+    patterns = auth.writable_keys(member, master)
+    granted += [subject for pattern in patterns for subject in record_names.covering(pattern)]
+    return [*granted, f"$KV.{bucket}.{record_names.CHECKS}.*", BELLS]
+
+
 def member_claims(
     user: str,
     swarms: tuple[str, ...] | None = None,
@@ -274,8 +288,12 @@ def member_claims(
     state_admin: bool = False,
 ) -> dict[str, Any]:
     base: dict[str, Any] = user_claims()
-    fleet = fleet_publish(member, master, state_admin) if swarms is None or swarms else []
-    own = [] if member == ANY_HIVE else [*scheduler_publish(member, swarms), *fleet]
+    named = member != ANY_HIVE
+    shared = named and (swarms is None or bool(swarms))
+    own = scheduler_publish(member, swarms) if named else []
+    if shared:
+        own += fleet_publish(member, master, state_admin) + swarm_record_publish(member, master, state_admin)
+    bells = [BELLS] if shared else []
     if swarms is None:
         return {
             **base,
@@ -283,7 +301,7 @@ def member_claims(
                 "allow": [*MEMBER_PUBLISH, f"{subjects.SLOTS}.*.{member}", f"{subjects.EXITS}.*.{member}", *own],
                 "deny": list(MEMBER_DENY),
             },
-            "sub": {"allow": [f"{subjects.inbox(user)}.>"]},
+            "sub": {"allow": [f"{subjects.inbox(user)}.>", *bells]},
         }
     publish = [
         subject
@@ -300,7 +318,7 @@ def member_claims(
         **base,
         "pub": {"allow": publish, "deny": list(MEMBER_DENY)} if publish else {"deny": [">"]},
         "sub": {
-            "allow": [*(f"{subjects.PREFIX}.{swarm}.>" for swarm in swarms), f"{subjects.inbox(user)}.>"],
+            "allow": [*(f"{subjects.PREFIX}.{swarm}.>" for swarm in swarms), f"{subjects.inbox(user)}.>", *bells],
             "deny": list(MEMBER_SUB_DENY),
         },
     }

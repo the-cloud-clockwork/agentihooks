@@ -41,6 +41,7 @@ def test_a_member_reads_every_fleet_bucket_and_writes_only_its_own_hive_record(s
             f"$JS.API.CONSUMER.CREATE.KV_{bucket}",
         } <= set(allow)
     writes = [subject for subject in _kv(allow) if subject.startswith("$KV.") and "scheduler" not in subject]
+    writes = [subject for subject in writes if swarms is None or subject.split(".")[1] != "swarm-records"]
     if swarms is None:
         writes = [subject for subject in writes if subject.split(".")[1] in FLEET]
     assert writes == ["$KV.hives.m1"]

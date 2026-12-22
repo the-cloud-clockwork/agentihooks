@@ -263,18 +263,20 @@ def _set_user(client: Any, member_id: str, password: str) -> None:
 
 
 def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
+    return (f"%R~{ROOT}:*", *(f"~{pattern}" for pattern in writable_keys(member_id, master)))
+
+
+def writable_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
+    """The key patterns a member may write, on Redis and as records on NATS."""
     own = f"{ROOT}:hive:{member_id}"
-    record = f"{ROOT}:swarm:state:hive-{member_id}:*"
-    scheduler = f"~{ROOT}:swarm:state:scheduler-{member_id}:*"
     granted = tuple(f"{family}:*" for family in MASTER_FAMILIES) if master else ()
     return (
-        f"%R~{ROOT}:*",
-        f"~{own}",
-        f"~{own}:*",
-        f"~{record}",
-        scheduler,
-        *(f"~{ROOT}:{key}" for key in WORKER_KEYS),
-        *(f"~{ROOT}:{key}" for key in granted),
+        own,
+        f"{own}:*",
+        f"{ROOT}:swarm:state:hive-{member_id}:*",
+        f"{ROOT}:swarm:state:scheduler-{member_id}:*",
+        *(f"{ROOT}:{key}" for key in WORKER_KEYS),
+        *(f"{ROOT}:{key}" for key in granted),
     )
 
 
