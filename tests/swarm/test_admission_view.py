@@ -323,6 +323,32 @@ def test_pinned_open_rows_over_the_reply_cap_keep_the_same_root_waiting_count(na
     assert narrow.ledger.judged == ["tasks/w1"]
 
 
+def root_only_tasks(narrow: SimpleNamespace) -> None:
+    narrow.found["freezes"] = [{"verb": "freeze", "target": "tasks/w3"}]
+    narrow.found["tasks"] += [
+        task("w1", workstation=True),
+        task("w2", hive="root"),
+        task("w3", workstation=True),
+        task("w4", hive="root", depends_on=["t8"]),
+    ]
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_the_root_waiting_count_leaves_out_only_the_tasks_the_claim_gate_holds(narrow: SimpleNamespace) -> None:
+    root_only_tasks(narrow)
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_many_waiting_root_tasks_cost_one_claim_gate_read(narrow: SimpleNamespace) -> None:
+    root_only_tasks(narrow)
+
+    narrow.view.waiting(SLUG, lambda: [])
+
+    assert narrow.ledger.judged == ["ids:w1,w2,w3"]
+
+
 def test_a_swarm_with_no_pinned_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
     assert narrow.view.waiting(SLUG, lambda: []) == 0
     assert narrow.ledger.judged == []
