@@ -65,7 +65,9 @@ def on_pull_requests(job: dict[str, Any]) -> bool:
 def load(root: Path) -> dict[str, dict[Any, Any]]:
     folder = root / ".github/workflows"
     paths = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
-    workflows = {path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths}
+    workflows: dict[str, dict[Any, Any]] = {
+        path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths
+    }
     policy = folder / "trusted-actors.json"
     return ci_tests_file.view(workflows, json.loads(policy.read_text())) if policy.is_file() else workflows
 

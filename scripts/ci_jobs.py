@@ -28,6 +28,7 @@ Key = tuple[Any, str]
 
 def caller(name: str) -> str:
     """Return the job an executor entry's name belongs to, or the name itself; for reports, never for a decision."""
+    name = name.removeprefix(TESTS_PREFIX)
     entry = ENTRY.fullmatch(name)
     return entry["caller"] if entry else name
 
@@ -79,7 +80,7 @@ def _called(rows: list[Job]) -> list[Job]:
 
 
 def _admitted(row: Job) -> bool:
-    return row.get("conclusion") == "success" and f" / {_name(row)}".endswith(" / lab-admission / decide")
+    return row.get("conclusion") == "success" and f" / {_name(row)}".endswith(" / lab-admission")
 
 
 def logical(jobs: Iterable[Job], read_run: Callable[[], Mapping[str, Any]]) -> list[Job]:
