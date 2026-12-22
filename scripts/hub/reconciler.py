@@ -13,6 +13,7 @@ from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
+from scripts.swarm import restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, connect
 
 INTERVAL_MS = 300_000
@@ -155,7 +156,8 @@ def _resend(
 
 
 def event_slugs(store: RedisStore) -> list[str]:
-    return list(store.slugs())
+    """The swarms the hub may change: a swarm that is being restored, or was left half restored, is not one."""
+    return [slug for slug in store.slugs() if not restore_parts.refusal(store, slug)]
 
 
 def _fresh(report: dict[str, Any], event: Envelope, agent: AgentRecord, now: int) -> bool:
