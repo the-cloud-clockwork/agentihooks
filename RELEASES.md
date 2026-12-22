@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1550 · 2026-12-22
+
+### 2026-12-22 · 4d9682cbc71b · direct commit · @Nestor Colt
+
+**Announce the protected grader that is red when dev holds no equivalence grading and lets the select job take ten minutes.**
+
+This update introduces a protected grading check that flags red whenever the dev environment has no equivalence grading recorded, and it extends the timeout for the select job to ten minutes so longer-running comparisons can finish without being prematurely killed. Together these changes make grading status visible and reliable, preventing false failures caused by insufficient time while ensuring missing equivalence data is clearly surfaced rather than silently passing.
+
 ## v2.17.1549 · 2026-12-22
 
 ### 2026-12-22 · f620f8ec78e5 · direct commit · @Nestor Colt
