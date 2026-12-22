@@ -2,9 +2,14 @@
 
 import json
 from collections.abc import Callable, Sequence
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
-from scripts.tick.ports.records import FencedBatch, LeaseFence, Record, RevisionConflict, StaleLease
+from scripts.inbox.record_step import Script, step
+from scripts.tick.ports.records import BLIND, FencedBatch, LeaseFence, Record, RevisionConflict, StaleLease
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 __all__ = ["CONFLICT", "LAYOUT", "LOG_CAP", "META", "RedisRecords", "STALE", "fence_key"]
 
@@ -81,6 +86,21 @@ def _encode(value: object) -> str:
     return json.dumps(value, separators=(",", ":"))
 
 
+def _moved(raw: str | None, wanted: LeaseFence) -> str:
+    """Why the stored lease refuses the fence; empty when it admits it."""
+    lease = None if raw is None else _decode(raw).value
+    if not isinstance(lease, dict):
+        return "no controller lease"
+    held = cast(dict[str, Any], lease)
+    if (
+        (wanted.owner and held["owner"] != wanted.owner)
+        or held["epoch"] != wanted.epoch
+        or held["expires_at"] <= wanted.now_ms
+    ):
+        return "the controller lease moved"
+    return ""
+
+
 def fence_key(slug: str, part: str, prefix: str | None = None) -> str:
     """The key of one fenced records part, built without registering the batch script."""
     return f"{prefix or _prefix()}:{{{slug}}}:fence:{part}"
@@ -94,7 +114,6 @@ class RedisRecords:
         self.redis = redis
         self.prefix = prefix or _prefix()
         self.touched = touched
-        self._script = redis.register_script(FENCED_BATCH)
 
     def key(self, slug: str, part: str) -> str:
         return fence_key(slug, part, self.prefix)
@@ -131,10 +150,42 @@ class RedisRecords:
             args.extend([write.key, write.expected, write.kind, value])
         return keys, args
 
-    def queue_batch(self, pipe: Any, slug: str, batch: FencedBatch) -> None:
-        """Queues the fenced batch inside a watched transaction; its refusal surfaces when the transaction runs."""
+    def _commit(self, commands: "Commands", slug: str, batch: FencedBatch, touched: str) -> int:
+        """What FENCED_BATCH does, on records: every check first, refused in the script's own words."""
+        from redis.exceptions import ResponseError
+
+        if batch.lease is not None and (moved := _moved(commands.hget(self.key(slug, META), "lease"), batch.lease)):
+            raise ResponseError(f"{STALE} {moved}")
+        checked: dict[str, list[str]] = {}
+        for write in batch.writes:
+            if write.expected != BLIND:
+                checked.setdefault(write.section, []).append(write.key)
+        held = {
+            (section, field): 0 if raw is None else _decode(raw).revision
+            for section, fields in checked.items()
+            for field, raw in zip(fields, commands.hmget(self.key(slug, section), fields))
+        }
+        for write in batch.writes:
+            if write.expected != BLIND and held[write.section, write.key] != write.expected:
+                raise ResponseError(f"{CONFLICT} {write.key}")
+        revision: int = commands.incr(self.revision_key(slug))
+        for write in batch.writes:
+            if write.kind == "put":
+                row = f'{{"r":{revision},"v":{_encode(write.value)}}}'
+                commands.hset(self.key(slug, write.section), write.key, row)
+            elif write.kind == "delete":
+                commands.hdel(self.key(slug, write.section), write.key)
+        commands.hset(touched, f"{slug}:records", revision)
+        owner = batch.lease.owner if batch.lease is not None else ""
+        entry = {"revision": revision, "owner": owner, "records": len(batch.writes)}
+        commands.xadd(self.log_key(slug), entry, maxlen=LOG_CAP, approximate=False)
+        return revision
+
+    def queue_batch(self, client: Any, slug: str, batch: FencedBatch) -> Any:
+        """Commits the fenced batch on a client, or queues it on a pipeline, whose execute raises its refusal."""
         keys, args = self.batch_call(slug, batch)
-        self._script(keys=keys, args=args, client=pipe)
+        body = partial(self._commit, slug=slug, batch=batch, touched=keys[3])
+        return step(client, body, Script(FENCED_BATCH, tuple(keys), tuple(args)))
 
     def move(
         self,
@@ -168,9 +219,8 @@ class RedisRecords:
         """Checks the lease fence and every expected revision, then writes every record or none of them."""
         from redis.exceptions import ResponseError
 
-        keys, args = self.batch_call(slug, batch)
         try:
-            return int(self._script(keys=keys, args=args))
+            return int(self.queue_batch(self.redis, slug, batch))
         except ResponseError as exc:
             text = str(exc)
             if STALE in text:
