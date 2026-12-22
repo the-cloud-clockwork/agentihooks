@@ -21,6 +21,7 @@ from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering, RecordStore
 from scripts.inbox.record_sweep import Sweeper
 from scripts.inbox.store import CLOSED_LIFE_S, ENDING, InboxStore, now_ms
+from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import cluster
 
@@ -29,7 +30,7 @@ SETTLED = 62_000
 SEATS, NAMES = 175, 63_800
 SLUG, FRONT = "sw", "master@sw"
 DAY_MS = 86_400_000
-FENCES, BIG = 88_823, f"{records_move.ROOT}:big"
+FENCES, BIG = 88_823, f"{ROOT}:big"
 notes: list[str] = []
 
 
@@ -101,13 +102,13 @@ def fill(redis: Any) -> None:
         pipe.execute()
     with redis.pipeline(transaction=False) as pipe:
         for number in range(NAMES):
-            pipe.set(f"{records_move.ROOT}:seat-of:agent-name-{number}", f"eng-{number % SEATS}@sw")
-            pipe.set(f"{records_move.ROOT}:seat-of:agent-name-{number}:exit", json.dumps({"at": 1, "seat": "x"}))
+            pipe.set(f"{ROOT}:seat-of:agent-name-{number}", f"eng-{number % SEATS}@sw")
+            pipe.set(f"{ROOT}:seat-of:agent-name-{number}:exit", json.dumps({"at": 1, "seat": "x"}))
         pipe.execute()
     for start in range(0, FENCES, 5000):
         redis.hset(BIG, mapping={f"row-{number}": "x" * 950 for number in range(start, min(start + 5000, FENCES))})
     for number in range(SEATS):
-        redis.set(f"{records_move.ROOT}:few:{number}", "x")
+        redis.set(f"{ROOT}:few:{number}", "x")
 
 
 class Trips:
@@ -160,16 +161,16 @@ def paths(redis: Any, trips: Trips) -> list[tuple[str, float, float]]:
         measure("tick: pool pass", trips, store.pool.distribute_all, 5),
         measure("tick: settled exits", trips, store.settled_exits, 5),
         measure("tick: every pending message", trips, store.pending, 3),
-        measure("scan the seat holders", trips, lambda: [*redis.scan_iter(f"{records_move.ROOT}:seat-of:*")], 3),
+        measure("scan the seat holders", trips, lambda: [*redis.scan_iter(f"{ROOT}:seat-of:*")], 3),
         *(measure(f"read {number} keys at once", trips, partial(redis.mget, names_[:number]), 30) for number in SIZES),
-        measure(f"list {SEATS} keys", trips, lambda: [*redis.scan_iter(f"{records_move.ROOT}:few:*")]),
+        measure(f"list {SEATS} keys", trips, lambda: [*redis.scan_iter(f"{ROOT}:few:*")]),
         measure(f"read a hash of {FENCES} rows whole", trips, lambda: redis.hgetall(BIG), 3),
         measure("change one row of it", trips, lambda: redis.hset(BIG, "row-7", "y" * 950)),
     ]
 
 
 SIZES = (1, 2, 10, 50, 100, 500)
-names_ = [f"{records_move.ROOT}:seat-of:agent-name-{number}" for number in range(500)]
+names_ = [f"{ROOT}:seat-of:agent-name-{number}" for number in range(500)]
 
 
 def listener(client: StoreClient, trips: Trips) -> str:
@@ -193,7 +194,7 @@ def listings(url: str, readers: int) -> str:
         client = StoreClient(None, lambda: records)
         while time.monotonic() < stop:
             try:
-                assert len(client.keys(f"{records_move.ROOT}:few:*")) == SEATS
+                assert len(client.keys(f"{ROOT}:few:*")) == SEATS
                 made += 1
             except Exception as error:
                 wrong[f"{type(error).__name__}: {error}"[:90]] += 1
