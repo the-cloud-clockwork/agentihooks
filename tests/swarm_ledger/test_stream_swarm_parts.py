@@ -335,7 +335,7 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
     held: list[Any] = []
     ended: set[str] = set()
     context.on("requestfinished", lambda request: ended.add(request.url.split("?")[0].rsplit("/", 1)[1]))
-    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents", held.append)
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents", lambda route: held.append(route))
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
     page.goto(f"{base}/{SLUG}")
