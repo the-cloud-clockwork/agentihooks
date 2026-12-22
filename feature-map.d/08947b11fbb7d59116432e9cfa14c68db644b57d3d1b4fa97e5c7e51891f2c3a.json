@@ -26,6 +26,7 @@
     "tests/events/test_state_copy_hives.py::test_launch_slots_count_the_sessions_of_the_hives_the_switched_store_lists",
     "tests/events/test_state_copy_hives.py::test_a_login_revoked_on_the_bus_before_a_way_back_is_not_revived_by_the_next_copy",
     "tests/events/test_state_copy_hives.py::test_a_member_only_nats_holds_stops_the_copy_and_keeps_every_nats_login",
-    "tests/events/test_state_copy_hives.py::test_a_login_rewritten_since_it_was_read_is_not_removed"
+    "tests/events/test_state_copy_hives.py::test_a_login_rewritten_since_it_was_read_is_not_removed",
+    "tests/events/test_state_copy_hives.py::test_a_login_rewritten_between_the_last_read_and_the_removal_is_kept"
   ]
 }

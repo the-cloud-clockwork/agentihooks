@@ -190,6 +190,28 @@ def test_a_login_rewritten_since_it_was_read_is_not_removed(target: state_copy.N
     assert target.entries(LOGINS) == {}
 
 
+@pytest.mark.feature("fleet-state-copy")
+def test_a_login_rewritten_between_the_last_read_and_the_removal_is_kept(
+    target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = f"agent.{MEMBER}.a"
+    target.write(LOGINS, key, b'{"tokens": ["old"]}')
+    store = target._store(LOGINS)  # pyright: ignore[reportPrivateUsage]
+
+    class Racing:
+        def get(self, key: str) -> Any:
+            entry = store.get(key)
+            assert entry is not None
+            store.update(key, b'{"tokens": ["new"]}', entry.revision)
+            return entry
+
+    monkeypatch.setattr(target, "_store", lambda _: Racing())
+
+    with pytest.raises(state_copy.Refused, match=f"^{LOGINS}: NATS did not remove a stale agent key "):
+        target.remove(LOGINS, key, b'{"tokens": ["old"]}')
+    assert target.entries(LOGINS) == {key: b'{"tokens": ["new"]}'}
+
+
 @pytest.mark.feature("fleet-state-cutover")
 def test_a_cutover_touches_the_logins_only_when_its_list_adds_them(
     redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
@@ -222,10 +244,22 @@ def _record(beat: int, **fields: Any) -> dict[str, Any]:
         (_record(200, members={"box-1": {"heartbeat_at": 200, "draining": "yes"}}), False),
         (_record(200, members={"box-2": {"heartbeat_at": 200, "draining": "no"}}), False),
         ({field: value for field, value in _record(200).items() if field != "beat_at"}, False),
+        ({field: value for field, value in _record(200).items() if field != "heartbeat_at"}, False),
+        (_record(100, link_rtt_ms=9), True),
         (_record(50), False),
         (None, False),
     ],
-    ids=["beat", "drain", "member-drain", "other-member", "lost-field", "nats-ahead", "removed"],
+    ids=[
+        "beat",
+        "drain",
+        "member-drain",
+        "other-member",
+        "lost-field",
+        "lost-clock",
+        "same-beat",
+        "nats-ahead",
+        "removed",
+    ],
 )
 def test_verify_leaves_out_only_what_a_heartbeat_moves_in_a_hive_record_and_names_it(
     redis: Any,
