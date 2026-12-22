@@ -1246,7 +1246,7 @@ def _order_limits(payload: dict, typed: bool) -> None:
         text = master_checkpoints.limits(payload, typed)
         if text:
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
-    except Exception as e:
+    except (ImportError, OSError, ValueError, TypeError, LookupError) as e:
         log("order limits failed", {"error": str(e)})
 
 

@@ -62,8 +62,7 @@ def deny_reason(payload: dict[str, Any]) -> str:
         return ""
     now = datetime.now(UTC)
     if starts_expert(payload):
-        limits.expert_started(slug, now)
-        return ""
+        return limits.refusal(slug, now, expert=True)
     return limits.refusal(slug, now) if starts_builder(payload) else ""
 
 
