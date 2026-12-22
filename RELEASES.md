@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1540 · 2026-12-22
+
+### 2026-12-22 · be0a998c3e42 · direct commit · @Nestor Colt
+
+**Keep dead or revoked hive logins out of the NATS login store on state-copy, and let verify leave out what a heartbeat moves**
+
+This change makes sure that when hive login state gets copied into the NATS login store, logins that are dead or revoked are filtered out rather than carried over, preventing stale or invalid credentials from lingering in the store. It also updates the verification logic so it tolerates logins being removed mid-check if a heartbeat has legitimately moved them, avoiding false-positive mismatches caused by normal concurrent activity. Together these changes keep the login store accurate and stop verify from flagging harmless races as errors.
+
+### 2026-12-22 · 9b2d67e2009c · direct commit · @Nestor Colt
+
+**Send the ledger snapshots last in a metrics flush, so a controller pod replaced early no longer loses its quota samples and tick rows, and copy the fleet dashboard definition and the packaged plan into the swarm image, with a check that every repository file the image's modules read is copied.**
+
+This change reorders the metrics flush so ledger snapshots—quota samples and tick rows—are sent last, ensuring that if a controller pod gets replaced mid-flush, it doesn't lose that data before it's written out. It also bundles the fleet dashboard definition and packaged plan directly into the swarm image, and adds a verification step confirming every repository file the image's modules depend on at runtime is actually copied in. Together these prevent silent data loss during pod churn and catch missing files before they cause runtime failures in production.
+
+### 2026-12-22 · 384181c6e106 · direct commit · @Nestor Colt
+
+**Drop the test lines and feature map clause about the hive files key nothing writes now.**
+
+I removed leftover references to the "hive_files" feature map key and its associated test assertions, since nothing in the codebase actually writes that key anymore. Keeping it around was misleading and risked confusing future debugging or validation, since it implied a data path that no longer exists. This cleanup keeps the feature map schema and test suite accurate and aligned with current write behavior, reducing the chance someone relies on stale documentation or dead test coverage.
+
+### 2026-12-22 · 9b1490719acc · direct commit · @Nestor Colt
+
+**Drop the two Redis writes of the ledger modules that nothing reads.**
+
+This change removes two Redis write operations in the ledger module that were storing data nothing in the system ever reads back. By eliminating these dead writes, we cut unnecessary Redis load and simplify the codebase, making it easier to reason about what state actually matters. It reduces risk of confusion for future maintainers who might assume these values serve a purpose, and slightly improves performance by avoiding pointless I/O on every ledger operation.
+
 ## v2.17.1539 · 2026-12-22
 
 ### 2026-12-22 · 531e40281866 · direct commit · @Nestor Colt
