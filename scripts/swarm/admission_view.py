@@ -131,7 +131,9 @@ class Narrow:
         return View(self._snapshot(slug, rows), doc, self._held(slug))
 
     def waiting(self, slug: str, capabilities: Callable[[], Iterable[str]]) -> int:
-        """The swarm's open tasks only the root hive takes and can place that its claim gate would let start now."""
+        """The swarm's open tasks only the root hive takes and can place that its claim gate, read once for all
+        of them, would let start now. The swarm's own checks, one of which may ask GitHub for the release tags, judge
+        only the tasks that gate lets start."""
         pinned: list[dict[str, Any]] = self._ledger.tasks_where(
             slug, states=("open",), pinned=True, fields=WAITING_FIELDS
         )
@@ -140,13 +142,13 @@ class Narrow:
             return 0
         rows = self._related(slug, candidates)
         rows.update({each["id"]: each for each in candidates})
-        snapshot, held = self._snapshot(slug, rows), self._held(slug)
-        checks: Callable[[dict[str, Any]], bool] = snapshot.admits  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-
-        def admitted(task: dict[str, Any]) -> bool:
-            return checks(task) and not held(task)
-
-        return readiness.root_waiting(replace(snapshot, admits=admitted), capabilities)
+        snapshot = self._snapshot(slug, rows)
+        waiting = readiness.root_waiting(replace(snapshot, admits=lambda task: True), capabilities)
+        if not waiting:
+            return 0
+        target = f"tasks/{waiting[0]}" if len(waiting) == 1 else f"{focus_check.IDS}:{','.join(waiting)}"
+        found = self._ledger.focus_verdicts(slug, target)
+        return sum(not verdict(found, task_id) and snapshot.admits(rows[task_id]) for task_id in waiting)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
