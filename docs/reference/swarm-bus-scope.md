@@ -148,6 +148,9 @@ The hub and the controllers, which sign in as `swarm-controller`, and the ledger
 the ones its Redis user may write: `CONTROLLER_LOGINS` in `scripts/hive/nats_grant.py` and `LEDGER_LOGINS` in
 `scripts/ci_hive_nats_grants.py`.
 
+Every login that reads one of the two buckets may publish on `$JS.FC.KV_<bucket>.>`. A consumer with flow control sends
+about 2 MiB ahead and then waits until its reader confirms there, so a login without this right stops in a larger read.
+
 Account slot accounting spans every swarm on a hive, so its two buckets, `account-slots` and
 `hive-slot-accounts`, belong to the hub and no member credential reaches them. A member takes, renews and
 returns an account slot by a request to the hub on its own hive's slot subject; see
