@@ -68,6 +68,11 @@ def _cut(value: str) -> list[str]:
     return [value[start : start + PIECE] for start in range(0, len(value), PIECE)]
 
 
+def _piece_count(stored: Any) -> int:
+    """How many pieces a member's value was cut into, 0 when its row holds the value itself."""
+    return cast("list[int]", stored)[0] if isinstance(stored, list) else 0
+
+
 class Parts:
     """The parts of one split value: read once, written back when the step ends."""
 
@@ -138,8 +143,10 @@ class Table:
             inline = self.inline or {}
             return {member: inline[member] for member in wanted if member in inline}
         self.parts.load(self.part_of(member) for member in wanted)
-        rows = ((member, self.parts.held.get(self.part_of(member)) or {}) for member in wanted)
-        return {member: row[member] for member, row in rows if member in row}
+        rows: dict[str, dict[str, Any]] = {}
+        for member in wanted:
+            rows[member] = self.parts.held.get(self.part_of(member)) or {}
+        return {member: row[member] for member, row in rows.items() if member in row}
 
     def all(self) -> dict[str, Any]:
         if self.parts is None:
@@ -150,7 +157,7 @@ class Table:
 
     def _joined(self, found: dict[str, Any]) -> dict[str, Any]:
         """found with each long value read from its pieces; the row of a long value holds how many there are."""
-        long = {member: self._pieces(member, value[0]) for member, value in found.items() if isinstance(value, list)}
+        long = {member: self._pieces(member, count) for member, value in found.items() if (count := _piece_count(value))}
         if long and self.parts is not None:
             self.parts.load(name for names in long.values() for name in names)
             held = self.parts.held
@@ -192,7 +199,7 @@ class Table:
         pieces = _cut(value) if isinstance(value, str) and len(value) > PIECE else []
         for piece, text in zip(self._pieces(member, len(pieces)), pieces):
             parts.write(piece, text)
-        for piece in self._pieces(member, old[0] if isinstance(old, list) else 0)[len(pieces) :]:
+        for piece in self._pieces(member, _piece_count(old))[len(pieces) :]:
             parts.write(piece, None)
         if value is not None:
             row[member] = [len(pieces)] if pieces else value

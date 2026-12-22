@@ -157,14 +157,11 @@ def strlen(view: View, name: str) -> int:
 
 def _life(view: View, ex: Any, px: Any, exat: Any, pxat: Any) -> int:
     """The moment one of the four ways to give an end names, 0 for none."""
-    given = [
-        (ex, lambda value: view.now + int(value) * 1000),
-        (px, lambda value: view.now + int(value)),
-        (exat, lambda value: int(value) * 1000),
-        (pxat, int),
-    ]
-    found = [ends(value) for value, ends in given if value is not None]
-    return found[0] if found else 0
+    if ex is not None or px is not None:
+        return view.now + (int(px) if ex is None else int(ex) * 1000)
+    if exat is not None or pxat is not None:
+        return int(pxat) if exat is None else int(exat) * 1000
+    return 0
 
 
 def put(view: View, name: str, value: Any, ex: Any = None, px: Any = None, **options: Any) -> Any:
@@ -591,14 +588,16 @@ def xrevrange(view: View, name: str, max: Any = "+", min: Any = "-", count: int 
 
 def xdel(view: View, name: str, *ids: Any) -> int:
     held: Items | None = view.held(name, STREAM)
+    if held is None:
+        return 0
     gone = 0
-    for wanted in map(_id, ids) if held is not None else ():
+    for wanted in map(_id, ids):
         at = _place(held, wanted)
         row = held.cut(at, at + 1)
         if row and _id(row[0][0]) == wanted and row[0][1] is not None:
             view.opened(name, STREAM).change(at, [row[0][0], None])
             gone += 1
-    if gone and held is not None:
+    if gone:
         entry = view.entry(name)
         entry.marks["gone"] = int(entry.marks.get("gone", 0)) + gone
         _trim_gone(held, entry)
@@ -657,5 +656,6 @@ def members_in(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> l
     if name == "zadd":
         return [_text(member) for member in (args[1] if len(args) > 1 else kwargs["mapping"])]
     if name == "hset":
-        return [_text(member) for member in (*args[1:2], *(kwargs.get("mapping") or {})) if member is not None]
+        mapping: Mapping[Any, Any] = kwargs.get("mapping") or {}
+        return [_text(member) for member in (*args[1:2], *mapping) if member is not None]
     return []

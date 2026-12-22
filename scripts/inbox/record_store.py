@@ -4,7 +4,7 @@ import fnmatch
 import random
 import re
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from functools import partial
 from typing import Any
@@ -28,7 +28,7 @@ Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
 
 @contextmanager
-def as_redis() -> Iterator[None]:
+def as_redis() -> Generator[None, None, None]:
     """A bus failure raised as the Redis error the callers already handle."""
     from nats.errors import Error as BusError
     from nats.errors import TimeoutError as BusTimeout

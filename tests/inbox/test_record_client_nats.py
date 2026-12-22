@@ -126,7 +126,7 @@ def test_large_values_split_grow_and_shrink(client: StoreClient) -> None:
     assert client.hgetall("hash") == {"long": "short"}
     client.zadd("scores", {f"m{number}": number for number in range(MANY)})
     assert client.zrangebyscore("scores", MANY - 2, "+inf") == [f"m{MANY - 2}", f"m{MANY - 1}"]
-    assert client.delete("list", "hash", "scores", "text") == 4 and client.scan_iter("*").__length_hint__() == 0
+    assert client.delete("list", "hash", "scores", "text") == 4 and [*client.scan_iter("*")] == []
 
 
 @pytest.mark.feature("swarm-record-store")

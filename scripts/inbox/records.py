@@ -11,7 +11,7 @@ import re
 import time
 import uuid
 import zlib
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -112,7 +112,8 @@ class Step:
 def _record(found: Any) -> Record:
     if found is None:
         return Record(None, 0)
-    dropped = (found.headers or {}).get(OPERATION)
+    headers: dict[str, str] = found.headers or {}
+    dropped = headers.get(OPERATION)
     return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
 
 
@@ -238,7 +239,7 @@ class Records:
             page = json.loads(answer.data)
             if error := page.get("error"):
                 raise APIError.from_error(error)
-            listed = page["state"].get("subjects") or {}
+            listed: dict[str, int] = page["state"].get("subjects") or {}
             found += listed
             if not listed or len(found) >= page.get("total", 0):
                 return found
@@ -322,7 +323,7 @@ class Records:
                 raise APIError.from_error(error)
 
     @contextmanager
-    def _settled(self, step: Step, name: str) -> Iterator[None]:
+    def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
         """A lost answer is settled by reading one written record back: it names the step that wrote it."""
         try:
             yield
@@ -332,5 +333,6 @@ class Records:
             raise
         except BusTimeout:
             [found] = self._run(self._last_all([next(iter(step.writes))]))
-            if found is None or (found.headers or {}).get(STEP) != name:
+            headers: dict[str, str] = (found and found.headers) or {}
+            if headers.get(STEP) != name:
                 raise
