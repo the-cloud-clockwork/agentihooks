@@ -207,6 +207,31 @@ def test_removing_a_hive_by_name_also_ends_an_older_member_of_that_name_nats_nev
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
+def test_ending_a_long_gone_member_by_id_leaves_the_live_member_of_its_name_alone(fleet: SimpleNamespace) -> None:
+    gone = _joined(fleet, "h1")
+    auth.revoke(fleet.redis, gone.id)
+    fleet.redis.delete(invite.bus_revocations.UNSENT)
+    live = _joined(fleet, "h1")
+    login = fleet.redis.acl_getuser(f"hive-{live.id}")
+    records = {key: fleet.redis.hgetall(key) for key in fleet.redis.scan_iter(match="*:state:*:current")}
+
+    assert _code("revoke", gone.id) == 0
+
+    assert not _opens(fleet.signer, gone.creds)
+    assert _opens(fleet.signer, live.creds)
+    assert fleet.redis.acl_getuser(f"hive-{live.id}") == login
+    assert auth.ledger_member(fleet.redis, live.ledger) == live.id
+    assert {key: fleet.redis.hgetall(key) for key in records} == records
+    assert list(fleet.redis.hgetall(nats_grant.REVOKED)) == [nats_grant.member_user(fleet.signer, gone.id).public]
+    assert invite.bus_revocations.unsent(fleet.redis, "h1") == []
+
+    renewed = _refresh(fleet.redis, live.listed, live.ledger)
+    assert renewed["id"] == live.id
+    assert _opens(fleet.signer, renewed["nats_credentials"])
+    assert fleet.redis.acl_getuser(f"hive-{live.id}")["enabled"]
+
+
+@pytest.mark.feature("hive-bus-revocation-confirmed")
 def test_a_revocation_through_invite_is_listed_as_unsent_until_hive_revoke_ends_it(fleet: SimpleNamespace) -> None:
     member = _joined(fleet, "h1")
     auth.revoke(fleet.redis, member.id)
