@@ -38,7 +38,8 @@ NUDGE = "17 * * * *"
 CREW = "9,39 * * * *"
 STALL = "5,35 * * * *"
 RESOURCES = "27,57 * * * *"
-ALWAYS = sorted([LOOP, NUDGE])
+COMPLETION = "19,49 * * * *"
+ALWAYS = sorted([LOOP, NUDGE, COMPLETION])
 DUTIES = sorted([EMAIL, STALL, RESOURCES])
 DECLARED = frozenset({"jq", "top", "kubectl"})
 WORKSTATION = {
@@ -142,9 +143,10 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
     assert run(SLUG, "start") == 0
     views = aimed()
     assert sorted(view["expression"] for view in views) == ALWAYS
-    assert {view["owner"]: view["expression"] for view in views} == {
-        "agentihooks master seat crons": LOOP,
-        "agentihooks master safety nudge": NUDGE,
+    assert {view["expression"]: view["owner"] for view in views} == {
+        LOOP: "agentihooks master seat crons",
+        COMPLETION: "agentihooks master seat crons",
+        NUDGE: "agentihooks master safety nudge",
     }
     assert {view["timezone"] for view in views} == {"UTC"}
     assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status")
@@ -158,7 +160,7 @@ def test_a_second_start_keeps_the_same_seat_crons(env: Env) -> None:
     run(SLUG, "start")
     first = ids()
     assert run(SLUG, "start") == 0
-    assert ids() == first and len(first) == 2
+    assert ids() == first and len(first) == 3
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -305,7 +307,7 @@ def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
     state.parent.mkdir(parents=True)
     state.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
     assert run(SLUG, "start") == 0
-    assert schedules() == sorted([LOOP, NUDGE, EMAIL])
+    assert schedules() == sorted([*ALWAYS, EMAIL])
 
 
 @pytest.mark.feature("progress-sheet-seat-cron-retired")
