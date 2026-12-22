@@ -2,6 +2,68 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1556 · 2026-12-22
+
+### 2026-12-22 · 05fcab7fe682 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from**
+
+This change simply renames an existing changelog fragment file so its filename matches the branch it was merged from, with no content or logic changes involved (the diff shows zero insertions and deletions, just a rename). This matters because it keeps our changelog fragment naming convention consistent and traceable, making it easier for maintainers to identify which branch introduced a given fragment when reviewing release notes or troubleshooting changelog generation, without affecting any functional behavior of the project.
+
+### 2026-12-22 · c3e370f8634b · direct commit · @Nestor Colt
+
+**Hand the hub's bus to the bucket test as the protocol the type gate knows**
+
+I updated the bucket test to pass the hub's bus using the protocol type that the type gate actually recognizes, rather than a mismatched or overly specific type. This keeps type checking consistent with what the gate expects, preventing subtle type errors and ensuring the test accurately reflects how the bus is used in practice. The change is small but improves correctness and maintainability of the test suite.
+
+### 2026-12-22 · edf75ad9be47 · direct commit · @Nestor Colt
+
+**Type the hub pass the bucket test stands in for**
+
+I added a proper type annotation for the hub object used in the pass-the-bucket test, so the test fixture now clearly reflects the shape it's standing in for instead of relying on an untyped or loosely typed placeholder. This makes the test more self-documenting and helps catch type mismatches early if the real hub interface changes, reducing the chance of silent breakages slipping through this test in the future.
+
+### 2026-12-22 · 0bfb71dae010 · direct commit · @Nestor Colt
+
+**Read the first start's entries right after the hub's second start**
+
+This change fixes a timing issue where the hub's first start entries were being read too late. Now, those entries are read immediately after the hub's second start, ensuring the data is captured in the correct sequence. This matters because reading entries out of order could lead to missed or misaligned data, potentially causing inconsistencies in how the hub's startup events are processed and recorded.
+
+### 2026-12-22 · 0c0b014274ce · direct commit · @Nestor Colt
+
+**Let the hub create the lab's two verdict buckets at start, and start without them when it cannot**
+
+When the hub starts up, it now attempts to create the two storage buckets the lab uses for recording verdicts, rather than assuming they already exist. If bucket creation fails for some reason, the hub logs the problem but still starts normally instead of refusing to boot. This removes a manual setup step for new environments while keeping the hub resilient if the storage backend is temporarily unavailable or misconfigured, avoiding unnecessary startup failures.
+
+### 2026-12-22 · e92c04323a42 · direct commit · @Nestor Colt
+
+**Say that a replica count on the verdict bucket command raises every stream of the account**
+
+I updated the help text for the verdict bucket command so it clearly states that specifying a replica count applies the setting across every stream belonging to the account, not just a single stream. Previously the wording was ambiguous about scope, which could lead operators to misjudge the blast radius of this setting. This change is purely documentation-facing, with no behavioral code changes, but it reduces the risk of accidental misconfiguration by making the account-wide impact explicit at the point of use.
+
+### 2026-12-22 · bb84b1523691 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from**
+
+This change simply renames a changelog fragment file so its filename matches the branch the change originates from, rather than altering any actual code or functionality. It's a small housekeeping update that makes it easier to trace which branch introduced a given changelog entry, improving clarity and consistency in the release notes process without affecting behavior.
+
+### 2026-12-22 · 8527a80b1a21 · direct commit · @Nestor Colt
+
+**Seal each bucket from its settings read just before, so a change made since the listing stays**
+
+We fixed a timing issue where a bucket could pick up settings changes made after we'd already listed it, leading to inconsistent behavior. Now each bucket is sealed using the settings read immediately beforehand, so once we've captured a bucket's configuration, any later edits don't sneak in and affect processing. This guarantees consistent, predictable results per bucket even if someone updates settings mid-run.
+
+### 2026-12-22 · 1675880e6e2c · direct commit · @Nestor Colt
+
+**Mark the purged key in the migration test without the client's purge, which a sealed bucket refuses**
+
+This change updates the migration test to mark a key as purged directly rather than invoking the client's purge operation, since a sealed bucket rejects purge requests and would cause the test to fail. By setting the purged state internally, the test can still accurately verify the migration logic around purged keys without triggering an unrelated failure caused by the bucket's sealed status, keeping the test focused and reliable.
+
+### 2026-12-22 · 2e9ddfafa9c3 · direct commit · @Nestor Colt
+
+**Make every state bucket refuse rollups, existing ones in place when the hub or a controller starts, and name one that does not**
+
+This change ensures that every state bucket—whether created fresh or already existing when the hub or a controller starts up—is explicitly configured to refuse rollups, closing a gap where pre-existing buckets could silently retain rollup behavior. One named bucket is called out as intentionally exempt from this rule. This matters because rollups can quietly compact or summarize state data in ways that lead to stale or inconsistent reads across restarts, so enforcing this setting consistently at startup prevents subtle data integrity issues regardless of when or how a bucket was originally created.
+
 ## v2.17.1555 · 2026-12-22
 
 ### 2026-12-22 · 99e4e2e4ddf8 · direct commit · @Nestor Colt
