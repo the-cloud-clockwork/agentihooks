@@ -18,8 +18,10 @@ from scripts.events.factory import open_bus
 from scripts.hive import write_stop
 from scripts.inbox import record_sweep, records_move
 from scripts.inbox.record_client import ON_RECORDS, StoreClient
+from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_store import Answering, RecordStore
 from scripts.inbox.record_sweep import Sweeper
+from scripts.inbox.records import key_of
 from scripts.inbox.store import CLOSED_LIFE_S, ENDING, InboxStore, now_ms
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -213,6 +215,38 @@ def listings(url: str, readers: int) -> str:
     return f"listings by {readers}: {made / 12:.0f} a second, {most} consumers at most, failed {dict(wrong)}"
 
 
+def steps(records: Answering, client: StoreClient) -> list[str]:
+    """What each request costs, and what a message costs with and without the leader's number beside every read."""
+    prefix, few = records._prefix, [head_of(name) for name in names_[:2]]
+    store, names = InboxStore(client, session_id="s1"), iter(range(10**6))
+
+    async def none() -> int:
+        return 0
+
+    def send() -> Any:
+        return store.send("swarm", f"late-{next(names)}", "x" * 600)
+
+    def write() -> None:
+        records.run(lambda step: step.put(key_of("one", str(next(names))), b"x"))
+
+    acts: dict[str, Callable[[], Any]] = {
+        "the leader's number, bucket of 150,000 records": lambda: records._run(records._newest()),
+        "the leader's number, empty bucket": lambda: records.logins._run(records.logins._newest()),
+        "2 records in one answer": lambda: records._run(records._together([prefix + key for key in few])),
+        "2 records read whole": lambda: records.many(few),
+        "1 record from the leader": lambda: records.many(few[:1]),
+        "a step that writes 1 record": write,
+        "send one message": send,
+    }
+    found = {label: measure(label, Trips(), act, 60)[1] for label, act in acts.items()}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(records, "_newest", none)
+        for label in ("2 records read whole", "send one message"):
+            found[f"{label}, without the leader's number"] = measure(label, Trips(), acts[label], 60)[1]
+    found["send one message, again"] = measure("", Trips(), send, 60)[1]
+    return [f"step: {label:60} {took:8.2f} ms" for label, took in found.items()]
+
+
 def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
     fill(redis)
     redis.set("warm", 1)
@@ -240,6 +274,7 @@ def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
         f"{label:58} redis {one:9.2f} ms {trips:7.1f} trips | nats {two:9.2f} ms {asked:7.1f} trips | x{two / max(one, 0.001):.1f}"
         for (label, one, trips), (_, two, asked) in zip(before, after)
     )
+    notes.extend(steps(records, client))
     url = records.bus._nc.connected_url.geturl()
     notes.extend(listings(url, readers) for readers in (1, 4, 12))
     client.hset(BIG, "row-8", "z")
