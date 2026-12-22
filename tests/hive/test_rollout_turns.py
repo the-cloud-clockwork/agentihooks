@@ -153,6 +153,35 @@ def test_a_turn_whose_first_workers_are_unknown_starts_the_cool_off(
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
+@pytest.mark.parametrize("replaced", [False, True])
+def test_a_turn_that_replaced_only_the_second_worker_starts_the_cool_off(
+    monkeypatch: pytest.MonkeyPatch, replaced: bool
+) -> None:
+    hooks = Hooks(monkeypatch, at(3, 0))
+    answer = hooks.cluster.request
+    second = ["second-1"]
+    both = ("--deployment", "own,second")
+
+    def request(method: str, path: str, body: Any = None) -> Any:
+        if "/pods?" in path and path.endswith("app%3Dsecond"):
+            return {"items": [pod(second[0])]}
+        result = answer(method, path.replace("app%3Dsecond", "app%3Dworker"), body)
+        if path.endswith("/deployments/second"):
+            result["spec"]["selector"]["matchLabels"] = {"app": "second"}
+        return result
+
+    monkeypatch.setattr(hooks.cluster, "request", request)
+    hooks.run("acquire", "three", *both)
+    assert hooks.annotation(HIVES)["three"]["workers"] == {"worker-a": 0, "second-1": 0}
+    if replaced:
+        second[0] = "second-2"
+    hooks.clock[0] = at(3, 5)
+    hooks.run("release", "three", *both, "--start-probe-seconds", "0")
+    assert hooks.annotation(HEALTHY) == (at(3, 5) if replaced else {})
+    assert hooks.poll("one") == ("waiting" if replaced else "taken")
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
 def test_a_replacement_in_a_failed_turn_is_cooled_off_by_the_next_turn_that_keeps_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -244,6 +273,9 @@ def test_an_old_hook_image_gives_way_to_the_first_wait_and_keeps_the_records(mon
     assert hooks.poll("three") == "taken"
     hooks.clock[0] = first = at(3, 1)
     assert old_hook_poll(hooks, "one") == "waiting"
+    hooks.clock[0] = at(3, 1, 5)
+    assert hooks.poll("one") == "waiting"
+    assert hooks.annotation(HIVES)["one"]["since"] == first
     hooks.clock[0] = at(3, 2)
     assert hooks.poll("one") == "waiting"
     hooks.clock[0] = at(3, 20)
