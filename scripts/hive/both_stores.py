@@ -15,7 +15,8 @@ from scripts.events.bus import StateConflict, StateEntry, StateRefused, StateSto
 from scripts.events.redis_state import RedisStateStore
 
 BOTH_ENV = "AGENTIHOOKS_HIVE_WRITE_BOTH"
-BUCKETS = ("hives", "hive-credentials")
+LOGINS = "hive-credentials"
+BUCKETS = ("hives", LOGINS)
 TRIES = 16
 PAUSE_S = 60.0
 _PAUSED: dict[str, float] = {}
@@ -81,32 +82,43 @@ class BothStores:
 
     def create(self, key: str, value: bytes) -> int:
         revision = self.authority.create(key, value)
-        self._follow(key)
+        self.follow(key)
         return revision
 
     def update(self, key: str, value: bytes, revision: int) -> int:
         written = self.authority.update(key, value, revision)
-        self._follow(key)
+        self.follow(key)
         return written
 
     def delete(self, key: str, revision: int) -> int:
         written = self.authority.delete(key, revision)
-        self._follow(key)
+        self.follow(key)
         return written
 
-    def _follow(self, key: str) -> None:
-        """The Redis write stands whatever happens here. A login its readers look up in NATS must not pass as written
-        while NATS lacks it, so that one failure is raised; every other one is printed and settled later."""
+    def follow(self, key: str) -> None:
+        """The Redis write stands whatever happens here. NATS missing a record is printed, and paused, so a beat goes
+        on. NATS missing a login is raised when its readers look it up there or when Redis revoked it."""
+        if self.bucket == LOGINS:
+            return self._follow_login(key)
         if not self._reads_copy and time.monotonic() < _PAUSED.get(self.bucket, 0.0):
             return
         try:
             settle(self.authority, self._copy(), key)
         except failures() as error:
             _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
-            kind = key.partition(".")[0] if self.bucket == "hive-credentials" else "record"
-            print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({type(error).__name__})", file=sys.stderr)
-            if self._reads_copy and self.bucket == "hive-credentials":
+            self._missed("record", error)
+
+    def _follow_login(self, key: str) -> None:
+        try:
+            settle(self.authority, self._copy(), key)
+        except failures() as error:
+            self._missed(key.partition(".")[0], error)
+            entry = self.authority.get(key)
+            if self._reads_copy or entry is None or not entry.value:
                 raise
+
+    def _missed(self, kind: str, error: BaseException) -> None:
+        print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({type(error).__name__})", file=sys.stderr)
 
 
 def authority(store: StateStore) -> StateStore:
@@ -149,6 +161,6 @@ def settle_all(redis: Any, apply: bool) -> str:
 def _source(redis: Any, bucket: str, key: str) -> RedisStateStore:
     from scripts.hive.auth import PREFIX
 
-    if bucket == "hive-credentials":
+    if bucket == LOGINS:
         return RedisStateStore(redis, "credentials", PREFIX)
     return RedisStateStore(redis, "hive-machines" if key == "removed-machines" else f"hive-{key}")

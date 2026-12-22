@@ -171,7 +171,8 @@ def _legacy_member(member_id: str):
 
 
 def _refusals() -> tuple[type[BaseException], ...]:
-    return (*state.unavailable(), *state.refused(), redis_acl.Refused)
+    missed = both_stores.failures() if hive_state.CREDENTIALS in both_stores.buckets() else ()
+    return (*state.unavailable(), *state.refused(), *missed, redis_acl.Refused)
 
 
 def _refused(exc: BaseException, what: str) -> StoreRefused:
@@ -180,7 +181,11 @@ def _refused(exc: BaseException, what: str) -> StoreRefused:
 
 
 def member(client, member_id: str) -> dict | None:
-    return hive_state.read(_store(client), f"member.{member_id}", _legacy(client, _legacy_member(member_id)))
+    return _member(client, _store(client), member_id)
+
+
+def _member(client: Any, store: StateStore, member_id: str) -> dict[str, Any] | None:
+    return hive_state.read(store, f"member.{member_id}", _legacy(client, _legacy_member(member_id)))
 
 
 def members(client) -> dict[str, dict]:
@@ -343,9 +348,10 @@ def _mapped(redis: object, store: object, digest: str | None, member_id: str) ->
 
 def _backfill(redis: object, store: StateStore, member_id: str) -> str | None:
     """Write a member's holder record from its member record when its ledger credential still maps to it."""
-    found: dict[str, Any] | None = member(redis, member_id)
+    source = both_stores.authority(store)
+    found: dict[str, Any] | None = _member(redis, source, member_id)
     digest: str | None = found["ledger"] if found else None
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         return None
 
     def held(_: object) -> str | None:
@@ -361,7 +367,8 @@ def backfill_holders(redis: object) -> str:
     written: list[str] = []
     indexed: list[str] = hive_state.index(redis)
     for member_id in indexed:
-        if hive_state.read(store, f"holder.{member_id}") is None and _backfill(redis, store, member_id):
+        held = hive_state.read(both_stores.authority(store), f"holder.{member_id}")
+        if held is None and _backfill(redis, store, member_id):
             written.append(member_id)
     return f"wrote the holder record of {', '.join(written)}" if written else "wrote no holder record"
 
@@ -532,16 +539,17 @@ def _unheld(redis: object, store: StateStore, member_id: str) -> str | None:
 def issue_agent(redis: object, member_id: str, slug: str, name: str) -> str:
     """A hive agent token scoped to one ledger and agent, recorded on its own from the member's holder record."""
     store = _store(redis)
-    digest = hive_state.read(store, f"holder.{member_id}")
+    source = both_stores.authority(store)
+    digest = hive_state.read(source, f"holder.{member_id}")
     if digest is None:
         digest = _unheld(redis, store, member_id)
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         raise HiveError("Hive membership was revoked")
     token = f"hive.{member_id}.{secrets.token_urlsafe()}"
     held = _digest(token)
     key = _agent_key(member_id, slug, name)
     hive_state.amend(store, key, partial(_with_token, digest=digest, slug=slug, name=name, held=held))
-    if not _mapped(redis, store, digest, member_id):
+    if not _mapped(redis, source, digest, member_id):
         hive_state.amend(store, key, partial(_without_token, held=held))
         raise HiveError("Hive membership was revoked")
     return token
@@ -600,10 +608,10 @@ def controller(redis, credential: str) -> bool:
 
 
 def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
-    found = member(redis, member_id)
+    store = _store(redis)
+    found = _member(redis, both_stores.authority(store), member_id)
     if not found:
         raise HiveError(f"no hive member {member_id}")
-    store = _store(redis)
     digest = found["ledger"]
     if accessor := _accessor(found):
         _revoke_token(bao, member_id, accessor)
