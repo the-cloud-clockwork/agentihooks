@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts.events.redis_state import RedisStateStore
 from scripts.swarm import fencing
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.adapters.records_redis import RedisRecords
@@ -25,7 +26,7 @@ def store() -> RedisStore:
 
 
 def unstamped_batch(store: RedisStore, slug: str) -> None:
-    shared = fencing.state.for_store(store, fencing.BUCKET).watch_key
+    shared = RedisStateStore(store.redis, fencing.BUCKET).watch_key
     before = store.redis.hgetall(shared)
     RedisRecords(store.redis).fenced_batch(slug, FencedBatch((RecordWrite("put", "fences", "f", BLIND, 1),)))
     assert store.redis.hgetall(shared) == before
