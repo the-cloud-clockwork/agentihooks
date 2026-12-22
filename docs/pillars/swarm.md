@@ -1217,7 +1217,7 @@ python -m scripts.inbox.closed_life --apply
 ```
 
 The first command prints counts and writes nothing. What the second one gives an end cannot be brought back once the
-seven days are over.
+seven days are over. Until then `python -m scripts.inbox.closed_life --undo --apply` takes the end off again.
 
 #### Intent grouping
 

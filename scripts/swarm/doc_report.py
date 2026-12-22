@@ -4,7 +4,7 @@ import hashlib
 import os
 from datetime import UTC, datetime
 
-from scripts.inbox.store import DuplicateItem, InboxError, InboxStore, replied
+from scripts.inbox.store import CLOSED_LIFE_S, DuplicateItem, InboxError, InboxStore, replied
 
 ADDRESS_ENV, DEFAULT_ADDRESS = "AGENTIHOOKS_WATCHDOG_ADDRESS", "master-watchdog"
 ACK_MINUTES_ENV, DEFAULT_ACK_MINUTES = "AGENTIHOOKS_WATCHDOG_ACK_MINUTES", 30
@@ -12,6 +12,7 @@ FIELD, ITEMS = "watchdog", "doc_items"
 SENDER = "swarm"
 ANSWERED = ("done", "cancelled")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+ENDED = "answered; the message ended before the answer was recorded here"
 ASK = "The watchdog has not acknowledged the doc item report for this task. Ask it to read its inbox and reply."
 
 
@@ -94,6 +95,9 @@ def _settle(inbox: InboxStore, ledger, slug: str, task: dict, at_ms: int) -> str
     try:
         item = inbox.get(record["item"])
     except InboxError:
+        if at_ms - _ms(record["sent_at"]) >= CLOSED_LIFE_S * 1000:
+            ledger.update_task(slug, task["id"], {FIELD: {**record, "acked_at": utc(at_ms), "ack": ENDED}})
+            return f"the answer to the doc item report of {task['id']} was no longer kept"
         _send(inbox, slug, task, record)
         return f"resent the doc item report of {task['id']} to {record['to']}"
     answer = _answer(inbox, item)
