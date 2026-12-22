@@ -17,6 +17,7 @@ from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
 from tests import refresh_durations
+from tests.carried_jobs import carried
 from tests.helpers.workflow_yaml import load_yaml
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
@@ -486,17 +487,15 @@ def test_only_the_first_shard_installs_the_pinned_codex_cli_and_requires_its_liv
 def test_main_seeds_the_codex_cache_that_unit_shards_restore():
     workflows = _ROOT / ".github/workflows"
     jobs = load_yaml(workflows / "test.yml")["jobs"]
-    seed_workflow = load_yaml(workflows / "codex-cache.yml")
+    seed_workflow = carried(load_yaml(workflows / "codex-cache.yml"))
     triggers = seed_workflow[True]
     assert "schedule" in triggers
     assert triggers["push"]["branches"] == ["main"]
     seed = seed_workflow["jobs"]["seed"]
-    assert (
-        seed["env"]["CODEX_RELEASE"]
-        == jobs["unit"]["env"]["CODEX_RELEASE"]
-        == jobs["unit-selected"]["env"]["CODEX_RELEASE"]
-    )
-    assert "'anton-oss'" in seed["runs-on"]
+    release = jobs["unit"]["env"]["CODEX_RELEASE"]
+    assert release == jobs["unit-selected"]["env"]["CODEX_RELEASE"]
+    assert seed["steps"][0]["run"] == f'echo "CODEX_RELEASE={release}" >> "$GITHUB_ENV"'
+    assert seed["with"]["pool"] == "standard"
     restore = next(step for step in seed["steps"] if step.get("id") == "codex")
     assert restore["uses"] == "actions/cache@v4"
     assert restore["with"] == {"path": "~/codex", "key": "codex-${{ runner.os }}-${{ env.CODEX_RELEASE }}"}
@@ -507,7 +506,7 @@ def test_main_seeds_the_codex_cache_that_unit_shards_restore():
 
 
 def test_main_seeds_the_nats_server_cache_that_unit_shards_restore():
-    steps = load_yaml(_ROOT / ".github/workflows/codex-cache.yml")["jobs"]["seed"]["steps"]
+    steps = carried(load_yaml(_ROOT / ".github/workflows/codex-cache.yml"))["jobs"]["seed"]["steps"]
     names = [step.get("name") for step in steps]
     take = steps[names.index("Take the nats server action")]
     seed = steps[names.index("Seed the pinned nats server")]

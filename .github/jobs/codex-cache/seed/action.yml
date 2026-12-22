@@ -1,0 +1,42 @@
+name: Carried job codex-cache/seed
+description: The steps of codex-cache.yml/seed that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      run: echo "CODEX_RELEASE=rust-v0.160.0" >> "$GITHUB_ENV"
+    - name: Skip the seed off the self-hosted unit runner pool
+      if: runner.environment != 'self-hosted'
+      shell: bash -e {0}
+      run: echo "::warning::Only the self-hosted pool unit shards restore on may save the Codex cache."
+    - name: Restore the Codex CLI
+      id: codex
+      if: runner.environment == 'self-hosted'
+      uses: actions/cache@v4
+      with:
+        path: ~/codex
+        key: codex-${{ runner.os }}-${{ env.CODEX_RELEASE }}
+    - name: Install the Codex CLI
+      if: steps.codex.outcome == 'success' && steps.codex.outputs.cache-hit != 'true'
+      shell: bash -e {0}
+      run: |
+        set -o pipefail
+        mkdir -p ~/codex
+        curl -fsSL --retry 3 "https://github.com/openai/codex/releases/download/${CODEX_RELEASE}/codex-x86_64-unknown-linux-musl.tar.gz" | tar -xzO > ~/codex/codex
+        chmod +x ~/codex/codex
+    - name: Check the Codex CLI runs
+      if: steps.codex.outcome == 'success'
+      shell: bash -e {0}
+      run: ~/codex/codex --version
+    - name: Take the nats server action
+      if: runner.environment == 'self-hosted'
+      uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/actions/nats-server
+    - name: Seed the pinned nats server
+      if: runner.environment == 'self-hosted'
+      uses: ./.github/actions/nats-server
