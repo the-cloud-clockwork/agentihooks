@@ -164,9 +164,9 @@ def test_a_pass_on_records_writes_no_whole_document(store: Any, clock: list[int]
     assert fencing.read(store, "sw")["executions"] == current
     assert fencing.read(store, "sw")["intents"] == {"i": {"epoch": held.epoch}}
     assert lease.current(store, "sw") == renewed
-    assert store.redis.hget(_document_key(store), "sw:records") == store.redis.get(
-        fencing._port(store).revision_key("sw")
-    )
+    port = fencing._port(store)
+    assert store.redis.hget(port.key("sw", "touched"), "sw:records") == store.redis.get(port.revision_key("sw"))
+    assert store.redis.hget(_document_key(store), "sw:records") is None
     assert fencing.read_executions(store, "sw") == current
 
 
@@ -433,9 +433,9 @@ def test_a_records_write_aborts_a_watched_transaction(store: Any) -> None:
         with pytest.raises(WatchError):
             pipe.execute()
     assert store.redis.get("probe") is None
-    assert store.redis.hget(_document_key(store), "sw:records") == store.redis.get(
-        fencing._port(store).revision_key("sw")
-    )
+    port = fencing._port(store)
+    assert store.redis.hget(port.key("sw", "touched"), "sw:records") == store.redis.get(port.revision_key("sw"))
+    assert store.redis.hget(_document_key(store), "sw:records") is None
 
 
 def test_a_document_write_aborts_a_watched_transaction(store: Any) -> None:
