@@ -140,7 +140,7 @@ def test_worker_claim_schema_accepts_single_character_identities(deployed, field
         ("missing", "Changed task specification"),
     ],
 )
-def test_worker_fence_records_the_refusal_without_changing_the_task(deployed, store, change, message):
+def test_worker_fence_refuses_without_changing_the_task_or_the_store(deployed, store, change, message):
     from scripts.swarm_ledger.api import worker_writes
 
     operation = _operation(deployed)
@@ -153,6 +153,7 @@ def test_worker_fence_records_the_refusal_without_changing_the_task(deployed, st
         operation["worker_claim"]["spec_revision"] = "f" * 64
     else:
         doc["tasks"] = []
+    held = sorted(store.redis.keys("*"))
 
     with pytest.raises(APIError) as raised:
         worker_writes.check(SLUG, doc, operation)
@@ -160,7 +161,5 @@ def test_worker_fence_records_the_refusal_without_changing_the_task(deployed, st
     code = "stale_generation" if change in ("holder", "target") else "revision_conflict"
     assert raised.value.status == 409
     assert raised.value.envelope() == {"error": {"code": code, "message": message}}
-    key = store.key(SLUG, "hosted-worker-refusals")
-    assert store.redis.hget(key, "worker-direct") == code
-    assert 0 < store.redis.ttl(key) <= 86400
+    assert sorted(store.redis.keys("*")) == held
     assert _held_task()["state"] == "claimed"

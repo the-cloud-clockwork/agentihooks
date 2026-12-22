@@ -447,9 +447,8 @@ def test_a_cutover_copies_every_store_off_the_live_switch_and_verifies_each_one_
         "hive-credentials",
     ]
     assert "operator-words: same; redis keys 1, nats keys 1, missing 0, only in nats 0, differing 0" in lines
-    assert "hive-credentials: wrote 2 of 2 keys, 0 unchanged, 0 only in nats kept" in lines
-    assert _bus_value(url, "hive-credentials", "holder.0123456789abcdef") == PAGED
-    assert sorted(_streams(url)) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS)
+    assert "hive-credentials: not copied, this switch does not add it" in lines
+    assert sorted(_streams(url)) == sorted(f"KV_{bucket}" for bucket in state.FLEET_BUCKETS[:-1])
 
 
 @pytest.mark.feature("fleet-state-cutover")
