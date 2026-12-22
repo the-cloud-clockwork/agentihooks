@@ -2,8 +2,8 @@
 
 It holds the rule the runs-on expressions of those files held, so it needs no token: the operator's identity and the
 organization's Apps on this repository's own branches, and the merge queue's groups and dev pushes. It admits only a
-file GitHub names as dev's copy, so a branch's copy, and any other repository, stays on GitHub runners. It fails when
-the called files the run loaded are not the graded commit's.
+file GitHub names as dev's copy, so a branch's copy, and any other repository, stays on GitHub runners. In the Tests
+jobs file it fails when that file, or a file it calls in turn, is not the graded commit's.
 """
 
 import json
@@ -18,6 +18,7 @@ from scripts import ci_tests_file
 from scripts.ci_runner_trust import ACTORS, CLASS_POOLS, HOSTED, QUEUE_POOLS, validate_actors
 from scripts.ci_tests_file import POOLS, REPOSITORY
 
+TESTS_FILE = f"/{ci_tests_file.JOBS}@"
 DEV_FILE = re.compile(re.escape(f"{REPOSITORY}/{ci_tests_file.FOLDER}/") + r"[\w-]+\.yml@refs/heads/dev")
 
 
@@ -56,7 +57,7 @@ def _head(event: dict[str, Any]) -> str | None:
 
 def main() -> int:
     run = os.environ
-    if run["GITHUB_REPOSITORY"] == REPOSITORY:
+    if run["GITHUB_REPOSITORY"] == REPOSITORY and TESTS_FILE in run["JOB_WORKFLOW_REF"]:
         changed = ci_tests_file.differing(run["GITHUB_SHA"], run["LOADED"])
         for path in changed:
             print(f"::error::{path} at the graded commit is not the file this run loaded")

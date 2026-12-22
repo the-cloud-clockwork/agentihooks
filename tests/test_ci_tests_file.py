@@ -428,12 +428,33 @@ def test_only_the_protected_identities_on_devs_copy_reach_a_home_lab_runner(
     ]
 
 
-def test_admission_fails_when_the_run_loaded_other_files_than_the_graded_commit_holds(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("ref", "refused"), [("dev", True), ("pull/7/merge", True), (None, False)])
+def test_only_the_jobs_files_admission_refuses_other_files_than_the_graded_commit_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str | None, refused: bool
 ) -> None:
-    monkeypatch.setattr(ci_tests_file, "differing", lambda graded, loaded: [f"{graded[0]}{loaded[0]}.yml"])
-    for name, value in {"GITHUB_REPOSITORY": OURS, "GITHUB_SHA": "a" * 40, "LOADED": "d" * 40}.items():
+    compared: list[tuple[str, str]] = []
+
+    def differing(graded: str, loaded: str) -> list[str]:
+        compared.append((graded, loaded))
+        return ["changed.yml"]
+
+    monkeypatch.setattr(ci_tests_file, "differing", differing)
+    (tmp_path / "event.json").write_text("{}")
+    run = {
+        "GITHUB_EVENT_NAME": "push",
+        "GITHUB_ACTOR": OPERATOR,
+        "GITHUB_TRIGGERING_ACTOR": OPERATOR,
+        "GITHUB_REPOSITORY": OURS,
+        "GITHUB_REF": "refs/tags/v1",
+        "GITHUB_SHA": "a" * 40,
+        "LOADED": "d" * 40,
+        "JOB_WORKFLOW_REF": f"{OURS}/{JOBS}@refs/{'heads/' if ref == 'dev' else ''}{ref}" if ref else CALLED_FILE,
+        "GITHUB_EVENT_PATH": str(tmp_path / "event.json"),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }
+    for name, value in run.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    assert ci_lab_admission.main() == 1
-    assert "ad.yml at the graded commit is not the file this run loaded" in capsys.readouterr().out
+    monkeypatch.chdir(ROOT)
+    assert ci_lab_admission.main() == refused
+    assert compared == ([("a" * 40, "d" * 40)] if refused else [])
+    assert (tmp_path / "output").exists() is not refused
