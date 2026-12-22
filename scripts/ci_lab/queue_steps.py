@@ -6,7 +6,6 @@ may run more than once, so it changes nothing but the records."""
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from scripts.ci_lab.delivery import CLASSES
@@ -50,7 +49,9 @@ class Change:
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
 
     def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None) -> Any:
-        body = partial(self.body, keys=keys, args=args)
+        def body(redis: "Commands") -> int | str:
+            return self.body(redis, keys, args)
+
         return step(self.client if client is None else client, body, Script(self.text, tuple(keys), tuple(args)))
 
 
