@@ -550,10 +550,14 @@ def test_a_hub_that_cannot_create_a_lab_bucket_starts_and_names_each_one(
         asked.append(bucket)
         raise StateRefused("no create grant")
 
+    def once(hub: runner.HubRunner) -> dict[str, list[str]]:
+        passes.append(hub)
+        return {}
+
     monkeypatch.setattr(opened, "state", refused)
     monkeypatch.setattr(runner, "open_bus", lambda config: opened)
     monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry([]))
-    monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: passes.append(self) or {})
+    monkeypatch.setattr(runner.HubRunner, "run_once", once)
     monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
     monkeypatch.delenv("LEDGER_URL", raising=False)
