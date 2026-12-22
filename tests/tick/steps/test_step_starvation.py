@@ -109,6 +109,29 @@ def test_a_step_one_millisecond_short_of_three_windows_is_not_starved(store: Red
 
 
 @pytest.mark.feature("tick-step-starvation")
+def test_a_pass_reads_only_the_records_journaled_since_the_last_one(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(300):
+        journal(store, START - MINUTE + number, "spawn", engine.OK)
+    replay(store, 2)
+    returned: list[int] = []
+    xrevrange = store.redis.xrevrange
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        found = xrevrange(*args, **kwargs)
+        returned.append(len(found))
+        return found
+
+    monkeypatch.setattr(store.redis, "xrevrange", counted)
+    at = START + 3 * MINUTE
+    journal(store, at, WAITS, engine.OK)
+    state = step_starvation.observe(store, SLUG, at + 1, WINDOWS)
+    assert returned == [1] and state["cursor"] == f"{at}-0" and state["steps"][WAITS] == {"done": at}
+    assert step_starvation.observe(store, SLUG, at + 2, WINDOWS)["cursor"] == f"{at}-0" and returned == [1, 0]
+
+
+@pytest.mark.feature("tick-step-starvation")
 def test_a_completed_run_clears_the_starvation_and_rested_rows_never_start_it(store: RedisStore) -> None:
     """A late run that still ended clears the step; rested rows never count as misses."""
     replay(store, 5)
