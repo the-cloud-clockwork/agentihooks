@@ -17,6 +17,10 @@ class StateRefused(Exception):
     """The bus refused this credential a state bucket subject; no retry clears it until the grant changes."""
 
 
+class BusClosed(RuntimeError):
+    """The bus was closed, so it takes no more calls."""
+
+
 class PayloadTooLarge(ValueError):
     """The bus refused a message larger than its server limit; sending it again can never succeed."""
 
