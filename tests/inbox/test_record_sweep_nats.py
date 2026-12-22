@@ -120,8 +120,12 @@ def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering)
         finally:
             done.set()
     assert swept.result() > 1200
-    Sweeper(records).sweep()
-    assert client.hgetall("big") == value and len(records.under(PARTS)) == 1200
+    sweeper, more = Sweeper(records), True
+    while more:
+        found = sweeper.sweep()
+        more = found is not None and found.more
+    assert client.hgetall("big") == value
+    assert len(records.under(PARTS)) == 1200
 
 
 @pytest.mark.feature("swarm-record-sweep")
