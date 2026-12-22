@@ -7,9 +7,13 @@ subject, so a login may be given the records of one key pattern and no other.
 """
 
 import re
+from collections.abc import Iterable
+
+from scripts.swarm.keyspace import ROOT
 
 BUCKET = "swarm-records"
 LOGIN_BUCKET = "swarm-login-records"
+LOGIN_ROOT = f"{ROOT}-hive"
 HEADS, PARTS, CHECKS = "k", "p", "_check"
 BELL = "agentihooks.bell."
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
@@ -22,6 +26,11 @@ def token(part: str) -> str:
     return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
 
 
+def bucket_of(key: str) -> str:
+    """The bucket that holds a key, or the keys a pattern names."""
+    return LOGIN_BUCKET if key.split(":", 1)[0] == LOGIN_ROOT else BUCKET
+
+
 def covering(pattern: str) -> list[str]:
     """The subjects of every record of the keys a Redis pattern names: their heads, then their parts.
 
@@ -29,7 +38,19 @@ def covering(pattern: str) -> list[str]:
     key, the generation of the value and its own name."""
     *front, last = pattern.split(":")
     named = ["*" if segment == "*" else token(segment) for segment in front]
-    root = f"$KV.{BUCKET}."
+    root = f"$KV.{bucket_of(pattern)}."
     if last == "*":
         return [root + ".".join((kind, *named, ">")) for kind in (HEADS, PARTS)]
     return [root + ".".join((HEADS, *named, token(last))), root + ".".join((PARTS, *named, token(last), "*", "*"))]
+
+
+def service_publish(logins: Iterable[str]) -> list[str]:
+    """What a service of the hub publishes to use the records, beside the stream reads its login has: every key but the
+    login ones, and of those the patterns in logins. The gate is left to a state admin."""
+    held = (BUCKET, LOGIN_BUCKET)
+    return [
+        *(f"$JS.API.DIRECT.GET.KV_{bucket}" for bucket in held),
+        *(subject for pattern in (f"{ROOT}:*", *logins) for subject in covering(pattern)),
+        *(f"$KV.{bucket}.{CHECKS}.*" for bucket in held),
+        f"{BELL}*",
+    ]
