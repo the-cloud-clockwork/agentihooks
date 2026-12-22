@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 from nats.errors import TimeoutError as BusTimeout
 
-from scripts.events.bus import StateConflict
+from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -253,6 +253,51 @@ def test_a_commit_whose_answer_was_lost_is_settled_by_its_own_mark(
         with pytest.raises(BusTimeout):
             put(records, item=b"never")
     assert values(records, "item") == [b"stored"]
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
+    records: Records, monkeypatch: pytest.MonkeyPatch, stored: bool
+) -> None:
+    publish = records._publish
+
+    async def lost(messages: Any, name: str) -> None:
+        if stored:
+            await publish(messages, name)
+        refusal = f'permissions violation for publish to "$kv.{records.bucket}.other"'
+        records.bus._refusals._seen.append((time.monotonic(), refusal))
+        raise BusTimeout
+
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "_publish", lost)
+        if stored:
+            put(records, item=b"stored")
+        else:
+            with pytest.raises(StateRefused, match="other"):
+                put(records, item=b"never")
+    assert values(records, "item") == [b"stored" if stored else None]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [key_of("row", str(number)) for number in range(3000)]
+    records.load(dict.fromkeys(names, Write(b"x")))
+    together, running_now, most = records._together, [0], [0]
+
+    async def counted(subjects: list[str]) -> Any:
+        running_now[0] += 1
+        most[0] = max(most[0], running_now[0])
+        try:
+            return await together(subjects)
+        finally:
+            running_now[0] -= 1
+
+    monkeypatch.setattr(records, "_together", counted)
+    with ThreadPoolExecutor(3) as pool:
+        for found in pool.map(records.many, [names] * 3):
+            assert all(held.value == b"x" for held in found.values())
+    assert most == [ANSWERS]
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:
