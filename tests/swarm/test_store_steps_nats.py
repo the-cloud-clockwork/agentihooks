@@ -131,6 +131,7 @@ def test_a_delivery_that_closes_during_a_dump_is_exported_whole(clients: tuple[A
     held, history = inbox.key("item", item.id), inbox.key("history", item.id)
     reads = before_commit(records, held, lambda: inbox.close(item.id, eng, "done", "answered meanwhile"))
     state = store.export("sw")
+    assert state["keys"][held]["value"]["state"] == "done"
     assert state["keys"][held]["value"] == records.hgetall(held)
     assert state["keys"][history]["value"] == records.lrange(history, 0, -1)
     for shared in ("waiting", "indexed", "open-indexed"):
