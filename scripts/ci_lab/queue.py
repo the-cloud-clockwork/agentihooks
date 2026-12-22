@@ -362,18 +362,17 @@ class Queue:
     def supersede(self, head: str) -> list[str]:
         """Remove the head's pending jobs; its leased jobs run to completion."""
         mine = self.members(head, "pending")
-        keys = [_key("pending"), _head(head, "pending")]
-        return [job for job in self.pending() if job in mine and self._drop(keys=[_job(job), *keys], args=[job])]
+        return self._dropped(head, [job for job in self.pending() if job in mine])
 
     def drop(self, head: str) -> list[str]:
         """Remove the head's pending jobs and return them by name; its leased jobs run to completion. The jobs are
         read from the head's own pending set, so the whole pending order is never read, and a crash part way leaves the
         rest there for the next call."""
+        return self._dropped(head, sorted(self.members(head, "pending")))
+
+    def _dropped(self, head: str, jobs: Sequence[str]) -> list[str]:
         keys = [_key("pending"), _head(head, "pending")]
-        return self._in_steps(
-            sorted(self.members(head, "pending")),
-            lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe),
-        )
+        return self._in_steps(jobs, lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe))
 
     def retire(self, jobs: Sequence[str]) -> list[str]:
         def one(job: str, pipe: Any) -> None:
