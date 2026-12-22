@@ -228,8 +228,9 @@ def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_command_without_an_answer_on_records_is_refused_by_name(client: StoreClient) -> None:
+    kept = client.register_script("return 1")
     with pytest.raises(NotImplementedError, match="eval"):
-        client.eval("return 1", 0)
+        kept(["a"], [1])
     with client.pipeline() as pipe, pytest.raises(NotImplementedError, match="bitcount"):
         pipe.set("a", 1)
         pipe.bitcount("a")

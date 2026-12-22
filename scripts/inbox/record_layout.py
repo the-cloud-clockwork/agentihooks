@@ -157,7 +157,9 @@ class Table:
 
     def _joined(self, found: dict[str, Any]) -> dict[str, Any]:
         """found with each long value read from its pieces; the row of a long value holds how many there are."""
-        long = {member: self._pieces(member, count) for member, value in found.items() if (count := _piece_count(value))}
+        long = {
+            member: self._pieces(member, count) for member, value in found.items() if (count := _piece_count(value))
+        }
         if long and self.parts is not None:
             self.parts.load(name for names in long.values() for name in names)
             held = self.parts.held
