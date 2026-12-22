@@ -90,8 +90,8 @@ the normal way again.
   writes the release branch (§5, §7.5).
 - **After troubleshooting, everything goes normal again.** Once the fix is
   proven on the target, the same commits go out the normal way in the same
-  session: push the branch, its checks, a direct push to
-  the integration branch, promotion (§3.1, §4). A fix never stays local after its
+  session: push the branch, run its checks, land it on the integration branch
+  (§4), let CI promote it. A fix never stays local after its
   troubleshooting ends.
 - **No standing local-only mode.** Local-only commits on a workstation are a
   defect to clear at once, never a resting state. A note, rule, culture line
@@ -149,10 +149,11 @@ Applies to every agent harness (Claude Code, Codex, Copilot) in every repo.
 - **A second worktree only for overlap.** When two agents' files overlap, the
   orchestrator or the sub-agent creates an additional worktree with the same
   script, also cut from the integration branch.
-- **Back to the integration branch by direct push.** Commit only touched files,
-  push the branch, run its checks there, rebase on `origin/<integration branch>`
-  on green, `git push origin HEAD:<integration branch>`, then `wt.sh done
-  <name> --pushed`. No PR, no merge into a sibling branch (§4).
+- **Back to `dev` by direct push in agentihooks and agentihooks-bundle.** Commit
+  only touched files, push the branch, run its checks there, rebase on
+  `origin/dev` on green, `git push origin HEAD:dev`, then `wt.sh done
+  <name> --pushed`. No PR, no merge into a sibling branch (§4). Any other
+  repository keeps its own way in.
 - **Whoever lands tears down.** Whoever lands a branch runs `wt.sh done` for its
   worktree in the same turn, whether or not it created it. Throwaway checkouts
   are `wt.sh tmp` and end with `wt.sh done`. `wt.sh new` refuses below
@@ -179,7 +180,9 @@ Applies to every agent harness (Claude Code, Codex, Copilot) in every repo.
 
 ## 4. PR Discipline
 
-Work into the integration branch opens no PR; CI opens the promotion PR.
+In agentihooks and agentihooks-bundle work into `dev` opens no PR; any other
+repository keeps its own way in, and none takes a direct push to its release
+branch. CI opens the promotion PR.
 
 1. **worktree→integration landing.** The worktree branch is pushed, its checks
    pass there and one reader has read the diff (Development Manifesto §4.4);

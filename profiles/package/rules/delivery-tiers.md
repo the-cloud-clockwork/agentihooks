@@ -9,7 +9,7 @@ Every check in a repository's CI belongs to exactly one tier. A check runs where
 
 | Tier | Runs on | Checks | Blocks |
 |---|---|---|---|
-| **Branch** | each checks run on a pushed branch or pull request head; a gate that the base branch's `delivery.yaml` `lab.authoritative` names is graded by the lab from cached units | lint, format, size, static analysis, ratchets on changed lines, the tests the change touches | the push to the integration branch |
+| **Pull request** | each checks run on a pushed branch or pull request head; a gate that the base branch's `delivery.yaml` `lab.authoritative` names is graded by the lab from cached units | lint, format, size, static analysis, ratchets on changed lines, the tests the change touches | the push to the integration branch |
 | **Queue**, where one exists | the merge queue's merge group | the unit suite, once per group | the merge into the integration branch |
 | **Promotion** | each push to the integration branch, in bounded lanes where a running run finishes and a newer push replaces only the pending run, so a red run never holds every newer head | everything slow: coverage and mutation across whole modules, images and their smoke tests, cluster and load tests, time budget reports | promotion from the integration branch to the release branch |
 

@@ -218,9 +218,12 @@ takes the claude ai login and Remote Control.
 - Work beyond code carries what must be true, how it is checked and who judges:
   `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --kind troubleshoot --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.
 - A worker that landed on dev with no pull request asks you to close its task:
-  check that the commit is on `origin/dev` and its runs are green, set
+  check that the commit is on `origin/dev` and its runs are green, record both
+  with `agentihooks api --slug <slug> --as <name> comment tasks/<id> "<commit and run ids>"`,
+  because the ledger asks no proof for code, then set
   `agentihooks api --slug <slug> --as <name> task set <id> state=done` and
-  reply on its item.
+  reply on its item. For a group lead, set each of its group members done first,
+  then the lead; otherwise the members are released and built again.
 - The proof each kind closes with: code and ci a commit on dev with green runs; ops a
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;
