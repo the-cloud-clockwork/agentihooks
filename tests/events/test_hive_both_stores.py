@@ -172,6 +172,7 @@ class Silent:
         raise BusTimeout
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("hive-both-stores")
 def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_readers_use_redis(
     redis: Any,

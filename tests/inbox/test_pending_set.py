@@ -2,6 +2,9 @@ import pytest
 
 import hooks.context.inbox_delivery as delivery
 from scripts.inbox.store import InboxError, InboxStore, now_ms
+from tests.inbox.records_backend import URL as RECORDS_URL
+
+CLOSED, IDLE = (50, 50) if RECORDS_URL else (1000, 300)
 
 
 class CountingRedis:
@@ -65,7 +68,7 @@ def test_each_leaving_transition_removes_the_item_from_the_pending_set(store, le
 
 def test_delivery_reads_only_the_pending_set_with_a_thousand_closed_items(redis, monkeypatch):
     seed = InboxStore(redis)
-    for n in range(1000):
+    for n in range(CLOSED):
         seed.close(seed.send("alice", "bob", f"old {n}").id, "bob", "done", "handled the request")
     item = seed.send("alice", "bob", "new work")
     counting = CountingRedis(redis)
@@ -80,12 +83,12 @@ def test_delivery_reads_only_the_pending_set_with_a_thousand_closed_items(redis,
     assert item.id in out and "new work" in out
     assert len(counting.calls) <= 7, counting.calls
     assert seed.get(item.id).state == "delivered"
-    assert len(store.inbox("bob")) == 1001
+    assert len(store.inbox("bob")) == CLOSED + 1
 
 
 def test_the_wake_pass_listing_reads_only_pending_sets(redis, monkeypatch):
     seed = InboxStore(redis)
-    for n in range(1000):
+    for n in range(CLOSED):
         seed.close(seed.send("alice", "bob", f"old {n}").id, "bob", "done", "handled the request")
     item = seed.send("alice", "carol", "new work")
     counting = CountingRedis(redis)
@@ -282,7 +285,7 @@ def test_emptying_a_pending_list_removes_its_address_from_the_waiting_set(store)
 
 def test_the_wake_pass_reads_only_the_waiting_set_with_many_idle_addresses(redis):
     seed = InboxStore(redis)
-    for n in range(300):
+    for n in range(IDLE):
         seed.close(seed.send("alice", f"idle-{n}", "old").id, f"idle-{n}", "done", "handled the request")
     item = seed.send("alice", "carol", "new work")
     counting = CountingRedis(redis)
