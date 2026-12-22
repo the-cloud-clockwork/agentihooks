@@ -273,6 +273,7 @@ def swarm_record_publish(member: str, master: bool = False, state_admin: bool = 
     may write, and all of them, the gate included, for a state admin."""
     bucket = record_names.BUCKET
     granted = [f"$JS.API.{verb}.KV_{bucket}" for verb in (*FLEET_READ_VERBS, "DIRECT.GET")]
+    granted.append(f"$JS.API.CONSUMER.INFO.KV_{bucket}.*")
     if state_admin:
         return [*granted, f"$KV.{bucket}.>", BELLS]
     patterns = auth.writable_keys(member, master)
