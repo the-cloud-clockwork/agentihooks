@@ -8,6 +8,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable
+from importlib import import_module
 from typing import Any
 
 from scripts.hive import auth
@@ -30,11 +31,14 @@ class Servers:
 
     def hear(self, answer: Answer) -> bool:
         """Take one answer in; True once as many servers answered as any of them counts."""
-        stats: Answer = answer.get("statsz") or {}
-        meta: Answer = (stats.get("jetstream") or {}).get("meta") or {}
+        stats = _part(answer, "statsz")
+        meta = _part(_part(stats, "jetstream"), "meta")
+        replicas: list[Answer] = meta.get("replicas") or []
+        active: int = stats.get("active_servers") or 0
+        size: int = meta.get("cluster_size") or 0
         self.answered.add(_name(answer))
-        self.listed.update(replica["name"] for replica in meta.get("replicas") or [])
-        self.count = max(self.count, stats.get("active_servers") or 0, meta.get("cluster_size") or 0)
+        self.listed.update(replica["name"] for replica in replicas)
+        self.count = max(self.count, active, size)
         return len(self.answered) >= self.count
 
     def missing(self, confirmed: set[str]) -> list[str]:
@@ -42,6 +46,11 @@ class Servers:
         known = self.answered | self.listed
         unnamed = self.count - len(known | confirmed)
         return [*sorted(known - confirmed), *([f"{unnamed} without a name"] if unnamed > 0 else [])]
+
+
+def _part(answer: Answer, name: str) -> Answer:
+    found: Answer | None = answer.get(name)
+    return found or {}
 
 
 def _name(answer: Answer) -> str:
@@ -93,14 +102,10 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> None:
 
 async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> None:
     """Send one account update over the system account and return once every server confirmed it."""
-    import nats as nats_client
-
-    from scripts.events.nats import auth_options
-
+    library: Any = import_module("nats")
+    login: Any = import_module("scripts.events.nats").auth_options(credentials)
     async with asyncio.timeout(timeout_s):
-        client = await nats_client.connect(
-            url, allow_reconnect=False, connect_timeout=timeout_s, **auth_options(credentials)
-        )
+        client: Any = await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **login)
     try:
         await _confirmed_by_all(client, jwt, timeout_s)
     finally:
