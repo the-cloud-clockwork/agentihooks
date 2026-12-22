@@ -1,0 +1,10 @@
+{
+  "id": "ledger-write-top-level-showing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The ledger hook shows an operator write only in the tool calls of a seat's top level session. A sub agent's tool call carries an agent id, and it shows nothing, marks nothing seen and leaves the write for the seat's next call.",
+  "seam": "scripts.swarm_ledger.ledger_hook.on_tool",
+  "tests": [
+    "tests/swarm_ledger/test_operator_inbox.py::test_a_sub_agent_call_shows_nothing_and_leaves_the_write_for_the_seat"
+  ]
+}

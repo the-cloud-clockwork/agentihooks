@@ -127,6 +127,24 @@ def test_the_ledger_hook_skips_a_write_the_inbox_already_showed(inbox, tmp_path,
     assert "c-6" in text and "c-5" not in text
 
 
+@pytest.mark.feature("ledger-write-top-level-showing")
+def test_a_sub_agent_call_shows_nothing_and_leaves_the_write_for_the_seat(
+    inbox: InboxStore, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = ledger_hook.new_session(SLUG, "boss", "orchestrator")
+    state = hook_state(5)
+    ref = seen.write_ref(SLUG, state["_meta"]["events"][0])
+    call = {"tool_name": "Read"}
+
+    ledger_hook.on_tool({**call, "agent_id": "sub-1"}, session, state, tmp_path / "s.json")
+    assert capsys.readouterr().out == ""
+    assert not seen.SeenMarks(inbox.redis).seen("boss", ref)
+
+    ledger_hook.on_tool(call, session, state, tmp_path / "s.json")
+    assert "c-5" in capsys.readouterr().out
+    assert seen.SeenMarks(inbox.redis).seen("boss", ref)
+
+
 def test_the_ledger_watch_skips_a_write_already_shown_and_marks_what_it_prints(inbox, monkeypatch, capsys):
     phase = make_ledger()
     start = repository.get_document(SLUG)["_meta"]["rev"]
