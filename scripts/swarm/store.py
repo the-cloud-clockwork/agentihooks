@@ -9,6 +9,7 @@ from functools import lru_cache
 from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
+from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, timing
@@ -16,9 +17,10 @@ from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
-from scripts.swarm.store_steps import dump_keys, retire_row
+from scripts.swarm.store_steps import retire_row
 
 if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
     from scripts.swarm_v2.runtime.operations import OperationJournal
 
 PREFIX = f"{ROOT}:swarm"
@@ -39,6 +41,33 @@ RETIRED_PARTS = (
     "unbound-since",
 )
 HISTORY_KEPT = 2000
+DUMP_KEYS = """
+local read = {
+  string = function(key) return redis.call('GET', key) end,
+  hash = function(key) return redis.call('HGETALL', key) end,
+  list = function(key) return redis.call('LRANGE', key, 0, -1) end,
+  set = function(key) return redis.call('SMEMBERS', key) end,
+  zset = function(key) return redis.call('ZRANGE', key, 0, -1, 'WITHSCORES') end,
+}
+local values = tonumber(ARGV[1])
+local out, members, at = {}, {}, 2
+for index = 1, values do
+  local key = KEYS[index]
+  local kind = redis.call('TYPE', key)['ok']
+  local value = false
+  if read[kind] then value = read[kind](key) end
+  out[index] = {kind, value, redis.call('PTTL', key)}
+end
+for index = values + 1, #KEYS do
+  local count, found = tonumber(ARGV[at]), {}
+  for offset = 1, count do
+    if redis.call('SISMEMBER', KEYS[index], ARGV[at + offset]) == 1 then found[#found + 1] = ARGV[at + offset] end
+  end
+  members[#members + 1] = found
+  at = at + count + 1
+end
+return {out, members}
+"""
 DUMP_BATCH = 1000
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
@@ -1071,13 +1100,34 @@ def _batches(
         yield keys, sets
 
 
+def _raw(commands: "Commands", kind: str, key: str) -> Any:
+    """What DUMP_KEYS answers for a key of this kind."""
+    if kind == "string":
+        return commands.get(key)
+    if kind == "hash":
+        return [word for pair in commands.hgetall(key).items() for word in pair]
+    if kind == "list":
+        return commands.lrange(key, 0, -1)
+    if kind == "set":
+        return commands.smembers(key)
+    if kind == "zset":
+        return [word for pair in commands.zrange(key, 0, -1, withscores=True) for word in pair]
+    return None
+
+
 def _dump_batch(
     redis: Any, keys: list[str], sets: dict[str, list[str]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Every key's type, value and time to live and which candidates each set holds, read in one atomic script so no
     write lands between two reads."""
     pairs = [(key, candidates) for key, candidates in sets.items() if candidates]
-    rows, found = dump_keys(redis, keys, pairs)
+    flat = [word for _, candidates in pairs for word in (str(len(candidates)), *candidates)]
+
+    def body(commands: "Commands") -> list[Any]:
+        rows = [(kind := commands.type(key), _raw(commands, kind, key), commands.pttl(key)) for key in keys]
+        return [rows, [[word for word in words if commands.sismember(key, word)] for key, words in pairs]]
+
+    rows, found = step(redis, body, Script(DUMP_KEYS, (*keys, *(key for key, _ in pairs)), (len(keys), *flat)))
     dumped = {}
     for key, (kind, raw, ttl_ms) in zip(keys, rows):
         if kind in _DECODE:
