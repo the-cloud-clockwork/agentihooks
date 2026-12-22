@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1553 · 2026-12-22
+
+### 2026-12-22 · 00431d3756d7 · direct commit · @Nestor Colt
+
+**Take the closed message life off again on request, and give a doc report whose message ended in a long pause a new window.**
+
+This update removes the premature "closed" status from messages when a close is requested but not yet confirmed, preventing conversations from appearing finished before they actually are. It also ensures that when a document report's message has been stalled or timed out for an extended period, the system now opens a fresh window for it instead of leaving it stuck, so stalled reports get properly retried and users aren't left waiting on a dead thread.
+
 ## v2.17.1552 · 2026-12-22
 
 ### 2026-12-22 · 8e2b6683f640 · direct commit · @Nestor Colt
