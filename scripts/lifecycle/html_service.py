@@ -1,6 +1,8 @@
 import subprocess
 import sys
+import time
 from pathlib import Path
+from urllib.request import urlopen
 
 from hooks.compat import real_home
 from scripts.lifecycle import html_pages
@@ -46,3 +48,14 @@ def ensure_running() -> None:
     result = subprocess.run(["systemctl", "--user", "start", UNIT], capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise RuntimeError("The permanent HTML page service is not available; run agentihooks init")
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with urlopen(html_pages.ADDRESS + "/health", timeout=1) as response:
+                if response.read(64) != b"agentihooks-html-pages":
+                    raise RuntimeError("Port 8767 belongs to another service; the page address cannot change")
+                return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("The permanent HTML page service did not answer on port 8767") from None
+            time.sleep(0.1)

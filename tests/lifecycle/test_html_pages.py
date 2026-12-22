@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import shutil
@@ -189,3 +190,11 @@ def test_plain_install_registers_a_fixed_port_boot_service(
     assert str(repository) in text
     assert any("enable" in command and "--now" in command for command in calls)
     assert "8767" in result
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_service_refuses_another_listener_on_its_fixed_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(html_service.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0))
+    monkeypatch.setattr(html_service, "urlopen", lambda *args, **kwargs: io.BytesIO(b"a different service"))
+    with pytest.raises(RuntimeError, match="belongs to another service"):
+        html_service.ensure_running()
