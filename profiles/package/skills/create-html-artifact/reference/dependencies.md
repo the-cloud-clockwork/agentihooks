@@ -1,6 +1,6 @@
 # Dependencies
 
-Python 3.10+ runs rendering and the detached loopback server using the standard library. Shutdown requires the host's `ps` command to verify the process command before signaling it. A missing system dependency is installed in a pane you open; the operator only types the sudo password.
+Python 3.12+ runs rendering, permanent storage and the loopback server using the standard library. Linux systemd user services provide startup after login following a reboot and restart after failure; plain `agentihooks init` enables the service on fixed port 8767. Shutdown stops the named service and keeps every file. A missing system dependency is installed in a pane you open; the operator only types the sudo password.
 
 Chart.js 4.4.8 and chartjs-chart-financial 0.2.1 are browser libraries fetched from pinned jsDelivr URLs. A table/stat/heatmap-only page emits no external scripts; candlestick loads both libraries, other charts load only Chart.js. No npm installation or vendored library is required. Chart data tables remain available when a CDN is unreachable.
 
