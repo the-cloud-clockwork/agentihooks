@@ -159,6 +159,9 @@ this, in this order, which is the one the first read hook accepts:
   round and says so.
 - `agentihooks quick handoff` does not check whether an account has room. A
   successor that finds none is tried again like any other failed start.
+- An account counts as registered when `agentihooks balance` lists it. The
+  hourly round does not see a token exported by hand elsewhere in `.bashrc`,
+  so it can start a seat on the ordinary login there.
 
 ## Enforcing the merge request discipline
 
