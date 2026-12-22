@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1561 · 2026-12-22
+
+### 2026-12-22 · 98b5e017c4d7 · direct commit · @Nestor Colt
+
+**Free a quick seat whose start was cut off**
+
+This change fixes an issue where a quick seat booking could remain stuck as reserved if its start time was cut off or invalid, preventing it from ever being freed up for other users. Now the system detects this broken state and automatically releases the seat back into availability. This matters because previously affected seats would appear permanently occupied, reducing usable capacity and potentially causing confusion or booking conflicts for users trying to reserve a spot.
+
 ## v2.17.1560 · 2026-12-22
 
 ### 2026-12-22 · 538839d0d9e6 · direct commit · @Nestor Colt
