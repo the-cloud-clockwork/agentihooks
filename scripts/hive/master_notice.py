@@ -32,6 +32,7 @@ def send(redis: Any, slug: str, text: str, item_id: str) -> None:
     inbox = InboxStore(redis)
     try:
         inbox.get(item_id)
+        inbox.renew(item_id)
         return
     except Gone:
         pass

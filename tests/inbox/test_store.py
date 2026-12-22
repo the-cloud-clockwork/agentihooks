@@ -136,7 +136,7 @@ def test_items_survive_a_fresh_store_connection(server, store):
     assert [h["state"] for h in again.history(item.id)] == ["pending", "read"]
 
 
-def test_items_carry_no_expiry(store):
+def test_open_items_carry_no_expiry(store):
     item = store.send("alice", "bob", "hi")
     assert all(store.redis.ttl(key) == -1 for key in store.redis.keys(f"{KEY_ROOT}:inbox:*"))
     assert store.get(item.id)
