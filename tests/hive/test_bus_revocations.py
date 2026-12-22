@@ -132,16 +132,23 @@ def test_two_revocations_at_once_never_drop_one_another(
     fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second = _joined(fleet, "h1"), _joined(fleet, "h2")
-    reading, other = threading.Event(), threading.Event()
+    reading, moved = threading.Event(), threading.Event()
     codes: dict[str, int] = {}
+    lock = fleet.redis.lock
 
     def slow(signed: nats_grant.Signer, jwt: str) -> None:
         if not reading.is_set():
             reading.set()
-            other.wait(3)
+            assert moved.wait(30)
         fleet.push(signed, jwt)
 
+    def asked(*given: Any, **options: Any) -> Any:
+        if reading.is_set():
+            moved.set()
+        return lock(*given, **options)
+
     monkeypatch.setattr(nats_grant, "push", slow)
+    monkeypatch.setattr(fleet.redis, "lock", asked)
 
     def run(member: SimpleNamespace, done: threading.Event | None) -> None:
         codes[member.name] = _code("revoke", member.id)
@@ -151,7 +158,7 @@ def test_two_revocations_at_once_never_drop_one_another(
     one = threading.Thread(target=run, args=(first, None))
     one.start()
     assert reading.wait(10)
-    two = threading.Thread(target=run, args=(second, other))
+    two = threading.Thread(target=run, args=(second, moved))
     two.start()
     one.join(30)
     two.join(30)
