@@ -6,7 +6,9 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -89,17 +91,17 @@ def b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _segment(value: dict) -> str:
+def _segment(value: Mapping[str, Any]) -> str:
     return b64(json.dumps(value, separators=(",", ":")).encode())
 
 
-def encode_jwt(signer: KeyPair, subject: str, name: str, nats: dict) -> str:
+def encode_jwt(signer: KeyPair, subject: str, name: str, nats: Mapping[str, Any]) -> str:
     claims = {"jti": secrets.token_hex(16), "iat": int(time.time()), "iss": signer.public, "name": name}
     signing = f"{_segment(HEADER)}.{_segment({**claims, 'sub': subject, 'nats': nats})}"
     return f"{signing}.{b64(signer.sign(signing.encode()))}"
 
 
-def claims(jwt: str) -> dict:
+def claims(jwt: str) -> dict[str, Any]:
     parts = jwt.split(".")
     try:
         found = json.loads(base64.urlsafe_b64decode(parts[1] + "==")) if len(parts) == 3 else None
