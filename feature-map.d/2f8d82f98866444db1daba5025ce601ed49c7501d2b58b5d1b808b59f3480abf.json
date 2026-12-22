@@ -1,0 +1,31 @@
+{
+  "id": "nats-accounts-of-their-own",
+  "origin": "inventory",
+  "behaviour": "With accounts listed in the users file, nats-trust signs each user into the account it names, writes the list into the hub signer record, preloads and pushes every account with the swarm account first. The hub signs a moved member into the members account with the same rights under the account's API name and none to create a consumer or a stream, moves it back, and leaves masters, state admins and unmoved members in the swarm account. A revoke ends a member in both accounts and keeps what the accounts share; a push that would take a shared subject away is refused by name. Without a list every login and account is signed as before.",
+  "seam": "scripts.hive.nats_layout, nats_grant.member_login, account_jwts and push_accounts, nats_trust.bootstrap, member_swarms.move and account_push, over three nats-servers with signed accounts",
+  "tests": [
+    "tests/hive/test_nats_layout.py::test_a_layout_that_cannot_be_signed_is_refused_by_name",
+    "tests/hive/test_nats_layout.py::test_a_list_of_accounts_that_contradicts_itself_is_refused",
+    "tests/hive/test_nats_layout.py::test_an_account_is_written_into_the_signer_record_as_it_is_listed",
+    "tests/hive/test_nats_layout.py::test_subjects_that_only_look_alike_do_not_overlap",
+    "tests/hive/test_nats_layout.py::test_the_swarm_account_offers_each_subject_once_and_the_others_take_it_under_their_own_name",
+    "tests/hive/test_nats_layout.py::test_without_a_layout_every_account_and_login_is_signed_as_before",
+    "tests/hive/test_nats_layout.py::test_a_moved_member_keeps_its_rights_under_the_names_of_its_account",
+    "tests/hive/test_nats_layout.py::test_a_moved_member_of_no_swarm_may_publish_nothing",
+    "tests/hive/test_nats_layout.py::test_a_master_and_a_state_admin_stay_in_the_swarm_account",
+    "tests/hive/test_nats_layout.py::test_a_member_that_is_not_moved_sees_nothing_of_the_layout",
+    "tests/hive/test_nats_layout.py::test_a_stored_root_login_is_stale_once_its_account_changes",
+    "tests/hive/test_nats_layout.py::test_the_signer_reads_the_layout_and_the_moved_members_from_a_file_or_a_record",
+    "tests/hive/test_nats_layout.py::test_the_hub_moves_a_member_and_moves_it_back",
+    "tests/hive/test_nats_layout.py::test_a_member_is_not_moved_where_the_hub_could_not_sign_it",
+    "tests/hive/test_nats_layout.py::test_a_move_names_a_record_it_cannot_write",
+    "tests/hive/test_nats_layout.py::test_the_users_file_names_accounts_and_the_users_that_moved",
+    "tests/hive/test_nats_layout.py::test_a_users_file_that_contradicts_its_accounts_is_refused",
+    "tests/hive/test_nats_layout.py::test_a_signing_run_signs_users_into_their_accounts_and_keeps_the_layout_for_the_hub",
+    "tests/hive/test_nats_layout.py::test_the_controller_may_answer_a_request_from_another_account",
+    "tests/hive/test_nats_accounts_server.py::test_moved_and_unmoved_members_work_side_by_side_through_every_push",
+    "tests/hive/test_nats_accounts_server.py::test_an_update_that_keeps_what_the_servers_hold_is_pushed",
+    "tests/hive/test_nats_accounts_server.py::test_an_update_that_one_server_would_lose_a_subject_by_is_refused_by_name",
+    "tests/hive/test_nats_accounts_server.py::test_the_layout_of_the_test_is_valid_json_for_the_hive_endpoint"
+  ]
+}
