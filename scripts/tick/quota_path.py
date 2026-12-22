@@ -51,15 +51,17 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
 
 
 def children(field: str, value: Any) -> dict[Any, Any] | None:
-    """The parts of a snapshot value by key: an account row by its harness and account name, any other list by index,
-    None for a plain value."""
+    """The parts of a snapshot value by key: account rows by harness and account name while those are unique, any other
+    list by index, None for a plain value."""
     if isinstance(value, dict):
         return cast(dict[Any, Any], value)
     if not isinstance(value, list):
         return None
     rows = cast(list[Any], value)
     if field in ACCOUNT_ROWS:
-        return {f"{row['harness']} {row[ACCOUNT_ROWS[field]]}": row for row in rows}
+        named: dict[Any, Any] = {f"{row['harness']} {row[ACCOUNT_ROWS[field]]}": row for row in rows}
+        if len(named) == len(rows):
+            return named
     return dict(enumerate(rows))
 
 

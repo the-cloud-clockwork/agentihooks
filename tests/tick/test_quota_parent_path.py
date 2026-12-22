@@ -586,6 +586,9 @@ def test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none(
     assert quota_path.differing(
         {"observations": first["observations"]}, {"observations": first["observations"][::-1]}
     ) == ["observations order"]
+    twice = [{"harness": "codex", "account": "same", "sessions": sessions} for sessions in (0, 5)]
+    moved = [{**twice[0], "sessions": 1}, twice[1]]
+    assert quota_path.differing({"seats": twice}, {"seats": moved}) == ["seats.0.sessions 0 to 1"]
 
     def run(*args: Any) -> Any:
         parent.state["numeric"] = second
