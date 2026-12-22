@@ -191,7 +191,7 @@ def test_the_header_brands_home_without_a_ledger_count_and_names_each_column(bro
     ).group(1)
     cells = re.findall(r'<span role="columnheader"[^>]*>(.*?)</span>', head)
     labels = [re.sub(r"<[^>]+>|[↕▲▼]", "", cell) for cell in cells]
-    assert labels == ["Ledger", "Kind", "Overview", "Open", "Done", "Swarm", "Activity", "Actions"]
+    assert labels == ["Ledger", "Kind", "Overview", "Open", "Done", "Swarm", "Activity", "Active", "Actions"]
     assert re.findall(r'data-sort="(\w+)"', head) == ["kind", "open", "done", "swarm", "at"]
     assert head.count('aria-sort="none"') == 4
     assert 'aria-sort="descending"' in head

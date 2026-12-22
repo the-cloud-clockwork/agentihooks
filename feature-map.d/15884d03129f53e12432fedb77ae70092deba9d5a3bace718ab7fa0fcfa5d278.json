@@ -1,0 +1,18 @@
+{
+  "id": "ledger-layers-page",
+  "origin": "inventory",
+  "behaviour": "HOME, the archive and the bin are three views of one page, with the archive button and its count directly above the bin button on each. A HOME or archive row shows the Active check and beside it when the ledger leaves, or stays: active; mouse or keyboard sets and clears it, a refused check goes back with a Retry, and the archive restores a ledger to HOME or moves it to the bin with an Undo. The Swarm tab carries the same check with one line saying what it does, and the bin says it deletes for good.",
+  "seam": "static/home/home.js views home, archive and bin, static/js/life.js in the Swarm tab, static/js/life_text.js for both, over GET /api/v1/ledgers, /api/v1/archive, /api/v1/bin, _meta.life and POST /api/v1/bin/actions",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_bin_says_it_deletes_for_good",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_archive_button_sits_directly_above_the_bin_with_its_count",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_ways_between_the_three_views",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_keyboard_sets_and_clears_the_check_and_keeps_its_place",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_a_refused_check_goes_back_and_offers_a_retry",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_a_phone_shows_every_row_whole_with_controls_a_finger_can_hit",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_swarm_tab_sets_the_check_and_reads_the_new_state",
+    "tests/swarm_ledger/test_ledger_layers_page.py::test_the_swarm_tab_puts_a_refused_check_back_and_says_why"
+  ]
+}

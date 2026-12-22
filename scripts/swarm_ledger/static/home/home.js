@@ -1,7 +1,10 @@
 import { monitor } from "./monitor.js";
 import { loadTips, readCollection, readLayout, openSession, writeBin, writeLayout, writeLedgerSwarm } from "../js/api.js";
+import { leavesSoon, lifeRule, lifeText } from "../js/life_text.js";
 
-const view = new URLSearchParams(location.search).get("view") === "bin" ? "bin" : "home";
+const HEADINGS = { home: "HOME", archive: "ARCHIVE", bin: "BIN" };
+const asked = new URLSearchParams(location.search).get("view");
+const view = Object.hasOwn(HEADINGS, asked) ? asked : "home";
 const list = document.getElementById("rows");
 const SORT_KEY = "home-sort";
 const FIRST = { kind: 1, open: -1, done: -1, swarm: 1, at: -1 };
@@ -9,13 +12,17 @@ const SWARM_RANK = { running: 0, paused: 1, stopping: 1, drained: 2, stopped: 3,
 const ICONS = {
   trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/>',
   restore: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  archive: '<path d="M3 4h18v5H3z"/><path d="M5 9v11h14V9"/><path d="M10 13h4"/>',
   home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
 };
 const HEADS = {
-  home: ["Ledger", "Kind:kind", "Overview", ">Open:open", ">Done:done", "Swarm:swarm", ">Activity:at", ""],
+  home: ["Ledger", "Kind:kind", "Overview", ">Open:open", ">Done:done", "Swarm:swarm", ">Activity:at", "Active", ""],
+  archive: ["Ledger", "Kind", "Overview", ">Archived", "Active", ""],
   bin: ["Ledger", "Kind", "Overview", ">Deleted", ">Left", ""],
 };
-const FABS = { home: ["bin-fab", "/?view=bin", "Bin", "trash"], bin: ["home-fab", "/", "HOME", "home"] };
+const FABS = [["home", "/", "HOME", "home"], ["archive", "/?view=archive", "Archive", "archive"], ["bin", "/?view=bin", "Bin", "trash"]];
+const LISTS = { home: "ledgers", archive: "archive", bin: "bin" };
+let tips = null;
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -43,17 +50,18 @@ function headCell(label) {
 }
 
 function shell() {
-  const main = document.querySelector("main"), heading = view === "bin" ? "BIN" : "HOME";
-  const [id, href, label, name] = FABS[view];
+  const main = document.querySelector("main"), heading = HEADINGS[view];
   main.className = view;
   document.title = heading;
   main.prepend(h("header", {}, h("a", { class: "logo-link", href: "/", "aria-label": "HOME" }, h("span", { class: "logo", "aria-hidden": "true" })),
-    h("span", { class: "brand", text: "agentihooks" }), h("h1", { text: heading }), view === "bin" ? h("span", { class: "total", id: "total" }) : null));
+    h("span", { class: "brand", text: "agentihooks" }), h("h1", { text: heading }), view === "home" ? null : h("span", { class: "total", id: "total" })));
   if (view === "home") main.before(h("div", { class: "watermark", "aria-hidden": "true" }));
   if (view === "home") main.querySelector("header").after(h("div", { class: "home-grid" }, monitor(), main.querySelector(".panel")));
   main.querySelector(".row.head").replaceChildren(...HEADS[view].map(headCell));
-  main.after(h("nav", { "aria-label": "Ledger navigation" }, h("a", { class: "fab", id, href, "aria-label": label }, icon(name))));
-  main.querySelector("header").after(h("div", { id: "notice", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
+  main.after(h("nav", { class: "fabs", "aria-label": "Ledger navigation" }, ...FABS.filter(([place]) => place !== "home" || view !== "home")
+    .map(([place, href, label, name]) => h("a", { class: "fab", id: `${place}-fab`, href, "aria-label": label, "aria-current": place === view ? "page" : null }, icon(name)))));
+  main.querySelector("header").after(h("div", { id: "notice", role: "status", "aria-live": "polite", "aria-atomic": "true" }), h("p", { id: "life-rule" }));
+  main.querySelector(".panel").setAttribute("aria-describedby", "life-rule");
 }
 
 async function collection(path) {
@@ -84,15 +92,34 @@ function stamp(at) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function clock(at) {
+  const d = new Date(at), pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function activity(at, now) {
   if (!at) return h("span", { class: "when", text: "unknown" });
-  const d = new Date(at), pad = (n) => String(n).padStart(2, "0");
+  const d = new Date(at);
   return h("time", { class: "when", datetime: d.toISOString().replace(/\.\d+Z$/, "Z"),
-    "data-tip": `${stamp(at)} ${pad(d.getHours())}:${pad(d.getMinutes())}`, text: ago(at, now) });
+    "data-tip": `${stamp(at)} ${clock(at)}`, text: ago(at, now) });
 }
 
 function act(cls, act, slug, label, ...kids) {
   return h("button", { class: `act ${cls}`, type: "button", "data-act": act, "data-slug": slug, "aria-label": label }, ...kids);
+}
+
+function lifeTip(s) {
+  const at = s.leaves_at && `${stamp(s.leaves_at)} ${clock(s.leaves_at)}`;
+  if (view === "archive") return at ? `Goes to the bin on ${at}.` : "Stays in the archive until you move it to the bin.";
+  if (!at) return "Stays on HOME as long as it works.";
+  return s.active ? `Paused. Goes to the archive on ${at}, unless it works again.` : `Goes to the archive on ${at}, unless you check Active.`;
+}
+
+function lifeCell(s, now) {
+  const box = h("input", { type: "checkbox", "data-life": "", "data-slug": s.slug, "aria-label": `Active: ${s.title}`, "aria-describedby": `life-${s.slug}` });
+  box.checked = !!s.active;
+  return h("span", { class: "life" }, h("label", { class: leavesSoon(s, now) ? "soon" : null }, box, h("span", { class: "leaves", id: `life-${s.slug}`, "data-tip": lifeTip(s) },
+    s.leaves_at ? h("span", { class: "life-state", text: s.active ? "active: " : "not active: " }) : null, lifeText(s, view, now))));
 }
 
 function ledgerRow(s, cells, controls, attrs) {
@@ -108,11 +135,17 @@ function homeRow(s, now) {
   const state = s.closed_at ? "closed" : s.swarm;
   const cells = [h("span", { class: "num open" }, h("b", { text: String(s.open) }), " open"),
     h("span", { class: "num done" }, h("b", { text: String(s.done) }), " done"),
-    h("span", { class: `state s-${state || "none"}`, text: state || "no swarm" }), activity(s.updated_at, now)];
+    h("span", { class: `state s-${state || "none"}`, text: state || "no swarm" }), activity(s.updated_at, now), lifeCell(s, now)];
   const controls = [s.closed_at ? act("reopen", "reopen", s.slug, `Reopen ${s.title}`, "Reopen") : null,
     act("del", "delete", s.slug, `Move ${s.title} to the bin`, icon("trash"))];
   return ledgerRow(s, cells, controls, { "data-slug": s.slug, "data-kind": s.size, "data-open": s.open, "data-done": s.done,
     "data-swarm": SWARM_RANK[state] ?? 4, "data-at": s.updated_at || 0 });
+}
+
+function archiveRow(s, now) {
+  const cells = [h("span", { class: "deleted", text: stamp(s.archived_at) }), lifeCell(s, now)];
+  return ledgerRow(s, cells, [act("restore", "restore", s.slug, `Restore ${s.title} to HOME`, icon("restore"), "Restore"),
+    act("del", "delete", s.slug, `Move ${s.title} to the bin`, icon("trash"))], {});
 }
 
 function binRow(s) {
@@ -141,29 +174,54 @@ function notice(text, actions = []) {
 }
 
 async function perform(b) {
-  const action = b.dataset.act, slug = b.dataset.slug;
+  const action = b.dataset.act, slug = b.dataset.slug, unchecked = (shown.get(slug) || {}).active === false;
   b.disabled = true;
   try {
     const response = action === "reopen" ? await reopenLedger(b) : await writeBin(action, slug);
     if (!response.ok) throw new Error("action failed");
   } catch (error) {
-    const verb = { delete: "moved to the bin", restore: "restored to HOME", reopen: "reopened" }[action];
+    const verb = { delete: "moved to the bin", restore: "restored to HOME", archive: "moved back to the archive", reopen: "reopened" }[action];
     notice(`The ledger could not be ${verb}. Check your connection and try again.`, [["Retry", () => perform(b)]]);
     return;
   } finally {
     b.disabled = false;
   }
   const loaded = await refresh(false);
-  const actions = action === "delete" ? [["Undo", () => perform(act("restore", "restore", slug, "Undo"))]] : [];
+  const actions = action === "delete" ? [["Undo", () => perform(act("restore", view === "archive" ? "archive" : "restore", slug, "Undo"))]] : [];
   if (!loaded) actions.push(["Retry", () => refresh()]);
   const text = { delete: "Ledger moved to the bin. It can be restored for 30 days.",
-    restore: "Ledger restored to HOME. Its swarm remains stopped.", reopen: "Ledger reopened." }[action];
+    restore: `Ledger restored to HOME. Its swarm remains stopped.${unchecked && tips ? ` Check Active there within ${tips.home_hours} hours to keep it.` : ""}`,
+    archive: "Ledger moved back to the archive.", reopen: "Ledger reopened." }[action];
   notice(text + (loaded ? "" : " The list could not be refreshed."), actions);
+}
+
+async function setActive(box) {
+  const slug = box.dataset.slug, on = box.checked, focused = document.activeElement === box;
+  box.disabled = true;
+  try {
+    const response = await writeBin(on ? "activate" : "deactivate", slug);
+    if (!response.ok) throw new Error("action failed");
+  } catch (error) {
+    box.checked = !on;
+    box.disabled = false;
+    if (focused) box.focus();
+    notice(`The Active check could not be ${on ? "set" : "cleared"}. Check your connection and try again.`, [["Retry", () => { box.checked = on; return setActive(box); }]]);
+    return;
+  }
+  const loaded = await refresh(false);
+  if (loaded) notice("");
+  else notice(`The Active check is ${on ? "set" : "cleared"}. The list could not be refreshed.`, [["Retry", () => refresh()]]);
+  box.disabled = false;
+  if (focused) (list.querySelector(`[data-life][data-slug="${slug}"]`) || box).focus();
 }
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-act]");
   if (b && !b.disabled) perform(b);
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-life]")) setActive(e.target);
 });
 
 let reorder = () => {};
@@ -261,22 +319,34 @@ function emptyState() {
   const cell = h("span", { role: "cell", "aria-colspan": String(HEADS[view].length) });
   if (view === "bin") cell.append("The bin is empty. Deleted ledgers stay here for 30 days. Restore returns a ledger to HOME and leaves its swarm stopped. ",
     h("a", { href: "/", text: "Go to HOME" }));
+  else if (view === "archive") cell.append("The archive is empty. A ledger without the Active check comes here from HOME, and so does one that stays paused for long. ",
+    h("a", { href: "/", text: "Go to HOME" }));
   else cell.append("No ledgers yet. Create one from a content file: ", h("code", { text: "agentihooks ledger new --content content.json" }));
   return h("li", { class: "empty", role: "row" }, cell);
 }
 
+const ROWS = { home: homeRow, archive: archiveRow, bin: binRow };
+let shown = new Map();
+
+function counted(place, count) {
+  const fab = document.getElementById(`${place}-fab`);
+  fab.querySelector(".count")?.remove();
+  if (count) fab.append(h("span", { class: "count", text: String(count) }));
+}
+
 async function refresh(announce = true) {
   try {
-    const [rows, binned] = view === "bin" ? [await collection("bin"), []] :
-      await Promise.all([collection("ledgers"), collection("bin")]);
-    list.replaceChildren(...rows.map((s) => view === "bin" ? binRow(s) : homeRow(s, Date.now())));
+    const [rows, ...counts] = await Promise.all([collection(LISTS[view]), ...["archive", "bin"].filter((place) => place !== view)
+      .map((place) => collection(LISTS[place]).then((found) => [place, found.length], () => [place, 0]))]);
+    shown = new Map(rows.map((s) => [s.slug, s]));
+    list.replaceChildren(...rows.map((s) => ROWS[view](s, Date.now())));
     if (!rows.length) list.append(emptyState());
-    if (view === "bin") document.getElementById("total").textContent = `${rows.length} ledger${rows.length === 1 ? "" : "s"}`;
-    else {
-      const fab = document.getElementById("bin-fab");
-      fab.querySelector(".count")?.remove();
-      if (binned.length) fab.append(h("span", { class: "count", text: String(binned.length) }));
+    if (view !== "home") {
+      document.getElementById("total").textContent = `${rows.length} ledger${rows.length === 1 ? "" : "s"}`;
+      counted(view, rows.length);
     }
+    for (const [place, count] of counts) counted(place, count);
+    rule();
     reorder();
     if (announce) notice("");
     return true;
@@ -286,9 +356,13 @@ async function refresh(announce = true) {
   }
 }
 
+function rule() {
+  document.getElementById("life-rule").textContent = shown.size ? lifeRule(view, tips) : "";
+}
+
 async function start() {
   shell();
-  loadTips();
+  loadTips().then((read) => { tips = read; rule(); });
   sorting();
   columns();
   await refresh();
