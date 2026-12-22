@@ -61,7 +61,6 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.mark.xdist_group("nats-inbox")
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("name", FILES)
 def test_the_inbox_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
