@@ -9,12 +9,13 @@ import pytest
 from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
-from scripts.hive import execution_stop, presence
+from scripts.hive import execution_events, execution_stop, presence
 from scripts.hub import hive_loss, reconciler
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.swarm.test_restore_parts_nats import end_part_way, exported
 from tests.swarm.test_restore_parts_nats import records as records
 from tests.swarm.test_restore_parts_nats import url as url
+from tests.swarm.test_snapshot import catalog as catalog
 
 T0 = 1_000_000
 
@@ -36,27 +37,36 @@ def test_the_reconciler_sends_no_stop_of_a_half_restored_swarm(
     for slug in ("other", "sw"):
         park_stop(records, slug)
     assert records.slugs() == ["other", "sw"]
-    stop, clock = Mock(return_value="sent"), Mock(return_value=T0)
+    sent: list[str] = []
+
+    def stop(_bus: object, slug: str, _agent: AgentRecord, _reason: str) -> str:
+        sent.append(slug)
+        return "sent"
+
     monkeypatch.setattr(execution_stop, "stop", stop)
+    clock = Mock(return_value=T0)
     react = reconciler.Reconciler(memory.open_bus(BusConfig()), records, Mock(), clock)
     react.poll()
-    assert [call.args[1] for call in stop.call_args_list] == ["other"]
+    assert sent == ["other"]
     records.restore("sw", state)
     park_stop(records, "sw")
     clock.return_value += reconciler.INTERVAL_MS
     react.poll()
-    assert [call.args[1] for call in stop.call_args_list] == ["other", "sw"]
+    assert sent == ["other", "sw"]
 
 
 @pytest.mark.feature("swarm-restore-lease")
-def test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm(records: RedisStore) -> None:
+def test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm(
+    records: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exited: list[str] = []
+    monkeypatch.setattr(execution_events, "emit", lambda _bus, event: exited.append(event.key))
     state, _ = exported(1)
     records.create(SwarmConfig("sw", "/repo", 1, 1))
     end_part_way(records, state)
     clock = Mock(return_value=T0)
     bus = memory.open_bus(BusConfig(), clock=clock)
     loss = hive_loss.HiveLoss(bus, clock, records)
-    loss._emit = emitted = Mock()
     presence.beat(bus, "hive-a", T0)
     bus.state("spoke-work").create("claim", json.dumps({"state": "started", "claim_revision": 1}).encode())
     data = {"claim_key": "claim", "claim_revision": 1, "hive": "hive-a", "name": "engineer", "task": "t1"}
@@ -68,7 +78,7 @@ def test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm(records: RedisS
             loss.poll()
 
     watch()
-    emitted.assert_not_called()
+    assert exited == []
     records.restore("sw", state)
     watch()
-    assert [call.args[1].key for call in emitted.call_args_list] == ["execution"]
+    assert exited == ["execution"]
