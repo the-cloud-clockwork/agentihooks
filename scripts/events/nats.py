@@ -70,6 +70,8 @@ KV_HISTORY = 64
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
+    "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
+    "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
 }
 # nats-py refuses a zero fetch timeout, and the server needs a moment to answer one that is nearly zero.
 MIN_FETCH_MS = 10
