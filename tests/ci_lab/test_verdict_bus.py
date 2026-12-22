@@ -12,7 +12,7 @@ from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import scheduler, verdict_bus
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
-from scripts.ci_lab.store import INDEX, RedisIndex, Store, Verdict
+from scripts.ci_lab.store import DISABLED, INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
 from scripts.events import factory, nats
@@ -124,6 +124,23 @@ def test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass(tmp_path: Pat
     found.put(red, {}, b"")
     assert lookup("test", red.key) == red
     assert bypassed("test", red.key) is None
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_the_redis_lookup_asks_redis_only_when_it_is_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = fake_redis()
+    asked: list[tuple[Any, ...]] = []
+    execute = client.execute_command
+
+    def record(*command: Any, **options: Any) -> Any:
+        asked.append(command)
+        return execute(*command, **options)
+
+    monkeypatch.setattr(client, "execute_command", record)
+    lookup = Store(client, LocalObjects(tmp_path)).reader([unit(1, "test"), unit(2, "static")])
+    assert asked == []
+    assert lookup("test", key("test", 1)) is None
+    assert asked == [("SISMEMBER", DISABLED, "test"), ("GET", f"{INDEX}test:{key('test', 1)}")]
 
 
 @pytest.mark.feature("lab-verdict-bus")
