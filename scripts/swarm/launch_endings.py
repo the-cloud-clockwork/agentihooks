@@ -1,10 +1,13 @@
 import json
 from typing import TYPE_CHECKING
 
+from scripts.inbox.record_step import Script, step
 from scripts.swarm.store import RedisStore
 
 if TYPE_CHECKING:
     from redis import Redis
+
+    from scripts.inbox.record_store import Commands
 
 ENDINGS = "launch-endings"
 RECORD_REFUSAL = """
@@ -20,9 +23,14 @@ def _client(store: RedisStore) -> "Redis":
 
 
 def record_refusal(store: RedisStore, slug: str, execution_id: str, reason: str, generation: int) -> None:
-    ending = json.dumps({"reason": reason, "generation": generation})
-    client = _client(store)
-    client.eval(RECORD_REFUSAL, 1, store.key(slug, ENDINGS), execution_id, ending)
+    ending, key = {"reason": reason, "generation": generation}, store.key(slug, ENDINGS)
+
+    def body(commands: "Commands") -> int:
+        previous = commands.hget(key, execution_id)
+        diagnostic = previous is None or json.loads(previous).get("diagnostic") is True
+        return commands.hset(key, execution_id, json.dumps({**ending, "diagnostic": diagnostic}))
+
+    step(_client(store), body, Script(RECORD_REFUSAL, (key,), (execution_id, json.dumps(ending))))
 
 
 def terminal(store: RedisStore, slug: str, execution_id: str) -> bool:
