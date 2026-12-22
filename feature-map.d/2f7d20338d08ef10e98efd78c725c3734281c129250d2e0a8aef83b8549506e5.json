@@ -12,6 +12,7 @@
     "tests/swarm/test_pass_whole_reads.py::test_observe_drops_a_transfer_once_its_seat_and_its_successor_moved_on",
     "tests/swarm/test_pass_whole_reads.py::test_a_later_sweep_lists_only_the_names_still_unsettled",
     "tests/swarm/test_pass_whole_reads.py::test_a_sweep_takes_only_its_own_swarms_reopened_names",
-    "tests/swarm/test_pass_whole_reads.py::test_a_live_agent_an_older_release_seated_is_swept_once_it_is_gone"
+    "tests/swarm/test_pass_whole_reads.py::test_a_live_agent_an_older_release_seated_is_swept_once_it_is_gone",
+    "tests/swarm/test_pass_whole_reads.py::test_a_restore_builds_the_transfer_indexes_the_snapshot_left_out"
   ]
 }

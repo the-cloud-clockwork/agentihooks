@@ -17,7 +17,7 @@ class CursorExpired(Exception):
 class Pod:
     name: str
     uid: str
-    labels: dict = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict[str, str])
     deleting: bool = False
 
 
