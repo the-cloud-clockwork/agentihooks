@@ -2,13 +2,19 @@
 import argparse
 import html
 import json
+import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
-from scripts.lifecycle.html_spec import validate
+from scripts.lifecycle import html_pages, html_service
+from scripts.lifecycle.html_spec import TYPES as TYPES
+from scripts.lifecycle.html_spec import number as number
+from scripts.lifecycle.html_spec import validate as validate
 
 
-def render(spec: dict, output: str | Path) -> Path:
+def render(spec: dict[str, Any], output: str | Path, repository: Path | None = None) -> Path:
     validate(spec)
     assets = Path(__file__).resolve().parent.parent / "assets"
     payload = (
@@ -40,24 +46,33 @@ def render(spec: dict, output: str | Path) -> Path:
     output = Path(output).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page)
-    return output
+    saved = html_pages.save(output, repository or Path.cwd(), title=spec["title"])
+    return Path(saved["file"])
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Render ten HTML primitives from a JSON specification")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Render and retain ten HTML primitives at a permanent local address")
     parser.add_argument("--spec", required=True)
-    parser.add_argument("--output", required=True)
-    args = parser.parse_args()
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--repository", type=Path, default=Path.cwd())
+    parser.add_argument("--save-only", action="store_true")
+    args = parser.parse_args(argv)
     try:
         spec = json.loads(Path(args.spec).expanduser().read_text())
-        output = render(spec, args.output)
-    except (OSError, ValueError, TypeError) as exc:
+        html_pages.root().mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".render-", dir=html_pages.root()) as staging:
+            output = render(spec, args.output or Path(staging) / "index.html", args.repository)
+        saved = next(page for page in html_pages.list_pages(args.repository) if page["file"] == str(output))
         print(
-            f"Render failed: {exc}. Correct the specification or output permissions and rerun.",
-            file=sys.stderr,
+            json.dumps(
+                saved | {"panels": len(spec["panels"]), "scope": "opens only on this machine"}, ensure_ascii=False
+            )
         )
+        if not args.save_only:
+            html_service.ensure_running()
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"Render failed: {exc}. Saved pages remain in the permanent catalog.", file=sys.stderr)
         return 1
-    print(json.dumps({"file": str(output), "panels": len(spec["panels"])}))
     return 0
 
 

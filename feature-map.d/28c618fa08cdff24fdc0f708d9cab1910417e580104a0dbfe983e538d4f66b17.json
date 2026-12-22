@@ -7,6 +7,7 @@
   "tests": [
     "tests/lifecycle/test_html_pages.py::test_bookmark_survives_source_removal_and_server_restart",
     "tests/lifecycle/test_html_pages.py::test_fresh_agent_finds_repository_and_seat_learning",
+    "tests/lifecycle/test_html_pages.py::test_render_cli_keeps_pages_with_or_without_an_output_path",
     "tests/lifecycle/test_html_pages.py::test_concurrent_pages_keep_distinct_addresses_and_repository_groups",
     "tests/lifecycle/test_html_pages.py::test_import_is_idempotent_and_preserves_unmarked_pages",
     "tests/lifecycle/test_html_pages.py::test_server_refuses_traversal_and_escaping_symlinks",

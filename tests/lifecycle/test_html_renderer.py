@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,10 @@ def renderer() -> Any:
 
 
 @pytest.mark.feature("durable-html-pages")
-def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path) -> None:
+def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HTML_HOME", str(tmp_path / "permanent"))
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     spec = {
         "title": "Report",
         "conclusion": "Kept",
@@ -31,7 +35,7 @@ def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path) -> None:
             }
         ],
     }
-    page = renderer().render(spec, tmp_path / "index.html").read_text()
+    page = renderer().render(spec, tmp_path / "index.html", repository=tmp_path).read_text()
     payload = page.split('<script id="spec" type="application/json">')[1].split("</script>")[0]
     assert json.loads(payload) == spec
     assert "</script>" not in payload

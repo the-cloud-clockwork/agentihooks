@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import pytest
+
 from scripts.lifecycle import html_pages, html_server, html_service
 
 pytestmark = pytest.mark.feature("durable-html-pages")
@@ -83,6 +84,33 @@ def test_fresh_agent_finds_repository_and_seat_learning(repository: Path, tmp_pa
     assert all(value in journal for value in ("Capacity review", saved["date"], saved["url"]))
     seat_notes = html_pages.seat_learnings("eng-2@sample").read_text()
     assert all(value in seat_notes for value in ("Capacity review", saved["date"], saved["url"]))
+
+
+@pytest.mark.feature("durable-html-pages")
+@pytest.mark.parametrize("local_copy", [False, True])
+def test_render_cli_keeps_pages_with_or_without_an_output_path(
+    repository: Path, tmp_path: Path, local_copy: bool
+) -> None:
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "title": "Saved by renderer",
+                "conclusion": "Stored",
+                "panels": [{"type": "stat", "title": "Total", "value": 4}],
+            }
+        )
+    )
+    script = Path(__file__).resolve().parents[2] / "profiles/package/skills/create-html-artifact/scripts/render.py"
+    command = [sys.executable, str(script), "--spec", str(spec), "--repository", str(repository), "--save-only"]
+    if local_copy:
+        command.extend(["--output", str(tmp_path / "copy/index.html")])
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    saved = json.loads(result.stdout)
+    assert Path(saved["file"]).is_relative_to(html_pages.root())
+    assert "Saved by renderer" in Path(saved["file"]).read_text()
+    assert saved["url"] == html_pages.list_pages(repository)[0]["url"]
+    assert (tmp_path / "copy/index.html").exists() is local_copy
 
 
 @pytest.mark.feature("durable-html-pages")
