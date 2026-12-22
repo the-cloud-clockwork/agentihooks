@@ -3,7 +3,7 @@
 import copy
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from hashlib import sha256
 from itertools import batched
@@ -511,6 +511,15 @@ def read(store: Any, slug: str) -> dict[str, Any]:
     return doc
 
 
+def read_live(store: Any, slug: str) -> dict[str, Any]:
+    """The fencing document without the archived executions, which are nearly all of it; execution_row finds one of
+    those by itself."""
+    doc = _decode(_entry(_states(store), store, slug).value)
+    if MOVED in doc:
+        return _assemble(slug, RedisRecords(store.redis).sections(slug, LOADED))
+    return doc
+
+
 def read_executions(store: Any, slug: str) -> dict[str, Any]:
     rows = records(store, slug).sections(slug, ("executions",))["executions"]
     return {key: row.value for key, row in rows.items()}
@@ -777,6 +786,46 @@ def archived_name(store: Any, slug: str, name: str) -> bool:
     if found is not None:
         return True
     return indexed is None and name in _index_archive(port, slug)
+
+
+def archived_lives(store: Any, slug: str, name: str, started_at: Any) -> list[dict[str, Any]]:
+    """The archived executions of name that began at started_at. The index names the newest one of a name, so the whole
+    archive is read only for an older one, or while there is no index."""
+
+    def wanted(row: dict[str, Any]) -> bool:
+        return (row["name"], row.get("started_at")) == (name, started_at)
+
+    if (port := _migrated(store, slug)) is not None:
+        head = port.record(slug, ARCHIVED_NAMES, name)
+        if head is None and port.record(slug, ARCHIVED_NAMES, INDEXED) is not None:
+            return []
+        newest = port.record(slug, ARCHIVE, cast(str, head.value)) if head is not None else None
+        if newest is not None and wanted(cast(dict[str, Any], newest.value)):
+            return [cast(dict[str, Any], newest.value)]
+    rows = records(store, slug).sections(slug, (ARCHIVE,))[ARCHIVE].values()
+    return [found for row in rows if wanted(found := cast(dict[str, Any], row.value))]
+
+
+def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, Any]]:
+    """The newest execution of each of names that has one, live or archived. Once migrated each comes from the indexes
+    by name; the whole archive is read only while it has no index."""
+    port, wanted = _migrated(store, slug), dict.fromkeys(names)
+    if port is None or port.record(slug, ARCHIVED_NAMES, INDEXED) is None:
+        held = records(store, slug).sections(slug, ("executions", ARCHIVE))
+        rows = [cast(dict[str, Any], row.value) for section in held.values() for row in section.values()]
+        heads: dict[str, dict[str, Any]] = {}
+        for row in sorted(rows, key=lambda row: row["generation"]):
+            heads[row["name"]] = row
+        return [heads[name] for name in wanted if name in heads]
+    found: list[dict[str, Any]] = []
+    for name in wanted:
+        for index, section in ((BY_NAME, "executions"), (ARCHIVED_NAMES, ARCHIVE)):
+            head = port.record(slug, index, name)
+            row = port.record(slug, section, cast(str, head.value)) if head is not None else None
+            if row is not None:
+                found.append(cast(dict[str, Any], row.value))
+                break
+    return found
 
 
 def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) -> int:
