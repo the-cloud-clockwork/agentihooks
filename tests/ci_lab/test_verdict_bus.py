@@ -515,6 +515,7 @@ def test_the_command_creates_the_missing_buckets_once_with_their_ages(
 def test_a_hub_start_creates_both_buckets_and_a_second_start_changes_nothing(url: str, tmp_path: Path) -> None:
     environ = _environ(url)
     found: list[list[dict[str, Any]]] = []
+    held: list[list[Verdict | None]] = []
     for _ in range(2):
         hub = nats.open_bus(BusConfig(url=url, scoped=True))
         try:
@@ -523,10 +524,10 @@ def test_a_hub_start_creates_both_buckets_and_a_second_start_changes_nothing(url
             hub.close()
         found.append([_config(environ, bucket).as_dict() for bucket in (AGED, KEPT)])
         store = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path / "objects"))
+        held.append([store.get(kind, key(kind, 1)) for kind in ("test", "stats")])
         store.put(_verdict("test"), {}, b"")
         store.put(_verdict("stats"), {}, b"")
-        assert store.get("test", key("test", 1)) == _verdict("test")
-        assert store.get("stats", key("stats", 1)) == _verdict("stats")
+    assert held == [[None, None], [_verdict("test"), _verdict("stats")]]
     assert found[0] == found[1]
     aged, kept = found[0]
     assert (aged["max_age"], aged["max_msgs_per_subject"], aged["max_bytes"]) == (604800 * 10**9, 1, 1 << 29)
