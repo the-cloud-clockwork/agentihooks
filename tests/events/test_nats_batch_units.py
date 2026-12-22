@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError
 
 from scripts.events import nats_batch
@@ -101,6 +102,58 @@ def test_last_per_subject_raises_the_create_error_and_unsubscribes() -> None:
     with pytest.raises(APIError):
         asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a"]))
     assert client.sub.unsubscribed
+
+
+def _sent(subject: str, seq: int, pending: int) -> SimpleNamespace:
+    found = _msg(subject, None, None, seq)
+    found.metadata.num_pending = pending
+    return found
+
+
+class _Quiet(_Client):
+    """A client whose subscription is silent where its messages hold None, and that says how many are left."""
+
+    def __init__(self, messages: list[SimpleNamespace | None], left: int = 0) -> None:
+        super().__init__({"name": "c1", "num_pending": left}, [])
+        self.sent = messages
+        self.sub.next_msg = self.next_msg  # pyright: ignore[reportAttributeAccessIssue]
+
+    async def next_msg(self, timeout: float | None = 1.0) -> SimpleNamespace:
+        found = self.sent.pop(0) if self.sent else None
+        if found is None:
+            raise BusTimeout
+        return found
+
+    async def request(self, subject: str, payload: bytes = b"{}", timeout: float = 0) -> SimpleNamespace:
+        return await super().request(subject, payload, timeout)
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [_sent("s.b", 2, 1), _sent("mark", 3, 1), _sent("s.a", 4, 0)],
+        [_sent("s.a", 1, 0), None, _sent("s.b", 2, 0), _sent("mark", 3, 0)],
+        [_sent("s.a", 1, 2), _sent("s.b", 2, 1), _sent("mark", 3, 1), None],
+    ],
+    ids=["written again before it was sent", "a server that lags", "the last one ended before it was sent"],
+)
+def test_headers_up_to_a_mark_leave_out_nothing_held_all_along(messages: list[SimpleNamespace | None]) -> None:
+    client = _Quiet(messages)
+    found = asyncio.run(nats_batch.headers_up_to(_js(client), "S", ["s.*"], "mark"))
+    assert set(found) == {"s.a", "s.b", "mark"} and not client.sent
+    assert client.requests[0][1]["config"]["filter_subjects"] == ["s.*", "mark"]
+    assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize(("messages", "left"), [([_sent("s.a", 1, 0)], 0), ([_sent("mark", 3, 1)], 1)])
+def test_headers_up_to_a_mark_never_answer_with_less(
+    messages: list[SimpleNamespace | None], left: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(nats_batch, "TIMEOUT_S", 0.5)
+    with pytest.raises(BusTimeout):
+        asyncio.run(nats_batch.headers_up_to(_js(_Quiet(messages, left)), "S", ["s.*"], "mark"))
 
 
 @pytest.mark.feature("bus-state-batch")

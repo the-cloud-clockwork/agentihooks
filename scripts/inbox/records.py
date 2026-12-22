@@ -36,6 +36,7 @@ UP_TO, SEQUENCE, SUBJECT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject"
 END_OF_BATCH = "204"
 COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
+MARK_LIFE_S = 60
 CLOCK_S = 60.0
 STEP = "AgentiHooks-Step"
 WRITTEN = "AgentiHooks-Written"
@@ -273,24 +274,33 @@ class Records:
         raise RuntimeError(f"a server of {self._stream} stays behind its leader")
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
-        """The headers of every record held below the stored name root."""
-        wanted = [f"{self._prefix}{root}.>"]
-        found = self._run(nats_batch.last_per_subject(self._bus._js, self._stream, wanted, headers_only=True))
+        """The headers of every record held below the stored name root, none that is held all along left out."""
+        found = self._run(self._headers(f"{self._prefix}{root}.>"))
         return {
             subject.removeprefix(self._prefix): last.headers
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None
         }
 
+    async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
+        mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
+        answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
+        if error := json.loads(answer.data).get("error"):
+            raise APIError.from_error(error)
+        found = await nats_batch.headers_up_to(self._bus._js, self._stream, [wanted], mark)
+        del found[mark]
+        return found
+
     def now_ms(self) -> int:
-        """The server's clock, so an end means the same moment on every host; its distance is measured each CLOCK_S."""
+        """The server's clock, so an end means the same moment on every host. Its distance from the boot clock, which no
+        correction of this host's time moves, is measured each CLOCK_S."""
         apart, read_at = self._clock
-        if time.monotonic() - read_at > CLOCK_S:
-            before = time.time()
+        if (before := boot_s()) - read_at > CLOCK_S:
             served = self._run(self._served_at())
-            apart = served - (before + time.time()) / 2
-            self._clock = (apart, time.monotonic())
-        return int((time.time() + apart) * 1000)
+            read_at = boot_s()
+            apart = served - (before + read_at) / 2
+            self._clock = (apart, read_at)
+        return int((boot_s() + apart) * 1000)
 
     async def _served_at(self) -> float:
         return datetime.fromisoformat((await self._info())["ts"]).timestamp()
@@ -340,8 +350,9 @@ class Records:
 
         A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
         of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
-        go in batches of their own first: nothing names them before this step is stored. The checked records come last,
-        so a server that holds one of them holds everything it names."""
+        go in batches of their own first: nothing names them before this step is stored, and the first of each value is
+        checked with it, so none of them was swept meanwhile. The checked records come last, so a server that holds one
+        of them holds everything it names."""
         if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
         name, rest = secrets.token_hex(16), {**step.unchecked, **step.writes}
@@ -352,6 +363,7 @@ class Records:
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
                 self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))
+            step.read = {**self._firsts(step), **step.read}
         only_read = [key for key in step.read if key not in step.writes]
         room = BATCH_LIMIT - len(rest)
         self.verify(step, only_read[room:])
@@ -359,6 +371,14 @@ class Records:
         messages += self._checks(step, only_read[:room])
         with self._settled(step, name):
             self._send(messages, name)
+
+    def _firsts(self, step: Step) -> dict[str, Record]:
+        """The first stored part of each value step is about to name; a sweep drops that one before the others."""
+        names = {name.rpartition(".")[0]: name for name in sorted(step.fresh, reverse=True)}
+        found = self.many([*names.values()])
+        if any(record.value is None for record in found.values()):
+            raise StateConflict(f"parts of {self._stream} were swept before a step named them")
+        return found
 
     def _send(self, messages: list[Message], name: str) -> None:
         for subject, data, headers in messages:

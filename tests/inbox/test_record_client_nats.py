@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import LockError, RedisError, WatchError
+from redis.exceptions import LockError, LockNotOwnedError, RedisError, WatchError
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -241,9 +241,12 @@ def test_a_lock_is_held_by_one_and_ends_by_itself(client: StoreClient) -> None:
     with client.lock("lock", timeout=30, blocking_timeout=1):
         with pytest.raises(LockError), client.lock("lock", timeout=30, blocking_timeout=0.2):
             pass
-    held = client.lock("lock", timeout=0.2, blocking_timeout=1)
-    with pytest.raises(LockError), held, client.lock("lock", timeout=5, blocking_timeout=3):
-        held.release()
+    ended = client.lock("lock", timeout=0.2, blocking_timeout=1)
+    assert ended.acquire()
+    with client.lock("lock", timeout=30, blocking_timeout=5) as after:
+        with pytest.raises(LockNotOwnedError):
+            ended.release()
+        assert client.get("lock") == after.token
 
 
 @pytest.mark.feature("swarm-record-store")

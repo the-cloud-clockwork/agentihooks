@@ -53,7 +53,8 @@ def held(redis: Any, records: Any, side: str) -> dict[str, Any]:
     from scripts.inbox.records_move import Side, read_page
 
     found = Side(redis, records, side)
-    return {key: (kept.kind, kept.value, kept.ends > 0) for key, kept in read_page(found.redis, found.keys()).items()}
+    page = read_page(found.redis, found.keys())
+    return {key: (kept.kind, kept.value, pytest.approx(kept.ends, abs=2)) for key, kept in page.items()}
 
 
 @pytest.mark.feature("swarm-record-store")
