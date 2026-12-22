@@ -118,6 +118,15 @@ class Source:
     ttl_ms: int
 
 
+def _stored(bucket: str, key: str, raw: str) -> bytes:
+    """The value of one store row; a row that cannot be read is refused by its kind, never by its key or content."""
+    try:
+        return base64.b64decode(json.loads(raw)["value"])
+    except (KeyError, TypeError, ValueError):
+        kind = f"{key.partition('.')[0]} value" if "." in key and bucket != HIVES else "value"
+        raise Refused(f"{bucket}: cannot be read; Redis holds a malformed {kind}") from None
+
+
 def read_redis(redis: Any, bucket: str) -> Source:
     values: dict[str, bytes] = {}
     holders: dict[str, str] = {}
@@ -134,7 +143,7 @@ def read_redis(redis: Any, bucket: str) -> Source:
                 raise Refused(f"{bucket}: key {key!r} is held by both {holders[name]} and {current}")
             holders[name] = current
             mapped += name != key
-            values[name] = base64.b64decode(json.loads(raw)["value"])
+            values[name] = _stored(bucket, key, raw)
     return Source(values, mapped, ttl_ms)
 
 
@@ -270,9 +279,15 @@ class NatsTarget:
         return self._writer.state(bucket, fleet=True)
 
     def close(self) -> None:
+        """Close every connection; one NATS dropped before is named and never replaces the answer already given."""
+        closes: list[Callable[[], object]] = [lambda: self._loop.run_until_complete(self._client.close())]
         if self._writer is not None:
-            self._writer.close()
-        self._loop.run_until_complete(self._client.close())
+            closes.insert(0, self._writer.close)
+        for close in closes:
+            try:
+                close()
+            except (*unanswered(), RuntimeError) as error:
+                print(f"state-copy: a NATS connection did not close cleanly ({_named(error)})", file=sys.stderr)
         self._loop.close()
 
 
@@ -405,6 +420,7 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
     reading alone, and a reading NATS does not answer counts for nothing. A key no reading finds the same has a writer
     that reaches one side only, or a write NATS missed."""
     left: set[str] | None = None
+    answered = 0
     for reading in range(1, AGREE_READINGS + 1):
         try:
             want = read_redis(redis, bucket).values
@@ -414,6 +430,7 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
         except unanswered() as error:
             print(f"{bucket}: reading {reading} went unanswered ({_named(error)})", file=sys.stderr)
         else:
+            answered += 1
             differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
             left = differing if left is None else left & differing
             if not left:
@@ -421,7 +438,7 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
         time.sleep(AGREE_PAUSE_S)
     if left is None:
         return False, f"{bucket}: cannot be read; none of {AGREE_READINGS} readings was answered"
-    return False, f"{bucket}: differs; {len(left)} keys never the same in {AGREE_READINGS} readings"
+    return False, f"{bucket}: differs; {len(left)} keys never the same in {answered} readings"
 
 
 def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
