@@ -19,7 +19,7 @@ WORK = ("Bash", {"command": "git commit -m x"})
 MASTER_ENV = {
     "AGENTIHOOKS_SWARM": "sw",
     "AGENTIHOOKS_SWARM_TASK": "master",
-    "AGENTIHOOKS_AGENT_NAME": "master@1-1",
+    "AGENTIHOOKS_AGENT_NAME": "master@a1b2c3-0001",
     "AGENTIHOOKS_SWARM_LANE": "master",
 }
 KEEP = [
@@ -276,7 +276,7 @@ def test_a_successor_and_every_other_session_keep_their_limit() -> None:
         assert "CONTEXT RECYCLE" in (context_recycle.directive(session) or "")
 
 
-@pytest.mark.parametrize("task,name", [("t1", "engineer@1-2"), ("slave", "slave@sw")])
+@pytest.mark.parametrize("task,name", [("t1", "engineer@a1b2c3-0002"), ("slave", "slave@a1b2c3-0001")])
 def test_no_other_seat_can_lift_its_limit(monkeypatch: pytest.MonkeyPatch, task: str, name: str) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
@@ -288,7 +288,7 @@ def test_a_master_seated_by_hand_is_told_to_hand_off_in_its_own_swarm(monkeypatc
     for name in MASTER_ENV:
         monkeypatch.delenv(name)
     assert say("keep going") == ""
-    master_coding.record_seat(SID, "other", "master@2-1")
+    master_coding.record_seat(SID, "other", "master@d4e5f6-0001")
     assert say("keep going") == keep_going.OPEN_NOTICE
     assert "agentihooks swarm other handoff" in say("handoff now")
 
@@ -346,11 +346,16 @@ def test_a_codex_master_is_told_by_the_window_of_its_rollout(
 
 
 @pytest.mark.feature("master-keep-going")
-def test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order() -> None:
+def test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import fakeredis
 
-    from scripts.swarm import dead_resume
+    from scripts.swarm import dead_resume, launch_check
+    from scripts.tick import engine
 
+    monkeypatch.setattr(engine, "resting", lambda ordered, cadence: frozenset())
+    monkeypatch.setattr(launch_check, "begin", lambda *args, **kwargs: None)
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     ledger, runtime = tasks(("t1", "eng")), ResumingRuntime()
@@ -362,8 +367,8 @@ def test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_t
     size(700)
     assert dead_resume._reason(store, "sw", master) == "the conversation reached its compact limit"
     say("keep going")
-    tick_module.tick("sw", store, ledger, runtime, STARTUP_GRACE_MS + 2)
-    assert [agent.name for agent in runtime.resumed] == [master.name]
+    actions = tick_module.tick("sw", store, ledger, runtime, STARTUP_GRACE_MS + 2)
+    assert [agent.name for agent in runtime.resumed] == [master.name], actions
     say("handoff on")
     assert dead_resume._reason(store, "sw", master) == "the conversation reached its compact limit"
 
