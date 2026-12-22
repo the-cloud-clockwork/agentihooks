@@ -948,6 +948,74 @@ test('waits for every launch hotfix run job to finish before promoting', async (
   assert.equal(f.outputs.main, 'rebased');
 });
 
+const CALLED = [{ path: 'the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main', ref: 'refs/heads/main' }];
+
+function movedRun(f, called = CALLED) {
+  const entry = (job, part, fields) => ({ ...job, id: job.id * 100 + part.length, name: `${job.name} / ${part}`, ...fields });
+  const [current, ...others] = f.jobs;
+  f.jobs.splice(0, f.jobs.length, current, ...others.flatMap(job => [
+    entry(job, 'admission', { status: 'completed', conclusion: 'success' }),
+    entry(job, 'execute', { status: 'completed', conclusion: 'skipped' }),
+    entry(job, 'execute_job_apps', { status: 'completed', conclusion: 'skipped' }),
+    entry(job, 'execute_job', {}),
+  ]));
+  const read = f.github.rest.actions.getWorkflowRun;
+  f.github.rest.actions.getWorkflowRun = async args => ({ data: { ...(await read(args)).data, referenced_workflows: called } });
+}
+
+test('promotes the run whose graded jobs moved behind the protected executor', async () => {
+  const f = fixture();
+  for (let id = 100; id < 130; id++) f.jobs.push({ id, run_id: 42, name: `unit (3.12, ${id})`, status: 'completed', conclusion: 'success' });
+  f.jobs.push({ id: 75, run_id: 42, name: 'test-summary', status: 'completed', conclusion: 'failure' });
+  movedRun(f);
+  await promote(f);
+  assert.equal(f.now(), 0);
+  assert.equal(f.outputs.main, 'rebased');
+});
+
+test('stops at once on a graded job that failed behind the protected executor', async () => {
+  const f = fixture();
+  f.jobs.push({ id: 75, run_id: 42, name: 'lint', status: 'completed', conclusion: 'failure' });
+  movedRun(f);
+  await assert.rejects(promote(f), /Graded run jobs did not pass: lint failure$/);
+  assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+});
+
+test('waits for a grade still running behind the protected executor', async () => {
+  const f = fixture();
+  f.jobs[1].status = 'in_progress';
+  f.jobs[1].conclusion = null;
+  movedRun(f);
+  const grade = f.jobs.find(job => job.name === 'Gate — Required / execute_job');
+  const sleep = f.sleep;
+  f.sleep = async ms => {
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+    await sleep(ms);
+    if (f.now() >= 15000) Object.assign(grade, { status: 'completed', conclusion: 'success' });
+  };
+  await promote(f);
+  assert.equal(f.now(), 15000);
+});
+
+for (const [from, called] of [['a run that never called the executor', []],
+  ['another branch of the executor', [{ ...CALLED[0], ref: 'refs/heads/dev' }]],
+  ["an outsider's copy of the executor", [{ ...CALLED[0], path: CALLED[0].path.replace('the-cloud-clockwork', 'outsider') }]]]) {
+  test(`never promotes on a grade that only looks protected: ${from}`, async () => {
+    const f = fixture();
+    movedRun(f, called);
+    await assert.rejects(promote(f), /did not become mergeable within thirty minutes/);
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+  });
+}
+
+test('never promotes on a lookalike grade beside the failed plain one', async () => {
+  const f = fixture();
+  movedRun(f);
+  f.jobs.push({ id: 72, run_id: 42, name: 'Gate — Required', status: 'completed', conclusion: 'failure' });
+  await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure$/);
+  assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+});
+
 test('promotes a launch hotfix while an exempt side job still runs', async () => {
   const f = fixture();
   hotfixRun(f);

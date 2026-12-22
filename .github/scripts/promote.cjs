@@ -1,3 +1,5 @@
+const { runJobs } = require('./executor_jobs.cjs');
+
 const GRADE = 'Gate — Required';
 const HOTFIX_GRADE = 'Launch hotfix grade';
 const HOTFIX_STEP = 'Confirm the launch hotfix route';
@@ -6,8 +8,7 @@ const settled = (job, hotfix) => EXEMPT.includes(job.name) ||
   (job.status === 'completed' && (hotfix || ['success', 'skipped'].includes(job.conclusion)));
 
 async function snapshotGradeComplete(github, context, api, report, triggering = context, hotfix = false) {
-  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
-    { ...api, run_id: context.runId, filter: 'latest', per_page: 50 });
+  const jobs = await runJobs(github, api, context.runId);
   const selected = context.runId !== triggering.runId;
   if (selected && !jobs.some(job => job.run_id === context.runId && job.name === 'Promotion ready' &&
       job.status === 'completed' && job.conclusion === 'success')) throw new Error('Selected promotion grade is no longer ready');
@@ -73,9 +74,7 @@ async function newerGreenGrade(github, context, api) {
   for (const run of runs.filter(run => run.run_number > current.run_number &&
       run.event === 'push' && run.head_branch === 'dev' && !(run.run_attempt === 1 && run.status === 'queued'))
     .sort((a, b) => b.run_number - a.run_number)) {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      ...api, run_id: run.id, filter: 'latest', per_page: 50,
-    });
+    const jobs = await runJobs(github, api, run.id);
     if (!jobs.some(job => job.run_id === run.id && job.name === 'Promotion ready' &&
         job.status === 'completed' && job.conclusion === 'success')) continue;
     if ((await github.rest.repos.compareCommits({ ...api, base: context.sha, head: run.head_sha })).data.status === 'ahead') {
@@ -94,8 +93,7 @@ async function endSuperseded(core, graded, main, promoted, reason = 'Main alread
 }
 
 async function hotfixRoute(github, context, api) {
-  const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
-    { ...api, run_id: context.runId, filter: 'latest', per_page: 50 });
+  const jobs = await runJobs(github, api, context.runId);
   return jobs.some(job => job.run_id === context.runId && job.name === HOTFIX_GRADE && job.status === 'completed' &&
     job.conclusion === 'success' && (job.steps || []).some(step => step.name === HOTFIX_STEP && step.conclusion === 'success'));
 }

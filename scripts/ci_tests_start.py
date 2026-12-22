@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 WORKFLOW = ".github/workflows/test.yml"
+PAGE = 100
 RUN_LINK = re.compile(r"/actions/runs/(\d+)/")
 
 
@@ -17,7 +18,12 @@ def _api(endpoint: str) -> dict[str, Any]:
 
 def _checked_runs(repository: str, head: str, event: str, rejected: set[str]) -> list[dict[str, Any]]:
     """Return the head's newest Tests run named by its check runs, adding each other run read to ``rejected``."""
-    checks = _api(f"repos/{repository}/commits/{head}/check-runs?per_page=100")["check_runs"]
+    endpoint = f"repos/{repository}/commits/{head}/check-runs?per_page={PAGE}"
+    listed = _api(endpoint)["check_runs"]
+    checks = [*listed]
+    while len(listed) == PAGE:
+        listed = _api(f"{endpoint}&page={len(checks) // PAGE + 1}")["check_runs"]
+        checks += listed
     links = (RUN_LINK.search(check["details_url"]) for check in checks if check["details_url"])
     for run_id in sorted((link.group(1) for link in links if link), key=int, reverse=True):
         if run_id in rejected:

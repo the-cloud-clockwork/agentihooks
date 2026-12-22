@@ -400,7 +400,7 @@ def test_dev_pushes_reads_the_last_green_and_failing_jobs_of_each_red_workflow_o
     green = {"id": 9, "name": "Worker hive pod", "path": hive, "conclusion": "success"}
     jobs = [
         {"name": "pod", "conclusion": "failure"},
-        {"name": "contracts", "conclusion": "timed_out"},
+        {"name": "contracts / execute_job", "conclusion": "timed_out"},
         {"name": "lint", "conclusion": "success"},
         {"name": "image", "conclusion": "skipped"},
     ]
@@ -409,8 +409,9 @@ def test_dev_pushes_reads_the_last_green_and_failing_jobs_of_each_red_workflow_o
     def gh(argv, **kwargs):
         calls.append(argv[2])
         assert kwargs == {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
-        jq = ".jobs[] | {name, conclusion} | @json" if "/jobs?" in argv[2] else RUNS_JQ
-        assert argv == ["gh", "api", argv[2], "--jq", jq]
+        listed = "/jobs?" in argv[2]
+        jq = ".jobs[] | {name, conclusion} | @json" if listed else RUNS_JQ
+        assert argv == ["gh", "api", argv[2], *(["--paginate"] if listed else []), "--jq", jq]
         replies = {
             DEV_PUSHES: runs,
             LAST_GREEN: [green] if found_green else [],
