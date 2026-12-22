@@ -1,6 +1,6 @@
 ---
 priority: 1
-description: Before the first edit on any task an agent runs a recon with scouter sub agents and writes recon.md with six headings; the tests that protect touched behaviour land in the same pull request
+description: Before the first edit on any task an agent runs a recon with scouter sub agents and writes recon.md with six headings; the tests that protect touched behaviour land in the same delivery
 ---
 
 # Recon Before Edit
@@ -21,6 +21,6 @@ Applies to every agent that edits on a task: engineer, ci, frontend, documentati
 ```
 
 - **Regression tests** lists the existing tests and feature map entries that cover each touched behaviour, names each touched working behaviour that has no test, and the tests and feature map entries the task adds for it.
-- **Protect before you modify.** Those tests and entries land in the same pull request, written against the current code so they pass before the modification.
+- **Protect before you modify.** Those tests and entries land in the same delivery, written against the current code so they pass before the modification.
 - **Resources needed** names the services, dependencies, Redis or database keys with their production sizes, CPU and memory requests, runners and images the change relies on or changes.
 - A context handoff after the recon is fine; the successor reads `recon.md` first.
