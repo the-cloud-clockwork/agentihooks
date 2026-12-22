@@ -6,8 +6,6 @@ import pytest
 
 from scripts import claude_quota_balancer as balancer
 
-pytestmark = pytest.mark.feature("fable-failed-probe-reading")
-
 RESET = 1798081200
 NOW = RESET - 10000
 
@@ -33,6 +31,7 @@ def _refusal() -> str:
     )
 
 
+@pytest.mark.feature("fable-failed-probe-reading")
 def test_failed_fable_probe_retains_both_weeks_and_caches_the_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -62,6 +61,7 @@ def test_failed_fable_probe_retains_both_weeks_and_caches_the_refusal(
     assert "fixture-token" not in cache.read_text()
 
 
+@pytest.mark.feature("fable-failed-probe-reading")
 def test_unrelated_failed_probe_still_reports_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         balancer.subprocess,
