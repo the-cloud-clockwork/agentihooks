@@ -26,6 +26,7 @@ from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
 from tests.flake_ledger import WORKER_FILES
+from tests.records_limit import RECORDS_LIMIT_S, on_records
 from tests.shards import (
     OWNER_COPIES,
     assign_nodes,
@@ -112,6 +113,11 @@ def pytest_configure_node(node: Any) -> None:
             },
             "owners": {path: owners for path, owners in node.config.stash[FILE_SHARDS].items() if path in files},
         }
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    if on_records(item.path) and item.get_closest_marker("timeout") is None:
+        item.add_marker(pytest.mark.timeout(RECORDS_LIMIT_S))
 
 
 def pytest_collection_modifyitems(config, items):

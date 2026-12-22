@@ -3,6 +3,7 @@
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from dotenv import dotenv_values
 
@@ -55,10 +56,8 @@ def stale(home: Path, signer: nats_grant.Signer, member_id: str) -> bool:
         granted = nkey.claims(stored)["nats"]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     except (KeyError, OSError, ValueError):
         return True
-    swarms = nats_grant.require_listed(signer, member_id)
-    user = nats_grant.member_user(signer, member_id)
-    fresh = nats_grant.member_claims(user.public, swarms, member=member_id, state_admin=_state_admin(member_id))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return any(granted.get(key) != fresh[key] for key in ("pub", "sub"))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    fresh: dict[str, Any] = nats_grant.member_login(signer, member_id, state_admin=_state_admin(member_id)).claims
+    return any(granted.get(key) != fresh.get(key) for key in ("pub", "sub", "tags"))  # pyright: ignore[reportUnknownMemberType]
 
 
 def refresh(home: Path, signer: Callable[[], nats_grant.Signer | None], member_id: str) -> Path | None:

@@ -332,6 +332,136 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
 
 
 @pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("login", ["hive", "state admin"])
+def test_a_hive_uses_the_record_client_without_the_direct_get(
+    signer: nats_grant.Signer, login: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+
+    hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
+    credentials = _signed(signer, login, {**nats_grant.user_claims(), **LOGINS[login](), "sub": {}})
+    used = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=False))
+    asked: list[str] = []
+    publish = used._nc.publish
+
+    async def noted(subject: str, *args: Any, **kwargs: Any) -> None:
+        asked.append(subject)
+        await publish(subject, *args, **kwargs)
+
+    monkeypatch.setattr(used._nc, "publish", noted)
+    try:
+        everything = Answering(hub, record_names.BUCKET, record_names.LOGIN_BUCKET)
+        everything.provision()
+        everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+        admin = StoreClient(None, lambda: everything)
+        client = StoreClient(None, lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
+        large = {f"f{number}": "x" * 900 for number in range(9000)}
+        admin.hset(f"{ROOT}:swarm:rig:seats", mapping=large)
+        admin.set(f"{ROOT}:names:taken", "one")
+        with client.pipeline() as pipe:
+            pipe.set(OWN[0], "a")
+            pipe.set(OWN[2], "b")
+            pipe.execute()
+        assert client.mget(OWN[0], OWN[2], f"{ROOT}:names:taken") == ["a", "b", "one"]
+        assert client.hgetall(f"{ROOT}:swarm:rig:seats") == large
+        assert sorted(client.keys(f"{ROOT}:hive:m1*")) == sorted([OWN[0], OWN[2]])
+        assert not [subject for subject in asked if subject.startswith("$JS.API.DIRECT.")]
+    finally:
+        used.close()
+        hub.close()
+
+
+@pytest.mark.feature("swarm-record-grants")
+def test_two_keys_a_hive_reads_one_by_one_are_never_of_two_steps(
+    signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_layout import head_of
+    from scripts.inbox.record_store import Answering
+
+    hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
+    credentials = _signed(signer, "hive", {**nats_grant.user_claims(), **LOGINS["hive"](), "sub": {}})
+    used = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=False))
+    one, two = OWN[0], OWN[2]
+    read, written = used._js.get_msg, list[str]()
+
+    try:
+        everything = Answering(hub, record_names.BUCKET, record_names.LOGIN_BUCKET)
+        everything.provision()
+        everything.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+        admin = StoreClient(None, lambda: everything)
+        client = StoreClient(None, lambda: Answering(used, record_names.BUCKET, record_names.LOGIN_BUCKET))
+
+        def write(value: str) -> None:
+            with admin.pipeline() as pipe:
+                pipe.set(one, value)
+                pipe.set(two, value)
+                pipe.execute()
+
+        async def between(stream: str, subject: str) -> Any:
+            if subject == BUCKET + head_of(two) and not written:
+                await first.wait()
+                written.append("new")
+                await asyncio.to_thread(write, "new")
+            found = await read(stream, subject=subject)
+            if subject == BUCKET + head_of(one):
+                first.set()
+            return found
+
+        first = asyncio.Event()
+        write("old")
+        monkeypatch.setattr(used._js, "get_msg", between)
+        assert client.mget(one, two) == ["new", "new"]
+        assert written == ["new"]
+    finally:
+        used.close()
+        hub.close()
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("refused", ["first", "middle", "last"])
+def test_a_step_is_refused_by_the_name_of_the_record_it_may_not_write(signer: nats_grant.Signer, refused: str) -> None:
+    from scripts.events import nats
+    from scripts.events.bus import StateRefused
+    from scripts.events.config import BusConfig
+    from scripts.inbox.records import Records, Step
+
+    names = ("first", "middle", "last")
+    prefix = f"$KV.{record_names.BUCKET}."
+    allowed = ["$JS.API.>", f"{prefix}_check.*", *(prefix + name for name in names if name != refused)]
+    claims = nats_grant.user_claims()
+    owner, writer = (
+        nats.open_bus(
+            BusConfig(backend="nats", url=signer.url, credentials=_signed(signer, name, given), provision=provision)
+        )
+        for name, given, provision in (
+            ("owner", claims, True),
+            ("writer", {**claims, "pub": {"allow": allowed}}, False),
+        )
+    )
+
+    def body(step: Step) -> None:
+        for name in names:
+            step.put(name, b"x")
+
+    try:
+        Records(owner, record_names.BUCKET).provision()
+        with pytest.raises(StateRefused, match=re.escape(f'publish to "{prefix.lower()}{refused}"')):
+            Records(writer, record_names.BUCKET).run(body)
+        assert Records(owner, record_names.BUCKET).names() == []
+    finally:
+        for bus in (writer, owner):
+            bus.close()
+
+
+@pytest.mark.feature("swarm-record-grants")
 def test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes() -> None:
     swarms = ("a" * 9, "b" * 16, "c" * 32)
     signed = replace(_offline_signer(), member_swarms={"0123456789abcdef": swarms})

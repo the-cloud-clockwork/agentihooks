@@ -3,7 +3,7 @@
 import copy
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
 from hashlib import sha256
 from itertools import batched
@@ -511,6 +511,15 @@ def read(store: Any, slug: str) -> dict[str, Any]:
     return doc
 
 
+def read_live(store: Any, slug: str) -> dict[str, Any]:
+    """The fencing document without the archived executions, which are nearly all of it; execution_row finds one of
+    those by itself."""
+    doc = _decode(_entry(_states(store), store, slug).value)
+    if MOVED in doc:
+        return _assemble(slug, RedisRecords(store.redis).sections(slug, LOADED))
+    return doc
+
+
 def read_executions(store: Any, slug: str) -> dict[str, Any]:
     rows = records(store, slug).sections(slug, ("executions",))["executions"]
     return {key: row.value for key, row in rows.items()}
@@ -621,11 +630,35 @@ def watch(store: Any, slug: str, pipe: Any) -> None:
         pipe.watch(fence_key(slug, "revision"))
 
 
-def replace(store: Any, slug: str, saved: dict[str, Any] | None) -> None:
-    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys."""
+def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], between: Callable[[], None]) -> None:
+    """Writes what restored changes a page at a time: the new rows first, then the deletions, then the lease and the
+    other single values."""
+    from scripts.swarm.store import SwarmError
+
+    for attempt in range(ATTEMPTS):
+        loaded = port.sections(slug, (*LOADED, ARCHIVE))
+        writes = _changes(_assemble(slug, loaded), restored, loaded)
+        writes.sort(key=lambda write: (write.section == META, write.kind == "delete"))
+        try:
+            for page in batched(writes, NAMES_AT_ONCE):
+                between()
+                port.fenced_batch(slug, FencedBatch(page))
+        except RevisionConflict:
+            _retry(attempt)
+            continue
+        return
+    raise SwarmError(CONTENTION)
+
+
+def replace(store: Any, slug: str, saved: dict[str, Any] | None, between: Callable[[], None] | None = None) -> None:
+    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys. A restore in
+    parts gives between, which runs before each page of a document kept as single records."""
     restored: dict[str, Any] = _legacy(store, slug) if saved is None else {**EMPTY, **saved}
     restored.pop(MOVED, None)
     restored.pop(RECORDS_SLUG, None)
+    port = _migrated(store, slug) if between is not None else None
+    if port is not None and between is not None:
+        return _replace_in_pages(port, slug, restored, between)
 
     def change(doc: dict[str, Any]) -> Any:
         records = RECORDS_SLUG in doc
@@ -753,6 +786,49 @@ def archived_name(store: Any, slug: str, name: str) -> bool:
     if found is not None:
         return True
     return indexed is None and name in _index_archive(port, slug)
+
+
+def archived_lives(store: Any, slug: str, name: str, started_at: Any) -> list[dict[str, Any]]:
+    """The archived executions of name that began at started_at, the newest last. The index names the newest one of a
+    name, so the whole archive is read only for an older one, or while there is no index."""
+
+    def wanted(row: dict[str, Any]) -> bool:
+        return (row["name"], row.get("started_at")) == (name, started_at)
+
+    if (port := _migrated(store, slug)) is not None:
+        head = port.record(slug, ARCHIVED_NAMES, name)
+        if head is None and port.record(slug, ARCHIVED_NAMES, INDEXED) is not None:
+            return []
+        newest = port.record(slug, ARCHIVE, cast(str, head.value)) if head is not None else None
+        if newest is not None and wanted(cast(dict[str, Any], newest.value)):
+            return [cast(dict[str, Any], newest.value)]
+    rows = records(store, slug).sections(slug, (ARCHIVE,))[ARCHIVE].values()
+    lives = [found for row in rows if wanted(found := cast(dict[str, Any], row.value))]
+    return sorted(lives, key=lambda row: (row["seat"], row["generation"]))
+
+
+def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, Any]]:
+    """The newest execution of each of names that has one, live or archived. Once migrated each comes from the indexes
+    by name; the whole archive is read only while it has no index."""
+    if not (wanted := dict.fromkeys(filter(None, names))):
+        return []
+    port = _migrated(store, slug)
+    if port is None or port.record(slug, ARCHIVED_NAMES, INDEXED) is None:
+        held = records(store, slug).sections(slug, ("executions", ARCHIVE))
+        rows = [cast(dict[str, Any], row.value) for section in held.values() for row in section.values()]
+        heads: dict[str, dict[str, Any]] = {}
+        for row in sorted(rows, key=lambda row: row["generation"]):
+            heads[row["name"]] = row
+        return [heads[name] for name in wanted if name in heads]
+    found: list[dict[str, Any]] = []
+    for name in wanted:
+        for index, section in ((BY_NAME, "executions"), (ARCHIVED_NAMES, ARCHIVE)):
+            head = port.record(slug, index, name)
+            row = port.record(slug, section, cast(str, head.value)) if head is not None else None
+            if row is not None:
+                found.append(cast(dict[str, Any], row.value))
+                break
+    return found
 
 
 def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) -> int:

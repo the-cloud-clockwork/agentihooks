@@ -6,7 +6,9 @@ import os
 import re
 import secrets
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -21,6 +23,8 @@ CREDS = (
     "-----BEGIN USER NKEY SEED-----\n{seed}\n------END USER NKEY SEED------\n"
 )
 NOT_CLAIMS = "not a JWT with a claims object"
+API_TAG = "api:"
+DEFAULT_API = "$JS.API"
 BLOCK = re.compile(r"^-{3,}BEGIN [A-Z ]+-{3,}\n(\S+)\n-{3,}END ", re.MULTILINE)
 
 
@@ -89,17 +93,17 @@ def b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def _segment(value: dict) -> str:
+def _segment(value: Mapping[str, Any]) -> str:
     return b64(json.dumps(value, separators=(",", ":")).encode())
 
 
-def encode_jwt(signer: KeyPair, subject: str, name: str, nats: dict) -> str:
+def encode_jwt(signer: KeyPair, subject: str, name: str, nats: Mapping[str, Any]) -> str:
     claims = {"jti": secrets.token_hex(16), "iat": int(time.time()), "iss": signer.public, "name": name}
     signing = f"{_segment(HEADER)}.{_segment({**claims, 'sub': subject, 'nats': nats})}"
     return f"{signing}.{b64(signer.sign(signing.encode()))}"
 
 
-def claims(jwt: str) -> dict:
+def claims(jwt: str) -> dict[str, Any]:
     parts = jwt.split(".")
     try:
         found = json.loads(base64.urlsafe_b64decode(parts[1] + "==")) if len(parts) == 3 else None
@@ -119,3 +123,13 @@ def parse_creds(text: str) -> tuple[str, KeyPair]:
     if len(blocks) != 2:
         raise NkeyError("a NATS creds file holds one user JWT and one seed")
     return blocks[0], from_seed(blocks[1])
+
+
+def api_name(credentials: str | None) -> str:
+    """The subject prefix under which a login reaches the JetStream API: the one its credential's api tag names when the
+    login is in an account of its own, else the server's own."""
+    if credentials is None:
+        return DEFAULT_API
+    found = cast(dict[str, dict[str, Any]], claims(parse_creds(credentials)[0]))
+    tags: list[str] = found.get("nats", {}).get("tags") or []
+    return next((tag.removeprefix(API_TAG) for tag in tags if tag.startswith(API_TAG)), DEFAULT_API)

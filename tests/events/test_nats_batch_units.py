@@ -210,6 +210,38 @@ def test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_hea
     assert config["flow_control"] and config["idle_heartbeat"] == 1_000_000_000
 
 
+def _beat(sent: int, passed: int, **more: str) -> SimpleNamespace:
+    said = {"Status": "100", "Nats-Last-Consumer": str(sent), "Nats-Last-Stream": str(passed)}
+    return SimpleNamespace(reply="", headers={**said, **more})
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_listing_ends_at_a_heartbeat_that_says_all_was_received_and_at_no_other() -> None:
+    stalled = _beat(1, 9, **{"Nats-Consumer-Stalled": "$JS.FC.KV_S.c.1"})
+    messages = [_beat(0, 0), _msg("s.a", b"one", None, 4), _beat(1, 4), stalled, _beat(2, 9)]
+    messages += [_msg("s.b", b"two", None, 5), _beat(2, 5), _beat(2, 9)]
+    client = _Client({"num_pending": 3, "delivered": {"consumer_seq": 0, "stream_seq": 0}}, messages)
+    found = asyncio.run(nats_batch.last_per_subject(_js(client), "KV_S", ["s.a", "s.b", "s.c"], paced=True))
+    assert found == {"s.a": nats_batch.Last(b"one", {}, 4), "s.b": nats_batch.Last(b"two", {}, 5)}
+    assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("beats", [[_beat(0, 0)] * 2, [_msg("s.a", b"one", None, 4), _beat(1, 4)]])
+def test_a_heartbeat_that_names_the_last_message_received_ends_no_listing(beats: list[Any]) -> None:
+    client = _Client({"num_pending": 2, "delivered": {"consumer_seq": 0, "stream_seq": 0}}, [*beats])
+    with pytest.raises(BusTimeout):
+        asyncio.run(nats_batch.last_per_subject(_js(client), "KV_S", ["s.a", "s.b"], paced=True))
+    assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_headers_up_to_a_mark_wait_for_the_mark_past_a_heartbeat() -> None:
+    client = _Client({}, [_msg("s.a", None, None, 1), _beat(1, 9), _msg("mark", None, None, 2)])
+    found = asyncio.run(nats_batch.headers_up_to(_js(client), "S", ["s.*"], "mark"))
+    assert found == {"s.a": nats_batch.Last(b"", {}, 1)}
+
+
 @pytest.mark.feature("bus-state-batch")
 def test_shared_is_the_token_prefix_every_subject_extends() -> None:
     assert nats_batch._shared(["$KV.n.a.b", "$KV.n.a", "$KV.n.c"]) == "$KV.n"  # pyright: ignore[reportPrivateUsage]

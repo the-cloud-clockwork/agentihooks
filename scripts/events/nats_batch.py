@@ -1,26 +1,47 @@
 """Reads the last message of many JetStream subjects through short lived consumers that each fit the payload limit."""
 
+import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
+from weakref import WeakKeyDictionary
 
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import JetStreamContext
-from nats.js.errors import APIError
+from nats.js.errors import APIError, NotFoundError
 
-from . import nats_payload
+from . import nats_payload, nkey
 from .bus import StateEntry
 
 INACTIVE_NS = 5_000_000_000
 TIMEOUT_S = 5.0
 WIDE = 256
+READERS = 16
+NO_MESSAGE = 10037
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 1_000_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
+SENT, PASSED = "Nats-Last-Consumer", "Nats-Last-Stream"
+
+
+_ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
+
+
+def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
+    """The places a connection has for one kind of large read, whoever asks for it. The server closes a connection for
+    which more than 64 MiB wait, and everything else that uses the connection fails with it."""
+    return _ROOMS.setdefault(connection, {}).setdefault(name, asyncio.Semaphore(size))
+
+
+def in_streams_account(js: JetStreamContext) -> bool:
+    """Whether the login is in the account that holds the streams. One in an account of its own reaches the API under
+    another name and makes no consumer and no stream, nor does it purge."""
+    return js._prefix == nkey.DEFAULT_API  # pyright: ignore[reportPrivateUsage]
 
 
 @dataclass(frozen=True)
@@ -81,11 +102,19 @@ async def last_per_subject(
     tens of thousands of filters outlasts its timeout; fewer go in runs of named filters whose create fits the limit.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
-    which takes the right to publish on $JS.FC of the stream.
+    up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
+    time. A message that ends its life after the server counted it is never sent; a paced read then ends without it.
     """
     wanted = list(dict.fromkeys(subjects))
     if not wanted:
         return {}
+    async with room(js._nc, "paced", 1) if paced else nullcontext():  # pyright: ignore[reportPrivateUsage]
+        return await _spread(js, stream, wanted, headers_only, paced)
+
+
+async def _spread(
+    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
+) -> dict[str, Last]:
     if len(wanted) > WIDE and (shared := _shared(wanted)):
         held = set(wanted)
         every = await _last(js, stream, [f"{shared}.>"], headers_only, paced)
@@ -117,14 +146,20 @@ def _read(msg: Msg) -> Last:
     return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
 
 
-async def _numbered(js: JetStreamContext, sub: Subscription, number: int) -> Msg:
+async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after: int | None = None) -> Msg | None:
     """The next message of a consumer, which numbers them from 1: one lost while the client reconnected is a gap. What a
-    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer."""
+    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer.
+
+    With after, the stream sequence of the last message received, it is None once a heartbeat says that the consumer
+    sent no other message and is past after: only the end of the stream moves it on without a message. A heartbeat that
+    names after itself proves nothing, the consumer may wait for its reader or for its store."""
     stop = time.monotonic() + TIMEOUT_S
     msg = await sub.next_msg(timeout=TIMEOUT_S)
     while (headers := msg.headers or {}).get(STATUS) == CONTROL:
         if asked := msg.reply or headers.get(STALLED):
             await js._nc.publish(asked, b"")  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+        elif after is not None and headers.get(SENT) == str(number - 1) and int(headers.get(PASSED, 0)) > after:
+            return None
         msg = await sub.next_msg(timeout=max(0.001, stop - time.monotonic()))
     if msg.metadata.sequence.consumer != number:
         raise BusTimeout
@@ -138,10 +173,13 @@ async def _last(
     found: dict[str, Last] = {}
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only, paced)
+        after = info["delivered"].get("stream_seq", 0)
         try:
             for number in range(1, info["num_pending"] + info["delivered"]["consumer_seq"] + 1):
-                msg = await _numbered(js, sub, number)
+                if (msg := await _numbered(js, sub, number, after)) is None:
+                    break
                 found[msg.subject] = _read(msg)
+                after = found[msg.subject].seq
         finally:
             await sub.unsubscribe()
     return found
@@ -155,16 +193,40 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
     out here, so the caller has to look for it. The server's own count of what is left cannot tell: a message that is
     replaced leaves that count at once, and the one that replaces it joins it later.
     """
-    sub, _ = await _consumer(js, stream, [*subjects, mark], True, True)
-    found: dict[str, Last] = {}
-    number = 1
-    try:
-        while (msg := await _numbered(js, sub, number)).subject != mark:
-            found[msg.subject] = _read(msg)
-            number += 1
-    finally:
-        await sub.unsubscribe()
+    async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        sub, _ = await _consumer(js, stream, [*subjects, mark], True, True)
+        found: dict[str, Last] = {}
+        number = 1
+        try:
+            while (msg := cast(Msg, await _numbered(js, sub, number))).subject != mark:
+                found[msg.subject] = _read(msg)
+                number += 1
+        finally:
+            await sub.unsubscribe()
     return found
+
+
+async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:
+    """The last message of each subject as the stream's leader holds it, one request each and None where there is none.
+    The first that fails ends the others, which would go on asking a leader that does not answer."""
+    gate = asyncio.Semaphore(READERS)
+
+    async def last(subject: str) -> Last | None:
+        async with gate:
+            try:
+                found: Any = await cast(Any, js).get_msg(stream, subject=subject)
+            except NotFoundError as error:
+                if error.err_code != NO_MESSAGE:
+                    raise
+                return None
+            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0)
+
+    reads = [asyncio.ensure_future(last(subject)) for subject in subjects]
+    try:
+        return list(await asyncio.gather(*reads))
+    finally:
+        for read in reads:
+            read.cancel()
 
 
 async def read_entries(
@@ -175,8 +237,14 @@ async def read_entries(
     read_chunk: Callable[[str], Awaitable[bytes]],
     revision: Callable[[Last], int],
 ) -> list[StateEntry | None]:
-    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted."""
-    found = await last_per_subject(js, stream, [subject(key) for key in keys])
+    """Answers each key, in order, with its decoded last entry, or None when it is missing or deleted. A login in an
+    account of its own makes no consumer and asks for one key at a time."""
+    names = [subject(key) for key in keys]
+    if in_streams_account(js):
+        found: Mapping[str, Last | None] = await last_per_subject(js, stream, names)
+    else:
+        asked = list(dict.fromkeys(names))
+        found = dict(zip(asked, await one_by_one(js, stream, asked)))
     entries: dict[str, StateEntry] = {}
     for key in dict.fromkeys(keys):
         last = found.get(subject(key))

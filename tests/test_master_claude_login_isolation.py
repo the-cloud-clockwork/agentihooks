@@ -122,6 +122,22 @@ def test_init_brings_new_rendered_settings_into_every_master_login_home(roles, m
 
 
 @pytest.mark.feature("init-master-login-settings")
+def test_init_adds_a_new_sub_agent_to_a_live_master_login_home_and_keeps_its_own(roles):
+    target = login.build(_homes()["master"])
+    (target / "agents").mkdir(exist_ok=True)
+    own = target / "agents" / "own.md"
+    own.write_text("the home's own\n")
+    for name in ("own", "reviewer"):
+        _write(
+            roles["bundle"] / ".claude" / "agents" / f"{name}.md", f"---\nname: {name}\ndescription: d\n---\nbundle\n"
+        )
+    _commit(roles["bundle"], "two agents")
+    roles["install"]._rerender_profile_homes("claude")
+    assert (target / "agents" / "reviewer.md").read_text().endswith("bundle\n")
+    assert own.read_text() == "the home's own\n"
+
+
+@pytest.mark.feature("init-master-login-settings")
 def test_each_master_login_home_refreshes_on_its_own(roles, monkeypatch):
     rendered = _homes()["master"]
     monkeypatch.setenv(login.SLOT_ENV, "2")

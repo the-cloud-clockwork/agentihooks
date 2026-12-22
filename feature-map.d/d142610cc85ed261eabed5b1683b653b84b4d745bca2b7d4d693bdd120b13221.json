@@ -1,0 +1,12 @@
+{
+  "id": "end-earlier-bus-logins",
+  "origin": "inventory",
+  "behaviour": "agentihooks hive end-logins MEMBER --until UNIXTIME ends every bus login of a member signed up to that second and leaves the member, its Redis user and later logins alone. It refuses a time in the future, a time before the one already recorded, an unknown member and a missing time. A later retirement still ends every login for good.",
+  "seam": "scripts.hive.cli end-logins and scripts.hive.nats_grant.end_logins over three signed nats-servers",
+  "tests": [
+    "tests/hive/test_account_push_nats.py::test_earlier_logins_end_up_to_a_time_and_a_retirement_still_ends_all",
+    "tests/hive/test_account_push_nats.py::test_earlier_logins_need_a_past_time_a_member_and_a_signer",
+    "tests/hive/test_account_push_nats.py::test_the_command_takes_a_name_and_requires_the_time",
+    "tests/hive/test_account_push_nats.py::test_an_earlier_login_ends_on_three_servers_and_a_later_one_works"
+  ]
+}

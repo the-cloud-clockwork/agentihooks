@@ -6,13 +6,13 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
-from itertools import batched
+from itertools import batched, compress
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
-from scripts.swarm import default_models, effort_range, timing
+from scripts.swarm import default_models, effort_range, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
@@ -69,6 +69,7 @@ end
 return {out, members}
 """
 DUMP_BATCH = 1000
+DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
@@ -318,7 +319,7 @@ class RedisStore:
             return refused
         if self.redis.exists(self.key(config.slug, "config")):
             return f"swarm {config.slug} already exists"
-        return ""
+        return restore_parts.refusal(self, config.slug)
 
     def create(self, config: SwarmConfig) -> None:
         if refused := self.refusal(config):
@@ -752,7 +753,7 @@ class RedisStore:
         lives = records_of(doc) if previous else []
         started_at = json.loads(previous).get("started_at") if previous else None
         if previous and not any((a.name, a.started_at) == (name, started_at) for a in lives):
-            lives = records_of(fencing.read(self, slug))
+            lives = [AgentRecord(**row) for row in fencing.archived_lives(self, slug, name, started_at)]
 
         def end(doc: dict[str, Any]) -> Any:
             current = {a.execution_id for a in occupants_of(doc).values() if a.name == name}
@@ -920,7 +921,8 @@ class RedisStore:
     def remove(self, slug: str) -> None:
         if not slug or set(slug) & set("*?[]\\"):
             raise SwarmError(f"refusing to remove swarm {slug!r}: an empty or pattern name would match other swarms")
-        self.config(slug)
+        if not restore_parts.ended_part_way(self, slug):
+            self.config(slug)
         if self.agents(slug):
             raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
         from scripts.inbox import exits
@@ -944,6 +946,7 @@ class RedisStore:
         from scripts.swarm import fencing
 
         self.config(slug)
+        restore_parts.check(self, slug)
         scanned = self.redis.scan_iter(match=self.key(slug, "*"), count=SCAN_PAGE)
         transfers = self.key(slug, "transfers")
         own = [
@@ -957,10 +960,12 @@ class RedisStore:
         held = (key[len(self.seats.key("")) :].split(":")[0] for key in seats if key.startswith(self.seats.key("")))
         seated = {address for address in held if address.endswith(f"@{slug}")}
         mail, addresses = InboxStore(self.redis), cast(list[str], sorted(named | seated))  # pragma: no mutate
-        singles: list[tuple[list[str], dict[str, list[str]]]] = [
+        retired = sorted(self.key(slug, part) for part in (*RETIRED_PARTS, "history"))
+        singles: list[tuple[list[str], dict[str, list[str]]]] = [([*retired], {})]
+        singles += [
             ([key], {})
             for key in [
-                *sorted(own),
+                *sorted(set(own) - set(retired)),
                 *seats,
                 self.seats.seat_index(slug),
                 self.seats.unsettled_key(slug),
@@ -979,17 +984,18 @@ class RedisStore:
             "endings": {mail.key(ENDING): mail.endings(addresses)},
         }
 
-    def restore(self, slug: str, state: dict[str, Any]) -> None:
-        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox."""
+    def restore(self, slug: str, state: dict[str, Any], source: str = "") -> None:
+        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox.
+        source names the snapshot for a restore that ends part way."""
         from scripts.swarm import fencing
 
+        if restore_parts.needed(self, slug, state):
+            return restore_parts.run(self, slug, state, source)
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
             pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
-                _WRITE[entry["type"]](pipe, key, entry["value"])
-                if entry["ttl_ms"] > 0:
-                    pipe.pexpire(key, entry["ttl_ms"])
+                write_back(pipe, key, entry)
             for key, found in state["members"].items():
                 pipe.sadd(key, *found)
             for key, ends in state.get("endings", {}).items():
@@ -1066,17 +1072,35 @@ _WRITE = {
     "set": lambda pipe, key, value: pipe.sadd(key, *value),
     "zset": lambda pipe, key, value: pipe.zadd(key, dict(value)),
 }
+EXPORTED_TYPES = frozenset(_WRITE)
+
+
+def write_back(pipe: Any, key: str, entry: dict[str, Any]) -> None:
+    """Stage an exported key with its time to live; the key must be gone before."""
+    _WRITE[entry["type"]](pipe, key, entry["value"])
+    if entry["ttl_ms"] > 0:
+        pipe.pexpire(key, entry["ttl_ms"])
 
 
 def _dump(
     redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Every key's type, value and time to live and which candidates each set holds, read in scripts of at most
-    DUMP_BATCH keys; a group's keys and set checks share one atomic script so no write lands between two of its reads."""
+    DUMP_BATCH keys; a group's keys and set checks share one atomic script so no write lands between two of its reads.
+    On NATS records each group is a step of its own, because a step starts over when anything it read changes."""
+    from concurrent.futures import ThreadPoolExecutor
+    from functools import partial
+
     dumped: dict[str, dict[str, Any]] = {}
     members: dict[str, list[str]] = {}
-    for keys, sets in _batches(groups):
-        rows, found = _dump_batch(redis, keys, sets)
+    read: list[tuple[dict[str, dict[str, Any]], dict[str, list[str]]]] = []
+    if getattr(redis, "on_records", bool)():
+        with ThreadPoolExecutor(DUMP_READERS) as pool:
+            read += pool.map(partial(_dump_batch, redis), *zip(*groups))
+    else:
+        for keys, sets in _batches(groups):
+            read.append(_dump_batch(redis, keys, sets))
+    for rows, found in read:
         dumped.update(rows)
         for key, held in found.items():
             members.setdefault(key, []).extend(held)
@@ -1125,7 +1149,8 @@ def _dump_batch(
 
     def body(commands: "Commands") -> list[Any]:
         rows = [(kind := commands.type(key), _raw(commands, kind, key), commands.pttl(key)) for key in keys]
-        return [rows, [[word for word in words if commands.sismember(key, word)] for key, words in pairs]]
+        held = [compress(words, commands.smismember(key, words)) for key, words in pairs]
+        return [rows, [[*found] for found in held]]
 
     rows, found = step(redis, body, Script(DUMP_KEYS, (*keys, *(key for key, _ in pairs)), (len(keys), *flat)))
     dumped = {}

@@ -303,7 +303,8 @@ def _rendered_settings(target: Path) -> Path | None:
 
 
 def refresh_settings() -> list[Path]:
-    """Rewrites each existing master login home's settings from its fresh profile render, keeping the runtime keys."""
+    """Rewrites each existing master login home's settings from its fresh profile render, keeping the runtime keys, and
+    adds the sub agents the render has and the home lacks."""
     refreshed: list[Path] = []
     for number in numbers():
         path = home(number) / "settings.json"
@@ -319,8 +320,17 @@ def refresh_settings() -> list[Path]:
             staged = path.with_name(".settings.json.staging")
             staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
             staged.replace(path)
+            if source is not None:
+                _add_agents(source.parent / "agents", path.parent / "agents")
             refreshed.append(path)
     return refreshed
+
+
+def _add_agents(rendered: Path, held: Path) -> None:
+    held.mkdir(exist_ok=True)
+    for agent in rendered.glob("*.md"):
+        if not (held / agent.name).is_symlink() and not (held / agent.name).exists():
+            (held / agent.name).symlink_to(agent.resolve())
 
 
 def rerender(target: str) -> list[Path]:

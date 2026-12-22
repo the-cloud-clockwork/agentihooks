@@ -1,6 +1,5 @@
 import json
 import socket
-import subprocess
 import threading
 from dataclasses import replace
 from types import SimpleNamespace
@@ -13,6 +12,7 @@ from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.hive import auth, nats_grant, remove, server
 from tests.events import nats_server
+from tests.hive.nats_answers import Answers
 
 pytestmark = pytest.mark.unit
 
@@ -42,34 +42,27 @@ def _unscoped(signer: nats_grant.Signer, member_id: str) -> str:
 @pytest.fixture
 def signer(tmp_path, request):
     operator, system, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT), nkey.create(nkey.ACCOUNT)
-    port = nats_server.free_port()
-    signed = nats_grant.Signer(
-        operator, account, _user_creds(system, "sys"), f"nats://127.0.0.1:{port}", operator.public
-    )
     claims = {"type": "operator", "version": 2, "system_account": system.public}
     system_jwt = nkey.encode_jwt(
         operator, system.public, "SYS", {"type": "account", "version": 2, "limits": SYSTEM_LIMITS}
     )
     config = tmp_path / "nats.conf"
-    config.write_text(
-        f"host: 127.0.0.1\nport: {port}\nmax_control_line: {getattr(request, 'param', 65536)}\n"
-        f'log_file: "{tmp_path / "nats.log"}"\n'
-        f"operator: {nkey.encode_jwt(operator, operator.public, 'op', claims)}\n"
-        f"system_account: {system.public}\n"
-        f'jetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
-        f'resolver: {{type: full, dir: "{tmp_path / "jwt"}"}}\n'
-        f"resolver_preload: {{\n  {system.public}: {system_jwt}\n"
-        f"  {account.public}: {nats_grant.account_jwt(operator, account, {})}\n}}\n"
-    )
-    process = subprocess.Popen(
-        [nats_server.binary(), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    try:
-        nats_server.wait_listening(port, process)
-        yield signed
-    finally:
-        process.terminate()
-        process.wait(10)
+
+    def command(port: int) -> list[str]:
+        config.write_text(
+            f"host: 127.0.0.1\nport: {port}\nmax_control_line: {getattr(request, 'param', 65536)}\n"
+            f"operator: {nkey.encode_jwt(operator, operator.public, 'op', claims)}\n"
+            f"system_account: {system.public}\n"
+            f'jetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
+            f'resolver: {{type: full, dir: "{tmp_path / "jwt"}"}}\n'
+            f"resolver_preload: {{\n  {system.public}: {system_jwt}\n"
+            f"  {account.public}: {nats_grant.account_jwt(operator, account, {})}\n}}\n"
+        )
+        return [nats_server.binary(), "-c", str(config)]
+
+    with nats_server.on_free_port(command, tmp_path / "nats.log") as port:
+        url = f"nats://127.0.0.1:{port}"
+        yield nats_grant.Signer(operator, account, _user_creds(system, "sys"), url, operator.public)
 
 
 def _opens(signer: nats_grant.Signer, credentials: str | None) -> bool:
@@ -907,7 +900,6 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         "$KV.scheduler-m1.>",
         "$JS.API.STREAM.INFO.KV_scheduler-m1",
         "$JS.API.STREAM.MSG.GET.KV_scheduler-m1",
-        "$JS.API.STREAM.CREATE.KV_scheduler-m1",
         *(
             f"$JS.API.{verb}.KV_{bucket}"
             for bucket in ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
@@ -925,7 +917,7 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         "data": -1,
         "payload": -1,
     }
-    assert [subject for subject in publish if ".STREAM.CREATE" in subject] == ["$JS.API.STREAM.CREATE.KV_scheduler-m1"]
+    assert not [subject for subject in publish if ".STREAM.CREATE" in subject]
     assert [subject for subject in publish if ".CONSUMER.CREATE" in subject] == [
         f"$JS.API.CONSUMER.CREATE.KV_{bucket}"
         for bucket in (
@@ -979,18 +971,18 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
     )
     seen = {}
 
-    class Client:
-        async def request(self, subject, payload, **kwargs):
-            seen["request"] = (subject, payload, kwargs)
-            return SimpleNamespace(data=b'{"data": {"code": 200}}')
+    class Client(Answers):
+        async def publish(self, subject: str, payload: bytes, reply: str) -> None:
+            seen.setdefault("sent", []).append((subject, payload))
+            await super().publish(subject, payload, reply)
 
-        async def close(self):
+        async def close(self) -> None:
             seen["closed"] = True
 
     async def connect(url, **kwargs):
         named = ("allow_reconnect", "connect_timeout", "inbox_prefix")
         seen["connect"] = (url, {key: kwargs[key] for key in named}, sorted(kwargs))
-        return Client()
+        return Client([["one"]], [["one"]])
 
     monkeypatch.setattr(nats_client, "connect", connect)
     nats_grant.push(signed, "a.b.c")
@@ -1001,7 +993,7 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
             {"allow_reconnect": False, "connect_timeout": 10, "inbox_prefix": f"_INBOX.{system.public}"},
             ["allow_reconnect", "connect_timeout", "inbox_prefix", "signature_cb", "user_jwt_cb"],
         ),
-        "request": ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c", {"timeout": 10}),
+        "sent": [("$SYS.REQ.SERVER.PING", b""), ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c")],
         "closed": True,
     }
 

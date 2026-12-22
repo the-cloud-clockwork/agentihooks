@@ -1,12 +1,17 @@
+import asyncio
+import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from nats.errors import TimeoutError as BusTimeout
+from nats.js.errors import NotFoundError, ServiceUnavailableError
 
+from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -18,7 +23,7 @@ pytestmark = pytest.mark.xdist_group("nats-inbox")
 
 @pytest.fixture
 def url(tmp_path: Path) -> Iterator[str]:
-    with running(tmp_path / "nats") as found:
+    with running(tmp_path / "nats", on_disk=True) as found:
         yield found
 
 
@@ -283,21 +288,119 @@ def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
 def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
     names = [key_of("row", str(number)) for number in range(3000)]
     records.load(dict.fromkeys(names, Write(b"x")))
-    together, running_now, most = records._together, [0], [0]
+    answer, running_now, most = records._answer, [0], [0]
 
     async def counted(subjects: list[str]) -> Any:
         running_now[0] += 1
         most[0] = max(most[0], running_now[0])
         try:
-            return await together(subjects)
+            return await answer(subjects)
         finally:
             running_now[0] -= 1
 
-    monkeypatch.setattr(records, "_together", counted)
+    monkeypatch.setattr(records, "_answer", counted)
     with ThreadPoolExecutor(3) as pool:
         for found in pool.map(records.many, [names] * 3):
             assert all(held.value == b"x" for held in found.values())
     assert most == [ANSWERS]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = Records(records.bus, "another-bucket")
+    other.provision()
+    rows = {key_of("row", str(number)): Write(b"x") for number in range(3000)}
+    records.load(rows)
+    other.load(rows)
+    consumer, open_now, most = nats_batch._consumer, [0], [0]
+
+    async def counted(*args: Any) -> Any:
+        found = await consumer(*args)
+        unsubscribe = found[0].unsubscribe
+        open_now[0] += 1
+        most[0] = max(most[0], open_now[0])
+
+        async def ended(*args: Any) -> None:
+            open_now[0] -= 1
+            await unsubscribe(*args)
+
+        monkeypatch.setattr(found[0], "unsubscribe", ended)
+        return found
+
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    reads: list[Callable[[str], Mapping[str, Any]]] = [records.notes, other.notes, records.under, other.under]
+    with ThreadPoolExecutor(4) as pool:
+        listed = [pool.submit(read, "row") for read in reads * 3]
+        assert all(len(found.result()) == 3000 for found in listed)
+    assert (most, open_now) == ([1], [0])
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listing_ends_when_a_record_it_counted_ends_its_life_before_it_was_sent(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server sends about 2 MiB ahead of the reader and holds the rest back, the short lived record among them."""
+    rows = {key_of("row", str(number)): Write(b"." * 900_000) for number in range(5)}
+    records.load(rows)
+    records.load({key_of("row", "short"): Write(b"x", life_s=2)})
+    js, stream = records.bus._js, "KV_inbox-proof"
+    consumer, counted = nats_batch._consumer, list[int]()
+
+    async def outlived(*args: Any) -> Any:
+        sub, info = await consumer(*args)
+        counted.append(info["num_pending"] + info["delivered"]["consumer_seq"])
+        while True:
+            try:
+                await js.get_msg(stream, subject=f"$KV.inbox-proof.{key_of('row', 'short')}")
+            except NotFoundError:
+                return sub, info
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(nats_batch, "_consumer", outlived)
+    monkeypatch.setattr(records, "_direct", False)
+    assert records.under("row").keys() == rows.keys()
+    assert counted == [6]
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_first_key_that_cannot_be_read_ends_the_reads_of_the_others(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    async def unanswered(stream: str, subject: str) -> None:
+        asked.append(subject)
+        if len(asked) == 1:
+            raise ServiceUnavailableError
+        await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(records, "_direct", False)
+    monkeypatch.setattr(records.bus._js, "get_msg", unanswered)
+    with pytest.raises(ServiceUnavailableError):
+        records.many([f"key-{number}" for number in range(200)])
+    time.sleep(0.5)
+    assert nats_batch.READERS <= len(asked) < 2 * nats_batch.READERS
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_name_that_goes_between_two_pages_hides_no_other(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server lists 100,000 names a page and counts the next page's begin on the list as it is then."""
+    names = [key_of("row", f"{number:04}") for number in range(4000)]
+    held = {*names[1:]}
+
+    async def listed(subject: str, payload: bytes, timeout: float) -> Any:
+        begin = json.loads(payload)["offset"]
+        found = {f"$KV.inbox-proof.{name}": 1 for name in names[begin : begin + 1500]}
+        answer = json.dumps({"total": len(names), "state": {"subjects": found}}).encode()
+        if begin == 0:
+            names.pop(0)
+        return SimpleNamespace(data=answer)
+
+    monkeypatch.setattr(records.bus._nc, "request", listed)
+    found = records.names()
+    assert held <= {*found} and len(found) == len({*found}) == 4000
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:

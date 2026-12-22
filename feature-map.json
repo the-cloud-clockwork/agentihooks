@@ -3197,7 +3197,7 @@
       "id": "bus-state-batch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2186",
-      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store with one JetStream request per run of keys whose consumer create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer.",
+      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store with one JetStream request per run of keys whose consumer create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer; one that says the consumer reached the end of the stream ends a listing that waits for a message whose life ended meanwhile, and no other heartbeat does.",
       "seam": "NameRegistry.resolve_many through NameState.get_many to StateStore.get_many",
       "tests": [
         "tests/events/test_state_batch.py::test_memory_batch_preserves_order_missing_keys_and_duplicates",
@@ -3214,6 +3214,9 @@
         "tests/events/test_nats_batch_units.py::test_last_per_subject_pages_subjects_over_the_payload_limit_into_consumers_that_each_fit",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and_keeps_only_the_asked",
         "tests/events/test_nats_batch_units.py::test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_heartbeats",
+        "tests/events/test_nats_batch_units.py::test_a_listing_ends_at_a_heartbeat_that_says_all_was_received_and_at_no_other",
+        "tests/events/test_nats_batch_units.py::test_a_heartbeat_that_names_the_last_message_received_ends_no_listing",
+        "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_wait_for_the_mark_past_a_heartbeat",
         "tests/events/test_nats_batch_units.py::test_shared_is_the_token_prefix_every_subject_extends",
         "tests/events/test_nats_batch_units.py::test_read_entries_keeps_key_order_and_reads_deleted_or_missing_keys_as_none",
         "tests/events/test_nats_batch_units.py::test_the_key_value_store_reads_many_keys_through_its_bucket_stream",
@@ -12019,13 +12022,14 @@
     {
       "id": "tick-step-starvation",
       "origin": "inventory",
-      "behaviour": "The closing step step starvation records each tick step's last completed run from the pass records; a step that ran without completing for three windows of its budgets.FLOORS interval sends the master seat one urgent inbox item and swarm status lists a step starvation finding naming the step, its last completion and the passes since.",
+      "behaviour": "The closing step step starvation records each tick step's last completed run from the pass records journaled since the last pass; a step that ran without completing for three windows of its budgets.FLOORS interval sends the master seat one urgent inbox item and swarm status lists a step starvation finding naming the step, its last completion and the passes since.",
       "seam": "scripts.swarm.health.step_starvation.step and findings, registered as tick step step starvation",
       "tests": [
         "tests/tick/steps/test_step_starvation.py::test_step_starvation",
         "tests/tick/steps/test_step_starvation.py::test_a_pass_history_where_waits_end_never_completes_alarms_the_master_once",
         "tests/tick/steps/test_step_starvation.py::test_swarm_status_lists_the_starved_step_with_its_last_completion_and_passes_since",
         "tests/tick/steps/test_step_starvation.py::test_a_step_one_millisecond_short_of_three_windows_is_not_starved",
+        "tests/tick/steps/test_step_starvation.py::test_a_pass_reads_only_the_records_journaled_since_the_last_one",
         "tests/tick/steps/test_step_starvation.py::test_a_completed_run_clears_the_starvation_and_rested_rows_never_start_it",
         "tests/tick/steps/test_step_starvation.py::test_failed_held_cut_and_dropped_runs_are_misses",
         "tests/tick/steps/test_step_starvation.py::test_the_registered_step_records_runs_and_alarms_with_each_step_window",
@@ -18820,7 +18824,7 @@
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
-      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
+      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, superseded, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
       "seam": "Scheduler.tick over persisted grade identity and ancestry, exact job ownership and Queue pending, lease, retry and reap boundaries",
       "tests": [
         "tests/ci_lab/test_scheduler_obsolete_merged.py::test_registered_newer_development_grade_retires_merged_pending_work",

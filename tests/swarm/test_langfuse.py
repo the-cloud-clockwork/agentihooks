@@ -51,7 +51,7 @@ def test_sampling_uses_the_configured_window_and_interval():
     from scripts.swarm.langfuse_config import Limits
 
     redis = fakeredis.FakeRedis(decode_responses=True)
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=lambda slug: []))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=lambda slug, names: []))
     calls = []
 
     def read(slug, window, timeout):
@@ -102,7 +102,7 @@ def test_unconfigured_sampling_reports_once_and_resumes_without_losing_findings(
         calls.append(slug)
         return {"swarm": slug, "window": window, "agents": []}
 
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=lambda slug: bindings))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=lambda slug, names: bindings))
     langfuse.refresh(store, "rig-grade-swarm", 3599999, read=lambda *args: summary)
     before = standing.read(redis, "rig-grade-swarm")
     monkeypatch.delenv("LANGFUSE_MCP_URL")
@@ -167,7 +167,7 @@ def test_failed_read_preserves_findings_and_waits_until_interval_before_retry():
     redis, summary, bindings, limits = recorded_case()
     langfuse.apply(redis, "rig-grade-swarm", summary, bindings, 2000000, limits)
     before = standing.read(redis, "rig-grade-swarm")
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=lambda slug: bindings))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=lambda slug, names: bindings))
     calls = []
 
     def read(slug, window, timeout):
@@ -295,11 +295,11 @@ def test_scheduled_breach_uses_execution_identity_and_persists_success_state(mon
     redis, summary, bindings, limits = recorded_case()
     registry_calls = []
 
-    def records(slug):
-        registry_calls.append(slug)
+    def newest(slug, names):
+        registry_calls.append((slug, names))
         return bindings
 
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=records))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=newest))
     monkeypatch.setenv("TZ", "EST5")
     time.tzset()
     try:
@@ -309,7 +309,7 @@ def test_scheduled_breach_uses_execution_identity_and_persists_success_state(mon
     finally:
         monkeypatch.undo()
         time.tzset()
-    assert registry_calls == ["rig-grade-swarm"]
+    assert registry_calls == [("rig-grade-swarm", [row["agent"] for row in summary["agents"]])]
     rows = standing.read(redis, "rig-grade-swarm")
     assert len(rows) == 2
     assert all(row["updated_at"] == 7200000 for row in rows.values())
@@ -326,7 +326,7 @@ def test_sampling_window_is_utc_in_a_non_utc_process(monkeypatch):
     from scripts.swarm import langfuse
 
     redis, _, _, limits = recorded_case()
-    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(records=lambda slug: []))
+    store = SimpleNamespace(redis=redis, execution_registry=SimpleNamespace(newest=lambda slug, names: []))
     calls = []
 
     def read(slug, window, timeout):

@@ -1,0 +1,10 @@
+{
+  "id": "ci-nats-test-server-start",
+  "origin": "inventory",
+  "behaviour": "A nats-server of the tests that exits while it starts, or never listens, fails the test with the last 20 lines of its log. A server started on a port chosen beforehand counts as started once its own log says it listens, not when another process answers on the port. When its log says the port was taken, it is started once more on another port; no other reason gets a second try.",
+  "seam": "tests.events.nats_server running, cluster, wait_listening and on_free_port, over a real nats-server",
+  "tests": [
+    "tests/events/test_nats_server.py::test_a_server_that_exits_while_starting_shows_the_end_of_its_log",
+    "tests/events/test_nats_server.py::test_a_port_that_was_taken_is_changed_once"
+  ]
+}

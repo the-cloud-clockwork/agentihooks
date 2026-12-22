@@ -165,8 +165,9 @@ def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
 
 
 @pytest.mark.feature("swarm-record-sweep")
-def test_a_key_that_keeps_changing_is_left_for_the_next_call(
-    records: Answering, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("error", [StateConflict("kept changing"), APIError()], ids=["conflict", "refused batch"])
+def test_a_key_that_could_not_be_changed_loses_no_later_part_in_that_call(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     leave_parts(records, "a", "b")
     run, calls = records.run, list[int]()
@@ -174,7 +175,8 @@ def test_a_key_that_keeps_changing_is_left_for_the_next_call(
     def busy(body: Any) -> Any:
         calls.append(1)
         if len(calls) == 1:
-            raise StateConflict("kept changing")
+            with as_redis():
+                raise error
         return run(body)
 
     monkeypatch.setattr(records, "run", busy)

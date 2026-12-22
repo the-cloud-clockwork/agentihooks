@@ -33,11 +33,13 @@ def verdict(log: str, reached: tuple[str, ...] = COMPLETED) -> str | None:
     return None
 
 
-def record(log: str, leg: str, paths: str) -> dict[str, object]:
-    """The case record of one focused proof leg: its paths, the items pytest collected and the outcome counts."""
+def record(log: str, leg: str, paths: str, attempt: str) -> dict[str, object]:
+    """The case record of one focused proof leg: the run attempt, its paths, the items pytest collected and the
+    outcome counts."""
     log = ANSI.sub("", log)
     found = COLLECTED.search(log)
-    return {"leg": int(leg), "paths": paths.split(), "items": int(found[1]) if found else None, "counts": counts(log)}
+    items = int(found[1]) if found else None
+    return {"leg": int(leg), "attempt": int(attempt), "paths": paths.split(), "items": items, "counts": counts(log)}
 
 
 def main(argv: list[str]) -> int:
@@ -45,7 +47,8 @@ def main(argv: list[str]) -> int:
     if leg := os.environ.get("TEST_LEG"):
         reports = Path(os.environ["PROOF_REPORT_DIR"])
         reports.mkdir(parents=True, exist_ok=True)
-        (reports / RECORD.format(leg)).write_text(json.dumps(record(log, leg, os.environ["TEST_PATHS"])))
+        found = record(log, leg, os.environ["TEST_PATHS"], os.environ["GITHUB_RUN_ATTEMPT"])
+        (reports / RECORD.format(leg)).write_text(json.dumps(found))
     reason = verdict(log, (*COMPLETED, "skipped") if leg else COMPLETED)
     if reason:
         print(f"::error title=Focused proof::{reason}")

@@ -307,6 +307,7 @@ def test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases(log: s
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "TEST_PATHS": "tests/test_memory_postgres_parity.py",
             "TEST_LEG": "2",
+            "GITHUB_RUN_ATTEMPT": "1",
             "PROOF_REPORT_DIR": str(reports),
             "RUNNER_TEMP": str(tmp_path),
         },
@@ -601,7 +602,8 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
     held = "fromJSON(inputs.context).leg"
     assert uploads == {
         "Retain nested proof reports": (
-            f"${{{{ {held} && format('proof-reports-leg-{{0}}', {held}) || 'proof-reports' }}}}"
+            f"${{{{ {held} && format('proof-reports-leg-{{0}}-attempt-{{1}}', {held}, github.run_attempt) "
+            "|| 'proof-reports' }}"
         ),
         "Retain focused browser screenshots": (
             f"${{{{ {held} && format('focused-browser-screenshots-leg-{{0}}', {held}) "
@@ -620,11 +622,7 @@ def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports
     )
     download, grade, publish = verdict["steps"][2:]
     assert download["uses"] == "actions/download-artifact@v8.0.2"
-    assert download["with"] == {
-        "pattern": "proof-reports-leg-*",
-        "path": "${{ runner.temp }}/proof-reports",
-        "merge-multiple": True,
-    }
+    assert download["with"] == {"pattern": "proof-reports-leg-*", "path": "${{ runner.temp }}/proof-reports"}
     assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
     assert grade["env"] == {
         "PLAN_RESULT": "${{ fromJSON(inputs.context).plan }}",

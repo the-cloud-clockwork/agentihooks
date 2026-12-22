@@ -73,6 +73,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iter
         row.update(args[2])
 
     ledger.update_task = update
+    ledger.tasks_where = lambda _slug, states, fields: [dict(row)] if row["state"] in states else []
     ledger.notify = lambda slug, text: ledger.notices.append(text if slug == "rig" else f"{slug}: {text}")
     returned = []
     life = lifecycle.Lifecycle(bus, store, ledger, release=lambda *args: returned.append(args))

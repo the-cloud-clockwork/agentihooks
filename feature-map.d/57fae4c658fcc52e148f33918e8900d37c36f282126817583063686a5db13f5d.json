@@ -1,0 +1,12 @@
+{
+  "id": "swarm-compact-limit-per-swarm",
+  "origin": "inventory",
+  "behaviour": "The handoff preparation, the context recycle directive and the block of a swarm session use the compact limit its own swarm is set to, so swarms on one computer are held to different limits, and a change reaches a running session at its next tool call. The computer's number counts only where the swarm has none, and the last limit read holds while Redis is gone. A limit of 1 to 99 is refused.",
+  "seam": "hooks.context.swarm_heartbeat.follow_limit from hook_manager._swarm_heartbeat; hooks.context.context_recycle follow_limit, directive and gate; the tick's conversation pass",
+  "tests": [
+    "tests/context/test_swarm_limit.py::test_each_swarm_on_one_computer_is_held_to_its_own_limit",
+    "tests/context/test_swarm_limit.py::test_a_changed_limit_reaches_a_running_session_and_tells_it_again",
+    "tests/context/test_swarm_limit.py::test_keep_going_lifts_one_session_of_a_swarm_with_its_own_limit",
+    "tests/context/test_swarm_limit.py::test_every_tool_call_brings_the_limit_in_line"
+  ]
+}
