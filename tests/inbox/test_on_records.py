@@ -1,15 +1,12 @@
 """The inbox's own tests, run again with every key in NATS records instead of Redis."""
 
-import os
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from tests.events.nats_server import running
-from tests.inbox.records_backend import STORED_ENV, URL_ENV
+from tests.inbox.records_backend import hold, shares
 
 ROOT = Path(__file__).resolve().parents[2]
 OWN = {"test_on_records.py", "test_record_commands.py"}
@@ -48,11 +45,19 @@ WAITS_FOR_A_SCRIPT = "test_exits.py::test_the_exit_sweep_settles_from_the_live_t
 LEFT_OUT = " ".join(
     [WATCHES_REDIS_PY, CUTS_REDIS_OFF, FILLS_OVER_ONE_STEP, COPIES_WITH_DUMP, WAITS_FOR_A_SCRIPT]
 ).split()
-FILES = sorted(
-    f"tests/inbox/{path.name}"
-    for path in Path(__file__).parent.glob("test_*.py")
+IN_SHARES = {
+    "test_addresses.py": 2, "test_channel_poisoned_item.py": 3, "test_cli.py": 2, "test_codex_pump.py": 4,
+    "test_codex_stand_down.py": 2, "test_confirmation.py": 3, "test_decided_events.py": 2, "test_dispatch.py": 5,
+    "test_exits.py": 4, "test_member_mail.py": 5, "test_migration.py": 3, "test_operator_writes.py": 4,
+    "test_pending_set.py": 4, "test_pool.py": 3, "test_reply_after_retirement.py": 4, "test_retired_note_vectors.py": 2,
+    "test_store.py": 3, "test_task_notice_exits.py": 2, "test_terminal_mail.py": 5, "test_wake_outcomes.py": 2,
+}  # fmt: skip
+FILES = [
+    share
+    for path in sorted(Path(__file__).parent.glob("test_*.py"))
     if "nats" not in path.name and path.name not in OWN | NO_STORE | ABOUT_REDIS_ALONE
-)
+    for share in shares(f"tests/inbox/{path.name}", IN_SHARES.get(path.name, 1))
+]
 
 
 @pytest.fixture(scope="module")
@@ -65,12 +70,4 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 @pytest.mark.timeout(180)
 @pytest.mark.parametrize("name", FILES)
 def test_the_inbox_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
-    stored = tmp_path / "stored"
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--tb=short"]
-    command += ["-p", "tests.inbox.records_backend", name]
-    command += [f"--deselect=tests/inbox/{test}" for test in LEFT_OUT]
-    environ = {**os.environ, URL_ENV: url, STORED_ENV: str(stored)}
-    found = subprocess.run(command, cwd=ROOT, env=environ, capture_output=True, text=True)
-    print(found.stdout[-12000:], found.stderr[-2000:])
-    assert found.returncode == 0
-    assert sum(int(line) for line in stored.read_text().split()) > 0
+    hold(url, name, tmp_path / "stored", [f"tests/inbox/{test}" for test in LEFT_OUT])
