@@ -554,9 +554,9 @@ def test_publish_hands_the_tick_view_to_the_status_report(store, monkeypatch):
     command_runner.publish(store, "sw", {"tasks": []})
     command_runner.publish(store, "sw", {"tasks": []}, view, [{"kind": "found"}])
     assert seen == [
-        (store, "sw", {"tasks": []}, None, view, None),
-        (store, "sw", {"tasks": []}, None, None, None),
-        (store, "sw", {"tasks": []}, None, view, [{"kind": "found"}]),
+        (store, "sw", {"tasks": []}, None, view, None, commands.TRANSFERS_PUBLISHED),
+        (store, "sw", {"tasks": []}, None, None, None, commands.TRANSFERS_PUBLISHED),
+        (store, "sw", {"tasks": []}, None, view, [{"kind": "found"}], commands.TRANSFERS_PUBLISHED),
     ]
 
 

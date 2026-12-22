@@ -374,7 +374,9 @@ def status_report(
     runtime: Runtime | None = None,
     view: Callable[[str], Any] | None = None,
     found: list[dict[str, Any]] | None = None,
+    handed: int | None = None,
 ) -> dict[str, Any]:
+    """The swarm as its page and `swarm status` show it, with every handoff transfer or the newest `handed`."""
     from scripts.hive import join_report
     from scripts.swarm import capacity, tick_activity
 
@@ -384,7 +386,6 @@ def status_report(
     agents = [a.__dict__ for a in store.agents(slug)]
     visible = live_agents(store.agents(slug), runtime or HerdrRuntime())
     held = front_door.held_seats(store, slug)
-    handed = transfers.list_transfers(store, slug)
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
     worlds = InboxStore(store.redis).worlds()
@@ -428,8 +429,8 @@ def status_report(
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),
         "restored": store.restored(slug),
-        "transfers": handed,
-        "handoffs": handoff_rows(handed, agents, recovery_cards.rows(store, slug)),
+        "transfers": transfers.list_transfers(store, slug) if handed is None else transfers.recent(store, slug, handed),
+        "handoffs": handoff_rows(transfers.latest_by_seat(store, slug), agents, recovery_cards.rows(store, slug)),
         "peer": store.peer(slug),
         "plan_shape": shape_report(tasks, config.max_eng),
         "ordering_dependencies": ordering_dependencies.read(store, slug),
