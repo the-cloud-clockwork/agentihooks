@@ -195,7 +195,7 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 
 The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: the installed gh predates merge queues and lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
-All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agent pull requests target `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
+All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agents push green work straight to `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
 
 ### What is allowed
 

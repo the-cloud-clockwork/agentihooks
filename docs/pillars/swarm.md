@@ -666,7 +666,7 @@ forces another every window while the outage lasts. When the forced launch fails
 within two minutes, the tick promotes the oldest live engineer. The promoted engineer gets a generated inbox prompt
 naming what failed; it stays on its task and seat but does not act as master: it answers no chat as master, writes
 no tasks and does not steer the swarm. Its only purpose, in order: bring the master back as soon as possible, fix
-the outage causes in code through its own pull requests, never as follow ups, and throughout tell the swarm and
+the outage causes in code pushed straight to `dev`, never as follow ups, and throughout tell the swarm and
 the operator what failed and what it is doing. If it dies, the next live engineer is promoted. When a real master
 binds, or the swarm stops, the tick ends the promotion and tells the engineer to return to its task. Every
 promotion, prompt and hand back is a tick journal line and an event on the seat history of the master seat and the
@@ -4370,8 +4370,9 @@ unavailable: <error type>: <message>`, and its other detectors still report.
 
 An agent is spawned for one task, told that task in its opening prompt, and ends when the task is done or
 blocked. The prompt walks it through a fixed order: open an issue where the repo has issues, create a worktree, red test then green,
-pull request into `dev`, queue on green checks with `agentihooks swarm <slug> merge queue <url>`, then `done`. An agent that cannot finish pushes a draft pull request
-and calls `block`. A finished agent is retired on the next tick and its pane closed. On an `events` swarm the
+branch checks green, one reader over the diff, rebase and push straight to `dev` with no pull request. `done` takes only a merged pull request for code, so
+the agent sends the master its commit and run ids and the master closes the task. Only where a GitHub rule demands a pull request into `dev` does the agent
+open one and release its seat with `ready`. An agent that cannot finish pushes its branch and calls `block`. A finished agent is retired on the next tick and its pane closed. On an `events` swarm the
 tick sends the execution stop for a finished hub admitted agent to the hive that started it, and that hive reaps
 the agent's session (see [Stopping an agent whose work ended](hives.md#stopping-an-agent-whose-work-ended)).
 
@@ -4455,7 +4456,7 @@ The opening prompt then carries a header line once, followed by one line per run
 after the task, contract, workspace and group lines. Several shared areas are joined with `and`:
 
 ```text
-Running tasks share areas with yours. Coordinate with each claimant through the inbox (agentihooks msg send <claimant> "<text>") and merge dev only on a real conflict; where the repo has a merge queue, it retests your green head against the newest dev:
+Running tasks share areas with yours. Coordinate with each claimant through the inbox (agentihooks msg send <claimant> "<text>") and rebase on origin/dev before you land:
 Task t1, claimed by engineer@a1b2c3-0001, shares hooks.
 Task t2, claimed by engineer@a1b2c3-0002, shares docs/a.md and scripts/swarm/tick.py.
 ```
@@ -4516,7 +4517,7 @@ This plan task enhances task t-login, too thin or vague for an engineer to claim
 Work it end to end, then stop:
 1. Read steering.md: the target task's record and the project and mission intent.
 2. Read task t-login with agentihooks api --slug demo --as planner@abcdef-0001 get tasks/t-login, then have scouter sub agents read the code it names: the code areas and their callers, the tests and feature map entries that cover them, and what might break. Edit no code.
-3. Write one plan section for task t-login in plan.md in your work folder: a slice anchor line <!-- slice: <anchor> --> above its heading, the seams the tests observe, the six recon headings What will be built, Code areas touched, What might break, Regression tests, Resources needed and Protection plan, the pull request body sections Summary, Seams, Tests and Proof, and a Done when sentence.
+3. Write one plan section for task t-login in plan.md in your work folder: a slice anchor line <!-- slice: <anchor> --> above its heading, the seams the tests observe, the six recon headings What will be built, Code areas touched, What might break, Regression tests, Resources needed and Protection plan, the delivery sections Summary, Seams, Tests and Proof, and a Done when sentence.
 4. Publish it into the target's phase: agentihooks api --slug demo --as planner@abcdef-0001 publish-plan <plan file> --phase p1.
 5. Point task t-login at its section and clarify it: agentihooks api --slug demo --as planner@abcdef-0001 task set t-login plan_url=<plan link> plan_slice=<anchor> description="<clarified scope, seams and Done when sentence>".
 6. Propose work outside task t-login as a follow up: agentihooks api --slug demo --as planner@abcdef-0001 followup add "<plain words>".
@@ -7584,7 +7585,7 @@ What a lost lease does depends on where the worker is:
 
 Neither value is a flag or an environment setting. The executions API takes a `lease_ms` argument, a positive
 number of milliseconds, but the control service builds it with the default. Change the lease or the grant renewal
-interval in code through a reviewed pull request, and keep two relations the test suite pins:
+interval in code through a reviewed change, and keep two relations the test suite pins:
 
 - The lease equals the controller lease plus the default `lease.tick_ms()`: `lease.ttl_ms() + lease.tick_ms()`, which
   is 240000 with `AGENTIHOOKS_CONTROLLER_TICK_SECONDS` unset.
