@@ -85,7 +85,8 @@ def test_each_shard_path_restores_selected_durations_red_on_a_cache_miss(shard_p
 def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, allowed):
     workflow = _workflow()
     assert workflow[True]["workflow_dispatch"]["inputs"]["gate_plant"] == {
-        "description": "Run the full suite only for a gate plant proof; focused tests and mutation use Proofs",
+        "description": "Run the full suite, for the check of a head before it lands on dev or a gate plant proof; "
+        "focused tests and mutation use Proofs",
         "type": "boolean",
         "required": False,
         "default": False,
@@ -105,7 +106,8 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
     assert result.stdout == (
         ""
         if allowed
-        else "::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch requires gate_plant=true.\n"
+        else "::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch, for a head before it "
+        "lands on dev or a gate plant proof, requires gate_plant=true.\n"
     )
     assert result.stderr == ""
 

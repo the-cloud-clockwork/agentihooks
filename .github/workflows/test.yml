@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       gate_plant:
-        description: Run the full suite only for a gate plant proof; focused tests and mutation use Proofs
+        description: Run the full suite, for the check of a head before it lands on dev or a gate plant proof; focused tests and mutation use Proofs
         type: boolean
         required: false
         default: false
@@ -62,7 +62,7 @@ jobs:
         env:
           GATE_PLANT: ${{ inputs.gate_plant }}
         run: |
-          [[ "$GATE_PLANT" == true ]] || { echo '::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch requires gate_plant=true.'; exit 1; }
+          [[ "$GATE_PLANT" == true ]] || { echo '::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch, for a head before it lands on dev or a gate plant proof, requires gate_plant=true.'; exit 1; }
 
   queue-order:
     if: github.event_name == 'merge_group'
