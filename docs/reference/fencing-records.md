@@ -89,17 +89,19 @@ stay in place; see [Fencing state after the move](#fencing-state-after-the-move)
 2. For every write whose `expected` is not `BLIND`, it compares the field's stored revision, or `0` for an absent
    field, and refuses with `FENCE_CONFLICT <key>` on the first mismatch.
 3. It raises the swarm's record revision, applies every `put` and `delete` (a `check` writes nothing), stamps the
-   revision into the `<slug>:records` field of the `fencing` bucket's `current` hash, and appends one entry to the
-   fence log stream.
+   revision into the `<slug>:records` field of the swarm's own `touched` hash, and appends one entry to the fence log
+   stream.
 
 Redis runs the script atomically, so a refusal at step 1 or 2 leaves every key unchanged. The adapter maps
 `FENCE_STALE` to `StaleLease` and `FENCE_CONFLICT` to `RevisionConflict`, and raises any other script error unchanged.
 
-The stamp in step 3 makes a records write abort any transaction that watches the `fencing` bucket's `current` hash,
-the same way a document write does.
+`fencing.watch` watches the swarm's own `revision` key, which step 3 raises on every batch, so a records write aborts
+the transactions of its swarm and of no other. It watches the `fencing` bucket's `current` hash too, for swarms that
+still write the whole document.
 
-`fencing.watch` also watches the swarm's own `revision` key, which step 3 raises on every batch. The stamp stays until
-every process runs a release that watches the `revision` key.
+Up to 2.17.1556 a process watches only the `current` hash, and earlier releases stamped the revision there. A process
+that loaded such a release does not notice a records write of a newer one, so restart it. A `<slug>:records` field left
+in the `current` hash is old and no longer changes.
 
 ## How a fenced write becomes a batch
 
@@ -187,14 +189,14 @@ SLUG=rig-grade-swarm
 URL="$AGENTIHOOKS_SWARM_REDIS_URL"
 redis-cli -u "$URL" HGET "$P:{$SLUG}:fence:meta" layout
 redis-cli -u "$URL" GET "$P:{$SLUG}:fence:revision"
-redis-cli -u "$URL" HGET "$P:state:fencing:current" "$SLUG:records"
+redis-cli -u "$URL" HGET "$P:{$SLUG}:fence:touched" "$SLUG:records"
 redis-cli -u "$URL" HLEN "$P:{$SLUG}:fence:executions"
 redis-cli -u "$URL" XLEN "$P:{$SLUG}:fence:log"
 redis-cli -u "$URL" XREVRANGE "$P:{$SLUG}:fence:log" + - COUNT 5
 ```
 
 On a hive outside local mode, use `AGENTIHOOKS_HIVE_REDIS_URL` when it is set. A migrated swarm answers
-`{"r":<n>,"v":"records"}` for `layout`, and the record revision equals the `<slug>:records` stamp. An empty `layout`
+`{"r":<n>,"v":"records"}` for `layout`, and the record revision equals the `<slug>:records` stamp in `touched`. An empty `layout`
 means the swarm still writes the whole document. The newest log entries name the controller that wrote them; an
 entry with an empty `owner` came from an unfenced write or a bare epoch fence.
 
