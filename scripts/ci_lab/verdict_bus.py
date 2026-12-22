@@ -29,6 +29,7 @@ __all__ = [
     "buckets",
     "main",
     "opened",
+    "provision",
 ]
 
 SWITCH = "CI_LAB_VERDICTS_ON_BUS"
@@ -124,6 +125,16 @@ def opened(environ: Mapping[str, str], client: Any, objects: Objects) -> Store:
         return Store(client, objects)
     _, state = _bus(environ, provision=False)
     return Store(client, objects, BusIndex(state(AGED), state(KEPT)))
+
+
+def provision(bus: Bus) -> None:
+    """Create each verdict bucket that is missing and name one that cannot be. The hub does so at its start, because the
+    lab's login may not create streams; a lab bucket never keeps the hub from starting."""
+    for bucket in (AGED, KEPT):
+        try:
+            bus.state(bucket)
+        except Exception as error:
+            print(f"hub: the lab bucket {bucket} is not there ({type(error).__name__}: {error})", file=sys.stderr)
 
 
 def buckets(environ: Mapping[str, str]) -> list[str]:

@@ -1,10 +1,15 @@
 {
   "id": "state-buckets-sealed",
   "origin": "inventory",
-  "behaviour": "A NATS login that may write one key of a bucket which accepts the Nats-Rollup header can empty that bucket. A process that provisions the state buckets opens one that already refuses rollups, keeps its values and leaves it refusing, so buckets can be sealed while processes of this release run or restart. A bucket that differs in anything else is still refused with the server's error.",
-  "seam": "scripts.events.nats provision_state",
+  "behaviour": "A NATS login that may write one key of a bucket which accepts the Nats-Rollup header can empty that bucket, so every key value bucket refuses the header. A bucket is created refusing it. A process that provisions (the hub and the controllers) changes every existing bucket of the account in place when it starts, before it opens any, and keeps every key; a bucket that already refuses is not touched. A bucket that cannot be changed, or a listing that fails or takes longer than 20 seconds, is named on stderr and the process starts. A bucket that already holds its limits is opened without a read of its keys. A bucket whose history differs is still refused with the server's error. agentihooks state-copy STORE --verify names every bucket that accepts rollups and exits 1 while there is one; the cutover hook never looks at it.",
+  "seam": "scripts.events.nats _create_sealed and provision_state; scripts.events.nats_replicas sealed, seal_all, rollup_buckets; scripts.events.state_copy rollups",
   "tests": [
     "tests/events/test_nats_sealed.py::test_a_provisioning_bus_opens_a_bucket_that_refuses_rollups_and_leaves_it_so",
-    "tests/events/test_nats_sealed.py::test_a_bucket_that_differs_in_more_than_rollups_is_still_refused"
+    "tests/events/test_nats_sealed.py::test_a_bucket_that_differs_in_more_than_rollups_is_still_refused",
+    "tests/events/test_nats_sealed.py::test_a_process_that_provisions_seals_every_bucket_before_any_is_opened_and_keeps_every_key",
+    "tests/events/test_nats_sealed.py::test_a_seal_that_fails_is_named_and_the_process_starts_and_opens_its_bucket",
+    "tests/events/test_nats_sealed.py::test_a_seal_that_hangs_gives_up_and_the_process_starts",
+    "tests/events/test_nats_sealed.py::test_a_seal_keeps_a_change_made_after_the_listing",
+    "tests/events/test_nats_sealed.py::test_verify_names_each_bucket_that_accepts_rollups"
   ]
 }
