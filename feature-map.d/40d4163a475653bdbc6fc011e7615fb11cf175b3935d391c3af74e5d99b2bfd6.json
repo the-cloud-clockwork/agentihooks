@@ -6,6 +6,7 @@
   "tests": [
     "tests/ci_lab/test_verdict_bus.py::test_without_the_switch_the_index_is_redis_and_no_bus_is_opened",
     "tests/ci_lab/test_verdict_bus.py::test_the_redis_lookup_reads_nothing_ahead_and_keeps_the_bypass",
+    "tests/ci_lab/test_verdict_bus.py::test_the_redis_lookup_asks_redis_only_when_it_is_called",
     "tests/ci_lab/test_verdict_bus.py::test_the_switch_opens_both_buckets_without_creating_them",
     "tests/ci_lab/test_verdict_bus.py::test_a_verdict_is_written_once_in_the_bucket_of_its_kind_and_never_in_redis",
     "tests/ci_lab/test_verdict_bus.py::test_a_new_report_replaces_a_stale_entry_and_a_missing_entry_is_indexed_again",
