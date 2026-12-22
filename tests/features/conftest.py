@@ -26,8 +26,7 @@ from scripts.swarm import lease
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm_ledger import ledger_server, storage
 from scripts.swarm_ledger.repository import postgres
-from tests import database_guard
-from tests.features import scripted_agent
+from tests.features import database_guard, scripted_agent
 
 database_guard.install()
 

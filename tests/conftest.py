@@ -22,7 +22,8 @@ for _redis_name in list(os.environ):
     if "REDIS" in _redis_name.upper():
         os.environ.pop(_redis_name)
 
-from tests import database_guard, swarm_v2_isolation
+from tests import swarm_v2_isolation
+from tests.features import database_guard
 
 database_guard.drop_session_settings()
 database_guard.install()

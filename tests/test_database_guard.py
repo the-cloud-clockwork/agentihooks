@@ -110,7 +110,7 @@ def test_the_feature_suite_refuses_a_database_elsewhere(tmp_path: Path) -> None:
 @pytest.mark.feature("tests-never-reach-the-shared-database")
 def test_the_guard_forgets_every_ledger_server(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm_ledger import ledger_link
-    from tests import database_guard
+    from tests.features import database_guard
 
     for name in ("AGENTIHOOKS_HOSTED_LEDGER_URL", "LEDGER_URL", "SWARM_URL"):
         monkeypatch.setenv(name, "https://ledger.invalid")
@@ -156,7 +156,7 @@ def test_a_nested_run_still_takes_only_its_share_of_a_file(tmp_path: Path) -> No
 def test_only_a_database_on_this_machine_is_a_test_database(
     monkeypatch: pytest.MonkeyPatch, address: str, service: str, remote: bool
 ) -> None:
-    from tests import database_guard
+    from tests.features import database_guard
 
     monkeypatch.setenv("PGHOST", service)
     assert database_guard.remote(address) is remote
