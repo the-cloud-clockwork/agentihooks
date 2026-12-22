@@ -74,6 +74,8 @@ def amend(store: StateStore, key: str, change: Callable, legacy: Callable[[], ob
         if changed is KEEP:
             return current
         if changed is None and current is None:
+            if isinstance(store, both_stores.BothStores):
+                store.follow(key)
             return None
         value = b"" if changed is None else json.dumps(changed).encode()
         try:
