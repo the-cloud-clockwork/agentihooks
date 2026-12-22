@@ -488,6 +488,13 @@ def test_feature_fixture_command_runs_recursively():
     assert all("if" not in step and "continue-on-error" not in step for step in job["steps"])
 
 
+def test_feature_fixture_pool_stays_at_two_workers_on_a_many_core_node() -> None:
+    job = _jobs()["feature-tests"]
+    (pool,) = [step for step in job["steps"] if "--test" in step.get("run", "").split()]
+    assert job["env"]["CI_LAB_UNIT_SLOTS"] == "2"
+    assert pool["env"] == {"BASH_ENV": ".github/scripts/semgrep-concurrency.sh"}
+
+
 SEMGREP_CALL = re.compile(r"(?<![\w-])semgrep\s+([^;&|()\n]*)")
 
 

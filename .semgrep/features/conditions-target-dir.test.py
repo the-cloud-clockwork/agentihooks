@@ -42,8 +42,44 @@ def import_condition(source, filename):
     os.replace(tmp, runtime_dir() / filename)
 
 
-def _rebuild(cache, record):
-    tmp = cache.with_name(f".{cache.name}.tmp")
-    tmp.write_text(record)
+def _record_ttl(directory, records):
+    tmp = directory / f"{TTL_FILE}.tmp"
+    tmp.write_text(json.dumps(records))
+    # ruleid: feature-conditions-target-dir
+    os.replace(tmp, directory / TTL_FILE)
+
+
+def _write_json(path: Path, record: dict[str, Any]) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(record))
     # ok: feature-conditions-target-dir
-    os.replace(tmp, cache)
+    os.replace(tmp, path)
+
+
+def _write_json(path: Path, script: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(script)
+    # ruleid: feature-conditions-target-dir
+    os.replace(tmp, path)
+
+
+def _write_text(path: Path, record: dict[str, Any]) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(record))
+    # ruleid: feature-conditions-target-dir
+    os.replace(tmp, path)
+
+
+def record_ends(directory, cache, records):
+    # ok: feature-conditions-target-dir
+    _write_json(directory / TTL_FILE, records)
+    # ok: feature-conditions-target-dir
+    _write_json(cache, records)
+
+
+def stage_condition(directory, name, record):
+    # ruleid: feature-conditions-target-dir
+    _write_json(directory / name, record)
+    path = directory / name
+    # ruleid: feature-conditions-target-dir
+    _write_json(path, record)

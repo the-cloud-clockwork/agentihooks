@@ -13,7 +13,7 @@ rules:
           - pattern-not: |
               def publish(...):
                 ...
-                $FOUND = snapshot(..., _repositories(...))
+                $FOUND = snapshot($ENVIRON, $HOME, $STATE, _repositories(...), ...)
                 ...
       - patterns:
           - pattern: |

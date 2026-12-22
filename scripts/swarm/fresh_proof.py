@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from scripts.swarm import hash_pages
 from scripts.swarm.store import ROOT
 
 FIELD = "fresh_check"
@@ -184,7 +185,7 @@ def record(
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove."""
-    pending: dict[str, str] = redis.hgetall(PENDING) if kind == STARTUP else {}
+    pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     found = runtime(source, run) if pending else None
     if found is None or not admits(found, started_ms):
         return []

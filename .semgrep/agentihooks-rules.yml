@@ -31,7 +31,7 @@ rules:
               while 1:
                   ...
           - pattern-inside: |
-              while not $E.is_set():
+              while not $STOP.is_set():
                   ...
           - pattern-inside: |
               while self.$FLAG:
@@ -60,9 +60,9 @@ rules:
       - pattern-not-inside: |
           try:
               ...
-          except $E:
+          except $E as $ERROR:
               ...
-              await $SLEEP($ARG, ...)
+              $SLEEP($ARG, ...)
               ...
       - pattern-not-inside: |
           while $C:
@@ -696,6 +696,38 @@ rules:
               ...
     paths:
       exclude: [/scripts/scheduler/, /scripts/swarm_ledger/watch_ledger.py, /scripts/swarm/lease.py, /scripts/swarm_ledger/events/stream.py]
+
+  - id: periodic-sleep-beside-handler-sleep
+    message: A stop event loop that sleeps in a try body runs a timed job outside the agentihooks scheduler, even when its handler sleeps the same way. Register the job with scripts.scheduler instead.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-inside: |
+          while not $STOP.is_set():
+              ...
+      - pattern-either:
+          - pattern: |
+              try:
+                  ...
+                  $SLEEP($ARG, ...)
+                  ...
+              except $E:
+                  ...
+                  $SLEEP($ARG, ...)
+                  ...
+          - pattern: |
+              try:
+                  ...
+                  $SLEEP($ARG, ...)
+                  ...
+              except $E as $ERROR:
+                  ...
+                  $SLEEP($ARG, ...)
+                  ...
+      - metavariable-regex:
+          metavariable: $SLEEP
+          regex: (.*\.)?(sleep|wait)$
+      - focus-metavariable: $SLEEP
 
   - id: periodic-wait-loop
     message: A loop that waits on an event with a timeout runs a timed job outside the agentihooks scheduler. Register the job with scripts.scheduler instead.

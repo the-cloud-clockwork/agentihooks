@@ -5,7 +5,8 @@ rules:
     message: >-
       Ordered 2026-12-06, hives load conditions only from the root bundle in git: create_condition must write the
       condition file under the folder target_dir chose and refuse every layer a hive never loads while a hive is configured, and
-      no other function in the conditions module may move a file into place with os.replace.
+      no other function in the conditions module may move a file into place with os.replace, except _write_json, which only
+      writes the TTL record and the index cache.
     pattern-either:
       - patterns:
           - pattern: |
@@ -27,8 +28,15 @@ rules:
               def create_condition(...):
                 ...
           - pattern-not-inside: |
-              def _rebuild(...):
+              def _write_json($PATH, $RECORD):
                 ...
+                $TMP.write_text(json.dumps($RECORD))
+                os.replace($TMP, $PATH)
+      - patterns:
+          - pattern: _write_json($TARGET, ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^(?!(cache|directory / TTL_FILE)$)
     paths:
       include:
         - /hooks/context/conditions.py
