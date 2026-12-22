@@ -4,8 +4,6 @@ import threading
 
 import pytest
 
-from tests.inbox.records_backend import inbox_on_records as inbox_on_records
-
 _setitimer = signal.setitimer
 
 
