@@ -928,7 +928,7 @@ class RedisStore:
         from scripts.swarm_ledger import ledger_workspace
 
         with restore_parts.removal(self, slug) as (half, drop):
-            if not half:
+            if not half and slug not in self.slugs():
                 self.config(slug)
             seated = [agent.name for agent in self.agents(slug)]
             if half and (left := sorted({*seated} & {*live})):
@@ -936,17 +936,21 @@ class RedisStore:
             if seated and not half:
                 raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
 
+            config = self.key(slug, "config")
+            if self.redis.exists(config):
+                self.redis.hset(config, "state", "stopped")
+
             def emptied(doc: dict[str, Any]) -> None:
                 drop()
                 doc.update({**fencing.EMPTY, "epoch": doc["epoch"]})
 
             fencing.write(self, slug, emptied)
-            marks = restore_parts.marks(self, slug)
+            last = {config, *restore_parts.marks(self, slug)}
             keys = [
                 key
                 for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
                 for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
-                if key not in marks
+                if key not in last
             ]
             for page in batched([*keys, *self.seats.sweep_keys(slug)], restore_parts.KEYS_AT_ONCE):
                 drop(*page)

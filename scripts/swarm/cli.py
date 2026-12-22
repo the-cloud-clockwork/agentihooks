@@ -763,6 +763,9 @@ def run_tick(
 
 def cmd_list(store, args):
     for slug in store.slugs():
+        if not store.redis.exists(store.key(slug, "config")):
+            print(f"-\t{slug}\thas no config, its removal stopped part way; run agentihooks swarm {slug} remove again")
+            continue
         c = store.config(slug)
         print(
             f"{naming.swarm_name(c.code) or '-'}\t{slug}\t{c.state}\teng {c.max_eng}\tci {c.max_ci}\tplan {c.max_plan}\tscaling {c.scaling}\tagents {len(store.agents(slug))}\t{c.repo}"
