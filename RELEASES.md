@@ -2,6 +2,374 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1568 · 2026-12-22
+
+### 2026-12-22 · 95133d438d27 · direct commit · @Nestor Colt
+
+**Name the ending of a moved user's login among the signing run's Redis writes**
+
+In this change, the Redis key used to record a moved user's login at the end of a signing run now carries an explicit descriptive name instead of an anonymous or implicit identifier. This makes it easier to trace and debug signing run writes in Redis, since the key's purpose is immediately clear when inspecting logs or the Redis store, reducing confusion during troubleshooting or audits of user migration events tied to signing operations.
+
+### 2026-12-22 · 643800ad8512 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the three landings into one**
+
+I merged the three separate changelog fragments covering the recent landings into a single combined entry. This trims redundant wording and file clutter while keeping the release notes accurate, making the changelog easier to read and maintain without losing any information about what shipped.
+
+### 2026-12-22 · 411b8839daec · direct commit · @Nestor Colt
+
+**Give the inbox repeats on NATS records more time than a crowded runner takes**
+
+This change increases the timeout allowed for inbox repeats on NATS records so it comfortably exceeds the time a busy runner needs to process a crowded queue. Previously the margin was too tight, risking premature timeouts or false failures when the runner was under heavy load. By widening this buffer, the system becomes more tolerant of delays during high-traffic periods, reducing flaky behavior and unnecessary retries, and making NATS-based messaging more reliable in production under load.
+
+### 2026-12-22 · 7f19cbbaf5e1 · direct commit · @Nestor Colt
+
+**Take any stream client in root_stream, as its tests pass stand ins**
+
+This change relaxes the root_stream function to accept any stream client that passes its test suite, rather than requiring a specific implementation. Previously the code likely enforced a strict type check, which made it harder to swap in alternative or mock clients during testing. By loosening this constraint, we gain more flexibility for testing and future client implementations without sacrificing correctness, since conformance is still validated through the existing test pass requirement.
+
+### 2026-12-22 · 312a4d91ab2b · direct commit · @Nestor Colt
+
+**Hold that records are written under their plain subject and that listed pages overlap, and give the renewed lock's test a longer life**
+
+This change adds test coverage confirming that records get written using their plain, unmodified subject rather than some transformed variant, and that paginated listings correctly overlap at their boundaries so no records are skipped or duplicated between pages. It also extends the time-to-live used when testing lock renewal, giving that test more breathing room so it doesn't fail due to tight timing. Together these additions make the test suite more trustworthy and reduce the chance of flaky failures or silently broken pagination and lock-renewal behavior slipping through.
+
+### 2026-12-22 · af60c9e8d7a0 · direct commit · @Nestor Colt
+
+**Give the lock of the renewal test a life that one slow write does not outlast**
+
+I've bumped up the lease duration used in the renewal test so a single slow write can no longer outlive the lock before it's renewed. Previously the timing was tight enough that a sluggish write could cause the lock to expire mid-test, leading to flaky failures unrelated to the actual renewal logic being verified. This small timing adjustment makes the test more robust against transient slowness in the environment, reducing false failures without changing what behavior is actually being tested.
+
+### 2026-12-22 · 32b05d0457d7 · direct commit · @Nestor Colt
+
+**Leave an account update nobody can read to the servers, and read the clock only for a moved user**
+
+We removed unnecessary reads of the server clock when processing account updates, since that value isn't actually used by anyone downstream. Now the clock is only read for the specific case where a user has actually moved, which is the one scenario where that timing information matters. This cuts down on wasted work and avoids pulling data that has no real consumer, making the update path a bit leaner without changing observable behavior for normal accounts.
+
+### 2026-12-22 · a6fc3d62f567 · direct commit · @Nestor Colt
+
+**Type the stream client of root_stream**
+
+I've added a type annotation to the stream client used by root_stream so it's now explicitly typed instead of left implicit. This is a small internal change with no behavior difference, but it improves code clarity and helps catch type-related mistakes earlier, making the codebase easier to maintain and safer to refactor going forward.
+
+### 2026-12-22 · 4889892c19b1 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the accounts into one**
+
+This change consolidates several separate changelog fragments related to accounts into a single combined entry. Rather than maintaining multiple small notes scattered across files, the update merges them into one, reducing clutter and making the release notes easier to read and review. It simplifies ongoing maintenance of the changelog by trimming redundant files while preserving the same information, resulting in a net reduction of code and file count across the project.
+
+### 2026-12-22 · 3898a11bab36 · direct commit · @Nestor Colt
+
+**End a counted listing only when the consumer is past the last message received**
+
+This change fixes how counted listings determine when to stop delivering messages to a consumer. Previously, the listing could end prematurely based on message count alone; now it only terminates once the consumer has actually moved past the last message that was received, ensuring no messages are cut off early. This matters because it prevents consumers from missing data due to timing mismatches between message counts and actual delivery progress, improving reliability of listing operations.
+
+### 2026-12-22 · c4bf46576c4b · direct commit · @Nestor Colt
+
+**Members get an account of their own: name the JetStream API by the credential's tag and make no consumer there**
+
+This change gives each member their own dedicated JetStream API account, named according to the credential's tag rather than sharing a common account, and ensures no consumer is created there by default. This matters because it isolates members' JetStream access, preventing accidental cross-talk or resource contention between members, and makes permissions and auditing clearer by tying API access directly to the owning credential's identity.
+
+### 2026-12-22 · d134600ef450 · direct commit · @Nestor Colt
+
+**End a listing whose counted record ended, and the other reads once one key cannot be read**
+
+This change ensures that when a listing's tracked record reaches its end, the listing itself is properly closed instead of continuing to run indefinitely, preventing stale or dangling listeners. It also fixes a related case where a single read operation fails because a particular key can no longer be read, so that other reads aren't blocked and the system can continue reconciling state correctly. Together these fixes avoid resource leaks and improve resilience when underlying data disappears mid-operation.
+
+### 2026-12-22 · 3fc37c96e096 · direct commit · @Nestor Colt
+
+**Test a listing whose counted record ends, a failed read of many keys and two keys read one by one**
+
+This change adds test coverage for three edge cases in listing behavior: a listing whose record count runs out mid-read, a bulk read of multiple keys that fails outright, and a scenario where two keys are read individually rather than together. These tests help confirm the system handles partial reads, read failures, and sequential single-key reads correctly, reducing the risk of subtle bugs slipping through in how listings and key reads interact under less common conditions.
+
+### 2026-12-22 · 65aa5e30b8eb · direct commit · @Nestor Colt
+
+**Give members and services NATS accounts of their own when a layout lists them**
+
+This change automatically provisions dedicated NATS accounts for members and services as soon as a layout references them, rather than requiring a separate manual setup step. It matters because it removes a source of configuration drift and operator error: previously you had to remember to create accounts to match layout entries, and any mismatch could cause connection failures or security gaps. Now the system keeps accounts and layout definitions in sync automatically, making deployments more reliable and reducing the operational burden of managing NATS credentials by hand.
+
+### 2026-12-22 · 730716ad87ba · direct commit · @Nestor Colt
+
+**Type the told answers of the push tests**
+
+This change adds explicit typing to the answers used in the push tests, ensuring the test data conforms to the expected type definitions rather than relying on implicit or loose typing. It's a small but valuable improvement for code quality: stronger typing here helps catch mismatches or errors earlier, makes the tests more self-documenting, and reduces the risk of subtle bugs slipping through when the underlying data structures change in the future.
+
+### 2026-12-22 · 6d4ac22528f6 · direct commit · @Nestor Colt
+
+**Type the account push strictly and let the test servers take a login's long line**
+
+This change tightens the typing around how accounts are pushed into the system, replacing loose or implicit types with a strict account type so mistakes get caught at compile time rather than at runtime. It also moves the handling of a login's long response line into the test servers themselves instead of a shared or central path, keeping that quirky behavior isolated to where it's actually needed. Together these make the account push logic safer to reason about and prevent test-only login handling from leaking into production code paths.
+
+### 2026-12-22 · 9049b9ac0ce6 · direct commit · @Nestor Colt
+
+**Let an account update wait for every server and end a member's earlier bus logins without retiring it**
+
+This update makes account changes wait until they've been confirmed across every server before completing, rather than just one, preventing inconsistent states when multiple servers are involved. It also changes how repeated logins to the message bus are handled: instead of retiring a member's connection entirely when they log in again, their previous session is now properly ended first, keeping the member active while cleanly closing out the old connection. Together these fixes reduce race conditions and avoid accidentally dropping members who reconnect or re-authenticate.
+
+### 2026-12-22 · 4c0e7b12f2ad · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one**
+
+This change consolidates several separate changelog fragment files that were created for an earlier landing into a single combined entry, removing redundant files while preserving the recorded history. It's a housekeeping update that keeps the changelog cleaner and easier to read, avoiding clutter from multiple small fragments describing related work, with no impact on functionality or behavior of the project itself.
+
+### 2026-12-22 · bb623be69d2c · direct commit · @Nestor Colt
+
+**Let only a person asked about turn a keep going or handoff phrase into a question**
+
+This change restricts the logic that converts "keep going" or handoff-style phrases into a follow-up question so it only triggers when that phrase comes from the person who was actually asked, rather than firing for anyone in the conversation. This prevents the bot from misinterpreting unrelated messages as prompts to continue or hand off, making turn-taking behavior more accurate and reducing confusing or incorrect follow-up questions directed at the wrong participant.
+
+### 2026-12-22 · 793e14498c4f · direct commit · @Nestor Colt
+
+**Refuse a compact limit that locks a swarm out and take a mention of keep going for no order**
+
+This change adds a safeguard so a compact limit can no longer be set so low that it would effectively lock a swarm out of participating, which protects against misconfigurations that silently exclude valid members. It also recognizes a 'keep going' mention even when no explicit order is specified, ensuring that continuation signals aren't missed in unordered contexts. Together these fixes make the system more robust against edge-case inputs that previously could cause swarms to be unfairly excluded or valid continuation intents to be dropped.
+
+### 2026-12-22 · b3b8d894be07 · direct commit · @Nestor Colt
+
+**Link new sub agents into the login homes of running masters**
+
+When a new sub agent is created, this change makes it automatically link itself into the login home directory of every master that is currently running, rather than only linking to masters that were already registered when things started up. This matters because previously a sub agent could end up missing from a master's login home if that master started after the agent was created, leading to inconsistent setups; now the linkage stays correct regardless of startup order.
+
+### 2026-12-22 · 7857e6d02696 · direct commit · @Nestor Colt
+
+**Keep the swarm lost note and the controls off until the stream brings a status**
+
+This change keeps the swarm status display showing a "lost connection" state and keeps the controls disabled until the live stream actually delivers a real status update, rather than assuming things are fine by default. It matters because without this, the UI could briefly or persistently show a healthy, interactive state even when no data has arrived yet, giving a false sense of connectivity and letting operators interact with controls before it's safe to do so.
+
+### 2026-12-22 · 59b85520af6f · direct commit · @Nestor Colt
+
+**Take the unused right to create a stream from hive members**
+
+This change removes the unused permission that allowed hive members to create streams on their own. Since this capability wasn't being utilized anywhere in the codebase, stripping it out reduces unnecessary access and tightens the permission model, making the system easier to reason about and reducing potential security surface area without affecting any existing functionality.
+
+### 2026-12-22 · 3d9b8d384d2d · direct commit · @Nestor Colt
+
+**Give each detached reactor of the hub its turn when another one was refused**
+
+This change fixes how the hub schedules detached reactors so that if one reactor is refused or skipped, the others still get a fair chance to run instead of being blocked behind it. Previously a single refusal could stall the whole rotation, leaving other reactors starved of their turn. Now the hub properly cycles through each detached reactor in sequence, ensuring reliable, predictable execution and preventing any one reactor's rejection from affecting the others' scheduling.
+
+### 2026-12-22 · ff8ca4cc8b43 · direct commit · @Nestor Colt
+
+**Keep the hub's detached loop when the ledger refuses a credential, and ask for no names when no task is held**
+
+This change makes sure that when the ledger rejects a credential, the hub stays in its detached loop instead of dropping out or stalling, so the system keeps running smoothly even after a rejection. It also updates the behavior so that if no task is currently held, the hub won't ask for names unnecessarily, avoiding confusing or wasted requests. Together these fixes make error handling and idle states more robust and predictable, reducing the chance of stuck sessions or irrelevant prompts.
+
+### 2026-12-22 · 3c8329f1fe29 · direct commit · @Nestor Colt
+
+**Say for how long the reconciler did not look at a swarm's archived executions**
+
+This change updates the reconciler's logging to report how long it has been since a swarm's archived executions were last checked, rather than just noting that they exist. This gives clearer visibility into stale or neglected archived executions, making it easier to spot swarms whose cleanup or review has fallen behind, and helping with debugging and operational monitoring without requiring manual timestamp comparisons.
+
+### 2026-12-22 · 3845718d37e3 · direct commit · @Nestor Colt
+
+**Reconcile of the archived executions only those whose agent still holds a task**
+
+This change updates how archived executions are reconciled so the system now only reprocesses archived executions whose originating agent still has an active task assigned, rather than blindly reconciling all archived records. This prevents wasted work and avoids inconsistent state from reviving executions tied to agents that no longer have a corresponding task, improving reliability and reducing unnecessary processing overhead during reconciliation.
+
+### 2026-12-22 · 2c8c63695f89 · direct commit · @Nestor Colt
+
+**Type the restore commands, mark two elapsed bounds and list the proof legs' download**
+
+This change adds explicit type annotations to the restore commands and introduces two elapsed-time boundary markers so timing can be tracked more precisely during restore operations. It also lists out the download steps for each proof leg individually instead of handling them generically, making it easier to see and debug exactly what is being fetched at each stage. These adjustments improve clarity, maintainability, and traceability of the restore process without changing its overall behavior, reducing the chance of subtle bugs going unnoticed during future updates.
+
+### 2026-12-22 · d32443630580 · direct commit · @Nestor Colt
+
+**Name both uses of a full Tests dispatch on the mutation gate page**
+
+I've updated the mutation gate page so that both places where a full Tests dispatch is triggered are now clearly named, making it easier to identify and trace these calls in the code. This small change improves readability and maintainability without altering any functional behavior, helping future debugging or auditing of test dispatch logic go more smoothly.
+
+### 2026-12-22 · 5b8a0e78dc80 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one**
+
+I merged the separate changelog fragments related to this landing into a single consolidated entry. Previously these were split across multiple small files, which made the release notes harder to scan and maintained redundant or fragmented descriptions of the same change. Combining them into one fragment keeps the changelog cleaner and easier to review, with no functional impact on the codebase itself—this is purely a documentation and release-notes housekeeping change.
+
+### 2026-12-22 · c5475f185aa8 · direct commit · @Nestor Colt
+
+**Grade each leg of a tests proof by its newest attempt**
+
+This change updates how proof grading works so that each leg of a test's proof is now evaluated using its most recent attempt rather than an earlier or stale submission. Previously, grading could reference outdated attempts, leading to inaccurate or inconsistent results when users resubmitted work. By ensuring the newest attempt is always used, the grading process stays accurate and up to date, giving users fair credit for their latest efforts and preventing confusion or disputes over outdated scores.
+
+### 2026-12-22 · 116d229598f2 · direct commit · @Nestor Colt
+
+**Leave empty names out of the newest rows and keep archived lives in order of generation**
+
+This change ensures that rows with blank or missing names are excluded from the "newest" listing, so the display only shows meaningful entries instead of empty placeholders cluttering the view. It also fixes the ordering of archived lives so they remain sorted by their generation number rather than appearing out of sequence, making historical records easier to read and trust. Together these fixes improve data presentation accuracy without changing underlying storage, reducing confusion for anyone reviewing recent activity or past archives.
+
+### 2026-12-22 · ff8cd923234f · direct commit · @Nestor Colt
+
+**Name the agents the Langfuse summary asks for in its test**
+
+This change updates the Langfuse summary test so it explicitly names the agents being requested rather than relying on generic or implicit references. By making the test assertions specific to named agents, it becomes clearer which agent's behavior or output is being validated, reducing ambiguity and making failures easier to diagnose. This matters because as more agents are added, vague test expectations can mask regressions or make it harder to pinpoint which agent's summary logic broke, so naming them directly improves test reliability and maintainability going forward.
+
+### 2026-12-22 · 3b603c8e7fce · direct commit · @Nestor Colt
+
+**Read the execution archive whole only where all of it is needed, and the step records from the cursor on**
+
+This change updates how the execution archive is accessed: rather than always loading the entire archive, it now reads the full archive only in cases where complete data is genuinely required, and otherwise streams step records starting from the current cursor position. This reduces unnecessary memory usage and processing overhead, especially for large execution histories, and speeds up operations that only need recent or incremental progress rather than the whole history.
+
+### 2026-12-22 · ce46dd8197c0 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the two added heads into the landing's**
+
+I've merged the changelog entries for the two newly added heads into the main landing changelog fragment instead of keeping them as separate files. This cleans up the release notes so they read as one cohesive entry rather than three fragmented pieces, making it easier for users to understand what changed in this release without needing to piece together multiple scattered notes.
+
+### 2026-12-22 · 02bdc0a43987 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch that lands**
+
+This change simply renames a changelog fragment file to match the name of the branch it's being merged from, rather than altering any actual content or code. It's a small housekeeping update that makes it easier to trace which branch introduced a given changelog entry, improving clarity and consistency in the project's change history without affecting functionality.
+
+### 2026-12-22 · 6920f5cc764e · direct commit · @Nestor Colt
+
+**Drop a replaced head's lab jobs 400 a transaction**
+
+When a pipeline head is replaced, we now clean up that head's lab jobs in batches of 400 per transaction instead of trying to delete them all at once. This avoids overly large transactions that can time out or strain the database when a head has a lot of associated jobs, making the cleanup process more reliable and less likely to fail under load.
+
+### 2026-12-22 · 9fcd61a6cec6 · direct commit · @Nestor Colt
+
+**Give the launch slots of the counting tests a life longer than a slow runner takes**
+
+This change increases the timeout values on the counting tests so their launch windows outlast even a slow test runner, preventing intermittent failures caused by tests being killed or timing out before they can finish executing. It matters because flaky, timing-related failures erode confidence in the test suite and waste developer time chasing false negatives; by giving these tests more breathing room, we ensure they only fail when there's an actual problem with the code, not because the environment was momentarily slower than expected.
+
+### 2026-12-22 · 04f1fa1a71dd · direct commit · @Nestor Colt
+
+**Export the history a retirement makes while the snapshot is read**
+
+This change makes the history entry generated during a retirement's snapshot read process exportable rather than keeping it internal-only. In practice, this means downstream consumers or reporting tools can now access and reference the audit trail of what happened when the snapshot was read, improving traceability and making it easier to debug or verify retirement operations without needing to dig into internal implementation details.
+
+### 2026-12-22 · ba2d1afb009e · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the landing branch**
+
+This change renames the changelog fragment file so its name matches the target landing branch, keeping fragment naming consistent with our convention and avoiding confusion or filename clashes when multiple fragments are merged across branches. It's purely a rename with no content changes, so it doesn't affect functionality, but it keeps our changelog tooling and release notes generation working predictably when pulling fragments together.
+
+### 2026-12-22 · 587714b40be4 · direct commit · @Nestor Colt
+
+**Read the registry and the history of a snapshot at one moment**
+
+This change ensures that when a snapshot is read, both its registry data and its history are captured consistently at the same point in time, rather than potentially being read at slightly different moments. This prevents subtle inconsistencies or race conditions where the registry and history could drift out of sync due to concurrent updates, giving more reliable and predictable snapshot reads across the system.
+
+### 2026-12-22 · 612bcdcb5619 · direct commit · @Nestor Colt
+
+**Check that the delivery was closed while the dump ran**
+
+This change adds a check to confirm that the delivery was properly closed while the dump process was running, rather than assuming it completed successfully. It matters because without this verification, a dump could finish while the underlying delivery was left open or in an inconsistent state, potentially leading to corrupted or incomplete data being treated as valid output. This extra safeguard helps catch that failure mode early, making the dump process more reliable and trustworthy.
+
+### 2026-12-22 · bad4770afac5 · direct commit · @Nestor Colt
+
+**Dump each inbox address in a step of its own and read a launch slot's reports with its rows**
+
+This change splits the inbox address dump into its own individual step rather than lumping it in with other processing, making it easier to track and diagnose issues with specific addresses. It also updates how a launch slot's reports are read so they now pull directly from their associated rows, improving accuracy and consistency when reviewing report data tied to each launch slot.
+
+### 2026-12-22 · d6fbab675054 · direct commit · @Nestor Colt
+
+**Fold the two changelog fragments of the landing into one**
+
+This change consolidates two separate changelog entries that both described the same landing-related update into a single, unified fragment. Rather than having duplicate or fragmented notes about the same change scattered across two files, everything is now combined into one clear entry. This keeps the changelog cleaner and easier to read, avoids redundancy, and ensures users reviewing release notes see one coherent description instead of two overlapping pieces covering the same underlying work.
+
+### 2026-12-22 · 5e815dbc1e82 · direct commit · @Nestor Colt
+
+**Read a hive's records without the direct get, and repeat the longer inbox tests on records in shares**
+
+This change updates how a hive's records are accessed internally, switching away from a direct get-based lookup to a safer retrieval path, which reduces the risk of errors when records are missing or structured differently than expected. It also extends the existing longer inbox test suite so the same scenarios are now run against records stored in shares, not just the primary hive, giving broader coverage and more confidence that shared records behave consistently with the main dataset.
+
+### 2026-12-22 · 5e3b8d7b6144 · direct commit · @Nestor Colt
+
+**Name the right a step lacks also when the refused message is in the middle of it**
+
+This fix corrects how missing permission names are identified when a step is refused partway through its execution rather than right at the start. Previously, if the rejection message appeared in the middle of a step's output, the system failed to correctly name which right was lacking, making it harder to diagnose permission issues. Now the detection logic properly scans for the refusal regardless of its position, ensuring accurate and consistent error reporting so operators can quickly identify and resolve missing permissions without confusion.
+
+### 2026-12-22 · 064a2598c66f · direct commit · @Nestor Colt
+
+**Read one large listing at a time on a connection**
+
+This change ensures that only one large directory listing is processed at a time per connection, preventing multiple big requests from overlapping and competing for resources. Previously, simultaneous large listings could strain memory or bandwidth and cause inconsistent performance. By serializing these heavy operations per connection, the system behaves more predictably under load, reduces the risk of timeouts or resource exhaustion, and improves overall stability when clients request large directory contents.
+
+### 2026-12-22 · 39a147f7e390 · direct commit · @Nestor Colt
+
+**Read a range of a long value without the rest of it**
+
+This change adds support for reading just a subset of bits from a long value instead of requiring the entire value to be decoded. It matters because it avoids unnecessary processing when only a portion of the data is needed, improving efficiency for cases where callers only care about specific bit ranges within a larger long field, rather than parsing and discarding the full value every time.
+
+### 2026-12-22 · 0301f245dfda · direct commit · @Nestor Colt
+
+**Name the changelog fragment of the landing after its branch**
+
+This change simply renames the changelog fragment file to match the name of its originating branch, making it easier to trace which branch introduced a given changelog entry and keeping our change history organized. No functional code is affected—it's purely a housekeeping update to improve maintainability and consistency across changelog fragments, with no insertions or deletions beyond the rename itself.
+
+### 2026-12-22 · 3cfb6ddc7266 · direct commit · @Nestor Colt
+
+**Test a fenced row that changes while a restore replaces the document in pages**
+
+This change adds a test that verifies editing works correctly when a row is fenced (locked for concurrent editing) at the same time a restore operation swaps out the underlying document across its paginated storage. It matters because restores and live edits can overlap in real usage, and without this coverage we wouldn't catch regressions where a fenced row's protection is lost or corrupted when the document it belongs to is replaced mid-operation, which could lead to silent data loss or conflicting writes.
+
+### 2026-12-22 · 2c9edf5ee207 · direct commit · @Nestor Colt
+
+**Page the restore's scans and write exported keys through one function**
+
+This change updates the restore process so that scans are now paged in manageable batches instead of being pulled all at once, and exported keys are written through a single consolidated function rather than scattered logic. This reduces memory pressure and database load during large restores, and centralizing the key-writing logic makes the code easier to maintain, test, and reason about, lowering the risk of inconsistent or duplicated writes going forward.
+
+### 2026-12-22 · afff5e09f4ae · direct commit · @Nestor Colt
+
+**Restore a swarm in parts under a lease when its keys live in NATS records**
+
+This update changes how a swarm is restored when its keys are stored in NATS records rather than loaded directly: instead of recreating it all at once, the swarm is rebuilt incrementally, piece by piece, under a lease. This matters because it avoids holding everything in memory simultaneously and ties the restored state to lease-based lifecycle management, making recovery safer, more memory-efficient, and consistent with how other leased resources are handled in the system.
+
+### 2026-12-22 · e3954091fcae · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch that lands**
+
+This change renamed the changelog fragment file so its filename matches the branch that's actually landing, keeping the changelog history clear and traceable back to the correct source branch. It's a simple rename with no content changes, but it matters because mismatched fragment names can cause confusion later when reviewing release notes or tracing which branch introduced a given change.
+
+### 2026-12-22 · 8a3ed44a0bd8 · direct commit · @Nestor Colt
+
+**Keep the stores of the tests' NATS servers in memory**
+
+This change switches the NATS servers used in our test suite to run with in-memory storage instead of writing data to disk. It makes the test suite faster and avoids leaving behind leftover files or directories on disk after tests run, which previously could clutter the filesystem or cause flaky failures if cleanup didn't happen properly. Since tests don't need durability, memory-backed stores are a better fit and keep test runs cleaner and more reproducible across environments.
+
+### 2026-12-22 · 24c3e6ba12b3 · direct commit · @Nestor Colt
+
+**Compare the shown log of a failed NATS test server by its lines**
+
+This change updates how we verify the output of a failed NATS test server during testing. Instead of comparing the entire log as one block of text, we now compare it line by line. This makes test failures easier to diagnose, since differences show up per line rather than as one large mismatched string, and it reduces false failures caused by minor formatting or whitespace differences that don't affect the actual content.
+
+### 2026-12-22 · b6f56529d860 · direct commit · @Nestor Colt
+
+**Show a test NATS server's log when it fails to start and change a taken port once**
+
+This update improves the reliability of tests that rely on spinning up a temporary NATS server. When the test server fails to start, its log output is now captured and surfaced, making it far easier to diagnose the cause instead of guessing from a bare failure. Additionally, if the chosen port is already in use, the code now retries once with a different port rather than failing outright, reducing flaky test failures caused by port collisions in CI or local environments.
+
+### 2026-12-22 · 2d504297c6a4 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch that lands**
+
+This change simply renames the changelog fragment file so its name matches the branch that's actually landing the fix, with no content or logic changes involved—just a one-file rename affecting zero insertions and zero deletions. This matters for keeping our release notes tooling and history accurate and traceable, ensuring the fragment is correctly associated with the right branch when changelogs are compiled, avoiding confusion for anyone auditing what landed where.
+
+### 2026-12-22 · b37f7643f560 · direct commit · @Nestor Colt
+
+**Ask the running session for the hook in the test of the records limit**
+
+I updated the test that checks the records limit so it now retrieves the hook from the currently running session instead of relying on a separately referenced or stale hook instance. This ensures the test exercises the actual hook being used during execution, making it more accurate and reliable, and avoiding false positives or negatives that could arise from testing against a mismatched or outdated hook reference.
+
+### 2026-12-22 · ebe288091147 · direct commit · @Nestor Colt
+
+**Give the tests on NATS records 180 seconds each**
+
+I increased the timeout for the NATS record tests to 180 seconds each, since they were previously running without enough time allotted and risked being marked as failed or flaky due to slow network or processing conditions. This change touches six files, mostly adjusting test configuration and setup, ensuring these tests have a more realistic window to complete successfully. It matters because unreliable test timing can mask real issues or cause false failures, undermining confidence in our CI pipeline and slowing down development when tests need to be rerun unnecessarily.
+
+### 2026-12-22 · 8e047cbb1265 · direct commit · @Nestor Colt
+
+**Type the pinned limit and load the fake Redis only inside the limit tests**
+
+This change adds a type annotation to the pinned limit value so type checking stays accurate, and moves the fake Redis setup so it only loads within the limit-related tests rather than globally. This keeps test scope tighter and avoids unnecessarily initializing a fake Redis instance for tests that don't need it, improving clarity and reducing the chance of unrelated tests being affected by that setup.
+
+### 2026-12-22 · 70f7c98354d1 · direct commit · @Nestor Colt
+
+**Hold every session to the compact limit of its own swarm, running sessions included**
+
+This change ensures that session compaction limits are enforced per swarm, applying consistently to all sessions in that swarm, including ones already running rather than only newly started ones. Previously, running sessions could bypass their swarm's compact limit, allowing inconsistent memory or context usage across a swarm. Now every session, old or new, is held to the same limit, preventing runaway resource use and keeping behavior predictable and fair across the whole swarm regardless of when a session started.
+
 ## v2.17.1567 · 2026-12-22
 
 ### 2026-12-22 · d8af492609f9 · direct commit · @Nestor Colt
