@@ -1,0 +1,9 @@
+{
+  "id": "launch-endings-on-records",
+  "origin": "inventory",
+  "behaviour": "A refused launch is recorded as diagnostic until a real ending is recorded for its execution, whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.swarm.launch_endings.record_refusal, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_launch_endings_step_nats.py::test_a_refusal_stays_diagnostic_until_a_real_ending_is_recorded"
+  ]
+}
