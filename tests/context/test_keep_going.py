@@ -407,10 +407,10 @@ def test_a_handoff_order_is_read_before_a_checkpoint_that_fails(monkeypatch: pyt
 
 def test_windows_skips_the_order_and_a_failure_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
     logged = Mock()
-    monkeypatch.setattr(hook_manager, "log", logged)
+    monkeypatch.setattr("hooks.common.log", logged)
     monkeypatch.setattr(keep_going, "notice", Mock(side_effect=RuntimeError("boom")))
-    hook_manager._keep_going({"session_id": SID, "prompt": "keep going"}, True)
+    keep_going.tell({"session_id": SID, "prompt": "keep going"}, True)
     logged.assert_called_once_with("keep going failed", {"error": "boom"})
-    monkeypatch.setattr(hook_manager.sys, "platform", "win32")
-    hook_manager._keep_going({"session_id": SID, "prompt": "keep going"}, True)
+    monkeypatch.setattr(keep_going.sys, "platform", "win32")
+    keep_going.tell({"session_id": SID, "prompt": "keep going"}, True)
     logged.assert_called_once()

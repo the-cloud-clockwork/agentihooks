@@ -4,9 +4,11 @@ Only his own words in the master pane count, the last phrase of a message wins, 
 """
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
+from hooks import common
 from hooks.context import master_coding
 
 HAND = r"(?:hand[\s-]?(?:off|of|over)|handoof|hanoff|hanov)"
@@ -126,3 +128,15 @@ def notice(payload: dict[str, Any], typed: bool) -> str:
         _path(session_id).unlink(missing_ok=True)
         return ordered(slug_for(session_id))
     return ""
+
+
+def tell(payload: dict[str, Any], typed: bool) -> None:
+    """Show a master what its typed order did; a failure is logged and never ends the prompt hook."""
+    if sys.platform == "win32":
+        return
+    try:
+        text = notice(payload, typed)
+        if text:
+            common.inject_context(text, also_log=False, skip_compression=True, kind="alert")
+    except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
+        common.log("keep going failed", {"error": str(e)})
