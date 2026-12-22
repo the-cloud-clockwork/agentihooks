@@ -69,10 +69,11 @@ def _grant(operation: str, redis: "Redis", value: str, redis_url: str, signer: "
 def _granted(operation: str, redis: "Redis", value: str, redis_url: str, signer: "Signer | None") -> dict:
     if signer is None:
         return getattr(auth, operation)(redis, value, redis_url)
-    from scripts.hive import nats_grant
+    from scripts.hive import bus_revocations, nats_grant
 
     if member := auth.member_of(redis, value):
         nats_grant.require_listed(signer, member)
+    bus_revocations.issued(redis)
     grant = getattr(auth, operation)(redis, value, redis_url)
     swarms = nats_grant.require_listed(signer, grant["id"])
     master = grant["id"] in auth.masters(redis)

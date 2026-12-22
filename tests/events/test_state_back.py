@@ -1,6 +1,7 @@
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from secrets import token_hex
 from typing import Any
 
 import pytest
@@ -239,6 +240,35 @@ def test_a_redis_value_nats_no_longer_keeps_is_kept_and_so_is_a_release_made_on_
     assert state_back.merged("routing", "settings", b"{}", b'{"a": 1}', past) == b'{"a": 1}'
     assert state_back.merged("routing", "settings", b'{"b": 1}', b'{"a": 1}', past) is None
     assert state_back.merged("names", "code-of.a", b"", b'"c0ffee"', past) is None
+
+
+@pytest.mark.feature("fleet-state-back")
+def test_a_compressed_older_value_is_recognised_and_a_paged_one_is_kept_and_reported(
+    redis: Any, live: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older = {
+        "name.packed": json.dumps("a" * 2_000_000).encode(),
+        "name.paged": json.dumps(token_hex(1_500_000)).encode(),
+    }
+    for key, value in older.items():
+        RedisStateStore(redis, "names").create(key, value)
+        live["names"].create(key, value)
+        _put(live["names"], key, b'"newer"')
+
+    assert state_back.run("names", True, redis, target, SWITCHED) == 1
+
+    assert "wrote 1 of 1 keys (0 new, 0 counters), kept 1 changed on Redis alone" in capsys.readouterr().out
+    found = _redis(redis, "names")
+    assert found["name.packed"] == b'"newer"'
+    assert found["name.paged"] == older["name.paged"]
+
+
+@pytest.mark.feature("fleet-state-back")
+def test_a_malformed_switch_list_is_refused_with_its_reason(
+    redis: Any, live: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert state_back.run("names", True, redis, target, {state.BUS_BUCKETS_ENV: "names,fencing"}) == 2
+    assert "state-copy: refused AGENTIHOOKS_STATE_BUS_BUCKETS cannot list fencing" in capsys.readouterr().err
 
 
 @pytest.mark.feature("fleet-state-back")

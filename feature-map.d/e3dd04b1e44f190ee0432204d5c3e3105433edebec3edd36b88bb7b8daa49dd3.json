@@ -1,0 +1,19 @@
+{
+  "id": "hive-bus-revocation-confirmed",
+  "origin": "inventory",
+  "behaviour": "agentihooks hive revoke and hive remove exit 0 only once the member's Redis login and its NATS credential are both ended. On a swarm that uses the bus (AGENTIHOOKS_BUS=nats in the shell, a signer, or a Redis record that a bus credential was issued or revoked), whoever ends a member first lists it as unsent under its id and name, and only a push NATS confirmed clears it; a shell without a signer still ends the Redis login, names the id and exits 1. A rerun by id or by name finds an unsent member after its record is gone, and ending a hive also ends older unsent members of its name. hive revoke takes an id or the name of one member and refuses a name two members hold. A member's bus user is revoked for good, so a refresh during the revocation gets no credential that survives; the root hive's only up to that second, since its id is used again. Pushes run one at a time behind a Redis lock, so none drops another's revocation. A member ended through hive invite is listed the same way and the invite says so.",
+  "seam": "scripts.hive.bus_revocations; scripts.hive.nats_grant retire, revoke; scripts.hive.auth revoke, recorded_name; scripts.hive.remove resolve, revoke; agentihooks hive revoke and remove",
+  "tests": [
+    "tests/hive/test_bus_revocations.py::test_a_revocation_exits_zero_only_once_the_redis_login_and_the_nats_credential_are_both_ended",
+    "tests/hive/test_bus_revocations.py::test_a_refresh_between_the_push_and_the_end_of_the_member_gets_no_credential_that_survives",
+    "tests/hive/test_bus_revocations.py::test_two_revocations_at_once_never_drop_one_another",
+    "tests/hive/test_bus_revocations.py::test_a_redis_error_while_the_bus_revocation_is_sent_still_ends_the_redis_login",
+    "tests/hive/test_bus_revocations.py::test_removing_a_hive_by_name_also_ends_an_older_member_of_that_name_nats_never_confirmed",
+    "tests/hive/test_bus_revocations.py::test_ending_a_long_gone_member_by_id_leaves_the_live_member_of_its_name_alone",
+    "tests/hive/test_bus_revocations.py::test_a_revocation_through_invite_is_listed_as_unsent_until_hive_revoke_ends_it",
+    "tests/hive/test_bus_revocations.py::test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse",
+    "tests/hive/test_bus_revocations.py::test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_release_count_too",
+    "tests/hive/test_bus_revocations.py::test_a_name_two_members_hold_is_refused_and_an_unknown_one_ends_nothing",
+    "tests/hive/test_bus_revocations.py::test_the_root_hive_gets_a_working_credential_again_after_its_own_was_revoked"
+  ]
+}

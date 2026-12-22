@@ -143,7 +143,7 @@ def run(store: str, apply: bool, redis: Any, target: NatsTarget, environ: Mappin
             if apply and bucket not in state.bus_buckets(environ):
                 raise Refused(f"{bucket}: {state.BUS_BUCKETS_ENV} does not list it, so Redis is its current copy")
             clean, line = back(bucket, redis, target, apply)
-        except (Refused, Unreadable) as refusal:
+        except (Refused, Unreadable, ValueError) as refusal:
             print(f"state-copy: refused {refusal}", file=sys.stderr)
             status = 2
             continue

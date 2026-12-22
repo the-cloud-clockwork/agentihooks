@@ -9,6 +9,8 @@
     "tests/events/test_state_back.py::test_a_key_redis_moved_while_the_copy_ran_is_left_alone_and_reported",
     "tests/events/test_state_back.py::test_an_apply_needs_the_store_on_the_switch_list_and_one_refused_store_does_not_stop_the_rest",
     "tests/events/test_state_back.py::test_a_redis_value_nats_no_longer_keeps_is_kept_and_so_is_a_release_made_on_redis",
+    "tests/events/test_state_back.py::test_a_compressed_older_value_is_recognised_and_a_paged_one_is_kept_and_reported",
+    "tests/events/test_state_back.py::test_a_malformed_switch_list_is_refused_with_its_reason",
     "tests/events/test_state_back.py::test_only_the_five_live_stores_are_copied_back_and_logins_and_hive_records_are_refused",
     "tests/events/test_state_back.py::test_the_command_counts_by_default_and_writes_only_with_apply",
     "tests/events/test_state_back.py::test_an_apply_that_is_interrupted_has_raised_the_counters_first"
