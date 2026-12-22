@@ -9,9 +9,9 @@ import pytest
 
 from scripts.swarm import held_key
 from tests.events.nats_server import running
-from tests.inbox.records_backend import hold, opened
+from tests.inbox.records_backend import hold, opened, shares
 
-FILES = ("tests/swarm/test_controller_replica.py", "tests/test_swarm_v2_executions_api.py")
+FILES = (*shares("tests/swarm/test_controller_replica.py", 2), *shares("tests/test_swarm_v2_executions_api.py", 5))
 REPLACES_THE_SCRIPT = (
     "tests/test_swarm_v2_executions_api.py::test_a_failed_lock_release_keeps_the_committed_heartbeat",
 )

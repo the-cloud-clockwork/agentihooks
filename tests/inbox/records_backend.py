@@ -19,6 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 URL_ENV = "AGENTIHOOKS_TEST_RECORDS_URL"
 STORED_ENV = "AGENTIHOOKS_TEST_RECORDS_STORED"
+SHARE_ENV = "AGENTIHOOKS_TEST_RECORDS_SHARE"
 URL, STORED = (os.environ.get(name, "") for name in (URL_ENV, STORED_ENV))
 _numbers = itertools.count()
 _buses: list[Any] = []
@@ -51,11 +52,24 @@ def opened(url: str, name: str) -> Iterator[Any]:
         bus.close()
 
 
+def shares(name: str, count: int) -> list[str]:
+    """The test file name as count shares for hold, each of every count-th test, so that none runs for long."""
+    return [f"{name}@{number}/{count}" for number in range(1, count + 1)]
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if share := os.environ.get(SHARE_ENV):
+        number, count = map(int, share.split("/"))
+        items[:] = items[number - 1 :: count]
+
+
 def hold(url: str, name: str, stored: Path, left_out: Iterable[str] = ()) -> None:
-    """Run the test file name again with its keys in records at url, without the tests in left_out."""
+    """Run the test file name, or one of its shares, again with its keys in records at url, without the tests in
+    left_out."""
+    name, _, share = name.partition("@")
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--tb=short"]
     command += ["-p", "tests.inbox.records_backend", name, *(f"--deselect={test}" for test in left_out)]
-    environ = {**os.environ, URL_ENV: url, STORED_ENV: str(stored)}
+    environ = {**os.environ, URL_ENV: url, STORED_ENV: str(stored), SHARE_ENV: share}
     found = subprocess.run(command, cwd=ROOT, env=environ, capture_output=True, text=True)
     print(found.stdout[-12000:], found.stderr[-2000:])
     assert found.returncode == 0
