@@ -164,7 +164,7 @@ def _decode(value: bytes) -> dict[str, Any]:
 
 
 def _port(store: Any) -> RedisRecords:
-    return RedisRecords(store.redis, touched=_states(store).watch_key)
+    return RedisRecords(store.redis)
 
 
 def _migrated(store: Any, slug: str) -> RedisRecords | None:
