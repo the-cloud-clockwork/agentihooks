@@ -52,11 +52,11 @@ def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int, f
     assert "=" not in text
     assert text.lower().count("split") == text.lower().count("never split") == 1
     assert text == (
-        "Delivery requirements: related work goes to dev, no pull request, "
+        "Delivery requirements: one complete pull request for related work, "
         f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
         "without padding, never split. Fold siblings before claim with fenced ownership. "
         "Small deliveries need checked isolation or outage evidence. "
-        "Above the cap, send the master the count. Deliver the source root fix."
+        "Above the cap, send the count to the master. Deliver the source root fix."
     )
 
 

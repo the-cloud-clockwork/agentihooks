@@ -4,7 +4,7 @@
 
 ### Changed
 
-- The local test guard's refusal and the delivery line every session starts with now send work straight to dev after the branch's Proofs runs, with no pull request.
+- The local test guard's refusal now sends an agent to a Proofs run on its pushed branch, with no pull request.
 - A new master is told that what the previous master told the operator is its own word: it carries on from it and tells him when a check breaks it. Working decisions stay claims to verify.
 
 ### Fixed
