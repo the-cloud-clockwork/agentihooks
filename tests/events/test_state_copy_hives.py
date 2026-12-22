@@ -145,12 +145,14 @@ def test_a_login_revoked_or_rotated_on_the_bus_before_a_way_back_is_not_revived_
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
     switched(LOGINS)
     store = hive_state.credentials(redis, auth.PREFIX)
-    accepted = {
-        "agent": lambda: auth.agent_member(redis, agent, "rig", "ci"),
-        "controller": lambda: auth.controller(redis, controller),
-        "ledger": lambda: auth.ledger_member(redis, credential),
-        "service": lambda: auth.controller(redis, service),
-    }[kind]
+
+    def accepted() -> bool:
+        if kind == "agent":
+            return auth.agent_member(redis, agent, "rig", "ci") is not None
+        if kind == "ledger":
+            return auth.ledger_member(redis, credential) is not None
+        return auth.controller(redis, controller if kind == "controller" else service)
+
     assert accepted()
     if kind == "agent":
         agent_key = auth._agent_key(MEMBER, "rig", "ci")  # pyright: ignore[reportPrivateUsage]
