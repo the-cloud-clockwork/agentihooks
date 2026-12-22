@@ -222,9 +222,9 @@ def test_the_gc_slot_starts_one_detached_sweep_per_delivery(monkeypatch):
         "stderr": subprocess.DEVNULL,
         "start_new_session": True,
     }
-    timer.sweep(event, "delivery-2", state)
+    timer.sweep(*pending(state, json.dumps(payload)), state)
     assert started.call_count == 2
-    timer.sweep(event, "delivery-1", state)
+    timer.sweep(event, delivery, state)
     assert started.call_count == 2
 
 
@@ -237,7 +237,8 @@ def test_the_sweep_is_time_limited_and_idle_where_the_tools_exist(monkeypatch):
     monkeypatch.setattr(timer.subprocess, "Popen", started)
     monkeypatch.setattr(timer.shutil, "which", {"timeout": "/usr/bin/timeout", "ionice": "/usr/bin/ionice"}.get)
     payload = {"python": "/venv/bin/python", "root": "/opt/agentihooks", "home": "/srv/ah"}
-    timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(fakeredis.FakeRedis(), "scheduler"))
+    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    timer.sweep(*pending(state, json.dumps(payload)), state)
     assert started.call_args.args[0] == [
         "timeout",
         "3600",
@@ -264,10 +265,8 @@ def test_a_sweep_that_cannot_start_never_crashes_the_runner(monkeypatch):
     monkeypatch.setattr("hooks.common.log", logged)
     monkeypatch.setattr(timer.subprocess, "Popen", Mock(side_effect=FileNotFoundError("nice")))
     payload = {"python": "/gone/python", "root": "/opt/agentihooks", "home": "/srv/ah"}
-    assert (
-        timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(fakeredis.FakeRedis(), "scheduler"))
-        is None
-    )
+    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    assert timer.sweep(*pending(state, json.dumps(payload)), state) is None
     logged.assert_called_once_with("lifecycle sweep failed to start", {"error": "nice"})
 
 

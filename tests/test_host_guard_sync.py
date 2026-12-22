@@ -500,11 +500,8 @@ def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
 
     monkeypatch.setattr(sync.subprocess, "Popen", refuse)
     monkeypatch.setattr(common, "log", lambda message, data: logged.append((message, data)))
-    sync.tick(
-        {"payload": json.dumps({"script": "/g.sh"})},
-        "one",
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"),
-    )
+    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    sync.tick(*pending(state, json.dumps({"script": "/g.sh"})), state)
     assert started == [["/g.sh"]]
     assert logged == [("host guard failed to start", {"error": "denied"})]
 

@@ -536,7 +536,8 @@ def test_a_sweep_that_cannot_start_never_crashes_the_runner(monkeypatch):
     import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
-    assert reinstall.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(redis, "scheduler")) is None
+    state = RedisStateStore(redis, "scheduler")
+    assert reinstall.sweep(*pending(state, json.dumps(payload)), state) is None
     logged.assert_called_once_with("fleet reinstall sweep failed to start", {"error": "nice"})
 
 
