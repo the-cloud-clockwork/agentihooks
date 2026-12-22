@@ -36,8 +36,8 @@ def confirm(client: Any, monkeypatch: pytest.MonkeyPatch, timeout_s: float = 0.2
     asyncio.run(account_push._confirmed_by_all(client, "a.b.c", timeout_s))
 
 
-THREE = [ping("one", active_servers=3), ping("two", active_servers=3), ping("three", active_servers=3)]
-LED = [ping("one", **cluster_of(3, "one", ("two", "three"))), ping("two", **cluster_of(3))]
+THREE: list[Told] = [ping("one", active_servers=3), ping("two", active_servers=3), ping("three", active_servers=3)]
+LED: list[Told] = [ping("one", **cluster_of(3, "one", ("two", "three"))), ping("two", **cluster_of(3))]
 
 
 @pytest.mark.feature("account-update-waits-for-every-server")
