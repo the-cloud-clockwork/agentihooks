@@ -1,6 +1,8 @@
 import json
 import shlex
 import time
+from collections.abc import Iterable, Iterator
+from itertools import batched
 from typing import Any
 from uuid import uuid4
 
@@ -8,6 +10,7 @@ from hooks.context.master_coding import MASTER_TASK
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 LAUNCH_FAILED = "Launch failed"
+PAGE = 100
 
 
 def now_ms() -> int:
@@ -36,8 +39,100 @@ def record(store, slug: str, agent, reason: str, text: str, at: int, avoid_harne
     }
     if avoid_harness:
         row["avoid_harness"] = avoid_harness
-    store.redis.hset(store.key(slug, "transfers"), row["id"], json.dumps(row))
+    with store.redis.pipeline() as pipe:
+        _write(pipe, store, slug, row)
+        pipe.execute()
     return row
+
+
+def _index(store: RedisStore, slug: str, part: str) -> str:
+    """The key of one index of the swarm's transfers; it ends as the transfers key does, which a worker may write."""
+    return store.key(slug, part, "transfers")
+
+
+def _write(pipe: Any, store: RedisStore, slug: str, row: dict[str, Any], seat: str = "") -> None:
+    """Writes the row with its place in every index; seat is the one it leaves."""
+    pipe.hset(store.key(slug, "transfers"), row["id"], json.dumps(row))
+    if seat and seat != row["seat"]:
+        pipe.zrem(_index(store, slug, f"seat:{seat}"), row["id"])
+    pipe.srem(_index(store, slug, "unbound"), row["id"])
+    _place(pipe, store, slug, row)
+
+
+def _place(pipe: Any, store: RedisStore, slug: str, row: dict[str, Any]) -> None:
+    for part in ("at", f"task:{row.get('task', '')}", f"seat:{row['seat']}"):
+        pipe.zadd(_index(store, slug, part), {row["id"]: row["at"]})
+    pipe.sadd(_index(store, slug, "seats"), row["seat"])
+    if _is_unbound(row):
+        pipe.sadd(_index(store, slug, "unbound"), row["id"])
+
+
+def _is_unbound(row: dict[str, Any]) -> bool:
+    return bool(row["successor"]) and row["binding"]["state"] != "live"
+
+
+def _indexed(store: RedisStore, slug: str) -> None:
+    """Places the rows no index lists yet, which a writer of an older release added."""
+    redis: Any = store.redis
+    key, listed = store.key(slug, "transfers"), _index(store, slug, "at")
+    if redis.hlen(key) == redis.zcard(listed):
+        return
+    known = set(redis.zrange(listed, 0, -1))
+    for page in batched([row for row in redis.hkeys(key) if row not in known], PAGE):
+        with redis.pipeline() as pipe:
+            for row in _rows(store, slug, page):
+                _place(pipe, store, slug, row)
+            pipe.execute()
+
+
+def _rows(store: RedisStore, slug: str, ids: Iterable[str]) -> list[dict[str, Any]]:
+    wanted = list(ids)
+    redis: Any = store.redis
+    found = redis.hmget(store.key(slug, "transfers"), wanted) if wanted else []
+    return [json.loads(raw) for raw in found if raw]
+
+
+def _ordered(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda row: (row["at"], row["id"]))
+
+
+def recent(store: RedisStore, slug: str, count: int) -> list[dict[str, Any]]:
+    """The newest count transfers, oldest first."""
+    _indexed(store, slug)
+    redis: Any = store.redis
+    return _ordered(_rows(store, slug, redis.zrange(_index(store, slug, "at"), -count, -1)))
+
+
+def since(store: RedisStore, slug: str, at: int) -> list[dict[str, Any]]:
+    _indexed(store, slug)
+    redis: Any = store.redis
+    return _ordered(_rows(store, slug, redis.zrangebyscore(_index(store, slug, "at"), at, "+inf")))
+
+
+def latest_by_seat(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    """The newest transfer of each seat, oldest first."""
+    _indexed(store, slug)
+    redis: Any = store.redis
+    with redis.pipeline(transaction=False) as pipe:
+        for seat in sorted(redis.smembers(_index(store, slug, "seats"))):
+            pipe.zrange(_index(store, slug, f"seat:{seat}"), -1, -1)
+        return _ordered(_rows(store, slug, (row for found in pipe.execute() for row in found)))
+
+
+def _of_task(store: RedisStore, slug: str, task: str) -> Iterator[dict[str, Any]]:
+    """The task's transfers, newest first, read a page at a time."""
+    _indexed(store, slug)
+    redis: Any = store.redis
+    for page in batched(redis.zrevrange(_index(store, slug, f"task:{task}"), 0, -1), PAGE):
+        yield from reversed(_ordered(_rows(store, slug, page)))
+
+
+def _unbound(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    """The transfers a successor took whose binding is not live, but those observe dropped."""
+    _indexed(store, slug)
+    redis: Any = store.redis
+    rows = _rows(store, slug, redis.smembers(_index(store, slug, "unbound")))
+    return _ordered(row for row in rows if _is_unbound(row))
 
 
 def list_transfers(store, slug: str) -> list[dict]:
@@ -46,12 +141,11 @@ def list_transfers(store, slug: str) -> list[dict]:
 
 
 def last_handoff(store, slug: str, task: str) -> str:
-    return next((r["handoff"] for r in reversed(list_transfers(store, slug)) if r["task"] == task and r["handoff"]), "")
+    return next((row["handoff"] for row in _of_task(store, slug, task) if row["handoff"]), "")
 
 
 def latest_for_seat(store: RedisStore, slug: str, task: str, seat: str) -> dict[str, Any] | None:
-    rows: list[dict[str, Any]] = list_transfers(store, slug)
-    return next((row for row in reversed(rows) if row["task"] == task and row["seat"] == seat), None)
+    return next((row for row in _of_task(store, slug, task) if row["seat"] == seat), None)
 
 
 def get(store, slug: str, transfer: str) -> dict:
@@ -71,9 +165,10 @@ def _change(store, slug, transfer, change, seat=""):
             if seat:
                 pipe.watch(store.seats.key(seat))
             row = get(store, slug, transfer)
+            held = row["seat"]
             change(row)
             pipe.multi()
-            pipe.hset(key, transfer, json.dumps(row))
+            _write(pipe, store, slug, row, held)
             pipe.execute()
             return row
         except WatchError as exc:
@@ -81,20 +176,18 @@ def _change(store, slug, transfer, change, seat=""):
 
 
 def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> dict[str, Any] | None:
-    rows: list[dict[str, Any]]
     if seat:
-        current = latest_for_seat(store, slug, agent.task, seat)
-        rows = [current] if current and not current["successor"] else []
+        found = latest_for_seat(store, slug, agent.task, seat)
     else:
-        rows = [r for r in list_transfers(store, slug) if r["task"] == agent.task and not r["successor"]]
-    if not rows:
+        found = next((row for row in _of_task(store, slug, agent.task) if not row["successor"]), None)
+    if found is None or found["successor"]:
         return None
     occupancy = store.seats.occupant(agent.seat)
 
     def change(row: dict[str, Any]) -> None:
         row.update(successor=agent.name, seat=agent.seat, generation=occupancy.generation, attached_at=now_ms())
 
-    return _change(store, slug, rows[-1]["id"], change)
+    return _change(store, slug, found["id"], change)
 
 
 def fresh(store, slug: str, transfer: str, at: int) -> dict:
@@ -106,8 +199,8 @@ def fresh(store, slug: str, transfer: str, at: int) -> dict:
 
 
 def failed(store: RedisStore, slug: str, agent: AgentRecord, reason: str = LAUNCH_FAILED) -> None:
-    for row in list_transfers(store, slug):
-        if row["successor"] != agent.name or row["binding"]["state"] == "live":
+    for row in _unbound(store, slug):
+        if row["successor"] != agent.name:
             continue
         at = now_ms()
 
@@ -124,13 +217,15 @@ def failed(store: RedisStore, slug: str, agent: AgentRecord, reason: str = LAUNC
             "binding": {"state": "pending"},
             "retry_of": row["id"],
         }
-        store.redis.hset(store.key(slug, "transfers"), retry["id"], json.dumps(retry))
+        with store.redis.pipeline() as pipe:
+            _write(pipe, store, slug, retry)
+            pipe.execute()
 
 
 def detach(store, slug: str, agent) -> None:
     """A spawn that waits on capacity hands its transfer back to the next spawn, recording no failed binding."""
-    for row in list_transfers(store, slug):
-        if row["successor"] != agent.name or row["binding"]["state"] == "live":
+    for row in _unbound(store, slug):
+        if row["successor"] != agent.name:
             continue
 
         def change(current):
@@ -145,12 +240,15 @@ def observe(store: RedisStore, slug: str, live: set[str]) -> None:
     agents = {agent.name: agent for agent in store.agents(slug)}
     unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
     hives = reports.Reports(store.redis)
-    rows = [
-        row
-        for row in list_transfers(store, slug)
-        if row["successor"] and row["binding"]["state"] != "live" and row["successor"] not in unlaunched
-    ]
+    rows = [row for row in _unbound(store, slug) if row["successor"] not in unlaunched]
     occupants = store.seats.occupants(row["seat"] for row in rows)
+    past = [
+        row["id"]
+        for row in rows
+        if row["successor"] not in agents and row.get("generation", 0) < occupants[row["seat"]].generation
+    ]
+    if past:
+        store.redis.srem(_index(store, slug, "unbound"), *past)
     for row in rows:
         occupancy = occupants[row["seat"]]
         if occupancy.occupant != row["successor"] or occupancy.generation != row["generation"]:

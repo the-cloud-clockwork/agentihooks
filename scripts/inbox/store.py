@@ -16,13 +16,14 @@ from typing import Any
 
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
-from scripts.swarm.naming import NameRegistry
+from scripts.swarm.naming import NameRegistry, legacy_slug, parse
 from scripts.ttl import DEFAULT_TTL_MS
 
 PREFIX = f"{ROOT}:inbox"
 NOTIFY = f"{PREFIX}:notify"
 MOVE_ATTEMPTS = 3
 SETTLED_EXITS = "exits-settled"
+REOPENED_EXITS = "exits-reopened"
 # The swarm Redis over TLS closes connections mid pipeline on reads of a thousand item rows or more.
 ROW_BATCH = 500
 RAMP_ROWS = 50
@@ -286,7 +287,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(item))
             pipe.zadd(self.key("address", address), {item.id: at})
             pipe.zadd(self.key("open", address), {item.id: at})
-            pipe.srem(self.key(SETTLED_EXITS), address)
+            self._reopen_exit(pipe, address)
             pipe.incr(self.key("open-size", address))
             if masters:
                 self.pool.stage_add(pipe, item)
@@ -432,14 +433,29 @@ class InboxStore:
         """Gone agents whose exit this world settled, with no mail opened at any of them since."""
         return set(self.redis.smembers(self.key(SETTLED_EXITS)))
 
-    def mark_exits_settled(self, names: list[str]) -> None:
-        """Mark names settled, then clear the mark of any not quiet: mail that opens after the mark clears it too."""
+    def _reopen_exit(self, pipe: Any, address: str) -> None:
+        """Mail opens at address: an agent's exit there is unsettled again, and the exits sweep reads which."""
+        pipe.srem(self.key(SETTLED_EXITS), address)
+        if parse(address) or legacy_slug(address):
+            pipe.sadd(self.key(REOPENED_EXITS), address)
+
+    def reopened_exits(self) -> set[str]:
+        """Agents mail opened at since a sweep last took them."""
+        return set(self.redis.smembers(self.key(REOPENED_EXITS)))
+
+    def take_reopened(self, names: list[str]) -> None:
+        self.redis.srem(self.key(REOPENED_EXITS), *names)
+
+    def mark_exits_settled(self, names: list[str]) -> set[str]:
+        """Mark names settled, then clear the mark of any not quiet: mail that opens after the mark clears it too.
+        Returns the names that stay marked."""
         if not names:
-            return
+            return set()
         self.redis.sadd(self.key(SETTLED_EXITS), *names)
         reached = set(names) - self.quiet(names)
         if reached:
             self.redis.srem(self.key(SETTLED_EXITS), *reached)
+        return set(names) - reached
 
     def _open_ids(self, address):
         from redis.exceptions import WatchError
@@ -882,7 +898,7 @@ class InboxStore:
         dest.stage_keep(pipe, moved.id, moved.address)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
         pipe.zadd(dest.key("open", moved.address), {item.id: item.created_at})
-        pipe.srem(dest.key(SETTLED_EXITS), moved.address)
+        dest._reopen_exit(pipe, moved.address)
         pipe.incr(dest.key("open-size", moved.address))
         pipe.zadd(dest.key("pending", moved.address), {item.id: item.created_at})
         pipe.sadd(dest.key("waiting"), moved.address)
@@ -932,7 +948,7 @@ class InboxStore:
             target.stage_keep(pipe, moved.id, moved.address)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
-            pipe.srem(target.key(SETTLED_EXITS), item.address)
+            target._reopen_exit(pipe, item.address)
             pipe.incr(target.key("open-size", item.address))
             pipe.zadd(target.key("pending", item.address), {item_id: item.created_at})
             pipe.sadd(target.key("waiting"), item.address)
@@ -947,7 +963,7 @@ class InboxStore:
         pipe.zrem(self.key("address", item.address), item.id)
         pipe.zadd(self.key("address", address), {item.id: item.created_at})
         pipe.zadd(self.key("open", address), {item.id: item.created_at})
-        pipe.srem(self.key(SETTLED_EXITS), address)
+        self._reopen_exit(pipe, address)
         if address != item.address:
             pipe.zrem(self.key("open", item.address), item.id)
             pipe.decr(self.key("open-size", item.address))
@@ -1136,7 +1152,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(moved))
             pipe.hdel(key, f"reply:{answer.sender}")
             pipe.zadd(self.key("open", item.address), {item.id: item.created_at})
-            pipe.srem(self.key(SETTLED_EXITS), item.address)
+            self._reopen_exit(pipe, item.address)
             pipe.rpush(self.key("history", item.id), _entry("read", by, reason, moved.updated_at))
             self.stage_keep(pipe, moved.id, moved.address)
             pipe.publish(NOTIFY, item.address)

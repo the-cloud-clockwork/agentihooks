@@ -59,5 +59,5 @@ def publish(
 ) -> None:
     """Mirror the ledger workspace and publish the status report, reusing the pass's ``found`` health findings."""
     ledger_workspace.mirror(store, slug, ledger)
-    report = status_report(store, slug, ledger, None, view, found)
+    report = status_report(store, slug, ledger, None, view, found, commands.TRANSFERS_PUBLISHED)
     commands.publish(store, slug, report, ledger_workspace.published(store, slug, ledger))

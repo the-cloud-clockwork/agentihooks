@@ -5,7 +5,16 @@ from scripts.swarm import fencing, lease
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_v2.herdr.upkeep import Attempt, Upkeep
 from scripts.swarm_v2.kubernetes.terminal import HostKeys
-from scripts.swarm_v2.kubernetes.watch import BACKEND, CLASSES, Plan, Pod, PodView, Reconciler, owner_for
+from scripts.swarm_v2.kubernetes.watch import (
+    BACKEND,
+    CLASSES,
+    EXECUTION_LABEL,
+    Plan,
+    Pod,
+    PodView,
+    Reconciler,
+    owner_for,
+)
 from scripts.swarm_v2.operator_auth import OPERATOR
 from scripts.swarm_v2.reconciliation.accounts import AccountReconciler, Finding, exit_source
 from scripts.swarm_v2.runtime.observe import Observer, Signal
@@ -149,8 +158,10 @@ class Controller:
         journals = {
             agent.execution_id for agent in occupants if agent.runtime_backend == BACKEND and agent.state != ENDED
         }
-        records = {agent.execution_id for agent in self.store.execution_registry.records(self.slug)}
-        plan = self.reconciler.plan(journals, self.pods.sync().pods(), records - journals)
+        pods = self.pods.sync().pods()
+        labelled = {pod.labels.get(EXECUTION_LABEL, "") for pod in pods} - journals - {""}
+        superseded = {key for key in labelled if self.store.execution_or_none(self.slug, key) is not None}
+        plan = self.reconciler.plan(journals, pods, superseded)
         for pod in plan.delete:
             self._delete_orphan(pod)
         self._authority()
