@@ -188,6 +188,16 @@ def test_the_session_start_and_stop_hooks_run_the_check(
 
 
 @pytest.mark.feature("master-login-expiry-warning")
+def test_a_stop_keeps_the_recovery_copy_of_the_login_even_when_the_check_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    copy = Mock()
+    monkeypatch.setattr(login, "checkpoint", copy)
+    monkeypatch.setattr(login_warning_kick, "kick", Mock(side_effect=ValueError("unforeseen")))
+    with pytest.raises(ValueError, match="unforeseen"):
+        login_warning_kick.stop()
+    copy.assert_called_once_with(os.environ)
+
+
+@pytest.mark.feature("master-login-expiry-warning")
 def test_a_check_that_fails_in_any_way_leaves_the_session_start_going(monkeypatch: pytest.MonkeyPatch) -> None:
     kick = Mock(side_effect=ValueError("unforeseen"))
     monkeypatch.setattr(login_warning_kick, "kick", kick)

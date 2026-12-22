@@ -316,9 +316,10 @@ def on_session_start(payload: dict) -> None:
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick
-        from hooks.lifecycle.start_kicks import kick as start_kicks
 
         deps_kick()
+        from hooks.lifecycle.start_kicks import kick as start_kicks
+
         start_kicks()
     except Exception as e:
         log("start kicks failed", {"error": str(e)})

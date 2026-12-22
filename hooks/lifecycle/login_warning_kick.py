@@ -41,8 +41,8 @@ def kick(start: bool) -> bool:
 
 
 def stop() -> None:
-    """Start the daily check, then keep the recovery copy of the login this session runs on."""
+    """Keep the recovery copy of the login this session runs on, then start the daily check."""
     from scripts import master_claude_login
 
-    kick(start=False)
     master_claude_login.checkpoint(os.environ)
+    kick(start=False)
