@@ -488,6 +488,10 @@ def test_the_command_creates_the_missing_buckets_once_with_their_ages(
     aged, kept = _config(environ, AGED), _config(environ, KEPT)
     assert (aged.max_age, aged.max_msgs_per_subject, aged.max_bytes) == (604800, 1, 1 << 29)
     assert (kept.max_age or 0, kept.max_msgs_per_subject, kept.max_bytes) == (0, 1, 1 << 27)
+    for bucket, config in ((AGED, aged), (KEPT, kept)):
+        assert (config.subjects, config.num_replicas) == ([f"$KV.{bucket}.>"], 1)
+        assert (config.deny_delete, bool(config.allow_rollup_hdrs), bool(config.allow_direct)) == (True, False, False)
+        assert config.discard == "new"
     assert cli.main(["verdict-buckets"], environ) == 0
     assert capsys.readouterr().out == f"{AGED}: exists\n{KEPT}: exists\n"
     assert cli.main(["verdict-buckets", "--apply"], environ) == 2
@@ -516,6 +520,28 @@ def test_an_entry_leaves_its_bucket_at_its_age_and_the_next_put_indexes_it_again
     assert found.get("test", aged.key) == aged
 
 
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_write_cannot_empty_a_verdict_bucket_through_a_rollup(url: str, tmp_path: Path) -> None:
+    from nats.js.errors import APIError
+
+    environ = _environ(url)
+    verdict_bus.buckets(environ)
+    found = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path / "objects"))
+    assert found.put(_verdict("test"), {}, b"") and found.put(_verdict("stats"), {}, b"")
+    bus = nats.open_bus(BusConfig(url=url))
+    try:
+        for bucket in (AGED, KEPT):
+            for scope in ("all", "sub"):
+                write = bus._js.publish(f"$KV.{bucket}.other", b"{}", headers={"Nats-Rollup": scope})
+                with pytest.raises(APIError, match="rollup not permitted"):
+                    bus._loop.run(write)
+    finally:
+        bus.close()
+    assert found.get("test", key("test", 1)) == _verdict("test")
+    assert found.get("stats", key("stats", 1)) == _verdict("stats")
+
+
+@pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.feature("lab-verdict-bus")
 def test_a_missing_bucket_stops_the_lab_at_its_start(url: str, tmp_path: Path) -> None:
     from nats.js.errors import NotFoundError

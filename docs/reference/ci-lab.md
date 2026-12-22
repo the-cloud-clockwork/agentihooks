@@ -4340,6 +4340,7 @@ on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put
 A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
 about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
 one: with it, writes would also look for pages of large values, which verdicts never have.
+The buckets refuse the `Nats-Rollup` header, through which any login that may write one key could otherwise empty them.
 
 The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
 exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:

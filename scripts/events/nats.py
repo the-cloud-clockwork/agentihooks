@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -75,6 +75,7 @@ STATE_LIMITS = {
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
 }
+SEALED = frozenset({"ci-lab-verdicts", "ci-lab-verdicts-kept"})
 # nats-py refuses a zero fetch timeout, and the server needs a moment to answer one that is nearly zero.
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
@@ -583,10 +584,30 @@ async def provision_queue(js: JetStreamContext, names: QueueNames, config: BusCo
     )
 
 
+async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limits: Mapping[str, int]) -> KeyValue:
+    """Create a bucket whose stream refuses rollups, which `create_key_value` always allows: with them, a login that may
+    write one key can empty the whole bucket."""
+    config = api.StreamConfig(
+        name=f"KV_{bucket}",
+        subjects=[f"$KV.{bucket}.>"],
+        max_msgs_per_subject=limits["history"],
+        max_bytes=limits["max_bytes"],
+        max_age=limits.get("ttl"),
+        num_replicas=replicas,
+        discard=api.DiscardPolicy.NEW,
+        deny_delete=True,
+        allow_rollup_hdrs=False,
+    )
+    await js.add_stream(config)  # pyright: ignore[reportUnknownMemberType]
+    return await js.key_value(bucket)
+
+
 async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
     try:
+        if bucket in SEALED:
+            return await _create_sealed(js, bucket, replicas, limits)
         return await js.create_key_value(bucket=bucket, replicas=replicas, **limits)
     except APIError as exc:
         if exc.err_code != nats_replicas.NAME_IN_USE:
