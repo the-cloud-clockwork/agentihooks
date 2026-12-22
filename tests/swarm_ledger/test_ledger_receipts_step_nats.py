@@ -1,0 +1,68 @@
+"""A ledger write's receipts are kept the same on Redis, by the script, and on NATS records, by the step."""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.swarm_v2.hosted_ledger import RECEIPT_TTL, keep_receipts
+from tests.events.nats_server import running
+from tests.inbox.records_backend import hold, opened
+
+NOW = 1_000.5
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with running(tmp_path_factory.mktemp("receipts") / "nats") as found:
+        yield found
+
+
+@pytest.fixture(params=["redis", "records"])
+def client(request: pytest.FixtureRequest) -> Iterator[Any]:
+    import fakeredis
+
+    if request.param == "redis":
+        yield fakeredis.FakeRedis(decode_responses=True)
+        return
+    with opened(request.getfixturevalue("url"), f"receipts-{abs(hash(request.node.name))}") as records:
+        yield records
+
+
+def held(client: Any) -> dict[str, Any]:
+    return {name: json.loads(raw) for name, raw in client.hgetall("receipts").items()}
+
+
+@pytest.mark.feature("ledger-receipts-on-records")
+def test_receipts_are_added_and_dropped_at_their_end(client: Any) -> None:
+    keep_receipts(client, "receipts", NOW)
+    assert not client.exists("receipts")
+    keep_receipts(client, "receipts", NOW, "past", json.dumps({"expires_at": NOW}))
+    assert not client.exists("receipts")
+    kept = {"expires_at": NOW + 0.25, "generation": 2, "digest": "ü"}
+    keep_receipts(client, "receipts", NOW, "kept", json.dumps(kept))
+    client.hset("receipts", "ended", json.dumps({"expires_at": 1}))
+    keep_receipts(client, "receipts", NOW)
+    assert held(client) == {"kept": kept}
+    assert 0 < client.ttl("receipts") <= RECEIPT_TTL
+
+
+@pytest.mark.feature("ledger-receipts-on-records")
+def test_receipts_of_the_old_layout_are_carried_into_the_hash(client: Any) -> None:
+    client.set(
+        "receipts", json.dumps({"generation": 7, "operations": {"one": {"digest": "a"}, "two": {"digest": "b"}}})
+    )
+    keep_receipts(client, "receipts", NOW, "three", json.dumps({"expires_at": NOW + 5}))
+    carried = {"generation": 7, "expires_at": NOW + RECEIPT_TTL}
+    assert held(client) == {
+        "one": {"digest": "a", **carried},
+        "two": {"digest": "b", **carried},
+        "three": {"expires_at": NOW + 5},
+    }
+
+
+@pytest.mark.feature("ledger-receipts-on-records")
+def test_the_hosted_ledger_tests_hold_on_records(url: str, tmp_path: Path) -> None:
+    hold(url, "tests/swarm_ledger/test_controller_hosted_ledger.py", tmp_path / "stored")
