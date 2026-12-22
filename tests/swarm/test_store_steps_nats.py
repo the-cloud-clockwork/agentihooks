@@ -26,7 +26,14 @@ test_snapshot.py::test_a_delivery_closing_during_export_never_leaves_its_address
 test_snapshot.py::test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole
 test_snapshot.py::test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone
 """
-LEFT_OUT = [f"tests/swarm/{name}" for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE).split()]
+WAITS_FOR_THE_ATOMIC_STATE_STORE = """
+test_execution_retirement.py::test_tick_ends_a_working_orphan_only_when_its_process_is_gone
+test_execution_retirement.py::test_tick_ends_a_starting_master_orphan_only_past_its_startup_window
+"""
+LEFT_OUT = [
+    f"tests/swarm/{name}"
+    for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE + WAITS_FOR_THE_ATOMIC_STATE_STORE).split()
+]
 
 
 @pytest.fixture(scope="module")
@@ -72,7 +79,8 @@ def test_a_dump_reads_every_kind_of_key_the_same(clients: tuple[Any, Any]) -> No
         client.sadd("set", "x", "y", "z")
         client.zadd("zset", {"m": 1.5, "n": 2})
         client.xadd("stream", {"f": "v"})
-    groups = [(list(KEYS), {"set": ["x", "absent", "z"], "nothing": ["x"], "unasked": []})]
+    asked: dict[str, list[str]] = {"set": ["x", "absent", "z"], "nothing": ["x"], "unasked": []}
+    groups = [(list(KEYS), asked)]
     (redis, held), (records, held_there) = (store_module._dump(client, groups) for client in clients)
     ends = [{key: row.pop("ttl_ms") for key, row in dumped.items()} for dumped in (redis, records)]
     assert list(redis) == list(KEYS[:5])
