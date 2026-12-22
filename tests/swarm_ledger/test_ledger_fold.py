@@ -115,17 +115,17 @@ def test_writes_compose_the_lead_description_territory_and_member_status():
             [
                 "Parent intent: Make the swarm fast.",
                 "Mission: Speed: Cut every wait.",
-                "This task delivers 2 folded changes in one pull request.",
+                "This task delivers 2 folded changes in one landing.",
                 "One: Cut the merge wait.",
                 "Two: Drop the second poll.",
-                "Done when one merged pull request delivers every numbered change above.",
+                "Done when one landing on dev delivers every numbered change above.",
             ]
         ),
         "territory": ["scripts/swarm", "tests/swarm", "docs"],
     }
     assert planned["statuses"] == {
         "t2": "Folded into the task titled Merge wait reports outcomes; "
-        "its agent delivers this change in the same pull request."
+        "its agent delivers this change in the same landing."
     }
 
 
@@ -226,7 +226,7 @@ def test_the_description_trims_full_stops_and_states_what_the_ledger_lacks():
 def test_the_member_status_names_the_lead_title_without_its_full_stop():
     known = {"t1": task("t1")}
     assert ledger_fold.status({"title": "Tidy the UX."}, known) == (
-        "Folded into the task titled Tidy the UX; its agent delivers this change in the same pull request."
+        "Folded into the task titled Tidy the UX; its agent delivers this change in the same landing."
     )
     assert ledger_fold.status({}, known) == ledger_fold.FALLBACK_STATUS
 

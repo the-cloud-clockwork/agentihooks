@@ -359,7 +359,7 @@ def test_pr_refusal_preserves_the_full_diagnostic_and_log(session, monkeypatch):
     assert str(blocked.value) == (
         "BLOCKED: gh pr create needs an explicit --base.\n"
         "A bare `gh pr create` targets the default branch implicitly.\n"
-        "Use --base dev for a worktree PR or --base main for a PR into main; merging into main stays with CI."
+        "Work into dev needs no PR: rebase and push HEAD:dev. Use --base main for a PR into main; merging into main stays with CI."
     )
     assert events == [
         (

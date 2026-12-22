@@ -230,7 +230,7 @@ def test_the_typed_prompt_opens_the_window_and_tells_the_master(master, monkeypa
     hook_manager._master_coding({"session_id": SID, "prompt": "allow-master-coding"}, True)
     shown.assert_called_once_with(
         "Master hotfix window open until deny-master-coding or a session restart: the master may create a worktree with wt.sh new, edit "
-        "inside it, commit, push its branch and merge its pull request into dev on green. Main, rulesets, branch "
+        "inside it, commit, push its branch and push it straight to dev on green, no pull request. Main, rulesets, branch "
         "protection, condition folders, credential files and secrets stay closed. deny-master-coding ends it.",
         also_log=False,
         skip_compression=True,

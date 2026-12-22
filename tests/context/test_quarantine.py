@@ -298,9 +298,9 @@ def test_sweep_without_a_ledger_leaves_the_followup_to_file():
         report = trace_sweep.sweep("/nowhere", apply=True)
     ((_, outcome),) = report["applied"]
     assert outcome == (
-        "pull request in /r/bundle: remove bad-1 from x.md on a worktree off dev, then gh pr create --base dev; "
+        "change in /r/bundle: remove bad-1 from x.md on a worktree off dev, then push it straight to dev; "
         "file left unchanged; follow up to file: One rule directive in the bundle repo is marked wrong for the qitp "
-        "repo: it belongs to qitp. Remove it by pull request into dev."
+        "repo: it belongs to qitp. Remove it with a commit pushed straight to dev."
     )
 
 
@@ -639,7 +639,7 @@ def test_a_pull_request_hit_files_a_plain_followup():
         (
             "sw",
             "One rule directive in the bundle repo is marked wrong for the qitp repo: wrong. "
-            "Remove it by pull request into dev.",
+            "Remove it with a commit pushed straight to dev.",
         )
     ]
 
