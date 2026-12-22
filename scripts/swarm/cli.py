@@ -1172,7 +1172,7 @@ def cmd_close(store: RedisStore, args: argparse.Namespace) -> None:
         exits.close_swarm(InboxStore(store.redis), args.slug)
 
 
-def cmd_reopen(store, args):
+def cmd_reopen(store: RedisStore, args: argparse.Namespace) -> None:
     runtime = routed(herdr=HerdrRuntime())
     live = runtime.live_names()
     restore_parts.check(store, args.slug)
@@ -1188,7 +1188,7 @@ def cmd_reopen(store, args):
     _state(store, args, "running")
 
 
-def cmd_take_master(store, args):
+def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
     runtime = routed(herdr=HerdrRuntime())
     restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
