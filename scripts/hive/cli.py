@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -400,15 +399,16 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _sweep_logins() -> None:
-    """Sweep the login records in a thread, since no other login may write them; the endpoint runs once."""
+    """Sweep the login records from here, since no hive and no other service may write all of them."""
     from scripts.events.config import BusConfig
 
     if BusConfig.from_environ().backend != "nats":
         return
     from scripts.inbox import record_sweep
+    from scripts.scheduler import process_interval
 
     sweeps = record_sweep.Sweeps(record_sweep.login_sweepers)
-    threading.Thread(target=sweeps.keep_running, args=(threading.Event(),), name="record-sweep", daemon=True).start()
+    process_interval.Interval(sweeps.run, every=record_sweep.EVERY_S).start()
 
 
 def _open_hive_buckets(signer: "Signer | None") -> None:
