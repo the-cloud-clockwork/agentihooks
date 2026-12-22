@@ -784,6 +784,25 @@ def test_a_swarm_with_another_open_pull_request_stays_on_the_repository_record()
 
 
 @pytest.mark.feature("hub-repository-record-drops-closed-swarms")
+def test_the_repository_record_is_cleaned_up_by_a_login_that_may_create_no_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, hub, _ = setup()
+    hub.track("crew", URL)
+    hub.track("other", OTHER)
+    hub.observe(Observation(URL, "merged", "a1"))
+
+    def refused(self: object, keys: list[str]) -> None:
+        raise TimeoutError(f"no consumer for {keys}")
+
+    monkeypatch.setattr(type(bus.state(pulls.BUCKET)), "get_many", refused)
+    hub.announce(REPO, "release.published", "v1", {"tag": "v1"})
+    assert record(bus) == {"swarms": ["other"], "unreleased": []}
+    hub.observe(Observation(OTHER, "closed", "b1"))
+    assert record(bus) == {"swarms": [], "unreleased": []}
+
+
+@pytest.mark.feature("hub-repository-record-drops-closed-swarms")
 def test_an_open_pull_request_in_another_repository_keeps_no_swarm_listed() -> None:
     bus, hub, _ = setup()
     hub.track("crew", URL)
