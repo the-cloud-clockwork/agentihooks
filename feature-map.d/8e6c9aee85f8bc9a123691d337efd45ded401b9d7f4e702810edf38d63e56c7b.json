@@ -1,0 +1,13 @@
+{
+  "id": "requests-read-no-archive",
+  "origin": "inventory",
+  "behaviour": "A swarm's archived executions, nearly all of its fencing records, are read whole only by those who need them all. A worker's request with a launch grant, the controller's intents, leader changes and orphans, the retirement of an agent whose execution is archived and the Langfuse summary read the live sections, one archived row, or the indexes by name. An older life of a name and a swarm whose archive has no index yet still fall back to the whole archive, so the answers stay the same.",
+  "seam": "scripts.swarm.fencing read_live, archived_lives and newest_rows",
+  "tests": [
+    "tests/swarm/test_requests_read_no_archive.py::test_a_workers_requests_and_the_controllers_figures_read_no_archive",
+    "tests/swarm/test_requests_read_no_archive.py::test_a_launch_grant_is_checked_without_the_archive",
+    "tests/swarm/test_requests_read_no_archive.py::test_retiring_an_agent_whose_execution_is_archived_reads_its_row_alone",
+    "tests/swarm/test_requests_read_no_archive.py::test_an_older_life_of_a_name_and_a_swarm_without_the_index_still_find_their_row",
+    "tests/swarm/test_requests_read_no_archive.py::test_the_newest_record_of_a_name_comes_from_the_live_rows_or_the_index"
+  ]
+}

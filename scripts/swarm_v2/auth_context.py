@@ -255,7 +255,7 @@ class LaunchAuthority:
         from scripts.swarm import fencing
 
         claims = self._verify(slug, token)
-        self.issued(fencing.read(self.store, slug), slug, claims)
+        self.issued(fencing.read_live(self.store, slug), slug, claims)
         return _registration(claims, "")
 
     def admit(self, doc: dict, slug: str, claims: dict) -> Registration:
@@ -289,7 +289,7 @@ class LaunchAuthority:
         from scripts.swarm import fencing
 
         claims = self._verify(slug, token)
-        doc = fencing.read(self.store, slug)
+        doc = fencing.read_live(self.store, slug)
         registration = self.registration(slug, claims["execution_id"])
         if registration is None or registration.grant_id != claims["grant_id"]:
             self.refuse(slug, "unauthenticated", "launch grant is not registered")
