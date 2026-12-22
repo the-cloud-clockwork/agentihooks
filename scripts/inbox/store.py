@@ -338,6 +338,12 @@ class InboxStore:
             pipe.expire(self.key(kind, item.id), OPEN_LIFE_S, xx=True)
         pipe.zrem(self.key(ENDING), _ending(item.id, item.address))
 
+    def endings(self, addresses: list[str]) -> dict[str, float]:
+        """The closed items of addresses in the ending index and when each ends."""
+        held = set(addresses)
+        rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
+        return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
+
     def _sweep_ended(self, due: list[str], now: int) -> None:
         """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
         looked at again after SWEEP_RETRY_MS."""
@@ -1062,10 +1068,8 @@ class InboxStore:
     def _reply_slot(self, item_id: str, replier: str, answer_id: str) -> str:
         """The answer id a reply sends under: a slot holding a refused answer is reopened for a fresh reply, and a
         replay of the refused answer, or a slot its item no longer closes with, is refused."""
-        key = self.key("item", item_id)
         field = f"reply:{replier}"
-        self.redis.hsetnx(key, field, answer_id or new_item_id())
-        reply_id = self.redis.hget(key, field)
+        reply_id = self._slot(item_id, field, answer_id)
         state, reason = self.redis.hmget(self.key("item", reply_id), "state", "reason")
         if state != "cancelled":
             return reply_id
@@ -1076,8 +1080,17 @@ class InboxStore:
             or self.reopen(self.get(reply_id), replier, ANSWER_REFUSED) is None
         ):
             raise InboxError(f"answer {reply_id} to message {item_id} was refused")
+        return self._slot(item_id, field, answer_id)
+
+    def _slot(self, item_id: str, field: str, answer_id: str) -> str:
+        """The answer id item_id holds under field, set when it had none; an item that ended meanwhile is left gone."""
+        key = self.key("item", item_id)
         self.redis.hsetnx(key, field, answer_id or new_item_id())
-        return self.redis.hget(key, field)
+        reply_id, state = self.redis.hmget(key, field, "state")
+        if state is None:
+            self.redis.delete(key)
+            raise Gone(f"no message {item_id}")
+        return str(reply_id)
 
     def _close_reply(self, item_id, replier, reply_id, operation_id):
         item = self.get(item_id)

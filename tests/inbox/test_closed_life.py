@@ -152,6 +152,15 @@ def test_a_refused_fixed_id_gives_an_open_item_no_end(store: InboxStore) -> None
     assert lives(store, "notice")[:2] == [-1, -1]
 
 
+@pytest.mark.feature("inbox-closed-life")
+def test_a_reply_that_meets_the_end_of_its_message_leaves_no_broken_record(store: InboxStore) -> None:
+    item_id = close(store)
+    ended(store, item_id)
+    with pytest.raises(Gone):
+        store._reply_slot(item_id, "bob", "answer")
+    assert not store.redis.exists(store.key("item", item_id))
+
+
 def _old(store: InboxStore, item_id: str) -> None:
     """An item an older release closed eight days ago: no life and no place in the ending index."""
     at = now_ms() - 8 * 86_400_000
