@@ -1,5 +1,5 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -326,8 +326,9 @@ def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
         return found
 
     monkeypatch.setattr(nats_batch, "_consumer", counted)
+    reads: list[Callable[[str], Mapping[str, Any]]] = [records.notes, other.notes, records.under, other.under]
     with ThreadPoolExecutor(4) as pool:
-        listed = [pool.submit(read, "row") for read in (records.notes, other.notes, records.under, other.under) * 3]
+        listed = [pool.submit(read, "row") for read in reads * 3]
         assert all(len(found.result()) == 3000 for found in listed)
     assert (most, open_now) == ([1], [0])
 
