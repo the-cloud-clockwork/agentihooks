@@ -1,6 +1,6 @@
 {
   "id": "stage-detector-asks-the-focus-once",
-  "origin": "regression",
+  "origin": "inventory",
   "behaviour": "A metrics round of the stage detector works the focus queue of the ledger out once and hands it to every check whether a task may be claimed. The stages, seconds, trends and episodes it reports are the same as when each check asks for the queue itself, with a focus on a task, on a phase, on both and without one.",
   "seam": "scripts.swarm.stage_detector.report over scripts.swarm.stages.Claim",
   "tests": [
