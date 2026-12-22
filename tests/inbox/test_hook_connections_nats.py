@@ -168,6 +168,9 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
     from scripts.inbox.record_client import GATE
 
     class Stuck:
+        class _config:
+            credentials = None
+
         class _loop:
             @staticmethod
             def run(call: Any) -> Any:
