@@ -120,7 +120,11 @@ def test_a_test_unit_without_a_manifest_digest_keeps_its_names(harness: Harness)
     assert json.loads(fields[NOTE])["test_units_without_names"] == 1
     for held in harness.source.units.values():
         held.manifest_digest = ""
-    assert closed_fields(asdict(harness.source)) == grade_fields(asdict(harness.source))
+    document = asdict(harness.source)
+    assert closed_fields(document) == grade_fields(document)
+    for held in document["units"].values():
+        del held["manifest_digest"]
+    assert closed_fields(document) == grade_fields(document)
 
 
 def _closed(harness: Harness) -> None:
