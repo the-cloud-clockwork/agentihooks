@@ -394,6 +394,7 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.config.LOG_FILE", str(fake_state_dir / "logs" / "hooks.log"))
     monkeypatch.setattr("hooks.common.LOG_FILE", str(fake_state_dir / "logs" / "hooks.log"))
     monkeypatch.setattr("hooks._async._LOG_FILE", fake_state_dir / "logs" / "async-hooks.log")
+    monkeypatch.setattr("hooks.lifecycle.login_warning_kick.fork_and_call", lambda *args, **kwargs: None)
     monkeypatch.setattr("hooks.context.documentation_session.HOME", fake_state_dir)
     monkeypatch.setattr("hooks.config.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))
     monkeypatch.setattr("hooks.context.broadcast.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))

@@ -148,6 +148,27 @@ the latest grant native Claude saved is copied to that slot's record with its
 owner epoch, never replacing a newer copy; a launch whose home has no login
 restores it from there.
 
+### Warning before a login ends
+
+Native Claude stores the date on which a claude ai login ends beside the login
+itself. At every start of a master or its slave, and once a day while one of
+them runs, agentihooks reads that date for each login stored on the computer.
+A login that ends within three days, or has already ended, gives one message to
+the slave seat (the master seat while no slave is seated) and one mail to the
+operator. The text names the slot, the account, the end date, the command that
+signs in again and the other stored logins.
+
+The daily check also makes one small call on each login that no master holds.
+The call refreshes the login, and the refreshed copy goes to OpenBao where that
+is configured. A login the provider refuses gives the same warning and is tried
+last by later launches. A launch on the slot being called waits for the call to
+end, 60 seconds at most.
+
+Each login and end date is announced once per computer. A message or mail that
+could not be sent is tried again at the next check. The record is
+`expiry-warning.json` in the slot's folder and holds no credential. A computer
+with no stored master login checks nothing.
+
 ## Live sessions on a claude ai login
 
 ```bash
