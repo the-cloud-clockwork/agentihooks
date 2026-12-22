@@ -269,6 +269,42 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
 
 
 @pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("refused", ["first", "middle", "last"])
+def test_a_step_is_refused_by_the_name_of_the_record_it_may_not_write(signer: nats_grant.Signer, refused: str) -> None:
+    from scripts.events import nats
+    from scripts.events.bus import StateRefused
+    from scripts.events.config import BusConfig
+    from scripts.inbox.records import Records, Step
+
+    names = ("first", "middle", "last")
+    prefix = f"$KV.{record_names.BUCKET}."
+    allowed = ["$JS.API.>", f"{prefix}_check.*", *(prefix + name for name in names if name != refused)]
+    claims = nats_grant.user_claims()
+    owner, writer = (
+        nats.open_bus(
+            BusConfig(backend="nats", url=signer.url, credentials=_signed(signer, name, given), provision=provision)
+        )
+        for name, given, provision in (
+            ("owner", claims, True),
+            ("writer", {**claims, "pub": {"allow": allowed}}, False),
+        )
+    )
+
+    def body(step: Step) -> None:
+        for name in names:
+            step.put(name, b"x")
+
+    try:
+        Records(owner, record_names.BUCKET).provision()
+        with pytest.raises(StateRefused, match=re.escape(f'publish to "{prefix.lower()}{refused}"')):
+            Records(writer, record_names.BUCKET).run(body)
+        assert Records(owner, record_names.BUCKET).names() == []
+    finally:
+        for bus in (writer, owner):
+            bus.close()
+
+
+@pytest.mark.feature("swarm-record-grants")
 def test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes() -> None:
     swarms = ("a" * 9, "b" * 16, "c" * 32)
     signed = replace(_offline_signer(), member_swarms={"0123456789abcdef": swarms})
