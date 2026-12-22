@@ -166,6 +166,28 @@ def test_large_values_split_grow_and_shrink(client: StoreClient) -> None:
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_the_newest_of_a_long_stream_are_read_without_the_rest(
+    client: StoreClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for start in range(0, 5000, 500):
+        with client.pipeline() as pipe:
+            for number in range(start, start + 500):
+                pipe.xadd("rows", {"n": str(number)}, id=f"{number + 1}-0")
+            pipe.execute()
+    below, whole = client.store.records.below, list[str]()
+
+    def noted(root: str, *args: Any) -> Any:
+        whole.append(root)
+        return below(root, *args)
+
+    monkeypatch.setattr(client.store.records, "below", noted)
+    newest = client.xrevrange("rows", count=2000)
+    assert [fields["n"] for _, fields in newest] == [str(number) for number in range(4999, 2999, -1)]
+    assert whole == []
+    assert len(client.xrange("rows")) == 5000 and len(whole) == 1
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_the_sweep_drops_only_the_parts_no_key_uses(client: StoreClient, monkeypatch: pytest.MonkeyPatch) -> None:
     records = client.store.records
     client.hset("a:gone", mapping={f"f{number}": "v" for number in range(600)})
