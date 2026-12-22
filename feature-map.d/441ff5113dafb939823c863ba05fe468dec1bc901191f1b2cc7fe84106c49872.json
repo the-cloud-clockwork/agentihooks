@@ -1,0 +1,11 @@
+{
+  "id": "quick-seat-stuck-launching",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A quick seat that has read launching for longer than a start can take counts as cut off: a forced relaunch and an adopt accept it, and the hourly round starts it again when its pane sits at a bare shell. Before that limit, and for the round in any pane that is not at a bare shell, the seat stays as it is.",
+  "seam": "scripts.quick.registry.release through scripts.quick.cli relaunch and scripts.quick.tick.round_for",
+  "tests": [
+    "tests/quick/test_seat_binding.py::test_a_seat_stuck_launching_is_accepted_only_after_the_longest_start",
+    "tests/quick/test_seat_binding.py::test_the_round_starts_a_stuck_seat_again_only_in_a_bare_pane_after_the_longest_start"
+  ]
+}

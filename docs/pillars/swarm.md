@@ -78,6 +78,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   the way back to its last session. The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly round.
 - A relaunch of a seat whose pane was closed opens a new pane beside a seat that still has one, or in a new tab when
   every pane of the swarm is closed, and records it in the seat.
+- A start that was cut off, by a restart of the computer for example, leaves its seat launching. After 15 minutes
+  `--force` and `--adopt` accept that seat again, and the hourly round starts it when its pane sits at a bare shell.
 - A quick seat runs without the inbox channel, which needs Redis; seats write to each other through the room.
 - `agentihooks quick send` tells the receiving seat at once when its pane sits idle with nothing typed; a busy
   seat sees the waiting count in its `QUICK SWARM` block at its next tool call, because the block changes with it.
@@ -96,7 +98,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A relaunched seat's agent records its herdr pane and session id in the seat at its first hook, while the seat
   reads launching, so it stays a member without its seat variables. A relaunch whose agent never records itself
   leaves the seat pending and fails loudly. `agentihooks quick relaunch <seat> --folder <folder> --adopt`, run
-  from a live session, records that session and its pane as the seat's occupant; it never takes a launching seat,
+  from a live session, records that session and its pane as the seat's occupant; it never takes a seat whose start can
+  still run,
   a seat whose recorded pane herdr shows running an agent, or another seat's pane.
 - `agentihooks quick stop` removes the room and the registry; the seat folders stay.
 
