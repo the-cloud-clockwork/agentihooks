@@ -26,6 +26,7 @@ DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
+EXITS_RELIST_S = 86_400  # pragma: no mutate
 MEMORY_KINDS = ("history", "recaps", "learned")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
@@ -88,7 +89,9 @@ class SeatRegistry:
                     entry = {"generation": generation, "occupant": occupant, "at": at}
                     pipe.rpush(f"{key}:history", json.dumps(entry))
                     pipe.set(f"{PREFIX}-of:{occupant}", address)
-                    pipe.sadd(self.seat_index(address.rpartition("@")[2]), address)
+                    slug = address.rpartition("@")[2]
+                    pipe.sadd(self.seat_index(slug), address)
+                    pipe.sadd(self.unsettled_key(slug), occupant)
                     if legacy := naming.legacy_slug(occupant):
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
@@ -171,6 +174,46 @@ class SeatRegistry:
         """The key marking that the swarm's old style names were scanned into their set; without it the next listing
         scans again."""
         return f"{PREFIX}-legacy:{slug}:listed"
+
+    def unsettled_key(self, slug: str) -> str:
+        """The set of names the exits sweep still has to look at: seated and not yet found settled in every world, or
+        reached by mail since."""
+        return f"{self.seat_index(slug)}:unsettled"
+
+    def exits_listed(self, slug: str) -> str:
+        """The key marking that a full listing filled the unsettled names; without it the next sweep lists every
+        seated name again. It ends after a day, so mail that a process of an older release sent to a settled agent is
+        found then."""
+        return f"{self.seat_index(slug)}:exits-listed"
+
+    def _swept_key(self, slug: str) -> str:
+        return f"{self.seat_index(slug)}:swept"
+
+    def unsettled_seats(self, slug: str) -> list[tuple[str, str]] | None:
+        """Each unsettled name with its seat, or None when every seated name has to be listed."""
+        if not self.redis.exists(self.exits_listed(slug)):
+            return None
+        names: list[str] = sorted(self.redis.smembers(self.unsettled_key(slug)))
+        return [(name, seat) for name, seat in zip(names, self._known_seats(names)) if seat]
+
+    def reopen_exits(self, slug: str, names: Collection[str]) -> None:
+        if names:
+            self.redis.sadd(self.unsettled_key(slug), *names)
+
+    def close_exits(self, slug: str, names: Collection[str]) -> None:
+        if names:
+            self.redis.srem(self.unsettled_key(slug), *names)
+
+    def list_exits(self, slug: str, unsettled: Collection[str]) -> None:
+        self.reopen_exits(slug, unsettled)
+        self.redis.set(self.exits_listed(slug), 1, ex=EXITS_RELIST_S)
+
+    def swept_seats(self, slug: str, seats: set[str]) -> set[str]:
+        """Every seat a sweep found an agent on, with seats, which it adds."""
+        held: set[str] = self.redis.smembers(self._swept_key(slug))
+        if seats - held:
+            self.redis.sadd(self._swept_key(slug), *(seats - held))
+        return held | seats
 
     def _known_seats(self, names):
         return [seat or "" for seat in self.redis.mget([f"{PREFIX}-of:{name}" for name in names])] if names else []

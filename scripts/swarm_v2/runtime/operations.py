@@ -2,7 +2,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
-from typing import Any, Iterable, Mapping, Protocol
+from typing import Any, Iterable, Mapping, Protocol, cast
 from uuid import NAMESPACE_URL, uuid5
 
 WRITE_ATTEMPTS = 5
@@ -103,13 +103,14 @@ class OperationJournal:
     def get(self, slug: str, operation_id: str) -> Operation | None:
         from scripts.swarm import fencing
 
-        row = fencing.read(self.store, slug)["operations"].get(operation_id)
-        return _decode(row) if row else None
+        found = fencing.records(self.store, slug).record(slug, "operations", operation_id)
+        return _decode(cast(dict[str, Any], found.value)) if found else None
 
     def records(self, slug: str) -> list[Operation]:
         from scripts.swarm import fencing
 
-        return [_decode(row) for row in fencing.read(self.store, slug)["operations"].values()]
+        rows = fencing.records(self.store, slug).sections(slug, ("operations",))["operations"]
+        return [_decode(cast(dict[str, Any], row.value)) for row in rows.values()]
 
     def prepare(self, slug: str, request: OperationRequest, specs: Mapping[str, str] | None = None) -> Operation:
         if not request.execution_id or not request.key or request.action not in ACTIONS:

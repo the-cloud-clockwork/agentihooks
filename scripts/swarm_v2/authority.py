@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import fencing, lease
 from scripts.swarm.execution import occupants_of
@@ -51,7 +51,8 @@ class TaskAuthority:
         return _claim(fencing.read(self.store, self.slug), task)
 
     def journal(self, task: str) -> list[dict]:
-        return list(fencing.read(self.store, self.slug)["journals"].get(task, []))
+        found = fencing.records(self.store, self.slug).record(self.slug, "journals", task)
+        return list(cast(list[dict[str, Any]], found.value)) if found else []
 
     def replay(self, task: str) -> TaskClaim | None:
         def change(doc: dict[str, Any]) -> Any:

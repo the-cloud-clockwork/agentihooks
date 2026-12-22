@@ -944,7 +944,12 @@ class RedisStore:
 
         self.config(slug)
         scanned = self.redis.scan_iter(match=self.key(slug, "*"), count=SCAN_PAGE)
-        own = [key for key in scanned if key != self.key(slug, "tick-lock")]
+        transfers = self.key(slug, "transfers")
+        own = [
+            key
+            for key in scanned
+            if key != self.key(slug, "tick-lock") and (key == transfers or not key.endswith(":transfers"))
+        ]
         seats = self.seats.swarm_keys(slug)
         named = set(self.seats.agent_names(slug)) | {row["name"] for row in self.names.names(slug)}
         named |= {alias for name in list(named) for alias in self.names.aliases(name)}
@@ -978,7 +983,7 @@ class RedisStore:
 
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
-            pipe.delete(self.seats.legacy_listed(slug), self.memory.learned_listed(slug))
+            pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
                 _WRITE[entry["type"]](pipe, key, entry["value"])
                 if entry["ttl_ms"] > 0:

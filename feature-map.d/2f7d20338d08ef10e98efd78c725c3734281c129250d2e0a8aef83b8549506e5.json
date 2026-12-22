@@ -1,0 +1,17 @@
+{
+  "id": "tick-pass-reads-by-index",
+  "origin": "inventory",
+  "behaviour": "A tick pass reads the handoff transfers it needs by task, by seat, by age and by open binding, and the exits sweep reads only the agents whose exit is not settled or that mail reached since. No pass reads every transfer. The sweep lists every seated name once a day and after a restore, not on each pass. A transfer an older release wrote is indexed at the next read, and the published status holds the same newest transfers and seat rows as before.",
+  "seam": "scripts.handoff.transfers, scripts.inbox.exits.sweep, scripts.inbox.seats.SeatRegistry.unsettled_seats and scripts.swarm.command_runner.publish",
+  "tests": [
+    "tests/swarm/test_pass_whole_reads.py::test_a_pass_reads_neither_the_transfers_nor_the_seated_names_whole",
+    "tests/swarm/test_pass_whole_reads.py::test_the_published_status_holds_the_newest_transfers_and_every_seats_last",
+    "tests/swarm/test_pass_whole_reads.py::test_a_transfer_that_moves_to_another_seat_leaves_the_seat_its_earlier_one",
+    "tests/swarm/test_pass_whole_reads.py::test_rows_an_older_release_wrote_are_found_by_every_index",
+    "tests/swarm/test_pass_whole_reads.py::test_attach_takes_the_newest_free_transfer_of_the_task_beyond_one_page",
+    "tests/swarm/test_pass_whole_reads.py::test_observe_drops_a_transfer_once_its_seat_and_its_successor_moved_on",
+    "tests/swarm/test_pass_whole_reads.py::test_a_later_sweep_lists_only_the_names_still_unsettled",
+    "tests/swarm/test_pass_whole_reads.py::test_a_sweep_takes_only_its_own_swarms_reopened_names",
+    "tests/swarm/test_pass_whole_reads.py::test_a_live_agent_an_older_release_seated_is_swept_once_it_is_gone"
+  ]
+}
