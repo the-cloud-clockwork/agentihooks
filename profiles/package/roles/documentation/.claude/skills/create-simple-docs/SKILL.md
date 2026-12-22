@@ -25,7 +25,7 @@ argument-hint: "[section-count]"
    each identified gap has substantive prose and usable examples.
 4. Update navigation and links. Run the project's docs build and link checks in
    CI, or record the missing checker when none exists. Follow the task's review
-   and pull request workflow. Done when the documentation checks pass and the
+   and landing workflow. Done when the documentation checks pass and the
    task's behavior is explained to its intended reader.
 
 Resolve the scripts relative to this SKILL.md in the mounted role home. The
