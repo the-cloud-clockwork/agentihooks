@@ -1,11 +1,15 @@
 import json
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.events.envelope import Envelope
 from scripts.hub.registry import Reactor
+from scripts.inbox.record_step import Script, step
 from scripts.swarm import spawn_counts
 from scripts.swarm.store import RedisStore, connect
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 _COUNT = """
 if redis.call('HSETNX', KEYS[1], ARGV[1], ARGV[2]) == 0 then
@@ -19,6 +23,22 @@ return redis.call('HINCRBY', KEYS[2], ARGV[2], 1)
 """
 
 RESUME_FIELDS = ("conversation_id", "overlays")
+
+
+def count_life(client: Any, keys: tuple[str, ...], start: str, task: str, spent: int) -> int:
+    """Count a start once and answer the task's lives with it, 0 for one counted before. keys are the counted starts,
+    the lives by task and the pending start by task; spent is what the lives begin at."""
+    counted, lives, pending = keys
+
+    def body(commands: "Commands") -> int:
+        if not commands.hsetnx(counted, start, task):
+            return 0
+        if commands.hget(pending, task) == start:
+            commands.hdel(pending, task)
+        commands.hsetnx(lives, task, spent)
+        return commands.hincrby(lives, task, 1)
+
+    return step(client, body, Script(_COUNT, keys, (start, task, spent)))
 
 
 class Claims:
@@ -51,19 +71,14 @@ class Claims:
                 },
                 only_from="starting",
             )
-        lives = self.store.redis.eval(
-            _COUNT,
-            3,
-            self.store.key(event.swarm, "counted-executions"),
-            self.store.key(event.swarm, "started-lives"),
-            self.store.key(event.swarm, "pending-lives"),
-            json.dumps([event.key, event.version]),
-            task,
-            self.store.claims(event.swarm, task),
+        keys = tuple(
+            self.store.key(event.swarm, part) for part in ("counted-executions", "started-lives", "pending-lives")
         )
+        store: Any = self.store
+        start = json.dumps([event.key, event.version])
+        lives = count_life(store.redis, keys, start, task, self.store.claims(event.swarm, task))
         if lives:
             self.store.clear_failed_harness(event.swarm, task)
-            store: Any = self.store
             if store.claimant(event.swarm, task) == name:
                 store.redis.hdel(store.key(event.swarm, "launch-assignments"), task)
             print(
