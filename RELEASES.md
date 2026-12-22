@@ -2,6 +2,158 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1571 · 2026-12-22
+
+### 2026-12-22 · a9f9b00c903c · direct commit · @Nestor Colt
+
+**Keep the recovery copy of the login before the daily check of a stop**
+
+This change preserves the backup copy of the login record before the daily stop check runs, instead of overwriting or discarding it prematurely. By ensuring the recovery copy persists through that check, we avoid losing the ability to restore login data if something goes wrong during the stop process, giving us a safer fallback and more reliable recovery in edge cases where the daily check fails or behaves unexpectedly.
+
+### 2026-12-22 · 2b344600bf6c · direct commit · @Nestor Colt
+
+**Run the dependency check of a session start first again and name its log line in the docs**
+
+This change restores the dependency check at session start to run first again, ensuring prerequisites are validated before anything else proceeds, which prevents downstream steps from running against an incomplete or inconsistent environment. It also adds the proper name to the corresponding log line in the documentation, making it easier to identify this check when reading logs or troubleshooting startup issues. Together these fixes improve reliability of session initialization and clarity for anyone diagnosing problems during startup.
+
+### 2026-12-22 · 1e89bc45d76e · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch that lands**
+
+This change simply renames a changelog fragment file so its name matches the branch it's actually landing on, rather than something inconsistent or leftover from an earlier revision. It's a housekeeping fix with no functional or content changes, but it keeps the changelog tooling and history accurate, making it easier to trace which branch introduced a given fragment when release notes are generated later.
+
+### 2026-12-22 · bab756d8c8d7 · direct commit · @Nestor Colt
+
+**Start the background checks of a session where no error of theirs can stop the start**
+
+We updated session startup so that failures in its background checks can no longer block or abort the session from starting. Previously an error in these auxiliary checks could prevent the session entirely, even though they're not essential to getting it running. Now the checks are kicked off independently, letting the session proceed regardless of their outcome, which makes startup more resilient and avoids unnecessary failures caused by non-critical background work.
+
+### 2026-12-22 · 202532f4267b · direct commit · @Nestor Colt
+
+**Name what can stop the login check from starting and test the start of both background checks**
+
+This change clarifies the exact conditions that can prevent the login check from kicking off, making the logic easier to follow and debug when a check unexpectedly doesn't run. Alongside that, it adds tests confirming that both background checks actually start when they're supposed to, giving us confidence that the startup paths behave correctly and reducing the risk of silent failures slipping through in future changes to this area.
+
+### 2026-12-22 · 015ba54c1b61 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one**
+
+I consolidated several separate changelog fragments related to this landing into a single combined entry instead of maintaining multiple small files. This cleans up the changelog directory, avoids redundant or fragmented notes describing the same change, and makes the release notes easier to read and maintain going forward. No functional code was touched—this is purely a documentation and repository housekeeping update to keep the changelog organized and consistent.
+
+### 2026-12-22 · 77b7db09b916 · direct commit · @Nestor Colt
+
+**Type the swarm commands and the rename a restore changed**
+
+This change adds type annotations to the swarm command functions and corrects a naming issue introduced by a previous rename, restoring the proper identifier that had been accidentally altered. It's a small cleanup across two files touching only a handful of lines, but it improves code clarity and type safety for the swarm commands while fixing a functional naming regression so everything continues to reference the correct names going forward, reducing confusion and the risk of subtle bugs later.
+
+### 2026-12-22 · 60433cbc8e97 · direct commit · @Nestor Colt
+
+**Name the 16 minute step in the two remaining lines of the delivery tiers page**
+
+I added a clear label for the 16-minute delivery step on the two remaining lines of the delivery tiers page that were missing it. Previously these lines left that tier unnamed, which could confuse anyone reading the page about what that timing option actually represents. Now all delivery tiers are consistently labeled, making the page easier to understand at a glance and keeping the information accurate and complete for operators and customers reviewing delivery options.
+
+### 2026-12-22 · bb3428822f92 · direct commit · @Nestor Colt
+
+**Keep the four added minutes of the test step out of the queue planner's shards**
+
+This change adjusts the queue planner so the extra four minutes added for the test step no longer gets counted into shard scheduling calculations. Previously that padding was being folded into the shard timing, which could skew how work was distributed across shards and throw off overall timing estimates. By excluding it, shard durations reflect actual test workload more accurately, making the planner's scheduling and load balancing more reliable without unnecessary padding inflating the numbers.
+
+### 2026-12-22 · 303d026dfaf2 · direct commit · @Nestor Colt
+
+**Give the test step of a unit shard 16 minutes and its job 25**
+
+I've increased the timeout for the test step of a unit shard to 16 minutes and raised its overall job timeout to 25 minutes. This gives slower unit test shards enough headroom to finish without being killed prematurely by CI, reducing flaky failures caused by timing out rather than actual test problems. The change touches a handful of config files to keep these limits consistent across the pipeline, making builds more reliable and cutting down on wasted time re-running jobs that failed only due to tight timing constraints.
+
+### 2026-12-22 · 914fe9379656 · direct commit · @Nestor Colt
+
+**Give a fix that landed with no pull request its fresh session receipt by its landed commit**
+
+This change retroactively generates a session receipt for a fix that was merged directly without going through a pull request, using its commit as the reference point. It matters because every landed change needs proper provenance tracking, and without a receipt this fix would be invisible to auditing or session-tracking tooling. By backfilling the receipt from the commit itself, we close that gap and keep the historical record consistent, ensuring downstream processes that rely on session metadata can account for this fix correctly.
+
+### 2026-12-22 · 5182928902f3 · direct commit · @Nestor Colt
+
+**Count only force pushes against the weekly report's page limit**
+
+This change updates the weekly report so that regular pushes no longer count toward the page limit — only force pushes are now counted. It matters because force pushes often indicate rewritten history or corrective actions that are more noteworthy than routine commits, so tracking them separately gives a clearer, less noisy signal of activity that deserves attention, while preventing normal push activity from crowding out the report's limited space.
+
+### 2026-12-22 · 3037efc7f02a · direct commit · @Nestor Colt
+
+**Name the untyped log import of the push check**
+
+I added an explicit name to the previously untyped log package import used by the push check, replacing the generic blank-style import reference with a named one. This makes the dependency on the logging library clear and avoids lint or build warnings about unused or ambiguous imports, ensuring the code compiles cleanly and stays consistent with the project's import conventions without changing any runtime behavior.
+
+### 2026-12-22 · 79ab6be4048a · direct commit · @Nestor Colt
+
+**Only write down a push to dev that no full Tests run graded**
+
+This change ensures that dev branch pushes are only recorded or logged when the full test suite hasn't actually run and been graded, preventing misleading or redundant entries from cluttering the history. It adjusts logic across several related files to check for this condition before writing, so that tracking data stays accurate and reflects only meaningful, ungraded pushes rather than every push regardless of test status, which keeps reporting cleaner and more trustworthy.
+
+### 2026-12-22 · e05bdf749e0c · direct commit · @Nestor Colt
+
+**Type the pushes the push guard collects**
+
+This change adds proper typing to the push guard so the collection of pushes it gathers is explicitly typed rather than left implicit or loosely typed. It's a small but useful fix: with accurate types in place, the compiler and editor tooling can catch mismatches earlier, autocomplete works correctly, and future code that consumes these pushes is less likely to introduce subtle bugs. Since it only touches two files with minimal line changes, the risk is low while the long-term maintainability benefit is meaningful.
+
+### 2026-12-22 · ceea8b897078 · direct commit · @Nestor Colt
+
+**Hold a push to dev until a full Tests run graded the same change**
+
+This change makes deployments to the dev environment wait for the complete Tests workflow to run and pass against the exact same commit before pushing, instead of relying on a partial or earlier check. It matters because it closes a gap where unverified or differently-tested code could reach dev, reducing the risk of shipping regressions and giving us confidence that what lands in dev has been fully validated by the same test run that graded it.
+
+### 2026-12-22 · 3be99c663c44 · direct commit · @Nestor Colt
+
+**Start the login warning without a new line in the hook manager**
+
+This change removes an unnecessary leading newline before the login warning message in the hook manager, so the warning now starts cleanly on the same line instead of leaving an odd blank line beforehand. It's a small formatting fix, but it makes console output look more polished and avoids confusing gaps when users see login-related warnings, improving overall readability of logs and terminal output during authentication checks.
+
+### 2026-12-22 · b85a1ee1a1e0 · direct commit · @Nestor Colt
+
+**Warn from the stored end date of a master login alone**
+
+This change simplifies how expiry warnings are calculated for master logins by relying solely on the stored end date rather than pulling in extra calculation logic scattered across multiple files. It removes redundant code paths that duplicated or second-guessed the end date, cutting significant complexity (64 lines added, 221 removed) while making the warning behavior more predictable and easier to maintain. This matters because it reduces the risk of inconsistent or incorrect expiry warnings and makes future changes to the warning logic much simpler to implement and verify.
+
+### 2026-12-22 · b5d47c22d92f · direct commit · @Nestor Colt
+
+**Ask a stored login without its slot lock and leave one another computer uses**
+
+This update changes how stored logins are retrieved so that requesting a saved credential no longer locks its slot, allowing other machines to continue using that same login without being blocked. Previously, pulling a login could leave it reserved, preventing concurrent access from other computers even when no conflict existed. Now the system releases the lock immediately after reading, freeing it for simultaneous use elsewhere. This matters because it removes unnecessary contention between devices sharing credentials, improving reliability and reducing failed or delayed logins in multi-machine setups.
+
+### 2026-12-22 · 136d82197c00 · direct commit · @Nestor Colt
+
+**Name the types the login warning reads**
+
+This change renames the internal types used by the login warning check so they clearly describe what they represent, making the code easier to read and maintain. It's a small refactor with no behavior change, just improved clarity around how the login warning logic is structured, which will help future debugging and reduce confusion when revisiting this part of the code.
+
+### 2026-12-22 · 77fcdd1647f2 · direct commit · @Nestor Colt
+
+**Warn before a stored master login ends**
+
+This update adds an automatic warning when a saved master login session is approaching its expiration, giving you advance notice instead of being logged out unexpectedly. The system now checks session validity in the background and surfaces a clear alert so you can re-authenticate or save work before access is cut off. This matters because losing a master login without warning can interrupt active operations or cause unsaved changes to be lost; proactive notice improves reliability and reduces friction for anyone relying on persistent admin access.
+
+### 2026-12-22 · 7ea74bfee6d8 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one**
+
+This change consolidates several separate changelog fragment files into a single combined entry, cleaning up what was previously scattered across multiple files for the same landing. It doesn't alter any functionality, but makes the changelog easier to read and maintain by avoiding duplicate or fragmented notes describing the same set of changes, reducing clutter in the release notes directory.
+
+### 2026-12-22 · 7e845ef00a42 · direct commit · @Nestor Colt
+
+**List a swarm whose removal stopped part way and let the next removal finish it**
+
+This change ensures that if a swarm's removal process was interrupted partway through, it still shows up in listings instead of disappearing or causing confusion, and allows a subsequent removal attempt to pick up where it left off and finish the job properly. This matters because it prevents swarms from getting stuck in a broken, half-removed state that's invisible to users, making cleanup more reliable and giving operators a clear path to fully remove resources that previously failed mid-deletion.
+
+### 2026-12-22 · 3339c3ae0559 · direct commit · @Nestor Colt
+
+**Stop a removal that lost its lease, and keep respawns, renames and a running hub pass off a half restored swarm**
+
+This change fixes a dangerous race condition in how the swarm handles node removal during an incomplete restore. Previously, if a removal lost its lease partway through, it could keep running and clash with respawns, renames, or an active hub reconciliation pass, leading to inconsistent or corrupted swarm state. Now the removal process checks its lease status and aborts cleanly if it's lost, and the system guards against new respawns, renames, or hub passes acting on a swarm that's only half restored. This prevents data races and state corruption during recovery, making the system noticeably more resilient when restores or removals are interrupted mid-flight.
+
+### 2026-12-22 · 9881fed55229 · direct commit · @Nestor Colt
+
+**Keep a restore on NATS records under its lease, and the tick, a start and the hub away from it**
+
+This change introduces a leasing mechanism around NATS record restores, ensuring that while a restore is in progress, the periodic tick, startup sequence, and hub coordination logic cannot interfere with or duplicate that work. By tracking the restore under its own lease, we prevent race conditions where another process might try to restart or re-trigger recovery mid-flight, making restores safer and more predictable, especially during concurrent startup or failover scenarios.
+
 ## v2.17.1570 · 2026-12-22
 
 ### 2026-12-22 · 70e58aff65f0 · direct commit · @Nestor Colt
