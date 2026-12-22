@@ -242,7 +242,7 @@ GitHub on a miss, once per repository.
 | `_OPEN_PAGES` and `first:` | `scripts.tick.adapters.github` | 8 pages of 25 | Listing page size and ceiling |
 | `AGENTIHOOKS_SWARM_KEY_PREFIX` | Environment | `agentihooks` | Root of every swarm Redis key, the cache key included |
 
-The constants are code: change them through a pull request.
+The constants are code: change them in a commit on `dev`.
 
 ## Limits
 

@@ -331,8 +331,9 @@ agentihooks swarm <id> merge queue <url>
 ```
 
 Below `full` autonomy the master writes a freeze only with `--quote` carrying the operator's recorded words (see
-[Freeze and focus](#freeze-and-focus)). The sub agent opens the pull request from its `master-` branch into `dev`
-between the first two commands. Once the required checks pass, `queue` prints the pull request state as JSON with
+[Freeze and focus](#freeze-and-focus)). This route is for a repository that takes pull requests; in agentihooks and
+agentihooks-bundle the sub agent pushes its green branch straight to `dev`. Elsewhere it opens the pull request from its
+`master-` branch into `dev` between the first two commands. Once the required checks pass, `queue` prints the pull request state as JSON with
 `"queued": true` and appends a journal record carrying `"route": "master freeze"` and `"task": "<task>"` to
 `merge-queue-events.jsonl` under `$AGENTIHOOKS_HOME` (default `~/.agentihooks`) on the machine that ran the command.
 List the master's routed queues there:
@@ -2122,8 +2123,10 @@ agentihooks swarm <id> publish \
 Inspect `branch`, `head`, `worktree` and `gate` in the returned result. For a
 restacked successor whose history diverged from the predecessor, expect the
 prepared branch and its published head. For a retained fast forward
-continuation, expect the retained branch. Use the resulting branch when
-opening a pull request into `dev`, then record its URL:
+continuation, expect the retained branch. In agentihooks and agentihooks-bundle
+rebase that branch and push it straight to `dev` once its checks are green, with
+no pull request. In a repository that takes pull requests, open one from it and
+record its URL:
 
 ```bash
 agentihooks swarm <id> pr <pull-request-url>
@@ -2703,7 +2706,7 @@ push the uncommitted changes. A draft pull request for a block stays allowed:
 gh pr create --draft, then agentihooks swarm <swarm> block "<why>"
 ```
 
-The usual order for a worker is therefore:
+The usual order for a worker in a repository that takes pull requests is therefore:
 
 ```bash
 agentihooks swarm <swarm> publish --message "<commit message>" -- <files>

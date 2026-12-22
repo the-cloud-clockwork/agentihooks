@@ -90,7 +90,7 @@ pages its target in.
 Both shapes live in `static/js/pages.js`. `commentsView` in
 `static/js/threads.js` passes `COMMENT_PAGE` to `threadView`, so every
 comment dropdown pages through one helper. The sizes are constants in the
-page code, not settings: changing them is a code change through a pull request.
+page code, not settings: changing them is a code change on `dev`.
 
 ### Troubleshooting
 

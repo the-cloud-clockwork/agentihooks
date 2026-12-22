@@ -8,7 +8,7 @@ nav_order: 13
 
 The Mutation workflow runs beside Tests for pull requests into dev. It discovers changed Python files in `hooks` and `scripts` from the pull request merge base. Each file runs in an isolated copy with pinned mutmut 3.6.0. Pytest runs serially; matching, importing and recorded covering tests provide mutmut's function coverage stats and per mutant test selection.
 
-Open the draft pull request into `dev` at the first push; for a stacked branch, open it into its dependency branch. A branch push runs no mutation: the pull request Tests run grades mutation on the pull request head, and the Proofs workflow runs focused mutation proofs. Tests and mutation runs execute in CI only.
+Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A branch push alone runs no mutation; where a pull request exists, its Tests run grades mutation on the pull request head. Tests and mutation runs execute in CI only.
 
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
@@ -1153,7 +1153,7 @@ The test makes two checks:
    party import there loads only when that function runs.
 
 When a planner module gains a module level import of another third party
-package, change three places in one pull request:
+package, change three places in one landing:
 
 1. Declare the package in the project dependencies or the `dev` extra of
    `pyproject.toml`, if it is not there yet, and regenerate

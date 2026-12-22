@@ -45,4 +45,4 @@ set `RIG_DOCTOR_DEMO_REPO=OWNER/REPO` for another private remote. The stored
 [demo template](demo-template.json) is the only prompt source. Each run writes
 its plan and seed, with Next.js frontend and FastAPI backend tasks for
 localhost. Doctor rule proposals go to the linked bundle's global
-`doctor.md` rule through an operator accepted pull request.
+`doctor.md` rule on a pushed branch that lands on dev once the operator accepts it.

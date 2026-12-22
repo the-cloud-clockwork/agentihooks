@@ -171,7 +171,7 @@ Replace `RUN_ID` with the selected run's id. Compare the artifact run's `head_sh
 | `No dev run recorded the suite count for <sha>.` | No eligible artifact appeared in the lookup. Check the producer for that exact commit, artifact expiry and the hundred-artifact lookup limit. Base collection continues. |
 | `no dev record matches the base, so it is collected` | The configured file is missing, invalid or has a different identity. Check environment differences and the downloaded artifact. |
 | Artifact listing, download or extraction failed | The fetch step leaves no usable record and grading falls back. Inspect that step's error before treating a slower job as a grading failure. |
-| `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure through a normal pull request; later grading still collects the base. |
+| `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure with a normal push to `dev`; later grading still collects the base. |
 
 A cache miss preserves normal grading. Token creation is a separate workflow step: its failure can fail the job before the best effort artifact fetch runs. A fallback collection error or empty suite still fails the floor as described above.
 

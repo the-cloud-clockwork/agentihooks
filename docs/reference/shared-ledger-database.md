@@ -275,7 +275,7 @@ only makes sense after the newer writers are gone.
 ## Configuration
 
 The values are constants in the Postgres repository module (`LOCK_WAIT`, `LOCK_TRIES`, `SESSION`, `VERSION`,
-`REQUIRED`) and change only through a pull request. No environment variable overrides them. The only setting is the database address,
+`REQUIRED`) and change only in code. No environment variable overrides them. The only setting is the database address,
 `AGENTIHOOKS_SWARM_DATABASE_URL`; without it the ledger uses SQLite in `LEDGER_DIR` and none of this applies. See the
 [Docker Compose quick start](../getting-started/compose-quick-start.md) for where the address is set.
 

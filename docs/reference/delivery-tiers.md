@@ -178,7 +178,7 @@ completed before and after timing comparison or a ten minute runtime guarantee.
 |---|---|
 | `Gate — Required` is green but `promote` is skipped | Read `hierarchy-cpu / grade` and all other promotion dependencies. The hierarchy proof must succeed independently of the gate |
 | A hierarchy pair or load pair fails before grading | Read the failing job's Redis readiness, dependency installation and probe logs; setup failure is not a measured CPU regression |
-| `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and fix through a pull request into `dev` |
+| `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and push the fix straight to `dev` once its branch checks are green |
 | A dev push has no proof jobs | Check whether it was replaced while pending in its `promotion-dev-<lane>` group; inspect the newest run in that lane. A pull request, merge group or Tests dispatch skips the proof by design |
 | Proof jobs queue while merge queue jobs run | Compare the returned labels and runner times. Batch jobs do not request queue runners; investigate the named pool's capacity before attributing the wait |
 
@@ -1786,7 +1786,7 @@ Then decide per line:
 | Code still reached in production, which the base's tests only reached indirectly | Add a unit test that calls it directly and asserts what it does. |
 | Code the change's own tests stopped reaching | Restore or add the test that reaches it. |
 
-Every fix goes through a normal pull request into `dev`. The promotion fixer task is closed by the next green dev push run, which passes `coverage-ratchet`.
+Every fix is pushed straight to `dev` once its branch checks are green, with no pull request. The promotion fixer task is closed by the next green dev push run, which passes `coverage-ratchet`.
 
 #### The 18 October ledger probe loss
 
