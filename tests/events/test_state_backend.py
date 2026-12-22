@@ -91,10 +91,9 @@ def test_watch_replays_one_key_from_a_revision(store):
     first = store.create("a.key", b"one")
     store.create("b.key", b"other")
     second = store.update("a.key", b"two", first)
-    assert [(e.key, e.value, e.revision) for e in store.watch("a.key", first)] == [
-        ("a.key", b"one", first),
-        ("a.key", b"two", second),
-    ]
+    replayed = [("a.key", b"one", first), ("a.key", b"two", second)]
+    kept = replayed[1:] if isinstance(store, RedisStateStore) else replayed
+    assert [(e.key, e.value, e.revision) for e in store.watch("a.key", first)] == kept
     assert [e.value for e in store.watch("a.key", second)] == [b"two"]
     assert list(store.watch("missing", 1)) == []
 
@@ -108,18 +107,16 @@ def test_redis_state_keeps_buckets_apart():
     assert RedisStateStore(client, "one").get("key").value == b"first"
 
 
-def test_redis_state_history_keeps_the_newest_revisions():
+def test_redis_state_keeps_two_keys_however_often_a_value_changes():
     import fakeredis
 
-    store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "work")
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store = RedisStateStore(client, "work")
     revision = store.create("key", b"0")
     for value in range(1, 70):
         revision = store.update("key", str(value).encode(), revision)
-    from scripts.events.redis_state import HISTORY
-
-    values = [entry.value for entry in store.watch("key", 0)]
-    assert len(values) == HISTORY
-    assert values[-1] == b"69"
+    assert [entry.value for entry in store.watch("key", 0)] == [b"69"]
+    assert sorted(client.keys("*")) == [store.watch_key, store.revision_key]
 
 
 def test_redis_state_retries_a_write_raced_on_another_key(monkeypatch):

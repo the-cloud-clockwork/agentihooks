@@ -190,36 +190,41 @@ def test_a_run_order_whose_start_fails_acks_start_failed(
     ],
 )
 @pytest.mark.feature("hive-headless-run-consumer")
-def test_an_unreadable_run_order_is_dropped_as_invalid(setup: tuple[Any, ...], raw: str, failure: str) -> None:
-    from scripts.hive.orders import Ack
-
+def test_an_unreadable_run_order_is_dropped_as_invalid(
+    setup: tuple[Any, ...], raw: str, failure: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     redis, run_consumer, run_orders, start, _ = setup
     store = run_orders.RunOrders(redis)
     item = redis.xadd(store.stream("host"), {"order": raw})
     run_consumer.RunConsumer(redis, "host").poll()
     assert start.calls == []
-    assert redis.hget(f"{store.stream('host')}:acks", item) == Ack("failed", {}, failure).encode()
+    assert capsys.readouterr().err == f"hive host dropped run order {item}: {failure}\n"
+    assert not redis.exists(f"{store.stream('host')}:acks")
     assert redis.xlen(store.stream("host")) == 0
 
 
 @pytest.mark.feature("hive-headless-run-consumer")
-def test_a_run_order_naming_an_unsafe_run_id_is_dropped_as_invalid(setup: tuple[Any, ...]) -> None:
+def test_a_run_order_naming_an_unsafe_run_id_is_dropped_as_invalid(
+    setup: tuple[Any, ...], capsys: pytest.CaptureFixture[str]
+) -> None:
     redis, run_consumer, run_orders, start, _ = setup
     store = run_orders.RunOrders(redis)
     item = redis.xadd(store.stream("host"), {"order": order(run_orders, run_id="../escape").encode()})
     run_consumer.RunConsumer(redis, "host").poll()
     assert start.calls == []
-    assert "invalid_order" in redis.hget(f"{store.stream('host')}:acks", item)
+    assert capsys.readouterr().err == f"hive host dropped run order {item}: invalid_order\n"
 
 
 @pytest.mark.feature("hive-headless-run-consumer")
-def test_a_run_order_for_another_hive_starts_nothing(setup: tuple[Any, ...]) -> None:
+def test_a_run_order_for_another_hive_starts_nothing(
+    setup: tuple[Any, ...], capsys: pytest.CaptureFixture[str]
+) -> None:
     redis, run_consumer, run_orders, start, _ = setup
     store = run_orders.RunOrders(redis)
     item = redis.xadd(store.stream("host"), {"order": order(run_orders, hive="other").encode()})
     run_consumer.RunConsumer(redis, "host").poll()
     assert start.calls == []
-    assert "identity" in redis.hget(f"{store.stream('host')}:acks", item)
+    assert capsys.readouterr().err == f"hive host dropped run order {item}: identity\n"
     assert redis.xlen(store.stream("host")) == 0
 
 

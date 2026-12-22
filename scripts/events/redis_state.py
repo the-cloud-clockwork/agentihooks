@@ -6,7 +6,6 @@ from typing import Any
 from .bus import StateConflict, StateEntry
 from .state import WRITE_DEADLINE
 
-HISTORY = 2
 WRITE_TRIES = 16
 
 
@@ -93,8 +92,6 @@ class RedisStateStore:
                     if self.projection is not None or published is not None:
                         self._project(pipe, key, value, written, consistent)
                     pipe.hset(self._current, key, row)
-                    pipe.rpush(self._history + key, row)
-                    pipe.ltrim(self._history + key, -HISTORY, -1)
                     pipe.execute()
                     return written
                 except WatchError:
@@ -136,8 +133,6 @@ class RedisStateStore:
         row = json.dumps({"revision": written, "value": base64.b64encode(value).decode()})
         pipe.incr(self._revision)
         pipe.hset(self._current, key, row)
-        pipe.rpush(self._history + key, row)
-        pipe.ltrim(self._history + key, -HISTORY, -1)
         return written
 
     def _project(self, pipe: Any, key: str, value: bytes, revision: int, consistent: bool) -> None:
@@ -151,10 +146,10 @@ class RedisStateStore:
         pipe.set(self._published, revision)
 
     def watch(self, key: str, from_revision: int = 0) -> Iterator[StateEntry]:
-        for raw in self.redis.lrange(self._history + key, 0, -1):
-            entry = _entry(key, raw)
-            if entry.revision >= from_revision:
-                yield entry
+        """The key's current value alone; Redis keeps no earlier revision."""
+        entry = self.get(key)
+        if entry is not None and entry.revision >= from_revision:
+            yield entry
 
 
 class AtomicStateStore(RedisStateStore):
@@ -176,21 +171,18 @@ local function row(value)
 end
 if ARGV[4] == '1' or published then
     if not consistent then redis.call('DEL', KEYS[4]) end
-    if ARGV[4] == '1' and ARGV[7] == 'write' then
+    if ARGV[4] == '1' and ARGV[6] == 'write' then
         redis.call('HSET', KEYS[4], ARGV[1], row(ARGV[5]))
     else
         redis.call('HDEL', KEYS[4], ARGV[1])
     end
     redis.call('SET', KEYS[3], written)
 end
-if ARGV[7] == 'delete' then
+if ARGV[6] == 'delete' then
     redis.call('HDEL', KEYS[1], ARGV[1])
     redis.call('DEL', KEYS[5])
 else
-    local entry = row(ARGV[3])
-    redis.call('HSET', KEYS[1], ARGV[1], entry)
-    redis.call('RPUSH', KEYS[5], entry)
-    redis.call('LTRIM', KEYS[5], -tonumber(ARGV[6]), -1)
+    redis.call('HSET', KEYS[1], ARGV[1], row(ARGV[3]))
 end
 return written
 """
@@ -209,7 +201,6 @@ return written
                 base64.b64encode(value or b""),
                 int(self.projection is not None),
                 base64.b64encode(view),
-                HISTORY,
                 "delete" if value is None else "write",
             )
         )
