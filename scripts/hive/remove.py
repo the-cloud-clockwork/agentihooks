@@ -379,12 +379,16 @@ def revoke(
     bao: openbao_kv.OpenBao | None = None,
 ) -> list[str]:
     if auth.member(redis, hive) is None:
-        return [f"{hive} holds no member credential"]
+        bus: list[str] = []
+        if nats_grant.unsent(redis, hive):
+            if signer is None:
+                raise auth.HiveError(f"NATS never took the end of the bus credential of {hive}; run it with a signer")
+            bus = ["would send its bus revocation again"] if dry_run else [nats_grant.revoke(redis, signer, hive)]
+        return [*bus, f"{hive} holds no member credential"]
     if dry_run:
         bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
         return [*bus, f"would revoke member {hive} and its Redis user"]
-    bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
-    auth.revoke(redis, hive, bao)
+    bus = nats_grant.revoke_with(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
     return [*bus, f"revoked member {hive} and its Redis user"]
 
 

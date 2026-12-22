@@ -1,0 +1,16 @@
+{
+  "id": "fleet-state-back",
+  "origin": "inventory",
+  "behaviour": "agentihooks state-copy STORE --back is the way back for the five fleet stores live on NATS (metrics-interval, fleet-checkpoint, routing, names, operator-words; all means exactly these). It counts per store what Redis lacks and writes nothing; only --back --apply writes, only to Redis, never to NATS, and it deletes nothing. A key only NATS holds is created. For a key both hold differently the NATS value is taken only when Redis still holds a value NATS held before; a change made on Redis alone is kept and counted. Name counters take the higher number per agent type and the metrics interval the later time, checkpoints the row that expires later, and operator words changed on both sides keep every row. Counters are written before names, each key only at the revision that still holds the value the count was made from. An apply counts again when done and exits 1 while anything is left to write or was kept, so a rerun after a clean apply writes nothing. An apply is refused for a store AGENTIHOOKS_STATE_BUS_BUCKETS does not list, since Redis is then its current copy. Hive records and hive logins are refused with exit 2.",
+  "seam": "scripts.events.state_back run, back, plan, merged; scripts.events.state_copy main --back and NatsTarget.past",
+  "tests": [
+    "tests/events/test_state_back.py::test_what_was_written_on_nats_alone_reads_equal_on_redis_and_no_name_is_handed_out_twice",
+    "tests/events/test_state_back.py::test_a_change_made_on_redis_since_is_never_overwritten_and_no_counter_goes_down",
+    "tests/events/test_state_back.py::test_a_key_redis_moved_while_the_copy_ran_is_left_alone_and_reported",
+    "tests/events/test_state_back.py::test_an_apply_needs_the_store_on_the_switch_list_and_one_refused_store_does_not_stop_the_rest",
+    "tests/events/test_state_back.py::test_a_redis_value_nats_no_longer_keeps_is_kept_and_so_is_a_release_made_on_redis",
+    "tests/events/test_state_back.py::test_only_the_five_live_stores_are_copied_back_and_logins_and_hive_records_are_refused",
+    "tests/events/test_state_back.py::test_the_command_counts_by_default_and_writes_only_with_apply",
+    "tests/events/test_state_back.py::test_an_apply_that_is_interrupted_has_raised_the_counters_first"
+  ]
+}

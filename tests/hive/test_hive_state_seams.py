@@ -345,7 +345,7 @@ def test_a_refused_mint_forgets_every_record_it_wrote(on_redis, client, monkeypa
 def test_a_refresh_that_loses_its_member_midway_leaves_it_unindexed(on_redis, client, monkeypatch):
     grant = auth.mint(client, "laptop", PUBLIC)
     owners = iter([grant["id"], None])
-    monkeypatch.setattr(auth, "ledger_member", lambda redis, credential: next(owners))
+    monkeypatch.setattr(auth, "_ledger_member", lambda redis, held, credential: next(owners))
 
     with pytest.raises(auth.HiveError, match=r"^the ledger credential belongs to no hive member$"):
         auth.refresh(client, grant["ledger_credential"], PUBLIC)
