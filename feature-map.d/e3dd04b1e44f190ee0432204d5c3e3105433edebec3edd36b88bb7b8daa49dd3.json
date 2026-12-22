@@ -7,6 +7,7 @@
     "tests/hive/test_bus_revocations.py::test_a_revocation_exits_zero_only_once_the_redis_login_and_the_nats_credential_are_both_ended",
     "tests/hive/test_bus_revocations.py::test_a_refresh_between_the_push_and_the_end_of_the_member_gets_no_credential_that_survives",
     "tests/hive/test_bus_revocations.py::test_two_revocations_at_once_never_drop_one_another",
+    "tests/hive/test_bus_revocations.py::test_a_redis_error_while_the_bus_revocation_is_sent_still_ends_the_redis_login",
     "tests/hive/test_bus_revocations.py::test_removing_a_hive_by_name_also_ends_an_older_member_of_that_name_nats_never_confirmed",
     "tests/hive/test_bus_revocations.py::test_a_revocation_through_invite_is_listed_as_unsent_until_hive_revoke_ends_it",
     "tests/hive/test_bus_revocations.py::test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse",

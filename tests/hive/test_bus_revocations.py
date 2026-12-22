@@ -162,6 +162,27 @@ def test_two_revocations_at_once_never_drop_one_another(
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
+def test_a_redis_error_while_the_bus_revocation_is_sent_still_ends_the_redis_login(
+    fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as Unreachable
+
+    member = _joined(fleet, "h1")
+
+    def dropped(*_: object) -> dict[str, int]:
+        raise Unreachable("closed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(nats_grant, "revoked", dropped)
+        assert _code("revoke", member.id) == 1
+    assert _redis_ended(fleet, member)
+    assert _opens(fleet.signer, member.creds)
+
+    assert _code("revoke", member.id) == 0
+    assert not _opens(fleet.signer, member.creds)
+
+
+@pytest.mark.feature("hive-bus-revocation-confirmed")
 def test_removing_a_hive_by_name_also_ends_an_older_member_of_that_name_nats_never_confirmed(
     fleet: SimpleNamespace,
 ) -> None:
