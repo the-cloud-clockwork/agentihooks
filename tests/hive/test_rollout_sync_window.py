@@ -198,6 +198,35 @@ def test_a_closed_window_tells_whether_the_held_lease_was_freed_or_stays_release
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
+@pytest.mark.parametrize("refusal", [RuntimeError("refused"), TimeoutError("timed out")])
+def test_a_closed_window_whose_lease_cannot_be_read_back_claims_no_outcome(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a held lease kept waiting"))
+    clock[0] = OPENED + 300
+    module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
+    answer = cluster.request
+    refusals = [refusal]
+
+    def request(method: str, path: str, body: Any = None) -> Any:
+        if method == "GET" and refusals and cluster.lease["spec"]["holderIdentity"] == "":
+            raise refusals.pop()
+        return answer(method, path, body)
+
+    monkeypatch.setattr(cluster, "request", request)
+    clock[0] = OPENED + 301
+    with pytest.raises(module.WindowClosed) as closed:
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
+    assert refusals == []
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert str(closed.value).endswith(
+        "; the lease default/shared could not be read back, so whether it was freed is unknown"
+    )
+
+
+@pytest.mark.feature("hive-rollout-acquire-window-room")
 def test_the_window_room_counts_from_the_schedule_in_its_own_time_zone() -> None:
     module = rollout()
     eastern = module.SyncWindow("0 6 * * *", 2400, "America/New_York", 1800)
