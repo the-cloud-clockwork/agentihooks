@@ -1,10 +1,15 @@
 import base64
 import json
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from scripts.inbox.record_step import Script, step
 
 from .bus import StateConflict, StateEntry
 from .state import WRITE_DEADLINE
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 WRITE_TRIES = 16
 
@@ -152,9 +157,7 @@ class RedisStateStore:
             yield entry
 
 
-class AtomicStateStore(RedisStateStore):
-    def _write(self, key: str, value: bytes | None, revision: int | None, conflict: str) -> int:
-        script = """
+WRITE = """
 local found = redis.call('HGET', KEYS[1], ARGV[1])
 if ARGV[2] == '' then
     if found then return -1 end
@@ -186,24 +189,39 @@ else
 end
 return written
 """
+
+
+class AtomicStateStore(RedisStateStore):
+    def _write(self, key: str, value: bytes | None, revision: int | None, conflict: str) -> int:
+        projects = self.projection is not None
         view = self.projection(value) if self.projection is not None and value is not None else b""
-        written = int(
-            self.redis.eval(
-                script,
-                5,
-                self._current,
-                self._revision,
-                self._published,
-                self._projected,
-                self._history + key,
-                key,
-                "" if revision is None else str(revision),
-                base64.b64encode(value or b""),
-                int(self.projection is not None),
-                base64.b64encode(view),
-                "delete" if value is None else "write",
-            )
-        )
+        text, shown = base64.b64encode(value or b"").decode(), base64.b64encode(view).decode()
+
+        def body(commands: "Commands") -> int:
+            found = commands.hget(self._current, key)
+            if (None if found is None else json.loads(found)["revision"]) != revision:
+                return -1
+            published = commands.get(self._published)
+            consistent = commands.get(self._revision) == published
+            written = commands.incr(self._revision)
+            if projects or published is not None:
+                if not consistent:
+                    commands.delete(self._projected)
+                if projects and value is not None:
+                    commands.hset(self._projected, key, json.dumps({"revision": written, "value": shown}))
+                else:
+                    commands.hdel(self._projected, key)
+                commands.set(self._published, written)
+            if value is None:
+                commands.hdel(self._current, key)
+                commands.delete(self._history + key)
+            else:
+                commands.hset(self._current, key, json.dumps({"revision": written, "value": text}))
+            return written
+
+        keys = (self._current, self._revision, self._published, self._projected, self._history + key)
+        args = (key, "" if revision is None else str(revision), text, int(projects), shown)
+        written = int(step(self.redis, body, Script(WRITE, keys, (*args, "delete" if value is None else "write"))))
         if written < 0:
             raise StateConflict(conflict)
         return written

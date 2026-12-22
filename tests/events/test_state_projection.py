@@ -89,8 +89,9 @@ class Counting:
         return self.redis.pipeline()
 
     def __getattr__(self, name: str) -> Any:
+        found = getattr(self.redis, name)
         self.direct.append(name)
-        return getattr(self.redis, name)
+        return found
 
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
