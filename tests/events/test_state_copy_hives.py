@@ -18,7 +18,7 @@ pytestmark = pytest.mark.unit
 
 LOGINS = hive_state.CREDENTIALS
 MEMBER = "0123456789abcdef"
-LEFT_OUT = "heartbeat_at, beat_at, link_rtt_ms and members.*.heartbeat_at"
+LEFT_OUT = "heartbeat_at, beat_at, link_rtt_ms, link_slow_beats and members.*.heartbeat_at"
 
 
 @pytest.fixture
@@ -135,9 +135,82 @@ def test_the_dry_count_names_the_logins_apply_removes_and_an_empty_redis_removes
     assert set(target.entries(LOGINS) or {}) == {"service.gone"}
 
 
+@pytest.mark.feature("fleet-state-copy")
+def test_a_login_revoked_on_the_bus_before_a_way_back_is_not_revived_by_the_next_copy(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    switched: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    revoked = "revoked-credential"
+    _member(redis, MEMBER, revoked)
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
+    ledger = f"ledger.{auth._digest(revoked)}"  # pyright: ignore[reportPrivateUsage]
+    switched(LOGINS)
+    hive_state.amend(hive_state.credentials(redis, auth.PREFIX), ledger, lambda _: None)
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
+    assert auth.ledger_member(redis, revoked) == MEMBER
+    reason = "ledger 1 revoked in nats and live on Redis; revoke them on Redis first"
+    capsys.readouterr()
+
+    assert state_copy.run([LOGINS], "count", redis, target, {}) == 0
+    assert f"(--apply refuses: {reason})" in capsys.readouterr().out
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
+    assert f"{LOGINS}: {reason}" in capsys.readouterr().err
+    assert (target.entries(LOGINS) or {})[ledger] == b""
+
+    hive_state.amend(hive_state.credentials(redis, auth.PREFIX), ledger, lambda _: None)
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_member_only_nats_holds_stops_the_copy_and_keeps_every_nats_login(
+    redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _member(redis, MEMBER, "credential")
+    target.write(LOGINS, "member.newer", b'{"name": "newer"}')
+    target.write(LOGINS, "service.gone", b"{}")
+
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
+
+    assert "member 1 only in nats, which Redis never deletes" in capsys.readouterr().err
+    assert set(target.entries(LOGINS) or {}) == {"member.newer", "service.gone"}
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_login_rewritten_since_it_was_read_is_not_removed(target: state_copy.NatsTarget) -> None:
+    target.write(LOGINS, "service.a", b'{"digest": "new"}')
+
+    with pytest.raises(state_copy.Refused, match="a service key changed in NATS while the copy ran"):
+        target.remove(LOGINS, "service.a", b'{"digest": "old"}')
+    assert target.entries(LOGINS) == {"service.a": b'{"digest": "new"}'}
+
+    target.remove(LOGINS, "service.a", b'{"digest": "new"}')
+    assert target.entries(LOGINS) == {}
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_cutover_touches_the_logins_only_when_its_list_adds_them(
+    redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _member(redis, MEMBER, "credential")
+    RedisStateStore(redis, "routing").create("settings", b"{}")
+    target.write(LOGINS, "service.gone", b"{}")
+    switch = state.BUS_BUCKETS_ENV
+
+    assert state_copy.cutover(["routing", LOGINS], redis, target, {switch: "routing"}, "") == 0
+    assert capsys.readouterr().out.endswith(f"{LOGINS}: not copied, this switch does not add it\n")
+    assert set(target.entries(LOGINS) or {}) == {"service.gone"}
+
+    assert state_copy.cutover([LOGINS], redis, target, {switch: LOGINS}, "") == 0
+    assert f"{LOGINS}: same; redis keys 3, nats keys 3" in capsys.readouterr().out
+
+
 def _record(beat: int, **fields: Any) -> dict[str, Any]:
     members = {"box-1": {"heartbeat_at": beat, "draining": "no"}}
-    return {"id": "box", "heartbeat_at": beat, "beat_at": beat, "link_rtt_ms": beat / 7, "members": members, **fields}
+    link = {"link_rtt_ms": beat / 7, "link_slow_beats": beat}
+    return {"id": "box", "heartbeat_at": beat, "beat_at": beat, **link, "members": members, **fields}
 
 
 @pytest.mark.feature("fleet-state-copy")

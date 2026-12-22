@@ -2,9 +2,9 @@
 
 With no flag it counts and writes nothing; --apply copies, and a rerun writes nothing; --verify compares the key sets
 and value digests of both sides. --cutover reads a Deployment container's live switch list, copies every store
-it lacks and verifies each store this process's list adds; with nothing added it copies nothing. It never deletes
-from Redis and never changes a store switch. From NATS it removes only hive logins Redis no longer holds, so a login
-removed there cannot come back with the switch.
+it lacks and verifies each store this process's list adds; with nothing added it copies nothing, and it copies the
+hive logins only when the list adds them. It never deletes from Redis and never changes a store switch. From NATS it
+removes only service and agent logins Redis no longer holds.
 """
 
 import argparse
@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
@@ -27,6 +27,7 @@ from nats.js.errors import NotFoundError
 
 from . import nats as nats_bus
 from . import nats_batch, nats_payload, state
+from .bus import StateStore
 from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
 
@@ -34,12 +35,15 @@ NAMES = "names"
 HIVES = "hives"
 LOGINS = "hive-credentials"
 SERVICE = "service."
+REMOVABLE = (SERVICE, "agent.")
+LASTING = ("ledger.", "member.")
 CLOCKS = {HIVES: "heartbeat_at", LOGINS: "expires"}
-BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms"), LOGINS: ("expires",)}
+BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms", "link_slow_beats"), LOGINS: ("expires",)}
 LEFT_OUT = {
-    HIVES: "heartbeat_at, beat_at, link_rtt_ms and members.*.heartbeat_at",
+    HIVES: "heartbeat_at, beat_at, link_rtt_ms, link_slow_beats and members.*.heartbeat_at",
     LOGINS: "expires of service logins",
 }
+SCAN_PAGE = 1000
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -102,7 +106,7 @@ def redis_hashes(redis: Any, bucket: str) -> list[str]:
         return [RedisStateStore(redis, bucket).watch_key]
     pattern = RedisStateStore(redis, "hive-*").watch_key
     head, tail = pattern.split("hive-*")
-    found = (key.removeprefix(head).removesuffix(tail) for key in redis.scan_iter(match=pattern))
+    found = (key.removeprefix(head).removesuffix(tail) for key in redis.scan_iter(match=pattern, count=SCAN_PAGE))
     return [RedisStateStore(redis, name).watch_key for name in sorted(found) if ":" not in name]
 
 
@@ -235,21 +239,31 @@ class NatsTarget:
         if self._config.provision and bucket not in self._provisioned:
             self._loop.run_until_complete(nats_bus.provision_state(self._js, bucket, self._config.replicas))
             self._provisioned.add(bucket)
-        if self._writer is None:
-            self._writer = nats_bus.open_bus(replace(self._config, provision=False))
-        store = self._writer.state(bucket, fleet=True)
+        store = self._store(bucket)
         entry = store.get(key)
         if entry is None:
             store.create(key, value)
         else:
             store.update(key, value, entry.revision)
 
-    def remove(self, bucket: str, key: str) -> None:
-        async def erase() -> None:
-            entries = await self._js.key_value(bucket)
-            await entries.delete(key, last=(await entries.get(key)).revision)
+    def _store(self, bucket: str) -> StateStore:
+        if self._writer is None:
+            self._writer = nats_bus.open_bus(replace(self._config, provision=False))
+        return self._writer.state(bucket, fleet=True)
 
-        self._loop.run_until_complete(erase())
+    def remove(self, bucket: str, key: str, held: bytes) -> None:
+        kind = key.partition(".")[0]
+        entry = self._store(bucket).get(key)
+        if entry is None or entry.value != held:
+            raise Refused(f"{bucket}: a {kind} key changed in NATS while the copy ran, so it is not removed; run again")
+
+        async def erase(revision: int) -> None:
+            await (await self._js.key_value(bucket)).delete(key, last=revision)
+
+        try:
+            self._loop.run_until_complete(erase(entry.revision))
+        except NatsError as error:
+            raise Refused(f"{bucket}: NATS did not remove a stale {kind} key ({type(error).__name__})") from error
 
     def close(self) -> None:
         if self._writer is not None:
@@ -266,6 +280,20 @@ def _stale(bucket: str, source: Source, held: Mapping[str, bytes]) -> list[str]:
     return sorted(held.keys() - source.values.keys()) if bucket == LOGINS else []
 
 
+def _login_fault(bucket: str, source: Source, held: Mapping[str, bytes]) -> str | None:
+    """Why the NATS logins may not follow Redis. Redis deletes only service and agent keys and keeps a revoked ledger
+    or member as an empty value, so any other NATS only key means Redis is partial or NATS was the source since."""
+    if bucket != LOGINS:
+        return None
+    if unknown := [key for key in _stale(bucket, source, held) if not key.startswith(REMOVABLE)]:
+        return f"{_kinds(unknown)} only in nats, which Redis never deletes, so this Redis store is not the current one"
+    if revoked := [
+        key for key in source.values if key.startswith(LASTING) and source.values[key] and held.get(key) == b""
+    ]:
+        return f"{_kinds(revoked)} revoked in nats and live on Redis; revoke them on Redis first"
+    return None
+
+
 def _kinds(keys: list[str]) -> str:
     counted = Counter(key.partition(".")[0] for key in keys)
     return ", ".join(f"{kind} {number}" for kind, number in sorted(counted.items()))
@@ -275,21 +303,26 @@ def _blanked(record: dict[str, Any], beats: tuple[str, ...]) -> dict[str, Any]:
     return {field: None if field in beats else value for field, value in record.items()}
 
 
+def _record(value: bytes) -> dict[str, Any] | None:
+    found: dict[str, Any] | list[Any] | None = json.loads(value) if value else None
+    return found if isinstance(found, dict) else None
+
+
+def _still(record: dict[str, Any], beats: tuple[str, ...]) -> dict[str, Any]:
+    still = _blanked(record, beats)
+    if "members" in still:
+        still["members"] = {name: _blanked(entry, ("heartbeat_at",)) for name, entry in still["members"].items()}
+    return still
+
+
 def _only_beats(bucket: str, key: str, want: bytes, have: bytes) -> bool:
     """True when two copies differ only in the fields a beat moves and the NATS copy is not the newer one."""
-    if bucket not in BEATS or (bucket == LOGINS and not key.startswith(SERVICE)) or not (want and have):
+    if bucket not in BEATS or (bucket == LOGINS and not key.startswith(SERVICE)):
         return False
-    current, copied = json.loads(want), json.loads(have)
-    if not (isinstance(current, dict) and isinstance(copied, dict)):
+    current, copied, clock = _record(want), _record(have), CLOCKS[bucket]
+    if current is None or copied is None or copied.get(clock, 0) > current.get(clock, 0):
         return False
-    still: list[dict[str, Any]] = []
-    for record in (cast("dict[str, Any]", current), cast("dict[str, Any]", copied)):
-        blank = _blanked(record, BEATS[bucket])
-        if "members" in blank:
-            blank["members"] = {name: _blanked(entry, BEATS[bucket]) for name, entry in blank["members"].items()}
-        still.append(blank)
-    clock = CLOCKS[bucket]
-    return still[0] == still[1] and copied.get(clock, 0) <= current.get(clock, 0)
+    return _still(current, BEATS[bucket]) == _still(copied, BEATS[bucket])
 
 
 def _shown(value: int | None) -> str:
@@ -308,7 +341,9 @@ def count(bucket: str, source: Source, target: NatsTarget) -> str:
     size = sum(len(value) for value in pending.values())
     free = room.free()
     stale = _stale(bucket, source, held or {})
+    fault = _login_fault(bucket, source, held or {})
     removal = f" (--apply removes them: {_kinds(stale)})" if stale else ""
+    removal = f" (--apply refuses: {fault})" if fault else removal
     nats = (
         "nats keys not readable; to write unknown"
         if unread
@@ -349,8 +384,10 @@ def apply(bucket: str, source: Source, target: NatsTarget) -> str:
     stale = _stale(bucket, source, held)
     if stale and not source.values:
         raise Refused(f"{bucket}: its Redis store is empty, so its {len(stale)} NATS keys are not removed as stale")
+    if fault := _login_fault(bucket, source, held):
+        raise Refused(f"{bucket}: {fault}")
     for key in stale:
-        target.remove(bucket, key)
+        target.remove(bucket, key, held[key])
     for key in sorted(pending):
         target.write(bucket, key, pending[key])
     return (
@@ -439,6 +476,9 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
     for bucket in buckets:
         if bucket in on:
             print(f"{bucket}: kept, its switch is already on")
+            continue
+        if bucket == LOGINS and bucket not in switching:
+            print(f"{bucket}: not copied, this switch does not add it")
             continue
         status = max(status, run([bucket], "apply", redis, target, held))
         if bucket in switching:
