@@ -465,9 +465,11 @@ def _targeted(workflows: dict[str, dict[Any, Any]]) -> set[str]:
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
+    from scripts.ci_tests_file import inherit_problems
+
     if actors is not None:
         validate_actors(actors)
-    problems: list[str] = []
+    problems = inherit_problems(workflows)
     if "runner-trust.yml" in workflows:
         loader = dict(workflows["runner-trust.yml"])
         loader.pop("name", None)

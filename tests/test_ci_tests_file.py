@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import ci_jobs, ci_lab_admission, ci_runner_trust, ci_tests_file
 
@@ -201,8 +202,12 @@ def _lane(split: dict[str, Any]) -> None:
 
 
 def _elsewhere(split: dict[str, Any]) -> None:
-    call = {"uses": ci_tests_file.DEV_CALL.replace("@dev", "@main"), "secrets": "inherit"}
-    split["other.yml"] = {"on": "push", "jobs": {"call": call}}
+    call = {"uses": ci_tests_file.DEV_CALL, "secrets": "inherit"}
+    split["other.yml"] = {"on": "push", "jobs": {"tests": call}}
+
+
+def _unreviewed(job: str, uses: str) -> str:
+    return f"{job}: only a reviewed job hands on every secret, and its call of {uses} is not one"
 
 
 def _token(split: dict[str, Any]) -> None:
@@ -224,11 +229,7 @@ PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read
         (_unneeded, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
         (_label, "tests-jobs.yml/unit: a job takes its runner from its own file's admission output alone"),
         (_foreign, "smoke.yml/lab-admission: the admission job differs from the reviewed one"),
-        (
-            _inherit,
-            "tests-jobs.yml/smoke: only a reviewed call hands on every secret, and ./.github/workflows/smoke.yml is"
-            " not one",
-        ),
+        (_inherit, _unreviewed("tests-jobs.yml/smoke", "./.github/workflows/smoke.yml")),
         (_open, "tests-jobs.yml: the jobs file runs only when it is called"),
         (_missing, "test.yml: the workflow calls tests-jobs.yml, which is missing"),
         (_beside, REVIEWED),
@@ -237,11 +238,7 @@ PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read
         (_wider, REVIEWED),
         (_spelled, REVIEWED),
         (_lane, "tests-jobs.yml: the jobs file sets only its name, its call, its permissions and its jobs"),
-        (
-            _elsewhere,
-            "other.yml/call: only a reviewed call hands on every secret, and the-cloud-clockwork/agentihooks/"
-            ".github/workflows/tests-jobs.yml@main is not one",
-        ),
+        (_elsewhere, _unreviewed("other.yml/tests", ci_tests_file.DEV_CALL)),
         (_token, PLAIN),
         (_environment, PLAIN),
     ],
@@ -256,6 +253,35 @@ def test_a_runner_read_from_an_admission_the_file_lacks_is_refused() -> None:
     split = _split()
     del split["smoke.yml"]["jobs"]["lab-admission"]
     assert "smoke.yml/run: the file has no admission job to take a runner from" in ci_tests_file.problems(split)
+
+
+def test_runner_trust_refuses_an_unreviewed_inherit_without_the_joined_view() -> None:
+    call = {"uses": ci_tests_file.OWN_CALL, "secrets": "inherit"}
+    raw = {"brain-smoke.yml": {"on": "push", "jobs": {"tests-own": call}}, "tests-jobs.yml": {"jobs": {}}}
+    assert _unreviewed("brain-smoke.yml/tests-own", ci_tests_file.OWN_CALL) in ci_runner_trust.check(raw, _policy())
+    assert ci_tests_file.inherit_problems({"test.yml": {"jobs": ci_tests_file.TRIGGER_JOBS}}) == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        '    uses: "./.github/workflows/smoke.yml"\n',
+        "    uses: ./.github/workflows/smoke.yml # smoke\n",
+        "    {uses: ./.github/workflows/smoke.yml}\n",
+    ],
+)
+def test_a_call_the_comparison_cannot_follow_stops_it(commit: Commit, call: str) -> None:
+    dev = commit(FILES)
+    graded = commit({ci_tests_file.JOBS: f"jobs:\n  a:\n{call}"})
+    with pytest.raises(ValueError, match="in a spelling the comparison cannot follow"):
+        ci_tests_file.differing(graded, dev)
+
+
+def test_the_comparison_follows_every_local_call_of_the_workflows() -> None:
+    for path in sorted((ROOT / FOLDER).glob("*.yml")):
+        jobs = (yaml.safe_load(path.read_text()) or {}).get("jobs") or {}
+        local = [str(job["uses"]) for job in jobs.values() if str(job.get("uses", "")).startswith(".")]
+        assert [f"./{found}" for found in ci_tests_file.LOCAL.findall(path.read_text())] == local, path.name
 
 
 @pytest.mark.parametrize(

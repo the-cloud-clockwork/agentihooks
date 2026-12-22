@@ -24,6 +24,7 @@ POOLS = ("light", "standard", "batch")
 DEV_CALL = f"{REPOSITORY}/{FOLDER}/{JOBS}@dev"
 OWN_CALL = f"./{FOLDER}/{JOBS}"
 LOCAL = re.compile(rf"^\s+uses:\s*\./({re.escape(FOLDER)}/[\w.-]+\.ya?ml)\s*$", re.MULTILINE)
+ANY_LOCAL = re.compile(r"""\buses\b["']?\s*:\s*["']?\.[^\n]*workflows/""")
 ADMITTED = re.compile(rf"\$\{{\{{ needs\.{ADMISSION}\.outputs\.({'|'.join(POOLS)}) \}}\}}")
 SHA = re.compile(r"[0-9a-f]{40}")
 Workflow = dict[Any, Any]
@@ -117,7 +118,7 @@ TRIGGER_JOBS: dict[str, Workflow] = {
         ],
     },
 }
-INHERITS = (DEV_CALL, OWN_CALL)
+INHERITS = {(TRIGGER, "tests"): DEV_CALL, (TRIGGER, "tests-own"): OWN_CALL}
 
 
 def _git(*args: str) -> str:
@@ -138,7 +139,13 @@ def called_files(commit: str) -> dict[str, str]:
             continue
         found[path] = listed.get(path, "")
         if found[path]:
-            pending += LOCAL.findall(_git("cat-file", "blob", found[path]))
+            text = _git("cat-file", "blob", found[path])
+            called = LOCAL.findall(text)
+            if len(called) != len(ANY_LOCAL.findall(text)):
+                raise ValueError(
+                    f"{path} at {commit} calls a local workflow in a spelling the comparison cannot follow"
+                )
+            pending += called
     return found
 
 
@@ -211,16 +218,21 @@ def calls(trigger: Mapping[Any, Any]) -> bool:
     return any(Path(str(job.get("uses")).partition("@")[0]).name == JOBS for job in _jobs(trigger).values())
 
 
+def inherit_problems(workflows: Mapping[str, Workflow]) -> list[str]:
+    """Return every job that hands on all secrets and is not one INHERITS names with its exact call."""
+    return [
+        f"{file}/{name}: only a reviewed job hands on every secret, and its call of {job.get('uses')} is not one"
+        for file, workflow in workflows.items()
+        for name, job in _jobs(workflow).items()
+        if job.get("secrets") == "inherit" and INHERITS.get((file, name)) != job.get("uses")
+    ]
+
+
 def problems(workflows: Mapping[str, Workflow]) -> list[str]:
     """Return what the raw files hold that `view` would hide: anything but the reviewed wiring."""
-    found: list[str] = []
+    found = inherit_problems(workflows)
     for file, workflow in workflows.items():
         jobs = _jobs(workflow)
-        found += [
-            f"{file}/{name}: only a reviewed call hands on every secret, and {job.get('uses')} is not one"
-            for name, job in jobs.items()
-            if job.get("secrets") == "inherit" and job.get("uses") not in INHERITS
-        ]
         if ADMISSION not in jobs and file != JOBS:
             found += [
                 f"{file}/{name}: the file has no admission job to take a runner from"
