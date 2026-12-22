@@ -786,7 +786,9 @@ def archived_lives(store: Any, slug: str, name: str, started_at: Any) -> list[di
 def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, Any]]:
     """The newest execution of each of names that has one, live or archived. Once migrated each comes from the indexes
     by name; the whole archive is read only while it has no index."""
-    port, wanted = _migrated(store, slug), dict.fromkeys(filter(None, names))
+    if not (wanted := dict.fromkeys(filter(None, names))):
+        return []
+    port = _migrated(store, slug)
     if port is None or port.record(slug, ARCHIVED_NAMES, INDEXED) is None:
         held = records(store, slug).sections(slug, ("executions", ARCHIVE))
         rows = [cast(dict[str, Any], row.value) for section in held.values() for row in section.values()]

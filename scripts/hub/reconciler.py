@@ -13,7 +13,7 @@ from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
-from scripts.swarm.store import AgentRecord, RedisStore, connect
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
 BUCKET = "hub-reconciler"
@@ -163,12 +163,17 @@ def event_slugs(store: RedisStore) -> list[str]:
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
     """The executions whose exit can still change something: every live one, then the archived one of each agent that
     still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back. A
-    ledger that does not answer leaves the archived ones out, which skipped then says with the reason."""
+    ledger that does not answer or refuses leaves the archived ones out, which skipped then says with the reason.
+
+    Of an agent with several archived executions only the newest is looked at, because the index of archived names holds
+    no other. An older one whose exit was left half done is never settled here; the controller's tick opens its task
+    once the swarm no longer lists the agent. A name has several only when a replacement kept it, 400 of 52,032 names
+    in December 2026, none of them started within the week before."""
     live = store.execution_registry.live(slug)
     yield from live
     try:
         rows: list[dict[str, Any]] = ledger.tasks_where(slug, states=HOLDING, fields=("id", "claimed_by"))
-    except OSError as exc:
+    except (OSError, SwarmError, SystemExit) as exc:
         skipped[slug] = f"{type(exc).__name__}: {exc}"
         return
     holders = {row["claimed_by"] for row in rows if row.get("claimed_by")} - {agent.name for agent in live}

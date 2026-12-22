@@ -127,10 +127,17 @@ class HubRunner:
     def _serve_detached(self, batch: int, timeout_ms: int) -> None:
         """Serve the detached reactors round after round until the hub stops, keeping their outcomes for the next pass.
 
-        A pass never joins this loop, so a slow poll here cannot hold the main lane; it rests like the own loop.
+        A pass never joins this loop, so a slow poll here cannot hold the main lane; it rests like the own loop. The
+        ledger client refuses a credential with SystemExit, which would end this thread without a line; no signal
+        handler raises it here, because those run in the main thread.
         """
         while True:
-            passes = self._round(self._detached, batch, timeout_ms)
+            try:
+                passes = self._round(self._detached, batch, timeout_ms)
+            except SystemExit:
+                print(f"hub: a round of {DETACHED_THREAD} was refused", file=sys.stderr)
+                traceback.print_exc()
+                passes = {reactor.name: ["failed"] for reactor in self._detached}
             with self._served_lock:
                 for name, outcomes in passes.items():
                     if name not in self._detached_served or outcomes != ["standby"]:
