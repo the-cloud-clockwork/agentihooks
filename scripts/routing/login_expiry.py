@@ -68,16 +68,6 @@ def _record(path: Path, key: str) -> dict[str, object]:
     return found if found.get("key") == key else {"key": key, "item": False, "mail": False}
 
 
-def _reason(number: int, expires: int | None, ask: bool, environ: Mapping[str, str]) -> str:
-    now = time.time() * 1000
-    if expires is not None and expires - now <= WARN_MS:
-        at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires / 1000))
-        return f"expires at {at}" if expires > now else f"expired at {at}"
-    if ask and login.refused(number, environ):
-        return "no longer refreshes"
-    return ""
-
-
 def _item(text: str, key: str, environ: Mapping[str, str]) -> bool:
     from scripts.swarm_v2 import front_door, slave_seats
     from scripts.swarm_v2.masters_channel import SWARM
@@ -109,25 +99,20 @@ def _mail(text: str, key: str, environ: Mapping[str, str]) -> bool:
     return not refused
 
 
-def _warn(number: int, account: str, refresh: bool, environ: Mapping[str, str]) -> None:
-    expires = login.refresh_expires(number)
-    key = f"{account}:{expires or _generation(number)}"
+def _warn(number: int, account: str, environ: Mapping[str, str]) -> None:
+    expires, now = login.refresh_expires(number), time.time() * 1000
+    if expires is None or expires - now > WARN_MS:
+        return
+    key = f"{account}:{expires}"
     path = login.root(number) / WARNING
     record = _record(path, key)
-    if record["item"] and record["mail"]:
-        return
-    superseded = login.superseded(number, environ)
-    if superseded:
-        return
-    ask = superseded is False and (refresh or login.failed(number))
-    reason = _reason(number, expires, ask, environ)
-    if not reason:
-        return
+    ends = "expires" if expires > now else "expired"
+    at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires / 1000))
     others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
     text = (
-        f"Master login slot {number} ({account}) on {socket.gethostname()} {reason}. It then needs a new sign in "
-        f"before a master can start on it: agentihooks claude login --master --slot {number}, while no master holds "
-        f"the slot. Other stored logins: {', '.join(others) or 'none'}."
+        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {at}. It then needs a new sign "
+        f"in before a master can start on it: agentihooks claude login --master --slot {number}, while no master "
+        f"holds the slot. Other stored logins: {', '.join(others) or 'none'}."
     )
     for name, send in (("item", _item), ("mail", _mail)):
         if not record[name]:
@@ -135,10 +120,10 @@ def _warn(number: int, account: str, refresh: bool, environ: Mapping[str, str]) 
             path.write_text(json.dumps(record))
 
 
-def warn_ahead(refresh: bool) -> None:
-    """Warn the slave seat and the operator once of each stored master login that ends within WARN_MS or that the
-    provider refuses; refresh asks the provider about every free slot, else only about one that failed before."""
+def warn_ahead() -> None:
+    """Warn the slave seat and the operator once of each stored master login whose stored end date is within WARN_MS.
+    It only reads: it never calls Claude and takes no slot's lock."""
     with (Path(hooks_config.AGENTIHOOKS_HOME) / "login-warning.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for number, account in login.logins().items():
-            _warn(number, account, refresh, os.environ)
+            _warn(number, account, os.environ)

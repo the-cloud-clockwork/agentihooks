@@ -158,13 +158,10 @@ the slave seat (the master seat while no slave is seated) and one mail to the
 operator. The text names the slot, the account, the end date, the command that
 signs in again and the other stored logins.
 
-The daily check also makes one small call on each login that no master holds.
-The call refreshes the login, and the refreshed copy goes to OpenBao where that
-is configured. A login the provider refuses gives the same warning and is tried
-last by later launches. A launch on the slot being called shares its home and
-does not wait. A login of which OpenBao holds a later copy is in use on another
-computer: it is neither called nor announced here. With a record that cannot be
-read, only the end date is checked.
+The check only reads the stored date. It does not call Claude, does not refresh a
+login and takes no slot's lock. A login that is revoked before its end date, or
+stored without one, is not announced here: the launch that finds it refused
+sends the existing expiry alert.
 
 Each login and end date is announced once per computer. A message or mail that
 could not be sent is tried again at the next check. The record is
