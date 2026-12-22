@@ -8,8 +8,8 @@ nav_order: 68
 
 Every write the controller lease fences, such as an execution admission, a launch grant, a task claim or a controller
 intent, used to rewrite one JSON document per swarm: the swarm's fencing document in the shared `fencing` state bucket.
-Each write sent the whole document to Redis and appended another whole copy to the swarm's history list, which keeps
-the last two (`HISTORY` in `scripts.events.redis_state`; the `bus` backend keeps 64). Since
+Each write sent the whole document to Redis and appended another whole copy to the swarm's history list. Redis keeps the
+current value alone now, since nothing read those lists; the `bus` backend keeps 64 revisions. Since
 [pull request 9249](https://github.com/the-cloud-clockwork/agentihooks/pull/9249), a swarm moved onto per record keys
 writes only the records a change touched, in one Lua script that checks the controller lease and the revision of every
 record involved, then writes all of them or none.

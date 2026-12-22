@@ -30,6 +30,7 @@
   "pages.yml/build": "hosted",
   "pages.yml/deploy": "hosted",
   "promote.yml/promote": "hosted",
+  "proofs.yml/branch-type-gate": "standard",
   "proofs.yml/queue-evidence": "light",
   "protected-execution-fixture.yml/admission": "hosted",
   "protected-execution-fixture.yml/execute": "hosted",

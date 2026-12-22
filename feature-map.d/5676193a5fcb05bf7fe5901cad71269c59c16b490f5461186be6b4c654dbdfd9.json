@@ -1,0 +1,19 @@
+{
+  "id": "inbox-closed-life",
+  "origin": "inventory",
+  "behaviour": "When an inbox message closes, by its reader, by the swarm or by a withdrawal, its item, its history and its ledger entry end seven days later. A message that opens again, because the page refused its answer or because it moves into a hive member's keys that still hold a closed copy, loses that end. An open message has none. The redelivery pass takes ended ids out of the indexes of their address, a thousand a pass, and a listing that meets one first drops it without the lost record report. An id sent again before that drop stays listed. A send refused because its fixed id exists gives the closed copy seven more days, so a sender that keeps asking never sends the same notice twice; a hive drain notice does the same. A reply that meets the end of its message is refused and leaves no partial record. python -m scripts.inbox.closed_life counts the messages an older release closed over seven days ago without an end and gives them one only with --apply.",
+  "seam": "scripts.inbox.store.InboxStore.close, withdraw, reopen, move_world, send, drop_gone and redeliver, and scripts.inbox.closed_life.run, over fakeredis",
+  "tests": [
+    "tests/inbox/test_closed_life.py::test_a_closed_item_its_history_and_its_entry_live_seven_days",
+    "tests/inbox/test_closed_life.py::test_the_sweep_empties_the_indexes_of_a_mailbox_nobody_reads",
+    "tests/inbox/test_closed_life.py::test_the_sweep_keeps_an_item_that_still_has_a_record",
+    "tests/inbox/test_closed_life.py::test_a_reader_before_the_sweep_drops_an_ended_item_without_a_report",
+    "tests/inbox/test_closed_life.py::test_an_id_sent_again_before_the_drop_stays_listed",
+    "tests/inbox/test_closed_life.py::test_an_item_a_refused_answer_reopens_outlives_its_closed_life",
+    "tests/inbox/test_closed_life.py::test_an_open_item_moved_onto_the_closed_copy_a_member_kept_outlives_it",
+    "tests/inbox/test_closed_life.py::test_a_fixed_id_stays_refused_while_its_sender_keeps_asking",
+    "tests/inbox/test_closed_life.py::test_a_refused_fixed_id_gives_an_open_item_no_end",
+    "tests/inbox/test_closed_life.py::test_a_reply_that_meets_the_end_of_its_message_leaves_no_broken_record",
+    "tests/inbox/test_closed_life.py::test_the_one_time_command_counts_then_gives_only_old_closed_items_a_life"
+  ]
+}

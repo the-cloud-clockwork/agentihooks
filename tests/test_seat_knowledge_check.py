@@ -34,6 +34,10 @@ HELD = [
     "the master rule calls an inherited decision a claim to verify",
     "the expert handoff skill calls an inherited decision a claim to verify",
     *(f"{path} names the confirmation command and calls an inherited decision a claim to verify" for path in FOUND),
+    *(
+        f"the {part} keeps what the previous master told the operator as the new master's own word"
+        for part in ("master successor opening", *check.OWN_PARTS)
+    ),
 ]
 ADDED = "roles/master/.claude/skills/another/SKILL.md"
 NAMING = "Confirm it with `agentihooks swarm <slug> confirm-handoff <transfer>`.\n"
@@ -126,7 +130,34 @@ def test_a_text_that_drops_the_claim_fails_by_name(
     assert _lines(capsys) == expected
     file.unlink()
     assert check.main(copy) == 1
+    if part in check.OWN_PARTS:
+        expected[HELD.index(check.OWN_HELD.format(part=part))] = check.OWN_LOST.format(part=part)
     assert _lines(capsys) == expected
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize("part", check.OWN_PARTS)
+def test_a_master_text_that_drops_the_previous_masters_word_fails_by_name(
+    copy: Path, capsys: pytest.CaptureFixture[str], part: str
+) -> None:
+    file = copy / dict(check.TEXTS)[part]
+    file.write_text(" ".join(file.read_text().split()).replace("is your own word", "is a claim"))
+
+    assert check.main(copy) == 1
+    lost = {check.OWN_HELD.format(part=part): check.OWN_LOST.format(part=part)}
+    assert _lines(capsys) == [lost.get(line, line) for line in HELD]
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+def test_a_master_opening_that_drops_the_previous_masters_word_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(transfers, "OWN_WORD", "")
+
+    assert check.main() == 1
+    part = "master successor opening"
+    lost = {check.OWN_HELD.format(part=part): check.OWN_LOST.format(part=part)}
+    assert _lines(capsys) == [lost.get(line, line) for line in HELD]
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")

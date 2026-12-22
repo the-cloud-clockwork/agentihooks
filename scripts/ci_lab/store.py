@@ -1,9 +1,9 @@
 """The lab verdict store: a write once Redis index over the content addressed report and log objects."""
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from functools import partial
+from functools import cache, partial
 from typing import Any, Protocol
 
 from scripts.ci_lab.objects import ROOT, Objects, is_report, unit_path
@@ -66,8 +66,8 @@ class Index(Protocol):
         """Write the entry where none is held, or over the held one with replace, and return whether it was written."""
         ...
 
-    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
-        """Return the lookup to read these entries through, which may read them now."""
+    def ahead(self, names: Iterable[tuple[str, str]]) -> Read:
+        """Return the lookup to read these entries through, which may take the names and read their entries now."""
         ...
 
 
@@ -84,7 +84,7 @@ class RedisIndex:
         expiry = EXPIRY_S if kind in EXPIRING else None
         return bool(self.client.set(f"{INDEX}{kind}:{key}", value, nx=not replace, ex=expiry))
 
-    def ahead(self, names: Sequence[tuple[str, str]]) -> Read:
+    def ahead(self, names: Iterable[tuple[str, str]]) -> Read:
         return self.read
 
 
@@ -102,12 +102,17 @@ class Store:
         return self._answer(self.index.read, bypass_negative, kind, key)
 
     def reader(self, units: Sequence[Unit], *, bypass_negative: bool = False) -> Callable[[str, str], Verdict | None]:
-        """Return the lookup to ask for each of these units: `get`, its entries read ahead where the index does so."""
-        read = self.index.ahead([(unit.kind, unit.key) for unit in units])
+        """Return the lookup to ask for each of these units: `get`, the entries of the kinds that are not disabled read
+        ahead where the index does so."""
+        disabled = cache(self._disabled)
+        read = self.index.ahead((unit.kind, unit.key) for unit in units if not disabled(unit.kind))
         return partial(self._answer, read, bypass_negative)
 
+    def _disabled(self, kind: str) -> bool:
+        return bool(self.client.sismember(DISABLED, kind))
+
     def _answer(self, read: Read, bypass_negative: bool, kind: str, key: str) -> Verdict | None:
-        if self.client.sismember(DISABLED, kind):
+        if self._disabled(kind):
             return None
         raw = read(kind, key)
         if raw is None:

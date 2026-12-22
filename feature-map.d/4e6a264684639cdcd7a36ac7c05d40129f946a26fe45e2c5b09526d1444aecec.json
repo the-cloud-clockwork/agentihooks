@@ -1,0 +1,10 @@
+{
+  "id": "state-buckets-sealed",
+  "origin": "inventory",
+  "behaviour": "A NATS login that may write one key of a bucket which accepts the Nats-Rollup header can empty that bucket. A process that provisions the state buckets opens one that already refuses rollups, keeps its values and leaves it refusing, so buckets can be sealed while processes of this release run or restart. A bucket that differs in anything else is still refused with the server's error.",
+  "seam": "scripts.events.nats provision_state",
+  "tests": [
+    "tests/events/test_nats_sealed.py::test_a_provisioning_bus_opens_a_bucket_that_refuses_rollups_and_leaves_it_so",
+    "tests/events/test_nats_sealed.py::test_a_bucket_that_differs_in_more_than_rollups_is_still_refused"
+  ]
+}

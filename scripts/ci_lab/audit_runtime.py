@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 from scripts.ci_lab import evidence, grade_expiry
 from scripts.ci_lab.audit import Cached, Regrade
+from scripts.ci_lab.grade_hash import nameless
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path, upload_path
 from scripts.ci_lab.queue import Job, Queue, charged
 from scripts.ci_lab.scheduler import GRADES, Slot, State, grade_evidence
@@ -65,7 +66,9 @@ class Lab:
             slot = actual[identity]
             if slot.outcome not in {"passed", "failed"}:
                 raise ValueError("audit source has an unfinished unit")
-            if tuple(slot.members) != unit.members or slot.manifest_digest != unit.manifest_digest:
+            left_out = not slot.members and nameless(slot.kind, slot.manifest_digest)
+            named = left_out or tuple(slot.members) == unit.members
+            if not named or slot.manifest_digest != unit.manifest_digest:
                 raise ValueError("audit source inputs differ from the complete suite")
             if self.execution.store.get(unit.kind, unit.key) is None:
                 raise ValueError("audit source has no cached verdict")

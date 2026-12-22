@@ -2033,6 +2033,16 @@ The `tests` and `tests-docker` proofs fetch one commit by default. After the pat
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
+### Type gate on a branch
+
+The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch without a pull request:
+
+```bash
+gh workflow run proofs.yml --ref <branch> -f proof=type-gate
+```
+
+Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first.
+
 ### Automatic worker selection
 
 The Run selected tests step resolves the worker count before starting pytest:

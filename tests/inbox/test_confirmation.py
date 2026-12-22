@@ -33,8 +33,10 @@ def delivered(store, text="review my branch"):
     return store.deliver(item.id, "bob")
 
 
-def _pre(capsys):
-    hook_manager.on_pre_tool_use({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/"})
+def _pre(capsys, **more):
+    hook_manager.on_pre_tool_use(
+        {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/", **more}
+    )
     flush("PreToolUse")
     return capsys.readouterr().out
 
@@ -562,3 +564,33 @@ def test_requeue_retries_a_watch_conflict_and_then_names_the_message(store, monk
     with pytest.raises(InboxError) as raised:
         store.requeue(item.id, "inbox", "again")
     assert str(raised.value) == f"message {item.id} changed meanwhile; run the command again"
+
+
+@pytest.mark.feature("inbox-top-level-delivery")
+def test_a_sub_agent_tool_call_neither_shows_nor_confirms_a_seat_item(
+    store: InboxStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    item = store.send("alice", "bob", "review my branch")
+
+    assert "review my branch" not in _pre(capsys, agent_id="a1")
+    assert store.get(item.id).state == "pending"
+    assert "review my branch" in _pre(capsys)
+    assert store.get(item.id).state == "delivered"
+    _pre(capsys, agent_id="a1")
+    assert store.get(item.id).state == "delivered"
+
+
+@pytest.mark.feature("inbox-top-level-delivery")
+def test_the_delivery_after_a_tool_skips_a_sub_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import quota_policy
+
+    seen: list[str] = []
+    monkeypatch.setattr(hook_manager, "_inject_inbox", lambda session_id, cwd="": seen.append(session_id))
+    monkeypatch.setattr(hook_manager, "_inject_refocus", lambda *args: None)
+    monkeypatch.setattr(hook_manager, "_wait_nudge_blocks", lambda payload: [])
+    monkeypatch.setattr(quota_policy, "posttool_context", lambda *args, **kwargs: None)
+
+    hook_manager._inject_after_tool({"session_id": "s1", "cwd": "/", "agent_id": "a1"})
+    assert seen == []
+    hook_manager._inject_after_tool({"session_id": "s1", "cwd": "/"})
+    assert seen == ["s1"]

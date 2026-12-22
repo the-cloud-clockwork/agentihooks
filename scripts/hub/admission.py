@@ -432,7 +432,7 @@ class Admission:
         self.store.pend_life(slug, task_id, json.dumps([agent.execution_id, agent.generation]))
         self.store.seats.occupy(seat, name, now)
         claimed: dict[str, Any] = {**row, **live}
-        claimed.update(self._continuation(slug, name, claimed, rows))
+        claimed.update(self._continuation(slug, claimed, rows))
         timer.mark("continuation")
         claimed["overlaps"] = tick._sharing(claimed, rows, self.store.agents(slug))
         members: list[str] = claimed.get("group_members") or []
@@ -477,7 +477,7 @@ class Admission:
             return tick._stack_base(task, rows, config.repo_origin, stack.repo_key)
         return tick._stack_base(task, rows, config.repo)
 
-    def _continuation(self, slug: str, name: str, task: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
+    def _continuation(self, slug: str, task: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
         """The handoff or the recorded branch a reclaimed task continues from, resolved on the claimed row so a cleared
         protected branch is never continued; empty for a first life with no branch."""
         from scripts.swarm import continuation
@@ -495,9 +495,7 @@ class Admission:
             saved: dict[str, Any] = self.store.handoff_envelope(slug, task_id) or {}
             resolved = continuation.resolve(repo, task, rows, lives, saved, reclaim, origin)
             return {"handoff": handoff, "handoff_envelope": resolved}
-        found = continuation.resolve(repo, task, rows, lives, {}, reclaim, origin)
-        self.store.put_reclaim(slug, name, found)
-        return {"reclaim": found}
+        return {"reclaim": continuation.resolve(repo, task, rows, lives, {}, reclaim, origin)}
 
     def _seeds(self, slug: str, task: dict[str, Any], doc: dict[str, Any], name: str) -> dict[str, str]:
         """The files the hive writes into the task's work folder before the launch: steering from the task and the

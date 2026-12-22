@@ -41,6 +41,7 @@ DELEGATED_CLIS = {
     "ci": "scripts.ci_lab.evidence:ci",
     "state-bus": "scripts.events.state_bus_cli",
     "state-copy": "scripts.events.state_copy",
+    "unread-keys": "scripts.swarm.unread_keys",
 }
 
 

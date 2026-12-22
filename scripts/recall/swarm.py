@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.handoff.check import HEADINGS, MARKER
 from scripts.handoff.transfers import list_transfers
 from scripts.inbox.seats import SeatMemory, SeatRegistry, SwarmCulture, of_swarm
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import Gone, InboxStore
 from scripts.swarm.store import RedisStore
 
 from .chunker import _sections, chunk_body
@@ -108,7 +108,10 @@ def _inbox_records(slug: str, registry: SeatRegistry, members: set[str]) -> list
     prefix = inbox.key("item") + ":"
     result = []
     for key in sorted(registry.redis.scan_iter(match=prefix + "*")):
-        item = inbox.get(key[len(prefix) :])
+        try:
+            item = inbox.get(key[len(prefix) :])
+        except Gone:
+            continue
         if not any(
             address in members or of_swarm(address, slug, inbox.names) for address in (item.sender, item.address)
         ):

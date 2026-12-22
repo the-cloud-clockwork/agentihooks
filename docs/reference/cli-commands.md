@@ -321,7 +321,7 @@ and `path` fields but requires an absolute path.
 
 ## `agentihooks ledger task split`
 
-A delivery is one complete pull request and is never split (operator ruling, 14 December), so halves are not declared for new work. The command stays for tasks that already carry halves; it declares a code or CI task's pull request halves before its first pull request is recorded:
+A delivery is complete and never split (operator ruling, 14 December), and goes straight to dev with no pull request (operator ruling, 22 December), so halves are not declared for new work. The command stays for tasks that already carry halves; it declares a code or CI task's pull request halves before its first pull request is recorded:
 
 ```bash
 agentihooks ledger --slug <id> --as <agent> \
@@ -1813,6 +1813,30 @@ The output shows fleet total (all servers) vs active tools (enabled in current p
 The `/agentihooks` skill (delivered via the bundle at `.claude/skills/agentihooks/`) runs the same checker inside a Claude Code session with `--session $CLAUDE_SESSION_ID --json`, adding live session metrics: context fill %, burn rate, per-tool consumption from the context audit, and warning levels.
 
 ---
+
+## `agentihooks unread-keys`
+
+Counts the Redis keys of the families no code reads any more, and writes nothing. With `--apply` it gives each of them
+that has no expiry a 7 day life. It never deletes a key and never changes a life already set, so it can be run again
+after a lost connection. Name one or more families to count or write only those.
+
+```bash
+agentihooks unread-keys                      # count every family
+agentihooks unread-keys order-acks --apply   # give one family its 7 day life
+```
+
+| Family | Keys |
+|---|---|
+| `scheduler-wakes` | Wake lists of process timers, which now poll the scheduler document |
+| `scheduler-hashes` | The scheduler hashes from before its state documents. Those of a machine that never imported them are kept and counted as `kept`, since it still would at its first read |
+| `state-history` | Earlier revisions of the Redis state stores |
+| `order-acks` | Copies of launch and run order acks; the ack itself is on the order's receipt |
+| `reclaims` | Copies of the branch a reclaimed task continues from; the claimed task carries it |
+| `fencing-imports` | Execution rows from before the fencing document. Those of a swarm with no fencing document are kept and counted as `kept`, since that document is made from them |
+| `fleet-panic` | The fleet wide panic counters from before each swarm had its own |
+
+A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
+host runs the release that stopped writing them.
 
 ## `agentihooks lint-claude`
 

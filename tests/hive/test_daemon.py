@@ -1416,7 +1416,9 @@ def test_an_overlong_beat_does_not_sleep_again(monkeypatch):
     sleep.assert_called_once_with(0, state=connection, timeout=0)
 
 
-def test_run_resumes_registration_after_a_dropped_and_restored_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_resumes_registration_after_a_dropped_and_restored_redis(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     import fakeredis
 
     server = fakeredis.FakeServer()
@@ -1456,7 +1458,7 @@ def test_run_resumes_registration_after_a_dropped_and_restored_redis(monkeypatch
     assert len(clients) == 3
     assert registry.show(clients[-1], "machine")["heartbeat_at"] == 2000000
     assert clients[-1].xlen(stream) == 0
-    assert "invalid_order" in clients[-1].hget(f"{stream}:acks", queued[0])
+    assert f"hive machine dropped launch order {queued[0]}: invalid_order\n" in capsys.readouterr().err
 
 
 def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
