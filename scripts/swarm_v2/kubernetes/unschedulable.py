@@ -65,11 +65,12 @@ class Unschedulable:
     def __call__(self, pods: Iterable[dict[str, Any]]) -> dict[str, str]:
         stuck = {pod["metadata"].get("labels", {}).get(EXECUTION_LABEL) for pod in pods if unschedulable(pod)}
         key, now = self.store.key(self.slug, SINCE), lease.now_ms(self.store)
+        known: set[str] = set(self.redis.hkeys(key))
         waiting: set[str] = set()
         ended: dict[str, str] = {}
         for agent in self.store.execution_registry.records(self.slug):
-            finishing = agent.state == ENDED and self.redis.hexists(key, agent.execution_id)
-            if not self._live(agent) or (agent.execution_id not in stuck and not finishing):
+            finishing = agent.state == ENDED and agent.execution_id in known
+            if (agent.execution_id not in stuck and not finishing) or not self._live(agent):
                 continue
             self.controller.require()
             self.redis.hsetnx(key, agent.execution_id, now)
