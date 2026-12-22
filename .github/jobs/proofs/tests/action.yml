@@ -15,7 +15,6 @@ runs:
       with:
         pattern: proof-reports-leg-*
         path: ${{ runner.temp }}/proof-reports
-        merge-multiple: true
     - name: Require every leg to run its planned paths and every case it collected
       shell: bash -e {0}
       env:
