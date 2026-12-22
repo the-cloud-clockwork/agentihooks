@@ -1,18 +1,21 @@
-from time import monotonic
+from time import monotonic, sleep
 
 from scripts.inbox.store import NOTIFY, InboxStore, Item
+
+PAUSE_S = 1.0
 
 
 def receive(store: InboxStore, me: str, timeout: float) -> list[Item]:
     deadline = monotonic() + timeout
     while (items := _listened(store, me, deadline)) is None:
-        pass
+        sleep(max(0.0, min(PAUSE_S, deadline - monotonic())))
     return items
 
 
 def _listened(store: InboxStore, me: str, deadline: float) -> list[Item] | None:
-    """The mail that came before deadline; None once the subscription was cut, because what rang meanwhile is lost."""
-    from redis.exceptions import RedisError
+    """The mail that came before deadline; None once the connection was cut, because what rang meanwhile is lost."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeout
 
     subscription = store.redis.pubsub()
     try:
@@ -25,7 +28,7 @@ def _listened(store: InboxStore, me: str, deadline: float) -> list[Item] | None:
                 return []
             try:
                 subscription.get_message(timeout=remaining)
-            except RedisError:
+            except (RedisConnectionError, RedisTimeout):
                 return None
     finally:
         subscription.close()
