@@ -89,7 +89,7 @@ def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):
 
 class SetRefused(Stalled):
     def __getattr__(self, name: str) -> Any:
-        if name not in ("set", "eval"):
+        if name not in ("set", "eval", "run_step"):
             return getattr(self.client, name)
 
         def refused(*args: Any, **kwargs: Any) -> None:

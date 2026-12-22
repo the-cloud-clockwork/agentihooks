@@ -451,8 +451,7 @@ def _quota_pace_sample(tick: Any, get: Callable[[str], Any]) -> list[str]:
     now = quota_samples.now_s()
     for row in filter(quota_samples.subscription, rows):
         key = quota_samples.key(row["harness"], row["name"])
-        args = quota_samples.apply_args(key, quota_samples.sample(row), now)
-        port.store_write("redis.eval", args, {}, deadline=deadline)
+        port.store_write("append_quota_sample", (key, quota_samples.sample(row), now), {}, deadline=deadline)
     return []
 
 

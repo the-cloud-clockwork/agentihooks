@@ -1,0 +1,10 @@
+{
+  "id": "lifecycle-on-records",
+  "origin": "inventory",
+  "behaviour": "An exit releases its task's claim inside the transaction that retires its agent, and only while its own agent holds it, whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.hub.lifecycle.release_claim and Lifecycle.handle, over a real nats-server",
+  "tests": [
+    "tests/hub/test_lifecycle_step_nats.py::test_a_claim_is_released_only_for_its_holder_inside_the_transaction",
+    "tests/hub/test_lifecycle_step_nats.py::test_the_exit_tests_hold_on_records"
+  ]
+}

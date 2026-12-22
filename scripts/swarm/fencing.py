@@ -779,6 +779,7 @@ def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) ->
         moved = _encode({**json.loads(entry.value), MOVED: RECORDS})
         return (lambda staged: states.queue_write(staged, slug, moved, current)), FencedBatch(tuple(writes))
 
+    _entry(states, store, slug)
     for _ in range(ATTEMPTS):
         written = port.move(slug, (states.watch_key, states.revision_key), plan)
         if written is not None:

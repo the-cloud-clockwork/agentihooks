@@ -1,0 +1,10 @@
+{
+  "id": "claim-lives-on-records",
+  "origin": "inventory",
+  "behaviour": "A started execution spends one life of its task however often its event arrives, and takes its own pending start away, with the same count and stored rows whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.hub.claims.count_life and Claims.handle, over a real nats-server",
+  "tests": [
+    "tests/hub/test_claim_count_step_nats.py::test_random_starts_count_and_store_the_same",
+    "tests/hub/test_claim_count_step_nats.py::test_the_claim_life_tests_hold_on_records"
+  ]
+}
