@@ -10,6 +10,7 @@ import yaml
 from scripts import ci_executor, ci_runner_trust
 from scripts.ci_executor import authority, carriers
 from scripts.ci_executor.__main__ import select
+from tests.carried_jobs import context, is_carried
 from tests.test_ci_execution_authority import APP, SHAPE, call
 from tests.test_ci_runner_trust import ACTORS, POLICY, TRUSTED, decide, pull, source
 
@@ -372,3 +373,25 @@ def test_the_executor_reaches_at_most_four_home_lab_labels() -> None:
     assert reachable == LABELS
     assert set(authority.ADMITTED_POOLS) == LABELS
     assert len(authority.ADMITTED_POOLS) <= 4
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+def test_every_carried_call_names_a_composite_its_context_and_secrets_feed() -> None:
+    composites = carriers.discover(ROOT)
+    calls = {
+        (path.stem, name): job
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+        for name, job in yaml.safe_load(path.read_text())["jobs"].items()
+        if is_carried(job)
+    }
+    for (workflow, name), job in calls.items():
+        given = context(job)
+        assert given["job"].split("/")[0] == workflow, name
+        assert carriers.minutes(json.dumps(given)) == given["minutes"], (workflow, name)
+        action = composites[given["job"]]
+        held = ci_executor.CARRIERS[job["with"]["recipe"]].secrets
+        assert set(action["inputs"]) - {"context"} <= held, (workflow, name)
+        read = set(re.findall(r"fromJSON\(inputs\.context\)\.([a-z]+)", json.dumps(action)))
+        assert read <= set(given), (workflow, name)
+    called = {context(job)["job"] for job in calls.values()}
+    assert called == set(composites) - {"protected-execution-proof/carrier"}

@@ -1,0 +1,19 @@
+name: Carried job runner-reachability/probe
+description: The steps of each runner-reachability.yml pool job that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Probe swarm Redis, MinIO, the hives and every protected public hostname
+      shell: bash -e {0}
+      env:
+        POOL: ${{ fromJSON(inputs.context).pool }}
+      run: python -m scripts.ci_runner_reachability --pool "$POOL"
