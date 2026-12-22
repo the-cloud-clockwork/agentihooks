@@ -16,6 +16,7 @@ from scripts.events.redis_state import RedisStateStore
 
 BOTH_ENV = "AGENTIHOOKS_HIVE_WRITE_BOTH"
 LOGINS = "hive-credentials"
+SERVICES = "services"
 BUCKETS = ("hives", LOGINS)
 TRIES = 16
 PAUSE_S = 60.0
@@ -97,7 +98,8 @@ class BothStores:
 
     def follow(self, key: str) -> None:
         """The Redis write stands whatever happens here. NATS missing a record is printed, and paused, so a beat goes
-        on. NATS missing a new login is raised when its readers look it up there; a revocation calls finish instead."""
+        on. NATS missing a new login is raised when its readers look it up there; the service index never is, since only
+        the sweep reads it, from Redis. A revocation calls finish instead."""
         if self.bucket == LOGINS:
             return self._follow_login(key)
         if not self._reads_copy and time.monotonic() < _PAUSED.get(self.bucket, 0.0):
@@ -114,13 +116,13 @@ class BothStores:
         except failures() as error:
             self._missed(key.partition(".")[0], error)
             entry = self.authority.get(key)
-            if self._reads_copy and entry is not None and entry.value:
+            if self._reads_copy and key != SERVICES and entry is not None and entry.value:
                 raise
 
-    def finish(self, *keys: str) -> None:
-        """Settle these keys or raise, for a revocation that may not pass as done while NATS still holds the login."""
-        for key in keys:
-            settle(self.authority, self._copy(), key)
+    def finish(self, *keys: str) -> bool:
+        """Settle these keys or raise, for a revocation that may not pass as done while NATS still holds the login;
+        True when NATS was behind on any of them."""
+        return any([settle(self.authority, self._copy(), key) for key in keys])
 
     def _missed(self, kind: str, error: BaseException) -> None:
         print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({type(error).__name__})", file=sys.stderr)

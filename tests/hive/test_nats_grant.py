@@ -731,6 +731,32 @@ def test_hive_revoke_revokes_the_bus_credential_then_the_member(admin, wired, ca
     assert auth.member(admin, member["id"]) is None
 
 
+@pytest.mark.feature("hive-both-stores")
+@pytest.mark.parametrize("command", ["revoke", "remove"])
+def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
+    admin: Any, wired: Any, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    cli, signed, revoked = wired
+    member = auth.mint(admin, "h1", PUBLIC)
+
+    def down(*_: object) -> str:
+        raise TimeoutError
+
+    with monkeypatch.context() as outage:
+        outage.setattr(nats_grant, "revoke", down)
+        if command == "revoke":
+            with pytest.raises(TimeoutError):
+                cli.main(["revoke", member["id"]])
+        else:
+            with pytest.raises(auth.HiveError, match=f"agentihooks hive revoke {member['id']} sends it again"):
+                remove.revoke(admin, member["id"], signed)
+
+    assert admin.acl_users() == ["default"]
+    assert auth.ledger_member(admin, member["ledger_credential"]) is None
+    assert cli.main(["revoke", member["id"]]) == 1
+    assert revoked == [(admin, signed, member["id"])]
+
+
 def test_hive_remove_and_serve_carry_the_signer(admin, wired, monkeypatch):
     cli, signed, _ = wired
     plans, served = [], []
