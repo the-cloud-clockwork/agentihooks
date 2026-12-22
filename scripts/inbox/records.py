@@ -5,6 +5,7 @@ written or not, must still be at the revision it read, or nothing is stored and 
 is what WATCH, MULTI and EXEC are on Redis.
 """
 
+import asyncio
 import json
 import re
 import uuid
@@ -23,6 +24,7 @@ from scripts.events.bus import StateConflict
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
+READERS = 64
 COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
 STEP = "AgentiHooks-Step"
@@ -32,8 +34,11 @@ LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
 CHECKS = "_check"
+BELLS = "agentihooks.bell"
+SHORTEST_WAIT_S = 0.001
 CHANGED = frozenset({10071, 10164})
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
+ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
 
 @dataclass(frozen=True)
@@ -74,8 +79,17 @@ class Step:
             self.writes[key] = Write(None, DROPPED_LIFE_S)
 
 
+def _record(found: Any) -> Record:
+    if found is None:
+        return Record(None, 0)
+    dropped = (found.headers or {}).get(OPERATION)
+    return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
+
+
 def token(part: str) -> str:
-    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX."""
+    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
+    if not part:
+        return "="
     return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
 
 
@@ -84,10 +98,10 @@ def key_of(*parts: str) -> str:
 
 
 def parts_of(key: str) -> list[str]:
-    return [
-        re.sub(rb"=([0-9A-F]{2})", lambda found: bytes([int(found.group(1), 16)]), part.encode()).decode()
-        for part in key.split(".")
-    ]
+    def plain(part: str) -> str:
+        return ESCAPED.sub(lambda found: bytes([int(found.group(1), 16)]), part.encode()).decode()
+
+    return ["" if part == "=" else plain(part) for part in key.split(".")]
 
 
 class Records:
@@ -114,27 +128,55 @@ class Records:
 
     def get(self, key: str) -> Record:
         """The record as the stream's leader holds it."""
-        found = self._last(key)
-        if found is None:
-            return Record(None, 0)
-        headers = found.headers or {}
-        return Record(None if headers.get(OPERATION) else nats_payload.expanded(found.data or b""), int(found.seq))
+        return self.many([key])[key]
 
-    def _last(self, key: str) -> Any:
-        try:
-            return self._run(self._bus._js.get_msg(self._stream, subject=self._prefix + key))
-        except NotFoundError:
-            return None
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        """Each of keys as the stream's leader holds it, READERS at a time."""
+        return {key: _record(found) for key, found in zip(keys, self._run(self._last_all(keys)))}
+
+    async def _last_all(self, keys: list[str]) -> list[Any]:
+        gate = asyncio.Semaphore(READERS)
+
+        async def last(key: str) -> Any:
+            async with gate:
+                try:
+                    return await self._bus._js.get_msg(self._stream, subject=self._prefix + key)
+                except NotFoundError:
+                    return None
+
+        return list(await asyncio.gather(*(last(key) for key in keys)))
 
     def under(self, *parts: str) -> dict[str, Record]:
-        """Every record held below the key parts name."""
-        root = f"{self._prefix}{key_of(*parts)}."
+        """Every record held below the key parts name, all of them for no part."""
+        root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
         found = self._run(nats_batch.last_per_subject(self._bus._js, self._stream, [f"{root}>"]))
         return {
             subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
             for subject, last in found.items()
-            if last.headers.get(OPERATION) is None
+            if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
+
+    def tell(self, bell: str, data: bytes) -> None:
+        """Ring bell for whoever listens now; nothing is stored."""
+        self._run(self._bus._nc.publish(f"{BELLS}.{bell}", data))
+
+    def listen(self, bell: str) -> Any:
+        async def opened() -> Any:
+            listening = await self._bus._nc.subscribe(f"{BELLS}.{bell}")
+            await self._bus._nc.flush()
+            return listening
+
+        return self._run(opened())
+
+    def heard(self, listening: Any, wait_s: float) -> bytes | None:
+        """What bell rang within wait_s seconds, None when it stayed silent."""
+        try:
+            return bytes(self._run(listening.next_msg(timeout=max(wait_s, SHORTEST_WAIT_S))).data)
+        except BusTimeout:
+            return None
+
+    def unlisten(self, listening: Any) -> None:
+        self._run(listening.unsubscribe())
 
     def run[T](self, body: Callable[[Step], T]) -> T:
         """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""
@@ -149,18 +191,30 @@ class Records:
         raise StateConflict(f"the records of {self._stream} kept changing")
 
     def commit(self, step: Step) -> None:
+        """Store what step staged if every record it read is unchanged, else raise StateConflict and store nothing.
+
+        A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
+        of the step, so a change that also writes a record in the batch is still caught."""
         if not step.writes:
-            return
+            return self.verify(step, list(step.read))
         name = uuid.uuid4().hex
-        messages = list(self._messages(step, name))
-        if len(messages) > BATCH_LIMIT:
-            raise ValueError(f"a step of {len(messages)} records is over the {BATCH_LIMIT} one batch may hold")
+        if len(step.writes) > BATCH_LIMIT:
+            raise ValueError(f"a step of {len(step.writes)} records is over the {BATCH_LIMIT} one batch may hold")
+        only_read = [key for key in step.read if key not in step.writes]
+        room = BATCH_LIMIT - len(step.writes)
+        self.verify(step, only_read[room:])
+        messages = list(self._messages(step, only_read[:room], name))
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         with self._settled(step, name):
             self._run(self._publish(messages, name))
 
-    def _messages(self, step: Step, name: str) -> Iterator[tuple[str, bytes, dict[str, str]]]:
+    def verify(self, step: Step, keys: list[str]) -> None:
+        """Raise StateConflict unless each of keys is still at the revision step read."""
+        if any(found.revision != step.read[key].revision for key, found in self.many(keys).items()):
+            raise StateConflict(f"a record of {self._stream} changed meanwhile")
+
+    def _messages(self, step: Step, only_read: list[str], name: str) -> Iterator[tuple[str, bytes, dict[str, str]]]:
         limit = self._bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
         for key, write in step.writes.items():
             headers = {STEP: name, LAST: str(step.read[key].revision)}
@@ -172,7 +226,6 @@ class Records:
             if len(value) > limit:
                 value = nats_payload.COMPRESSED + zlib.compress(value)
             yield self._prefix + key, value, headers
-        only_read = [key for key in step.read if key not in step.writes]
         for number, key in enumerate(only_read):
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
@@ -200,6 +253,6 @@ class Records:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
         except BusTimeout:
-            found = self._last(next(iter(step.writes)))
+            [found] = self._run(self._last_all([next(iter(step.writes))]))
             if found is None or (found.headers or {}).get(STEP) != name:
                 raise
