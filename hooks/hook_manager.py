@@ -1099,7 +1099,8 @@ def _inject_after_tool(payload: dict) -> None:
     from hooks.context.quota_policy import posttool_context
 
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
-    _inject_inbox(session_id, cwd)
+    if not payload.get("agent_id"):
+        _inject_inbox(session_id, cwd)
     _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
@@ -1886,7 +1887,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             log("broadcast pretool failed", {"error": str(e)})
 
     if _can_inject_pretool:
-        _pretool_blocks.extend(("inbox", b) for b in _inbox_blocks(session_id, payload.get("cwd", "")))
+        if not payload.get("agent_id"):
+            _pretool_blocks.extend(("inbox", b) for b in _inbox_blocks(session_id, payload.get("cwd", "")))
         _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
         _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
 
