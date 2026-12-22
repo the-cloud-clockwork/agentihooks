@@ -907,7 +907,6 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         "$KV.scheduler-m1.>",
         "$JS.API.STREAM.INFO.KV_scheduler-m1",
         "$JS.API.STREAM.MSG.GET.KV_scheduler-m1",
-        "$JS.API.STREAM.CREATE.KV_scheduler-m1",
         *(
             f"$JS.API.{verb}.KV_{bucket}"
             for bucket in ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
@@ -925,7 +924,7 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         "data": -1,
         "payload": -1,
     }
-    assert [subject for subject in publish if ".STREAM.CREATE" in subject] == ["$JS.API.STREAM.CREATE.KV_scheduler-m1"]
+    assert not [subject for subject in publish if ".STREAM.CREATE" in subject]
     assert [subject for subject in publish if ".CONSUMER.CREATE" in subject] == [
         f"$JS.API.CONSUMER.CREATE.KV_{bucket}"
         for bucket in (

@@ -1,0 +1,9 @@
+{
+  "id": "members-create-no-stream",
+  "origin": "inventory",
+  "behaviour": "The bus login of a hive member holds no right to create or change a stream, whether it is scoped or not, a master or a state admin. A member binds the streams the hub made.",
+  "seam": "scripts.hive.nats_grant.member_claims",
+  "tests": [
+    "tests/hive/test_scheduler_storage_grants.py::test_no_member_may_create_or_change_a_stream"
+  ]
+}
