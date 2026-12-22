@@ -800,9 +800,8 @@ jobs:
                     group_by(.v) | all(.[]; map(.s) | sort == [range(1; length + 1)])))) and
                 any(.[];
                   .name == "coverage-baseline" and .conclusion == "success" and
-                  (.protected == true or
-                   any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
-                   any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success")))' <<< "$jobs" > /dev/null; then
+                  any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
+                  any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))' <<< "$jobs" > /dev/null; then
                 continue
               fi
               echo "Restoring dev durations and the coverage baseline for base $BASE from measured dev push run $run on $head"
@@ -1542,11 +1541,7 @@ jobs:
         run: |
           while :; do
             state="$(python -m scripts.ci_budget.rate_limit --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-              --jq ".jobs[] | select(.name == \"$COLLECTION_JOB\") | \"\(.status) \(.conclusion) \([.steps[]? | select(.name == \"$COLLECTION_STEP\") | .conclusion][0])\"")" || state="unread"
-            if [[ -z "$state" ]]; then
-              state="$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --page-size 100 |
-                jq -r --arg name "$COLLECTION_JOB" 'select(.name == $name and .protected == true) | "\(.status) \(.conclusion)"')" || state=""
-            fi
+              --jq ".jobs[] | select(.name == \"$COLLECTION_JOB\") | \"\(.status) \(.conclusion) \([.steps[]? | select(.name == \"$COLLECTION_STEP\") | .conclusion][0])\"")" || state=""
             case "$state" in
               "completed success"*) exit 0 ;;
               completed*) echo '::error::The early collection did not succeed.'; exit 1 ;;
@@ -4129,9 +4124,8 @@ jobs:
                   any(.steps[]?; .name == "Decide from protected code and record the tested tree" and .conclusion == "success")))) and
               any(.[]; if $event == "push" then
                 .name == "coverage-baseline" and .conclusion == "success" and
-                (.protected == true or
-                 any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
-                 any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))
+                any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
+                any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success")
               else
                 .name == "queue-baseline" and
                 any(.steps[]?; .name == "Record this run\u0027s coverage baseline" and .conclusion == "success") and

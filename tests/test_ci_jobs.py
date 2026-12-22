@@ -1,7 +1,5 @@
 import json
-import os
 import subprocess
-import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -552,39 +550,3 @@ def test_a_carried_sonar_job_reads_as_superseded_by_its_own_message(protected: b
         return subprocess.CompletedProcess(argv, 0, json.dumps(note), "")
 
     assert promotion_watch.superseded("/repo", sonar, gh) is found
-
-
-@pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled"])
-def test_split_follows_a_collect_job_behind_the_executor(tmp_path: Path, conclusion: str) -> None:
-    steps = yaml.safe_load(ci_queue_retry.WORKFLOW.read_text())["jobs"]["split"]["steps"]
-    [guard] = [step for step in steps if step.get("name") == "Require successful early collection"]
-    for poll, state in enumerate((None, conclusion), start=1):
-        body = json.dumps({"jobs": behind(job("collect (3.12)", state))})
-        (tmp_path / f"{poll}.json").write_text(body)
-    (tmp_path / "run.json").write_text(json.dumps({"referenced_workflows": CALLED}))
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    (binary / "gh").write_text(
-        "#!/usr/bin/env bash\n"
-        'if [[ "$*" == *--jq* ]]; then printf x >> "$PAGES/calls"; exit 0; fi\n'
-        'if [[ "$*" == */jobs* ]]; then cat "$PAGES/$(wc -c < "$PAGES/calls").json"; else cat "$PAGES/run.json"; fi\n'
-    )
-    (binary / "sleep").write_text("#!/usr/bin/env bash\n")
-    for stub in binary.iterdir():
-        stub.chmod(0o755)
-    (binary / "python").symlink_to(sys.executable)
-    env = {
-        **os.environ,
-        "PATH": f"{binary}:{os.environ['PATH']}",
-        "PAGES": str(tmp_path),
-        "GITHUB_REPOSITORY": "o/r",
-        "GITHUB_RUN_ID": "5",
-        "GH_TOKEN": "app",
-        "COLLECTION_JOB": "collect (3.12)",
-        "COLLECTION_STEP": guard["env"]["COLLECTION_STEP"],
-    }
-    done = subprocess.run(
-        ["bash", "-e", "-c", guard["run"]], env=env, cwd=ROOT, capture_output=True, text=True, timeout=60
-    )
-    assert (done.returncode == 0) is (conclusion == "success"), done.stderr
-    assert (tmp_path / "calls").read_text() == "xx"

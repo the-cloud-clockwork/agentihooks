@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import ci_jobs, ci_queue_retry
+from scripts import ci_jobs
 
 pytestmark = pytest.mark.unit
 
@@ -149,11 +149,15 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
         if called:
             source["run"]["referenced_workflows"] = [{"path": called, "ref": ci_jobs.EXECUTOR_REF}]
             source["jobs"] = [
-                {"steps": [], **row}
+                row
                 for job in jobs
                 for row in (
-                    {"name": f"{job['name']} / admission", "conclusion": "success"},
-                    {"name": f"{job['name']} / execute_job", "conclusion": job["conclusion"]},
+                    [
+                        {"name": f"{job['name']} / admission", "conclusion": "success"},
+                        {"name": f"{job['name']} / execute_job", "conclusion": job["conclusion"]},
+                    ]
+                    if job["name"].startswith("unit (")
+                    else [job]
                 )
             ]
         output = tmp_path / "output"
@@ -278,21 +282,13 @@ def test_lookup_rejects_sources_without_valid_dev_measurements(lookup, selector,
     [
         (ci_jobs.EXECUTOR, None, True),
         (ci_jobs.EXECUTOR, "unit", False),
-        (ci_jobs.EXECUTOR, "publisher-job", False),
         (ci_jobs.EXECUTOR.replace("the-cloud-clockwork", "outsider"), None, False),
     ],
-    ids=["measured", "failed unit", "failed publisher", "lookalike"],
+    ids=["measured", "failed unit", "lookalike"],
 )
-def test_lookup_reads_a_run_behind_the_protected_executor_by_its_jobs_results(
+def test_lookup_counts_the_unit_shards_behind_the_protected_executor(
     lookup: Callable[..., _LookupResult], selector: tuple[str, str], called: str, fault: str | None, found: bool
 ) -> None:
     result, output, _ = lookup(selector, fault=fault, called=called)
     assert (result.returncode == 0) is found, result.stdout + result.stderr
     assert ("id=222\n" in output) is found
-
-
-@pytest.mark.parametrize("name", ["Compute the coverage baseline", "Publish the passed dev coverage baseline"])
-def test_a_passed_coverage_baseline_job_ran_the_steps_the_lookup_reads(name: str) -> None:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    [step] = [step for step in ci_queue_retry.job_steps(jobs["coverage-baseline"]) if step.get("name") == name]
-    assert not {"if", "continue-on-error"} & set(step)
