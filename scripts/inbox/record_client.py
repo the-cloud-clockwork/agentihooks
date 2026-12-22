@@ -16,7 +16,9 @@ import re
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import cached_property
+from importlib import import_module
 from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -27,6 +29,7 @@ from scripts.events.bus import StateConflict
 from scripts.inbox import record_commands
 from scripts.swarm.keyspace import ROOT
 
+BUCKET = "inbox-records"
 SWITCH = f"{ROOT}:inbox-store"
 GATE = "_gate"
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "nats"
@@ -146,10 +149,11 @@ class RecordStore:
         if head == pattern:
             return [pattern] if self.read([("exists", (pattern,), {})])[0] else []
         with as_redis():
-            found = self.records.under(*head.split(":")[:-1])
+            named = {name: ":".join(parts_of(name)) for name in self.records.names(*head.split(":")[:-1])}
+            matched = [name for name, key in named.items() if fnmatch.fnmatchcase(key, pattern)]
+            found = self.records.many(matched)
         now = record_commands.now_ms()
-        held = [":".join(parts_of(name)) for name, entry in found.items() if record_commands.decode(entry.value, now)]
-        return [key for key in held if fnmatch.fnmatchcase(key, pattern)]
+        return [named[name] for name in matched if record_commands.decode(found[name].value, now)]
 
 
 def _apply(calls: list[Call], source: Any) -> list[Any]:
@@ -248,6 +252,18 @@ class RoutedRedis:
 
     def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> "RoutedPipeline":
         return RoutedPipeline(self, transaction)
+
+
+def open_records() -> Any:
+    """The inbox's bucket, over the one connection this process keeps to its root bus."""
+    from scripts.events.config import BusConfig
+    from scripts.inbox.records import Records
+
+    config = BusConfig.from_environ()
+    if config.backend != "nats":
+        raise RedisConnectionError("the inbox is in NATS and this process has no NATS settings")
+    state: Any = import_module("scripts.events.state")
+    return Records(state._root(replace(config, scoped=False)), BUCKET)
 
 
 def _may_own(head: str) -> bool:

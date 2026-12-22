@@ -17,6 +17,7 @@ import pytest
 URL_ENV = "AGENTIHOOKS_TEST_RECORDS_URL"
 STORED_ENV = "AGENTIHOOKS_TEST_RECORDS_STORED"
 MIXED_ENV = "AGENTIHOOKS_TEST_RECORDS_MIXED"
+URL, STORED, MIXED = (os.environ.get(name, "") for name in (URL_ENV, STORED_ENV, MIXED_ENV))
 PLUMBING = ("record_client.py", "receipts.py", "records_backend.py")
 _numbers = itertools.count()
 _buses: list[Any] = []
@@ -45,7 +46,7 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from scripts.inbox import record_client
     from scripts.inbox.records import Records
 
-    url, opened = os.environ.get(URL_ENV), fakeredis.FakeRedis
+    opened = fakeredis.FakeRedis
     stores: weakref.WeakKeyDictionary[Any, Records] = weakref.WeakKeyDictionary()
     buckets: list[str] = []
     plain: list[Any] = []
@@ -57,7 +58,7 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     class Client(record_client.RoutedRedis):
         def flushall(self) -> None:
             self.base.flushall()
-            if url:
+            if URL:
                 records = self.store.records
                 for key in records.under():
                     records.run(lambda step, key=key: step.drop(key))
@@ -65,9 +66,9 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     def routed(*args: Any, server: Any = None, **kwargs: Any) -> Client:
         server = server or fakeredis.FakeServer()
-        if url and server not in stores:
+        if URL and server not in stores:
             buckets.append(f"inbox-{os.getpid()}-{next(_numbers)}")
-            stores[server] = Records(_bus(url), buckets[-1])
+            stores[server] = Records(_bus(URL), buckets[-1])
             stores[server].provision()
             plain.append(opened(server=server, decode_responses=True))
             switched(plain[-1], stores[server])
@@ -78,7 +79,7 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     def noted(pipe: Any) -> list[Any]:
         others = [call for call in pipe.calls if pipe._kind(call) == record_client.REST and call[0] != "ping"]
         if others or pipe.guard is not None:
-            with Path(os.environ[MIXED_ENV]).open("a") as log:
+            with Path(MIXED).open("a") as log:
                 log.write(f"{'writes' if others else 'watches'} {_caller()}\n")
         return both(pipe)
 
@@ -89,8 +90,8 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for bucket in buckets:
         stored += _buses[0]._loop.run(_buses[0]._js.stream_info(f"KV_{bucket}")).state.last_seq
         _buses[0]._loop.run(_buses[0]._js.delete_stream(f"KV_{bucket}"))
-    if url:
-        with Path(os.environ[STORED_ENV]).open("a") as log:
+    if URL:
+        with Path(STORED).open("a") as log:
             log.write(f"{stored}\n")
     for client in plain:
         client.connection_pool.connection_kwargs["server"].connected = True

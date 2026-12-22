@@ -154,6 +154,27 @@ class Records:
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
 
+    def names(self, *parts: str) -> list[str]:
+        """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
+        root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
+        subjects = self._run(self._subjects(f"{root}>"))
+        checks = f"{self._prefix}{CHECKS}."
+        return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
+
+    async def _subjects(self, wanted: str) -> list[str]:
+        """The subjects of the stream that match wanted, page by page as the server lists them."""
+        found: list[str] = []
+        while True:
+            asked = json.dumps({"subjects_filter": wanted, "offset": len(found)}).encode()
+            answer = await self._bus._nc.request(f"$JS.API.STREAM.INFO.{self._stream}", asked, timeout=COMMIT_S)
+            page = json.loads(answer.data)
+            if error := page.get("error"):
+                raise APIError.from_error(error)
+            listed = page["state"].get("subjects") or {}
+            found += listed
+            if not listed or len(found) >= page.get("total", 0):
+                return found
+
     def run[T](self, body: Callable[[Step], T]) -> T:
         """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""
         for _ in range(ATTEMPTS):
