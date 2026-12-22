@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
-from scripts.swarm import default_models, effort_range, restore_parts, timing
+from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
@@ -1244,6 +1244,10 @@ def following(client: Any) -> Any:
     """client, or one that follows the swarm's keys to NATS in a process that has the records switched on."""
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
         return client
+    if hook_process.active:
+        from scripts.inbox import hook_records
+
+        return hook_records.follow(client)
     from scripts.inbox import record_client
 
     return record_client.StoreClient(client, record_client.open_records)

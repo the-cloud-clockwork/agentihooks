@@ -517,6 +517,13 @@ def _no_runner_git_config(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _is_no_hook_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import hook_process
+
+    monkeypatch.setattr(hook_process, "active", False)
+
+
+@pytest.fixture(autouse=True)
 def _restore_item_node_id():
     # The mutation worker's pytest 9.2 node id alias is process wide; a test that runs it in process takes it back.
     added = "_nodeid" not in vars(pytest.Item)
