@@ -3673,9 +3673,9 @@ the local folder. These lines are what the ledger page shows in the task's Contr
 
 ### Work folder files on any host
 
-On the same heartbeat each hive writes the files of those folders to `<root>:hive:<hive id>:workspaces:files`,
-expiring after a day so a hive that died still hands its last copy over. The table below lists what travels. On each
-status publish the controller writes each task's copy, from the hive running its latest execution, into its own
+On the same heartbeat each hive writes the files of each of those folders to
+`<root>:hive:<hive id>:workspaces:files:<slug>:<task id>`, with no expiry, so a hive that died still hands its last
+copy over. Removing the swarm deletes the copies. The table below lists what travels. On each status publish the controller writes each task's copy, from the hive running its latest execution, into its own
 folder. A launch carries the controller's folder to the next hive, added files included, and a file the hive already
 holds is replaced unless it already contains what was sent, so a successor on any host reads what its predecessor
 wrote.
@@ -3697,26 +3697,24 @@ agent deleted on the hive stays on the controller. Steering in a hive copy is ne
 The sequence for a task reclaimed from one hive onto another:
 
 1. The first agent, on hive `lab-vm`, appends to `progress.md` and writes `measure.sh` in its task folder.
-2. Within fifteen seconds `lab-vm` writes both files to `agentihooks:hive:lab-vm:workspaces:files`.
+2. Within fifteen seconds `lab-vm` writes both files to `agentihooks:hive:lab-vm:workspaces:files:<slug>:<task id>`.
 3. On its next status publish the controller writes them into `~/.agentihooks/swarm/<slug>/tasks/<task id>` on its
-   own machine, even when `lab-vm` has stopped beating since, as long as its copy is less than a day old.
+   own machine, even when `lab-vm` has stopped beating since.
 4. The successor launches on hive `lab-vm-2`. Its launch payload carries `steering.md`, `progress.md`, `proof.md` and
    `measure.sh` from the controller's folder, and `lab-vm-2` writes them below its own home before the agent starts.
 
-Read the copy a hive holds for one task, and how long it has left, on the swarm Redis:
+Read the copy a hive holds for one task on the swarm Redis:
 
 ```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:hive:lab-vm:workspaces:files \
-  | jq -r '."rig-grade-swarm"."t945" | keys[]'
+redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:hive:lab-vm:workspaces:files:rig-grade-swarm:t945 \
+  | jq -r 'keys[]'
 # measure.sh
 # progress.md
 # proof.md
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" TTL agentihooks:hive:lab-vm:workspaces:files
-# up to 86400
 ```
 
-A task missing from that output has no execution on that hive as its latest one, or its folder holds none of the files
-that travel. Nothing is configured: the 32 file cap, the 65,536 limit and the one day lifetime are fixed in the code.
+A task with no such key never ran on that hive, or its folder held none of the files that travel. Nothing is
+configured: the 32 file cap and the 65,536 limit are fixed in the code.
 
 ### Resume and recovery prompts
 
@@ -3737,7 +3735,7 @@ newer hive. Deploy the controller first, then the hives.
 | Launches on one hive end with `hive launch failed: expired` | The hive picked up the launch order more than 300 seconds after the controller sent it. | Check that the hive beats (`agentihooks hive list` shows `live`) and its `agentihooks-hive` service runs. |
 | A remote task's Contract and proof fold is empty | The hive stopped beating for more than 45 seconds, so its synced copy expired, or the agent has not written a line yet. | Check `agentihooks hive list`. The lines come back on the hive's next heartbeat. |
 | A successor on another host does not see a file its predecessor wrote | The file does not travel: it sits in a subfolder, is a symbolic link, has a hidden or unsupported name, is not UTF-8 text, is over 65,536 bytes and is not `recon.md`, or comes after the first 32 files by name. | Move what the successor needs directly into the task folder as a plain text file under the limit. See [Work folder files on any host](#work-folder-files-on-any-host). |
-| A successor on another host does not see a file its predecessor wrote, and the file is one that travels | The predecessor's hive wrote no copy: it ran a version from before pull request [#7834](https://github.com/the-cloud-clockwork/agentihooks/pull/7834), or its copy expired a day after its last beat. Or the controller runs a version from before #7834 and never writes hive copies into its folders. | Read the key with `redis-cli GET <root>:hive:<id>:workspaces:files`. Upgrade the controller and the hives. A copy that expired is gone; recover the file from the predecessor hive's own folder while that host is up. |
+| A successor on another host does not see a file its predecessor wrote, and the file is one that travels | The predecessor's hive wrote no copy: it ran a version from before pull request [#7834](https://github.com/the-cloud-clockwork/agentihooks/pull/7834), or it stopped before its next beat. Or the controller runs a version from before #7834 and never writes hive copies into its folders. | Read the key with `redis-cli GET <root>:hive:<id>:workspaces:files:<slug>:<task id>`. Upgrade the controller and the hives. A file that was never copied is only in the predecessor hive's own folder; recover it while that host is up. |
 | Lines a relaunched agent wrote on its hive are replaced by the controller's copy | The hive's file did not contain the text the controller sent, so the controller's copy won. This happens when the hive file was edited rather than appended to. | Append to `progress.md` and `proof.md` instead of rewriting them. |
 | A file deleted on the hive is still in the controller's folder | The mirror writes the files a hive sends and removes none. | Delete the file in the controller's folder too, or leave it: the next launch carries it again. |
 
