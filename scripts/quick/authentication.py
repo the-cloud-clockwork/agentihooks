@@ -22,6 +22,16 @@ def _named(reference: str, harness: str, environ: Mapping[str, str]) -> str:
     raise QuickError("named Codex authentication reference is unavailable")
 
 
+def claude_registered(environ: Mapping[str, str]) -> bool:
+    """Whether the operator registered an account that a routed Claude seat can start on."""
+    from scripts import operator_env
+    from scripts.claude_quota_balancer import discover_credentials
+
+    active = dict(environ)
+    operator_env.fill(active)
+    return bool(discover_credentials(active))
+
+
 def selections(value: str, harnesses: list[str], environ: Mapping[str, str]) -> list[tuple[str, str]]:
     from scripts import operator_env
 

@@ -1,0 +1,10 @@
+{
+  "id": "quick-up-without-the-hourly-round",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "quick up starts the swarm when the cron table is missing or refuses the hourly round, and names the reason.",
+  "seam": "scripts.quick.cli up over scripts.swarm.safety_nudge.install",
+  "tests": [
+    "tests/quick/test_cli.py::test_up_without_a_cron_table_names_the_reason_and_starts_the_swarm"
+  ]
+}

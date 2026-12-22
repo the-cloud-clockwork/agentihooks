@@ -78,7 +78,7 @@ def refusal(found: Member, base: Mapping[str, str], bare: Callable[[str], bool |
     if bare(seat.pane_id) is None:
         return f"herdr does not answer for pane {seat.pane_id}"
     env = launch.environ(launch_admission.quick_environ(base, seat), found.folder, found.swarm, seat)
-    arguments = launch.argv(found.swarm, seat, paths.handoff(found.folder, seat.seat))
+    arguments = launch.argv(found.swarm, seat, paths.handoff(found.folder, seat.seat), base)
     command = [sys.executable, "-m", "scripts.init_agent", *arguments, "--dry-run"]
     try:
         done = subprocess.run(command, env=env, capture_output=True, text=True, check=False, timeout=CHECK_TIMEOUT_S)

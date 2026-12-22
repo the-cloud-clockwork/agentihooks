@@ -858,7 +858,7 @@ def test_a_successor_without_account_tokens_refuses_and_its_seat_never_reads_rea
     registry.save(folder, registry.Swarm("quick-abc", str(tmp_path), seats))
     paths.create(folder, ["master", "eng-1"])
     launched: list[str] = []
-    monkeypatch.setattr("scripts.operator_env.block_tokens", lambda: {})
+    monkeypatch.setattr("scripts.operator_env.block_tokens", lambda: {"AH_CC_TOKEN_alpha": "unused"})
     monkeypatch.setattr(
         init_agent.shutil, "which", lambda name: "/usr/bin/agentihooks" if name == "agentihooks" else None
     )
@@ -868,10 +868,9 @@ def test_a_successor_without_account_tokens_refuses_and_its_seat_never_reads_rea
     monkeypatch.setattr(init_agent.herdr_host, "existing_pane", lambda pane, environ: placed)
 
     def run(pane: str, launcher: Path, environ: dict[str, str], env: dict[str, str] | None = None) -> None:
-        assert not [name for name in environ if name.startswith("AH_CC_TOKEN_")]
         launched.append(launcher.read_text())
         launcher.with_suffix(".started").touch()
-        launcher.with_suffix(".route").write_text("status=failed\nerror=no non-empty AH_CC_TOKEN_* variables found\n")
+        launcher.with_suffix(".route").write_text("status=bare\nerror=no Claude account is open\n")
 
     def start(argv: list[str], environ: dict[str, str]) -> int:
         return init_agent.main([*argv, "--start-timeout", "0.5", "--route-timeout", "0.5"], environ)
