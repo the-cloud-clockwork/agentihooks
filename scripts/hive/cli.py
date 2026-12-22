@@ -370,6 +370,7 @@ def _root_bus(args: argparse.Namespace) -> str:
 
 
 def _serve(args: argparse.Namespace) -> int:
+    from scripts.hive import bus_revocations
     from scripts.swarm.store import redis_url
 
     if bool(args.tls_cert) != bool(args.tls_key):
@@ -377,7 +378,9 @@ def _serve(args: argparse.Namespace) -> int:
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = _reached_redis()
     auth.settle_masters(redis, os.environ)
-    _open_hive_buckets(_signer())
+    if (signer := _signer()) is not None:
+        bus_revocations.issued(redis)
+    _open_hive_buckets(signer)
     httpd = server.make_server(
         redis,
         args.redis_url or redis_url(os.environ),

@@ -208,6 +208,32 @@ def test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse(
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
+def test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_release_count_too(
+    fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    older = auth.mint(fleet.redis, "h1", bus.PUBLIC)["id"]
+
+    class Endpoint:
+        server_address = ("127.0.0.1", 8770)
+
+        def serve_forever(self) -> None:
+            fleet.signed = False
+
+    def endpoint(*_: object, **__: object) -> Endpoint:
+        return Endpoint()
+
+    def no_ca() -> None:
+        return None
+
+    monkeypatch.setattr(cli.server, "make_server", endpoint)
+    monkeypatch.setattr(cli.ledger_ca, "served", no_ca)
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BUS_BUCKETS", "")
+
+    assert _code("serve", "--redis-url=redis://hive.example/0") == 0
+    assert _code("revoke", older) == 1
+
+
+@pytest.mark.feature("hive-bus-revocation-confirmed")
 def test_a_name_two_members_hold_is_refused_and_an_unknown_one_ends_nothing(
     fleet: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -10,6 +10,7 @@
     "tests/hive/test_bus_revocations.py::test_removing_a_hive_by_name_also_ends_an_older_member_of_that_name_nats_never_confirmed",
     "tests/hive/test_bus_revocations.py::test_a_revocation_through_invite_is_listed_as_unsent_until_hive_revoke_ends_it",
     "tests/hive/test_bus_revocations.py::test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse",
+    "tests/hive/test_bus_revocations.py::test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_release_count_too",
     "tests/hive/test_bus_revocations.py::test_a_name_two_members_hold_is_refused_and_an_unknown_one_ends_nothing",
     "tests/hive/test_bus_revocations.py::test_the_root_hive_gets_a_working_credential_again_after_its_own_was_revoked"
   ]
