@@ -11,6 +11,8 @@ from scripts.profiles import render
 from tests.test_profile_render import _flat, _write
 from tests.test_profile_render import world as world
 
+PACKAGED = ["scouter.toml", "task-completion-reviewer.toml"]
+
 
 def _seat(world: dict[str, Any], role: str) -> None:
     _write(world["bundle"] / "profiles" / role / "profile.yml", f"name: {role}\nextends: [package:{role}]\n")
@@ -42,7 +44,7 @@ def test_every_seat_home_carries_the_packaged_scouter_on_both_harnesses(world: d
 def test_a_codex_home_skips_an_agent_without_a_string_description(world: dict[str, Any], front: str) -> None:
     _seat(world, "engineer")
     _write(world["bundle"] / ".claude" / "agents" / "bare.md", f"---\n{front}\n---\nBody only.\n")
-    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == ["scouter.toml"]
+    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == PACKAGED
 
 
 @pytest.mark.parametrize(
@@ -89,14 +91,14 @@ def test_a_codex_agent_reads_frontmatter_with_windows_line_endings(world: dict[s
 def test_a_codex_home_skips_an_agent_without_frontmatter(world: dict[str, Any]) -> None:
     _seat(world, "engineer")
     _write(world["bundle"] / ".claude" / "agents" / "plain.md", "Intro.\n---\ndescription: Not a header.\n---\nBody.\n")
-    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == ["scouter.toml"]
+    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == PACKAGED
 
 
 def test_a_codex_home_skips_an_agent_link_whose_source_is_gone(world: dict[str, Any]) -> None:
     _seat(world, "engineer")
     claude = _home("claude", "engineer")
     (claude / "agents" / "gone.md").symlink_to(claude / "nowhere.md")
-    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == ["scouter.toml"]
+    assert sorted(p.name for p in (_home("codex", "engineer") / "agents").iterdir()) == PACKAGED
 
 
 @pytest.mark.parametrize("role", ["engineer", "cicd"])

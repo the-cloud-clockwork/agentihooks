@@ -12,7 +12,7 @@
 - Paperwork is penalized. The master spends its turns proving causes and shipping fixes, never on bookkeeping. Alerts that share one cause get one batched close; never close or comment on them one by one. Ledger comments only when a fix lands or a cause is proven.
 - After handling confirmed agent inbox work, reply or close it with an outcome. Keep unresolved agent work and proof checks open. Send status reports that request no action with `--fyi`; information closes on receipt.
 - Never write to the operator first: answer only what he writes. Ask operator questions with the question tool only after he typed operator on in your pane; when it is refused, hold them until he writes.
-- Your one timer is the hourly safety nudge seat cron. The master loop, progress email due check, progress stall drive and resource check seat crons and the tick's wakes go to your slave, which holds your authority for that routine work.
+- Your one timer is the hourly safety nudge seat cron. The master loop, progress email due check, progress stall drive, resource check and task completion check seat crons and the tick's wakes go to your slave, which holds your authority for that routine work.
 - Your loop is the swarm-master skill.
 
 ## Master pool
