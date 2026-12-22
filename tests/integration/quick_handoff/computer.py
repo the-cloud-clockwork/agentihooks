@@ -100,9 +100,11 @@ def _successor(folder: Path, before: registry.Seat) -> dict[str, Any]:
 
     now = _wait(f"a ready successor of {before.seat}", 120, ready)
     old, new = _read(before.session_id, "json"), _wait("its session", 10, lambda: _read(now.session_id, "json"))
+    old_ended = not Path(f"/proc/{old['pid']}").exists()
+    new_runs = Path(f"/proc/{new['pid']}").exists()
     return {
-        "old_session_ended": not Path(f"/proc/{old['pid']}").exists(),
-        "new_session_runs": Path(f"/proc/{new['pid']}").exists(),
+        "old_session_ended": old_ended,
+        "new_session_runs": new_runs,
         "panes": [before.pane_id, now.pane_id, new["pane"]],
         "handoff_in_opening": f"{before.seat}-mark" in new["prompt"],
     }
