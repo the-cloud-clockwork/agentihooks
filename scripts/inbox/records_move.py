@@ -1,7 +1,7 @@
 """Moves every key the swarm's client serves between Redis and NATS records.
 
-A move copies while the swarm works, then holds the gate, waits until every process has seen that, copies what changed
-since, reads the copy back and only then opens the gate on the new side. A move that fails before that opens the gate
+A move copies while the swarm works and reads each key back, then holds the gate, waits until every process has seen
+that, copies what changed since the same way and only then opens the gate on the new side. A move that fails before that opens the gate
 where the keys were. A key that changes on the side being left while the gate is held stops the move: some process does
 not follow the gate. Prints counts only, and writes nothing without --apply.
 """
@@ -188,13 +188,17 @@ def _always_records(records: Records) -> StoreClient:
 
 
 def copy(source: Side, target: Side, known: Marks) -> Marks:
-    """Write to target every key of source that known does not hold as it is, and drop the ones source lost."""
+    """Write to target every key of source that known does not hold as it is, read each one back, and drop the ones
+    source lost."""
     found: Marks = {}
     for page in itertools.batched(sorted(source.keys()), PAGE):
         held = read_page(source.redis, page)
         marks = {key: kept.mark() for key, kept in held.items()}
         if changed := {key: held[key] for key, mark in marks.items() if not _same(known.get(key), mark)}:
             target.write(changed)
+            stored = {key: kept.mark() for key, kept in read_page(target.redis, changed).items()}
+            if wrong := _differ({key: marks[key] for key in changed}, stored):
+                raise MoveError(f"{len(wrong)} keys of the copy differ")
         found |= marks
     for page in itertools.batched(sorted(known.keys() - found.keys()), PAGE):
         target.write(dict.fromkeys(page))
@@ -229,8 +233,9 @@ def move(redis: Any, records: Records, to: str, settle_s: float = SETTLE_S) -> d
     try:
         time.sleep(settle_s)
         moved = copy(source, target, ahead)
-        if wrong := _differ(moved, target.marks()):
-            raise MoveError(f"{len(wrong)} keys of the copy differ")
+        there = target.keys()
+        if wrong := _differ(moved, {key: moved.get(key, ("", 0)) for key in there}):
+            raise MoveError(f"{len(wrong)} keys are on one side only")
         if wrong := _differ(moved, source.marks()):
             raise MoveError(f"{len(wrong)} keys changed while the gate was held: a process does not follow it")
     except BaseException:
