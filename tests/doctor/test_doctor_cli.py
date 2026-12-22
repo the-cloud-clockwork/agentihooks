@@ -294,10 +294,11 @@ def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
 ) -> None:
     from scripts.swarm_ledger.repository import bin_storage
 
-    store, _, _ = env
+    store, rt, _ = env
     assert doctor.main([WATCHED, "start"]) == 0
-    store.update(DOCTOR, state="stopped")
     assert bin_storage.archive(DOCTOR) is True
+    config, left = swarm_cli.stop_now(store, DOCTOR, rt, FileLedger())
+    assert (config.state, left) == ("stopped", [])
     assert doctor.main([WATCHED, "start"]) == 0, capsys.readouterr().err
     assert bin_storage.marks().where(DOCTOR) == "home"
     assert store.config(DOCTOR).state == "running"
