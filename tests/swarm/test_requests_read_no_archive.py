@@ -1,7 +1,8 @@
 """A request of a worker, a controller's figures, a retirement and the Langfuse summary never load the whole archive."""
 
 import json
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, replace
 from typing import Any, cast
 
 import pytest
@@ -9,7 +10,7 @@ import pytest
 from scripts.swarm import fencing
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick.adapters.records_redis import RedisRecords
-from tests.swarm.test_managed_index import archive_reads, history
+from tests.swarm.test_managed_index import archive_reads, history, started
 from tests.swarm.test_managed_index import store as store
 
 pytestmark = pytest.mark.unit
@@ -109,14 +110,41 @@ def test_an_older_life_of_a_name_and_a_swarm_without_the_index_still_find_their_
 
 
 @pytest.mark.feature("requests-read-no-archive")
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_of_two_archived_executions_that_began_together_the_history_names_the_newest(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, newest_first: bool
+) -> None:
+    first = started(store, "eng-1@fixture")
+    second = store.start_execution("fixture", replace(first, execution_id="", generation=0), first.execution_id)
+    store.drop_agent("fixture", second.name)
+    started(store, "eng-1@fixture", second.execution_id)
+    assert store.execution_registry.archive("fixture") == 2
+    sections = fencing.WholeDocumentRecords.sections
+
+    def ordered(self: fencing.WholeDocumentRecords, slug: str, names: Sequence[str]) -> dict[str, Any]:
+        def generation(held: tuple[str, Any]) -> int:
+            return held[1].value["generation"]
+
+        found = sections(self, slug, names)
+        if fencing.ARCHIVE in found:
+            rows = sorted(found[fencing.ARCHIVE].items(), key=generation, reverse=newest_first)
+            found[fencing.ARCHIVE] = dict(rows)
+        return found
+
+    monkeypatch.setattr(fencing.WholeDocumentRecords, "sections", ordered)
+    assert retired_again(store, first)["execution_id"] == second.execution_id
+
+
+@pytest.mark.feature("requests-read-no-archive")
 def test_the_newest_record_of_a_name_comes_from_the_live_rows_or_the_index(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second, third = history(store)
     registry = store.execution_registry
     assert registry.archive("fixture") == 2
-    names = [first.name, second.name, third.name, "nobody"]
+    names = [first.name, second.name, third.name, "nobody", ""]
     whole = {agent.name: agent for agent in registry.records("fixture")}
+    assert {agent.name: agent for agent in registry.newest("fixture", names)} == whole
     fencing.migrate_records(store, "fixture", writers_upgraded=True)
     reads = archive_reads(monkeypatch)
     found = {agent.name: agent for agent in registry.newest("fixture", names)}

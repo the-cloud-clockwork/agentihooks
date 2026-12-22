@@ -8,6 +8,7 @@
     "tests/swarm/test_requests_read_no_archive.py::test_a_launch_grant_is_checked_without_the_archive",
     "tests/swarm/test_requests_read_no_archive.py::test_retiring_an_agent_whose_execution_is_archived_reads_its_row_alone",
     "tests/swarm/test_requests_read_no_archive.py::test_an_older_life_of_a_name_and_a_swarm_without_the_index_still_find_their_row",
+    "tests/swarm/test_requests_read_no_archive.py::test_of_two_archived_executions_that_began_together_the_history_names_the_newest",
     "tests/swarm/test_requests_read_no_archive.py::test_the_newest_record_of_a_name_comes_from_the_live_rows_or_the_index"
   ]
 }
