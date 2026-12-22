@@ -4,8 +4,10 @@ Each body does what the script of its name in scripts.ci_lab.queue does, with th
 may run more than once, so it changes nothing but the records."""
 
 import json
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from scripts.ci_lab.delivery import CLASSES
@@ -27,6 +29,8 @@ __all__ = [
     "enqueue",
     "extend",
     "finish",
+    "in_turn",
+    "on_records",
     "prune",
     "reap",
     "retire",
@@ -40,19 +44,42 @@ LAG = BAND // 2
 QUEUE = CLASSES.index("queue")
 
 
+def on_records(client: Any) -> bool:
+    """Whether the lab's keys are NATS records now; a plain Redis client knows of none."""
+    asked = getattr(client, "on_records", None)
+    return asked is not None and asked()
+
+
+@contextmanager
+def in_turn(client: Any, turn: Lock) -> Generator[None, None, None]:
+    """One write of the queue at a time while its keys are records, where two at once refuse each other. The scheduler
+    is the queue's only writer. Redis takes them in turn by itself."""
+    if not on_records(client):
+        yield
+        return
+    with turn:
+        yield
+
+
 @dataclass(frozen=True)
 class Change:
-    """One atomic change of the queue: its script on Redis, its body on records. client may be a pipeline."""
+    """One atomic change of the queue: its script on Redis, its body on records. client may be a pipeline, which is
+    executed in turn by whoever opened it. ahead names keys the body will read, so records are read together."""
 
     client: Any
     text: str
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
+    turn: Lock = field(default_factory=Lock)
 
-    def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None) -> Any:
+    def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None, ahead: Sequence[str] = ()) -> Any:
         def body(redis: "Commands") -> int | str:
             return self.body(redis, keys, args)
 
-        return step(self.client if client is None else client, body, Script(self.text, tuple(keys), tuple(args)))
+        script = Script(self.text, (*keys, *ahead), tuple(args))
+        if client is not None:
+            return step(client, body, script)
+        with in_turn(self.client, self.turn):
+            return step(self.client, body, script)
 
 
 def _score(counter: int, rank: int) -> int:
