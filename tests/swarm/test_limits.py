@@ -177,6 +177,9 @@ def test_a_limit_closes_only_on_a_commit_on_dev_with_a_line_seen_live_and_a_wron
     assert capsys.readouterr().out == f"held {held.id}\n"
     assert (held.words, held.due) == ("task t-1 has not moved", held.set_at)
     assert limits.refusal("sw", datetime.now(UTC)).endswith('LATE. His words: "task t-1 has not moved"')
+    assert limits.refusal("sw", datetime.now(UTC), expert=True) == ""
+    assert limits.refusal("sw", datetime.now(UTC)) == ""
+    assert [limit.id for limit in limits.opened("sw")] == [held.id]
 
 
 @pytest.mark.feature("order-time-limits")
@@ -199,7 +202,7 @@ def test_the_prompt_hook_catches_a_typed_limit_for_a_master_only_and_never_fails
     monkeypatch.delenv("AGENTIHOOKS_SWARM_TASK")
     hook_manager._order_limits(payload, True)
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
-    monkeypatch.setattr(master_checkpoints, "limits", lambda *_: 1 / 0)
+    monkeypatch.setattr(master_checkpoints, "limits", lambda *_: json.loads("{not json"))
     hook_manager._order_limits(payload, True)
     assert len(injected) == 2 and len(limits.kept("sw")) == 1
 

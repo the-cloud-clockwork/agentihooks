@@ -1,0 +1,11 @@
+{
+  "id": "task-completion-check",
+  "origin": "inventory",
+  "behaviour": "Every 30 minutes, paused or not and also with an empty list, a code owned seat cron has the front door's slave, or the master while no slave is seated, check that the tasks named in the swarm's completion/list.md are really finished. The slave claims each task, starts task-completion-reviewer sub agents side by side, keeps their report and pokes the master about a task that is not proven and has nobody on it or has not moved: first a message, then a held time limit, then one mail a day to the operator with every ignored task. With no task it only logs no task pending. The reviewer ships to Claude and Codex homes without edit tools and takes no word as proof. Code makes the folder with an empty list and never overwrites a filled one.",
+  "seam": "scripts.swarm.seat_crons.ensure, scripts.swarm.seat_crons.fire, profiles/package/agents/task-completion-reviewer.md",
+  "tests": [
+    "tests/swarm/test_task_completion.py::test_the_reviewer_ships_for_both_harnesses_without_edit_tools_and_takes_no_word_as_proof",
+    "tests/swarm/test_task_completion.py::test_a_paused_swarm_with_an_empty_list_still_runs_the_check_and_the_master_gets_it_without_a_slave",
+    "tests/swarm/test_task_completion.py::test_a_list_somebody_filled_survives_the_next_start"
+  ]
+}

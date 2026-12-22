@@ -135,16 +135,15 @@ def late(slug: str, now: datetime) -> list[Kept]:
     return [limit for limit in opened(slug) if not limit.expert and datetime.fromisoformat(limit.due) <= now]
 
 
-def refusal(slug: str, now: datetime) -> str:
-    """Why a master may start no builder now: his words and how late each passed limit is; empty when none is."""
+def refusal(slug: str, now: datetime, expert: bool = False) -> str:
+    """Why a master may start no builder now: his words and how late each passed limit is; empty when none is.
+    A call that starts an expert marks every passed limit as worked by one, which opens the builders, and passes."""
     found = late(slug, now)
+    if expert:
+        for limit in found:
+            save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
+        return ""
     return "\n".join((REFUSAL.format(slug=slug), *(line(limit, now) for limit in found))) if found else ""
-
-
-def expert_started(slug: str, now: datetime) -> None:
-    """Mark every passed limit as worked by an expert, which opens the master's other builders again."""
-    for limit in late(slug, now):
-        save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
 
 
 def status(slug: str, now: datetime) -> str:
