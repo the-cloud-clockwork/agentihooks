@@ -191,6 +191,7 @@ def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
         recovery.detach(folder.resolve(), seat, environ, args.force)
         print(DETACHED.format(seat=seat))
         return 0
+    recovery.reopen(folder, seat, environ, args.force)
     live = tick.LiveHerdr(environ)
     start = launch.force if args.force else launch.relaunch
     if args.keep_trying:

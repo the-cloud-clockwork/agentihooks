@@ -181,6 +181,17 @@ def existing_pane(pane_id: str, environ: dict[str, str]) -> Placement:
     return _placed(_cli(["pane", "get", pane_id], environ)["pane"])
 
 
+def gone(pane_id: str, environ: dict[str, str]) -> bool:
+    """Whether herdr answers that it has no such pane; False when it holds the pane or does not answer."""
+    try:
+        existing_pane(pane_id, environ)
+    except HerdrError as exc:
+        return "not found" in str(exc)
+    except subprocess.TimeoutExpired:
+        return False
+    return False
+
+
 def split_right(pane_id: str, directory: Path, environ: dict[str, str], ratio: float) -> Placement:
     """Split the pane to the right, keeping ``ratio`` of its width; the new pane opens in ``directory`` unfocused."""
     args = ["pane", "split", pane_id, "--direction", "right", "--ratio", str(ratio), "--cwd", str(directory)]

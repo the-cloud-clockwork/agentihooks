@@ -1182,8 +1182,7 @@ def _check_successor(args: argparse.Namespace, environ: dict[str, str], name: st
     if args.handoff or environ.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
         from scripts import launch_admission
 
-        launch_admission.check(environ, name, agent, dry_run=args.dry_run)
-        if launch_admission.alone(environ):
+        if not launch_admission.check(environ, name, agent, dry_run=args.dry_run):
             return
         environ["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
         if args.execution:
@@ -1236,6 +1235,7 @@ def main(
             prompt = _binding_request(args, agent, prompt, active_env, claude_args)
         host, explicit = _select_host(args.host, active_env)
         channel = agent == "claude" and (args.inbox_channel or host == "herdr")
+        channel = channel and not launch_admission.alone(active_env)
         claude_args = [*_inbox_channel_args(active_env), *claude_args] if channel else claude_args
         launcher, prompt_file = _write_launcher(
             directory,
