@@ -4208,7 +4208,7 @@ or a report that breaks the rule.
 
 | Key | Type | Holds |
 |---|---|---|
-| `agentihooks-ci:verdict:<kind>:<key>` | string | The verdict as JSON with sorted keys, no expiry |
+| `agentihooks-ci:verdict:<kind>:<key>` | string | The verdict as JSON with sorted keys; a `static` or `test` entry expires seven days after its write (`EXPIRING`, `EXPIRY_S`) and no read renews it, an entry of any other kind has no expiry |
 | `agentihooks-ci:disabled` | set | The kinds `get` never returns a verdict for |
 | `agentihooks-ci:unfiled` | hash | Per kind, the JSON list of the reuse audit's mismatches whose ledger task is not filed yet; see [What a mismatch does](#what-a-mismatch-does) |
 
@@ -4293,12 +4293,35 @@ already stored.
 `None`:
 
 - when `kind` is in `agentihooks-ci:disabled`;
-- when the key has no index entry, including after a Redis flush until `reindex` or a put of that
-  key restores it;
+- when the key has no index entry, including once a `static` or `test` entry expired and after a
+  Redis flush, until `reindex` or a put of that key restores it;
 - with `bypass_negative=True`, when the stored verdict has `passed` false. A pass is still
   returned, so a caller can rerun red units while it reuses green ones.
 
 By default a negative verdict is a hit like a pass.
+
+### Expire old verdicts
+
+The key of a `static` or `test` verdict covers the worker image, so a new image leaves the older entries of
+both kinds unread. Each entry of those kinds therefore expires seven days after its write. A unit whose entry
+expired is queued and run like a unit never graded: the run's own outcome decides that grade. The put that
+follows finds the unit's report object and indexes the first stored verdict again for seven days, as the
+write once rule below says. A merge group head with fewer verdicts runs the same units or the whole suite.
+
+`verdict-expiry` handles the entries stored before that expiry existed. Its scan needs a Redis user that may
+`SCAN`, which the lab's own user may not:
+
+```bash
+python -m scripts.ci_lab verdict-expiry
+# static: 176894 verdicts, 176894 with no expiry, 0 expiring or gone; --apply would give 176894 an expiry of 604800 s
+# test: 384016 verdicts, 384016 with no expiry, 0 expiring or gone; --apply would give 384016 an expiry of 604800 s
+python -m scripts.ci_lab verdict-expiry --apply
+python -m scripts.ci_lab verdict-expiry --clear
+```
+
+With no flag it writes nothing. `--apply` gives every entry of the two kinds with no expiry seven days from
+that moment; a rerun renews none. `--clear` takes the expiry off every entry of the two kinds that still
+exists, those stored with it included. The command reads `CI_LAB_REDIS_URL` or `--redis`.
 
 ### Disable and enable a kind
 
