@@ -268,17 +268,26 @@ def fleet_publish(member: str, master: bool = False, state_admin: bool = False) 
     return granted if HIVE_RECORDS in writable else [*granted, f"$KV.{HIVE_RECORDS}.{member}"]
 
 
+def _record_reads(bucket: str) -> list[str]:
+    verbs = (*FLEET_READ_VERBS, "DIRECT.GET")
+    return [*(f"$JS.API.{verb}.KV_{bucket}" for verb in verbs), f"$JS.API.CONSUMER.INFO.KV_{bucket}.*"]
+
+
+def every_record() -> list[str]:
+    """Read and write every record of the swarm's Redis keys, the gate and the login keys included."""
+    buckets_held = (record_names.BUCKET, record_names.LOGIN_BUCKET)
+    return [subject for bucket in buckets_held for subject in (*_record_reads(bucket), f"$KV.{bucket}.>")]
+
+
 def swarm_record_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
-    """A member's grants on the swarm's Redis keys once they are records: read them all, write the ones its Redis user
-    may write, and all of them, the gate included, for a state admin."""
-    bucket = record_names.BUCKET
-    granted = [f"$JS.API.{verb}.KV_{bucket}" for verb in (*FLEET_READ_VERBS, "DIRECT.GET")]
-    granted.append(f"$JS.API.CONSUMER.INFO.KV_{bucket}.*")
+    """A member's grants on the swarm's Redis keys once they are records: read them all but the login keys, write the
+    ones its Redis user may write, and read and write every one for a state admin."""
     if state_admin:
-        return [*granted, f"$KV.{bucket}.>", BELLS]
+        return [*every_record(), BELLS]
     patterns = auth.writable_keys(member, master)
-    granted += [subject for pattern in patterns for subject in record_names.covering(pattern)]
-    return [*granted, f"$KV.{bucket}.{record_names.CHECKS}.*", BELLS]
+    granted = [subject for pattern in patterns for subject in record_names.covering(pattern)]
+    checks = f"$KV.{record_names.BUCKET}.{record_names.CHECKS}.*"
+    return [*_record_reads(record_names.BUCKET), *granted, checks, BELLS]
 
 
 def member_claims(
@@ -347,7 +356,8 @@ def controller_claims() -> dict:
 
 
 def hive_join_claims(user: str) -> dict[str, Any]:
-    """The hive endpoint's own grant: the hive records and credentials root KV buckets, which it may chunk and purge."""
+    """The hive endpoint's own grant: the hive records and credentials root KV buckets, which it may chunk and purge, and
+    every record of the swarm's Redis keys."""
     base: dict[str, Any] = user_claims()
     return {
         **base,
@@ -356,6 +366,7 @@ def hive_join_claims(user: str) -> dict[str, Any]:
                 "$JS.API.INFO",
                 *(f"$JS.API.{verb}.KV_{bucket}" for bucket in HIVE_JOIN_BUCKETS for verb in HIVE_JOIN_VERBS),
                 *(f"$KV.{bucket}.>" for bucket in HIVE_JOIN_BUCKETS),
+                *every_record(),
             ]
         },
         "sub": {"allow": [f"{subjects.inbox(user)}.>"]},
