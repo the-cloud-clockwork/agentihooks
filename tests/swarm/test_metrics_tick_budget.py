@@ -1,6 +1,9 @@
+import time
+from pathlib import Path
+
 import pytest
 
-from scripts.swarm import metrics_outbox
+from scripts.swarm import metrics, metrics_ledger, metrics_outbox, metrics_swarm
 
 pytestmark = pytest.mark.unit
 
@@ -205,3 +208,38 @@ def test_a_table_finishing_at_the_deadline_cannot_skip_the_next_table(tmp_path, 
         finally:
             box.close()
     assert received[:2] == ["hot_0", "cold"]
+
+
+@pytest.mark.parametrize("cursor", [None, "agent_events", "ledger_snapshots", "ticks"])
+def test_a_flush_cut_at_its_limit_has_sent_the_small_tables_before_the_ledger_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cursor: str | None
+) -> None:
+    clock, sent = [0.0], list[str]()
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(metrics_outbox, "BATCH", 1)
+
+    def row(event_id: str) -> dict[str, object]:
+        path = dict.fromkeys(("ledger", "plan", "phase", "slice", "task"), "sw")
+        return {"event_id": event_id, "ts_ms": 1, **path}
+
+    def send(sink: object, query: str, body: bytes) -> bool:
+        if body:
+            clock[0] += 1
+            sent.append(query.split()[2].removeprefix("swarm."))
+        return True
+
+    box = metrics_outbox.Outbox(tmp_path / "metrics.sqlite", metrics_outbox.Settings("http://sink", "", ""), send)
+    small = ["agent_events", metrics_swarm.QUOTA.name, metrics.TICKS.name]
+    try:
+        box.append(metrics_outbox.Table(metrics_ledger.SNAPSHOTS.name), [row(str(index)) for index in range(9)])
+        for name in small:
+            box.append(metrics_outbox.Table(name), [row(name)])
+        if cursor:
+            box.db.execute("INSERT INTO flush_cursor VALUES (1, ?)", (cursor,))
+        box.flush(1)
+        waiting = box.db.execute("SELECT DISTINCT tbl FROM spool WHERE shipped = 0").fetchall()
+    finally:
+        box.close()
+    assert sorted(sent[:3]) == sorted(small)
+    assert sent[3:] == [metrics_ledger.SNAPSHOTS.name] * 2
+    assert waiting == [(metrics_ledger.SNAPSHOTS.name,)]

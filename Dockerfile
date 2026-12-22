@@ -60,6 +60,8 @@ COPY --link=true --chmod=0755 deploy/worker/gh /usr/local/bin/gh
 COPY --link=true media/agentihooks-logo.png /opt/venv/lib/python3.12/site-packages/media/agentihooks-logo.png
 COPY --link=true docs/swarm-v2/schemas/ /opt/venv/lib/python3.12/site-packages/docs/swarm-v2/schemas/
 COPY --link=true docs/swarm-v2/architecture.json /opt/venv/lib/python3.12/site-packages/docs/swarm-v2/architecture.json
+COPY --link=true observability/swarm-v2.json /opt/venv/lib/python3.12/site-packages/observability/swarm-v2.json
+COPY --link=true Swarm-v2.md /opt/venv/lib/python3.12/site-packages/Swarm-v2.md
 USER 10001:10001
 VOLUME /data
 EXPOSE 8765
