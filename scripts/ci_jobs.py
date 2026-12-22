@@ -13,6 +13,7 @@ from typing import Any
 EXECUTOR = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
 EXECUTOR_REF = "refs/heads/main"
 ADMISSION = "admission"
+CARRIER_STEP = "Run ./source/.github/actions/protected-job"
 ENTRY = re.compile(r"(?P<caller>.+) / (?P<part>admission|execute(?:_[a-z]+)*)")
 PAGE = 50
 Job = dict[str, Any]

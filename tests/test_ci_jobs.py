@@ -487,3 +487,66 @@ def test_the_wait_the_rerun_budget_and_the_tests_check_read_past_a_hundred_rows(
 
 def test_the_minutes_report_sums_a_moved_job_under_its_own_name() -> None:
     assert ci_minutes.job_name("unit (3.12, 1) / execute_job") == ci_minutes.job_name("unit (3.12, 1)") == "unit"
+
+
+def test_the_carrier_step_is_the_one_the_executor_runs() -> None:
+    steps = yaml.safe_load((WORKFLOWS / "protected-execution.yml").read_text())["jobs"]["execute_job"]["steps"]
+    assert ci_jobs.CARRIER_STEP in [f"Run {step.get('uses')}" for step in steps]
+
+
+@pytest.mark.parametrize(
+    ("command", "polls"),
+    [('{"job": "test/check", "needs": ${{ toJSON(needs) }}}', True), ('{"job": "test/lint"}', False), ("{}", False)],
+)
+def test_a_carried_job_polls_when_its_composite_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, polls: bool
+) -> None:
+    for name, run in (("check", "python -m scripts.ci_gate_shards"), ("lint", "ruff check")):
+        action = tmp_path / ".github/jobs/test" / name / "action.yml"
+        action.parent.mkdir(parents=True)
+        action.write_text(yaml.safe_dump({"runs": {"steps": [{"uses": "actions/checkout@v4"}, {"run": run}]}}))
+    monkeypatch.chdir(tmp_path)
+    call = {"uses": ci_jobs.EXECUTOR, "with": {"command": command}}
+    assert ci_queue_retry.polling_jobs({"jobs": {"check": call}}) == ({"check"} if polls else set())
+
+
+@pytest.mark.parametrize(
+    ("protected", "step", "tests"),
+    [
+        (False, promotion_watch.TEST_STEP, {"tests/test_a.py::test_b"}),
+        (True, ci_jobs.CARRIER_STEP, {"tests/test_a.py::test_b"}),
+        (False, ci_jobs.CARRIER_STEP, set()),
+    ],
+)
+def test_the_promotion_watch_reads_the_failed_tests_of_a_carried_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protected: bool, step: str, tests: set[str]
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    steps = [{"name": step, "conclusion": "failure"}]
+    shard = job("unit (3.12, 1)", "failure", protected=protected, steps=steps)
+
+    def gh(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "FAILED tests/test_a.py::test_b - AssertionError\n", "")
+
+    assert promotion_watch.failing_tests(str(tmp_path), shard, gh) == tests
+    causes = [(shard["name"], "red")]
+    grouped = [name for name, _ in promotion_watch.test_causes(causes, {shard["name"]: shard}, str(tmp_path), gh)]
+    assert grouped == ([f"unit test {test}" for test in tests] or [shard["name"]])
+
+
+@pytest.mark.parametrize(("protected", "lost"), [(True, True), (False, False)])
+def test_a_carried_shard_that_never_finished_its_step_lost_its_runner(protected: bool, lost: bool) -> None:
+    steps = [{"name": ci_jobs.CARRIER_STEP, "conclusion": None}]
+    assert promotion_watch.runner_lost(job("unit (3.12, 1)", "failure", protected=protected, steps=steps), "") is lost
+
+
+@pytest.mark.parametrize(("protected", "found"), [(True, True), (False, False)])
+def test_a_carried_sonar_job_reads_as_superseded_by_its_own_message(protected: bool, found: bool) -> None:
+    steps = [{"name": ci_jobs.CARRIER_STEP, "conclusion": "failure"}]
+    sonar = job("sonar", "failure", protected=protected, steps=steps, check_run_url="https://api.github.com/x/1")
+
+    def gh(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        note = {"annotation_level": "failure", "message": promotion_watch.SUPERSEDED}
+        return subprocess.CompletedProcess(argv, 0, json.dumps(note), "")
+
+    assert promotion_watch.superseded("/repo", sonar, gh) is found

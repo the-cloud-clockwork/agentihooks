@@ -135,9 +135,14 @@ def _jobs(repo_dir: str, run_id: int, jq: str, run: Callable[..., Any]) -> list[
     return ci_jobs.logical(found, lambda: _read(repo_dir, url, CALLED_JQ, run, pages=())[0])
 
 
+def listed_step(job: dict[str, Any], step: str) -> str:
+    """Return the step GitHub lists for a step of the job: behind the protected executor, the one that carries it."""
+    return ci_jobs.CARRIER_STEP if job.get("protected") else step
+
+
 def superseded(repo_dir: str, job: dict, run: Callable = subprocess.run) -> bool:
     steps = [s["name"] for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
-    if steps != [SUPERSEDED_STEP]:
+    if steps != [listed_step(job, SUPERSEDED_STEP)]:
         return False
     found = _read(repo_dir, f"{job['check_run_url']}/annotations?per_page=100", ANNOTATIONS_JQ, run)
     messages = {a["message"] for a in found if a["annotation_level"] == "failure"}
@@ -174,8 +179,8 @@ def runner_lost(job: dict, why: str) -> bool:
         any(sign in why for sign in OUTAGE_SIGNS)
         or steps.get(SETUP_STEP) in FAILED
         or (
-            TEST_STEP in steps
-            and steps[TEST_STEP] not in ("success", *FAILED)
+            (test_step := listed_step(job, TEST_STEP)) in steps
+            and steps[test_step] not in ("success", *FAILED)
             and not any(conclusion in FAILED for conclusion in steps.values())
         )
     )
@@ -206,7 +211,8 @@ def outages(causes: list[tuple[str, str]], named: dict[str, dict]) -> list[tuple
 def failing_tests(repo: str, job: dict, run: Callable) -> set[str]:
     if job["name"].split(" (")[0] != SHARD_JOB or not job.get("id"):
         return set()
-    if not any(s["name"] == TEST_STEP and s.get("conclusion") in FAILED for s in job.get("steps") or []):
+    test_step = listed_step(job, TEST_STEP)
+    if not any(s["name"] == test_step and s.get("conclusion") in FAILED for s in job.get("steps") or []):
         return set()
     log = github_reads.rest(
         "swarm.promotion_watch",
@@ -229,7 +235,8 @@ def test_causes(
     for job, why in causes:
         tests = failing_tests(repo, named[job], run) if job in named else set()
         if not tests or any(
-            s["name"] != TEST_STEP and s.get("conclusion") in FAILED for s in named[job].get("steps") or []
+            s["name"] != listed_step(named[job], TEST_STEP) and s.get("conclusion") in FAILED
+            for s in named[job].get("steps") or []
         ):
             remaining.append((job, why))
         for test in sorted(tests):
