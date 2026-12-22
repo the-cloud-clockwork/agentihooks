@@ -1,22 +1,42 @@
-name: Workflow claim, called file
+name: Jobs output, called file
 
 on:
   workflow_call:
+    outputs:
+      jobs:
+        value: ${{ toJSON(jobs) }}
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  direct:
+  passing:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    outputs:
+      due: ${{ steps.due.outputs.due }}
     steps:
-      - name: Print the workflow claim alone
-        run: |
-          set -o pipefail
-          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=workflow-claim" |
-            jq -r '.value | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | "claim job_workflow_ref=" + .job_workflow_ref'
+      - id: due
+        run: echo "due=true" >> "$GITHUB_OUTPUT"
 
-  nested:
-    uses: ./.github/workflows/claim-b.yml
+  failing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [1, 2]
+    steps:
+      - run: '[[ "${{ matrix.leg }}" == 1 ]]'
+
+  skipping:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'
+
+  after:
+    needs: failing
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'
