@@ -733,6 +733,8 @@ def env_text(url: str, grant: dict) -> str:
         bus += f"{state.BUS_BUCKETS_ENV}={grant['state_bus_buckets']}\n"
     if "hive_write_both" in grant:
         bus += f"{both_stores.BOTH_ENV}={grant['hive_write_both']}\n"
+    if "hive_write_lead" in grant:
+        bus += f"{both_stores.LEAD_ENV}={grant['hive_write_lead']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"AGENTIHOOKS_HIVE_URL={url}\n"
