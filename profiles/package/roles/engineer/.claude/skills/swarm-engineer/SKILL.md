@@ -80,8 +80,8 @@ call. `agentihooks msg inbox` lists them, `agentihooks msg read <id>` shows one.
 
 ## Pull request body
 
-Only where a GitHub rule demands a pull request into dev.
-Before the first push, put the review details under level three headings within
+Only in a repository that takes pull requests; agentihooks and
+agentihooks-bundle take none into dev. Before the first push, put the review details under level three headings within
 the task recon's six sections: Assumptions, What could break, What will not break,
 Features that may disconnect, Dependencies, Resources, Why the fix, Why the
 feature, and Notes for the reviewer. Use observed recon findings; state an
@@ -109,9 +109,9 @@ tick-step skill first and follows it for the step's artefacts and checks.
    commit the least code to green, push and read it green in CI. Lint,
    format and size may run locally; tests and mutation run on this machine
    only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
-3. Land it on dev yourself, with no pull request: see Close with the proof.
-   Only a repository whose GitHub rule demands a pull request into dev gets
-   one: draft pull request first, recorded with
+3. In agentihooks and agentihooks-bundle land it on dev yourself, with no pull
+   request: see Close with the proof. Any other repository keeps its own way in;
+   where that is a pull request: draft pull request first, recorded with
    `agentihooks swarm <slug> pr <url>`.
 4. Record landed work in plain words:
    `agentihooks api --slug <slug> --as <name> comment phases/<phase> "<what landed>"`.
@@ -198,7 +198,8 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 ## Close with the proof
 
-Land on dev with no pull request and no merge queue. Once the reader is
+In agentihooks and agentihooks-bundle land on dev with no pull request and no
+merge queue; any other repository keeps its own way in. Once the reader is
 answered and the type gate, Semgrep and the focused tests are green on your
 head, rebase on `origin/dev` and `git push origin HEAD:dev`; never a merge
 commit, never a force push, never main. A red dev after it is yours to fix
@@ -208,8 +209,7 @@ because `swarm done` and `swarm ready` take only a pull request for code and ci:
 then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
 answers that it is closed.
 
-The rest of this section is for a repository whose GitHub rule demands a pull
-request into dev. A task with a pull request at delegate or full autonomy
+The rest of this section is for a repository that takes pull requests. A task with a pull request at delegate or full autonomy
 releases its seat at
 `agentihooks swarm <slug> ready <doc>` once both reviews closed and the
 pull request is out of draft and holds the worktree head: leave the crew first,

@@ -23,8 +23,9 @@ GROUP_LINE = (
 PUBLISHED = "It opens a GitHub issue where the repo has issues, else a ledger artifact"
 PULLED_KINDS = ("ops", "tune", "troubleshoot", "research")
 READY_PULL = (
-    "A code change this work needs goes straight to dev, with no pull request: then close the task with done and its "
-    "proof. Only where a GitHub rule demands a pull request, record it with {me} pr <pr url>. Once a recorded one has "
+    "In agentihooks and agentihooks-bundle a code change this work needs goes straight to dev, with no pull request: "
+    "then close the task with done and its proof. Any other repository keeps its own way in: where that is a pull "
+    "request, record it with {me} pr <pr url>. Once a recorded one has "
     "its review closed and is out of draft, write a Handoff v2 document, leave the crew with {led} leave and release "
     "your seat with {me} ready "
     "<handoff doc> instead of done: the swarm merges it and reopens the task for its proof. Done refuses while a "
@@ -37,7 +38,7 @@ OPERATOR_PULL = (
 )
 THROUGH_CODE = (
     "Reach that state through code: any change to what runs goes through a worktree (wt.sh new {name}), "
-    "green branch checks and a push straight to dev, never a live patch."
+    "green branch checks and a landing on dev, never a live patch."
 )
 SERENA = (
     "mcp__serena__activate_project with its absolute path. Python is read and edited through Serena "
@@ -272,7 +273,9 @@ def build_operator(slug, repo, name, role, profile):
 def operator_work_steps(led, leave):
     return [
         "Work with the operator on what he asks in this pane. Make any code change in your own worktree (wt.sh new, "
-        "the worktree skill) and push it straight to dev on green branch checks, no pull request. Never join the ledger crew or claim a task. Propose other "
+        "the worktree skill). In agentihooks and agentihooks-bundle push it straight to dev on green branch checks, no "
+        "pull request; any other repository keeps its own way in. Never join the ledger crew or claim a task. Propose "
+        "other "
         f'work with {led} followup add "<plain words>".',
         f"When he says you are done, {leave}",
     ]
@@ -341,8 +344,8 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "no workaround, no excuse. A problem you meet is solved at its root, inside the mission.",
         *priming_lines(task),
         "",
-        "Your loop is the swarm-expert skill: every change goes through the dev cycle and straight to dev on green "
-        "branch checks with no pull request, and a decision the mission leaves open goes to the master, never "
+        "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev on green "
+        "branch checks, in agentihooks and agentihooks-bundle with no pull request, and a decision the mission leaves open goes to the master, never "
         f'to the operator: agentihooks msg send {MASTER}@{slug} "<plain words>".',
         f"Your stop is refused while your lineage runs. While you wait on something, declare it: {me} wait --on "
         f'checks <url>, {me} wait --on merge <url>, {me} wait --on reply <id>, or {me} wait 30 --reason "<what>".',
@@ -662,13 +665,14 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "never edits and sends every finding back to you; fix each finding, with no second round. "
         "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
         f"Start the review with {me} review.",
-        "5. Land it with no pull request and no merge queue: when the branch checks are green (the Proofs workflow's "
-        "type gate, Semgrep and focused tests where the repo has it), rebase on origin/dev and git push origin "
-        "HEAD:dev. Never a merge commit, a force push or main.",
+        "5. Land it with no pull request and no merge queue in agentihooks and agentihooks-bundle: when the branch "
+        "checks are green (the Proofs workflow's type gate, Semgrep and focused tests where the repo has it), rebase "
+        "on origin/dev and git push origin HEAD:dev. Never a merge commit, a force push or main. Any other repository "
+        "keeps its own way in.",
         "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the front "
         "door master with the msg send command above: landed on dev as <commit>, green runs <ids>, close this task. "
-        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. Only where "
-        f"a GitHub rule demands a pull request into dev: open it, record it with {me} pr <pr url>, write a short "
+        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. In "
+        f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "
         f"Handoff v2 document once both reviews closed, then release your seat: {me} ready <handoff doc>. The swarm "
         "queues it on green and closes the task; red checks reopen the task for the next engineer with your handoff. "
         f"{CLOSES}",
@@ -811,7 +815,7 @@ def troubleshoot_steps(me, led, name, phase):
         "2. Reproduce the failure before any theory, then test ranked hypotheses one at a time with the "
         "quick-troubleshoot skill. Diagnostics stay read only.",
         "3. Show the root cause by evidence: a command and its output, a log line or a failing test.",
-        f"4. Fix it through the dev-cycle skill in a worktree (wt.sh new {name}), pushed straight to dev, or "
+        f"4. Fix it through the dev-cycle skill in a worktree (wt.sh new {name}), landed on dev, or "
         f'propose the fix as a follow up for the master: {led} followup add "<plain words>"',
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --root-cause "<cause>" '
         '--evidence "<what shows it>" --fix <pr or commit url>, or --filed "<the follow up you proposed>" instead of --fix. '

@@ -186,12 +186,11 @@ branch. CI opens the promotion PR.
 
 1. **worktree→integration landing.** The worktree branch is pushed, its checks
    pass there and one reader has read the diff (Development Manifesto §4.4);
-   then it is rebased and pushed straight to the integration branch, with no
-   PR, no merge queue, no merge commit and no force push, and the local
-   integration branch is synced (§3.1). A PR into the integration branch exists
-   only where a GitHub rule on that repository demands one. There, with a merge
-   queue, merging means
-   queueing: GitHub retests the PR on the newest integration head and merges it
+   then, in agentihooks and agentihooks-bundle, it is rebased and pushed
+   straight to `dev`, with no PR, no merge queue, no merge commit and no force
+   push, and the local integration branch is synced (§3.1). Any other repository
+   keeps its own way in. Where that is a PR on a branch with a merge queue,
+   merging means queueing: GitHub retests the PR on the newest integration head and merges it
    when that run is green. Queue through the GraphQL `enqueuePullRequest`
    mutation (`agentihooks swarm <slug> merge queue <url>` in a swarm). A `gh`
    that predates merge queues lands the PR directly through the admin bypass
@@ -326,7 +325,7 @@ hook opens the gate, the agent does not parse for it. Representative phrasing:
 
 §3.1 is standing authorization, for any session or sub-agent, to create a
 worktree branch off the integration branch with `wt.sh new` and to
-land it on the integration branch by direct push. It opens no other branch.
+land it as §4 says. It opens no other branch.
 
 An agent may open a PR into `main`, `master` or `v1` whenever needed, with
 no signal. No signal opens a merge into them: promotion is CI's (§4). "Release

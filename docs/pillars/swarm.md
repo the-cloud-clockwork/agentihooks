@@ -4370,9 +4370,9 @@ unavailable: <error type>: <message>`, and its other detectors still report.
 
 An agent is spawned for one task, told that task in its opening prompt, and ends when the task is done or
 blocked. The prompt walks it through a fixed order: open an issue where the repo has issues, create a worktree, red test then green,
-branch checks green, one reader over the diff, rebase and push straight to `dev` with no pull request. `done` takes only a merged pull request for code, so
-the agent sends the master its commit and run ids and the master closes the task. Only where a GitHub rule demands a pull request into `dev` does the agent
-open one and release its seat with `ready`. An agent that cannot finish pushes its branch and calls `block`. A finished agent is retired on the next tick and its pane closed. On an `events` swarm the
+branch checks green, one reader over the diff, then in agentihooks and agentihooks-bundle a rebase and a push straight to `dev` with no pull request. `done` takes only a merged pull request for code, so
+the agent sends the master its commit and run ids and the master closes the task. Any other repository keeps its own way in; where that is a pull request, the agent
+opens one and releases its seat with `ready`. An agent that cannot finish pushes its branch and calls `block`. A finished agent is retired on the next tick and its pane closed. On an `events` swarm the
 tick sends the execution stop for a finished hub admitted agent to the hive that started it, and that hive reaps
 the agent's session (see [Stopping an agent whose work ended](hives.md#stopping-an-agent-whose-work-ended)).
 

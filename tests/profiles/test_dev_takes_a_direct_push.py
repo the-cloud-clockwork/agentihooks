@@ -1,5 +1,5 @@
-"""Every text the package hands an agent sends work straight to dev and names a pull request into dev only where a
-GitHub rule demands one."""
+"""The texts the package hands an agent send work in the two repositories that take it straight to dev, and leave any
+other repository its own way in."""
 
 import re
 from pathlib import Path
@@ -52,7 +52,9 @@ def test_the_texts_that_ship_a_change_name_the_direct_push(path: str) -> None:
     text = _flat(PACKAGE / path)
 
     assert re.search(r"direct push|git push origin HEAD:", text)
-    assert re.search(r"no (?:PR|pull request)|pull request only where", text, re.IGNORECASE)
+    assert re.search(r"no (?:PR|pull request)", text, re.IGNORECASE)
+    assert "agentihooks and agentihooks-bundle" in text
+    assert re.search(r"any other repository keeps its own way in", text, re.IGNORECASE)
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")
@@ -67,7 +69,8 @@ def test_a_worker_is_told_to_push_to_dev_and_have_the_master_close_its_task(kind
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "kind": kind})
     steps = [line for line in text.splitlines() if line.startswith(("5. ", "6. "))]
 
-    assert "Land it with no pull request and no merge queue" in steps[0] and "git push origin HEAD:dev" in steps[0]
+    assert "no merge queue in agentihooks and agentihooks-bundle" in steps[0] and "origin HEAD:dev" in steps[0]
+    assert "Any other repository keeps its own way in" in steps[0]
     assert "A landed task is closed by the master" in steps[1]
 
 

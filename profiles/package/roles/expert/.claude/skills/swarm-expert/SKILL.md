@@ -53,8 +53,9 @@ Work the open deliverables in order.
 
 - Every change goes through the dev-cycle skill: recon before the first edit,
   a spec naming the seams, red then green per seam in CI, the gates, one
-  reader, then the green head pushed straight to dev with no pull request. Only
-  where a GitHub rule demands a pull request into dev, queue it on green checks with
+  reader, then, in agentihooks and agentihooks-bundle, the green head pushed
+  straight to dev with no pull request. Any other repository keeps its own way
+  in; where that is a pull request, queue it on green checks with
   `agentihooks swarm <slug> merge queue <url>`.
 - A problem is solved at its root. A patch around a cause, a workaround, a
   skipped instruction or a follow up left for someone else leaves the

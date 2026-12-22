@@ -17,7 +17,7 @@ a failure or answers a question, instead of shipping a change to dev.
 
 These tasks run in the `eng` lane, sized like a code task: one agent life, one
 worktree. A change the work needs still reaches the system through code; the
-agent's prompt sends it straight to dev. A change big enough to review
+agent's prompt says how it lands. A change big enough to review
 on its own is a separate code task.
 
 ## Write the contract

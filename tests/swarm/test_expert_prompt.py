@@ -36,9 +36,9 @@ NO_HISTORY = (
 )
 LOOP = (
     "\n"
-    "Your loop is the swarm-expert skill: every change goes through the dev cycle and straight to dev on green "
-    "branch checks with no pull request, and a decision the mission leaves open goes to the master, never to the "
-    'operator: agentihooks msg send master@sw "<plain words>".\n'
+    "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev on green "
+    "branch checks, in agentihooks and agentihooks-bundle with no pull request, and a decision the mission leaves "
+    'open goes to the master, never to the operator: agentihooks msg send master@sw "<plain words>".\n'
     f"Your stop is refused while your lineage runs. While you wait on something, declare it: {ME} wait --on checks "
     f'<url>, {ME} wait --on merge <url>, {ME} wait --on reply <id>, or {ME} wait 30 --reason "<what>".\n'
     'Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "<text>" '
