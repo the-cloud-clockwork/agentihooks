@@ -16,6 +16,8 @@ import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from tests.carried_jobs import carried
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ".github/test-requirements.lock"
 CI_TOOLS = ".github/ci-tools"
@@ -1303,7 +1305,7 @@ def test_the_build_walker_reports_a_planted_unconstrained_build(
     ],
 )
 def test_each_small_workflow_installs_pyyaml_before_its_repository_code(workflow: str, job: str) -> None:
-    steps = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"][job]["steps"]
+    steps = carried(yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text()))["jobs"][job]["steps"]
     lines = [line for step in steps for line in str(step.get("run", "")).splitlines()]
     install = re.compile(r"\bpip3? install\b.*\bpyyaml\b", re.I)
     repository_code = re.compile(
