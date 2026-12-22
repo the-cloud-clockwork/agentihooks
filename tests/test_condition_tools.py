@@ -457,6 +457,7 @@ class TestLiveFolders:
         assert timeouts and all(t is not None and 0 < t <= 5 for t in timeouts)
 
     def test_a_chained_profile_folder_not_created_yet_is_live(self, checkouts):
+        _git(checkouts["bundle"], "remote", "set-url", "origin", "git@github.com:the-cloud-clockwork/other-bundle.git")
         _state(checkouts["bundle"], "alpha,gamma")
         write = {"file_path": f"{checkouts['bundle']}/profiles/gamma/.claude/conditions/pre-bash-x.sh"}
         assert conditions.write_guard("Write", write, SID) == conditions.GATE_MESSAGE
