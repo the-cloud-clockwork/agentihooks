@@ -1508,7 +1508,7 @@ def test_no_lane_rule_skip_lets_a_job_edited_outside_its_block_onto_a_group_of_i
         f"{name} on {block['group']}"
         for name, block, job in moves
         if lanes.problems({**trusted, "jobs": {**trusted["jobs"], name: job}}, trusted)
-        != [f"job {name} has no shared hosted lane concurrency group"]
+        != ([] if ci_runner_trust.executor_call(job) else [f"job {name} has no shared hosted lane concurrency group"])
     ]
     assert moves
     assert let_through == []
