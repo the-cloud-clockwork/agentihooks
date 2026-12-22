@@ -52,10 +52,10 @@ def open_copy(bucket: str) -> StateStore:
     return state.open_state(bucket, {**os.environ, state.BUS_BUCKETS_ENV: bucket})
 
 
-def _within(call: Callable[[], None], seconds: float) -> None:
+def _within(call: Callable[[], object], seconds: float) -> None:
     """Run the call on a thread of its own and raise its error, or TimeoutError once the seconds are over; the call then
     ends by itself."""
-    ended: Future[None] = Future()
+    ended: Future[object] = Future()
 
     def run() -> None:
         try:
