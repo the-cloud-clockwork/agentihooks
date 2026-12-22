@@ -47,6 +47,7 @@ class Place:
     stall: Path
     readings: Path
     resources: Path
+    completion: Path
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,25 @@ CRONS = (
         _resources,
         ("top", "kubectl"),
     ),
+    SeatCron(
+        "19,49 * * * *",
+        "Task completion check (seat cron), your main duty, paused swarm or not: one whole round now in {completion}. "
+        "Never judge a task yourself and never take a master's word. 1) list.md names what is worked on, one address "
+        "per line; the master and you add and remove lines. No line or no open task: write no task pending into "
+        "log.md and stop. 2) Delete files in claims/ older than 30 minutes. Name the tasks under each address, struck "
+        "or not, without those report.md calls proven. Claim each by making its file in claims/ only if absent (set "
+        "-C); skip one already there. Start task-completion-reviewer sub agents side by side, at most 20 tasks each, "
+        "each with its addresses and its tasks by name. 3) Compare with report.md, then write it whole, one line per "
+        "task, proven ones kept, each with its count of pokes; remove your claims. 4) Poke for each task not proven "
+        'that has nobody on it or has not moved since the last round. First: agentihooks msg send {master} "POKE 1: '
+        'TASK: STATE, missing: WHAT. Who works on it, since when?" Second: agentihooks seat limits hold "TASK" '
+        "--slug {slug}, or where that command is missing the same message with POKE 2, BLOCKED WORK. Third: one short "
+        "plain mail to the operator through the notifications tool with the task, its state and how long it is "
+        "ignored, at most one per task and day, noted in log.md. A task that moved starts again at the first. "
+        "5) One line in log.md: time, counts, pokes. If {master} is your own seat, act on the tasks instead of poking. "
+        "Apart from that mail: " + QUIET,
+        _always,
+    ),
 )
 
 
@@ -153,6 +173,7 @@ def place(config: SwarmConfig, home: Path) -> Place:
         duties / "stall-plan.md",
         duties / "stall-readings.log",
         duties / "resource-check.log",
+        duties.parent / "completion",
     )
 
 
@@ -350,6 +371,8 @@ def _text(cron: SeatCron, where: Place) -> str:
         stall=where.stall,
         readings=where.readings,
         resources=where.resources,
+        completion=where.completion,
+        master=front_door.seat(where.slug),
     )
 
 
@@ -372,7 +395,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     the code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
     lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
     not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check or progress sheet cron
-    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled."""
+    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled. The folder of the
+    task completion check is made with an empty list when it is missing."""
     where = place(config, home)
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
@@ -394,6 +418,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
             else:
                 _drop(on, moved)
                 _settle(on, seat, cron, _text(cron, where), found)
+    (where.completion / "claims").mkdir(parents=True, exist_ok=True)
+    (where.completion / "list.md").touch()
     return kept
 
 

@@ -1438,6 +1438,28 @@ For the startup log and exit reason a refused worker Pod leaves after removal, s
 For grouped CI stage counts, worst times, run links and report retention, see
 [Standing CI budget report](../ci-timing.md#standing-ci-budget-report).
 
+### Task completion check
+
+Every 30 minutes, paused or not, a seat cron has the front door's slave check that the swarm's tasks are really
+finished; with no slave seated the item goes to the master. The folder `~/.agentihooks/swarm/<id>/completion/` holds the
+round's files, and code makes it with an empty list:
+
+| File | Holds |
+|---|---|
+| `list.md` | What is worked on, one address per line: headings of a Google Doc, a ledger or a task in words. The master and the slave add and remove lines freely |
+| `report.md` | The last report, one line per task |
+| `claims/` | One file per task being checked, so no two reviewers take the same one; free again after 30 minutes |
+| `log.md` | One line per round |
+
+The slave starts `task-completion-reviewer` sub agents side by side, at most 20 tasks each. They are told to read only
+and to look for the proof themselves. A task is not done, half done, done (on main and released) or proven (seen
+working), and only a proven task leaves the check. A task that is not proven and has nobody on it, or has not moved, is
+a message to the master first, a held time limit the second time, and an email to the operator the third time, at most
+one per task and day. With no open task the round only logs "no task pending".
+
+Any session can start the reviewer by hand, a quick swarm included. A Google Doc needs the `gws` command signed in on
+that host.
+
 ### Run window
 
 An operator sets an autonomous run window with `agentihooks swarm <id> set window-start=now|<UTC time such as 2026-10-25T00:00:00Z> window-minutes=N`; `window-start=off` clears it. A window needs both values. The `set` output reports its `window` as start, end, elapsed and remaining minutes; it is the command that reads the window back. Only `swarm set` writes the window: the tick never extends or clears it.
