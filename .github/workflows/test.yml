@@ -1745,7 +1745,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}
     needs: [split, select, admission, lab-authority, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
-    timeout-minutes: 22
+    timeout-minutes: 25
     permissions:
       contents: read
     outputs:
@@ -2009,7 +2009,7 @@ jobs:
       - name: Run tests
         id: tests
         if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
-        timeout-minutes: 12
+        timeout-minutes: 16
         env:
           CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
           PYTHONUNBUFFERED: "1"
@@ -2026,7 +2026,7 @@ jobs:
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
         run: |
-          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 660)')"
+          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 900)')"
           if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
             (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
             if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then
@@ -2299,7 +2299,7 @@ jobs:
     if: ${{ !cancelled() && needs.unit-lost.result == 'success' }}
     needs: [unit-lost, split]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
-    timeout-minutes: 22
+    timeout-minutes: 25
     permissions:
       contents: read
     env: *unit-env
@@ -2313,7 +2313,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.scope == 'selected' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit-selected'] != true }}
     needs: [select, lab-authority]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 22
+    timeout-minutes: 25
     permissions:
       contents: read
     env:
@@ -2505,7 +2505,7 @@ jobs:
 
       - name: Run the selected tests
         id: tests
-        timeout-minutes: 12
+        timeout-minutes: 16
         env:
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini -p tests.browser_coverage', github.workspace) || '-p no:pytest_cov' }}

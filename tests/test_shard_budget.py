@@ -27,25 +27,25 @@ def _budget(tmp_path, *shards, budget=None, report=False):
 
 
 def test_shards_inside_the_budget_pass_and_every_shard_is_reported(tmp_path):
-    result = _budget(tmp_path, [300.0, 200.0], [100.0], [360.0, 359.0])
+    result = _budget(tmp_path, [300.0, 200.0], [100.0], [480.0, 479.0])
     assert result.returncode == 0, result.stdout + result.stderr
     lines = result.stdout.splitlines()
-    assert lines[0] == "3 shards, slowest 719.0 s of test time against the 12 minute Run tests deadline of 720 s"
+    assert lines[0] == "3 shards, slowest 959.0 s of test time against the 16 minute Run tests deadline of 960 s"
     assert [line.split()[0] for line in lines[1:]] == ["durations-3.12-3", "durations-3.12-1", "durations-3.12-2"]
 
 
-def test_a_shard_over_the_twelve_minute_default_is_red_and_named(tmp_path):
-    result = _budget(tmp_path, [100.0], [360.0, 361.0])
+def test_a_shard_over_the_step_limit_is_red_and_named(tmp_path):
+    result = _budget(tmp_path, [100.0], [480.0, 481.0])
     assert result.returncode == 1
-    assert "durations-3.12-2 721.0 s over budget" in result.stdout
-    assert "::error::1 of 2 shards passed the 720 s budget" in result.stdout
+    assert "durations-3.12-2 961.0 s over budget" in result.stdout
+    assert "::error::1 of 2 shards passed the 960 s budget" in result.stdout
 
 
 def test_a_report_names_the_shard_over_budget_without_failing(tmp_path):
-    result = _budget(tmp_path, [100.0], [360.0, 361.0], report=True)
+    result = _budget(tmp_path, [100.0], [480.0, 481.0], report=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "durations-3.12-2 721.0 s over budget" in result.stdout
-    assert "::warning::1 of 2 shards passed the 720 s budget" in result.stdout
+    assert "durations-3.12-2 961.0 s over budget" in result.stdout
+    assert "::warning::1 of 2 shards passed the 960 s budget" in result.stdout
     assert "::error::" not in result.stdout
 
 
@@ -61,14 +61,14 @@ def test_a_report_still_fails_when_a_shard_cannot_be_read(tmp_path):
 
 
 def test_a_shard_exactly_at_the_budget_passes(tmp_path):
-    result = _budget(tmp_path, [360.0, 360.0])
+    result = _budget(tmp_path, [480.0, 480.0])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "durations-3.12-1 720.0 s" in result.stdout.splitlines()
+    assert "durations-3.12-1 960.0 s" in result.stdout.splitlines()
 
 
 def test_shards_sharing_a_folder_name_are_each_graded(tmp_path):
     paths = []
-    for side, seconds in (("a", 100.0), ("b", 901.0)):
+    for side, seconds in (("a", 100.0), ("b", 961.0)):
         path = tmp_path / side / "durations-3.12-1" / "durations.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"test_suite.py::test_0": seconds}))
@@ -77,7 +77,7 @@ def test_shards_sharing_a_folder_name_are_each_graded(tmp_path):
         [sys.executable, "-m", "tests.shard_budget", *paths], cwd=_ROOT, capture_output=True, text=True
     )
     assert result.returncode == 1
-    assert result.stdout.startswith("2 shards, slowest 901.0 s")
+    assert result.stdout.startswith("2 shards, slowest 961.0 s")
 
 
 def test_the_budget_flag_moves_the_limit(tmp_path):
@@ -119,13 +119,13 @@ def test_the_shard_budget_transition_accepts_summed_or_elapsed_time(tmp_path):
 
 
 def test_the_shard_budget_transition_accepts_either_over_budget_result(tmp_path):
-    path = _elapsed_shard(tmp_path, 1, 10.0, 901)
+    path = _elapsed_shard(tmp_path, 1, 10.0, 961)
     result = subprocess.run(
         [sys.executable, "-m", "tests.shard_budget", path], cwd=_ROOT, capture_output=True, text=True
     )
     assert (result.returncode, result.stdout.splitlines()[1]) in (
         (0, "durations-3.12-1 10.0 s"),
-        (1, "durations-3.12-1 901.0 s over budget"),
+        (1, "durations-3.12-1 961.0 s over budget"),
     ), result.stdout + result.stderr
 
 
@@ -139,12 +139,12 @@ def test_a_shard_is_graded_on_its_recorded_elapsed_time_over_its_summed_test_tim
 
 
 def test_an_elapsed_time_over_the_budget_is_red(tmp_path):
-    path = _elapsed_shard(tmp_path, 1, 10.0, 901)
+    path = _elapsed_shard(tmp_path, 1, 10.0, 961)
     result = subprocess.run(
         [sys.executable, "-m", "tests.shard_budget", path], cwd=_ROOT, capture_output=True, text=True
     )
     assert result.returncode == 1
-    assert "durations-3.12-1 901.0 s over budget" in result.stdout
+    assert "durations-3.12-1 961.0 s over budget" in result.stdout
 
 
 def test_the_shard_check_job_grades_the_budget_on_the_stored_durations():
