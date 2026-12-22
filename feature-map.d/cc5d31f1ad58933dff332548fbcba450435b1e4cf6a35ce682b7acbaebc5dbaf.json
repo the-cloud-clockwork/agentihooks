@@ -18,6 +18,10 @@
     "tests/events/test_hive_both_stores.py::test_a_writer_that_reaches_redis_alone_stops_the_release_that_adds_the_store",
     "tests/events/test_hive_both_stores.py::test_a_reading_nats_does_not_answer_counts_for_nothing_and_none_answered_stops_the_release",
     "tests/events/test_hive_both_stores.py::test_a_release_that_adds_no_store_passes_the_hook_while_redis_and_nats_are_down",
-    "tests/events/test_hive_both_stores.py::test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read"
+    "tests/events/test_hive_both_stores.py::test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read",
+    "tests/events/test_hive_both_stores.py::test_a_malformed_redis_value_is_refused_by_its_kind_and_never_shown",
+    "tests/events/test_hive_both_stores.py::test_a_difference_names_only_the_readings_that_were_answered",
+    "tests/events/test_hive_both_stores.py::test_closing_never_raises_once_nats_is_gone",
+    "tests/events/test_hive_both_stores.py::test_a_close_that_fails_is_named_and_closes_the_rest"
   ]
 }
