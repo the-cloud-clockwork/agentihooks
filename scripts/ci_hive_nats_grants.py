@@ -9,6 +9,8 @@ from typing import Any, cast
 
 import yaml
 
+from scripts.events import record_names
+
 MEMBER_SOURCE = "scripts/hive/nats_grant.py"
 MEMBER_KEY = "UMEMBER"
 
@@ -35,6 +37,7 @@ LEDGER_SOURCE = "scripts/ci_hive_nats_grants.py"
 # The ledger signs in with the antoncore users file credential, so its grant lives here rather than in nats_grant.
 LEDGER_BUCKETS = ("inbox",)
 LEDGER_STATE_BUCKETS = ("routing", "names", "operator-words", "hives", "hive-credentials")
+LEDGER_LOGINS = tuple(f"{record_names.LOGIN_ROOT}:{family}:*" for family in ("member", "state:credentials"))
 LEDGER_PUBLISH = (
     "swarm.>",
     "legacy.swarm.>",
@@ -47,8 +50,9 @@ LEDGER_PUBLISH = (
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in LEDGER_BUCKETS),
     *(f"$KV.{bucket}.>" for bucket in LEDGER_STATE_BUCKETS),
+    *record_names.service_publish(LEDGER_LOGINS),
 )
-LEDGER_SUBSCRIBE = ("swarm.>", "_INBOX.>")
+LEDGER_SUBSCRIBE = ("swarm.>", "_INBOX.>", f"{record_names.BELL}*")
 EVERYTHING = frozenset({">"})
 LAB_USER = "swarm-ci-lab-scheduler"
 LAB_LEAF = "scripts/events/lab_names.py"

@@ -1,0 +1,10 @@
+{
+  "id": "lab-grade-rewrite",
+  "origin": "inventory",
+  "behaviour": "A save of a lab grade writes only the fields that changed, and once more than 900 of them change it deletes the grade and writes every field in the same transaction, because a transaction on NATS may change 1,000 records but may write a new value of any size. That covers the pass that admits a large grade's units and the save that closes it. A reader on NATS records sees the old grade or the new one, never none or a part, and a close that is repeated leaves the fields as they were.",
+  "seam": "scripts.ci_lab.scheduler.stage_fields and stage_grade over scripts.inbox.record_client.StoreClient",
+  "tests": [
+    "tests/ci_lab/test_grade_rewrite.py::test_a_grade_is_written_anew_only_once_more_than_900_of_its_fields_change",
+    "tests/ci_lab/test_grade_rewrite.py::test_a_reader_on_records_sees_a_large_grade_whole_while_it_is_admitted_and_closed"
+  ]
+}

@@ -107,6 +107,11 @@ def set_state(folder: Path, name: str, state: str) -> Seat | None:
     return _change(folder, name, lambda seat: True, state=state)
 
 
+def move(folder: Path, name: str, pane_id: str) -> Seat | None:
+    """Record the new pane of a seat whose pane was closed; None when the seat is launching or not there."""
+    return _change(folder, name, lambda seat: seat.state != LAUNCHING, pane_id=pane_id)
+
+
 def take(folder: Path, name: str, want: str, then: str) -> Seat | None:
     """Move the seat from state ``want`` to ``then`` under the lock; None when it was not in ``want``."""
     return _change(folder, name, lambda seat: seat.state == want, state=then)

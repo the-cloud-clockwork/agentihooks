@@ -9,7 +9,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Protocol
 
+from scripts import herdr_host
 from scripts.quick import launch, paths, recipe, registry
+from scripts.quick.guard import QuickError
 from scripts.quick.member import Member
 
 RETRY_S = (60.0, 120.0, 240.0, 480.0)
@@ -31,6 +33,10 @@ RETURN = """The last session of this seat is {session}. To return to it instead,
 and have it run this first, or it ends again at its next stop:
   {adopt}
 """
+NO_PANE = (
+    "the pane of {seat} is closed and herdr opened no new one: {reason}; open a session in any pane with the seat's "
+    "quick variables and have it run {adopt}"
+)
 
 
 class Panes(Protocol):
@@ -135,13 +141,39 @@ def persist(
     return outcome
 
 
-def blocks_itself(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool) -> bool:
-    """Whether a relaunch run here would wait for its own process to leave the seat's pane."""
+def _startable(folder: Path, seat_name: str, forced: bool) -> Member | None:
+    """The seat when a relaunch would start it: a pending one, or a ready one that is forced."""
     swarm = registry.load(folder)
     seat = swarm.seat(seat_name) if swarm else None
-    if seat is None or not seat.pane_id or seat.pane_id != environ.get("HERDR_PANE_ID"):
-        return False
-    return seat.state == registry.PENDING or (forced and seat.state == registry.READY)
+    if swarm is None or seat is None or seat.state not in (registry.PENDING, *([registry.READY] if forced else [])):
+        return None
+    return Member(folder, swarm, seat)
+
+
+def blocks_itself(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool) -> bool:
+    """Whether a relaunch run here would wait for its own process to leave the seat's pane."""
+    found = _startable(folder, seat_name, forced)
+    return found is not None and bool(found.seat.pane_id) and found.seat.pane_id == environ.get("HERDR_PANE_ID")
+
+
+def reopen(folder: Path, seat_name: str, environ: dict[str, str], forced: bool) -> None:
+    """Give a seat whose herdr pane was closed a new one: beside a seat that still has its pane, else in a new tab."""
+    found = _startable(folder, seat_name, forced)
+    if found is None or not herdr_host.gone(found.seat.pane_id, environ):
+        return
+    directory = Path(found.swarm.directory)
+    others = (seat.pane_id for seat in found.swarm.seats if seat.seat != seat_name)
+    beside = next((pane for pane in others if not herdr_host.gone(pane, environ)), "")
+    try:
+        placed = (
+            herdr_host.split_right(beside, directory, environ, 0.5)
+            if beside
+            else herdr_host.open_pane(directory, found.seat.name, {}, "tab", "", environ)
+        )
+    except (herdr_host.HerdrError, subprocess.TimeoutExpired) as exc:
+        adopt = _relaunch(folder, seat_name, "--adopt")
+        raise QuickError(NO_PANE.format(seat=seat_name, reason=exc, adopt=adopt)) from exc
+    registry.move(folder, seat_name, placed.pane_id)
 
 
 def detach(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool) -> None:

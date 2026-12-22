@@ -18818,7 +18818,7 @@
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
-      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade.",
+      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
       "seam": "Scheduler.tick over persisted grade identity and ancestry, exact job ownership and Queue pending, lease, retry and reap boundaries",
       "tests": [
         "tests/ci_lab/test_scheduler_obsolete_merged.py::test_registered_newer_development_grade_retires_merged_pending_work",
@@ -18836,6 +18836,7 @@
         "tests/ci_lab/test_scheduler_retirement_owners.py::test_shared_held_jobs_survive_retirement_admission_and_restart",
         "tests/ci_lab/test_scheduler_retirement_owners.py::test_a_current_group_keeps_the_lease_carried_from_an_obsolete_group",
         "tests/ci_lab/test_queue_retirement.py::test_exact_retirement_drops_only_selected_pending_jobs",
+        "tests/ci_lab/test_queue_retirement.py::test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_one_that_stopped",
         "tests/ci_lab/test_queue_retirement.py::test_a_claim_during_retirement_keeps_its_lease",
         "tests/ci_lab/test_queue_retirement.py::test_reap_rechecks_retirement_before_requeue",
         "tests/ci_lab/test_queue_retirement.py::test_retry_rechecks_retirement_after_successful_late_finish",

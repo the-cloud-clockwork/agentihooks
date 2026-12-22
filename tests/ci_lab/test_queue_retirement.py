@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.ci_lab import queue
@@ -17,6 +19,54 @@ def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) ->
     assert jobs.token("old:test:b") == "tok"
     assert jobs.job("absent:test:z") is None
     assert getattr(jobs, "retire")(["old:test:a"]) == []
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+@pytest.mark.parametrize("call", ["drop", "retire", "retain"])
+def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_one_that_stopped(
+    jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    names = sorted(jobs.enqueue([unit(f"u{number}") for number in range(900)], "old", {}))
+    leased = names[0]
+    assert take(jobs, leased)
+    if call == "retain":
+        for name in names:
+            jobs.client.hset(f"{queue.PREFIX}job:{name}", "retired", "1")
+    sizes: list[int] = []
+    opened = jobs.client.pipeline
+
+    def pipeline() -> Any:
+        pipe = opened()
+        run = pipe.execute
+
+        def execute() -> Any:
+            if len(sizes) == 1:
+                sizes.append(0)
+                raise ConnectionError("stopped")
+            sizes.append(len(pipe.command_stack))
+            return run()
+
+        monkeypatch.setattr(pipe, "execute", execute)
+        return pipe
+
+    monkeypatch.setattr(jobs.client, "pipeline", pipeline)
+
+    def again() -> Any:
+        return jobs.drop("old") if call == "drop" else getattr(jobs, call)(names)
+
+    with pytest.raises(ConnectionError, match="stopped"):
+        again()
+    left = jobs.members("old", "pending")
+    second = again()
+
+    assert max(sizes) == 400
+    if call == "retain":
+        assert not any(jobs.client.hexists(f"{queue.PREFIX}job:{name}", "retired") for name in names)
+    else:
+        assert len(left) == (499 if call == "drop" else 500)
+        assert set(second) == left
+        assert jobs.pending() == []
+    assert found(jobs, leased).state == "leased"
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")

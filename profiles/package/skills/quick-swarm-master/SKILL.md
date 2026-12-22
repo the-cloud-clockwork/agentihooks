@@ -125,6 +125,9 @@ that is dead or unusable. The successor opens with the master's seed and the
 last handoff the seat holds, which can be older than the session that died. A
 seat that reads `launching` is refused, because a start is under way.
 
+When the seat's pane was closed, the command opens a new one beside a seat that
+still has its pane, or in a new tab when none has, and the registry takes it.
+
 ## Taking over a seat by hand
 
 Only when the command above cannot start the successor. Open the session in

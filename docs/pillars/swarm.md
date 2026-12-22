@@ -76,6 +76,9 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   answers. Only a quick swarm started inside a ledger swarm holds that swarm's caps.
 - When the start fails after the session ended, the pane shows the reason, the command that starts the seat again and
   the way back to its last session. The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly round.
+- A relaunch of a seat whose pane was closed opens a new pane beside a seat that still has one, or in a new tab when
+  every pane of the swarm is closed, and records it in the seat.
+- A quick seat runs without the inbox channel, which needs Redis; seats write to each other through the room.
 - `agentihooks quick send` tells the receiving seat at once when its pane sits idle with nothing typed; a busy
   seat sees the waiting count in its `QUICK SWARM` block at its next tool call, because the block changes with it.
 - The quick tick runs inside the hourly safety nudge round (`agentihooks safety-nudge round`, installed by

@@ -140,8 +140,13 @@ the swarm's Redis keys as records, and write there exactly the keys its Redis us
 value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`. `scripts.hive.auth.writable_keys` lists the key
 patterns for both. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
-The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which only a state admin and
-the hive join endpoint may read or write, because a login that may read a bucket reads all of it.
+The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
+may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
+
+The hub and the controllers, which sign in as `swarm-controller`, and the ledger and its API, which sign in as
+`swarm-ledger`, read both buckets and write every record of `swarm-records` but `_gate`. Of the login keys each writes
+the ones its Redis user may write: `CONTROLLER_LOGINS` in `scripts/hive/nats_grant.py` and `LEDGER_LOGINS` in
+`scripts/ci_hive_nats_grants.py`.
 
 Account slot accounting spans every swarm on a hive, so its two buckets, `account-slots` and
 `hive-slot-accounts`, belong to the hub and no member credential reaches them. A member takes, renews and

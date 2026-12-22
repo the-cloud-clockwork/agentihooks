@@ -1,0 +1,12 @@
+{
+  "id": "quick-seat-reopens-a-closed-pane",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A quick relaunch of a seat whose herdr pane was closed starts the successor in a new pane beside a seat that still has one, or in a new tab when none has, and the registry records it; when herdr opens none, the command names the reason and the adopt command at once and leaves the seat as it was.",
+  "seam": "scripts.quick.cli relaunch with scripts.quick.recovery.reopen and scripts.herdr_host.gone; herdr's answers are faked",
+  "tests": [
+    "tests/quick/test_no_redis.py::test_a_seat_whose_pane_was_closed_starts_in_a_new_pane_at_once",
+    "tests/quick/test_no_redis.py::test_a_closed_pane_herdr_cannot_replace_is_named_at_once_with_the_way_out",
+    "tests/quick/test_no_redis.py::test_only_herdrs_own_answer_makes_a_pane_gone"
+  ]
+}
