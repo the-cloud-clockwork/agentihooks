@@ -9,6 +9,7 @@ from scripts.events import record_names
 from scripts.events.memory import subject_matches
 from scripts.events.nats_batch import last_per_subject
 from scripts.hive import auth, nats_grant, root_bus
+from scripts.swarm.keyspace import ROOT
 from tests.hive.test_nats_grant import (
     _offline_signer,  # pyright: ignore[reportPrivateUsage]
     _publish_refusals,  # pyright: ignore[reportPrivateUsage]
@@ -20,30 +21,34 @@ from tests.hive.test_nats_grant import signer as signer
 pytestmark = pytest.mark.unit
 
 BUCKET = f"$KV.{record_names.BUCKET}."
-KEYS = (
-    "agentihooks:hive:m1",
-    "agentihooks:hive:m1:quota",
-    "agentihooks:hive:m1:owner:a@rig",
-    "agentihooks:hive:m10",
-    "agentihooks:hive:m2:quota",
-    "agentihooks:hives",
-    "agentihooks:swarm:state:hive-m1:current",
-    "agentihooks:swarm:state:hive-m2:current",
-    "agentihooks:swarm:state:scheduler-m1:current",
-    "agentihooks:swarm:state:scheduler:current",
-    "agentihooks:swarm:state:fencing:current",
-    "agentihooks:swarm:rig:agents",
-    "agentihooks:swarm:rig:agents:more",
-    "agentihooks:swarm:rig:claim:task-1:generation",
-    "agentihooks:swarm:rig:config",
-    "agentihooks:swarm:slugs",
-    "agentihooks:seat:eng@rig:learned",
-    "agentihooks:seat:eng@rig:occupant",
-    "agentihooks:seat-of:eng@rig:exit",
-    "agentihooks:names:taken",
-    "agentihooks:inbox:item:1",
-    "agentihooks-hive:state:credentials:current",
-    "agentihooks-hive:nats-revoked",
+OWN = (
+    f"{ROOT}:hive:m1",
+    f"{ROOT}:hive:m1:quota",
+    f"{ROOT}:hive:m1:owner:a@rig",
+    f"{ROOT}:swarm:state:hive-m1:current",
+    f"{ROOT}:swarm:state:scheduler-m1:current",
+    f"{ROOT}:swarm:state:fencing:current",
+    f"{ROOT}:swarm:rig:agents",
+    f"{ROOT}:swarm:rig:claim:task-1:generation",
+    f"{ROOT}:seat:eng@rig:learned",
+    f"{ROOT}:seat-of:eng@rig:exit",
+)
+MASTERS = (
+    f"{ROOT}:swarm:rig:config",
+    f"{ROOT}:swarm:rig:agents:more",
+    f"{ROOT}:swarm:slugs",
+    f"{ROOT}:swarm:state:hive-m2:current",
+    f"{ROOT}:swarm:state:scheduler:current",
+    f"{ROOT}:seat:eng@rig:occupant",
+    f"{ROOT}:names:taken",
+    f"{ROOT}:inbox:item:1",
+)
+FOREIGN = (
+    f"{ROOT}:hive:m10",
+    f"{ROOT}:hive:m2:quota",
+    f"{ROOT}:hives",
+    f"{auth.PREFIX}:state:credentials:current",
+    f"{auth.PREFIX}:nats-revoked",
 )
 
 
@@ -62,9 +67,10 @@ def test_a_hive_may_write_the_records_of_exactly_the_keys_its_redis_user_may_wri
     allow = nats_grant.member_claims("user", ("rig",), member="m1", master=master)["pub"]["allow"]
     patterns = auth.writable_keys("m1", master)
 
-    for key in KEYS:
-        on_redis = any(fnmatchcase(key, pattern) for pattern in patterns)
-        assert [_writes(allow, subject) for subject in _records(key)] == [on_redis, on_redis], key
+    for key in (*OWN, *MASTERS, *FOREIGN):
+        expected = key in OWN or (master and key in MASTERS)
+        assert any(fnmatchcase(key, pattern) for pattern in patterns) is expected, key
+        assert [_writes(allow, subject) for subject in _records(key)] == [expected, expected], key
     assert not _writes(allow, f"{BUCKET}_gate")
     assert not _writes(allow, f"{BUCKET}k")
 
@@ -73,7 +79,7 @@ def test_a_hive_may_write_the_records_of_exactly_the_keys_its_redis_user_may_wri
 def test_a_state_admin_writes_every_record_and_the_gate() -> None:
     allow = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)["pub"]["allow"]
 
-    assert all(_writes(allow, subject) for key in KEYS for subject in _records(key))
+    assert all(_writes(allow, subject) for key in (*OWN, *MASTERS, *FOREIGN) for subject in _records(key))
     assert _writes(allow, f"{BUCKET}_gate")
 
 
@@ -85,7 +91,7 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
 
     scoped = replace(signer, member_swarms={"m1": ("rig",)})
     credentials = nats_grant.mint(scoped, "m1")
-    stream, seat, own = f"KV_{record_names.BUCKET}", f"{BUCKET}k.agentihooks.seat.a.occupant", _records(KEYS[1])
+    stream, seat, own = f"KV_{record_names.BUCKET}", _records(f"{ROOT}:seat:a:occupant")[0], _records(OWN[1])
     seen: list[Any] = []
 
     async def act(nc: Any) -> None:
@@ -115,7 +121,7 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
 
     assert _violations(scoped, credentials, act) == []
     assert seen == [b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
-    for refused in (seat, f"{BUCKET}_gate", *_records("agentihooks:hive:m2:quota"), _records(KEYS[-1])[0]):
+    for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
         assert _publish_refusals(scoped, credentials, refused) == [
             f'nats: permissions violation for publish to "{refused.lower()}"'
         ]
