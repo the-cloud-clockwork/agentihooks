@@ -51,7 +51,7 @@ python -m scripts.tick.new_step --check <name>
   `ctx.deadline` and returns `Result(writes)` with its appliers in the same module.
   A write on an undeclared port raises `UndeclaredEffect`.
 - Add no function to `scripts/swarm/tick.py`. A body that needs one of its
-  functions moves that function into the step module in the same pull request.
+  functions moves that function into the step module in the same landing.
 - Fill the scaffolded test with the behaviour the feature entry names, in its
   record or in `feature-map.json`, keeping its `@pytest.mark.feature` marker.
 
@@ -72,14 +72,14 @@ wt.sh done "$BASE"
 0 errors and the feature map check must report that every link exists. Then run
 `python -m scripts.ci_prepush`.
 
-## 4. Pull request
+## 4. Landing
 
-- One kind of change per pull request: a new step, a move, or a body change.
+- One kind of change per landing: a new step, a move, or a body change.
 - Red then green per seam in CI, as in any code task.
 - A move cites the tick equivalence run id, green, and a planted fault run id,
   red on a small change planted inside the moved code; glue stays under 50
   statements.
-- Paste the scaffold output and the three check outputs in the pull request body.
+- Paste the scaffold output and the three check outputs in the commit message.
 
 Done when `--check` reports five `true`, the three checks pass, and the
-pull request body carries the equivalence and planted fault run ids where it moves code.
+commit message carries the equivalence and planted fault run ids where it moves code.

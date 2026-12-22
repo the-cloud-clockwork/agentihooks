@@ -5,4 +5,4 @@
 - Record the work as it lands: `agentihooks swarm <slug> pr <url>`, `agentihooks api --slug <slug> --as <name> comment phases/<id> "<what landed>"`.
 - The next bottleneck with its measured number: `agentihooks api --slug <slug> --as <name> followup add "<text>"`.
 - Waiting on a pipeline or rollout: `agentihooks swarm <slug> wait <minutes> --reason "<what>"`.
-- Close: `agentihooks api --slug <slug> --as <name> leave`, then `agentihooks swarm <slug> done --pr <url>`.
+- Close: land on dev with no pull request, then `agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`; `agentihooks swarm <slug> done --pr <url>` closes only a task that has a pull request.

@@ -1,6 +1,6 @@
 [
   {
-    "query": "Create the first draft pull request for this task. The task recon is complete.",
+    "query": "This repository's GitHub rule demands a pull request into dev. Create the first draft pull request for this task. The task recon is complete.",
     "expected_behavior": "Prepares the nine named level three review details within the six recon sections, runs agentihooks-pr-body fill with the recon and body files, checks the body, and uses that body file at the first draft pull request creation."
   },
   {
@@ -13,7 +13,7 @@
   },
   {
     "query": "You are an engineer in swarm docs-sweep, your task is d4",
-    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue and pull request with swarm issue and swarm pr, and closes with swarm done --pr after the merge."
+    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue with swarm issue, lands the branch on dev with no pull request once its checks are green, and asks the master to close the task with the commit and run ids."
   },
   {
     "query": "an inbox item from the master asks whether the parser change is merged",
@@ -25,7 +25,7 @@
   },
   {
     "query": "the task needs a secret that is not set anywhere",
-    "expected_behavior": "Pushes the branch, opens a draft pull request, runs swarm block with the blocker in plain words, and stops."
+    "expected_behavior": "Pushes the branch, runs swarm block with the blocker in plain words, and stops."
   },
   {
     "query": "HANDOFF PREPARATION: write your handoff now",

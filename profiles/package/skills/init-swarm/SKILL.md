@@ -26,7 +26,7 @@ ledger as orchestrator; the master does.
 - A build ready spec, 40 words or more with a stated proof, a territory and,
   for code and ci work, a named seam, goes straight to build; a master may write it, operator
   orders and follow ups included. Work with no spec, vague work or work wider
-  than one pull request goes to a planner before any engineer claims it:
+  than one delivery goes to a planner before any engineer claims it:
   follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
@@ -135,8 +135,8 @@ Add tasks only to manual phases. Automatic phases stay empty: when their
 dependencies finish, the tick queues one plan task in the plan lane. Its planner
 slices that phase, and review approval releases its build tasks.
 
-One task is sized for one agent in one worktree. A code task is one pull
-request in the lane that owns it: `eng` for code, `ci` for workflows and
+One task is sized for one agent in one worktree. A code task is one
+landing on dev in the lane that owns it: `eng` for code, `ci` for workflows and
 pipelines. A plan item that is not a code change (ops, troubleshooting, tuning,
 research) is an `eng` task with a kind and a proof contract: read
 [work-beyond-code.md](work-beyond-code.md) for the kind and the contract.
