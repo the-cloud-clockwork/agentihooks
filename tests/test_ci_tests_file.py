@@ -58,9 +58,10 @@ FILES = {
 )
 def test_an_edit_of_any_called_file_runs_the_commits_own_copy(commit: Commit, file: str | None, copy: str) -> None:
     dev = commit(FILES)
+    subprocess.run(["git", "branch", "-f", "dev", dev], check=True)
     graded = commit({file: FILES[file] + "# edited\n"} if file else {})
     changed = [f"{FOLDER}/{file}"] if copy == "own" else []
-    assert ci_tests_file.choose({"referenced_workflows": [{**DEV, "sha": dev}]}, graded) == (copy, changed)
+    assert ci_tests_file.choose(graded) == (copy, changed)
     assert ci_tests_file.differing(graded, dev) == changed
 
 
@@ -70,23 +71,20 @@ def test_a_file_only_one_commit_calls_counts_as_changed(commit: Commit) -> None:
     assert ci_tests_file.differing(graded, dev) == [f"{FOLDER}/inner.yml", f"{FOLDER}/new.yml"]
 
 
-@pytest.mark.parametrize("record", [{}, {"referenced_workflows": [OWN]}])
-def test_a_run_whose_record_names_no_dev_copy_runs_its_own(record: dict[str, Any]) -> None:
-    assert ci_tests_file.choose(record, "a" * 40)[0] == "own"
-
-
 def test_the_same_commit_never_differs_and_a_short_id_is_refused() -> None:
     assert ci_tests_file.differing("a" * 40, "a" * 40) == []
     with pytest.raises(ValueError, match="full commit ids"):
         ci_tests_file.differing("dev", "a" * 40)
 
 
-def test_choose_writes_the_copy_for_the_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    output, run = tmp_path / "output", tmp_path / "run.json"
-    run.write_text(json.dumps({"referenced_workflows": [{**DEV, "sha": "a" * 40}]}))
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    assert ci_tests_file.main(["--graded", "a" * 40, "--run", str(run)]) == 0
-    assert output.read_text() == "copy=dev\n"
+@pytest.mark.parametrize(("changed", "chosen"), [([], "dev"), (["a.yml"], "own")])
+def test_choose_writes_the_copy_for_the_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: list[str], chosen: str
+) -> None:
+    monkeypatch.setattr(ci_tests_file, "choose", lambda graded: ("own" if changed else "dev", changed))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    assert ci_tests_file.main(["--graded", "a" * 40]) == 0
+    assert (tmp_path / "output").read_text() == f"copy={chosen}\n"
 
 
 def _policy() -> dict[str, Any]:
@@ -187,8 +185,9 @@ def _lane(split: dict[str, Any]) -> None:
     split["tests-jobs.yml"]["concurrency"] = "x"
 
 
-def _secrets(split: dict[str, Any]) -> None:
-    split["test.yml"]["jobs"]["tests"]["secrets"] = "inherit"
+def _elsewhere(split: dict[str, Any]) -> None:
+    call = {"uses": ci_tests_file.DEV_CALL.replace("@dev", "@main"), "secrets": "inherit"}
+    split["other.yml"] = {"on": "push", "jobs": {"call": call}}
 
 
 def _token(split: dict[str, Any]) -> None:
@@ -210,7 +209,11 @@ PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read
         (_unneeded, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
         (_label, "tests-jobs.yml/unit: a job takes its runner from its own file's admission output alone"),
         (_foreign, "smoke.yml/lab-admission: the admission job differs from the reviewed one"),
-        (_inherit, "tests-jobs.yml/smoke: a called file gets the secrets it names, never all of them"),
+        (
+            _inherit,
+            "tests-jobs.yml/smoke: only a reviewed call hands on every secret, and ./.github/workflows/smoke.yml is"
+            " not one",
+        ),
         (_open, "tests-jobs.yml: the jobs file runs only when it is called"),
         (_missing, "test.yml: the workflow calls tests-jobs.yml, which is missing"),
         (_beside, REVIEWED),
@@ -219,7 +222,11 @@ PLAIN = "test.yml: the workflow sets only its triggers, its concurrency and read
         (_wider, REVIEWED),
         (_spelled, REVIEWED),
         (_lane, "tests-jobs.yml: the jobs file sets only its name, its call, its permissions and its jobs"),
-        (_secrets, "test.yml: no reviewed form hands the called file its secrets"),
+        (
+            _elsewhere,
+            "other.yml/call: only a reviewed call hands on every secret, and the-cloud-clockwork/agentihooks/"
+            ".github/workflows/tests-jobs.yml@main is not one",
+        ),
         (_token, PLAIN),
         (_environment, PLAIN),
     ],

@@ -63,12 +63,12 @@ CALLED: Workflow = {
     "needs": "choose",
     "permissions": {"actions": "write", "contents": "read"},
     "with": {"gate_plant": "${{ inputs.gate_plant || false }}", "base": "${{ inputs.base || '' }}"},
+    "secrets": "inherit",
 }
 TRIGGER_JOBS: dict[str, Workflow] = {
     "choose": {
         "runs-on": "ubuntu-latest",
         "timeout-minutes": 5,
-        "permissions": {"actions": "read", "contents": "read"},
         "outputs": {"copy": "${{ steps.choose.outputs.copy }}"},
         "steps": [
             {
@@ -83,11 +83,7 @@ TRIGGER_JOBS: dict[str, Workflow] = {
             {
                 "name": "Use dev's copy of the jobs only when the graded commit holds the same one",
                 "id": "choose",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
-                "run": (
-                    'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"\n'
-                    'python3 -m scripts.ci_tests_file --graded "$GITHUB_SHA" --run "$RUNNER_TEMP/run.json"\n'
-                ),
+                "run": 'python3 -m scripts.ci_tests_file --graded "$GITHUB_SHA"',
             },
         ],
     },
@@ -121,7 +117,7 @@ TRIGGER_JOBS: dict[str, Workflow] = {
         ],
     },
 }
-CALL_SECRETS: tuple[object, ...] = ()
+INHERITS = (DEV_CALL, OWN_CALL)
 
 
 def _git(*args: str) -> str:
@@ -158,15 +154,13 @@ def differing(graded: str, loaded: str) -> list[str]:
     return sorted(path for path in ours.keys() | theirs.keys() if ours.get(path) != theirs.get(path))
 
 
-def loaded_commit(run: Mapping[str, Any]) -> str:
-    """Return the commit GitHub loaded dev's jobs file from for this run, or '' when its record names none."""
-    rows = cast("list[dict[str, Any]]", run.get("referenced_workflows") or [])
-    return next((str(row["sha"]) for row in rows if row.get("path") == DEV_CALL), "")
+def choose(graded: str) -> tuple[str, list[str]]:
+    """Return the copy that grades the commit, and the called files in which it differs from dev's tip.
 
-
-def choose(run: Mapping[str, Any], graded: str) -> tuple[str, list[str]]:
-    loaded = loaded_commit(run)
-    changed = differing(graded, loaded) if loaded else [f"{FOLDER}/{JOBS}"]
+    The run loaded dev's files a moment earlier. If they changed since, the admission inside them refuses the run.
+    """
+    _git("fetch", "--no-tags", "--depth", "1", "origin", "refs/heads/dev")
+    changed = differing(graded, _git("rev-parse", "FETCH_HEAD").strip())
     return ("own" if changed else "dev"), changed
 
 
@@ -222,6 +216,11 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
     found: list[str] = []
     for file, workflow in workflows.items():
         jobs = _jobs(workflow)
+        found += [
+            f"{file}/{name}: only a reviewed call hands on every secret, and {job.get('uses')} is not one"
+            for name, job in jobs.items()
+            if job.get("secrets") == "inherit" and job.get("uses") not in INHERITS
+        ]
         if ADMISSION not in jobs and file != JOBS:
             found += [
                 f"{file}/{name}: the file has no admission job to take a runner from"
@@ -232,8 +231,6 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
         if jobs.get(ADMISSION) != ADMISSION_JOB:
             found.append(f"{file}/{ADMISSION}: the admission job differs from the reviewed one")
         for name, job in jobs.items():
-            if job.get("secrets") == "inherit":
-                found.append(f"{file}/{name}: a called file gets the secrets it names, never all of them")
             runner = job.get("runs-on")
             admitted = ADMITTED.fullmatch(str(runner)) is not None and ADMISSION in _needs(job)
             if runner not in (None, "ubuntu-latest") and not admitted:
@@ -255,14 +252,8 @@ def _trigger_problems(workflows: Mapping[str, Workflow]) -> list[str]:
     if not calls(trigger):
         return []
     found = [] if JOBS in workflows else [f"{TRIGGER}: the workflow calls {JOBS}, which is missing"]
-    jobs = {
-        name: {key: value for key, value in job.items() if key != "secrets"} for name, job in _jobs(trigger).items()
-    }
-    if jobs != TRIGGER_JOBS:
+    if _jobs(trigger) != TRIGGER_JOBS:
         found.append(f"{TRIGGER}: the jobs beside the call and the call itself differ from the reviewed ones")
-    held = [job["secrets"] for job in _jobs(trigger).values() if "secrets" in job]
-    if any(secrets not in CALL_SECRETS for secrets in held):
-        found.append(f"{TRIGGER}: no reviewed form hands the called file its secrets")
     if set(trigger) & {"env", "defaults"} or trigger.get("permissions") != {"contents": "read"}:
         found.append(f"{TRIGGER}: the workflow sets only its triggers, its concurrency and read access to contents")
     return found
@@ -290,9 +281,8 @@ def jobs_path(root: Path) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Choose the copy of the Tests jobs that grades this commit")
     parser.add_argument("--graded", required=True)
-    parser.add_argument("--run", type=Path, required=True)
     args = parser.parse_args(argv)
-    copy, changed = choose(json.loads(args.run.read_text()), args.graded)
+    copy, changed = choose(args.graded)
     for path in changed:
         print(f"{path} differs from the file dev holds")
     print(f"This run uses {'its own' if copy == 'own' else 'the dev'} copy of the Tests jobs")
