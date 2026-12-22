@@ -7,12 +7,14 @@ from typing import Any
 
 from scripts.ci_lab.objects import ROOT, Objects, is_report, unit_path
 
-__all__ = ["DISABLED", "INDEX", "PREFIX", "UNFILED", "Store", "Verdict"]
+__all__ = ["DISABLED", "EXPIRING", "EXPIRY_S", "INDEX", "PREFIX", "UNFILED", "Store", "Verdict"]
 
 PREFIX = "agentihooks-ci:"
 INDEX = f"{PREFIX}verdict:"
 DISABLED = f"{PREFIX}disabled"
 UNFILED = f"{PREFIX}unfiled"
+EXPIRING = ("static", "test")
+EXPIRY_S = 7 * 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -38,7 +40,8 @@ def _stored(report: bytes) -> Verdict:
 
 
 class Store:
-    """Verdicts by unit key: a write once Redis index over the report and log objects it rebuilds from."""
+    """Verdicts by unit key: a write once Redis index over the report and log objects it rebuilds from. An entry of an
+    `EXPIRING` kind lives `EXPIRY_S` from its write, which no read renews; an entry of any other kind never expires."""
 
     def __init__(self, client: Any, objects: Objects) -> None:
         self.client = client
@@ -93,4 +96,5 @@ class Store:
 
     def _index(self, verdict: Verdict, *, replace: bool) -> bool:
         key = f"{INDEX}{verdict.kind}:{verdict.key}"
-        return bool(self.client.set(key, _json(asdict(verdict)), nx=not replace))
+        expiry = EXPIRY_S if verdict.kind in EXPIRING else None
+        return bool(self.client.set(key, _json(asdict(verdict)), nx=not replace, ex=expiry))

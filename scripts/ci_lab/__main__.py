@@ -1,8 +1,8 @@
 """The CI lab command line: python -m scripts.ci_lab cutover --grader-root PATH, evidence --grade RUN,
 shadow report --since REVISION, shadow report --gate GATE [--heads N] [--event merge_group], scheduler
 [--interval S] [--passes N] to run the scheduler service, worker to run the worker service,
-scheduler|worker --self-test, or compact to move the test batch manifests older lab Redis records carry to the object
-store."""
+scheduler|worker --self-test, compact to move the test batch manifests older lab Redis records carry to the object
+store, or verdict-expiry [--apply | --clear] to count, expire or keep the verdicts stored before their kinds expired."""
 
 import os
 import sys
@@ -40,6 +40,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         from scripts.ci_lab import compact
 
         return compact.main(argv[1:], environ)
+    if argv and argv[0] == "verdict-expiry":
+        from scripts.ci_lab import verdict_expiry
+
+        return verdict_expiry.main(argv[1:], environ)
     if argv and argv[0] == "shadow" and shadow_report.claims(argv[1:]):
         return shadow_report.main(argv[2:], environ)
     if argv and argv[0] == "shadow":
