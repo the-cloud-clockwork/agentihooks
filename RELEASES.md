@@ -2,6 +2,104 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1566 · 2026-12-22
+
+### 2026-12-22 · 3d95e0dfa892 · direct commit · @Nestor Colt
+
+**Type the keep going step's log call**
+
+This change adds proper typing to the log call within the "keep going" step, which previously lacked explicit type annotations. By ensuring the log call is correctly typed, we reduce the risk of runtime errors and improve code clarity, making it easier for developers to understand expected inputs and outputs. This small but important fix enhances the maintainability of the codebase and supports better tooling support, such as type checking and autocompletion, ultimately leading to a more robust and reliable system.
+
+### 2026-12-22 · 93ee003f1582 · direct commit · @Nestor Colt
+
+**Move the keep going step out of the hook manager, which is at its line limit**
+
+I relocated the "keep going" step logic out of the hook manager and into its own module, since the hook manager file had hit its line limit and couldn't accommodate further additions cleanly. This is a non-functional refactor focused on code organization—behavior stays the same, but the hook manager is now leaner and easier to maintain, leaving room for future changes without immediately bumping against size constraints again.
+
+### 2026-12-22 · 0c65c5fe30f0 · direct commit · @Nestor Colt
+
+**Give the keep going tests real agent names and a tick whose steps are all due**
+
+This change updates the "keep going" tests to use realistic agent names instead of placeholder values and adjusts the test tick so that all its scheduled steps are actually due to run. This matters because the previous setup risked masking bugs or giving false confidence, since steps that weren't due wouldn't exercise the logic the tests are meant to verify. With real names and a fully-due tick, the tests more accurately reflect production behavior, making failures easier to interpret and increasing confidence that the "keep going" functionality truly works as intended.
+
+### 2026-12-22 · 603179a3b351 · direct commit · @Nestor Colt
+
+**Keep a handoff meant for another agent from ordering the master's own**
+
+This change fixes a bug where a handoff command intended for a different agent could mistakenly trigger the master's own order processing. Previously, the master was not properly checking the target of incoming handoff messages, so it could act on instructions meant for another agent. Now it verifies the recipient before executing any handoff-related logic, preventing cross-talk between agents and ensuring each instruction only affects its intended target. This matters because it avoids unpredictable behavior and potential conflicts when multiple agents are coordinating handoffs simultaneously.
+
+### 2026-12-22 · af77ebbb64af · direct commit · @Nestor Colt
+
+**Keep a delivery that closes its own tag and an unreadable state from lifting the limit**
+
+This update fixes two edge cases where the throttling limit on deliveries could be bypassed. Previously, a delivery that both opened and closed its own tag in a single pass could slip through without being counted, and deliveries left in an unreadable or indeterminate state weren't being blocked from going out either. Now both scenarios are properly caught and held back, ensuring the rate limit is consistently enforced and preventing unexpected bursts of deliveries from sneaking past the intended throttle.
+
+### 2026-12-22 · 37efce2c5b2e · direct commit · @Nestor Colt
+
+**Lift a master's context limit on the operator's typed keep going until his handoff order**
+
+This change raises the context limit for a master session so it can keep working continuously in response to the operator's typed "keep going" instruction, rather than stalling or stopping early, right up until the operator explicitly issues a handoff order. It matters because it prevents premature interruptions during extended tasks, letting the operator stay in control of when a session actually ends instead of being forced into breaks by an arbitrary context ceiling.
+
+### 2026-12-22 · dc7b71cd2c66 · direct commit · @Nestor Colt
+
+**Let a late master hand off, leave a broken limit file out, close only on a later commit**
+
+This change fixes a race condition where a master process finishing late could still properly hand off control instead of causing errors, and ensures a malformed or incomplete limit file is simply skipped rather than breaking the run. It also delays closing resources until a later, more appropriate commit point, preventing premature closure. Together these fixes make multi-process coordination more reliable and reduce the chance of crashes or inconsistent state when timing between processes doesn't line up exactly as expected.
+
+### 2026-12-22 · 020158fe690b · direct commit · @Nestor Colt
+
+**Name the seat limits command and the master's order limit guard in the reference pages**
+
+This update adds two reference page entries documenting the seat limits command and the guard that enforces the master's order limit. It gives operators clear, discoverable documentation for how seat capacity is checked and how the system prevents the master account from exceeding its configured order limit, making it easier to troubleshoot order rejections or seat allocation issues without digging through source code.
+
+### 2026-12-22 · faddb118b9fc · direct commit · @Nestor Colt
+
+**Keep the operator's typed time limits in code and refuse a late master its builders**
+
+This update preserves your configured time limits exactly as typed, storing them in code rather than reformatting or rounding them, so what you set is what actually takes effect. It also adds a safeguard that rejects a master connection arriving too late and prevents it from acquiring builders, avoiding situations where a stale or delayed master could still grab resources after its window has passed. Together these changes make scheduling behavior more predictable and prevent subtle timing bugs from affecting build allocation across the system.
+
+### 2026-12-22 · d4a26520a622 · direct commit · @Nestor Colt
+
+**Read a time limit out of the operator's typed words**
+
+This update adds the ability to parse a time limit directly from your natural language input rather than requiring a separate field or fixed format. When you type something like "finish in 30 minutes" or "within 2 hours," the system now recognizes that phrase and converts it into an actual time constraint it can enforce. This matters because it makes setting deadlines more intuitive and reduces friction, letting you specify limits conversationally instead of learning a special syntax.
+
+### 2026-12-22 · 75b273a03057 · direct commit · @Nestor Colt
+
+**Hold the operator's typed words of the last day in a master's brief and opening prompt**
+
+This update keeps a rolling log of everything you've typed over the past day and feeds it directly into the master's briefing and opening prompt, so each new session starts with real context about what you've recently been working on or discussing. Instead of starting cold, the assistant now has a memory of your last day's input baked into its initial framing, making responses feel more continuous and relevant without you needing to repeat yourself.
+
+### 2026-12-22 · 1abbd4c82b1c · direct commit · @Nestor Colt
+
+**Name the hub's record sweep on the deployment modes page**
+
+I've updated the deployment modes page to give an explicit name to the hub's record sweep process rather than leaving it unlabeled. This makes the documentation clearer when referencing this specific cleanup operation, so anyone reading about how the hub manages stale or outdated records can identify the sweep by name instead of a generic description, improving consistency when it's referenced elsewhere in the docs or support conversations.
+
+### 2026-12-22 · 017b6db5fb4f · direct commit · @Nestor Colt
+
+**Name the landing's changelog fragment after its branch**
+
+This change simply renames the changelog fragment file to match its branch name, making it easier to trace which fragment corresponds to which landing or feature branch when reviewing release history. There's no functional code change involved (0 insertions, 0 deletions across the diff stat), so it has no effect on behavior, only on organization and future maintainability of the changelog.
+
+### 2026-12-22 · aa4367003f4a · direct commit · @Nestor Colt
+
+**Repeat the lab queue's longer test files on records in shares**
+
+This change updates the lab queue so that the longer test files are now repeated when processing records held in shares, rather than being run only once as before. This matters because shared records previously got less thorough test coverage than intended, risking missed issues; repeating the longer tests ensures consistent, reliable validation across all records regardless of whether they live in shares, improving overall test coverage and confidence in results.
+
+### 2026-12-22 · 2bce328c3549 · direct commit · @Nestor Colt
+
+**Repeat the longer inbox tests on records in shares**
+
+This change refactors the longer inbox tests so they now also run against records stored in shares, not just the primary inbox, giving us broader test coverage without duplicating test logic. By generalizing the test setup, we ensure that sharing-related code paths are exercised by the same thorough checks already applied to regular inbox records, helping catch regressions in shared record handling earlier and keeping the two scenarios consistent as the inbox logic evolves.
+
+### 2026-12-22 · 70b7019ab234 · direct commit · @Nestor Colt
+
+**Read large records whole, sweep their old parts and keep the login keys apart in NATS**
+
+This update changes how large records are stored and read in NATS: instead of reconstructing them piece by piece, they're now read whole, and leftover fragments from previous writes are automatically swept away to prevent stale data buildup. Additionally, login keys are now stored separately from regular record data, improving isolation and reducing the risk of key exposure or accidental overwrites. Together these changes improve reliability for large payloads and strengthen the security boundary around authentication material.
+
 ## v2.17.1565 · 2026-12-22
 
 ### 2026-12-22 · 884ce5ded258 · direct commit · @Nestor Colt
