@@ -1,0 +1,197 @@
+from typing import Any
+
+import pytest
+
+from scripts.hive import auth
+from scripts.inbox import closed_life, relay
+from scripts.inbox.store import CLOSED_LIFE_S, ENDING, ITEM_KEYS, DuplicateItem, Gone, InboxStore, now_ms
+
+pytestmark = pytest.mark.unit
+
+WINDOW = 300_000
+
+
+@pytest.fixture
+def redis() -> Any:
+    import fakeredis
+
+    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+@pytest.fixture
+def store(redis: Any) -> InboxStore:
+    return InboxStore(redis)
+
+
+def lives(store: InboxStore, item_id: str) -> list[int]:
+    return [store.redis.ttl(store.key(kind, item_id)) for kind in ITEM_KEYS]
+
+
+def whole(life: int) -> bool:
+    return CLOSED_LIFE_S - 60 < life <= CLOSED_LIFE_S
+
+
+def ended(store: InboxStore, *item_ids: str) -> None:
+    """The life of these closed items ran out: Redis removed their keys and the sweep is due."""
+    for item_id in item_ids:
+        store.redis.delete(*(store.key(kind, item_id) for kind in ITEM_KEYS))
+
+
+def after_life() -> int:
+    return now_ms() + CLOSED_LIFE_S * 1000 + 1
+
+
+def close(store: InboxStore, address: str = "bob", item_id: str = "") -> str:
+    item = store.send("alice", address, "hi", item_id=item_id)
+    store.close(item.id, address, "done", "it is merged")
+    return item.id
+
+
+@pytest.mark.feature("inbox-closed-life")
+@pytest.mark.parametrize(
+    "finish",
+    [
+        lambda s, i: s.close(i, "bob", "done", "it is merged"),
+        lambda s, i: s.close(i, "bob", "handoff", "carol"),
+        lambda s, i: s.withdraw(i, "swarm", "the agent left"),
+    ],
+)
+def test_a_closed_item_its_history_and_its_entry_live_seven_days(store: InboxStore, finish: Any) -> None:
+    item = store.send("alice", "bob", "hi")
+    store.about(item.id, "tasks/t-1")
+    assert lives(store, item.id) == [-1, -1, -1]
+    store.read(item.id, "bob")
+    assert lives(store, item.id) == [-1, -1, -1]
+    finish(store, item.id)
+    assert all(whole(life) for life in lives(store, item.id))
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_sweep_empties_the_indexes_of_a_mailbox_nobody_reads(store: InboxStore, capsys: Any) -> None:
+    gone = [close(store) for _ in range(3)]
+    kept = store.send("alice", "bob", "still open")
+    store.open_items("bob")
+    ended(store, *gone)
+    store.redeliver(after_life(), WINDOW)
+    assert store.redis.zrange(store.key("address", "bob"), 0, -1) == [kept.id]
+    assert store.redis.get(store.key("open-size", "bob")) == "1"
+    assert store.redis.zcard(store.key(ENDING)) == 0
+    assert [item.id for item in store.open_items("bob")] == [kept.id]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_sweep_keeps_an_item_that_still_has_a_record(store: InboxStore) -> None:
+    item_id = close(store)
+    store.redeliver(after_life(), WINDOW)
+    assert store.redis.zrange(store.key("address", "bob"), 0, -1) == [item_id]
+    assert store.redis.zscore(store.key(ENDING), f"{item_id}\nbob") > after_life()
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_reader_before_the_sweep_drops_an_ended_item_without_a_report(store: InboxStore, capsys: Any) -> None:
+    item_id, kept = close(store), store.send("alice", "bob", "still open")
+    ended(store, item_id)
+    assert [item.id for item in store.inbox("bob")] == [kept.id]
+    store.redeliver(after_life(), WINDOW)
+    assert store.redis.get(store.key("open-size", "bob")) == "1"
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_an_id_sent_again_before_the_drop_stays_listed(store: InboxStore) -> None:
+    item_id = close(store, item_id="fixed")
+    ended(store, item_id)
+    store.send("alice", "bob", "again", item_id="fixed")
+    store.drop_gone("bob", ["fixed"])
+    store.redeliver(after_life(), WINDOW)
+    assert [item.id for item in store.open_items("bob")] == ["fixed"]
+    assert [item.id for item in store.pending_items("bob")] == ["fixed"]
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_an_item_a_refused_answer_reopens_outlives_its_closed_life(store: InboxStore) -> None:
+    item = store.send("alice", "bob", "a question")
+    answer = store.reply(item.id, "bob", "an answer")
+    assert whole(lives(store, item.id)[0])
+    reopened = store.reopen(answer, "swarm", "reopened: refused")
+    assert reopened is not None and reopened.state == "read"
+    assert all(life > 100 * CLOSED_LIFE_S for life in lives(store, item.id)[:2])
+    assert store.redis.zcard(store.key(ENDING)) == 0
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_an_open_item_moved_onto_the_closed_copy_a_member_kept_outlives_it(redis: Any) -> None:
+    redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    redis.sadd(auth.INDEX, "m1")
+    central, member = InboxStore(redis, world=""), InboxStore(redis, world="m1")
+    item = central.send("alice", "bob", "hi")
+    redis.hset(member.key("item", item.id), mapping={**redis.hgetall(central.key("item", item.id)), "state": "pending"})
+    redis.rpush(member.key("history", item.id), '{"state": "pending", "by": "alice", "reason": "", "at": 1}')
+    member.withdraw(item.id, relay.RELAYER, relay.RELAYED)
+    assert whole(lives(member, item.id)[0])
+    assert central.move_world(item.id, member, "swarm", "it runs there") is not None
+    assert member.get(item.id).state == "pending"
+    assert all(life > 100 * CLOSED_LIFE_S for life in lives(member, item.id)[:2])
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_fixed_id_stays_refused_while_its_sender_keeps_asking(store: InboxStore) -> None:
+    item_id = close(store, item_id="notice")
+    for kind in ITEM_KEYS:
+        store.redis.expire(store.key(kind, item_id), 5)
+    with pytest.raises(DuplicateItem):
+        store.send("alice", "bob", "hi", item_id="notice")
+    assert all(whole(life) for life in lives(store, item_id)[:2])
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_refused_fixed_id_gives_an_open_item_no_end(store: InboxStore) -> None:
+    store.send("alice", "bob", "hi", item_id="notice")
+    with pytest.raises(DuplicateItem):
+        store.send("alice", "bob", "hi", item_id="notice")
+    assert lives(store, "notice")[:2] == [-1, -1]
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_a_reply_that_meets_the_end_of_its_message_leaves_no_broken_record(store: InboxStore) -> None:
+    item_id = close(store)
+    ended(store, item_id)
+    with pytest.raises(Gone):
+        store._reply_slot(item_id, "bob", "answer")
+    assert not store.redis.exists(store.key("item", item_id))
+
+
+def _old(store: InboxStore, item_id: str) -> None:
+    """An item an older release closed eight days ago: no life and no place in the ending index."""
+    at = now_ms() - 8 * 86_400_000
+    fields = store.redis.hgetall(store.key("item", item_id))
+    entries = store.redis.lrange(store.key("history", item_id), 0, -1)
+    store.redis.delete(store.key("item", item_id), store.key("history", item_id))
+    store.redis.hset(store.key("item", item_id), mapping={**fields, "updated_at": at})
+    store.redis.rpush(store.key("history", item_id), *entries)
+    store.redis.zrem(store.key(ENDING), f"{item_id}\n{fields['address']}")
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_counts_then_gives_only_old_closed_items_a_life(redis: Any) -> None:
+    central, member = InboxStore(redis, world=""), InboxStore(redis, world="m1")
+    old = close(central)
+    _old(central, old)
+    away = "relayed"
+    redis.hset(member.key("item", away), mapping=redis.hgetall(central.key("item", old)))
+    fresh = close(central)
+    waiting = central.send("alice", "bob", "still open")
+    expected = {closed_life.OLD: 2, closed_life.RECENT: 0, closed_life.ENDS: 1, closed_life.OPEN: 1}
+    before = {key: redis.ttl(key) for key in redis.keys("*")}
+    assert closed_life.run(redis, False, now_ms()) == expected
+    assert {key: redis.ttl(key) for key in redis.keys("*")} == before
+    assert closed_life.run(redis, True, now_ms()) == {**expected, closed_life.SET: 2, closed_life.CHANGED: 0}
+    assert whole(lives(central, old)[0]) and whole(lives(central, old)[1]) and whole(lives(member, away)[0])
+    assert whole(lives(central, fresh)[0]) and lives(central, waiting.id)[0] == -1
+    assert closed_life.run(redis, True, now_ms())[closed_life.OLD] == 0
+    ended(central, old)
+    central.redeliver(after_life(), WINDOW)
+    assert old not in central.redis.zrange(central.key("address", "bob"), 0, -1)
+    with pytest.raises(Gone):
+        central.get(old)

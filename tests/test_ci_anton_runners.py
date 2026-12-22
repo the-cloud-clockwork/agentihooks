@@ -65,6 +65,7 @@ MOVED = {
     ("proofs.yml", "tests-docker"): STANDARD,
     ("proofs.yml", "tests-leg"): STANDARD,
     ("proofs.yml", "tests-plan"): LIGHT,
+    ("proofs.yml", "branch-type-gate"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): QUEUED,

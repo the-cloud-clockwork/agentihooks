@@ -6,12 +6,16 @@ readers only, in either direction, and a delete or a revocation reaches NATS wit
 
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import Future
+from functools import partial
 from typing import Any
 
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateEntry, StateRefused, StateStore
+from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND
 from scripts.events.redis_state import RedisStateStore
 
 BOTH_ENV = "AGENTIHOOKS_HIVE_WRITE_BOTH"
@@ -21,6 +25,8 @@ MASTERS = "masters"
 BUCKETS = ("hives", LOGINS)
 TRIES = 16
 PAUSE_S = 60.0
+FOLLOW_S = 3.0
+SLOW_S = 1.0
 _PAUSED: dict[str, float] = {}
 
 
@@ -32,7 +38,24 @@ def buckets(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
 
 
 def open_copy(bucket: str) -> StateStore:
+    if (os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND) == DEFAULT_BACKEND:
+        raise ValueError(f"{BACKEND_ENV} names no bus this process shares with others")
     return state.open_state(bucket, {**os.environ, state.BUS_BUCKETS_ENV: bucket})
+
+
+def _within(call: Callable[[], None], seconds: float) -> None:
+    """Run the call on a thread of its own and raise its error, or TimeoutError once the seconds are over; the call then
+    ends by itself."""
+    ended: Future[None] = Future()
+
+    def run() -> None:
+        try:
+            ended.set_result(call())
+        except BaseException as error:
+            ended.set_exception(error)
+
+    threading.Thread(target=run, name="agentihooks-hive-follow", daemon=True).start()
+    ended.result(timeout=seconds)
 
 
 def failures() -> tuple[type[BaseException], ...]:
@@ -98,26 +121,37 @@ class BothStores:
         return written
 
     def follow(self, key: str) -> None:
-        """The Redis write stands whatever happens here. NATS missing a record is printed, and paused, so a beat goes
-        on. NATS missing a new login is raised when its readers look it up there; the service index and the
-        master list never are, since both are only read from Redis. A revocation calls finish instead."""
-        if self.bucket == LOGINS:
-            return self._follow_login(key)
-        if not self._reads_copy and time.monotonic() < _PAUSED.get(self.bucket, 0.0):
+        """The Redis write stands whatever happens here. While readers use Redis, a miss is printed and never raised, NATS
+        is waited for at most FOLLOW_S, and a miss or a wait of SLOW_S leaves NATS out for PAUSE_S. While they use NATS,
+        a new login it missed is raised; the service index and the master list never are, since both are only read from
+        Redis. A revocation calls finish instead."""
+        if self._reads_copy:
+            return self._follow_for_readers(key)
+        if time.monotonic() < _PAUSED.get(self.bucket, 0.0):
+            if self.bucket == LOGINS:
+                self._missed(key, "left out after a miss or a slow answer")
             return
+        since = time.monotonic()
         try:
-            settle(self.authority, self._copy(), key)
-        except failures() as error:
-            _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
-            self._missed("record", error)
+            _within(partial(self._settle, key), FOLLOW_S)
+            if time.monotonic() - since < SLOW_S:
+                return
+        except Exception as error:
+            self._missed(key, type(error).__name__)
+        _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
 
-    def _follow_login(self, key: str) -> None:
+    def _settle(self, key: str) -> None:
+        settle(self.authority, self._copy(), key)
+
+    def _follow_for_readers(self, key: str) -> None:
         try:
-            settle(self.authority, self._copy(), key)
+            self._settle(key)
         except failures() as error:
-            self._missed(key.partition(".")[0], error)
+            self._missed(key, type(error).__name__)
+            if self.bucket != LOGINS or key in (SERVICES, MASTERS):
+                return
             entry = self.authority.get(key)
-            if self._reads_copy and key not in (SERVICES, MASTERS) and entry is not None and entry.value:
+            if entry is not None and entry.value:
                 raise
 
     def finish(self, *keys: str) -> bool:
@@ -125,8 +159,9 @@ class BothStores:
         True when NATS was behind on any of them."""
         return any([settle(self.authority, self._copy(), key) for key in keys])
 
-    def _missed(self, kind: str, error: BaseException) -> None:
-        print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({type(error).__name__})", file=sys.stderr)
+    def _missed(self, key: str, why: str) -> None:
+        kind = key.partition(".")[0] if self.bucket == LOGINS else "record"
+        print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({why})", file=sys.stderr)
 
 
 def authority(store: StateStore) -> StateStore:

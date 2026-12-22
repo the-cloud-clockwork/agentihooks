@@ -109,6 +109,21 @@ def test_an_unseated_successor_reads_the_claims_sentence_before_the_inline_hando
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize("seat", ["master@sw", "master-2@sw"])
+def test_a_master_successor_carries_on_what_the_previous_master_told_the_operator(seat: str) -> None:
+    said = (
+        "One exception: what the previous master told the operator is your own word: carry on from it, and tell him "
+        "when a check breaks it."
+    )
+
+    assert transfers.priming("sw", {**TRANSFER, "seat": seat}).endswith(f"{COMMAND}\n{CLAIMS} {said}")
+    assert transfers.priming("sw", {**TRANSFER, "seat": seat}, seated=False).endswith(
+        f"{CLAIMS} {said}\n{TRANSFER['handoff']}"
+    )
+    assert transfers.priming("sw", {**TRANSFER, "seat": "eng-1@sw"}).endswith(CLAIMS)
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
 def test_no_claims_sentence_is_printed_without_a_handoff() -> None:
     assert transfers.priming("sw", None) == ""
     assert transfers.priming("sw", {**TRANSFER, "handoff": ""}) == ""

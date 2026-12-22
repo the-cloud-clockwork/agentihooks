@@ -922,13 +922,13 @@ def test_queue_write_stages_the_next_document_revision(store: Any) -> None:
         pipe.execute()
     entry = states.get("k")
     assert entry is not None and (entry.value, entry.revision) == (b"two", first + 1)
-    assert [found.value for found in states.watch("k")] == [b"one", b"two"]
+    assert [found.value for found in states.watch("k")] == [b"two"]
     assert store.redis.get(states.revision_key) == str(first + 1)
     with store.redis.pipeline() as pipe:
         pipe.multi()
         states.queue_write(pipe, "k", b"three", first + 1)
         pipe.execute()
-    assert [found.value for found in states.watch("k")] == [b"two", b"three"]
+    assert [found.value for found in states.watch("k")] == [b"three"]
 
 
 def test_a_change_that_adds_or_drops_sections_writes_their_records_and_name_heads() -> None:

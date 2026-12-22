@@ -3,6 +3,7 @@
 History entries are state transitions (a `state` key) or wake and escalation steps (an `event` key).
 """
 
+import collections
 import functools
 import json
 import os
@@ -16,6 +17,7 @@ from typing import Any
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
+from scripts.ttl import DEFAULT_TTL_MS
 
 PREFIX = f"{ROOT}:inbox"
 NOTIFY = f"{PREFIX}:notify"
@@ -41,6 +43,12 @@ NEEDS_DETAIL = {"handoff": "the address the work went to", "blocked": "what it i
 OPERATOR = "operator"
 POOL_HOLDER = "pool_holder"
 POOL_SKIP = "pool_skip"
+ITEM_KEYS = ("item", "history", "entry")
+ENDING = "ending"
+CLOSED_LIFE_S = DEFAULT_TTL_MS // 1000
+OPEN_LIFE_S = 10 * 365 * 86_400
+SWEEP_ROWS = 1000
+SWEEP_RETRY_MS = 3_600_000
 
 
 class InboxError(RuntimeError):
@@ -271,6 +279,7 @@ class InboxStore:
             if item_id:
                 pipe.watch(key)
                 if pipe.exists(key):
+                    self.renew(item.id)
                     raise DuplicateItem(f"message {item.id} was already sent")
                 pipe.multi()
             pipe.hset(key, mapping=_fields(item))
@@ -298,6 +307,53 @@ class InboxStore:
 
             bus.publish(item, self.names)
         return item
+
+    def renew(self, item_id: str) -> None:
+        """Give a closed item its whole life again, so a sender that keeps asking for a fixed id finds it refused."""
+        from redis.exceptions import WatchError
+
+        key = self.key("item", item_id)
+        with self.redis.pipeline() as pipe:
+            try:
+                pipe.watch(key)
+                state, address = pipe.hmget(key, "state", "address")
+                if state in CLOSED:
+                    pipe.multi()
+                    self.stage_end(pipe, item_id, address)
+                    pipe.execute()
+            except WatchError:
+                return
+
+    def stage_end(self, pipe: Any, item_id: str, address: str) -> None:
+        """pipe is in MULTI: a closed item, its history and its ledger entry end CLOSED_LIFE_S from now, and the
+        sweep then drops the id from the indexes of address."""
+        for kind in ITEM_KEYS:
+            pipe.expire(self.key(kind, item_id), CLOSED_LIFE_S)
+        pipe.zadd(self.key(ENDING), {_ending(item_id, address): now_ms() + CLOSED_LIFE_S * 1000})
+
+    def stage_keep(self, pipe: Any, item: Item) -> None:
+        """pipe is in MULTI: an open item loses the end its closed copy under these keys was given; ten years stand for
+        none, because the swarm Redis users may not send PERSIST."""
+        for kind in ITEM_KEYS:
+            pipe.expire(self.key(kind, item.id), OPEN_LIFE_S, xx=True)
+        pipe.zrem(self.key(ENDING), _ending(item.id, item.address))
+
+    def endings(self, addresses: list[str]) -> dict[str, float]:
+        """The closed items of addresses in the ending index and when each ends."""
+        held = set(addresses)
+        rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
+        return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
+
+    def _sweep_ended(self, due: list[str], now: int) -> None:
+        """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
+        looked at again after SWEEP_RETRY_MS."""
+        index = self.key(ENDING)
+        owners = {item_id: address for item_id, _, address in (member.partition("\n") for member in due)}
+        ended = {_ending(item_id, owners[item_id]) for item_id in self._drop_missing(owners)}
+        if ended:
+            self.redis.zrem(index, *ended)
+        if kept := {member: now + SWEEP_RETRY_MS for member in due if member not in ended}:
+            self.redis.zadd(index, kept, xx=True)
 
     def get(self, item_id: str) -> Item:
         return _item(self.redis.hgetall(self.key("item", item_id)), item_id)
@@ -453,12 +509,45 @@ class InboxStore:
         _report_dropped(index, gone)
         return items
 
-    def drop_gone(self, address, gone):
+    def drop_gone(self, address: str, gone: list[str]) -> None:
         """Drop ids whose record is gone from every index of address."""
-        with self.redis.pipeline() as pipe:
-            self._stage_drop(pipe, address, gone)
-            pipe.execute()
         self._report_gone(address, gone)
+        self._drop_missing(dict.fromkeys(gone, address))
+
+    def _drop_missing(self, owners: dict[str, str]) -> list[str]:
+        """Drop each id with no record from every index of the address it maps to; the ids that had none."""
+        ids = list(owners)
+        return [
+            item_id
+            for start in range(0, len(ids), ROW_BATCH)
+            for item_id in self._drop_batch({key: owners[key] for key in ids[start : start + ROW_BATCH]})
+        ]
+
+    def _drop_batch(self, owners: dict[str, str]) -> list[str]:
+        """One transaction over the item keys, so an id sent again meanwhile keeps its place in the indexes."""
+        from redis.exceptions import WatchError
+
+        with self.redis.pipeline() as pipe:
+            try:
+                pipe.watch(*(self.key("item", item_id) for item_id in owners))
+                with self.redis.pipeline(transaction=False) as reads:
+                    for item_id, address in owners.items():
+                        reads.exists(self.key("item", item_id))
+                        reads.zscore(self.key("address", address), item_id)
+                    rows: list[Any] = reads.execute()
+                missing: dict[str, list[str]] = {}
+                listed: collections.Counter[str] = collections.Counter()
+                for (item_id, address), held, at in zip(owners.items(), rows[::2], rows[1::2]):
+                    if not held:
+                        missing.setdefault(address, []).append(item_id)
+                        listed[address] += at is not None
+                pipe.multi()
+                for address, ids in missing.items():
+                    self._stage_drop(pipe, address, ids, listed[address])
+                pipe.execute()
+            except WatchError:
+                return []
+        return [item_id for ids in missing.values() for item_id in ids]
 
     def _rows(self, item_ids):
         item_ids = list(item_ids)
@@ -484,15 +573,25 @@ class InboxStore:
                 pipe.hgetall(self.key("item", item_id))
             return pipe.execute()
 
-    def _stage_drop(self, pipe, address, gone):
+    def _stage_drop(self, pipe: Any, address: str, gone: list[str], listed: int | None = None) -> None:
+        """listed is how many of gone the address index still holds, all of them when not given."""
         if not gone:
             return
         for kind in ("address", "open", "pending"):
             pipe.zrem(self.key(kind, address), *gone)
-        pipe.decrby(self.key("open-size", address), len(gone))
+        if held := len(gone) if listed is None else listed:
+            pipe.decrby(self.key("open-size", address), held)
 
-    def _report_gone(self, address, gone):
-        _report_dropped(self.key("address", address), gone)
+    def _report_gone(self, address: str, gone: list[str]) -> None:
+        """Report the ids that were lost, passing over the closed ones whose life ended."""
+        lost: list[str] = []
+        for start in range(0, len(gone), ROW_BATCH):
+            batch = gone[start : start + ROW_BATCH]
+            with self.redis.pipeline(transaction=False) as pipe:
+                for item_id in batch:
+                    pipe.zscore(self.key(ENDING), _ending(item_id, address))
+                lost += [item_id for item_id, ends in zip(batch, pipe.execute()) if ends is None]
+        _report_dropped(self.key("address", address), lost)
 
     def mailbox(self, me):
         return self._with_seat(me, self.inbox)
@@ -740,6 +839,8 @@ class InboxStore:
         if address:
             self.stage_pending(pipe, item, address)
         pipe.rpush(self.key("history", item.id), transition)
+        if moved.state in CLOSED:
+            self.stage_end(pipe, moved.id, moved.address)
         pipe.execute()
         return moved
 
@@ -774,6 +875,7 @@ class InboxStore:
         pipe.rpush(dest.key("history", item.id), *entries, transition)
         if about:
             pipe.set(dest.key("entry", item.id), about)
+        dest.stage_keep(pipe, moved)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
         pipe.zadd(dest.key("open", moved.address), {item.id: item.created_at})
         pipe.srem(dest.key(SETTLED_EXITS), moved.address)
@@ -823,6 +925,7 @@ class InboxStore:
             pipe.rpush(target.key("history", item_id), *entries, _entry("pending", by, reason, moved.updated_at))
             if entry:
                 pipe.set(target.key("entry", item_id), entry)
+            target.stage_keep(pipe, moved)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
             pipe.srem(target.key(SETTLED_EXITS), item.address)
@@ -965,10 +1068,8 @@ class InboxStore:
     def _reply_slot(self, item_id: str, replier: str, answer_id: str) -> str:
         """The answer id a reply sends under: a slot holding a refused answer is reopened for a fresh reply, and a
         replay of the refused answer, or a slot its item no longer closes with, is refused."""
-        key = self.key("item", item_id)
         field = f"reply:{replier}"
-        self.redis.hsetnx(key, field, answer_id or new_item_id())
-        reply_id = self.redis.hget(key, field)
+        reply_id = self._slot(item_id, field, answer_id)
         state, reason = self.redis.hmget(self.key("item", reply_id), "state", "reason")
         if state != "cancelled":
             return reply_id
@@ -979,8 +1080,17 @@ class InboxStore:
             or self.reopen(self.get(reply_id), replier, ANSWER_REFUSED) is None
         ):
             raise InboxError(f"answer {reply_id} to message {item_id} was refused")
+        return self._slot(item_id, field, answer_id)
+
+    def _slot(self, item_id: str, field: str, answer_id: str) -> str:
+        """The answer id item_id holds under field, set when it had none; an item that ended meanwhile is left gone."""
+        key = self.key("item", item_id)
         self.redis.hsetnx(key, field, answer_id or new_item_id())
-        return self.redis.hget(key, field)
+        reply_id, state = self.redis.hmget(key, field, "state")
+        if state is None:
+            self.redis.delete(key)
+            raise Gone(f"no message {item_id}")
+        return str(reply_id)
 
     def _close_reply(self, item_id, replier, reply_id, operation_id):
         item = self.get(item_id)
@@ -1024,6 +1134,7 @@ class InboxStore:
             pipe.zadd(self.key("open", item.address), {item.id: item.created_at})
             pipe.srem(self.key(SETTLED_EXITS), item.address)
             pipe.rpush(self.key("history", item.id), _entry("read", by, reason, moved.updated_at))
+            self.stage_keep(pipe, moved)
             pipe.publish(NOTIFY, item.address)
             pipe.execute()
             return moved
@@ -1072,13 +1183,17 @@ class InboxStore:
     def _delivered_to(self, item_id):
         return next((e["by"] for e in reversed(self.history(item_id)) if e.get("state") == "delivered"), "")
 
-    def redeliver(self, now, window):
-        """Return each item delivered at least window ms ago and never confirmed to pending, for the next claim."""
+    def redeliver(self, now: int, window: int) -> list[Item]:
+        """Return each item delivered at least window ms ago and never confirmed to pending, for the next claim, and
+        sweep the closed items whose life ended out of the indexes."""
         cutoff = now - window
         with self.redis.pipeline() as pipe:
             pipe.exists(self.key("delivered", "built"))
             pipe.zrangebyscore(self.key("delivered"), "-inf", cutoff)
-            built, stale = pipe.execute()
+            pipe.zrangebyscore(self.key(ENDING), "-inf", now, start=0, num=SWEEP_ROWS)
+            built, stale, ended = pipe.execute()
+        if ended:
+            self._sweep_ended(ended, now)
         if not built:
             self._build_delivered(cutoff)
         moved = [item for item_id in stale if (item := self.requeue(item_id, REDELIVERER, REDELIVERED, cutoff))]
@@ -1329,6 +1444,12 @@ class InboxStore:
             self.key("history", item.id),
             _entry(moved.state, by, moved.reason, moved.updated_at, moved.delivery_session),
         )
+        if moved.state in CLOSED:
+            self.stage_end(pipe, moved.id, moved.address)
+
+
+def _ending(item_id: str, address: str) -> str:
+    return f"{item_id}\n{address}"
 
 
 def _index_current(indexed, size, total: int) -> bool:

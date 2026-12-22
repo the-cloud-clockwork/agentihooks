@@ -176,7 +176,10 @@ def test_equivalence_reporting_accepts_current_and_rejects_stale_records(
 
 
 @pytest.mark.feature("swarm-parser-extraction")
-def test_a_stale_builder_refusal_names_the_first_differing_byte_and_stays_short(records: dict[str, Any]) -> None:
+def test_a_stale_builder_refusal_names_the_first_differing_byte_and_stays_short(
+    records: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PROOF_REPORT_DIR", raising=False)
     candidate = records.copy()
     candidate["builder"] = _stale_builder(records["builder"])
     with pytest.raises(AssertionError) as caught:

@@ -1,0 +1,11 @@
+{
+  "id": "inbox-top-level-delivery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A seat's inbox items are shown and confirmed only in the tool calls of its top level session. A sub agent's tool call carries an agent id, and it neither shows, delivers nor confirms an item of the session it runs in, before the tool or after it.",
+  "seam": "hooks.hook_manager.on_pre_tool_use and hooks.hook_manager._inject_after_tool",
+  "tests": [
+    "tests/inbox/test_confirmation.py::test_a_sub_agent_tool_call_neither_shows_nor_confirms_a_seat_item",
+    "tests/inbox/test_confirmation.py::test_the_delivery_after_a_tool_skips_a_sub_agent"
+  ]
+}

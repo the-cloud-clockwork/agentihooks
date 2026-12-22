@@ -2787,7 +2787,15 @@ order the hash returns its fields in. A save reads the fields inside its transac
 only the fields whose value changed, removing those the state no longer holds: a pass that finishes
 one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
 stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
-its next save replaces the string with the fields. Live grades sit in
+its next save replaces the string with the fields.
+
+The save that closes a grade empties `members` in each `test` unit slot that has a manifest digest, because the names of
+its tests were most of a closed grade's size. It adds the field `unit:names left out`, which holds how many units have no
+names and where they are: `lab/test/<digest>/manifest.json` in the object store, `<digest>` being the 64 hex digits that
+end the unit's key. The key and the manifest digest both cover the names, so the [audit](#reuse-audit) compares those
+two for such a unit and refuses one that lacks either. Other kinds keep their members.
+
+Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
@@ -4340,6 +4348,7 @@ on Redis. Nothing copies the Redis index: a unit with no entry runs, and its put
 A full bucket refuses new entries, and each refused write ends its pass. An entry takes about 300 bytes, so the caps hold
 about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge right on either bucket and must not get
 one: with it, writes would also look for pages of large values, which verdicts never have.
+The buckets refuse the `Nats-Rollup` header, through which any login that may write one key could otherwise empty them.
 
 The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
 exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
@@ -4356,6 +4365,10 @@ more than 256 keys it reads every entry of the bucket, which timed out on 561,44
 When the bus does not answer, no verdict counts as missing. A head that was starting stays in the waiting set with
 `holding <head>: verdict index: ...` and starts on a later pass, and a verdict that cannot be written ends its pass, as
 a Redis error does.
+
+Entries of disabled kinds are not read, so a head whose units are all of disabled kinds starts even then. An entry that
+holds no verdict prints `verdict index: <entry> holds no verdict: <error type>` and counts as missing: its unit runs, and the
+put that follows replaces it.
 
 `reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
 seven more days.
@@ -5119,6 +5132,8 @@ agentihooks ci lab flakes \
 | `--hours N` | `168` | The window: objects written in the last N hours, 1 to 168, at most the seven days the flake budget keeps |
 | `--objects ROOT` | the lab object store | A local objects folder to read instead of the object store |
 | `CI_LAB_MINIO_ENDPOINT`, `CI_LAB_MINIO_BUCKET`, `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY` | none | The object store it lists and reads without `--objects`; a read only key is enough |
+
+No CI job runs this export; the dev push `flake-budget` job counts GitHub Actions flakes only.
 
 The rows land in path order, unchanged. On success the command prints the file path and exits 0;
 an empty store writes an empty file, which the budget still reads. A missing setting, an object

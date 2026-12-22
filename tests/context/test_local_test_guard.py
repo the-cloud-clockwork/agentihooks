@@ -135,7 +135,7 @@ def test_test_and_mutation_commands_are_blocked_by_default(command, monkeypatch)
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request.*CI"):
+    with pytest.raises(BlockAction, match="run Proofs so CI runs the tests"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
@@ -268,7 +268,7 @@ def test_a_test_file_run_as_the_script_is_still_blocked(command, monkeypatch):
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
@@ -289,7 +289,7 @@ def test_pre_tool_use_blocks_each_harness(target, name, args, monkeypatch):
     monkeypatch.setattr(config, "QUOTA_POLICY_ENABLED", False)
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
     payload = normalize_payload({"tool_name": name, "tool_input": args, "session_id": "local-test-guard"})
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         hook_manager.on_pre_tool_use(payload)
 
 
@@ -352,7 +352,7 @@ def test_clearance_writer_mixed_with_a_runner_is_blocked(command, monkeypatch):
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests(normalize_payload({"tool_name": "exec", "tool_input": {"cmd": command}}))
 
 
@@ -372,7 +372,7 @@ def test_mutation_gate_run_by_its_file_path_is_blocked(command, key, monkeypatch
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests({"tool_name": "Bash", "tool_input": {key: command}})
 
 
@@ -383,7 +383,7 @@ def test_native_codex_mutation_gate_file_path_is_blocked(command, monkeypatch):
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests(normalize_payload({"tool_name": "exec", "tool_input": {"cmd": command}}))
 
 
@@ -424,7 +424,7 @@ def test_a_wrapper_script_written_by_a_heredoc_is_judged_by_its_source(command, 
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
@@ -440,7 +440,7 @@ def test_a_wrapper_script_on_disk_is_judged_by_its_source(tmp_path, monkeypatch)
         "python $PROBE_DIR/profile2.py",
         f"cd {tmp_path} && python profile2.py",
     ]:
-        with pytest.raises(BlockAction, match="draft pull request"):
+        with pytest.raises(BlockAction, match="run Proofs"):
             check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
     check_local_tests({"tool_name": "Bash", "tool_input": {"command": f"python {tmp_path}/report.py"}})
 
@@ -460,7 +460,7 @@ def test_a_wrapper_script_is_read_from_the_payload_folder(tmp_path, monkeypatch)
         "python profile2.py <<'EOF'\nEOF",
         "cat > /elsewhere/profile2.py <<'EOF'\nprint(1)\nEOF\npython profile2.py",
     ]:
-        with pytest.raises(BlockAction, match="draft pull request"):
+        with pytest.raises(BlockAction, match="run Proofs"):
             local_test_guard.check_local_tests(
                 {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(folder)}
             )
@@ -519,7 +519,7 @@ def test_invalid_shell_syntax_is_denied_with_ci_guidance(monkeypatch):
     from hooks.context.local_test_guard import check_local_tests
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request.*CI"):
+    with pytest.raises(BlockAction, match="run Proofs so CI runs the tests"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": 'echo "'}})
 
 
@@ -666,7 +666,7 @@ def test_runner_use_beside_an_inspection_is_blocked(command, monkeypatch):
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests(normalize_payload({"tool_name": "exec", "tool_input": {"cmd": command}}))
 
 
@@ -731,7 +731,7 @@ def test_a_gh_reader_that_also_launches_a_runner_is_blocked(launch, tmp_path, mo
 
     monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
     (tmp_path / "runs.py").write_text(f"import os\nimport sys\n{GH_JOB_READER}{launch}\n")
-    with pytest.raises(BlockAction, match="draft pull request"):
+    with pytest.raises(BlockAction, match="run Proofs"):
         check_local_tests({"tool_name": "Bash", "tool_input": {"command": "python3 runs.py"}, "cwd": str(tmp_path)})
 
 
@@ -747,7 +747,7 @@ def test_troubleshooting_mode_does_not_open_local_tests(monkeypatch: pytest.Monk
     master_coding.record_seat("trouble", "swarm", "master")
     assert master_coding.observe("trouble", "troubleshooting mode", typed=True) == ""
     assert master_coding.observe("trouble", "allow-master-coding", typed=True) == "open"
-    with pytest.raises(BlockAction, match="draft pull request") as denied:
+    with pytest.raises(BlockAction, match="run Proofs") as denied:
         check_local_tests(payload)
     assert "troubleshoot" not in str(denied.value).lower()
     monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")

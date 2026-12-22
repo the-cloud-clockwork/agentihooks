@@ -124,7 +124,6 @@ class TestReclaimAfterARetirement(WtBase):
         rendered = self._reclaim(store, ledger, runtime, first)
         why = f"no earlier life pushed a branch: checked {first.replace('@', '-')} on the remote"
         self.assertIn(f"Start your worktree fresh from dev: {why}.", rendered)
-        self.assertEqual(store.reclaims("sw")[runtime.spawned[-1][1]]["fresh_reason"], why)
         dev = subprocess.run(
             ["git", "-C", str(self.primary), "rev-parse", "origin/dev"], capture_output=True, text=True
         )

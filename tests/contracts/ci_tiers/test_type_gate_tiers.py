@@ -29,6 +29,26 @@ def test_the_type_gate_grading_step_sets_direct_importers_on_itself_not_the_job(
     assert "TYPE_GATE_DIRECT_IMPORTERS" not in jobs["type-gate"].get("env", {})
 
 
+@pytest.mark.feature("proofs-type-gate-on-a-branch")
+def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> None:
+    proofs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
+    job = proofs["jobs"]["branch-type-gate"]
+    assert "type-gate" not in proofs["jobs"]
+    assert "type-gate" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
+    assert job["if"] == "inputs.proof == 'type-gate'"
+    steps = {step.get("name"): step for step in job["steps"]}
+    required = {step.get("name"): step for step in _jobs()["type-gate"]["steps"]}
+    assert steps[GRADING_STEP]["env"] == required[GRADING_STEP]["env"]
+    grade = steps[GRADING_STEP]["run"].splitlines()
+    assert grade == ['cd "$RUNNER_TEMP/grader"', required[GRADING_STEP]["run"].splitlines()[-1]]
+    assert steps["Install dependencies"]["run"] == required["Install dependencies"]["run"]
+    assert steps["Check out dev's grader and the merge base with dev"]["run"].splitlines() == [
+        'git worktree add --detach "$RUNNER_TEMP/grader" origin/dev',
+        'git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"',
+    ]
+    assert "inputs.base" not in json.dumps(job)
+
+
 @pytest.mark.feature("type-gate-split-by-tier")
 def test_the_lab_discovers_the_same_direct_importers_scope_from_the_grading_step() -> None:
     gates = static_gates.discover(WORKFLOW.read_text(), reusable=ci_wiring.load(ROOT))

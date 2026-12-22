@@ -1196,6 +1196,29 @@ pool items, points to the live seat list: check `swarm <id> status` for finished
 history, which `msg read <id>` prints for the master that claimed it, for the `claimed from the master pool by <seat>`
 line naming that seat. `msg read` also marks the item read, so run it only as the master taking up the item.
 
+#### How long a message is kept
+
+An open message is kept until it closes. A closed message, its history and its ledger entry are removed seven days
+after it closed, and the next redelivery pass takes its id out of the mailbox lists. After that `msg read <id>`
+answers `no message <id>`.
+
+| Case | What happens |
+|---|---|
+| The page refuses an answer and its message opens again | The message is open and no longer ends |
+| A sender repeats a message under a fixed id | The send is refused while the message exists, and each refusal keeps a closed one for seven more days |
+| The Doctor's inbox reader | It judges the open messages and those closed in the last seven days |
+| The recall index | It reads what the inbox still holds; what it indexed before stays, marked archived |
+
+Messages an older release closed have no end. Count them, then give those closed over seven days ago their seven days:
+
+```bash
+python -m scripts.inbox.closed_life
+python -m scripts.inbox.closed_life --apply
+```
+
+The first command prints counts and writes nothing. What the second one gives an end cannot be brought back once the
+seven days are over.
+
 #### Intent grouping
 
 Intent grouping sends a pooled item to the master that recently handled related work, so a run of items about one
@@ -4771,7 +4794,7 @@ new value as its text.
 
 ### Split tasks across pull requests
 
-A delivery is one complete pull request and is never split (operator ruling, 14 December): a delivery above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap stays whole and goes to the master with its measured changed file count (see [Configuration](../reference/configuration.md)). Halves are not declared for new work. The rest of this section applies only to tasks that already carry halves.
+A delivery is complete and never split (operator ruling, 14 December), and goes straight to dev with no pull request (operator ruling, 22 December): a delivery above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap stays whole and goes to the master with its measured changed file count (see [Configuration](../reference/configuration.md)). Halves are not declared for new work. The rest of this section applies only to tasks that already carry halves.
 
 Such a `code` or `ci` task carries two to four halves, each with its own pull request, and keeps one task and its completion proof. A planned task names each half by a plan line range; a task with no plan names each half by a label (see [Labelled halves for tasks without a plan](#labelled-halves-for-tasks-without-a-plan)). The split was declared before any pull request was recorded. The ranges are ordered, do not overlap and, when the task has `plan_lines`, cover that range completely.
 

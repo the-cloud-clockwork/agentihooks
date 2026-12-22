@@ -45,7 +45,7 @@ def test_repeated_commands_from_one_agent_leave_one_agent_record(client: Any) ->
 
     assert len(set(tokens)) == COMMANDS
     assert len(_agent_fields(client)) == 1
-    assert len(_agent_keys(client)) == 1
+    assert _agent_keys(client) == []
     assert auth.agent_member(client, tokens[-1], "alpha", "engineer@1") == "m1"
 
 

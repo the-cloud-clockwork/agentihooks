@@ -1,7 +1,8 @@
 """Live check of the golden rules of seat knowledge on the installed build: the master role ships the golden rules
 file unchanged, title, operator's order and four sections, a successor's opening holds the confirmation command and
 calls every inherited decision a claim to verify, and so does each text a successor reads: the named texts and every
-other packaged text that names the confirmation command. It prints one line per part and never an account or a credential."""
+other packaged text that names the confirmation command. A master's opening and the master texts also say that what the
+previous master told the operator is the new master's own word. It prints one line per part and never an account or a credential."""
 
 import hashlib
 import sys
@@ -20,6 +21,10 @@ TEXTS = (
     ("master rule", "roles/master/.claude/rules/master-role.md"),
     ("expert handoff skill", "roles/expert/.claude/skills/expert-handoff/SKILL.md"),
 )
+OWN = (
+    "what the previous master told the operator is your own word: carry on from it, and tell him when a check breaks it"
+)
+OWN_PARTS = ("take master skill", "master loop skill", "master rule")
 CONFIRMATION = "confirm-handoff"
 OPENINGS = (("seated", True), ("unseated", False))
 SLUG = "swarm"
@@ -33,6 +38,9 @@ TEXT_HELD = "the {part} calls an inherited decision a claim to verify"
 TEXT_LOST = "FAIL: the {part} no longer calls an inherited decision a claim to verify: {path}"
 FOUND_HELD = "{path} names the confirmation command and calls an inherited decision a claim to verify"
 FOUND_LOST = "FAIL: {path} names the confirmation command and does not call an inherited decision a claim to verify"
+
+OWN_HELD = "the {part} keeps what the previous master told the operator as the new master's own word"
+OWN_LOST = "FAIL: the {part} no longer keeps what the previous master told the operator as the new master's own word"
 
 
 def read(file: Path) -> str:
@@ -85,9 +93,23 @@ def found(package: Path) -> list[str]:
     ]
 
 
+def own_words(package: Path) -> list[str]:
+    """One line for a master successor's opening and one per master text: held when it keeps the previous master's word
+    to the operator."""
+    opened = transfers.priming(SLUG, {**SAMPLE, "seat": f"master@{SLUG}"})
+    said = {
+        "master successor opening": opened,
+        **{part: read(package / path) for part, path in TEXTS if part in OWN_PARTS},
+    }
+    return [
+        (OWN_HELD if OWN in " ".join(text.split()).lower() else OWN_LOST).format(part=part)
+        for part, text in said.items()
+    ]
+
+
 def lines(package: Path) -> list[str]:
     """Every line of the check over the given package folder."""
-    return [golden(package), *openings(), *texts(package), *found(package)]
+    return [golden(package), *openings(), *texts(package), *found(package), *own_words(package)]
 
 
 def main(package: Path | None = None) -> int:
