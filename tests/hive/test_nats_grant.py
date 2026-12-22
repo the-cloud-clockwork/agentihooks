@@ -914,12 +914,13 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
             for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")
         ),
         "$KV.hives.m1",
+        *nats_grant.swarm_record_publish("m1"),
     ]
     assert claims["nats"] == {
         "type": "user",
         "version": 2,
         "pub": {"allow": publish, "deny": list(nats_grant.MEMBER_DENY)},
-        "sub": {"allow": [f"_INBOX.{user.public}.>"]},
+        "sub": {"allow": [f"_INBOX.{user.public}.>", "agentihooks.bell.*"]},
         "subs": -1,
         "data": -1,
         "payload": -1,
@@ -927,7 +928,15 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
     assert [subject for subject in publish if ".STREAM.CREATE" in subject] == ["$JS.API.STREAM.CREATE.KV_scheduler-m1"]
     assert [subject for subject in publish if ".CONSUMER.CREATE" in subject] == [
         f"$JS.API.CONSUMER.CREATE.KV_{bucket}"
-        for bucket in ("metrics-interval", "fleet-checkpoint", "routing", "names", "operator-words", "hives")
+        for bucket in (
+            "metrics-interval",
+            "fleet-checkpoint",
+            "routing",
+            "names",
+            "operator-words",
+            "hives",
+            "swarm-records",
+        )
     ]
 
 

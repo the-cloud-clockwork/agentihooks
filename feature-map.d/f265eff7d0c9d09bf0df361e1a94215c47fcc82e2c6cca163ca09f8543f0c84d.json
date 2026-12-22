@@ -1,0 +1,13 @@
+{
+  "id": "swarm-record-grants",
+  "origin": "inventory",
+  "behaviour": "A hive's NATS login may read every record of the swarm-records bucket and write exactly the records of the keys its Redis user may write: both sides come from one list of key patterns, a key's colons become the subject's dots, and each pattern grants the key's head record and its parts. The gate, another hive's records, seats, the inbox and the login keys are refused to a plain hive, a master capable hive also writes the seat, inbox, names and swarm families, and a state admin writes every record and the gate. Each hive also publishes and hears the bells. Of a swarm stream under its old underscore name a login may only read the stream info, which keeps the login of a master hive of three swarms below the server's 65536 byte control line.",
+  "seam": "scripts.events.record_names token, covering; scripts.hive.auth writable_keys; scripts.hive.nats_grant swarm_record_publish, member_claims, swarm_publish",
+  "tests": [
+    "tests/hive/test_swarm_record_grants.py::test_a_hive_may_write_the_records_of_exactly_the_keys_its_redis_user_may_write",
+    "tests/hive/test_swarm_record_grants.py::test_a_state_admin_writes_every_record_and_the_gate",
+    "tests/hive/test_swarm_record_grants.py::test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server",
+    "tests/hive/test_swarm_record_grants.py::test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes",
+    "tests/hive/test_swarm_record_grants.py::test_a_key_pattern_covers_its_heads_and_its_parts"
+  ]
+}
