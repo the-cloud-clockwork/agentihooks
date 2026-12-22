@@ -8,12 +8,14 @@ import subprocess
 from datetime import datetime, timezone
 from typing import Any
 
+from scripts import ci_jobs
 from scripts.swarm import github_reads, stack
 from scripts.swarm.lost_runner import home as _backoff_home
 from scripts.tick.deadline import Deadline
 
 RUN_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)")
 JOB_FAILURES = ("failure", "timed_out", "cancelled")
+JOB_PAGE = 100
 SECONDARY_BACKOFF_S = 60
 READ_SECONDS = 20
 
@@ -136,8 +138,17 @@ def run_resolution(target: str) -> str:
 
 def _failed_jobs(repo: str, number: str) -> str:
     try:
-        jobs = _api(f"repos/{repo}/actions/runs/{number}/jobs?per_page=100", "waits.checks")["jobs"]
-        failed = [f"{job['name']} {job['conclusion']}" for job in jobs if job.get("conclusion") in JOB_FAILURES]
+        endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
+        listed = _api(endpoint, "waits.checks")["jobs"]
+        jobs = [*listed]
+        while len(listed) == JOB_PAGE:
+            listed = _api(f"{endpoint}&page={len(jobs) // JOB_PAGE + 1}", "waits.checks")["jobs"]
+            jobs += listed
+        failed = [
+            f"{ci_jobs.caller(job['name'])} {job['conclusion']}"
+            for job in jobs
+            if job.get("conclusion") in JOB_FAILURES
+        ]
     except RateLimited:
         raise
     except (Unreachable, KeyError, TypeError, AttributeError):
