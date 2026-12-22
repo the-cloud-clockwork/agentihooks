@@ -2,6 +2,74 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1546 · 2026-12-22
+
+### 2026-12-22 · 014a13329b58 · direct commit · @Nestor Colt
+
+**Refuse a hive remove without a signer while a bus revocation is still unsent**
+
+This change blocks hive remove operations that lack a signer whenever a bus revocation for that hive hasn't been sent yet. Previously this gap could let a hive be removed before its revocation was actually delivered, leaving the system in an inconsistent state where the hive is gone but still appears authorized on the bus. Now the removal is rejected until either a signer is provided or the pending revocation is sent, closing that window and keeping hive state and bus authorization properly in sync.
+
+### 2026-12-22 · 938e4255e1bd · direct commit · @Nestor Colt
+
+**Fold the way back into the one changelog fragment this pull request carries**
+
+This change consolidates the changelog entry by merging the separate "way back" note into the single changelog fragment this pull request already includes, rather than keeping it as a distinct addition. It's a small cleanup touching two files with just a handful of line changes, ensuring the release notes stay organized and avoid duplicate or fragmented entries describing the same change, which keeps the changelog easier to read and maintain going forward.
+
+### 2026-12-22 · 6f6d7ab702ac · direct commit · @Nestor Colt
+
+**Send a missed bus revocation again on the next hive remove, and keep an empty Redis value on the way back**
+
+This change makes sure that if a bus revocation message fails to send when a hive is removed, the system will automatically retry sending it the next time a removal happens, instead of silently dropping it. It also preserves an empty value in Redis on the return path rather than clearing or losing it, which keeps state consistent between retries. Together these fixes prevent stale or missing revocation state from causing hives to be removed incompletely or leaving nodes unaware they've lost access.
+
+### 2026-12-22 · c7d0fd14b4f0 · direct commit · @Nestor Colt
+
+**Refuse a way back for a store the switch does not list, and compare the values NATS held byte for byte**
+
+This update tightens how we validate data stores: if a store isn't explicitly recognized in the switch logic, the system now refuses to treat it as a valid fallback option instead of silently allowing it through. Additionally, when comparing values retrieved from NATS, we now check them byte for byte rather than relying on looser equality checks. Together these changes close a gap where unsupported stores could be mistakenly accepted and where subtle data mismatches from NATS might have gone undetected, making the overall validation logic more reliable and predictable.
+
+### 2026-12-22 · 3ae0915dc2dc · direct commit · @Nestor Colt
+
+**Bring the five fleet stores live on NATS back into Redis with state-copy --back, counting by default, never lowering a counter or replacing a newer Redis value**
+
+This change adds a `--back` mode to state-copy that migrates the five fleet stores currently living on NATS back into Redis. By default it runs in counting mode so you can preview impact before committing. Safety checks ensure the migration never lowers an existing counter value or overwrites a Redis entry that's already newer than the one being copied, preventing accidental data loss or regressions during the transition. This matters because it lets us safely consolidate fleet store data back onto Redis without risking corruption of live counters or clobbering fresher writes already present there.
+
+### 2026-12-22 · 56c9c1583d5e · direct commit · @Nestor Colt
+
+**Point the refresh race test at the lookup that reads Redis**
+
+I've updated the refresh race test to target the lookup path that actually reads from Redis, instead of a different lookup that was bypassing that logic. This matters because the test was previously exercising the wrong code path, meaning it could pass without truly verifying how the system behaves under concurrent refresh conditions against the real cache. Now the test accurately reflects production behavior, making it a reliable safeguard against future regressions in refresh handling.
+
+### 2026-12-22 · 48428293743c · direct commit · @Nestor Colt
+
+**Say when NATS did not take the end of a revoked hive's bus credential, on every run, and never refuse a master list only NATS missed**
+
+This change makes sure that when a hive's bus credential is revoked, we now clearly report it if NATS failed to deregister the ending credential, and we repeat that warning on every subsequent run until it's resolved rather than mentioning it once and going silent. It also fixes a bug where the system would wrongly reject a master list update simply because NATS alone was out of sync, even though every other check passed. This matters because operators previously had no persistent visibility into stuck NATS cleanups, and valid credential updates could be blocked by a single lagging subsystem instead of just that subsystem's state being flagged for follow-up.
+
+### 2026-12-22 · 188556d9f725 · direct commit · @Nestor Colt
+
+**End the Redis login of a revoked hive before NATS is asked, and hand out a service login that landed even when NATS goes away before the sweep**
+
+This change reorders the revocation flow so that a hive's Redis session is terminated immediately upon revocation, rather than waiting on NATS to confirm the action first; this closes a window where a revoked hive could keep using its credentials if NATS was slow or unreachable. It also ensures that a service login which succeeded is still returned to the caller even if NATS disconnects before the follow-up sweep runs, preventing a successful login from being silently dropped due to an unrelated messaging failure.
+
+### 2026-12-22 · e5f693a0d039 · direct commit · @Nestor Colt
+
+**Finish a revocation's Redis steps before reporting that NATS missed it, so a NATS outage never keeps the Redis user**
+
+This change reorders revocation handling so that all Redis cleanup steps complete before the system checks whether NATS successfully received the revocation notification. Previously, if NATS was down or unreachable, the process could bail out early and leave stale Redis user data behind, effectively keeping a revoked user active. Now Redis state is always fully updated first, and only afterward does it report any NATS delivery failure, ensuring a NATS outage never prevents proper revocation of access in Redis.
+
+### 2026-12-22 · 50456ea1317f · direct commit · @Nestor Colt
+
+**Decide every login write from Redis and report a revocation NATS missed as incomplete**
+
+This change makes Redis the single source of truth for login session writes instead of trusting NATS confirmations alone. Previously, if a revocation message from NATS was missed or delayed, the system could incorrectly treat the logout as complete even though the session state hadn't actually changed. Now, every login write decision is verified against Redis directly, and if a revocation isn't reflected there, it's correctly reported as incomplete rather than silently succeeding. This prevents stale or revoked sessions from being treated as valid and closes a gap where missed messaging could leave security-sensitive state inconsistent.
+
+### 2026-12-22 · 0ec0e7072ec0 · direct commit · @Nestor Colt
+
+**Write hive records and logins to both state stores when asked, with Redis as the only write authority**
+
+This update makes hive records and login data write to both the legacy store and Redis simultaneously when dual-write mode is enabled, while designating Redis as the sole source of truth for confirming successful writes. It matters because it allows us to safely migrate data to Redis incrementally, validating consistency between both stores under real traffic, without risking data integrity or availability if the legacy store lags or fails, since Redis alone determines whether an operation is considered complete.
+
 ## v2.17.1545 · 2026-12-22
 
 ### 2026-12-22 · c91f2d53e29e · direct commit · @Nestor Colt
