@@ -105,6 +105,8 @@ agentihooks hive install          # user service that runs agentihooks hive run
   process that writes both with Redis leading overwrites what another one wrote to NATS alone.
   `agentihooks hive settle-stores` counts, and with `--apply` repairs, what the following store lacks. Run it in the
   setting the swarm runs in, and before each step until it counts 0.
+  A workstation keeps both values with `agentihooks state-bus write-both set hives,hive-credentials` and
+  `agentihooks state-bus write-lead set nats`; restart its services afterwards. A joined hive takes them at its start.
 - `agentihooks hive remove <name>` reverses `hive create` in one run; the name may also be the member id. It runs
   its steps in order and prints each one: drain sets `draining=yes`, so placement puts no new agent or master there,
   sends every live agent on the hive one inbox order to hand off and reports the agents that did; member revokes the
