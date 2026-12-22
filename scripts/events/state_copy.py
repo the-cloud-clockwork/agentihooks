@@ -4,7 +4,7 @@ With no flag it counts and writes nothing; --apply copies, and a rerun writes no
 and value digests of both sides. --cutover reads a Deployment container's live switch list, copies every store
 it lacks and verifies each store this process's list adds; with nothing added it copies nothing, and it copies the
 hive logins only when the list adds them. It never deletes from Redis and never changes a store switch. From NATS it
-removes only service and agent logins Redis no longer holds.
+removes only dead service and agent logins Redis no longer holds.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
@@ -36,7 +37,7 @@ HIVES = "hives"
 LOGINS = "hive-credentials"
 SERVICE = "service."
 REMOVABLE = (SERVICE, "agent.")
-LASTING = ("ledger.", "member.")
+LASTING = ("ledger.", "member.", "holder.")
 CLOCKS = {HIVES: "heartbeat_at", LOGINS: "expires"}
 BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms", "link_slow_beats"), LOGINS: ("expires",)}
 LEFT_OUT = {
@@ -280,12 +281,26 @@ def _stale(bucket: str, source: Source, held: Mapping[str, bytes]) -> list[str]:
     return sorted(held.keys() - source.values.keys()) if bucket == LOGINS else []
 
 
+def _accepted(key: str, value: bytes, source: Source, now: float) -> bool:
+    """True when a service or agent login still opens a door: Redis deletes only lapsed and ownerless ones."""
+    record = _record(value) or {}
+    if key.startswith(SERVICE):
+        return "digest" in record and record.get("expires", float("inf")) > now
+    owner = source.values.get(f"ledger.{record.get('ledger')}")
+    return bool(record.get("tokens") and owner and json.loads(owner) == key.split(".")[1])
+
+
 def _login_fault(bucket: str, source: Source, held: Mapping[str, bytes]) -> str | None:
-    """Why the NATS logins may not follow Redis. Redis deletes only service and agent keys and keeps a revoked ledger
-    or member as an empty value, so any other NATS only key means Redis is partial or NATS was the source since."""
+    """Why the NATS logins may not follow Redis. Redis deletes only dead service and agent keys and keeps a revoked
+    ledger, member or holder as an empty value, so any other NATS only key means Redis is not the current store."""
     if bucket != LOGINS:
         return None
-    if unknown := [key for key in _stale(bucket, source, held) if not key.startswith(REMOVABLE)]:
+    now = time.time()
+    if unknown := [
+        key
+        for key in _stale(bucket, source, held)
+        if not key.startswith(REMOVABLE) or _accepted(key, held[key], source, now)
+    ]:
         return f"{_kinds(unknown)} only in nats, which Redis never deletes, so this Redis store is not the current one"
     if revoked := [
         key for key in source.values if key.startswith(LASTING) and source.values[key] and held.get(key) == b""

@@ -75,25 +75,30 @@ def _delete(redis: Any, prefix: str) -> None:
 
 @pytest.mark.feature("fleet-state-copy")
 def test_no_login_removed_revoked_or_expired_on_redis_is_accepted_after_the_switch(
-    redis: Any, target: state_copy.NatsTarget, switched: Any, capsys: pytest.CaptureFixture[str]
+    redis: Any,
+    target: state_copy.NatsTarget,
+    switched: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     kept, revoked = "kept-credential", "revoked-credential"
     _member(redis, MEMBER, kept)
     _member(redis, "f" * 16, revoked)
     kept_agent = auth.issue_agent(redis, MEMBER, "rig", "engineer")
-    removed_agent = auth.issue_agent(redis, MEMBER, "rig", "ci")
     revoked_agent = auth.issue_agent(redis, "f" * 16, "rig", "engineer")
+    pruned_agent = auth.issue_agent(redis, "f" * 16, "rig", "ci")
     kept_service = auth.issue_service(redis, "ledger-0")
     removed_service = auth.issue_service(redis, "ledger-1")
     expired_service = auth.issue_service(redis, "ledger-2")
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
 
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + auth.SERVICE_TTL_S + 1)
+    auth.keep_service(redis, kept_service)
     _delete(redis, auth._service_key("ledger-1"))  # pyright: ignore[reportPrivateUsage]
-    _delete(redis, auth._agent_key(MEMBER, "rig", "ci"))  # pyright: ignore[reportPrivateUsage]
     store = hive_state.credentials(redis, auth.PREFIX)
-    expired = auth._service_key("ledger-2")  # pyright: ignore[reportPrivateUsage]
-    hive_state.amend(store, expired, lambda held: {**held, "expires": time.time() - 1})
     hive_state.amend(store, f"ledger.{auth._digest(revoked)}", lambda _: None)  # pyright: ignore[reportPrivateUsage]
+    _delete(redis, auth._agent_key("f" * 16, "rig", "ci"))  # pyright: ignore[reportPrivateUsage]
     capsys.readouterr()
 
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
@@ -107,9 +112,27 @@ def test_no_login_removed_revoked_or_expired_on_redis_is_accepted_after_the_swit
     assert not auth.controller(redis, removed_service)
     assert not auth.controller(redis, expired_service)
     assert auth.ledger_member(redis, revoked) is None
-    assert auth.agent_member(redis, removed_agent, "rig", "ci") is None
     assert auth.agent_member(redis, revoked_agent, "rig", "engineer") is None
+    assert auth.agent_member(redis, pruned_agent, "rig", "ci") is None
     assert auth.controller(redis, auth.issue_service(redis, "ledger-1"))
+
+
+@pytest.mark.feature("fleet-state-copy")
+@pytest.mark.parametrize("kind", ["agent", "service"])
+def test_a_login_only_nats_holds_that_still_opens_a_door_stops_the_copy(
+    redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    _member(redis, MEMBER, "credential")
+    auth.issue_agent(redis, MEMBER, "rig", "ci")
+    auth.issue_service(redis, "ledger-1")
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
+    held = target.entries(LOGINS)
+    _delete(redis, f"{kind}.")
+
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
+
+    assert f"{LOGINS}: {kind} 1 only in nats, which Redis never deletes" in capsys.readouterr().err
+    assert target.entries(LOGINS) == held
 
 
 @pytest.mark.feature("fleet-state-copy")
