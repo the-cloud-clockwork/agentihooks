@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
-from itertools import batched
+from itertools import batched, compress
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.inbox.record_step import Script, step
@@ -69,6 +69,7 @@ end
 return {out, members}
 """
 DUMP_BATCH = 1000
+DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
@@ -1072,11 +1073,21 @@ def _dump(
     redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Every key's type, value and time to live and which candidates each set holds, read in scripts of at most
-    DUMP_BATCH keys; a group's keys and set checks share one atomic script so no write lands between two of its reads."""
+    DUMP_BATCH keys; a group's keys and set checks share one atomic script so no write lands between two of its reads.
+    On NATS records each group is a step of its own, because a step starts over when anything it read changes."""
+    from concurrent.futures import ThreadPoolExecutor
+    from functools import partial
+
     dumped: dict[str, dict[str, Any]] = {}
     members: dict[str, list[str]] = {}
-    for keys, sets in _batches(groups):
-        rows, found = _dump_batch(redis, keys, sets)
+    read: list[tuple[dict[str, dict[str, Any]], dict[str, list[str]]]] = []
+    if getattr(redis, "on_records", bool)():
+        with ThreadPoolExecutor(DUMP_READERS) as pool:
+            read += pool.map(partial(_dump_batch, redis), *zip(*groups))
+    else:
+        for keys, sets in _batches(groups):
+            read.append(_dump_batch(redis, keys, sets))
+    for rows, found in read:
         dumped.update(rows)
         for key, held in found.items():
             members.setdefault(key, []).extend(held)
@@ -1125,7 +1136,8 @@ def _dump_batch(
 
     def body(commands: "Commands") -> list[Any]:
         rows = [(kind := commands.type(key), _raw(commands, kind, key), commands.pttl(key)) for key in keys]
-        return [rows, [[word for word in words if commands.sismember(key, word)] for key, words in pairs]]
+        held = [compress(words, commands.smismember(key, words)) for key, words in pairs]
+        return [rows, [[*found] for found in held]]
 
     rows, found = step(redis, body, Script(DUMP_KEYS, (*keys, *(key for key, _ in pairs)), (len(keys), *flat)))
     dumped = {}

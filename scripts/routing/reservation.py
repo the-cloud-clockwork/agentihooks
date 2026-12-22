@@ -1,5 +1,5 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -246,34 +246,34 @@ class _Launch:
         self.store(commands, {"slot": self.slot, **held, "state": "live"}, self.ttl_ms)
         return 1
 
-    def reported(self, commands: "Commands") -> tuple[int, set[str]]:
-        """The sessions hives with a fresh heartbeat report on the slot, in any spelling, and their executions."""
+    def glanced(self, commands: "Commands") -> tuple[list[str | None], dict[str, str | None]]:
+        """The session reports of the hives with a fresh heartbeat and the row of every listed execution, of one moment.
+        Heartbeats write both all the time, so the commit checks only the rows a reservation may drop: the expired ones
+        and the one it replaces."""
+        now, others = commands.now_ms(), [*commands.smembers(self.listed)]
+        fresh = [hive for hive, heartbeat in self.heartbeats.items() if heartbeat > 0 and now - heartbeat <= REPORT_MS]
+        reports = [f"{self.root}:hive:{hive}:sessions" for hive in fresh]
+        found = commands.glance([*reports, *(self.row_key(other) for other in others)])
+        rows = dict(zip(others, found[len(reports) :]))
+        dropped = [other for other, raw in rows.items() if not raw or other == self.previous]
+        return found[: len(reports)], rows | {other: commands.get(self.row_key(other)) for other in dropped}
+
+    def reported(self, reports: Iterable[str | None]) -> tuple[int, set[str]]:
+        """The sessions the reports name on the slot, in any spelling, and their executions."""
         used, seen = 0, set[str]()
         spellings = dict.fromkeys((self.slot, self.slot.replace("-", "_"), self.slot.replace("_", "-")))
-        now = commands.now_ms()
-        fresh = [hive for hive, heartbeat in self.heartbeats.items() if heartbeat > 0 and now - heartbeat <= REPORT_MS]
-        for raw in commands.glance([f"{self.root}:hive:{hive}:sessions" for hive in fresh]):
-            if not raw:
-                continue
-            report = json.loads(raw)
+        for report in (json.loads(raw) for raw in reports if raw):
             for name in spellings:
                 used += report.get(name) or 0
                 seen.update((report.get("_executions") or {}).get(name) or ())
         return used, seen
 
-    def rows(self, commands: "Commands") -> dict[str, str | None]:
-        """The row of every listed execution. Heartbeats extend the rows all the time, so the commit checks only the
-        ones a reservation may drop: the expired ones and the one it replaces."""
-        others = [*commands.smembers(self.listed)]
-        rows = dict(zip(others, commands.glance([self.row_key(other) for other in others])))
-        dropped = [other for other, raw in rows.items() if not raw or other == self.previous]
-        return rows | {other: commands.get(self.row_key(other)) for other in dropped}
-
     def reserve(self, commands: "Commands") -> list[int]:
-        (used, seen), held, replaced = self.reported(commands), self.held(commands), False
+        reports, rows = self.glanced(commands)
+        (used, seen), held, replaced = self.reported(reports), self.held(commands), False
         if held:
             return [int(held["slot"] == self.slot and held["state"] != "exited"), used]
-        for other, raw in self.rows(commands).items():
+        for other, raw in rows.items():
             if not raw:
                 commands.srem(self.listed, other)
                 continue
