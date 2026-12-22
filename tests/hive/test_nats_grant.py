@@ -1,6 +1,5 @@
 import json
 import socket
-import subprocess
 import threading
 from dataclasses import replace
 from types import SimpleNamespace
@@ -42,34 +41,27 @@ def _unscoped(signer: nats_grant.Signer, member_id: str) -> str:
 @pytest.fixture
 def signer(tmp_path, request):
     operator, system, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT), nkey.create(nkey.ACCOUNT)
-    port = nats_server.free_port()
-    signed = nats_grant.Signer(
-        operator, account, _user_creds(system, "sys"), f"nats://127.0.0.1:{port}", operator.public
-    )
     claims = {"type": "operator", "version": 2, "system_account": system.public}
     system_jwt = nkey.encode_jwt(
         operator, system.public, "SYS", {"type": "account", "version": 2, "limits": SYSTEM_LIMITS}
     )
     config = tmp_path / "nats.conf"
-    config.write_text(
-        f"host: 127.0.0.1\nport: {port}\nmax_control_line: {getattr(request, 'param', 65536)}\n"
-        f'log_file: "{tmp_path / "nats.log"}"\n'
-        f"operator: {nkey.encode_jwt(operator, operator.public, 'op', claims)}\n"
-        f"system_account: {system.public}\n"
-        f'jetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
-        f'resolver: {{type: full, dir: "{tmp_path / "jwt"}"}}\n'
-        f"resolver_preload: {{\n  {system.public}: {system_jwt}\n"
-        f"  {account.public}: {nats_grant.account_jwt(operator, account, {})}\n}}\n"
-    )
-    process = subprocess.Popen(
-        [nats_server.binary(), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    try:
-        nats_server.wait_listening(port, process)
-        yield signed
-    finally:
-        process.terminate()
-        process.wait(10)
+
+    def command(port: int) -> list[str]:
+        config.write_text(
+            f"host: 127.0.0.1\nport: {port}\nmax_control_line: {getattr(request, 'param', 65536)}\n"
+            f"operator: {nkey.encode_jwt(operator, operator.public, 'op', claims)}\n"
+            f"system_account: {system.public}\n"
+            f'jetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
+            f'resolver: {{type: full, dir: "{tmp_path / "jwt"}"}}\n'
+            f"resolver_preload: {{\n  {system.public}: {system_jwt}\n"
+            f"  {account.public}: {nats_grant.account_jwt(operator, account, {})}\n}}\n"
+        )
+        return [nats_server.binary(), "-c", str(config)]
+
+    with nats_server.on_free_port(command, tmp_path / "nats.log") as port:
+        url = f"nats://127.0.0.1:{port}"
+        yield nats_grant.Signer(operator, account, _user_creds(system, "sys"), url, operator.public)
 
 
 def _opens(signer: nats_grant.Signer, credentials: str | None) -> bool:
