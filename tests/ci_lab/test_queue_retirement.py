@@ -22,7 +22,7 @@ def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) ->
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
-@pytest.mark.parametrize("call", ["drop", "retire", "retain", "enqueue"])
+@pytest.mark.parametrize("call", ["drop", "supersede", "retire", "retain", "enqueue"])
 def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_one_that_stopped(
     jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch, call: str
 ) -> None:
@@ -55,7 +55,7 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
     def again() -> Any:
         if call == "enqueue":
             return jobs.enqueue(units, "new", {})
-        return jobs.drop("old") if call == "drop" else getattr(jobs, call)(names)
+        return getattr(jobs, call)("old" if call in {"drop", "supersede"} else names)
 
     with pytest.raises(ConnectionError, match="stopped"):
         again()
@@ -70,7 +70,7 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
         assert second == added[400:]
         assert jobs.pending()[len(left) :] == added
     else:
-        assert len(left) == (499 if call == "drop" else 500)
+        assert len(left) == (500 if call == "retire" else 499)
         assert set(second) == left
         assert jobs.pending() == []
     assert found(jobs, leased).state == "leased"
