@@ -68,6 +68,37 @@ def test_a_restore_on_redis_ends_a_removal_that_still_holds_its_lease(monkeypatc
     assert everything(store.redis) == held
 
 
+@pytest.mark.feature("swarm-removal-lease")
+def test_a_removal_that_stopped_part_way_leaves_a_stopped_swarm_the_next_one_removes(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.create(SwarmConfig("sw", "/repo", 1, 1))
+    with monkeypatch.context() as patch:
+        patch.setattr(exits, "forget_swarm", lambda *_: store.redis.delete(store.key("sw", restore_parts.RUNS)))
+        with pytest.raises(SwarmError, match="lost its lease and stopped"):
+            store.remove("sw")
+    assert (store.slugs(), store.config("sw").state) == (["sw"], "stopped")
+    store.remove("sw")
+    assert store.slugs() == []
+    assert list(store.redis.scan_iter(match=store.key("sw", "*"))) == []
+
+
+@pytest.mark.feature("swarm-removal-lease")
+def test_list_names_a_swarm_without_a_config_and_remove_finishes_it(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for slug in ("other", "sw"):
+        store.create(SwarmConfig(slug, "/repo", 1, 1))
+    store.redis.delete(store.key("sw", "config"))
+    monkeypatch.setattr(cli, "connect", lambda: store)
+    assert cli.main(["list"]) == 0
+    other, sw = capsys.readouterr().out.splitlines()
+    assert other.split("\t")[1] == "other"
+    assert "run agentihooks swarm sw remove again" in sw
+    assert cli.main(["sw", "remove"]) == 0
+    assert store.slugs() == ["other"]
+
+
 @pytest.mark.feature("swarm-restore-lease")
 def test_no_taker_of_the_tick_lock_works_on_a_half_restored_swarm(records: RedisStore, half: str) -> None:
     held = lease.acquire(records, "sw", commands.hive_id())

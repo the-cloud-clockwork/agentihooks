@@ -142,10 +142,11 @@ def _alone(store: Any, slug: str) -> Generator[_Lease, None, None]:
 @contextmanager
 def removal(store: Any, slug: str) -> Generator[tuple[bool, Callable[..., None]], None, None]:
     """Keeps a restore out while the swarm is removed. Yields whether one left it half written, and the call that
-    deletes keys for the removal and stops it when its lease is gone. The list entry and that mark go last."""
+    deletes keys for the removal and stops it when its lease is gone. The config, the list entry and that mark go last,
+    so one that stopped part way can run again."""
     with _alone(store, slug) as lease:
         yield bool(store.redis.exists(store.key(slug, UNFINISHED))), lease.drop
-        lease.drop(store.key(slug, UNFINISHED), unlist=slug)
+        lease.drop(store.key(slug, "config"), store.key(slug, UNFINISHED), unlist=slug)
 
 
 @contextmanager
