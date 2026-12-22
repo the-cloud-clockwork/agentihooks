@@ -236,11 +236,12 @@ class Items:
         return len(self.inline) if self.inline is not None else self.after - self.first
 
     def cut(self, start: int, stop: int) -> list[Any]:
-        """The elements from start up to stop, both counted from the first."""
+        """The elements from start up to stop, both counted from the first. Many of them are read in one listing, which
+        reads every element, so only when they are most of the value."""
         start, stop = max(start, 0), min(stop, len(self))
         if self.parts is None:
             return (self.inline or [])[start:stop]
-        if stop - start > READ_WHOLE:
+        if stop - start > max(READ_WHOLE, len(self) // 2):
             self.parts.load_all()
         names = [f"{self.first + index}" for index in range(start, stop)]
         self.parts.load(names)
