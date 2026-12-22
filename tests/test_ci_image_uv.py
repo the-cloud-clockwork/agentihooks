@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried, is_carried
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,9 +21,9 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         if path.name in {"equivalence.yml"}:
             continue
-        workflow = yaml.safe_load(path.read_text())
-        for name, job in workflow.get("jobs", {}).items():
-            if "anton-oss" not in str(job.get("runs-on", "")):
+        workflow = carried(yaml.safe_load(path.read_text()))
+        for name, job in workflow["jobs"].items():
+            if "anton-oss" not in str(job.get("runs-on", "")) and not is_carried(job):
                 continue
             for step in job.get("steps", []):
                 uses = step.get("uses", "")
