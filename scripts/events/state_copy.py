@@ -2,8 +2,9 @@
 
 With no flag it counts and writes nothing; --apply copies, and a rerun writes nothing; --verify compares the key sets
 and value digests of both sides. --cutover reads a Deployment container's live switch list, copies every store
-it lacks and verifies each store this process's list adds; with nothing added it copies nothing, and it copies the
-hive logins only when the list adds them. It never deletes from Redis or NATS and never changes a store switch.
+it lacks and verifies each store this process's list adds; with nothing added it copies nothing. Hive logins are
+counted and verified but never copied, and a cutover that adds them is refused. It never deletes from Redis or NATS
+and never changes a store switch.
 """
 
 import argparse
@@ -14,7 +15,6 @@ import json
 import os
 import re
 import sys
-from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
@@ -33,6 +33,7 @@ from .redis_state import RedisStateStore
 NAMES = "names"
 HIVES = "hives"
 LOGINS = "hive-credentials"
+NO_LOGIN_COPY = f"{LOGINS}: a login is never copied, since a copy cannot tell a revoked or rotated one from a live one"
 SERVICE = "service."
 CLOCKS = {HIVES: "heartbeat_at", LOGINS: "expires"}
 BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms", "link_slow_beats"), LOGINS: ("expires",)}
@@ -259,22 +260,6 @@ def _digests(values: Mapping[str, bytes]) -> dict[str, str]:
     return {key: hashlib.sha256(value).hexdigest() for key, value in values.items()}
 
 
-def _login_fault(bucket: str, source: Source, held: Mapping[str, bytes]) -> str | None:
-    """Why the NATS logins may not follow Redis: a login only NATS holds may be one Redis deleted or one NATS minted,
-    and a differing one may be revoked or rotated on either side, so the copy only ever adds logins NATS lacks."""
-    if bucket != LOGINS:
-        return None
-    alone = [key for key in held if key not in source.values]
-    changed = [key for key, value in source.values.items() if held.get(key, value) != value]
-    found = [f"{_kinds(keys)} {what}" for keys, what in ((alone, "only in nats"), (changed, "differing")) if keys]
-    return f"{' and '.join(found)}, and a copy cannot tell which side wrote last" if found else None
-
-
-def _kinds(keys: list[str]) -> str:
-    counted = Counter(key.partition(".")[0] for key in keys)
-    return ", ".join(f"{kind} {number}" for kind, number in sorted(counted.items()))
-
-
 def _blanked(record: dict[str, Any], beats: tuple[str, ...]) -> dict[str, Any]:
     return {field: None if field in beats else value for field, value in record.items()}
 
@@ -316,13 +301,11 @@ def count(bucket: str, source: Source, target: NatsTarget) -> str:
     pending = {key: value for key, value in source.values.items() if (held or {}).get(key) != value}
     size = sum(len(value) for value in pending.values())
     free = room.free()
-    fault = _login_fault(bucket, source, held or {})
-    refusal = f" (--apply refuses: {fault})" if fault else ""
     nats = (
         "nats keys not readable; to write unknown"
         if unread
         else f"nats bucket {'present' if held is not None else 'absent'}, keys {len(held or {})}, "
-        f"only in nats {len((held or {}).keys() - source.values.keys())}{refusal}; "
+        f"only in nats {len((held or {}).keys() - source.values.keys())}; "
         f"to write {len(pending)} keys, {size} bytes"
     )
     fits = (
@@ -340,6 +323,8 @@ def count(bucket: str, source: Source, target: NatsTarget) -> str:
 
 
 def apply(bucket: str, source: Source, target: NatsTarget) -> str:
+    if bucket == LOGINS:
+        raise Refused(NO_LOGIN_COPY)
     if source.ttl_ms > 0:
         raise Refused(f"{bucket}: its Redis store expires in {source.ttl_ms} ms and its NATS bucket keeps no expiry")
     if source.mapped:
@@ -355,8 +340,6 @@ def apply(bucket: str, source: Source, target: NatsTarget) -> str:
     if room.refused:
         raise Refused(f"{bucket}: its room cannot be read, so nothing is copied blind; {'; '.join(room.refused)}")
     pending = {key: value for key, value in source.values.items() if held.get(key) != value}
-    if fault := _login_fault(bucket, source, held):
-        raise Refused(f"{bucket}: {fault}")
     for key in sorted(pending):
         target.write(bucket, key, pending[key])
     return (
@@ -437,6 +420,9 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
     except ValueError as refusal:
         print(f"state-copy: refused {refusal}", file=sys.stderr)
         return 2
+    if LOGINS in switching:
+        print(f"state-copy: refused {NO_LOGIN_COPY}", file=sys.stderr)
+        return 2
     if not switching.intersection(buckets):
         print(f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}")
         return 0
@@ -445,8 +431,8 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
         if bucket in on:
             print(f"{bucket}: kept, its switch is already on")
             continue
-        if bucket == LOGINS and bucket not in switching:
-            print(f"{bucket}: not copied, this switch does not add it")
+        if bucket == LOGINS:
+            print(f"{bucket}: left alone, logins are never copied")
             continue
         status = max(status, run([bucket], "apply", redis, target, held))
         if bucket in switching:
