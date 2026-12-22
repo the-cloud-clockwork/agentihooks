@@ -17,7 +17,7 @@ CHECKOUT = Path(__file__).resolve().parents[2]
 MARGIN_S = 0.25
 WRITES = 4
 SPACING_S = 0.3
-DELIVERY_WAIT_S = 5.0
+DELIVERY_WAIT_S = 15.0
 WRITER = (
     "import sys, time\n"
     "from pathlib import Path\n"

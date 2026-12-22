@@ -6395,8 +6395,8 @@ no process, and the records of two worktree supervisors from 20 October named pi
 **Tests and runs.** `tests/scheduler/test_service.py` pins that only a supervisor off the installed code gets the
 starter variable (and that an inherited one is dropped for the installed code), that `installed()` compares the
 loaded root with `install_root()`, and that a tied supervisor stops its runner, or ends between runners, once its
-parent changes. `tests/scheduler/test_process_timer.py` pins that a wait with no wake by its recheck calls
-`ensure_running` again. Delivered by
+parent changes. `tests/scheduler/test_process_timer.py` pins that a wait calls `ensure_running` when it
+starts and every thirty seconds after. Delivered by
 [pull request 5228](https://github.com/the-cloud-clockwork/agentihooks/pull/5228), closing
 [issue 5225](https://github.com/the-cloud-clockwork/agentihooks/issues/5225). Red: Proofs run
 [39410168496](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39410168496) on the tests only commit, 6 failed

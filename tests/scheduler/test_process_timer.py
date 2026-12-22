@@ -86,7 +86,9 @@ async def test_a_long_wait_looks_at_the_scheduler_every_thirty_seconds(
 
 
 @pytest.mark.feature("process-timer-normal-deadline")
-@pytest.mark.parametrize(("delay", "timeout", "slept"), [(2, None, [2]), (2, 1, [1]), (2, 3, [2]), (0, None, [])])
+@pytest.mark.parametrize(
+    ("delay", "timeout", "slept"), [(2, None, [2]), (2, 1, [1]), (2, 3, [2]), (2, -1, []), (0, None, [])]
+)
 def test_a_wait_ends_at_the_earlier_of_its_delay_and_its_bound(
     clock: SimpleNamespace, ensure: Mock, delay: float, timeout: float | None, slept: list[float]
 ) -> None:
@@ -97,13 +99,15 @@ def test_a_wait_ends_at_the_earlier_of_its_delay_and_its_bound(
 
 @pytest.mark.feature("process-timer-normal-deadline")
 def test_a_slow_scheduler_start_counts_into_the_wait(clock: SimpleNamespace, ensure: Mock) -> None:
+    starts = iter([6, 16])
+
     def slow() -> None:
-        clock.now += 6
+        clock.now += next(starts)
 
     ensure.side_effect = slow
     process_timer.wait(10)
     assert clock.naps == [4]
-    process_timer.wait(5)
+    process_timer.wait(12)
     assert clock.naps == [4, 0.0]
 
 

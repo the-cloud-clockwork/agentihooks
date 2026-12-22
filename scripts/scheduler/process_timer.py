@@ -30,7 +30,9 @@ def _nap(end: float) -> float:
 
 
 def wait(delay: float, timeout: float | None = None) -> None:
-    end = _end(delay if timeout is None else min(delay, timeout))
+    end = _end(delay)
+    if timeout is not None:
+        end = min(end, time.monotonic() + timeout)
     while time.monotonic() < end:
         _keep_scheduler()
         Event().wait(_nap(end))

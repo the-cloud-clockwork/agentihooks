@@ -681,7 +681,7 @@ def test_headroom_logs_a_failed_wait_and_keeps_its_cadence(
     stop, waits, published = Instant(), [], []
     failure = {"OSError": OSError}.get(error) or getattr(exceptions, error)
 
-    def wait(seconds: float, state: object, timeout: float) -> None:
+    def wait(seconds: float, timeout: float) -> None:
         waits.append(seconds)
         if len(waits) == 1:
             raise failure("gone")
@@ -810,7 +810,7 @@ def test_the_ready_marker_stays_fresh_through_a_failed_headroom_wait_during_a_sl
     monkeypatch.setattr(orders, "alive", lambda client, hive: None)
     launching, failed, beats, fresh = threading.Event(), [], [], []
 
-    def wait(seconds: float, state: object, timeout: float) -> None:
+    def wait(seconds: float, timeout: float) -> None:
         if launching.is_set() and not failed and threading.current_thread() is not threading.main_thread():
             stale = time.time() - 120
             os.utime(marker, (stale, stale))
