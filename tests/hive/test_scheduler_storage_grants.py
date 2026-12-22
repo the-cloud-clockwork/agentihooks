@@ -12,7 +12,6 @@ def _own_bucket(member: str) -> list[str]:
         f"$KV.scheduler-{member}.>",
         f"$JS.API.STREAM.INFO.KV_scheduler-{member}",
         f"$JS.API.STREAM.MSG.GET.KV_scheduler-{member}",
-        f"$JS.API.STREAM.CREATE.KV_scheduler-{member}",
     ]
 
 
@@ -35,10 +34,18 @@ def test_a_scoped_member_reads_and_writes_only_its_own_scheduler_stream():
     assert [subject for subject in allow if stream in subject or old in subject] == [
         f"$JS.API.STREAM.INFO.{stream}",
         f"$JS.API.STREAM.MSG.GET.{stream}",
-        f"$JS.API.STREAM.CREATE.{stream}",
         f"$JS.API.STREAM.INFO.{old}",
     ]
     assert not [subject for subject in allow if "scheduler-m2" in subject or "STATE_scheduler-m2" in subject]
+
+
+@pytest.mark.feature("members-create-no-stream")
+@pytest.mark.parametrize("swarms", [None, (), ("alpha",), ("alpha", "beta")])
+@pytest.mark.parametrize("rank", [{}, {"master": True}, {"state_admin": True}])
+def test_no_member_may_create_or_change_a_stream(swarms: tuple[str, ...] | None, rank: dict[str, bool]) -> None:
+    allow = nats_grant.member_claims("UMEMBER", swarms, member="m1", **rank)["pub"].get("allow", [])
+
+    assert not [subject for subject in allow if ".STREAM.CREATE" in subject or ".STREAM.UPDATE" in subject]
 
 
 def test_a_minted_member_credential_names_no_other_member_scheduler_bucket():
