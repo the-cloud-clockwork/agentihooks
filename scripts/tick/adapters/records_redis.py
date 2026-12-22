@@ -215,18 +215,12 @@ class RedisRecords:
             except WatchError:
                 return None
 
-    def fenced_batch(self, slug: str, batch: FencedBatch, beside: Callable[[Any], object] | None = None) -> int:
-        """Checks the lease fence and every expected revision, then writes every record or none of them. beside stages
-        more on the same transaction first."""
+    def fenced_batch(self, slug: str, batch: FencedBatch) -> int:
+        """Checks the lease fence and every expected revision, then writes every record or none of them."""
         from redis.exceptions import ResponseError
 
         try:
-            if beside is None:
-                return int(self.queue_batch(self.redis, slug, batch))
-            with self.redis.pipeline() as pipe:
-                beside(pipe)
-                self.queue_batch(pipe, slug, batch)
-                return int(pipe.execute()[-1])
+            return int(self.queue_batch(self.redis, slug, batch))
         except ResponseError as exc:
             text = str(exc)
             if STALE in text:
