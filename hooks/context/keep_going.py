@@ -49,7 +49,7 @@ NAMED = re.compile(
 )
 THIS = re.compile(r"\b(?:this|that)\s+$", re.IGNORECASE)
 SPOKEN_OF = re.compile(
-    r"\s+(?:is|was|isn['’]?t|wasn['’]?t|thing|feature|window|mode|words?|phrase|works|ends|closes)\b", re.IGNORECASE
+    r"[ \t]+(?:is|was|isn['’]?t|wasn['’]?t|thing|feature|window|mode|words?|phrase|works|ends|closes)\b", re.IGNORECASE
 )
 ASKED = re.compile(
     r"\b(?:did|do|does|should|shall)\s+(?:i|you|u|we|they|he|she)\s+(?:still\s+|just\s+)?$", re.IGNORECASE

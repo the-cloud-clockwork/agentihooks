@@ -60,6 +60,8 @@ KEEP = [
     "turn on the keep going",
     "do this keep going",
     "fix that, this keep going",
+    "fix that keep going\nis the release out?",
+    "do this keep going\n\nwas that so hard",
     '<pasted_content id="20fe">\nno swarm\n</pasted_content id="20fe">\n\n -- you need to investigate this issue keep going until '
     "you find the reaosn and fix this priobelm in th ledger\n\nwhile you have the window opened, i need the window opened "
     "for kepe going closes after one compact so afetr every compact I must re open the window again.",
