@@ -501,7 +501,7 @@ def _detached_alive() -> bool:
 def test_the_configured_hub_serves_the_reconciler_off_the_main_lane(bus: Bus) -> None:
     reactors = registry.configured(bus)
     main = {reactor.name for reactor in reactors} - reactors.own_loop - reactors.detached
-    assert reactors.detached == frozenset({"reconciler"})
+    assert reactors.detached == frozenset({"reconciler", "record-sweep"})
     assert {"inbox-wake", "inbox-wake-expiry", "claim-lives", "hive-loss", "lifecycle"} <= main
 
 

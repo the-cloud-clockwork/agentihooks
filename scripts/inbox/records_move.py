@@ -202,7 +202,9 @@ class Side:
         if self.name == ON_REDIS:
             _to_redis(self.base, page)
         else:
-            _to_records(self.records, page)
+            for records in dict.fromkeys((self.records, self.records.logins)):
+                held = {key: kept for key, kept in page.items() if self.records.of(key) is records}
+                _to_records(records, held)
 
 
 def _always_records(redis: Any, records: Answering) -> StoreClient:

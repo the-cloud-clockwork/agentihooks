@@ -13,6 +13,7 @@ from scripts.swarm.keyspace import ROOT
 
 BUCKET = "swarm-records"
 LOGIN_BUCKET = "swarm-login-records"
+LAB_BUCKET = "ci-lab-records"
 LOGIN_ROOT = f"{ROOT}-hive"
 HEADS, PARTS, CHECKS = "k", "p", "_check"
 BELL = "agentihooks.bell."
