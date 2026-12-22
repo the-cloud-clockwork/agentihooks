@@ -486,9 +486,40 @@ def test_a_writer_that_reaches_redis_alone_stops_the_release_that_adds_the_store
 
 
 @pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize(("missed", "code"), [(3, 0), (99, 1)])
+def test_a_reading_nats_does_not_answer_counts_for_nothing_and_none_answered_stops_the_release(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missed: int,
+    code: int,
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+
+    def silent(turn: int) -> None:
+        if turn < missed:
+            raise BusTimeout
+
+    class Silent(Between):
+        def entries(self, bucket: str) -> Any:
+            self.read.append(bucket)
+            self.write(len(self.read) - 1)
+            return self.target.entries(bucket)
+
+    flaky: Any = Silent(target, silent, True)
+    listed = {**BOTH, state.BUS_BUCKETS_ENV: RECORDS}
+    assert state_copy.cutover([RECORDS], redis, flaky, listed, "") == code
+    said = f"{RECORDS}: same; redis keys 1, nats keys 1, readings 4\n"
+    assert (said if not code else f"{RECORDS}: unknown; NATS answered none of 31 readings\n") in capsys.readouterr().out
+
+
+@pytest.mark.feature("fleet-state-cutover")
 @pytest.mark.parametrize("live", ["", f"{RECORDS},{LOGINS}"], ids=["not-listed", "already-live"])
-def test_a_release_that_adds_no_store_passes_the_hook_whatever_nats_and_the_two_stores_hold(
-    redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], live: str
+def test_a_release_that_adds_no_store_passes_the_hook_while_redis_and_nats_are_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], live: str
 ) -> None:
     from scripts.swarm import store
     from scripts.swarm_v2.kubernetes import client
@@ -507,7 +538,7 @@ def test_a_release_that_adds_no_store_passes_the_hook_whatever_nats_and_the_two_
     monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(in_cluster))
     monkeypatch.setattr(state_copy, "live_switch", switched)
     monkeypatch.setattr(state_copy, "NatsTarget", unreachable)
-    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setattr(store, "redis_client", unreachable)
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setenv(both_stores.BOTH_ENV, BOTH[both_stores.BOTH_ENV])
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, live)
