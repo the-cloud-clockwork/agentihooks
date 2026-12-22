@@ -87,16 +87,20 @@ async def _ask(
 
 def _crossings(nats: Answer) -> set[tuple[str, str]]:
     """What an account offers other accounts and takes from them, as pairs of a direction and the subject's name here."""
-    return {
-        (field, one.get("local_subject") or one["subject"])
-        for field in ("exports", "imports")
-        for one in nats.get(field) or []
-    }
+    found = set[tuple[str, str]]()
+    for field in ("exports", "imports"):
+        listed: list[dict[str, str]] = nats.get(field) or []
+        found.update((field, one.get("local_subject") or one["subject"]) for one in listed)
+    return found
 
 
 async def _keeps_all(client: Any, jwt: str) -> None:
-    """Refuse an update that lacks a subject the account shares with another one on any server now."""
-    wanted = nkey.claims(jwt)
+    """Refuse an update that lacks a subject the account shares with another one on any server now. One that cannot be
+    read is left to the servers, which refuse it."""
+    try:
+        wanted = nkey.claims(jwt)
+    except nkey.NkeyError:
+        return
     servers, held = Servers(), list[Answer]()
     await _ask(client, PING, b"", servers.hear, time.monotonic() + ROUND_S)
 

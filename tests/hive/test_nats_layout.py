@@ -340,7 +340,7 @@ def test_a_move_names_a_record_it_cannot_write(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def broken(*_: Any) -> int:
-        raise openbao_kv.OpenBaoError("sealed")
+        raise openbao_kv.OpenBaoError(503, "sealed")
 
     _hub(monkeypatch)
     monkeypatch.setattr(openbao_kv, "update", broken)
