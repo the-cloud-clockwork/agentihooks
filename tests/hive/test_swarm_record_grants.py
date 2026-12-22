@@ -88,16 +88,16 @@ def test_a_state_admin_writes_every_record_and_the_gate() -> None:
 @pytest.mark.feature("swarm-record-grants")
 def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> None:
     logins = "swarm-login-records"
-    reads = {
-        f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "DIRECT.GET", "CONSUMER.CREATE")
-    }
+    reads = {f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")}
+    direct = f"$JS.API.DIRECT.GET.KV_{logins}"
     for master in (False, True):
         hive = nats_grant.member_claims("user", ("rig",), member="m1", master=master)
         assert logins not in json.dumps(hive)
     admin = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)
-    for claims in (admin, nats_grant.hive_join_claims("user")):
+    for claims, with_direct in ((admin, False), (nats_grant.hive_join_claims("user"), True)):
         allow = claims["pub"]["allow"]
         assert {*reads, f"$JS.FC.KV_{logins}.>"} <= set(allow)
+        assert (direct in allow) is with_direct
         assert not [subject for subject in allow if subject.startswith("$JS.API.CONSUMER.INFO.KV_swarm-")]
         assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
 
@@ -203,10 +203,7 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             seen.append(created["num_pending"])
             seen.append((await member.get_last_msg(stream, f"{BUCKET}_gate")).data)
             seen.append((await member.stream_info(stream)).state.messages)
-            replies = await nc.subscribe(nc.new_inbox())
-            wanted = json.dumps({"multi_last": [seat, *own]}).encode()
-            await nc.publish(f"$JS.API.DIRECT.GET.{stream}", wanted, reply=replies.subject)
-            seen.append(sorted([(await replies.next_msg(timeout=5)).data for _ in range(3)]))
+            seen.append(sorted([(await member.get_last_msg(stream, subject)).data for subject in (seat, own[0])]))
             seen.append(sorted(await last_per_subject(member, stream, [f"{BUCKET}k.>"])))
             bell = await nc.subscribe(f"{record_names.BELL}agentihooks=3Awake")
             await nc.publish(f"{record_names.BELL}agentihooks=3Awake", b"ring")
@@ -215,8 +212,14 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             await hub.close()
 
     assert _violations(scoped, credentials, act) == []
-    assert seen == [2, b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
-    for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
+    assert seen == [2, b"redis", 5, sorted([b"mine", b"taken"]), sorted([seat, own[0]]), b"ring"]
+    for refused in (
+        seat,
+        f"{BUCKET}_gate",
+        *_records(FOREIGN[1]),
+        _records(FOREIGN[-1])[0],
+        f"$JS.API.DIRECT.GET.{stream}",
+    ):
         assert _publish_refusals(scoped, credentials, refused) == [
             f'nats: permissions violation for publish to "{refused.lower()}"'
         ]
