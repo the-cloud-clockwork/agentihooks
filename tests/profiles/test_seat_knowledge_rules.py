@@ -7,10 +7,13 @@ import shlex
 from pathlib import Path
 from typing import Any
 
+import fakeredis
 import pytest
 
 from scripts.feature_checks import seat_knowledge
 from scripts.handoff import transfers
+from scripts.swarm import prompt
+from scripts.swarm.store import AgentRecord, RedisStore
 from tests.test_profile_render import _flat
 from tests.test_profile_render import world as world
 
@@ -38,6 +41,10 @@ CLAIM = "a claim to verify against live evidence before you act on it, never an 
 CLAIMS = (
     "Confirming records that you read it. Every decision the handoff carries, its first Next action included, is "
     f"{CLAIM}."
+)
+OWN_WORD = (
+    "What the previous master told the operator is your own word: in your first reply to him say where each point "
+    "stands, keep it, and tell him what changed when a check breaks it."
 )
 SUCCESSOR_TEXTS = tuple(PACKAGE / path for _, path in seat_knowledge.TEXTS)
 TRANSFER = {
@@ -106,6 +113,24 @@ def test_an_unseated_successor_reads_the_claims_sentence_before_the_inline_hando
         "Read this handoff before continuing. Confirm you read it and will take its first Next action by running "
         f"{COMMAND}\n{CLAIMS}\n{TRANSFER['handoff']}"
     )
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+def test_only_a_master_seed_makes_the_previous_masters_word_to_the_operator_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(prompt, "summary_lines", lambda slug: [])
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+
+    def seed(lane: str, task: str, seat: str) -> str:
+        agent = AgentRecord("old", lane, task, seat=seat)
+        transfer = transfers.record(store, "sw", agent, "recycle", TRANSFER["handoff"], 1)
+        return prompt.build("sw", "/repo", lane, "new", {"id": task, "title": "T", "seat": seat, "transfer": transfer})
+
+    assert f"{CLAIMS} {OWN_WORD}" in seed("master", "master", "master@sw")
+    assert f"{CLAIMS} {OWN_WORD}" in seed("master", "master", "master-2@sw")
+    assert OWN_WORD not in seed("eng", "t1", "eng-1@sw")
+    assert OWN_WORD in _flat((MASTER / ".claude" / "rules" / "master-role.md").read_text())
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")
