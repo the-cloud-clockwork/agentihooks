@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,11 @@ import pytest
 
 from scripts.ci_lab import merged_retirement as retirement
 from scripts.ci_lab import queue
-from scripts.ci_lab.queue_steps import Change
+from scripts.ci_lab.leases import Leases
+from scripts.ci_lab.queue_steps import Change, on_records
 from scripts.ci_lab.requirements import GIB
+from scripts.events.bus import StateConflict
+from scripts.inbox.records import Records, Step
 from tests.ci_lab.test_queue import found, unit
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
@@ -141,6 +145,42 @@ def test_a_proof_is_registered_once_and_only_its_own_lane_is_cleared(client: Any
     client.set("lane", "run")
     assert [unlane(["lane"], [run]) for run in ("other", "run")] == [0, 1]
     assert client.get("lane") is None
+
+
+@pytest.mark.feature("lab-queue-on-records")
+def test_workers_that_poll_at_once_each_get_a_job_of_their_own(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    refused: list[Step] = []
+    commit = Records.commit
+
+    def counted(self: Records, step: Step) -> None:
+        try:
+            commit(self, step)
+        except StateConflict:
+            refused.append(step)
+            raise
+
+    monkeypatch.setattr(Records, "commit", counted)
+    jobs = queue.Queue(client)
+    names = jobs.enqueue([unit(f"u{number:03}") for number in range(450)], "head", {})
+    lab = Leases(jobs, 60_000, lambda: 1_000, lambda _: None, 50)
+    with ThreadPoolExecutor(8) as pool:
+        polls = [pool.submit(lab.lease, f"w{number % 8}", 1, frozenset(), 0) for number in range(24)]
+        grants = [grant for poll in polls for grant in poll.result()]
+    assert sorted(grant.job for grant in grants) == names[:24]
+    assert jobs.pending() == names[24:]
+    assert refused == []
+
+
+@pytest.mark.feature("lab-queue-on-records")
+def test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_reads_it_again(client: Any) -> None:
+    jobs = queue.Queue(client)
+    a, b = jobs.enqueue([unit("a"), unit("b")], "head", {})
+    offered = jobs.waiting()
+    assert next(offered)[0] == a
+    assert jobs.claim(found(jobs, b), "w", "tok", 100, 50)
+    assert [name for name, _ in offered] == ([] if on_records(client) else [b])
+    assert jobs.reap(found(jobs, b), 100, 1) == "pending"
+    assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (a, b)]
 
 
 @pytest.mark.feature("lab-queue-on-records")
