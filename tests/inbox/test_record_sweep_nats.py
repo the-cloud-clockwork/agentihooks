@@ -58,6 +58,7 @@ def leave_parts(records: Answering, *keys: str) -> None:
 
 
 @pytest.mark.parametrize("side", [ON_REDIS, MOVING_BACK, f"{HELD} {ON_REDIS} a-move"])
+@pytest.mark.feature("swarm-record-sweep")
 def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, side: str) -> None:
     leave_parts(records, "old")
     gate(records, side)
@@ -69,6 +70,7 @@ def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, s
     ("name", "call"),
     [pytest.param("written", 2, id="between two steps"), pytest.param("now_ms", 102, id="inside the second step")],
 )
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_gate_that_is_held_during_a_sweep_stops_it(
     records: Answering, monkeypatch: pytest.MonkeyPatch, name: str, call: int
 ) -> None:
@@ -93,6 +95,7 @@ def test_a_gate_that_is_held_during_a_sweep_stops_it(
     assert records.under(PARTS) == {}
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering) -> None:
     client, done = StoreClient(None, lambda: records), threading.Event()
     value: dict[str, str] = {}
@@ -121,6 +124,7 @@ def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering)
     assert client.hgetall("big") == value and len(records.under(PARTS)) == 1200
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_bucket_whose_gate_is_in_another_one_follows_that_gate(bus: Any, records: Answering) -> None:
     logins = Answering(bus, f"{records.bucket}-logins")
     assert Sweeper(logins, records).sweep() is None and Sweeper(logins).sweep() is None
@@ -132,6 +136,7 @@ def test_a_bucket_whose_gate_is_in_another_one_follows_that_gate(bus: Any, recor
     assert Sweeper(logins, records).sweep() == Swept(500, 500, False)
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,6 +156,7 @@ def test_a_call_stops_at_its_limits_and_the_next_one_goes_on(
     assert sweeper.sweep() == Swept(250, 250, True)
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_key_that_keeps_changing_is_left_for_the_next_call(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,6 +175,7 @@ def test_a_key_that_keeps_changing_is_left_for_the_next_call(
     assert sweeper.sweep() == Swept(1000, 250, False)
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_server_that_does_not_answer_is_an_error(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
     def gone(key: str) -> Any:
         raise RedisConnectionError("nats is unreachable")
@@ -178,6 +185,7 @@ def test_a_server_that_does_not_answer_is_an_error(records: Answering, monkeypat
         Sweeper(records).sweep()
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_each_call_logs_one_line_and_none_for_a_bucket_it_passes_over(
     records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -194,6 +202,7 @@ def test_each_call_logs_one_line_and_none_for_a_bucket_it_passes_over(
     ]
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_sweep_that_fails_is_logged_and_the_next_bucket_is_still_swept(
     records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -209,6 +218,7 @@ def test_a_sweep_that_fails_is_logged_and_the_next_bucket_is_still_swept(
     assert records.under(PARTS) == {} and "removed 500" in said.out
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_the_buckets_are_opened_again_until_nats_answers(
     records: Answering, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -229,6 +239,7 @@ def test_the_buckets_are_opened_again_until_nats_answers(
     assert opened == [1, 1] and records.under(PARTS) == {}
 
 
+@pytest.mark.feature("swarm-record-sweep")
 def test_the_login_bucket_follows_the_gate_of_the_swarms_keys(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
