@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from tests import leaks
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 
@@ -19,7 +20,7 @@ PAIR = {"victim": "tests/test_b.py::test_v", "polluter": "tests/test_a.py::test_
 
 
 def _workflow() -> dict:
-    return yaml.safe_load((_ROOT / ".github/workflows/test-leaks.yml").read_text())
+    return carried(yaml.safe_load((_ROOT / ".github/workflows/test-leaks.yml").read_text()))
 
 
 def _job() -> dict:
@@ -53,7 +54,7 @@ def test_leak_run_covers_file_order_and_random_order_side_by_side():
 @pytest.mark.parametrize(("seed", "order_flags"), [("", []), ("42", ["--random-order-seed=42"])])
 def test_leak_run_runs_the_whole_suite_in_one_process(tmp_path, seed, order_flags):
     step = _step("suite")
-    assert step["env"]["SEED"] == "${{ matrix.order == 'random' && github.run_id || '' }}"
+    assert step["env"]["SEED"] == "${{ fromJSON(inputs.context).matrix.order == 'random' && github.run_id || '' }}"
     tools = tmp_path / "bin"
     tools.mkdir()
     (tools / "python").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$ARGS"\n')
@@ -70,13 +71,13 @@ def test_leak_run_runs_the_whole_suite_in_one_process(tmp_path, seed, order_flag
 def test_a_red_run_names_its_pairs_and_keeps_them_for_the_follow_up_job():
     pairs = _step("pairs")
     assert pairs["if"] == "failure() && steps.suite.outcome == 'failure'"
-    assert pairs["env"] == {"ORDER": "${{ matrix.order }}"}
+    assert pairs["env"] == {"ORDER": "${{ fromJSON(inputs.context).matrix.order }}"}
     assert pairs["run"] == 'python -m tests.leaks pairs run.jsonl "leaks-$ORDER.json" | tee -a "$GITHUB_STEP_SUMMARY"'
     keep = _step("keep")
     assert keep["if"] == pairs["if"]
     assert keep["uses"].startswith("actions/upload-artifact@")
-    assert keep["with"]["name"] == "leaks-${{ matrix.order }}"
-    assert keep["with"]["path"] == "leaks-${{ matrix.order }}.json"
+    assert keep["with"]["name"] == "leaks-${{ fromJSON(inputs.context).matrix.order }}"
+    assert keep["with"]["path"] == "leaks-${{ fromJSON(inputs.context).matrix.order }}.json"
 
 
 def test_follow_ups_open_once_per_run_and_only_for_dev():

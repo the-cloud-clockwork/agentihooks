@@ -159,7 +159,7 @@ def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
 
 
 @pytest.mark.feature("branch-lanes-caller-recipe-exemption")
-def test_a_caller_naming_a_recipe_the_installed_executor_lacks_gets_no_lane_exemption() -> None:
+def test_only_a_caller_naming_a_recipe_the_executor_installs_gets_the_lane_exemption() -> None:
     from scripts.ci_executor import recipe
 
     secrets = (*ci_runner_trust.EXECUTOR_SECRETS, *sorted(recipe("toolchain").authority.secrets))
@@ -168,9 +168,9 @@ def test_a_caller_naming_a_recipe_the_installed_executor_lacks_gets_no_lane_exem
         "with": {"pool": "light", "command": "make", "recipe": "toolchain"},
         "secrets": {name: "${{ secrets." + name + " }}" for name in secrets},
     }
-    assert ci_runner_trust.executor_call(caller)
-    assert "recipe" not in ci_runner_trust.executor_contract()["on"]["workflow_call"]["inputs"]
-    assert lanes.problems(_workflow(call=caller)) == [f"job call {UNLANED}"]
+    assert lanes.problems(_workflow(call=caller)) == []
+    unknown = {**caller, "with": {"pool": "light", "command": "make", "recipe": "registry"}}
+    assert lanes.problems(_workflow(call=unknown)) == [f"job call {UNLANED}"]
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
@@ -1508,7 +1508,7 @@ def test_no_lane_rule_skip_lets_a_job_edited_outside_its_block_onto_a_group_of_i
         f"{name} on {block['group']}"
         for name, block, job in moves
         if lanes.problems({**trusted, "jobs": {**trusted["jobs"], name: job}}, trusted)
-        != [f"job {name} has no shared hosted lane concurrency group"]
+        != ([] if ci_runner_trust.executor_call(job) else [f"job {name} has no shared hosted lane concurrency group"])
     ]
     assert moves
     assert let_through == []

@@ -32,8 +32,8 @@ SERVED = {"job_services": (OTEL_COLLECTOR, PGVECTOR, REDIS)}
 def selection(name: str) -> str:
     chosen = f"needs.admission.outputs.recipe == '{name}'"
     if name == "job":
-        held = json.dumps([carrier for carrier, held in CARRIERS.items() if held.secrets], separators=(",", ":"))
-        chosen += f" || contains(fromJSON('{held}'), needs.admission.outputs.recipe) && !{TRUSTED}"
+        held = ",".join(json.dumps(carrier) for carrier, held in CARRIERS.items() if held.secrets)
+        chosen += f" || contains(fromJSON('[{held}]'), needs.admission.outputs.recipe) && !{TRUSTED}"
     return "${{ " + chosen + " }}"
 
 
