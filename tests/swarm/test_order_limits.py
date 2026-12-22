@@ -162,6 +162,74 @@ def test_words_without_a_limit_and_durations_that_describe_the_past_are_not_caug
 
 
 @pytest.mark.feature("order-time-limits")
+@pytest.mark.parametrize(
+    "words",
+    [
+        "swarms have an internal flag but can be also in the swarm tab a tick “active” i can start a swarm but not mark "
+        "it active for instance for only test but that will go into the SDLC quick in 8 hours, thats the first layer. if "
+        "that flag active is checed then the swarm survices how I said",
+        "Go full authority, I'm going back to aleep will check again in 8 hours leave notes about this checkpoint for the "
+        "next time.",
+        'that 70/50/20 is way too confusing. idk from where ar eyou gettinf that "5 hour limit" i already said it',
+        "there is a 5 hour limit on every account",
+        "new items have 8 hours to start working, then the archive",
+        "a swarm nobody marked goes to the trash in 8 hours",
+        "if nobody marks it active it must be closed in 8 hours",
+        "when the flag is off the swarm has to be finished in 8 hours",
+        "it will be deleted within 30 days and merged in 8 hours",
+        "la papelera se borra en 8 horas",
+        "this is my quotas i have 100% in one that resets in 5h !!!",
+        "how much percentage can weprogress in 12 hours at this rate",
+        "many of them have over 2 hours. Why?",
+        "why fucking 2 merge in one fucking hour ?",
+        "in 4 fuckign hours w ehavent close any items from the doc?",
+        "with the error counter, how many errors we have in 1 hour.",
+        "Redis is off in 2 hours",
+    ],
+)
+def test_a_time_that_describes_how_a_thing_behaves_sets_no_limit(words: str) -> None:
+    assert order_limits.caught(words, MORNING) is None
+
+
+@pytest.mark.feature("order-time-limits")
+@pytest.mark.parametrize(
+    ("words", "minutes", "phrase"),
+    [
+        ("we need to fucknig finish everything now man in the next 30 minutes", 30, "in the next 30 minutes"),
+        (
+            "This is a checkpoint to save. In 6 hours you must have everything fucking merged finished and released",
+            360,
+            "In 6 hours",
+        ),
+        ("everything about the morning order and let's ship it in the next 12 hours.", 720, "in the next 12 hours"),
+        ("how to enhance by 100 this task and to deliver it in 1 hour", 60, "in 1 hour"),
+        ("i need it now release now in the next 5 mins .. cancel what is running", 5, "in the next 5 mins"),
+        ("I JUST WANT THAT FRONT END LOOKING GOOD FOR A PRESENTATINO I HAVE UN ONE HOUR", 60, "HAVE UN ONE HOUR"),
+        ("yeah we need the hives in 8 hours wokring scheduling inside the hvies", 480, "in 8 hours"),
+        ("That in an hour and a half, we have to be downscaled", 60, "in an hour"),
+        ("this is what I want to find tomorrow morning in about 12 hours from now.", 720, "in about 12 hours"),
+        ("again please we need to compelte in 10 hours our watshco delivery items", 600, "in 10 hours"),
+        ("remmeber you have 10 hours to finish the tick work", 600, "have 10 hours"),
+        ("finish it in 30 minutes", 30, "in 30 minutes"),
+        ("hurry, one hour", 60, "hurry, one hour"),
+        ("hurry up 30 min", 30, "hurry up 30 min"),
+        ("I need this in 2 hours", 120, "in 2 hours"),
+        ("i want all of it in 2 hours", 120, "in 2 hours"),
+        ("do it in 2 hours", 120, "in 2 hours"),
+        ("every item must be closed in 6 hours", 360, "in 6 hours"),
+        ("you will have it merged in 2 hours", 120, "in 2 hours"),
+        ("you still have 2 hours", 120, "have 2 hours"),
+        ("fix the ledger, 1 hour max", 60, "1 hour max"),
+        ("lo quiero terminado en 2 horas", 120, "en 2 horas"),
+        ("the archive goes to the trash in 8 hours. ship that in 2 hours", 120, "in 2 hours"),
+        ("everything goes to dev\nok in 30 minutes please", 30, "in 30 minutes"),
+    ],
+)
+def test_a_time_he_sets_for_work_is_still_a_limit(words: str, minutes: int, phrase: str) -> None:
+    assert order_limits.caught(words, MORNING) == order_limits.Limit(MORNING + timedelta(minutes=minutes), phrase)
+
+
+@pytest.mark.feature("order-time-limits")
 def test_the_first_limit_in_his_words_wins() -> None:
     first = order_limits.caught("you have 30 minutes, not until 6 pm", EVENING)
     second = order_limits.caught("by 6 pm, you have 30 minutes", EVENING)

@@ -1087,8 +1087,11 @@ stand above those words.
 `seat limits` prints the time limits the operator typed in the master pane that are
 still open, each with its id, its deadline, how long it has left or how late it is, and
 his words. Code reads a limit from his typed words and keeps it at once, as one file
-beside the checkpoints. Past the deadline the master's guard refuses a builder until an
-expert was started. The swarm comes from the session, or from `--slug`.
+beside the checkpoints. Words such as `in 8 hours` also describe how a thing behaves, so they
+set a limit only beside work he wants finished, needs or orders, or when he says nothing
+else; `next`, `you have`, `I gave` and `hurry` always set one. Past the deadline the
+master's guard refuses a builder until an expert was started. The swarm comes from the
+session, or from `--slug`.
 
 ```bash
 agentihooks seat limits

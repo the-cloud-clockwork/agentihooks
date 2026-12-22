@@ -2,7 +2,7 @@
   "id": "order-time-limits",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-checkpoint-every-interaction",
-  "behaviour": "When the operator types an order with a time limit in a master pane, code reads the deadline from his words, in English or Spanish and through typos, and keeps it at once as one file beside the checkpoints with a timer to the master seat at half the time and at the deadline. The master is told the catch and every open limit with how late it is each time he types, and a new master reads the open limits first in its brief and opening prompt. Past the deadline a master may start no builder until it has started an expert, and the refusal repeats his words and how late it is; a clock that cannot be read lets the call through and says so. A limit closes only on a commit on dev with one line on what was seen live, and a wrong catch is dropped with its reason.",
+  "behaviour": "When the operator types an order with a time limit in a master pane, code reads the deadline from his words, in English or Spanish and through typos, and keeps it at once as one file beside the checkpoints with a timer to the master seat at half the time and at the deadline. The master is told the catch and every open limit with how late it is each time he types, and a new master reads the open limits first in its brief and opening prompt. Past the deadline a master may start no builder until it has started an expert, and the refusal repeats his words and how late it is; a clock that cannot be read lets the call through and says so. A limit closes only on a commit on dev with one line on what was seen live, and a wrong catch is dropped with its reason. A time that only describes how a thing behaves, such as items that go to the archive in 8 hours, sets no limit: bare words such as in 8 hours count beside work he wants finished, needs or orders, or alone.",
   "seam": "scripts.swarm.order_limits.caught; scripts.swarm.limits; hooks.hook_manager._order_limits; profiles/package/roles/_guards/order_limit.py; scripts.seat_brief limits command",
   "tests": [
     "tests/swarm/test_order_limits.py::test_his_real_orders_are_caught_with_their_deadline_in_utc_and_the_words_that_set_it",
@@ -10,6 +10,8 @@
     "tests/swarm/test_order_limits.py::test_a_typed_duration_counts_from_now_in_english_and_spanish",
     "tests/swarm/test_order_limits.py::test_a_typed_clock_time_is_read_in_the_zone_of_now_as_the_next_such_time_or_on_the_named_next_day",
     "tests/swarm/test_order_limits.py::test_words_without_a_limit_and_durations_that_describe_the_past_are_not_caught",
+    "tests/swarm/test_order_limits.py::test_a_time_that_describes_how_a_thing_behaves_sets_no_limit",
+    "tests/swarm/test_order_limits.py::test_a_time_he_sets_for_work_is_still_a_limit",
     "tests/swarm/test_order_limits.py::test_the_first_limit_in_his_words_wins",
     "tests/swarm/test_order_limits.py::test_pasted_blocks_are_not_his_words_and_a_limit_inside_one_is_not_caught",
     "tests/swarm/test_limits.py::test_a_typed_limit_is_kept_at_once_with_its_two_timers_and_told_with_how_late_it_is",
