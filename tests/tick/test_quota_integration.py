@@ -276,7 +276,7 @@ def test_a_spawn_between_the_quota_sections_drops_that_pass_quota_apply(
     monkeypatch.setattr(capacity, "apply", apply)
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
     config = parent.store.config("sw")
-    with pytest.raises(RevisionConflict, match="^quota inputs changed while computing$"):
+    with pytest.raises(RevisionConflict, match=r"^quota inputs changed while computing: .*sessions \d+ to \d+"):
         quota_path.refresh(
             "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
         )
