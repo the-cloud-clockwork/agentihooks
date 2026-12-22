@@ -38,3 +38,11 @@ def kick(start: bool) -> bool:
         log("master login warning failed to start", {"error": str(exc)})
         return False
     return True
+
+
+def stop() -> None:
+    """Start the daily check, then keep the recovery copy of the login this session runs on."""
+    from scripts import master_claude_login
+
+    kick(start=False)
+    master_claude_login.checkpoint(os.environ)
