@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 
 BRANCH = "dev"
 WORKFLOW = "test.yml"
