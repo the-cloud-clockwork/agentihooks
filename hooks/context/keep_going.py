@@ -40,6 +40,13 @@ OTHERS_HANDOFF = re.compile(
     r"|(?!(?:you|u|we|i)\b)[\w@-]+\s+(?:should|must|can|will|could|has\s+to|needs\s+to))\s*$",
     re.IGNORECASE,
 )
+NAMED = re.compile(r"\b(?:the|a|an|your|my)\s+$", re.IGNORECASE)
+REQUEST = re.compile(r"\b(?:can|could|will|would)\s+(?:you|u|we)\s+(?:please\s+|just\s+)?$", re.IGNORECASE)
+ASKED_BACK = re.compile(r"\b(?:why\s+(?:did|do|does|are|is|would)|did\s+(?:you|it|they|we))\b", re.IGNORECASE)
+QUESTION = re.compile(
+    r"\b(?:what|why|how|who|where|which|when|is|are|was|were|did|does|should|shall|do\s+(?:i|we|you|they))\b",
+    re.IGNORECASE,
+)
 NEGATION = re.compile(
     r"\w+n['’]t|(?:do|does|did|should|must|can|could|would|will)nt|cant|wont|donot|not|cannot|never|without|nor",
     re.IGNORECASE,
@@ -85,14 +92,22 @@ def _denied(clause: str, phrase: str) -> bool:
     return False
 
 
+def _asked(clause: str, rest: str) -> bool:
+    """Whether the phrase sits inside a question about it; can you keep going is a request, not a question."""
+    if REQUEST.search(clause):
+        return False
+    ending = SENTENCE.search(rest)
+    return bool(ASKED_BACK.search(clause) or (ending and ending.group() == "?" and QUESTION.search(clause)))
+
+
 def _ordered(text: str, found: re.Match[str]) -> bool:
-    """Whether the phrase is an order: not a quoted mention, not said for later, not another agent's handoff, not denied."""
+    """Whether the phrase is an order: not a mention or a question, not said for later, not another agent's handoff, not denied."""
     before, after = text[: found.start()], text[found.end() :].lstrip(",.!?")
     if before and after and before[-1] in QUOTES and after[0] in QUOTES:
         return False
     sentence = SENTENCE.split(before)[-1]
     clause = CLAUSE.split(sentence)[-1]
-    if found.re is HANDOFF and OTHERS_HANDOFF.search(clause):
+    if (OTHERS_HANDOFF if found.re is HANDOFF else NAMED).search(clause) or _asked(clause, text[found.end() :]):
         return False
     return not REPORTED.search(sentence) and not _denied(clause, found.group())
 
