@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -84,6 +85,52 @@ def test_the_detector_measures_claim_wait_against_claimable_tasks_only():
     assert [(row["stage"], row["seconds"], row["previous_seconds"], row["episodes"]) for row in found["stages"]] == [
         ("seat_wait", 14400.0, 3600.0, [f"seat_wait:t1:{NOW - 5 * H}"])
     ]
+
+
+@pytest.mark.feature("stage-detector-asks-the-focus-once")
+@pytest.mark.parametrize("focus", [["tasks/t7"], ["phases/p1"], ["tasks/t7", "phases/p2"], []])
+def test_a_round_reads_the_focus_once_and_reports_the_same_numbers(
+    monkeypatch: pytest.MonkeyPatch, focus: list[str]
+) -> None:
+    from scripts.swarm import freeze, readiness, stages
+    from tests.swarm.test_stages import ledger
+
+    class AskingEachTime(stages.Claim):
+        def __call__(self, task: dict[str, Any]) -> bool:
+            return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, slug=self.slug)
+
+    tasks: list[dict[str, Any]] = [
+        {
+            "id": f"t{number}",
+            "state": ("open", "open", "open", "done", "blocked")[number % 5],
+            "lane": ("eng", "ci")[number % 2],
+            "phase": f"p{number % 3}",
+            "depends_on": [f"t{number - 5}"] if number % 4 == 3 and number > 5 else [],
+        }
+        for number in range(60)
+    ]
+    doc = {
+        "tasks": tasks,
+        "phases": [{"id": f"p{number}", "planning": "manual"} for number in range(3)],
+        "freezes": [
+            {"verb": "freeze", "target": "tasks/t10"},
+            *({"verb": "focus", "target": target} for target in focus),
+        ],
+    }
+    events = [ledger("added", NOW - (2 + number % 7) * H, f"tasks/t{number}") for number in range(60)]
+    events += [ledger("task done", NOW - number * H // 9, f"tasks/t{number}") for number in range(3, 60, 5)]
+    events += [ledger("focused", NOW - 3 * H, target) for target in focus]
+    claims = [agent("claim", f"t{number}", NOW - number * H // 8) for number in range(3, 60, 5)]
+    source = rows(ledger_events=events, agent_events=claims)
+    asked, admitted = [], freeze.admitted
+    monkeypatch.setattr(freeze, "admitted", lambda *args: asked.append(args) or admitted(*args))
+    seats = {"eng": 2, "ci": 1}
+    before = stage_detector.report(source, tasks, NOW, 4 * H, AskingEachTime(doc, "", seats))
+    often = len(asked)
+    assert stage_detector.report(source, tasks, NOW, 4 * H, stages.Claim(doc, "", seats)) == before
+    assert (often > 50, len(asked) - often) == (True, 1)
+    unheld = stage_detector.report(source, tasks, NOW, 4 * H, stages.Claim({**doc, "freezes": []}, "", seats))
+    assert 0 < before["total"] < unheld["total"]
 
 
 def test_record_measures_with_the_readiness_it_is_given(tmp_path, store, monkeypatch):

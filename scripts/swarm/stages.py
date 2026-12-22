@@ -9,6 +9,7 @@ became claimable and is reported as seat wait or queue wait.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any
 
 from scripts.swarm import bottleneck, freeze, metrics_outbox
@@ -220,10 +221,15 @@ class Claim:
         self.rows = {task["id"]: task for task in doc.get("tasks", [])}
         self.graph = hierarchy.project(doc)[0]
 
+    @cached_property
+    def admitted(self) -> frozenset[str] | None:
+        """The focus queue of the doc, asked for once, because each call of freeze.admitted reads every task."""
+        return freeze.admitted(self.doc, self.graph)
+
     def __call__(self, task: dict) -> bool:
         from scripts.swarm import readiness
 
-        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, slug=self.slug)
+        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, self.admitted, self.slug)
 
     def opens(self, task: dict) -> Callable[["Mark"], bool]:
         chain = freeze.ancestry(task, self.graph)
