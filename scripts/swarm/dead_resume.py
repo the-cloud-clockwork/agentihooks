@@ -4,7 +4,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from hooks.context import context_recycle
+from hooks.context import context_recycle, keep_going
 from scripts.swarm import expert_launch, expert_lineage, outage, spawn_counts
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 
@@ -131,7 +131,7 @@ def _reason(store: RedisStore, slug: str, agent: AgentRecord) -> str:
         return "resume failed because no conversation id was recorded"
     used = context_recycle._used(agent.conversation_id)
     limit = store.config(slug).compact_limit or context_recycle.COMPACT_LIMIT
-    if used is not None and used >= limit * 1000:
+    if used is not None and used >= limit * 1000 and not keep_going.held(agent.conversation_id):
         return "the conversation reached its compact limit"
     if agent.lane != MASTER and failed_resumes(store, slug, agent) >= RESUME_ATTEMPTS:
         return CAPPED_REASON

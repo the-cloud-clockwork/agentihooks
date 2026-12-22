@@ -4100,6 +4100,23 @@ names `agentihooks seat notes`, which pages the notes the brief left out. `promo
 reason. A note becomes canon only with its warrant, the operator's quoted words or the evidence that earned it. The culture is one text per swarm, kept in Redis outside the swarm's own keys, so like seat memory it
 survives `remove` and a swarm created again under the same id reads it.
 
+### Keep going past the limit
+
+The operator can lift the limit of one master session by typing in its pane.
+
+| He types | What happens |
+|---|---|
+| `keep going` or `keep pushing`, anywhere in a message, in any case | No preparation directive, no hard gate and no `context overrun` finding for this session and its sub agents, and the tick resumes it in its own conversation when its pane ends. The master confirms it in one line. |
+| `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. |
+
+The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
+count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
+inside quotation marks is a mention, and a denied one ("don't keep going") changes nothing.
+
+The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a compaction and a restart, needs no
+Redis, and belongs to that session alone: a successor starts with the limit on. The model's own window stays: once the
+harness reports less than 5 percent of it left, the master gets one warning line and nothing is blocked.
+
 ### Sessions that lose their swarm identity
 
 A hook knows a session belongs to a swarm from its environment: `AGENTIHOOKS_AGENT_NAME` names a swarm lane and
