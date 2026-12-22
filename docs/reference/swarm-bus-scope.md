@@ -53,6 +53,53 @@ The field is written by two commands, both with `AGENTIHOOKS_NATS_SIGNER` naming
   `the hub signer record <path> has no member_swarms field, so the hub scopes no member and mints no bus credential;
   run agentihooks hive scope on the hub first`. A `file:` signer is never written.
 
+### Accounts of their own for members and services
+
+The users file of `agentihooks hive nats-trust` may list NATS accounts beside the swarm account. Without the key
+`accounts` everything is signed into the swarm account.
+
+```yaml
+accounts:
+- name: MEMBERS
+  api: JS.swarm.API      # what the account's logins call the JetStream API
+  members: true          # the hub signs moved members in here; at most one account has it
+  services: [swarm.>]    # what its logins may send into the swarm account
+  streams: [agentihooks.bell.*]   # what its logins may hear from it
+moved: [swarm-github-webhook]     # users whose earlier login in the swarm account ends
+users:
+- user: swarm-github-webhook
+  openbao: k8s/agentihooks-swarm-nats-github-webhook
+  account: WEBHOOK
+```
+
+Two subjects of one account may not overlap; `nats-trust` refuses such a list and names both. A login of a listed account
+carries the tag `api:<api>`. It reaches a `$KV.` subject under its own name and with `<api>.` before it, because NATS
+clients write either way. A user's permissions are signed as they are written, so they name the API as `api` does.
+`nats-trust` writes the list into the hub signer record as `accounts`, so the hub signs the same accounts, and puts every
+account into the trust file. It refuses a users file that lacks an account the record holds. It does not connect to NATS:
+
+```bash
+agentihooks hive push-accounts
+# SWARM: confirmed by nats-0, nats-1, nats-2
+# MEMBERS: confirmed by nats-0, nats-1, nats-2
+```
+
+hands every account of the record to the running servers, the swarm account first. Run it on the hub after a change of
+the list and before a login of a new account is used, and again when a server shows an old account.
+
+A member stays in the swarm account until the hub moves it:
+
+- `agentihooks hive move <member>` lists it under `moved_members` in the signer record. Its next `agentihooks hive
+  refresh` or `hive join` gets a login of the members account with the same rights, without any to create a consumer or
+  a stream.
+- `agentihooks hive move <member> --back` takes it off again, and the next refresh signs it into the swarm account.
+- `agentihooks hive end-logins <member> --until <unixtime>` ends the login it had in the swarm account and leaves the
+  one in the members account alone.
+
+State admins stay in the swarm account. `agentihooks hive revoke` ends a member's logins
+in both. No push may take a subject away that an account shares with another one now: such a push is refused and names
+the subject.
+
 `hive join` with an invite marked `AGENTIHOOKS_BUS_SCOPED=1` refuses an unscoped credential with `the hive offered an
 unscoped bus credential; ask its hub to list this member's swarms` and writes no `hive.env`. The refresh behind it
 has already rotated the member's Redis password, so the Redis URL in the invite or `hive.env` stops authenticating; run

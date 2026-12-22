@@ -11,10 +11,12 @@ from collections.abc import Callable
 from importlib import import_module
 from typing import Any
 
-from scripts.hive import auth
+from scripts.events import nkey
+from scripts.hive import auth, nats_layout
 
 PING = "$SYS.REQ.SERVER.PING"
 CLAIMS_UPDATE = "$SYS.REQ.CLAIMS.UPDATE"
+CLAIMS_LOOKUP = "$SYS.REQ.ACCOUNT.{}.CLAIMS.LOOKUP"
 ROUND_S = 1.0
 
 Answer = dict[str, Any]
@@ -57,7 +59,14 @@ def _name(answer: Answer) -> str:
     return answer["server"]["name"]
 
 
-async def _ask(client: Any, subject: str, payload: bytes, done: Callable[[Answer], bool], until: float) -> None:
+async def _ask(
+    client: Any,
+    subject: str,
+    payload: bytes,
+    done: Callable[[Any], bool],
+    until: float,
+    read: Callable[[bytes], Any] = json.loads,
+) -> None:
     """Hand every answer to one request to done, until it says that all are in or the time is over."""
     from nats.errors import TimeoutError as NoMore
 
@@ -70,13 +79,49 @@ async def _ask(client: Any, subject: str, payload: bytes, done: Callable[[Answer
                 message = await answers.next_msg(timeout=left)
             except NoMore:
                 return
-            if message.data and done(json.loads(message.data)):
+            if message.data and done(read(message.data)):
                 return
     finally:
         await answers.unsubscribe()
 
 
-async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> None:
+def _crossings(nats: Answer) -> set[tuple[str, str]]:
+    """What an account offers other accounts and takes from them, as pairs of a direction and the subject's name here."""
+    return {
+        (field, one.get("local_subject") or one["subject"])
+        for field in ("exports", "imports")
+        for one in nats.get(field) or []
+    }
+
+
+async def _keeps_all(client: Any, jwt: str) -> None:
+    """Refuse an update that lacks a subject the account shares with another one on any server now."""
+    wanted = nkey.claims(jwt)
+    servers, held = Servers(), list[Answer]()
+    await _ask(client, PING, b"", servers.hear, time.monotonic() + ROUND_S)
+
+    def hold(claims: Answer) -> bool:
+        held.append(claims["nats"])
+        return len(held) >= servers.count
+
+    lookup = CLAIMS_LOOKUP.format(wanted["sub"])
+    await _ask(client, lookup, b"", hold, time.monotonic() + ROUND_S, lambda data: nkey.claims(data.decode()))
+    kept = _crossings(wanted["nats"])
+    lost = {
+        (field, subject)
+        for claims in held
+        for field, subject in _crossings(claims)
+        if not any(field == other and nats_layout.covers(wide, subject) for other, wide in kept)
+    }
+    if lost:
+        named = ", ".join(f"{subject} in {field}" for field, subject in sorted(lost))
+        raise auth.HiveError(
+            f"refusing to push an update of the NATS account {wanted['name']} that would take away {named}; "
+            "the hub signer record or the users file it was signed from lists fewer accounts"
+        )
+
+
+async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> list[str]:
     until = time.monotonic() + timeout_s
     confirmed: set[str] = set()
     while True:
@@ -92,7 +137,7 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> None:
         await _ask(client, CLAIMS_UPDATE, jwt.encode(), confirm, min(time.monotonic() + ROUND_S, until))
         missing = servers.missing(confirmed)
         if servers.answered and not missing:
-            return
+            return sorted(confirmed)
         if time.monotonic() >= until:
             raise auth.HiveError(
                 f"the account update is not confirmed by every NATS server within {timeout_s:g} s; "
@@ -100,13 +145,14 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> None:
             )
 
 
-async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> None:
-    """Send one account update over the system account and return once every server confirmed it."""
+async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> list[str]:
+    """Send one account update over the system account and return the servers' names once every one confirmed it."""
     library: Any = import_module("nats")
     login: Any = import_module("scripts.events.nats").auth_options(credentials)
     async with asyncio.timeout(timeout_s):
         client: Any = await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **login)
     try:
-        await _confirmed_by_all(client, jwt, timeout_s)
+        await _keeps_all(client, jwt)
+        return await _confirmed_by_all(client, jwt, timeout_s)
     finally:
         await client.close()
