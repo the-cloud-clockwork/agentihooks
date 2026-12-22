@@ -206,7 +206,7 @@ head, rebase on `origin/dev` and `git push origin HEAD:dev`; never a merge
 commit, never a force push, never main. A red dev after it is yours to fix
 forward at once. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close the task,
 because `swarm done` and `swarm ready` take only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`,
+`agentihooks msg send master@<slug> "landed on dev as https://github.com/<owner>/<repo>/commit/<full sha>, green runs <ids>: close task <id> with that link as its pr_url"`,
 then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
 answers that it is closed.
 
