@@ -21,7 +21,7 @@ async def existing_stream(js, desired: str, legacy: str) -> str:
 async def root_stream(js, desired: str, legacy: str, credentials: str | None) -> str:
     if credentials is not None:
         permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
-        request = f"$JS.API.STREAM.INFO.{legacy}"
+        request = f"{nkey.api_name(credentials)}.STREAM.INFO.{legacy}"
         allow, deny = permissions.get("allow", []), permissions.get("deny", [])
         allowed = not allow or any(subject_matches(pattern, request) for pattern in allow)
         if not allowed or any(subject_matches(pattern, request) for pattern in deny):

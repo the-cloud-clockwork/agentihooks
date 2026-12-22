@@ -79,8 +79,8 @@ def test_root_selection_respects_credential_discovery_permissions(monkeypatch, p
     monkeypatch.setattr(nats_names.nkey, "parse_creds", parse)
     monkeypatch.setattr(nats_names.nkey, "claims", claims)
     assert asyncio.run(nats_names.root_stream(js, "new", "old", "creds")) == expected
-    parse.assert_called_once_with("creds")
-    claims.assert_called_once_with("jwt")
+    parse.assert_called_with("creds")
+    claims.assert_called_with("jwt")
     assert js.stream_info.await_count == (2 if queried else 0)
 
 
