@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1533 · 2026-12-22
+
+### 2026-12-22 · e9ba5424dd7c · direct commit · @Nestor Colt
+
+**Add the changelog entry for the closed sync window acquire fix.**
+
+This change adds a changelog entry documenting a fix related to acquiring a closed sync window. It doesn't alter any functional code, but ensures the fix is properly recorded for release notes and future reference, keeping the project history clear so operators and users can see what issues have been addressed in upcoming releases.
+
+### 2026-12-22 · f0832d51e311 · direct commit · @Nestor Colt
+
+**Pick the closed sync window of the kind acquire proof half a year away from today, and document how the acquire Job's pod failure policy treats an older hook image and an evicted pod.**
+
+This update locks in a maintenance sync window roughly six months out specifically for the "acquire proof" job type, ensuring it's scheduled during a period we've already validated as closed and safe from conflicting changes. Alongside this, we've added documentation clarifying how the acquire Job's pod failure policy behaves in two edge cases: when it encounters an outdated hook image and when a pod is evicted mid-run. This prevents ambiguity in production about whether such failures should be retried, ignored, or escalated, reducing operational guesswork during incident response.
+
+### 2026-12-22 · ea7d9be13bf5 · direct commit · @Nestor Colt
+
+**Fail the hive rollout acquire Job on its first pod when the sync window is closed, by giving WindowClosed its own exit code and a pod failure policy for it, so a closed window costs one pod per Argo CD sync attempt instead of four while every other failure keeps its three retries.**
+
+We've updated the hive rollout acquire Job so a closed sync window gets its own distinct exit code paired with a dedicated pod failure policy, causing the Job to fail outright after just one pod instead of burning through all four retries. This means each Argo CD sync attempt that hits a closed window now wastes only a single pod rather than four, speeding up feedback and reducing wasted compute, while all other failure types are unaffected and still retry up to three times as before.
+
 ## v2.17.1532 · 2026-12-21
 
 ### 2026-12-22 · e90c3a856b46 · direct commit · @Nestor Colt
