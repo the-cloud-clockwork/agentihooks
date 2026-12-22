@@ -30,7 +30,10 @@ REFUSAL = (
     "builder (agentihooks swarm {slug} expert start MISSION, or agentihooks init-agent with the expert profile); "
     f"close it with {COMMAND} close, or drop a wrong catch with {COMMAND} drop."
 )
-CLOSING = 'a limit closes with --commit SHA, a commit on dev, and --seen "<one line on what was seen live>"'
+CLOSING = (
+    "a limit closes with --commit SHA, a commit on dev made after the limit was set, "
+    'and --seen "<one line on what was seen live>"'
+)
 
 
 @dataclass(frozen=True)
@@ -62,14 +65,18 @@ def save(slug: str, limit: Kept) -> Kept:
 
 
 def kept(slug: str) -> list[Kept]:
-    """Every limit of the swarm's master pane, oldest first; a file that cannot be read is left out."""
+    """Every limit of the swarm's master pane, oldest first; a file that cannot be read, or whose fields are no
+    text or whose times carry no zone, is left out."""
     found: list[Kept] = []
-    for path in sorted(directory(slug).glob("*.json")):
+    for path in directory(slug).glob("*.json"):
         try:
-            found.append(Kept(**json.loads(path.read_bytes())))
+            limit = Kept(**json.loads(path.read_bytes()))
+            text = all(isinstance(value, str) for value in asdict(limit).values())
+            zoned = all(datetime.fromisoformat(stamp).utcoffset() is not None for stamp in (limit.set_at, limit.due))
         except (OSError, ValueError, TypeError):
             continue
-    return found
+        found += [limit] if text and zoned else []
+    return sorted(found, key=lambda limit: (limit.set_at, len(limit.id), limit.id))
 
 
 def opened(slug: str) -> list[Kept]:
@@ -170,13 +177,16 @@ def one(slug: str, ident: str) -> Kept:
 
 
 def close(slug: str, ident: str, commit: str, seen: str, repo: Path) -> Kept:
-    """Close a limit on a commit that is on dev and one line on what was seen live; anything less is refused."""
+    """Close a limit on a commit on dev that was made after the limit was set and one line on what was seen live;
+    anything less is refused."""
     limit = one(slug, ident)
     if not (commit and seen.strip()):
         raise ValueError(CLOSING)
-    found = run(["git", "-C", str(repo), "merge-base", "--is-ancestor", commit, DEV], capture_output=True)
-    if found.returncode != 0:
-        raise ValueError(f"commit {commit} is not on {DEV} in {repo}; {CLOSING}")
+    git = ["git", "-C", str(repo)]
+    on_dev = run([*git, "merge-base", "--is-ancestor", commit, DEV], capture_output=True).returncode == 0
+    made = run([*git, "show", "-s", "--format=%cI", commit], capture_output=True, text=True).stdout.strip()
+    if not (on_dev and made and datetime.fromisoformat(made) >= datetime.fromisoformat(limit.set_at)):
+        raise ValueError(f"commit {commit} is not on {DEV} in {repo} or is older than the limit; {CLOSING}")
     return save(slug, replace(limit, state=CLOSED, commit=commit, note=seen.strip()))
 
 

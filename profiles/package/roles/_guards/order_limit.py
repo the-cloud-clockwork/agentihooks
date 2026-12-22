@@ -22,6 +22,7 @@ READERS = frozenset(
 )
 SUB_AGENTS = frozenset({"agent", "task"})
 LAUNCH = "init-agent"
+HANDOFF = "--handoff"
 BROKEN = "order limit guard: the operator's time limits could not be read ({error}); this call passes unchecked."
 
 
@@ -41,11 +42,13 @@ def starts_expert(payload: dict[str, Any]) -> bool:
 
 
 def starts_builder(payload: dict[str, Any]) -> bool:
-    """Whether the call starts a builder: a sub agent that is no plain reader, or a new agent session."""
+    """Whether the call starts a builder: a sub agent that is no plain reader, or a new agent session that is not
+    the master's own handoff."""
     tool = str(payload.get("tool_name", "")).lower()
     if tool in SUB_AGENTS:
         return str((payload.get("tool_input") or {}).get("subagent_type") or "").lower() not in READERS
-    return LAUNCH in command_words(payload)
+    found = command_words(payload)
+    return LAUNCH in found and not any(word.startswith(HANDOFF) for word in found)
 
 
 def deny_reason(payload: dict[str, Any]) -> str:
