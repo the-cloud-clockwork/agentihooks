@@ -14,6 +14,7 @@ import yaml
 
 from scripts import ci_branch_lanes as lanes
 from scripts import ci_runner_trust
+from tests.carried_jobs import carried, is_carried
 
 pytestmark = pytest.mark.unit
 
@@ -1143,7 +1144,7 @@ def test_only_the_trusted_tests_flake_budget_may_queue_on_the_flake_history_grou
 def test_only_the_trusted_swarm_worker_image_hive_job_may_queue_on_the_hive_release_group(change: str | None) -> None:
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "swarm-node-image.yml").read_text())
+    baseline = copy.deepcopy(_direct("swarm-node-image.yml"))
     baseline["jobs"]["hive"].pop("concurrency", None)
     updated = copy.deepcopy(baseline)
     name = "image" if change == "other-job" else "hive"
@@ -1178,7 +1179,7 @@ def test_only_the_trusted_swarm_worker_image_hive_job_may_queue_on_the_hive_rele
 def test_a_hive_job_that_gains_the_chart_steps_keeps_the_hive_release_group_its_base_holds(change: str | None) -> None:
     import copy
 
-    updated = yaml.safe_load((ROOT / lanes.WORKFLOWS / "swarm-node-image.yml").read_text())
+    updated = copy.deepcopy(_direct("swarm-node-image.yml"))
     baseline = copy.deepcopy(updated)
     names = [step.get("name") for step in updated["jobs"]["hive"]["steps"]]
     published = names.index("Publish the hive worker once per release version") + 1
@@ -1310,6 +1311,17 @@ def _workflow_file(path: str) -> dict[str, Any]:
     return yaml.safe_load((ROOT / lanes.WORKFLOWS / path).read_text())
 
 
+def _direct(path: str) -> dict[str, Any]:
+    """Return the workflow with every job behind the protected executor written as the job it carries."""
+    loaded = carried(_workflow_file(path))
+    call = ("uses", "with", "secrets")
+    jobs = {
+        name: {key: value for key, value in job.items() if key not in call} if is_carried(job) else job
+        for name, job in loaded["jobs"].items()
+    }
+    return {**loaded, "jobs": jobs}
+
+
 def _lane_rule_skips() -> list[tuple[frozenset[str], bool]]:
     module = ast.parse(inspect.getsource(lanes))
     own = {node.name for node in module.body if isinstance(node, ast.FunctionDef)} | {
@@ -1357,7 +1369,7 @@ def _literal_group_holders() -> set[str]:
 def _dedicated_fixture(admission: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     path, jobs, group, workflow_level = DEDICATED_GROUPS[admission]
     block = {"group": group, "queue": "max", "cancel-in-progress": False}
-    loaded = _workflow_file(path)
+    loaded = _direct(path)
     bare = {name: {key: value for key, value in loaded["jobs"][name].items() if key != "concurrency"} for name in jobs}
     trusted = {**loaded, "jobs": {**loaded["jobs"], **bare}}
     if workflow_level:

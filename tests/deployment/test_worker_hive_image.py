@@ -540,7 +540,7 @@ def test_the_kind_job_keeps_the_runner_kind_and_downloads_only_without_one(tmp_p
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
 def test_a_release_builds_the_hive_worker_on_its_released_worker_and_lets_the_script_decide_the_release_tag() -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text())["jobs"]
+    jobs = carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text()))["jobs"]
     hive = jobs["hive"]
     assert hive["if"] == "github.event_name == 'release'"
     assert hive["needs"] == "image"

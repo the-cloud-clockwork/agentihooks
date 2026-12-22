@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_wiring
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ def _worktree_jobs() -> list[tuple[str, str, dict]]:
     return [
         (file, job_id, job)
         for file, workflow in ci_wiring.load(ROOT).items()
-        for job_id, job in (workflow.get("jobs") or {}).items()
+        for job_id, job in carried(workflow)["jobs"].items()
         if any("git worktree add" in str(step.get("run", "")) for step in job.get("steps") or [])
     ]
 

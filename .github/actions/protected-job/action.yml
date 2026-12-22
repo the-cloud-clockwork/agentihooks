@@ -55,11 +55,15 @@ outputs:
     value: ${{ steps.job_protected_execution_proof_carrier.outputs.forwarded }}
   hit:
     value: ${{ steps.job_protected_execution_proof_carrier.outputs.hit }}
+  matrix:
+    value: ${{ steps.job_proofs_tests_plan.outputs.matrix }}
+  paths:
+    value: ${{ steps.job_proofs_tests_plan.outputs.paths }}
 runs:
   using: composite
   steps:
   - name: Refuse a job no composite carries
-    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","coverage-stability/compare","hive-worker/contracts","hive-worker/kind","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
+    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","count-record/count-record","coverage-stability/compare","hive-worker/contracts","hive-worker/kind","proofs/focused-tests","proofs/mutation-stats","proofs/operations-cpu","proofs/operations-receipts","proofs/queue-evidence-verify","proofs/tests","proofs/tests-plan","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","swarm-image/publish","swarm-image/release","swarm-node-base/copy","swarm-node-image/hive","swarm-node-image/image","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
     shell: bash
     env:
       JOB: ${{ fromJSON(inputs.context).job }}
@@ -91,6 +95,11 @@ runs:
     uses: ./source/.github/jobs/codex-cache/seed
     with:
       context: ${{ inputs.context }}
+  - id: job_count_record_count_record
+    if: ${{ fromJSON(inputs.context).job == 'count-record/count-record' }}
+    uses: ./source/.github/jobs/count-record/count-record
+    with:
+      context: ${{ inputs.context }}
   - id: job_coverage_stability_compare
     if: ${{ fromJSON(inputs.context).job == 'coverage-stability/compare' }}
     uses: ./source/.github/jobs/coverage-stability/compare
@@ -106,6 +115,41 @@ runs:
     uses: ./source/.github/jobs/hive-worker/kind
     with:
       context: ${{ inputs.context }}
+  - id: job_proofs_focused_tests
+    if: ${{ fromJSON(inputs.context).job == 'proofs/focused-tests' }}
+    uses: ./source/.github/jobs/proofs/focused-tests
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_mutation_stats
+    if: ${{ fromJSON(inputs.context).job == 'proofs/mutation-stats' }}
+    uses: ./source/.github/jobs/proofs/mutation-stats
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_operations_cpu
+    if: ${{ fromJSON(inputs.context).job == 'proofs/operations-cpu' }}
+    uses: ./source/.github/jobs/proofs/operations-cpu
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_operations_receipts
+    if: ${{ fromJSON(inputs.context).job == 'proofs/operations-receipts' }}
+    uses: ./source/.github/jobs/proofs/operations-receipts
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_queue_evidence_verify
+    if: ${{ fromJSON(inputs.context).job == 'proofs/queue-evidence-verify' }}
+    uses: ./source/.github/jobs/proofs/queue-evidence-verify
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_tests
+    if: ${{ fromJSON(inputs.context).job == 'proofs/tests' }}
+    uses: ./source/.github/jobs/proofs/tests
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_tests_plan
+    if: ${{ fromJSON(inputs.context).job == 'proofs/tests-plan' }}
+    uses: ./source/.github/jobs/proofs/tests-plan
+    with:
+      context: ${{ inputs.context }}
   - id: job_protected_execution_proof_carrier
     if: ${{ fromJSON(inputs.context).job == 'protected-execution-proof/carrier' }}
     uses: ./source/.github/jobs/protected-execution-proof/carrier
@@ -119,6 +163,31 @@ runs:
   - id: job_startup_stages_measure
     if: ${{ fromJSON(inputs.context).job == 'startup-stages/measure' }}
     uses: ./source/.github/jobs/startup-stages/measure
+    with:
+      context: ${{ inputs.context }}
+  - id: job_swarm_image_publish
+    if: ${{ fromJSON(inputs.context).job == 'swarm-image/publish' }}
+    uses: ./source/.github/jobs/swarm-image/publish
+    with:
+      context: ${{ inputs.context }}
+  - id: job_swarm_image_release
+    if: ${{ fromJSON(inputs.context).job == 'swarm-image/release' }}
+    uses: ./source/.github/jobs/swarm-image/release
+    with:
+      context: ${{ inputs.context }}
+  - id: job_swarm_node_base_copy
+    if: ${{ fromJSON(inputs.context).job == 'swarm-node-base/copy' }}
+    uses: ./source/.github/jobs/swarm-node-base/copy
+    with:
+      context: ${{ inputs.context }}
+  - id: job_swarm_node_image_hive
+    if: ${{ fromJSON(inputs.context).job == 'swarm-node-image/hive' }}
+    uses: ./source/.github/jobs/swarm-node-image/hive
+    with:
+      context: ${{ inputs.context }}
+  - id: job_swarm_node_image_image
+    if: ${{ fromJSON(inputs.context).job == 'swarm-node-image/image' }}
+    uses: ./source/.github/jobs/swarm-node-image/image
     with:
       context: ${{ inputs.context }}
   - id: job_test_leaks_followup

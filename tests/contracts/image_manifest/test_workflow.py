@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.test_ci_anton_runners import pool
+from scripts.ci_runner_trust import EXECUTOR_CALL
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,7 +19,7 @@ TOKEN = re.compile(r"secrets\.|github\.token", re.IGNORECASE)
 
 @pytest.fixture(scope="module")
 def workflow():
-    return yaml.safe_load(WORKFLOW.read_text())
+    return carried(yaml.safe_load(WORKFLOW.read_text()))
 
 
 def steps(workflow):
@@ -50,9 +51,9 @@ def test_proof_branches_publish_only_to_the_proof_repository(workflow):
 
 def test_every_job_runs_on_the_isolated_anton_docker_pool_without_swarm_services(workflow):
     for job in workflow["jobs"].values():
-        assert job["runs-on"] == pool("anton-oss")
-        assert "uses" not in job and "services" not in job and "container" not in job
-    text = WORKFLOW.read_text()
+        assert (job["uses"], job["with"]["pool"], job["with"]["recipe"]) == (EXECUTOR_CALL, "standard", "job")
+        assert "services" not in job and "container" not in job
+    text = str(workflow)
     assert not re.search(r"self-hosted|LEDGER|REDIS|AGENTIHOOKS_SWARM", text)
 
 
@@ -60,7 +61,7 @@ def test_only_the_registry_login_holds_a_credential(workflow):
     holders = [step["name"] for step in steps(workflow) if TOKEN.search(str(step))]
 
     assert holders == ["Log in to the registry"]
-    assert named(workflow, "Log in to the registry")["with"]["password"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert named(workflow, "Log in to the registry")["with"]["password"] == "${{ github.token }}"
 
 
 def test_builds_pass_only_the_source_revision(workflow: dict[str, Any]) -> None:
@@ -93,7 +94,7 @@ def test_qualification_precedes_login_and_publication(workflow):
 def test_publication_runs_only_on_dev_pushes_or_an_explicit_dispatch(workflow):
     gate = (
         "github.event_name == 'release'"
-        " || (github.event_name == 'push' || inputs.publish)"
+        " || (github.event_name == 'push' || fromJSON(inputs.context).publish)"
         " && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/diffcheck/'))"
     )
 
@@ -105,7 +106,9 @@ def test_only_dev_moves_the_floating_dev_tag_to_the_published_digest(workflow):
     names = [step.get("name") for step in steps(workflow)]
     move = named(workflow, "Move the floating dev tag to the published digest")
 
-    assert move["if"] == "(github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/dev'"
+    published = "(github.event_name == 'push' || fromJSON(inputs.context).publish)"
+    assert move["if"] == f"{published} && github.ref == 'refs/heads/dev'"
+    assert '"publish": ${{ toJSON(inputs.publish) }}' in workflow["jobs"]["image"]["with"]["command"]
     assert move["run"].splitlines() == [
         'digest="$(jq -r .digest "$RUNNER_TEMP/worker-image-attestation/candidate/promoted.json")"',
         'docker buildx imagetools create --tag "$REPOSITORY:dev" "$REPOSITORY@$digest"',
@@ -386,7 +389,7 @@ def test_worker_smoke_shares_one_versioned_scanner_cache_across_independent_proo
 
 def test_worker_smoke_reuses_the_candidate_layers_except_in_the_uncached_rebuild():
     smoke_workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-node-smoke.yml").read_text())
-    image_workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text())
+    image_workflow = carried(yaml.safe_load(WORKFLOW.read_text()))
     steps = smoke_workflow["jobs"]["worker-image"]["steps"]
     layers = next(step for step in steps if step.get("id") == "layers")
     candidate = next(
