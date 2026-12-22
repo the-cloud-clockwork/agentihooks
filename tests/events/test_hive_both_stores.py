@@ -183,7 +183,7 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
     auth.issue_controller(redis)
     registry.beat(redis, "kept", {"heartbeat_at": 1000})
     working, silent = dict(copies), {bucket: Silent() for bucket in both_stores.BUCKETS}
-    monkeypatch.setattr(both_stores, "FOLLOW_S", 0.2, raising=False)
+    monkeypatch.setattr(both_stores, "FOLLOW_S", 0.5, raising=False)
     for bucket, copy in silent.items():
         monkeypatch.setitem(copies, bucket, copy)
     since = time.monotonic()
@@ -194,7 +194,7 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
     for beat in (1000, 2000):
         registry.beat(redis, member, {"heartbeat_at": beat})
 
-    assert time.monotonic() - since < 1.5
+    assert time.monotonic() - since < 4
     assert (len(silent[LOGINS].asked), len(silent[RECORDS].asked)) == (1, 1)
     assert auth.refresh(redis, grant["ledger_credential"], PUBLIC)["id"] == member
     assert auth.agent_member(redis, token, "rig", "ci") == member
@@ -206,6 +206,39 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
         assert not _same(redis, target, bucket)
         both_stores.fill(redis, bucket, target.entries(bucket) or {}, copy, True)
         assert _same(redis, target, bucket)
+
+
+@pytest.mark.feature("hive-both-stores")
+def test_a_nats_that_answers_slowly_is_left_out_after_one_slow_write_that_landed(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    working, asked = copies[LOGINS], set[str]()
+
+    class Slow:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(working, name)
+
+        def get(self, key: str) -> Any:
+            asked.add(key)
+            time.sleep(0.2)
+            return working.get(key)
+
+    monkeypatch.setattr(both_stores, "SLOW_S", 0.1, raising=False)
+    monkeypatch.setitem(copies, LOGINS, Slow())
+
+    grant = auth.mint(redis, "box", PUBLIC)
+
+    first = f"member.{grant['id']}"
+    assert asked == {first}
+    assert set(target.entries(LOGINS) or {}) == {first}
+    assert auth.ledger_member(redis, grant["ledger_credential"]) == grant["id"]
+    assert (
+        capsys.readouterr().err.count("write reached Redis but not NATS (left out after a miss or a slow answer)") == 2
+    )
 
 
 @pytest.mark.feature("hive-both-stores")

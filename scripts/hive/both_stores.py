@@ -26,6 +26,7 @@ BUCKETS = ("hives", LOGINS)
 TRIES = 16
 PAUSE_S = 60.0
 FOLLOW_S = 3.0
+SLOW_S = 1.0
 _PAUSED: dict[str, float] = {}
 
 
@@ -121,20 +122,23 @@ class BothStores:
 
     def follow(self, key: str) -> None:
         """The Redis write stands whatever happens here. While readers use Redis, a miss is printed and never raised, NATS
-        is waited for at most FOLLOW_S, and a miss leaves NATS out for PAUSE_S. While they use NATS, a new login it
-        missed is raised; the service index and the master list never are, since both are only read from Redis. A
-        revocation calls finish instead."""
+        is waited for at most FOLLOW_S, and a miss or a wait of SLOW_S leaves NATS out for PAUSE_S. While they use NATS,
+        a new login it missed is raised; the service index and the master list never are, since both are only read from
+        Redis. A revocation calls finish instead."""
         if self._reads_copy:
             return self._follow_for_readers(key)
         if time.monotonic() < _PAUSED.get(self.bucket, 0.0):
             if self.bucket == LOGINS:
-                self._missed(key, "left out after a miss")
+                self._missed(key, "left out after a miss or a slow answer")
             return
+        since = time.monotonic()
         try:
             _within(partial(self._settle, key), FOLLOW_S)
+            if time.monotonic() - since < SLOW_S:
+                return
         except Exception as error:
-            _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
             self._missed(key, type(error).__name__)
+        _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
 
     def _settle(self, key: str) -> None:
         settle(self.authority, self._copy(), key)
