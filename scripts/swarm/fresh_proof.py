@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import hash_pages
 from scripts.swarm.store import ROOT
@@ -93,11 +93,39 @@ def _hold_expiry() -> bool:
     )
 
 
+def _root_slot_count() -> bool:
+    from types import SimpleNamespace
+
+    from scripts.swarm import admission_view, readiness
+    from scripts.swarm.health import focus_check
+    from scripts.swarm.store import SwarmConfig
+
+    rows = [{"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)]
+    doc = {"tasks": rows, "phases": [{"id": "p1"}], "freezes": [{"verb": "freeze", "target": "tasks/w2"}]}
+    reads: list[str] = []
+
+    def judged(slug: str, target: str) -> Any:
+        reads.append(target)
+        return focus_check.read(doc, f"focus/{target}", "", 0, slug)
+
+    view = admission_view.Narrow(
+        lambda: cast(Any, SimpleNamespace(config=lambda slug: SwarmConfig(slug, "/repo", 1, 1))),
+        SimpleNamespace(
+            tasks_where=lambda slug, **filters: rows if filters.get("pinned") else [], focus_verdicts=judged
+        ),
+        cast(Any, None),
+        claims=lambda store, slug: lambda task_id: False,
+        admitting=lambda store, slug, config, found: lambda task: True,
+    )
+    return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hold-expiry-verdict": _hold_expiry,
+    "root-slot-count-one-read": _root_slot_count,
 }
 
 
