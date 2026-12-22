@@ -1,0 +1,73 @@
+name: Carried job swarm-node-image/hive
+description: The steps of swarm-node-image.yml/hive that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      env:
+        IMAGE: ghcr.io/the-cloud-clockwork/agentihooks-hive-worker
+        WORKER: ghcr.io/the-cloud-clockwork/agentihooks-worker
+        RELEASE: ${{ github.event.release.tag_name }}
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in IMAGE WORKER RELEASE; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - name: Tag the worker release and move the release tag unless a newer release already published
+      shell: bash -e {0}
+      run: |
+        bash docker/swarm-node/release.sh "$WORKER" "$RELEASE" "$GITHUB_SHA"
+    - name: Publish the hive worker once per release version
+      shell: bash -e {0}
+      run: |
+        bash deploy/worker/release-hive.sh "$IMAGE" "$RELEASE" "$GITHUB_SHA"
+    - uses: azure/setup-helm@v4
+      with:
+        version: v3.18.6
+    - name: Package the release chart
+      shell: bash -e {0}
+      run: |
+        version="${RELEASE#v}"
+        sha256sum -c deploy/helm/agentihooks-swarm-deps.sha256
+        helm package deploy/helm/agentihooks-swarm --version "$version" --app-version "$version" --destination "$RUNNER_TEMP/chart"
+    - name: Install kind
+      shell: bash -e {0}
+      env:
+        KIND_VERSION: v0.33.0
+      run: |
+        if ! kind version; then
+          curl -fsSLo kind-linux-amd64 "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-amd64"
+          curl -fsSLo kind.sha256sum "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-amd64.sha256sum"
+          sha256sum -c kind.sha256sum
+          mv kind-linux-amd64 kind
+          sudo install -m 0755 kind /usr/local/bin/kind
+          kind version
+        fi
+        helm version --short
+        kubectl version --client
+    - name: Install the packaged release chart in kind
+      shell: bash -e {0}
+      env:
+        KIND_NODE_IMAGE: mirror.gcr.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+        CHART_DIR: ${{ runner.temp }}/chart
+      run: bash deploy/helm/agentihooks-swarm/ci/kind-published.sh "$RELEASE"
+    - name: Publish the release chart that kind installed
+      shell: bash -e {0}
+      env:
+        GHCR_TOKEN: ${{ github.token }}
+      run: |
+        version="${RELEASE#v}"
+        printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        helm push "$RUNNER_TEMP/chart/agentihooks-swarm-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"

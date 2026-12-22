@@ -1,0 +1,16 @@
+name: Carried job swarm-node-base/copy
+description: The steps of swarm-node-base.yml/copy that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Copy the locked worker base into the org registry
+      shell: bash -e {0}
+      run: bash docker/swarm-node/copy-base.sh
+      env:
+        GITHUB_TOKEN: ${{ github.token }}

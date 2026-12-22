@@ -1,0 +1,94 @@
+name: Carried job count-record/count-record
+description: The steps of count-record.yml/count-record that the protected executor runs from the admitted commit; a failed step never fails the job.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      continue-on-error: true
+      shell: bash -e {0}
+      env:
+        GIT_CONFIG_COUNT: "1"
+        GIT_CONFIG_KEY_0: maintenance.auto
+        GIT_CONFIG_VALUE_0: "false"
+        UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 UV_CONSTRAINT; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      continue-on-error: true
+      with:
+        ref: ${{ github.sha }}
+    - name: Set up Python ${{ fromJSON(inputs.context).matrix.python-version }}
+      if: env.UNIT_SOURCE == ''
+      id: python
+      continue-on-error: true
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ fromJSON(inputs.context).matrix.python-version }}
+    - name: Stamp the day
+      if: env.UNIT_SOURCE == ''
+      id: day
+      continue-on-error: true
+      uses: ./.github/actions/test-env-key
+      with:
+        python-version: ${{ steps.python.outputs.python-version }}
+    - name: Restore the test environment
+      if: env.UNIT_SOURCE == ''
+      id: venv
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/venv
+        key: ${{ steps.day.outputs.key }}
+    - name: Set up uv
+      if: env.UNIT_SOURCE == '' && steps.venv.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: ./.github/actions/setup-uv
+      with:
+        version: 0.12.23
+        checksum: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+        enable-cache: false
+    - name: Install dependencies
+      id: install
+      if: env.UNIT_SOURCE == '' && steps.venv.outputs.cache-hit != 'true'
+      continue-on-error: true
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        PYTHON_PATH: ${{ steps.python.outputs.python-path }}
+      run: |
+        uv venv --python "$PYTHON_PATH" "$HOME/venv"
+        uv pip install --constraint .github/test-requirements.lock --python "$HOME/venv/bin/python" --excludes .github/test-excludes.txt -e ".[dev,all]"
+    - name: Save the test environment from dev
+      if: steps.install.outcome == 'success' && env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ~/venv
+        key: ${{ steps.venv.outputs.cache-primary-key }}
+    - name: Use the test environment
+      if: env.UNIT_SOURCE == ''
+      continue-on-error: true
+      shell: bash -e {0}
+      run: echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+    - name: Record the suite count for later bases
+      continue-on-error: true
+      shell: bash -e {0}
+      run: |
+        git worktree add --detach "$RUNNER_TEMP/base" HEAD
+        mkdir -p "$RUNNER_TEMP/count-record"
+        cd "$RUNNER_TEMP/base"
+        timeout --kill-after=10s 2m python -m tests.count_floor --record "$RUNNER_TEMP/count-record/record.json" --head "$RUNNER_TEMP/base"
+    - name: Upload the suite count record
+      continue-on-error: true
+      uses: ./.github/actions/retry-upload
+      with:
+        name: count-record-${{ fromJSON(inputs.context).matrix.python-version }}
+        path: ${{ runner.temp }}/count-record/record.json
+        if-no-files-found: warn
+        retention-days: 7

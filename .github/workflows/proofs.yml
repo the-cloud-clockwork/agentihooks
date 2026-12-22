@@ -57,78 +57,18 @@ jobs:
   mutation-stats:
     if: inputs.proof == 'mutation-stats'
     name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 26
     strategy:
       fail-fast: false
       matrix:
         include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
-    env:
-      PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
-      MUTATION_PROFILE_CPU: ${{ inputs.stats_pairs && '0' || '1' }}
-      MUTATION_STATS_VARIANT: ${{ matrix.mode }}
-      MUTATION_STATS_BASE: ${{ inputs.base }}
-      PYTHONNOUSERSITE: '1'
-      PYTHONUNBUFFERED: '1'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Set up uv
-        uses: ./.github/actions/setup-uv
-        with:
-          version: '0.12.23'
-          enable-cache: false
-      - name: Install dependencies
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-          BAKED_VENV: /opt/agentihooks-venv
-          WHEELHOUSE: /opt/wheelhouse
-        run: |
-          editable="$RUNNER_TEMP/editable"
-          mkdir -p "$editable"
-          if [[ -x "$BAKED_VENV/bin/python" ]] \
-            && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
-            && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
-            && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
-            echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
-          else
-            uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
-          fi
-      - name: Install the pinned nats server for the bus backend tests
-        timeout-minutes: 5
-        uses: ./.github/actions/nats-server
-      - name: Select the measured workflow setup implementation
-        run: |
-          setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
-          revision=$(git rev-parse HEAD)
-          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
-          if [[ "$MUTATION_STATS_VARIANT" == before ]] && git diff --quiet "$revision" HEAD -- "${setup[@]}"; then
-            echo "::error::Before leg setup files at $revision match HEAD; the pair would measure no change."
-            exit 1
-          fi
-          echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
-          for path in "${setup[@]}"; do
-            git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
-            git show "$revision:$path" > "$path"
-          done
-      - name: Collect one stats part for every mutation shard
-        run: |
-          python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
-          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
-          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
-      - name: Upload statistics timing and semantic evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
-          path: ${{ env.PROOF_REPORT_DIR }}
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/mutation-stats", "minutes": 26, "matrix": ${{ toJSON(matrix) }}, "pairs": ${{ toJSON(inputs.stats_pairs) }}, "base": ${{ toJSON(inputs.base) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   queue-evidence:
     if: inputs.proof == 'queue-evidence'
@@ -188,208 +128,36 @@ jobs:
   queue-evidence-verify:
     if: always() && inputs.proof == 'queue-evidence'
     needs: queue-evidence
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: killed-queue-leg
-          path: evidence
-      - name: Verify completed records and every process snapshot survived
-        env:
-          LEG_RESULT: ${{ needs.queue-evidence.result }}
-        run: |
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          root = Path('evidence')
-          assert os.environ['LEG_RESULT'] == 'failure'
-          rows = [json.loads(line) for line in (root / 'cpu.jsonl').read_text().splitlines()]
-          assert len(rows) == 1 and rows[0]['nodeid'].endswith('::test_completed')
-          assert rows[0]['seconds'] >= 0.05 and rows[0]['cpu_seconds'] >= 0.05
-          assert not (root / 'cpu.json').exists()
-          snapshots = [json.loads(path.read_text()) for path in (root / 'leg-evidence').glob('snapshot-*.json')]
-          assert {row['role'] for row in snapshots} == {'controller', 'gw0', 'gw1'}
-          clock = json.loads((root / 'step-clock.json').read_text())
-          assert {row['deadline'] for row in snapshots} == {clock['deadline']}
-          for row in snapshots:
-              assert row['captured_at'] - row['elapsed'] >= clock['started'] + 70
-              assert clock['deadline'] <= row['captured_at'] < clock['started'] + 720
-              assert {'cpu.stat', 'cpu.pressure', 'memory.pressure', 'io.pressure'} <= row['cgroup'].keys()
-              stack = (root / 'leg-evidence' / ('stacks-' + str(row['pid']) + '.txt')).read_text()
-              assert 'Thread' in stack or 'thread' in stack
-          print('After seventy seconds of setup, timeout retained one completed record, controller and two worker stacks, and cgroup counters before the step kill.')
-          PY
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/queue-evidence-verify", "minutes": 120, "result": ${{ toJSON(needs.queue-evidence.result) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   operations-receipts:
     if: inputs.proof == 'operations-receipts'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env:
-      RECEIPT_STATS_BASE: ${{ inputs.base }}
-      RECEIPT_STATS_TESTS: ${{ inputs.tests || 'tests/swarm_ledger/receipt_probe.py' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: head
-          fetch-depth: 0
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
-          path: base
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Set up uv
-        uses: ./head/.github/actions/setup-uv
-        with:
-          version: '0.12.23'
-          enable-cache: false
-      - name: Install shared dependencies
-        working-directory: head
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
-      - name: Observe base receipt request times
-        working-directory: base
-        run: |
-          cp ../head/tests/swarm_ledger/receipt_probe.py tests/swarm_ledger/receipt_probe.py
-          python -m pytest tests/swarm_ledger/receipt_probe.py -n 0 -s --tb=short
-      - name: Observe head receipt request times on the same runner
-        if: always()
-        working-directory: head
-        run: python -m pytest tests/swarm_ledger/receipt_probe.py -n 0 -s --tb=short
-      - name: Observe instrumented base receipts
-        if: always()
-        working-directory: base
-        run: |
-          cp ../head/tests/swarm_ledger/receipt_stats_probe.py tests/swarm_ledger/receipt_stats_probe.py
-          cp -a ../head/scripts/ci_mutation/. scripts/ci_mutation/
-          python -m tests.swarm_ledger.receipt_stats_probe
-      - name: Observe instrumented head receipts
-        if: always()
-        working-directory: head
-        run: python -m tests.swarm_ledger.receipt_stats_probe
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/operations-receipts", "minutes": 15, "base": ${{ toJSON(inputs.base) }}, "tests": ${{ toJSON(inputs.tests) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   operations-cpu:
     if: inputs.proof == 'operations-cpu'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: head
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
-          path: base
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Set up uv
-        uses: ./head/.github/actions/setup-uv
-        with:
-          version: '0.12.23'
-          enable-cache: false
-      - name: Install dependencies shared by both revisions
-        working-directory: head
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
-      - name: Replay base on the shared runner
-        working-directory: base
-        env:
-          OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-base.json
-          PYTHONUNBUFFERED: '1'
-        run: |
-          cp ../head/tests/swarm_ledger/operations_cpu_replay.py tests/swarm_ledger/operations_cpu_replay.py
-          cp ../head/tests/swarm_ledger/operations_relay.py tests/swarm_ledger/operations_relay.py
-          cp ../head/tests/swarm_ledger/operations_corpus.json.gz tests/swarm_ledger/operations_corpus.json.gz
-          python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
-      - name: Replay head on the same runner
-        working-directory: head
-        env:
-          OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-head.json
-          PYTHONUNBUFFERED: '1'
-        run: |
-          python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
-      - name: Plant dropped stream updates and retained memory
-        if: always()
-        run: |
-          cp -a head fault
-          python - <<'PY'
-          from pathlib import Path
-          path = Path('fault/scripts/swarm_ledger/events/patch.py')
-          source = path.read_text()
-          needle = 'if type(a) is not type(b) or a != b:\n        return False'
-          assert source.count(needle) == 1
-          path.write_text(source.replace(needle, 'if True:\n        return True'))
-          path = Path('fault/tests/swarm_ledger/operations_cpu_replay.py')
-          source = path.read_text()
-          needle = 'memory_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss'
-          assert source.count(needle) == 1
-          path.write_text(source.replace(needle, needle + '\n    memory_fault = bytearray(b"x") * (128 * 1024 * 1024)'))
-          PY
-      - name: Replay the dropped stream control
-        if: always()
-        working-directory: fault
-        env:
-          OPERATIONS_CPU_REPORT: ${{ github.workspace }}/operations-fault.json
-          PYTHONUNBUFFERED: '1'
-        run: python -m pytest tests/swarm_ledger/operations_cpu_replay.py -n 0 --tb=short
-      - name: Compare acceptance, revision and persistence on the same corpus
-        if: always()
-        working-directory: ${{ github.workspace }}
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          base = json.loads(Path('operations-base.json').read_text())
-          head = json.loads(Path('operations-head.json').read_text())
-          fault = json.loads(Path('operations-fault.json').read_text())
-          assert base['source'] == head['source']
-          assert base['outputs'] == head['outputs'], 'Operation or persisted-state outcomes changed'
-          assert head['outputs'] != fault['outputs'], 'Dropped stream update escaped the comparison'
-          assert fault['peak_rss_kib_after_replay'] > base['peak_rss_kib_after_replay'] * 1.1, 'Retained memory escaped the bound'
-          fault_growth = fault['peak_rss_kib_after_replay'] - fault['peak_rss_kib_before_replay']
-          base_growth = base['peak_rss_kib_after_replay'] - base['peak_rss_kib_before_replay']
-          assert fault_growth > max(base_growth, 1) * 1.1, 'Retained replay memory escaped the growth bound'
-          accepted = sum(1 for output in head['outputs'] if output['reply'].get('applied'))
-          assert accepted, 'No operation in the corpus was accepted'
-          def p95(values):
-              ordered = sorted(values)
-              return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
-          print(json.dumps({
-              'accepted': accepted,
-              'base_cpu_seconds_p95': p95(base['cpu_seconds']),
-              'head_cpu_seconds_p95': p95(head['cpu_seconds']),
-              'requests': head['requests'],
-              'base_cpu_seconds_per_request': base['mean_cpu_seconds'],
-              'head_cpu_seconds_per_request': head['mean_cpu_seconds'],
-              'ratio': head['mean_cpu_seconds'] / base['mean_cpu_seconds'],
-              'base_peak_rss_kib': base['peak_rss_kib_after_replay'],
-              'head_peak_rss_kib': head['peak_rss_kib_after_replay'],
-              'operation_mix': head['source']['operation_mix'],
-          }, indent=2))
-          assert head['mean_cpu_seconds'] <= base['mean_cpu_seconds'] / 2
-          assert head['peak_rss_kib_after_replay'] <= base['peak_rss_kib_after_replay'] * 1.1
-          growth = {
-              side: run['peak_rss_kib_after_replay'] - run['peak_rss_kib_before_replay']
-              for side, run in (('base', base), ('head', head))
-          }
-          print(json.dumps({'peak_rss_growth_kib': growth}))
-          assert growth['head'] <= max(growth['base'], 1) * 1.1, 'Replay memory growth exceeded base by more than ten percent'
-          PY
-      - name: Retain the CPU profile and every outcome
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: operations-cpu
-          path: operations-*.json
-          if-no-files-found: error
-          retention-days: 7
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/operations-cpu", "minutes": 20, "base": ${{ toJSON(inputs.base) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   executor-recipes:
     if: inputs.proof == 'executor-recipes'
@@ -429,49 +197,14 @@ jobs:
 
   tests-plan:
     if: inputs.proof == 'tests'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env:
-      TEST_PATHS: ${{ inputs.tests }}
-      EXISTING_ONLY: ${{ inputs.existing_only }}
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      paths: ${{ steps.plan.outputs.paths }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - &require-test-paths
-        name: Require explicit test paths
-        run: |
-          [[ "$TEST_PATHS" != *$'\n'* ]] || { echo '::error::Give every test path on one line.'; exit 1; }
-          read -r -a paths <<< "$TEST_PATHS"
-          [[ ${#paths[@]} -gt 0 ]] || { echo '::error::Choose explicit test paths under tests/.'; exit 1; }
-          missing=false
-          selected=()
-          annotation=error
-          [[ "${EXISTING_ONLY:-false}" != true ]] || annotation=warning
-          for path in "${paths[@]}"; do
-            [[ "$path" == tests/* && "$path" != *..* ]] || { echo '::error::Every test path must be under tests/.'; exit 1; }
-            if [[ -e "${path%%::*}" ]]; then
-              selected+=("$path")
-            else
-              echo "::$annotation::Test path ${path%%::*} does not exist."
-              missing=true
-            fi
-          done
-          [[ "$missing" == false || "${EXISTING_ONLY:-false}" == true ]] || exit 1
-          [[ ${#selected[@]} -gt 0 ]] || { echo '::error::No requested test paths exist.'; exit 1; }
-          if [[ "${EXISTING_ONLY:-false}" == true ]]; then
-            echo "TEST_PATHS=${selected[*]}" >> "$GITHUB_ENV"
-          fi
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Split the requested tests into legs by recorded durations
-        id: plan
-        run: python -m scripts.ci_proof_legs plan
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/tests-plan", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "existing": ${{ toJSON(inputs.existing_only) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   tests-leg:
     name: tests leg ${{ matrix.leg }}
@@ -480,179 +213,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.tests-plan.outputs.matrix) }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env: &focused-tests-env
-      PROOF_FETCH_DEPTH: ${{ inputs.full_history && '0' || '1' }}
-      TEST_PATHS: ${{ matrix.paths || inputs.tests }}
-      TEST_LEG: ${{ matrix.leg }}
-      EXISTING_ONLY: ${{ inputs.existing_only }}
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
-      PYTHONNOUSERSITE: '1'
-      UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
-    steps: &focused-tests-steps
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: ${{ env.PROOF_FETCH_DEPTH }}
-
-      - *require-test-paths
-
-      - name: Fetch the history selected tests read
-        env:
-          FULL_HISTORY: ${{ inputs.full_history }}
-          HISTORY_READS: '"git",\s*"(show|merge-base|log|rev-list|cat-file|blame)"'
-        run: |
-          read -r -a paths <<< "$TEST_PATHS"
-          shallow=$(git rev-parse --is-shallow-repository)
-          echo "Checkout history: shallow=$shallow, full_history=$FULL_HISTORY"
-          [[ "$shallow" == true ]] || exit 0
-          readers=$(grep -rlIzE "$HISTORY_READS" "${paths[@]%%::*}") || [[ $? == 1 ]]
-          if [[ -z "$readers" ]]; then
-            echo '::notice title=Shallow checkout::No selected test reads git history; dispatch with -f full_history=true when one reads older commits or origin/dev.'
-            exit 0
-          fi
-          echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
-          git fetch --no-tags --unshallow origin '+refs/heads/*:refs/remotes/origin/*'
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Set up uv
-        uses: ./.github/actions/setup-uv
-        with:
-          version: '0.12.23'
-          checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
-          enable-cache: false
-
-      - name: Install dependencies
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-          BAKED_VENV: /opt/agentihooks-venv
-          WHEELHOUSE: /opt/wheelhouse
-        run: |
-          editable="$RUNNER_TEMP/editable"
-          mkdir -p "$editable"
-          if [[ -x "$BAKED_VENV/bin/python" ]] \
-            && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
-            && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
-            && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
-            echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
-            echo "::notice title=Baked venv hit::The runner venv served the install offline"
-          else
-            echo "::warning title=Baked venv miss::The runner venv cannot serve the install; fetching from PyPI"
-            uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
-          fi
-
-      - name: Install the pinned nats server for the bus backend tests
-        timeout-minutes: 3
-        uses: ./.github/actions/nats-server
-
-      - name: Install the browser that page tests drive
-        if: inputs.browser && runner.environment != 'self-hosted'
-        timeout-minutes: 6
-        uses: ./.github/actions/browser-cache
-
-      - name: Verify the baked browser without downloading
-        if: runner.environment == 'self-hosted'
-        timeout-minutes: 1
-        run: bash .github/actions/browser-cache/use-image.sh
-
-      - name: Verify the same Playwright package and browser in an isolated home
-        if: inputs.browser || runner.environment == 'self-hosted'
-        timeout-minutes: 1
-        run: |
-          proof_home=$(mktemp -d "$RUNNER_TEMP/proof-browser.XXXXXX")
-          package=$(python -c 'import playwright; print(playwright.__file__)')
-          isolated_package=$(HOME="$proof_home" python -c 'import playwright; print(playwright.__file__)')
-          [[ "$package" == "$isolated_package" ]] || { echo '::error::Isolated proof HOME imports a different Playwright package.'; exit 1; }
-          HOME="$proof_home" timeout --kill-after=5s 30s bash .github/actions/browser-cache/verify.sh
-
-      - name: Run selected tests
-        env:
-          PYTHONUNBUFFERED: '1'
-          PROOF_REPORT_DIR: ${{ runner.temp }}/proof-reports
-        run: |
-          set -o pipefail
-          read -r -a paths <<< "$TEST_PATHS"
-          log="$RUNNER_TEMP/focused-proof.log"
-          status=0
-          workers=$(python -m scripts.ci_cpu_quota)
-          python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
-          python -m scripts.ci_proof_outcome "$log" || status=1
-          exit "$status"
-
-      - name: Retain nested proof reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.leg && format('proof-reports-leg-{0}', matrix.leg) || 'proof-reports' }}
-          path: ${{ runner.temp }}/proof-reports
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Retain focused browser screenshots
-        if: always() && inputs.browser
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.leg && format('focused-browser-screenshots-leg-{0}', matrix.leg) || 'focused-browser-screenshots' }}
-          path: test-results/*.png
-          if-no-files-found: ignore
-          retention-days: 7
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   tests:
     if: ${{ !cancelled() && inputs.proof == 'tests' }}
     needs: [tests-plan, tests-leg]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Download every leg's reports and case record
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: proof-reports-leg-*
-          path: ${{ runner.temp }}/proof-reports
-          merge-multiple: true
-
-      - name: Require every leg to run its planned paths and every case it collected
-        env:
-          PLAN_RESULT: ${{ needs.tests-plan.result }}
-          LEGS_RESULT: ${{ needs.tests-leg.result }}
-          MATRIX: ${{ needs.tests-plan.outputs.matrix }}
-          REQUESTED: ${{ needs.tests-plan.outputs.paths }}
-        run: python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"
-
-      - name: Retain nested proof reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: proof-reports
-          path: ${{ runner.temp }}/proof-reports
-          if-no-files-found: ignore
-          retention-days: 7
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/tests", "minutes": 15, "plan": ${{ toJSON(needs.tests-plan.result) }}, "legs": ${{ toJSON(needs.tests-leg.result) }}, "matrix": ${{ toJSON(needs.tests-plan.outputs.matrix) }}, "paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   tests-docker:
     if: inputs.proof == 'tests-docker'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env: *focused-tests-env
-    steps: *focused-tests-steps
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   coverage-carry:
     if: inputs.proof == 'coverage-carry'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env:
-      PROOF_FETCH_DEPTH: '0'
-      TEST_PATHS: tests/coverage_carry_replay.py
-      EXISTING_ONLY: ${{ inputs.existing_only }}
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
-      PYTHONNOUSERSITE: '1'
-      UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
-      GH_TOKEN: ${{ github.token }}
-    steps: *focused-tests-steps
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "tests/coverage_carry_replay.py", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": true, "browser": ${{ toJSON(inputs.browser) }}, "replay": true}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
