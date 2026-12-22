@@ -566,7 +566,6 @@ def test_a_write_cannot_empty_a_verdict_bucket_through_a_rollup(url: str, tmp_pa
 
 
 @pytest.mark.feature("lab-verdict-bus")
-@pytest.mark.feature("lab-verdict-bus")
 def test_a_missing_bucket_stops_the_lab_at_its_start(url: str, tmp_path: Path) -> None:
     from nats.js.errors import NotFoundError
 
