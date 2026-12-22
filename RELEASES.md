@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1560 · 2026-12-22
+
+### 2026-12-22 · 538839d0d9e6 · direct commit · @Nestor Colt
+
+**Reopen a quick seat's closed pane, and hand off without Redis outside a swarm**
+
+This change fixes two related reliability issues: when a quick seat's pane had been closed, the system now reopens it instead of failing, ensuring sessions stay usable even after unexpected closures. It also updates the hand-off logic so that it no longer requires Redis unless actually running in a swarm setup, removing an unnecessary dependency for single-node deployments. Together these fixes make seat handling and session hand-offs more resilient and simplify operation for non-swarm environments, reducing avoidable errors and infrastructure requirements.
+
+### 2026-12-22 · 5b79f8e46a4f · direct commit · @Nestor Colt
+
+**Let the controller's and the ledger's NATS logins use the records of the swarm's Redis keys**
+
+This change updates how the controller and ledger authenticate with NATS by having them pull their login credentials from records stored in the swarm's Redis keys instead of relying on separate, static configuration. This matters because it centralizes credential management, keeps logins in sync automatically as the swarm's Redis state changes, reduces the risk of mismatched or stale credentials across services, and simplifies future maintenance by making Redis the single source of truth for NATS access.
+
+### 2026-12-22 · 5e0f70ec5c16 · direct commit · @Nestor Colt
+
+**Write a lab grade anew when a save changes more than 900 of its fields**
+
+This change updates how lab grades are saved: when an update touches more than 900 fields at once, the system now writes a brand-new grade record instead of patching the existing one. This avoids database errors or performance issues that occur when trying to update an excessive number of fields in a single operation, while still preserving grade history accurately. It makes large bulk grade edits more reliable without changing behavior for typical, smaller updates.
+
+### 2026-12-22 · 4b8f8dc0f326 · direct commit · @Nestor Colt
+
+**Drop, retire and retain the lab's jobs 400 a transaction**
+
+This change updates how we handle the lab's "jobs 400" records by processing drops, retirements, and retentions all within a single transaction instead of separate operations. Wrapping these steps together ensures the database stays consistent if something fails partway through, preventing orphaned or mismatched records between the drop, retire, and retain actions. It also reduces the risk of partial updates during concurrent access, making the job lifecycle management more reliable and easier to reason about going forward.
+
 ## v2.17.1559 · 2026-12-22
 
 ### 2026-12-22 · e236ffecdd6a · direct commit · @Nestor Colt
