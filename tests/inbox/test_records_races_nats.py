@@ -122,12 +122,11 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
     swept: list[int] = []
 
     def slept(step: Any) -> dict[str, Record]:
-        if moment == "after the check":
-            found = firsts(step)
+        found = firsts(step) if moment == "after the check" else None
         if not swept:
             swept.append(0)
             swept[0] = record_store.sweep(records)
-        return found if moment == "after the check" else firsts(step)
+        return firsts(step) if found is None else found
 
     monkeypatch.setattr(records, "_firsts", slept)
     value = {f"f{number}": f"{number}" for number in range(600)}

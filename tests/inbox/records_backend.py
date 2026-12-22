@@ -5,6 +5,7 @@ The records live at AGENTIHOOKS_TEST_RECORDS_URL; no key may be left in a fake R
 
 import itertools
 import os
+import time
 import weakref
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,9 +31,11 @@ def _bus(url: str) -> Any:
 
 @pytest.fixture(autouse=True)
 def records_client() -> Iterator[None]:
-    """Its own patches, because a test may undo the ones pytest shares with it."""
+    """Its own patches, because a test may undo the ones pytest shares with it. A test that moves time.time moves the
+    clock of the records with it."""
     import fakeredis
 
+    from scripts.inbox import records
     from scripts.inbox.record_bell import Bell
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, StorePipeline
     from scripts.inbox.record_layout import HEADS
@@ -71,6 +74,8 @@ def records_client() -> Iterator[None]:
         patch.setattr(fakeredis, "FakeRedis", fake)
         patch.setattr(fakeredis, "FakeStrictRedis", fake)
         patch.setattr(StorePipeline, "command_stack", property(stack), raising=False)
+        patch.setattr(records, "boot_s", lambda: time.time())
+        patch.setattr(records, "CLOCK_S", float("inf"))
         patch.setattr(Bell, "connection", property(lambda bell: bell if bell.subscribed else None), raising=False)
         yield
     stored = 0
