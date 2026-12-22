@@ -9,7 +9,15 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import admission_view, claim_hold, lab_capacity, readiness, release_wait
+from scripts.swarm import (
+    admission_view,
+    change_class,
+    claim_hold,
+    delivery_week,
+    lab_capacity,
+    readiness,
+    release_wait,
+)
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import resources
@@ -244,6 +252,26 @@ def test_the_withdrawal_asks_the_ledger_claim_gate_once_the_local_checks_pass(na
     assert admission_view.withdrawal(event, view) == "a focus elsewhere holds it"
     assert admission_view.withdrawal(event, view) == "a focus elsewhere holds it"
     assert narrow.ledger.judged == ["tasks/t8"]
+
+
+@pytest.mark.feature("hub-admission-ordered-feature")
+@pytest.mark.parametrize("ordered", [True, False])
+def test_the_feature_hold_follows_the_order_mark_of_the_tasks_phase(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ordered: bool
+) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda: False)
+    phases = {phase["id"]: phase for phase in narrow.found["phases"]}
+    phases["p1"]["done"] = True
+    if ordered:
+        phases["p2"]["ordered"] = {"at": 1, "by": "master@h-1", "quote": "build it"}
+    feature = {"phase": "p2", "territory": ["scripts/swarm/"]}
+    narrow.found["tasks"] += [task("f1", **feature), task("f2", workstation=True, **feature)]
+    event = SimpleNamespace(key="f1", version=0, data={"lane": "eng"})
+
+    refused = admission_view.withdrawal(event, narrow.view.task(SLUG, "f1", marks()[1]))
+
+    assert refused == ("" if ordered else change_class.RESTRICTED.format(floor=delivery_week.FLOOR))
+    assert narrow.view.waiting(SLUG, lambda: []) == int(ordered)
 
 
 @pytest.mark.feature("hub-admission-narrow-read")
