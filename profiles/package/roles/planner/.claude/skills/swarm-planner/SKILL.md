@@ -118,8 +118,8 @@ stays held from claims until it turns planned or skipped:
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
    add`. The check is a registered fresh session check: `delivery-week-median`,
    `feature-restriction`, `fresh-receipt-rule`, `hold-expiry-verdict` or
-   `root-slot-count-one-read`. A
-   feature takes `--change feature`, a diagnostic `--change diagnostic`.
+   `root-slot-count-one-gate-read`. A feature takes
+   `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind ops --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.
