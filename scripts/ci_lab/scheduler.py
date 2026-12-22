@@ -64,6 +64,7 @@ from scripts.ci_lab import (
     shadow_report,
     stale_heads,
     static_exclusions,
+    verdict_bus,
 )
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
@@ -72,6 +73,7 @@ from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchai
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
+from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, MISSING_MANIFEST, PASSED, UNGRADED, UNSTORED, missing_manifests
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
@@ -449,17 +451,6 @@ class Relaying(Protocol):
     def tick(self) -> list[str]:
         """Relay what the closed grades answer and return the actions taken."""
         ...
-
-
-def no_merges(repo: str, number: int, head: str) -> tuple[str, str] | None:
-    """The merges port of a scheduler built without one: every pull request grades its bare head, as before this
-    port existed."""
-    return None
-
-
-def unasked(repo: str, number: int, head: str) -> None:
-    """The ask ahead port of a scheduler built without one: no test merge is asked for before a head's quiet window
-    ends."""
 
 
 @dataclass(frozen=True)
@@ -1408,9 +1399,11 @@ class Scheduler:
                 try:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
-                except (FetchPending, merges.MergePending) as error:
+                except (FetchPending, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
                     self.client.hset(WAITING, name, raw)
                     actions.append(f"holding {request.head}: {error}")
+                    if isinstance(error, verdict_bus.VerdictsUnreachable):
+                        break
                 except FetchUnanswered as error:
                     fetches = held.get("unanswered", 0) + 1
                     if fetches < UNANSWERED_FETCHES:
@@ -1651,7 +1644,7 @@ class Scheduler:
         across passes and restarts."""
         try:
             return [self._start(request, state.lane, state.ref, now_ms, name="", tries=state.unmerged)]
-        except (FetchPending, FetchUnanswered, merges.MergePending) as error:
+        except (FetchPending, FetchUnanswered, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
             return [f"holding the required-frame regrade of {state.head}: {error}"]
         except (Unmerged, merges.MergeRefused) as error:
             state.unmerged += 1
@@ -1675,6 +1668,8 @@ class Scheduler:
             return self._retire(request, now_ms)
         request, fallback = self._merge_resolution(request, tries)
         plan = self.ports.expander.expand(request)
+        placed = [unit for units in plan.gates.values() for unit in units]
+        verdicts = self.store.reader(placed, bypass_negative=request.bypass_negative)
         self.client.hdel(WAITING, name)
         inputs = GradeInputs(
             request.repo, request.head, request.base, CLASSES[request.tier], plan.grader, request.graded_commit
@@ -1721,7 +1716,7 @@ class Scheduler:
                 state.gates[gate] = list(source.gates[gate])
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
-            state.gates[gate] = [self._place(state, unit, request.bypass_negative, carried, misses) for unit in units]
+            state.gates[gate] = [self._place(state, unit, verdicts, carried, misses) for unit in units]
         keep_manifests(self.objects, misses)
         self.save(state)
         self.client.hset(ORIGINS, run, _origin(state.tier, state.repo, state.head, state.ref))
@@ -1806,14 +1801,14 @@ class Scheduler:
         self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
         merged_retirement.register(self, run, lane)
 
-    def _place(self, state: State, unit: Unit, bypass: bool, carried: Mapping[str, str], misses: list[Unit]) -> str:
+    def _place(self, state: State, unit: Unit, read: Verdicts, carried: Mapping[str, str], misses: list[Unit]) -> str:
         """Answer a unit from the store, a carried job or a new job held for the budget, counting the store lookup, and
         return its ref."""
         ref = f"{unit.kind}:{unit.key}"
         if ref in state.units:
             return ref
         slot = Slot(unit.kind, unit.key, list(unit.members), manifest_digest=unit.manifest_digest)
-        verdict = self.store.get(unit.kind, unit.key, bypass_negative=bypass)
+        verdict = read(unit.kind, unit.key)
         lookup = contract.CACHE_MISSES_TOTAL if verdict is None else contract.CACHE_HITS_TOTAL
         self.registry.inc(lookup, 1.0, {"cache": caches.VERDICT})
         if verdict is not None:
@@ -2309,6 +2304,7 @@ class MirrorExpander:
         lab: Lab | None = None,
         auth: Callable[[str], Token] | None = None,
     ) -> None:
+        self.reader: Callable[[Sequence[Unit]], Verdicts] | None = None
         self.auth = auth
         self.node = node
         self.root = root
@@ -2614,7 +2610,8 @@ class MirrorExpander:
         if request.tier != Priority.QUEUE:
             return suite
         group = self._group(mirror, request)
-        cached = {test for unit in suite if self.verdicts(unit.kind, unit.key) is not None for test in unit.members}
+        verdicts = self.verdicts if self.reader is None else self.reader(suite)
+        cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
         limit = interaction.entry_limit(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)
@@ -2802,9 +2799,9 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
             credentials[repo] = GitHubAppAuth(f"github.com/{_slug(repo)}", permissions={"contents": "read"})
         return credentials[repo]
 
-    expander = MirrorExpander(
-        node, root, toolchain, StoredManifests(objects), Store(client, objects).get, lab(environ), auth=auth
-    )
+    store = verdict_bus.opened(environ, client, objects)
+    expander = MirrorExpander(node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth)
+    expander.reader = store.reader
     checks: dict[str, Poster] = {}
 
     def poster(repo: str) -> Poster:
@@ -2833,6 +2830,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
     scheduler = Scheduler(client, objects, ports, settings)
+    scheduler.store = store
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
@@ -2849,8 +2847,8 @@ def serve(
     sleep: Callable[[float], None],
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
-    action of both; a Redis error ends only its pass, which prints one line naming the pass and the error, and the next
-    pass runs on schedule; return 0."""
+    action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
+    error, and the next pass runs on schedule; return 0."""
     from redis import RedisError
 
     done = 0
@@ -2862,6 +2860,8 @@ def serve(
                 print(action, flush=True)
         except RedisError as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
+        except verdict_bus.VerdictsUnreachable as error:
+            print(f"pass {done + 1} skipped: {error}", flush=True)
         done += 1
         sleep(interval_s)
     return 0
