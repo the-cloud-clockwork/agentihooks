@@ -18,7 +18,6 @@ LOADER = "the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@dev
 POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch")
 # The only org shared workflow known to place its job on the runner named by its runs_on input.
 SHARED = "the-cloud-clockwork/.github/.github/workflows/semgrep-reusable.yml@main"
-HOSTED_SHARED = frozenset({"the-cloud-clockwork/agentihooks/.github/workflows/docs-sanity.yml@main"})
 QUEUE_POOLS = {"anton-oss": "anton-oss-queue"}
 DOCKER_POOLS = {"anton-oss-batch": "anton-oss"}
 DOCKER_OUTPUT = "needs.mutation-plan.outputs.docker"
@@ -324,15 +323,8 @@ def _remote(uses: str) -> str:
     return f"{parts[0].lower()}/{parts[1].lower()}/{parts[2]}"
 
 
-def _hosted_shared(uses: str) -> bool:
-    """Match a hosted only shared workflow, owner and repository without case, path and ref exactly."""
-    return _remote(uses) in HOSTED_SHARED
-
-
 def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
     uses = job.get("uses")
-    if isinstance(uses, str) and _hosted_shared(uses):
-        return True
     if uses:
         return _remote(uses) == SHARED and _hosted((job.get("with") or cast(dict[Any, Any], {})).get("runs_on"))
     runner = job.get("runs-on")

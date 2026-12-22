@@ -13208,17 +13208,6 @@
       ]
     },
     {
-      "id": "runner-trust-hosted-only-docs-sanity",
-      "origin": "inventory",
-      "behaviour": "The runner trust gate admits a job that calls the hosted only agentihooks docs-sanity reusable workflow at its exact owner, repository, path and ref with no runner input required, including under a pull_request_target event, while a lookalike call with a different ref, path, owner, or case anywhere but the ref itself is still red.",
-      "seam": "scripts.ci_runner_trust._hosted_shared and _trusted_runner through check",
-      "tests": [
-        "tests/test_ci_runner_trust.py::test_hosted_only_docs_sanity_call_passes_without_a_runner_input",
-        "tests/test_ci_runner_trust.py::test_hosted_only_docs_sanity_call_follows_hosted_policy_under_a_target_event",
-        "tests/test_ci_runner_trust.py::test_docs_sanity_lookalike_calls_are_red"
-      ]
-    },
-    {
       "id": "mutation-replan-all-killed-plan",
       "origin": "inventory",
       "behaviour": "The mutation replan's budget_overrun check passes a plan the probe killed whole, whose slowest shard needs zero worker seconds, even when the budget left after setup time is negative, instead of flagging it as overrunning a negative shard capacity.",
