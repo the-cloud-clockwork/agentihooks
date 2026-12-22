@@ -9,7 +9,7 @@ from redis import Redis
 from redis.client import Pipeline
 from redis.exceptions import RedisError, WatchError
 
-from scripts.swarm import lease
+from scripts.swarm import held_key, lease
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2 import contracts
 from scripts.swarm_v2.auth_context import IDENTIFIER, GrantRefused, LaunchAuthority, Registration
@@ -19,7 +19,6 @@ from scripts.swarm_v2.runtime.operations import SPAWN, OperationJournal, digest
 DEFAULT_LEASE_MS = 240_000
 HEARTBEAT_LOCK_MS = 5_000
 BEARER = "Bearer "
-RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
 WRITE_ATTEMPTS = 5
 REGISTER = "/v2/executions/register"
 HEARTBEAT = re.compile(r"/v2/executions/([^/]+)/heartbeat")
@@ -136,7 +135,7 @@ class ExecutionsAPI:
             yield
         finally:
             with suppress(RedisError):
-                self.store.redis.eval(RELEASE, 1, key, holder)
+                held_key.drop(self.store.redis, key, holder)
 
     def _bind(self, registration: Registration, authority: dict) -> None:
         agent = self.store.execution(self.slug, registration.execution_id)

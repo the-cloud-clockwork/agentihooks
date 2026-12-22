@@ -1,0 +1,11 @@
+{
+  "id": "held-keys-on-records",
+  "origin": "inventory",
+  "behaviour": "The controller replica lock and the heartbeat lock are taken, renewed and dropped only by their holder, and one of several racing holders gets a free one, whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.swarm.held_key.take and drop, used by ReplicaLock and ExecutionsAPI, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_held_key_nats.py::test_only_the_holder_renews_and_drops_a_held_key",
+    "tests/swarm/test_held_key_nats.py::test_one_of_several_racing_holders_takes_the_key",
+    "tests/swarm/test_held_key_nats.py::test_the_lock_tests_hold_on_records"
+  ]
+}
