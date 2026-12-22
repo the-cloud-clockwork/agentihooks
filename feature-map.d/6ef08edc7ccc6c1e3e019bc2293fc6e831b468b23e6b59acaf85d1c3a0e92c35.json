@@ -1,0 +1,10 @@
+{
+  "id": "atomic-state-on-records",
+  "origin": "inventory",
+  "behaviour": "A scheduler or seat cron document is created, updated and deleted with the same revision, refusal, projection and stored rows whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.events.redis_state.AtomicStateStore, over a real nats-server",
+  "tests": [
+    "tests/events/test_atomic_state_step_nats.py::test_random_writes_answer_and_store_the_same",
+    "tests/events/test_atomic_state_step_nats.py::test_the_state_tests_hold_on_records"
+  ]
+}
