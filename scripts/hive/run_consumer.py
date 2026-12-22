@@ -1,5 +1,6 @@
 """Hive run consumer: starts each run order on the hive's stream as a detached workflow run in its project checkout."""
 
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -75,8 +76,5 @@ class RunConsumer:
         return Ack(DONE, {"host_id": self.hive})
 
     def _drop(self, item: str, failure: str) -> None:
-        stream = self.orders.stream(self.hive)
-        with self.redis.pipeline() as pipe:  # pyright: ignore[reportUnknownMemberType]
-            pipe.hset(f"{stream}:acks", item, Ack(FAILED, {}, failure).encode())
-            pipe.xdel(stream, item)
-            pipe.execute()
+        print(f"hive {self.hive} dropped run order {item}: {failure}", file=sys.stderr)
+        self.redis.xdel(self.orders.stream(self.hive), item)

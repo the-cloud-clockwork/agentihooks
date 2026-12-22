@@ -1,0 +1,17 @@
+{
+  "id": "unread-redis-keys",
+  "origin": "inventory",
+  "behaviour": "The Redis families no code reads are no longer written: a state store write keeps the current value and its revision alone, a finished launch or run order leaves its ack on the receipt only, and a dropped order is named in the hive's log. agentihooks unread-keys counts what those families still hold and writes nothing; with --apply it gives each key without an expiry a 7 day life, leaves a life already set, deletes nothing, touches no key code reads, and keeps the old execution rows of a swarm that has no fencing document.",
+  "seam": "scripts.swarm.unread_keys.main and run over a fake Redis holding every unread family beside keys code reads, RedisStateStore and AtomicStateStore writes, and the launch and run order consumers",
+  "tests": [
+    "tests/swarm/test_unread_keys.py::test_the_count_names_every_unread_family_and_writes_nothing",
+    "tests/swarm/test_unread_keys.py::test_apply_gives_seven_days_once_and_leaves_every_read_key_alone",
+    "tests/swarm/test_unread_keys.py::test_named_families_alone_are_counted_and_written",
+    "tests/swarm/test_unread_keys.py::test_a_key_the_scan_returns_twice_counts_once",
+    "tests/swarm/test_unread_keys.py::test_a_lost_connection_asks_for_another_run",
+    "tests/swarm/test_unread_keys.py::test_the_command_is_delegated",
+    "tests/events/test_redis_state.py::test_writes_keep_the_current_value_alone_and_no_history_list",
+    "tests/hive/test_orders.py::test_finish_keeps_the_first_ack_on_the_receipt_and_no_list_of_acks",
+    "tests/hive/test_orders.py::test_malformed_delivery_is_dropped_and_does_not_block_the_stream"
+  ]
+}

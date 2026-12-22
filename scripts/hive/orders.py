@@ -150,11 +150,7 @@ class Orders:
 
     def finish(self, hive: str, item: str, order: LaunchOrder, ack: Ack) -> None:
         self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
-        canonical = self.redis.hget(self.receipt(order), "ack")
-        with self.redis.pipeline() as pipe:
-            pipe.hset(f"{self.stream(hive)}:acks", item, canonical)
-            pipe.xdel(self.stream(hive), item)
-            pipe.execute()
+        self.redis.xdel(self.stream(hive), item)
 
     def commands(self, hive: str) -> str:
         return f"{registry.key(hive)}:commands"
@@ -244,10 +240,8 @@ class Consumer:
             self._drop(item, "refused")
 
     def _drop(self, item: str, failure: str) -> None:
-        with self.store.redis.pipeline() as pipe:
-            pipe.hset(f"{self.orders.stream(self.hive)}:acks", item, Ack("failed", {}, failure).encode())
-            pipe.xdel(self.orders.stream(self.hive), item)
-            pipe.execute()
+        print(f"hive {self.hive} dropped launch order {item}: {failure}", file=sys.stderr)
+        self.store.redis.xdel(self.orders.stream(self.hive), item)
 
     def poll_commands(self) -> int:
         stream = self.orders.commands(self.hive)

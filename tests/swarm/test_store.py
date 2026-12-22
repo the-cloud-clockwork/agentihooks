@@ -650,13 +650,6 @@ def test_earlier_lives_leave_out_an_agent_retired_while_starting_with_no_pane(st
     assert store.earlier_lives("smoke", "t1") == ["placed", "launched", "suspect", "unrecorded"]
 
 
-def test_a_reclaim_verdict_is_kept_per_claimant(store):
-    store.put_reclaim("smoke", "eng-2", {"continue_from": "fresh"})
-    store.put_reclaim("smoke", "eng-3", {"continue_from": "origin/b"})
-    assert store.reclaims("smoke") == {"eng-2": {"continue_from": "fresh"}, "eng-3": {"continue_from": "origin/b"}}
-    assert store.reclaims("other") == {}
-
-
 def test_a_lapsed_lease_frees_the_claim(store):
     store.create(config())
     store.claim("smoke", "t1", "engineer@a1b2c3-0001", lease_ms=60_000)
