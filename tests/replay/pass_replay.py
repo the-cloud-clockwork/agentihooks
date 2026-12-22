@@ -12,7 +12,7 @@ from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
 REDIS, NATS, SIZES = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-SLUG, PASSES = "sw", 5
+SLUG, PASSES = "sw", 8
 
 
 class Waits:
@@ -23,7 +23,7 @@ class Waits:
         self.reset()
 
     def reset(self):
-        self.seconds, self.calls, self.slow = 0.0, collections.Counter(), []
+        self.seconds, self.calls, self.slow, self.costs = 0.0, collections.Counter(), [], collections.Counter()
 
     def wrap(self, owner, name, label):
         real = getattr(owner, name)
@@ -41,6 +41,7 @@ class Waits:
                     shown = label(args)
                     self.seconds += took
                     self.calls[shown] += 1
+                    self.costs[shown] += took
                     self.slow.append((round(took * 1000, 1), shown))
 
         setattr(owner, name, timed)
@@ -150,6 +151,7 @@ def passes(side, store, agents):
             waits=sum(WAITS.calls.values()),
             calls=WAITS.calls.most_common(25),
             slowest=sorted(WAITS.slow, reverse=True)[:8],
+            costs=[(kind, round(took, 3), WAITS.calls[kind]) for kind, took in WAITS.costs.most_common(8)],
             actions=[str(a)[:160] for a in actions][:12],
         )
     [(_, last)] = store.redis.xrevrange(store.key(SLUG, "tick:passes"), count=1) or [("", {})]
@@ -197,7 +199,7 @@ def evidence(bus, plain, records, drops):
 
     async def reread():
         dropped = len(drops)
-        sub, info = await nats_batch._consumer(bus._js, "KV_replay", [subject], False)
+        sub, info = await nats_batch._consumer(bus._js, "KV_replay", [subject], False, False)
         begun, sizes, longest = time.monotonic(), [], 0.0
         try:
             while True:

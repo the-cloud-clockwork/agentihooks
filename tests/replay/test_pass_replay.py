@@ -50,7 +50,7 @@ def replayed(root: Path, sizes: dict[str, int], limit_s: float) -> list[str]:
     return [f"sizes {sizes}", ended, *rows, err.read_text()[-2500:]]
 
 
-@pytest.mark.timeout(660)
-def test_replay(tmp_path: Path) -> None:
-    told = replayed(tmp_path / "most", MOST, 330) + replayed(tmp_path / "full", FULL, 270)
-    pytest.fail("\n".join(told), pytrace=False)
+@pytest.mark.timeout(620)
+@pytest.mark.parametrize("sizes", [pytest.param(MOST, id="most"), pytest.param(FULL, id="full")])
+def test_replay(tmp_path: Path, sizes: dict[str, int]) -> None:
+    pytest.fail("\n".join(replayed(tmp_path / "run", sizes, 540)), pytrace=False)

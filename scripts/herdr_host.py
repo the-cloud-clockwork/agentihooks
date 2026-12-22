@@ -171,9 +171,25 @@ def run(pane_id: str, launcher: Path, environ: dict[str, str], env: dict[str, st
     _cli(["pane", "run", pane_id, f"{assignments}exec {shlex.quote(str(launcher))}"], environ)
 
 
+def show(pane_id: str, text_file: Path, environ: dict[str, str]) -> None:
+    """Print a file in a pane that sits at a bare shell, and leave the shell running."""
+    _cli(["pane", "run", pane_id, shlex.join(["cat", str(text_file)])], environ)
+
+
 def existing_pane(pane_id: str, environ: dict[str, str]) -> Placement:
     """Where an existing pane sits."""
     return _placed(_cli(["pane", "get", pane_id], environ)["pane"])
+
+
+def gone(pane_id: str, environ: dict[str, str]) -> bool:
+    """Whether herdr answers that it has no such pane; False when it holds the pane or does not answer."""
+    try:
+        existing_pane(pane_id, environ)
+    except HerdrError as exc:
+        return "not found" in str(exc)
+    except subprocess.TimeoutExpired:
+        return False
+    return False
 
 
 def split_right(pane_id: str, directory: Path, environ: dict[str, str], ratio: float) -> Placement:

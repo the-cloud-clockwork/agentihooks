@@ -16,22 +16,22 @@ from importlib import import_module
 from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseError, WatchError
+from redis.exceptions import LockError, LockNotOwnedError, NoPermissionError, RedisError, ResponseError, WatchError
 
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore, as_redis
-from scripts.inbox.records import boot_s
+from scripts.inbox.records import GATE, Moment
 
 BUCKET = "swarm-records"
-GATE = "_gate"
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
 MEMO_S = 1.0
 TRUSTED_S = 30.0
 HELD_S = 300.0
 HELD_PAUSE_S = 0.25
 LOCK_PAUSE_S = 0.1
+WAIT_S = 1.0
 SLICE = 400
 SERVER = frozenset(
     "connection_pool close get_connection_kwargs set_retry config_get acl_setuser acl_deluser acl_save acl_whoami "
@@ -59,7 +59,7 @@ class StoreClient:
     def __init__(self, redis: Any, records: Callable[[], Answering]) -> None:
         self.base = redis
         self._records = records
-        self._side, self._read_at = "", float("-inf")
+        self._side, self._read_at = "", Moment()
 
     @cached_property
     def store(self) -> RecordStore:
@@ -68,14 +68,14 @@ class StoreClient:
 
     def _gate(self) -> str:
         """Where the keys live. An answer is used for MEMO_S; one that cannot be read again is trusted for TRUSTED_S,
-        and a move waits longer than that before it copies. A host that slept counts its sleep in both."""
-        asked = boot_s()
-        if self._side and asked - self._read_at <= MEMO_S:
+        and a move waits longer than that before it copies. A host that slept meanwhile trusts neither."""
+        if self._side and self._read_at.within(MEMO_S):
             return self._side
+        asked = Moment.now()
         try:
             side = side_of(self.store.records.get(GATE).value)
         except RedisError:
-            if self._side and boot_s() - self._read_at <= TRUSTED_S:
+            if self._side and self._read_at.within(TRUSTED_S):
                 return self._side
             raise
         self._side, self._read_at = ("" if side == HELD else side), asked
@@ -194,10 +194,16 @@ class Listener:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._held, name)
 
-    def get_message(self, *args: Any, **kwargs: Any) -> Any:
-        if self._client.moved_from(self._side):
-            raise RedisConnectionError("the swarm's keys moved between Redis and NATS; subscribe again")
-        return self._held.get_message(*args, **kwargs)
+    def get_message(self, ignore_subscribe_messages: bool = False, timeout: float | None = 0.0) -> Any:
+        """The next message. A long wait goes in turns of WAIT_S, so it ends soon after a cut or a move too."""
+        stop = float("inf") if timeout is None else time.monotonic() + timeout
+        while True:
+            if self._client.moved_from(self._side):
+                raise RedisConnectionError("the swarm's keys moved between Redis and NATS; subscribe again")
+            wait_s = max(0.0, min(WAIT_S, stop - time.monotonic()))
+            found = self._held.get_message(ignore_subscribe_messages=ignore_subscribe_messages, timeout=wait_s)
+            if found is not None or time.monotonic() >= stop:
+                return found
 
     def listen(self) -> Iterator[dict[str, Any]]:
         while self._held.subscribed:
@@ -345,8 +351,8 @@ def _sliced(store: RecordStore, calls: list[Call]) -> list[Any]:
     """Commands with no transaction around them, in halves when together they change too many records for one step."""
     try:
         return store.transact(calls)
-    except ResponseError:
-        if len(calls) == 1:
+    except ResponseError as error:
+        if len(calls) == 1 or isinstance(error, NoPermissionError):
             raise
         half = len(calls) // 2
         return _sliced(store, calls[:half]) + _sliced(store, calls[half:])

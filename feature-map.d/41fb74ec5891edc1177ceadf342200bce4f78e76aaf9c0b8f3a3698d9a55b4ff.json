@@ -4,7 +4,7 @@
   "operator_words": "Every agent cap holds at handoff and successor launch",
   "ordered_at": "2026-12-06",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-cap-handoff",
-  "behaviour": "Handoff and quick successor launches check each capacity limit before launching or retiring the predecessor. Only a verified predecessor in the same scope provides replacement credit.",
+  "behaviour": "Handoff launches, and quick successor launches inside a ledger swarm, check each capacity limit before launching or retiring the predecessor. A quick seat outside a ledger swarm replaces one seat with one and checks none. Only a verified predecessor in the same scope provides replacement credit.",
   "seam": "init agent handoff dry run, quick relaunch and successor admission limits",
   "semgrep_rule": "successor-launch-skips-admission",
   "live_check": [

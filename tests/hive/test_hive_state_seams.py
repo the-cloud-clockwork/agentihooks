@@ -360,6 +360,23 @@ def test_a_refused_mint_forgets_every_record_it_wrote(on_redis, client, monkeypa
     assert hive_state.index(client) == []
 
 
+@pytest.mark.parametrize("read", ["acl_whoami", "acl_getuser"])
+def test_a_mint_that_cannot_read_its_own_redis_rights_leaves_no_member(bus, client, monkeypatch, read):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    monkeypatch.setattr(auth.secrets, "token_hex", lambda size: "m1")
+
+    def down(*_):
+        raise RedisConnectionError("down")
+
+    monkeypatch.setattr(client, read, down)
+    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(down\)$"):
+        auth.mint(client, "laptop", PUBLIC)
+
+    assert auth.member(client, "m1") is None
+    assert hive_state.index(client) == []
+
+
 def test_a_refresh_that_loses_its_member_midway_leaves_it_unindexed(on_redis, client, monkeypatch):
     grant = auth.mint(client, "laptop", PUBLIC)
     owners = iter([grant["id"], None])

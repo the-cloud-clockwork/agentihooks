@@ -191,19 +191,18 @@ def relaunch(
         sleep(POLL_S)
     from scripts import launch_admission
 
-    try:
-        launch_admission.check(
-            launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
-            taken.name,
-            taken.harness,
-            dry_run=True,
-        )
-    except RuntimeError as exc:
-        registry.set_state(folder, seat_name, registry.PENDING)
-        return str(exc)
-    base = launch_admission.quick_environ(base, taken)
     pending = True
     try:
+        try:
+            launch_admission.check(
+                launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
+                taken.name,
+                taken.harness,
+                dry_run=True,
+            )
+        except RuntimeError as exc:
+            return str(exc)
+        base = launch_admission.quick_environ(base, taken)
         code = start_seat(folder, swarm, taken, base, start)
         gone = code != 0 or bool(exited([taken], bare, sleep=sleep))
         pending = gone or not ready(folder, taken, sleep=sleep)

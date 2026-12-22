@@ -94,7 +94,7 @@ def _antoncore(
 MATCH = [
     "The hive member NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
     "The controller NATS grants match antoncore: 2 publish and 1 subscribe subjects.",
-    "The ledger NATS grants match antoncore: 15 publish and 2 subscribe subjects.",
+    "The ledger NATS grants match antoncore: 26 publish and 3 subscribe subjects.",
     "The antoncore swarm-ci-lab-scheduler user grants the lab scheduler's 3 publish and 1 subscribe subjects.",
 ]
 
@@ -439,7 +439,10 @@ def test_the_controller_grants_render_the_controller_claims():
     assert claims["type"] == "user"
     assert grants.controller_grants(str(ROOT)) == {
         "publish": {"allow": frozenset(nats_grant.CONTROLLER_PUBLISH), "deny": frozenset()},
-        "subscribe": {"allow": frozenset({"_INBOX.>", "swarm.*.slots", "slots.*.*", "exits.*.*"}), "deny": frozenset()},
+        "subscribe": {
+            "allow": frozenset({"_INBOX.>", "swarm.*.slots", "slots.*.*", "exits.*.*", "agentihooks.bell.*"}),
+            "deny": frozenset(),
+        },
     }
 
 
@@ -548,7 +551,7 @@ def test_a_ledger_subject_the_antoncore_user_lacks_names_the_grader_as_its_sourc
     ]
     assert grants.ledger_grants() == {
         "publish": {"allow": frozenset(grants.LEDGER_PUBLISH), "deny": frozenset()},
-        "subscribe": {"allow": frozenset({"swarm.>", "_INBOX.>"}), "deny": frozenset()},
+        "subscribe": {"allow": frozenset({"swarm.>", "_INBOX.>", "agentihooks.bell.*"}), "deny": frozenset()},
     }
 
 

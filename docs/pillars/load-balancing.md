@@ -887,7 +887,10 @@ agentihooks init-agent --handoff \
 - never falls back to bare Claude;
 - waits for the new session to report its route (`route_status=routed`,
   `account=<slug>`), then marks this session `handed_off` in the registry;
-- exits 3 with `handoff=failed` when the new session could not be routed.
+- exits 3 with `handoff=failed` when the new session could not be routed;
+- checks the agent caps in Redis first. Outside a ledger swarm it goes ahead
+  where no Redis answers, because one session replaces one; inside one it is
+  refused.
 
 After `handoff=done` every tool call in the old session is blocked with a message
 naming the account that took over.

@@ -181,6 +181,51 @@ def test_many_records_come_in_one_answer_unless_its_server_lags(
     assert records.many(names) == {name: found[name] for name in names} and single == names
 
 
+@pytest.mark.feature("swarm-record-store")
+def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
+    """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
+    names = [key_of("large", str(number)) for number in range(110)]
+    records.load({name: Write(name.encode().ljust(700_000, b".")) for name in names})
+    found, one = records.at_once([*names, "missing"])
+    assert [held.value and held.value.rstrip(b".") for held in found.values()] == [*map(str.encode, names), None]
+    assert not one
+    records.load({key_of("fewer", str(number)): Write(b"." * 700_000) for number in range(30)})
+    assert len(records.under("fewer")) == 30
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_more_records_than_the_server_lets_wait_are_read(records: Records) -> None:
+    """The server closes the connection of a reader for which more than 64 MiB wait."""
+    names = [key_of("many", str(number)) for number in range(75_000)]
+    records.load(dict.fromkeys(names, Write(b"." * 1000)))
+    assert records.under("many").keys() == {*names} and records.bus._nc.stats["reconnects"] == 0
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("lost", [1, 3])
+def test_an_answer_that_lost_a_message_fails(records: Records, monkeypatch: pytest.MonkeyPatch, lost: int) -> None:
+    put(records, a=b"1", b=b"2", c=b"3")
+    nc = records.bus._nc
+    subscribe = nc.subscribe
+
+    async def losing(*args: Any, **kwargs: Any) -> Any:
+        found = await subscribe(*args, **kwargs)
+        next_msg, taken = found.next_msg, list[int]()
+
+        async def after(timeout: float) -> Any:
+            taken.append(1)
+            if len(taken) == lost:
+                await next_msg(timeout=timeout)
+            return await next_msg(timeout=timeout)
+
+        monkeypatch.setattr(found, "next_msg", after)
+        return found
+
+    monkeypatch.setattr(nc, "subscribe", losing)
+    with pytest.raises(BusTimeout):
+        records.many(["a", "b", "c"])
+
+
 def test_a_record_over_the_payload_limit_is_stored_compressed(records: Records) -> None:
     text = b"a long message " * 100_000
     put(records, item=text)

@@ -18,7 +18,7 @@ from scripts.claude_config import claude_json
 def _no_herdr(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(herdr_host, "binary", lambda: None)
     monkeypatch.setattr("scripts.profile_telemetry.installed_langfuse_env", lambda target: {})
-    monkeypatch.setattr("scripts.launch_admission.check", lambda *args, **kwargs: None)
+    monkeypatch.setattr("scripts.launch_admission.check", lambda *args, **kwargs: True)
 
 
 def _profile(monkeypatch, tmp_path, target="claude"):
