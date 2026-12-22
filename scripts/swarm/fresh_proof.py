@@ -27,6 +27,7 @@ FRESH = "fresh"
 STARTUP = "startup"
 SOURCE = Path(__file__).resolve().parents[2]
 PULL_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/pull/(\d+)$")
+COMMIT_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/commit/([0-9a-f]{40})$")
 REMOTE_RE = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$")
 REFLOG_RE = re.compile(r"\{(\d+)\}")
 HISTORY = 5000
@@ -125,8 +126,13 @@ def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | No
 
 
 def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:
-    """Whether the runtime revision holds the pull request's squash merge into dev: more commits whose subject ends
-    with the pull request number than reverts of them."""
+    """Whether the runtime revision holds the fix: the landed commit its url names, not reverted since, or a pull
+    request's squash merge into dev, with more commits whose subject ends with its number than reverts of them."""
+    if commit := COMMIT_RE.match(pr_url or ""):
+        sha = commit.group(2)
+        reverted = ["log", "-1", "--fixed-strings", f"--grep=This reverts commit {sha}", "--format=%H", found.revision]
+        held = _git(source, ["merge-base", sha, found.revision], run) == sha
+        return commit.group(1).lower() == found.repo and held and not _git(source, reverted, run)
     pull = PULL_RE.match(pr_url or "")
     if pull is None or pull.group(1).lower() != found.repo:
         return False
