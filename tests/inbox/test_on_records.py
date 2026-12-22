@@ -9,40 +9,25 @@ from pathlib import Path
 import pytest
 
 from tests.events.nats_server import running
-from tests.inbox.records_backend import URL_ENV
+from tests.inbox.records_backend import STORED_ENV, URL_ENV
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = (
-    "test_store",
-    "test_dangling_index",
-    "test_pending_set",
-    "test_pool",
-    "test_closed_life",
-    "test_seats",
-    "test_seat_registry",
-    "test_occupants",
-    "test_dispatch",
-    "test_settlement",
-    "test_confirmation",
-    "test_delivery",
-    "test_receive",
-    "test_outcomes",
-    "test_exits",
-    "test_wake",
-    "test_member_mail",
-    "test_reply_relay",
-    "test_operator_front_door",
-    "test_slave_seat_delivery",
-    "test_mailbox_pages",
-    "test_index_rebuild_batches",
-    "test_seat_memory",
-    "test_realtime",
-    "test_addresses",
-    "test_outbox",
-    "test_cli",
+OTHERS = (
+    "tests/hub/test_inbox_wake.py",
+    "tests/swarm/test_snapshot.py",
+    "tests/doctor/test_inbox_rate.py",
+    "tests/swarm/test_gone_inbox_reads.py",
+    "tests/tick/steps/test_page_relay.py",
+    "tests/test_swarm_v2_master_scale.py",
+    "tests/test_swarm_v2_two_hives.py",
 )
+FILES = sorted(
+    f"tests/inbox/{path.name}"
+    for path in Path(__file__).parent.glob("test_*.py")
+    if "nats" not in path.name and path.name != Path(__file__).name
+) + [*OTHERS]
 
 
 @pytest.fixture(scope="module")
@@ -52,9 +37,12 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 
 
 @pytest.mark.parametrize("name", FILES)
-def test_the_inbox_tests_hold_on_records(url: str, name: str) -> None:
+def test_the_inbox_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--tb=short"]
-    command += [f"tests/inbox/{name}.py"]
-    found = subprocess.run(command, cwd=ROOT, env={**os.environ, URL_ENV: url}, capture_output=True, text=True)
+    command += ["-p", "tests.inbox.records_backend", name]
+    stored = tmp_path / "stored"
+    environ = {**os.environ, URL_ENV: url, STORED_ENV: str(stored)}
+    found = subprocess.run(command, cwd=ROOT, env=environ, capture_output=True, text=True)
     print(found.stdout[-12000:], found.stderr[-2000:])
     assert found.returncode == 0
+    assert sum(int(line) for line in stored.read_text().split()) > 0
