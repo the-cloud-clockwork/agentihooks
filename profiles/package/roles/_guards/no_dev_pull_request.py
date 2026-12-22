@@ -1,6 +1,6 @@
-"""Refuses a pull request into dev from a swarm master session and its sub agents, in the repositories whose dev takes
-a direct push. A pull request into any other branch, from any other session or into any other repository passes, and
-so does a call whose base the guard cannot read."""
+"""Refuses a pull request into dev from a swarm master or slave session and its sub agents, in the repositories whose dev
+takes a direct push. A pull request into any other branch, from any other session or into any other repository passes,
+and so does a call whose base the guard cannot read."""
 
 import json
 import os
@@ -13,6 +13,7 @@ from typing import Any
 
 DIRECT = frozenset({"agentihooks", "agentihooks-bundle"})
 BASE = "dev"
+SLAVE_TASK = re.compile(r"slave(?:-\d+)?")
 MCP_CREATE = re.compile(r"mcp__.*create_pull_request")
 REMOTE = re.compile(r"github\.com[\w.-]*[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 PULLS = re.compile(r"(?:https://api\.github\.com)?/?repos/([^/]+/[^/]+)/pulls/?(?:\?.*)?")
@@ -115,11 +116,17 @@ def opens(payload: dict[str, Any]) -> Iterator[tuple[str, str, Path]]:
         yield from _command_opens(str(inputs.get("command") or ""), cwd)
 
 
+def is_slave() -> bool:
+    """Whether this session, or the one whose sub agent it is, holds a slave seat of a swarm."""
+    task = os.environ.get("AGENTIHOOKS_SWARM_TASK", "")
+    return bool(os.environ.get("AGENTIHOOKS_SWARM") and SLAVE_TASK.fullmatch(task))
+
+
 def deny_reason(payload: dict[str, Any]) -> str:
     """The refusal for a pull request into a dev that takes a direct push, empty for every other call."""
     from hooks.context import master_coding
 
-    if not master_coding.is_master(str(payload.get("session_id") or "")):
+    if not (master_coding.is_master(str(payload.get("session_id") or "")) or is_slave()):
         return ""
     for base, repository, here in opens(payload):
         name = (repository or checkout_repository(here)).lower().rpartition("/")[2]

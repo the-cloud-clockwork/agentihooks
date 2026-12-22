@@ -88,8 +88,30 @@ def test_delegate_is_todays_prompt_for_every_lane():
     assert "git push origin HEAD:dev" in text
 
 
+@pytest.mark.parametrize("level", ["manual", "assist"])
+@pytest.mark.parametrize("lane", ["eng", "ci"])
+def test_a_direct_push_waits_for_the_operator_approval_line(level: str, lane: str) -> None:
+    text = build(level, lane, kind="ci" if lane == "ci" else "code")
+    landing = next(line for line in text.splitlines() if line.startswith("5. "))
+    assert landing == (
+        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch and read its checks green, "
+        f"then ask the operator to approve the landing: agentihooks api --slug sw --as sw-{lane}-1 comment tasks/t1 "
+        '"<plain words: what the change does, branch checks green, waiting for your approval to land it on dev>", '
+        'then agentihooks swarm sw wait 60 --reason "operator landing approval"; his answer reaches you as an inbox '
+        "message. Only after an OPERATOR line on the ledger approves it, rebase on origin/dev and git push origin "
+        "HEAD:dev, never a merge commit, a force push or main. Without that line nothing lands, and a change made "
+        "after it needs a new one. Then tell the front door master with the msg send command above: landed on dev as "
+        "<commit>, green runs <ids>, close this task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew "
+        f"with agentihooks api --slug sw --as sw-{lane}-1 leave and stop once the master answers. Any other "
+        "repository keeps its own way in, and the next steps are for one that takes pull requests."
+    )
+    assert text.count("HEAD:dev") == 1
+    assert "Land it with no pull request" not in text
+
+
 def test_manual_opens_a_draft_and_stops_for_the_operator():
     text = build("manual")
+    assert "6. In a repository that takes pull requests: push, open a draft pull request into dev" in text
     assert "open a draft pull request into dev" in text
     assert "never merge" in text
     assert "agentihooks swarm sw block" in text
@@ -98,7 +120,7 @@ def test_manual_opens_a_draft_and_stops_for_the_operator():
 
 def test_assist_waits_for_an_operator_approval_line_before_merging():
     text = build("assist")
-    assert "open the pull request into dev" in text and "draft" not in text.split("5. ", 1)[1].split("\n", 1)[0]
+    assert "open the pull request into dev" in text and "draft" not in text.split("6. ", 1)[1].split("\n", 1)[0]
     assert (
         "Queue with agentihooks swarm sw merge queue <pr url> only after an OPERATOR line on the ledger approves it"
     ) in text
