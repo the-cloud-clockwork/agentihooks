@@ -2238,8 +2238,8 @@ When the root hive asks for a task any hive could run, the admission keeps one r
 only the root hive takes, across every `events` swarm. For each swarm it reads only the open pinned tasks
 (`GET tasks?states=open&pinned=1`) and keeps those `readiness.root_only` accepts: pinned to the root hive, or a
 workstation task pinned to no other hive. It then reads the rows they name and counts the tasks that pass both the
-local checks and the ledger's claim gate verdict. A frozen root only task keeps no slot. A swarm with no such task
-costs one read.
+local checks and the ledger's claim gate verdict, which one read, `GET focus/ids:<id>,<id>`, gives for all of them.
+A frozen root only task keeps no slot. A swarm with no such task costs one read.
 
 The claim's continuation reads only the tasks on the branches it may continue from, cut to `branch`,
 `branch_repo` and `pr_url` (`GET tasks?branches=<names>&fields=branch,branch_repo,pr_url`). A row the claim already

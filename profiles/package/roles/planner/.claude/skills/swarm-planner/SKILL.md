@@ -117,7 +117,8 @@ stays held from claims until it turns planned or skipped:
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
    add`. The check is a registered fresh session check: `delivery-week-median`,
-   `feature-restriction`, `fresh-receipt-rule` or `hold-expiry-verdict`. A
+   `feature-restriction`, `fresh-receipt-rule`, `hold-expiry-verdict` or
+   `root-slot-count-one-read`. A
    feature takes `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
