@@ -471,9 +471,11 @@ def probe_credential(
     elapsed_ms = round((time.monotonic() - started) * 1000)
     if auth_rejected(completed.stdout):
         return revoked_result(credential.account, elapsed_ms)
-    if completed.returncode != 0:
-        return _error_result(credential.account, f"claude exited {completed.returncode}", elapsed_ms)
     result = parse_probe(credential.account, completed.stdout, elapsed_ms, include_fable)
+    if completed.returncode != 0 and not (
+        include_fable and result.provider_status == "rejected" and result.fable.used == 100
+    ):
+        return _error_result(credential.account, f"claude exited {completed.returncode}", elapsed_ms)
     if result.state == "UNKNOWN":
         return ProbeResult(**cast("dict[str, Any]", {**result.__dict__, "error": "rate-limit windows unavailable"}))
     return result
