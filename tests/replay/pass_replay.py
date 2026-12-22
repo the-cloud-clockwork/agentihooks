@@ -160,8 +160,10 @@ def passes(side, store, agents):
 
 def offline(stack):
     from hooks.classifier import ClassifierUnavailable
+    from scripts.hive import write_stop
     from scripts.swarm import difficulty, github_reads
 
+    stack.enter_context(patch.object(write_stop, "unknown", lambda redis: []))
     for name in ("rest", "snapshot", "conditional_pages", "job_log", "run"):
         stack.enter_context(patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline")))
     stack.enter_context(patch.object(difficulty, "decide", Mock(side_effect=ClassifierUnavailable("offline"))))
