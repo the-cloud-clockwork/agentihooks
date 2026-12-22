@@ -25,12 +25,11 @@ from nats.js.errors import APIError, NotFoundError
 from scripts.events import nats_batch, nats_payload, nats_replicas
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
-from scripts.events.record_names import CHECKS, token
+from scripts.events.record_names import CHECKS, GATE, token
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
 READERS = 16
-GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
@@ -187,11 +186,12 @@ class Records:
     def bus(self) -> Any:
         return self._bus
 
-    def provision(self, replicas: int = 1) -> None:
+    def provision(self, replicas: int = 1, max_bytes: int = -1) -> None:
         config = api.StreamConfig(
             name=self._stream,
             subjects=[f"{self._prefix}>"],
             max_msgs_per_subject=1,
+            max_bytes=max_bytes,
             discard=api.DiscardPolicy.NEW,
             deny_delete=True,
             allow_atomic=True,

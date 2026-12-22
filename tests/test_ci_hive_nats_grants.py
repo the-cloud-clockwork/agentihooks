@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from scripts import ci_hive_nats_grants as grants
+from scripts.events import record_names
 from scripts.hive import nats_grant
 
 pytestmark = pytest.mark.unit
@@ -31,6 +32,7 @@ def _lab_publish(stream: str = LAB_STREAM, durable: str = LAB_DURABLE) -> list[s
         f"$JS.API.CONSUMER.INFO.{stream}.{durable}",
         f"$JS.API.CONSUMER.MSG.NEXT.{stream}.{durable}",
         f"$JS.ACK.{stream}.{durable}.>",
+        *record_names.lab_publish(),
     ]
 
 

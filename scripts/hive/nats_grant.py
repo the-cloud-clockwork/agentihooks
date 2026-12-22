@@ -123,6 +123,7 @@ CONTROLLER_PUBLISH = (
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
     *record_names.service_publish(CONTROLLER_LOGINS),
+    *record_names.lab_upkeep(),
     "_INBOX.>",
 )
 

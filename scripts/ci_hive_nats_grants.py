@@ -141,6 +141,7 @@ def source_name(agentihooks: str, source: str, name: str) -> str:
 def lab_grants(agentihooks: str) -> dict[str, dict[str, frozenset[str]]]:
     consumer = ".".join(source_name(agentihooks, source, name) for source, name in LAB_NAMES)
     publish = [f"$JS.API.CONSUMER.INFO.{consumer}", f"$JS.API.CONSUMER.MSG.NEXT.{consumer}", f"$JS.ACK.{consumer}.>"]
+    publish += record_names.lab_publish()
     return {"publish": _direction(publish), "subscribe": _direction(SHARED_INBOX)}
 
 

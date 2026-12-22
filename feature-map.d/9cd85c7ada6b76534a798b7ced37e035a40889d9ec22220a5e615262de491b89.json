@@ -1,0 +1,14 @@
+{
+  "id": "lab-state-on-records",
+  "origin": "inventory",
+  "behaviour": "With CI_LAB_STATE_ON_BUS set to true the hub creates the lab's own bucket of NATS records and its gate where they are missing, and the lab scheduler, the audit command and the shadow report keep and read the lab's state there, starting empty. The lab's login writes every key and not the gate, the hub's names the gate and drops old parts, and no hive reaches the bucket. The lab refuses to start without the bucket or its gate and never falls back to Redis. With any other value nothing changes: Redis is used and no bucket is made.",
+  "seam": "scripts.ci_lab.lab_records.opened and provision, scripts.events.record_names and scripts.hive.nats_grant, over a real nats-server with signed logins",
+  "tests": [
+    "tests/ci_lab/test_lab_records.py::test_without_the_setting_the_lab_stays_on_redis_and_the_hub_makes_no_bucket",
+    "tests/ci_lab/test_lab_records.py::test_the_hub_makes_the_bucket_once_and_the_lab_keeps_its_queue_there_under_its_own_login",
+    "tests/ci_lab/test_lab_records.py::test_the_lab_may_not_write_its_gate_nor_the_hub_the_labs_keys",
+    "tests/ci_lab/test_lab_records.py::test_the_lab_refuses_to_start_without_its_bucket_or_with_a_gate_that_does_not_name_it",
+    "tests/ci_lab/test_lab_records.py::test_a_hub_that_cannot_make_the_labs_bucket_starts_and_names_it",
+    "tests/ci_lab/test_lab_records.py::test_a_key_of_the_lab_belongs_in_its_bucket_and_only_the_lab_and_the_hub_reach_it"
+  ]
+}

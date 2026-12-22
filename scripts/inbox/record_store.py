@@ -55,10 +55,10 @@ class Answering(Records):
         """The records that hold a key, these or the login ones beside them."""
         return self.logins if bucket_of(key) == LOGIN_BUCKET else self
 
-    def provision(self, replicas: int = 1) -> None:
-        super().provision(replicas)
+    def provision(self, replicas: int = 1, max_bytes: int = -1) -> None:
+        super().provision(replicas, max_bytes)
         if self.logins is not self:
-            self.logins.provision(replicas)
+            self.logins.provision(replicas, max_bytes)
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():

@@ -12,7 +12,7 @@ from pathlib import Path
 from time import sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
-from scripts.ci_lab import verdict_bus
+from scripts.ci_lab import lab_records, verdict_bus
 from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
@@ -356,6 +356,7 @@ def main(argv: list[str]) -> int:
     if serving:
         Path(serving).touch()
     verdict_bus.provision(bus)
+    lab_records.provision(bus, os.environ)
     hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     if keeper is not None:

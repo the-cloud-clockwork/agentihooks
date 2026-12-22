@@ -15,6 +15,8 @@ BUCKET = "swarm-records"
 LOGIN_BUCKET = "swarm-login-records"
 LAB_BUCKET = "ci-lab-records"
 LOGIN_ROOT = f"{ROOT}-hive"
+BUCKETS = {LOGIN_ROOT: LOGIN_BUCKET, "agentihooks-ci": LAB_BUCKET}
+GATE = "_gate"
 HEADS, PARTS, CHECKS = "k", "p", "_check"
 BELL = "agentihooks.bell."
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
@@ -29,7 +31,7 @@ def token(part: str) -> str:
 
 def bucket_of(key: str) -> str:
     """The bucket that holds a key, or the keys a pattern names."""
-    return LOGIN_BUCKET if key.split(":", 1)[0] == LOGIN_ROOT else BUCKET
+    return BUCKETS.get(key.split(":", 1)[0], BUCKET)
 
 
 def covering(pattern: str) -> list[str]:
@@ -60,4 +62,29 @@ def service_publish(logins: Iterable[str]) -> list[str]:
         *(subject for pattern in (f"{ROOT}:*", *logins) for subject in covering(pattern)),
         *(f"$KV.{bucket}.{CHECKS}.*" for bucket in held),
         f"{BELL}*",
+    ]
+
+
+def lab_publish() -> list[str]:
+    """What the CI lab's scheduler publishes to keep its state in its own bucket: every key, and not the gate."""
+    held = f"$KV.{LAB_BUCKET}."
+    return [
+        *(f"$JS.API.{verb}.KV_{LAB_BUCKET}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "CONSUMER.CREATE")),
+        f"$JS.API.DIRECT.GET.KV_{LAB_BUCKET}",
+        confirms(LAB_BUCKET),
+        *(f"{held}{kind}.>" for kind in (HEADS, PARTS)),
+        f"{held}{CHECKS}.*",
+    ]
+
+
+def lab_upkeep() -> list[str]:
+    """What the hub publishes to name the gate of the lab's bucket and drop its old parts, beside the stream reads its
+    login has."""
+    held = f"$KV.{LAB_BUCKET}."
+    return [
+        f"$JS.API.DIRECT.GET.KV_{LAB_BUCKET}",
+        confirms(LAB_BUCKET),
+        f"{held}{GATE}",
+        f"{held}{PARTS}.>",
+        f"{held}{CHECKS}.*",
     ]

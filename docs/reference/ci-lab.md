@@ -248,6 +248,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
+| `CI_LAB_STATE_ON_BUS` | yes | no | Only the literal string `true` keeps the lab's state in a NATS bucket of its own instead of Redis; see [Keep the lab's state on the bus](#keep-the-labs-state-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
 | `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>` |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
@@ -4379,6 +4380,21 @@ put that follows replaces it.
 
 `reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
 seven more days.
+
+### Keep the lab's state on the bus
+
+With `CI_LAB_STATE_ON_BUS=true` the scheduler, the `audit` command and `shadow report` keep the grades, the queue and
+every other `agentihooks-ci:` key in the NATS bucket `ci-lab-records` instead of Redis. With any other value nothing
+changes. The setting is read once, when a process starts.
+
+Set it on the hub first. The hub then creates the bucket, with a cap of 3 GiB, and its `_gate` record when it starts,
+because the lab's login may not create streams, and leaves both as they are on a later start. A hub that cannot prints
+`hub: the lab bucket ci-lab-records is not there (...)` and starts. Then set it on the scheduler. A scheduler started
+without the bucket or its gate stops with a connection error and never uses Redis instead.
+
+Nothing is copied: the lab starts with no grade, no queue and no pause, and takes up open pull requests by itself.
+`shadow report --redis URL` still reads the rows a Redis holds. `compact`, `verdict-expiry` and `load_measure` work on
+Redis only. To go back, remove the setting from the scheduler and restart it; Redis holds what it held at the switch.
 
 ### Disable and enable a kind
 
