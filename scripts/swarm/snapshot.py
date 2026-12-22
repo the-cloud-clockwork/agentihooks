@@ -104,7 +104,7 @@ def newest(slug):
     return max(found, key=lambda p: json.loads(p.read_text(encoding="utf-8"))["taken_at"])
 
 
-def recreate(store, slug, live):
+def recreate(store: RedisStore, slug: str, live: set[str]) -> None:
     source = newest(slug)
     doc = json.loads(source.read_text(encoding="utf-8"))
     saved = doc["state"]["keys"].get(store.key(slug, "agents"), {}).get("value", {})
@@ -308,7 +308,15 @@ def _write(out: TextIO, value: object, depth: int) -> None:
     out.write("}")
 
 
-def restore(store, slug, live, source=None, runtime=None, has_quota=resume.account_quota, now_ms=None):
+def restore(
+    store: RedisStore,
+    slug: str,
+    live: set[str],
+    source: str | Path | None = None,
+    runtime: Any = None,
+    has_quota: object = resume.account_quota,
+    now_ms: int | None = None,
+) -> list[resume.Outcome]:
     """Write the snapshot back, the newest unless a source file is given; returns each agent's restore outcome."""
     source = Path(source) if source else newest(slug)
     try:
