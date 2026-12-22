@@ -4358,7 +4358,7 @@ When the bus does not answer, no verdict counts as missing. A head that was star
 a Redis error does.
 
 Entries of disabled kinds are not read, so a head whose units are all of disabled kinds starts even then. An entry that
-holds no verdict prints `verdict index: <entry> holds no verdict: <error>` and counts as missing: its unit runs, and the
+holds no verdict prints `verdict index: <entry> holds no verdict: <error type>` and counts as missing: its unit runs, and the
 put that follows replaces it.
 
 `reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
