@@ -149,4 +149,6 @@ def test_the_newest_record_of_a_name_comes_from_the_live_rows_or_the_index(
     reads = archive_reads(monkeypatch)
     found = {agent.name: agent for agent in registry.newest("fixture", names)}
     assert found == whole and found.keys() == {first.name, second.name, third.name}
+    store.redis.delete(RedisRecords(store.redis).key("fixture", fencing.ARCHIVED_NAMES))
+    assert registry.newest("fixture", [""]) == []
     assert reads == []
