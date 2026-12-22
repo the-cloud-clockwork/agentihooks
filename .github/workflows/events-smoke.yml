@@ -60,5 +60,8 @@ jobs:
       - name: Run the hub, hive spokes and scratch swarm on the events engine
         shell: bash
         run: |
-          python -m pytest tests/events_smoke --confcutdir=tests/events_smoke -n 0 -v -rs --tb=short | tee "$RUNNER_TEMP/events-smoke.log"
-          grep -q ' 8 passed' "$RUNNER_TEMP/events-smoke.log" || { echo '::error::The eight events smoke seams did not all run.'; exit 1; }
+          docker create --name redis-binary mirror.gcr.io/library/redis:7
+          mkdir -p "$RUNNER_TEMP/redis" && docker cp redis-binary:/usr/local/bin/redis-server "$RUNNER_TEMP/redis/redis-server"
+          export PATH="$RUNNER_TEMP/redis:$PATH" REDIS_SERVER_REQUIRED=1
+          redis-server --version
+          python -m pytest tests/inbox/test_write_stop_nats.py tests/inbox/test_records_move_nats.py tests/inbox/test_receive.py -n 0 -v -rs --tb=short
