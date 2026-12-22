@@ -243,6 +243,7 @@ def protected_executor(workflow: object) -> bool:
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     from scripts.ci_runner_trust import executor_call
 
+    title = mapping(workflow).get("name")
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
     if protected_executor(workflow):
         return []
@@ -311,7 +312,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             and block == base_block
         ):
             continue
-        problem = None if executor_call(job) else lane_problem(block, mapping(workflow).get("name"))
+        problem = None if executor_call(job) else lane_problem(block, title)
         if problem:
             found.append(f"job {name} {problem}")
     return found
