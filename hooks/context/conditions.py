@@ -752,8 +752,10 @@ _EDIT_TOOL = re.compile(
 )
 _PATH_KEYS = ("file_path", "notebook_path", "path", "relative_path", "paths_include_glob")
 _CONDITION_FOLDER = re.compile(r"(?:\.claude|\.agentihooks|profiles/package)/+conditions(?![\w.-])")
-_ENTERED_FOLDER = re.compile(
-    r"\bcd\s+\S*(?:\.claude|\.agentihooks|profiles/package)\S*\s*(?:&&|;)[^\n]*\bconditions(?![\w.-])"
+_ENTERED_FOLDER = (
+    re.compile(r"\b(?:cd|pushd)\s+\S*?(?:\.claude|\.agentihooks|profiles/package)"),
+    re.compile(r"[;&|]"),
+    re.compile(r"\bconditions(?![\w.-])"),
 )
 _READ_ONLY_HEADS = frozenset(
     {
@@ -814,9 +816,11 @@ _READ_ONLY_GIT = frozenset(
     }
 )
 _GIT_SUBCOMMAND = re.compile(r"\bgit\s+(?:(?:-C\s+\S+|--no-pager)\s+)*([^\s;&|)'\"]+)")
-_WRITE_OPTION = re.compile(
-    r"\s-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b|\bagentihooks\b[^\n;&|]*\sswarm\s[^\n;&|]*\spublish\b"
-    r"|\bsed\b[^|;&\n]*?(?:\s-[a-zA-Z]*i|\s--in-place|[\s'\"/;}0-9$][wW]\s)"
+_WRITE_OPTION = re.compile(r"\s-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b")
+_COMMAND_PART = re.compile(r"[^|;&\n]+(?:[;\n][wW]\s)?")
+_WRITING_WORDS = (
+    (re.compile(r"\bagentihooks\b"), re.compile(r"\sswarm\s"), re.compile(r"\spublish\b")),
+    (re.compile(r"\bsed\b"), re.compile(r"\s-[a-zA-Z]*i|\s--in-place|[\s'\"/;}0-9$][wW]\s")),
 )
 _HARMLESS_REDIRECT = re.compile(r"\d*>&\d+|&?\d*>\s*/dev/null")
 _WORD = r"""(?:[^\s;&|<>()'"`\\]|\\.|"[^"]*"|'[^']*')+"""
@@ -872,8 +876,25 @@ def _in_condition_folder(path: Path) -> bool:
     return named or real.is_relative_to(runtime_dir().resolve())
 
 
+def _in_order(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    """Whether each pattern matches after the first match of the one before it, in one pass over *text*."""
+    at = 0
+    for pattern in patterns:
+        found = pattern.search(text, at)
+        if found is None:
+            return False
+        at = found.end()
+    return True
+
+
 def _names_condition_folder(text: str) -> bool:
-    return bool(_CONDITION_FOLDER.search(text) or _ENTERED_FOLDER.search(text)) or str(runtime_dir()) in text
+    entered = any(_in_order(line, _ENTERED_FOLDER) for line in text.split("\n"))
+    return entered or bool(_CONDITION_FOLDER.search(text)) or str(runtime_dir()) in text
+
+
+def _has_write_option(command: str) -> bool:
+    parts = _COMMAND_PART.findall(command.replace("\\\n", " "))
+    return bool(_WRITE_OPTION.search(command)) or any(_in_order(p, words) for p in parts for words in _WRITING_WORDS)
 
 
 def _edits_condition(tool_input: dict[str, Any], cwd: str | None) -> bool:
@@ -889,7 +910,7 @@ def _read_only_shell(command: str, cwd: str | None) -> bool:
     """Whether every program in *command* only reads, commits or pushes, and no redirect lands in a condition folder."""
     stripped = _HARMLESS_REDIRECT.sub("", command)
     targets: list[str] = _REDIRECT.findall(stripped)
-    if stripped.count(">") - stripped.count(">>") != len(targets) or _WRITE_OPTION.search(command):
+    if stripped.count(">") - stripped.count(">>") != len(targets) or _has_write_option(command):
         return False
     entered = [None if target == "-" else _expand(target, cwd) for target in _CD_TARGET.findall(command)]
     bases = [cwd, *(str(place) if place else None for place in entered)]

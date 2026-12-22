@@ -7,6 +7,8 @@
   "tests": [
     "tests/hooks/test_conditions_masters_only.py::test_a_session_without_the_master_seat_is_refused_every_way",
     "tests/hooks/test_conditions_masters_only.py::test_a_relative_write_from_beside_or_inside_the_folder_is_refused",
+    "tests/hooks/test_conditions_masters_only.py::test_a_write_after_entering_the_folder_or_split_over_lines_is_refused",
+    "tests/hooks/test_conditions_masters_only.py::test_a_very_long_command_is_judged_at_once",
     "tests/hooks/test_conditions_masters_only.py::test_reading_and_committing_stay_open_to_every_session",
     "tests/hooks/test_conditions_masters_only.py::test_a_copy_to_a_relative_file_is_refused_when_the_session_folder_is_unknown",
     "tests/hooks/test_conditions_masters_only.py::test_a_write_beside_condition_folders_stays_open",

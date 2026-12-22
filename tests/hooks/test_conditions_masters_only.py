@@ -1,6 +1,7 @@
 """Only a master session and its sub agents change conditions; every other session is refused and still reads them."""
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,48 @@ def test_a_relative_write_from_beside_or_inside_the_folder_is_refused(
     assert _verdict("Write", {"file_path": "conditions/pre-bash-x.sh"}, beside) == refusal
     assert _verdict("Bash", {"command": "touch pre-bash-x.sh"}, beside / "conditions") == refusal
     assert _verdict("Write", {"file_path": "pre-bash-x.sh"}, beside / "conditions") == refusal
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'cd .claude && touch conditions/pre-bash-x.sh'",
+        "if cd .claude; then touch conditions/pre-bash-x.sh; fi",
+        "cd .claude || exit 1; touch conditions/pre-bash-x.sh",
+        "pushd .claude && touch conditions/pre-bash-x.sh",
+        "cd .claude;>conditions/pre-bash-x.sh",
+        "sed -n 'p;w .claude/conditions/pre-bash-y.sh' /tmp/x",
+        "sed -n '1p\nw .claude/conditions/pre-bash-y.sh' /tmp/x",
+        "sed s/a/b/ \\\n  -i .claude/conditions/pre-bash-x.sh",
+    ],
+)
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_write_after_entering_the_folder_or_split_over_lines_is_refused(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *REFUSED["engineer"])
+    assert _verdict("Bash", {"command": command}, tmp_path) == conditions.MASTER_ONLY.format(slug="demo")
+
+
+@pytest.mark.parametrize(
+    ("part", "end", "refused"),
+    [
+        ("cd .claude && ", "ls", False),
+        ("cd .claude && ", "touch conditions/pre-bash-x.sh", True),
+        ("sed x ", "; ls .claude/conditions", False),
+        ("agentihooks swarm x ", "; ls .claude/conditions", False),
+    ],
+)
+@pytest.mark.feature("conditions-only-masters-set")
+def test_a_very_long_command_is_judged_at_once(
+    part: str, end: str, refused: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sit(monkeypatch, *REFUSED["engineer"])
+    command = part * (50_000 // len(part)) + end
+    started = time.process_time()
+    said = conditions.write_guard("Bash", {"command": command}, SID, str(tmp_path))
+    assert time.process_time() - started < 0.5
+    assert said == (conditions.MASTER_ONLY.format(slug="demo") if refused else None)
 
 
 @pytest.mark.parametrize("seat", REFUSED)
