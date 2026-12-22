@@ -185,3 +185,14 @@ def test_the_session_start_and_stop_hooks_run_the_check(
     with pytest.raises(Reached):
         hook_manager.EVENT_HANDLERS[event]({"session_id": "login-warning", "source": "startup"})
     kick.assert_called_once_with(start=start)
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_a_check_that_fails_in_any_way_leaves_the_session_start_going(monkeypatch: pytest.MonkeyPatch) -> None:
+    kick = Mock(side_effect=ValueError("unforeseen"))
+    monkeypatch.setattr(login_warning_kick, "kick", kick)
+    monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
+    monkeypatch.setattr(hook_manager, "_herdr_resume", Mock(side_effect=Reached))
+    with pytest.raises(Reached):
+        hook_manager.EVENT_HANDLERS["SessionStart"]({"session_id": "login-warning", "source": "startup"})
+    kick.assert_called_once_with(start=True)

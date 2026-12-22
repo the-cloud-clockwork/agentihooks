@@ -316,13 +316,12 @@ def on_session_start(payload: dict) -> None:
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick
+        from hooks.lifecycle.start_kicks import kick as start_kicks
 
+        start_kicks()
         deps_kick()
     except Exception as e:
-        log("deps kick failed", {"error": str(e)})
-    from hooks.lifecycle.start_kicks import kick as start_kicks
-
-    start_kicks()
+        log("start kicks failed", {"error": str(e)})
     _herdr_resume(payload)
     _swarm_ledger(payload)
     _hive_join(payload, "start")
