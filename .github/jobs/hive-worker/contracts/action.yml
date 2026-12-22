@@ -1,0 +1,17 @@
+name: Carried job hive-worker/contracts
+description: The steps of hive-worker.yml/contracts that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Prove the rendered worker hive chart
+      shell: bash -e {0}
+      run: |
+        python3 -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+        bash deploy/worker/chart-proof.sh
