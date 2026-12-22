@@ -1,4 +1,4 @@
-name: Jobs output
+name: Undeclared secret
 
 on:
   push:
@@ -9,38 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  choose:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Read which commit each called file comes from
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.referenced_workflows[] | "called \(.path) \(.sha) \(.ref)"'
-
-  dev:
-    needs: choose
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/claim-a.yml@master-323133-1650-6
-
-  own:
-    name: dev
-    needs: choose
+  named:
     if: ${{ false }}
     uses: ./.github/workflows/claim-a.yml
-
-  gate:
-    needs: [dev, own]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Print what the caller can read
-        env:
-          RESULTS: '${{ needs.dev.result }} ${{ needs.own.result }}'
-          JOBS: ${{ needs.dev.outputs.jobs || needs.own.outputs.jobs }}
-        run: |
-          echo "called results $RESULTS"
-          jq -c 'to_entries[] | {(.key): .value}' <<< "$JOBS" | sed 's/^/called job /'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
