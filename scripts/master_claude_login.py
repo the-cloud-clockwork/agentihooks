@@ -34,7 +34,6 @@ RUNTIME_SETTINGS = ("modelSettings",)
 RENDERS = "renders.json"
 OWNER = "owner.json"
 FAILED = "failed.json"
-CHECK = "login check"
 LOCK = "owner.lock"
 CREDS = "agentihooks/master-claude-login"
 SLOT_ENV = "AGENTIHOOKS_MASTER_LOGIN_SLOT"
@@ -437,10 +436,9 @@ def claim(name: str, pid: int, alive: Callable[[object], bool] = _alive, floor: 
 
 
 @contextmanager
-def holding(name: str, pid: int, *, alone: bool, number: int | None = None) -> Iterator[int]:
-    """Hold the claim of slot ``number``, else the current one, for ``name`` while the block runs and drop that holder
-    when it ends."""
-    with _locked(root(number)) as folder:
+def holding(name: str, pid: int, *, alone: bool) -> Iterator[int]:
+    """Hold the current slot's claim for ``name`` while the block runs and drop that holder when it ends."""
+    with _locked(root()) as folder:
         epoch = _claim(folder, name, pid, _alive, 0, alone)[0]
     try:
         yield epoch
@@ -716,40 +714,6 @@ def refresh_expires(number: int) -> int | None:
     grant = cast("dict[str, dict[str, object]]", _read(home(number) / CREDENTIALS)).get(GRANT) or {}
     found = grant.get("refreshTokenExpiresAt")
     return found if isinstance(found, int) else None
-
-
-def superseded(number: int, environ: Mapping[str, str]) -> bool | None:
-    """Whether OpenBao holds a later copy of slot ``number``'s login than this computer, so another one uses it; None
-    when the record cannot be read."""
-    bao = openbao_kv.from_env(environ)
-    if bao is None:
-        return False
-    try:
-        record = openbao_kv.read(bao, creds(number))[0]
-    except openbao_kv.OpenBaoError:
-        return None
-    owner = cast("dict[str, int]", _read(root(number) / OWNER))
-    grant = cast("dict[str, dict[str, int]]", _read(home(number) / CREDENTIALS)).get(GRANT) or {}
-    return int(record.get("epoch", 0)) > owner.get("epoch", 0) or int(record.get("generation", 0)) > grant.get(
-        "expiresAt", 0
-    )
-
-
-def refused(number: int, environ: Mapping[str, str]) -> bool:
-    """Whether the provider refuses free slot ``number``'s login, asked with one small call that also refreshes it.
-    The call holds the slot as one more holder, so a launch meanwhile shares the home and does not rebuild it. A slot
-    already held is not asked."""
-    from scripts.routing import native_login
-
-    if holders(root(number)):
-        return False
-    with holding(CHECK, os.getpid(), alone=False, number=number):
-        env = child(environ, home(number))
-        if native_login.rejected(env, login_account(number)):
-            mark_failed(number)
-            return True
-        checkpoint(env)
-        return False
 
 
 def spare() -> bool:

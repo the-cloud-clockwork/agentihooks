@@ -9,7 +9,7 @@ from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 
 STAMP = "login-warning.stamp"
 DAY_S = 24 * 3600
-TIMEOUT_S = 600
+TIMEOUT_S = 120
 SEATS = ("master@", "master-", "slave@", "slave-")
 
 
@@ -21,21 +21,19 @@ def _due(stamp: Path) -> bool:
 
 
 def kick(start: bool) -> bool:
-    """Check the stored master logins in the background at each start of a master or its slave, and once a day also
-    ask the provider about each free one."""
+    """Read the end dates of the stored master logins in the background at each start of a master or its slave, and at
+    one stop a day."""
     name = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
     if sys.platform == "win32" or not os.environ.get("AGENTIHOOKS_SWARM") or not name.startswith(SEATS):
         return False
     try:
         stamp = Path(config.AGENTIHOOKS_HOME) / STAMP
-        daily = _due(stamp)
-        if not (start or daily):
+        if not (start or _due(stamp)):
             return False
         from scripts.routing.login_expiry import warn_ahead
 
-        if daily:
-            stamp.touch()
-        fork_and_call(warn_ahead, daily, timeout_sec=TIMEOUT_S, task_name="master login warning")
+        stamp.touch()
+        fork_and_call(warn_ahead, timeout_sec=TIMEOUT_S, task_name="master login warning")
     except Exception as exc:
         log("master login warning failed to start", {"error": str(exc)})
         return False
