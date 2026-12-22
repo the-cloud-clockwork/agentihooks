@@ -1,6 +1,5 @@
 import copy
 import json
-import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,19 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / ci_tests_file.FOLDER
 LAB = ci_tests_file.LAB_JOBS
 CALLERS = {
-    "access-audit.yml/audit": "audit",
-    "actions-storage.yml/prune": "prune",
     "branch-lanes.yml/grade": "grade",
-    "changelog.yml/changelog": "changelog",
     "equivalence.yml/ledger-equivalence": "ledger-equivalence",
     "proofs.yml/queue-evidence": "queue-evidence",
-    "vm-release.yml/raise": "raise",
-}
-SECRETS = {
-    "audit": {"TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY"},
-    "prune": {"AGENTICORE_APP_ID", "AGENTICORE_APP_PRIVATE_KEY"},
-    "changelog": {"TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY"},
-    "raise": {"TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY"},
 }
 Edit = Callable[[dict[str, Any]], object]
 
@@ -41,7 +30,7 @@ def _policy() -> dict[str, Any]:
     return json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
 
 
-def test_every_job_of_the_called_file_has_its_one_caller_and_gets_only_the_secrets_it_names() -> None:
+def test_every_job_of_the_called_file_has_its_one_caller_and_reads_no_secret() -> None:
     workflows = _raw()
     calls = {
         f"{file}/{name}": job
@@ -52,11 +41,8 @@ def test_every_job_of_the_called_file_has_its_one_caller_and_gets_only_the_secre
     assert {key: job["with"]["job"] for key, job in calls.items()} == CALLERS
     jobs = workflows[LAB]["jobs"]
     assert set(jobs) - {ci_tests_file.ADMISSION} == set(CALLERS.values())
-    named = {name: set(re.findall(r"secrets\.(\w+)", json.dumps(job))) for name, job in jobs.items()}
-    assert {name: held for name, held in named.items() if held} == SECRETS
-    assert {key for key, job in calls.items() if "secrets" in job} == {
-        key for key, name in CALLERS.items() if name in SECRETS
-    }
+    assert "secrets." not in json.dumps(jobs)
+    assert not [key for key, job in calls.items() if "secrets" in job]
     assert ci_tests_file.problems(workflows) == []
 
 
@@ -91,9 +77,9 @@ def _lab_job(workflows: dict[str, Any]) -> dict[str, Any]:
 
 
 ELSEWHERE = f"branch-lanes.yml/grade: the home lab jobs are called only at {ci_lab_jobs.CALL}"
-NAMES = f"branch-lanes.yml/grade: the call names one job of {LAB} and at most its tag or release"
-PASSES = "branch-lanes.yml/grade: the call passes secrets exactly when the job it names reads one"
-WIRED = f"{LAB}/grade: a called job waits for the admission, runs by its name and is admitted"
+NAMES = f"branch-lanes.yml/grade: the call names one job of {LAB} and nothing else"
+PASSES = "branch-lanes.yml/grade: the called file reads no secret, so a call passes none"
+WIRED = f"{LAB}/grade: a called job is admitted, runs by its name and reads no secret"
 OWN_KEYS = f"{LAB}: the file sets nothing a called job would hold beside its own keys"
 
 
@@ -111,6 +97,7 @@ OWN_KEYS = f"{LAB}: the file sets nothing a called job would hold beside its own
         (_set(_lab_job, **{"if": "always()"}), WIRED),
         (_set(_lab_job, runs_on="anton-oss-light"), WIRED),
         (_set(_lab_job, permissions={"contents": "write"}), WIRED),
+        (_set(_lab_job, env={"HELD": "${{ secrets.SONAR_TOKEN }}"}), WIRED),
         (_set(lambda workflows: workflows[LAB], env={"BASH_ENV": "hook.sh"}), OWN_KEYS),
         (_set(lambda workflows: workflows[LAB], permissions={"contents": "read"}), OWN_KEYS),
         (
@@ -124,14 +111,6 @@ def test_a_call_or_a_called_job_wired_otherwise_is_refused(edit: Edit, problem: 
     workflows = _raw()
     edit(workflows)
     assert problem in ci_tests_file.problems(workflows)
-
-
-def test_a_call_that_drops_the_secrets_its_job_reads_is_refused() -> None:
-    workflows = _raw()
-    del workflows["vm-release.yml"]["jobs"]["raise"]["secrets"]
-    assert ci_lab_jobs.problems(workflows) == [
-        "vm-release.yml/raise: the call passes secrets exactly when the job it names reads one"
-    ]
 
 
 def test_a_tree_without_the_called_file_reads_as_it_is() -> None:

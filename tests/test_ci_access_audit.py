@@ -1,9 +1,9 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from scripts import ci_access_audit
-from tests.carried_jobs import viewed
 from tests.test_ci_anton_runners import pool
 
 pytestmark = pytest.mark.unit
@@ -134,7 +134,10 @@ def test_audit_cli_reports_complete_inventory_and_unapproved_access(tmp_path, mo
 
 
 def test_weekly_job_reads_dev_and_alerts_through_notifications():
-    workflow = viewed("access-audit.yml")
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/access-audit.yml").read_text())
     events = workflow.get("on", workflow.get(True))
     assert events == {"push": {"branches": ["dev"]}, "schedule": [{"cron": "17 7 * * 1"}], "workflow_dispatch": None}
     assert set(workflow["jobs"]) == {"audit"}

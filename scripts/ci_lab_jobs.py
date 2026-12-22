@@ -13,8 +13,7 @@ from typing import Any
 from scripts.ci_tests_file import ADMISSION, ADMITTED, FOLDER, LAB_JOBS, REPOSITORY, Workflow, events, jobs_of
 
 CALL = f"{REPOSITORY}/{FOLDER}/{LAB_JOBS}@dev"
-INPUTS = frozenset({"job", "tag", "release"})
-CALLER_ONLY = ("uses", "with", "secrets")
+CALLER_ONLY = ("uses", "with")
 
 
 def _calls(job: Mapping[Any, Any]) -> bool:
@@ -52,12 +51,10 @@ def inline(workflows: Mapping[str, Workflow], policy: dict[str, Any]) -> dict[st
 def _call_problem(job: Workflow, called: Mapping[str, Workflow]) -> str | None:
     if job["uses"] != CALL:
         return f"the home lab jobs are called only at {CALL}"
-    inputs = job.get("with")
-    if not isinstance(inputs, dict) or not {"job"} <= set(inputs) <= INPUTS or inputs["job"] not in called:
-        return f"the call names one job of {LAB_JOBS} and at most its tag or release"
-    holds = "secrets." in json.dumps(called[inputs["job"]])
-    if job.get("secrets") != ("inherit" if holds else None):
-        return "the call passes secrets exactly when the job it names reads one"
+    if job.get("with") not in [{"job": name} for name in called]:
+        return f"the call names one job of {LAB_JOBS} and nothing else"
+    if "secrets" in job:
+        return "the called file reads no secret, so a call passes none"
     return None
 
 
@@ -83,6 +80,7 @@ def problems(workflows: Mapping[str, Workflow]) -> list[str]:
             or job.get("if") != f"inputs.job == '{name}'"
             or ADMITTED.fullmatch(str(job.get("runs-on"))) is None
             or "permissions" in job
+            or "secrets." in json.dumps(job)
         ):
-            found.append(f"{LAB_JOBS}/{name}: a called job waits for the admission, runs by its name and is admitted")
+            found.append(f"{LAB_JOBS}/{name}: a called job is admitted, runs by its name and reads no secret")
     return found
