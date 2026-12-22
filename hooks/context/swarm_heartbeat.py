@@ -72,6 +72,24 @@ def report(model: str, effort: str = "", environ: Any = None, redis: Any = None,
     return True
 
 
+def follow_limit(session_id: str, environ: Any = None, redis: Any = None) -> bool:
+    """Bring the compact limit a running session is held to in line with its swarm's setting, on every host."""
+    from hooks.context import context_recycle
+
+    env = os.environ if environ is None else environ
+    slug = context_recycle.pinned_slug(env, session_id)
+    if not slug:
+        return False
+    if redis is None:
+        from scripts.swarm.hook_redis import client
+
+        redis = client(env)
+    from scripts.swarm.store import RedisStore
+
+    context_recycle.follow_limit(session_id, slug, RedisStore(redis).config(slug).compact_limit)
+    return True
+
+
 def outcome(payload: dict[str, Any], environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
     """Record a push or an opened pull request as the pinned worker's outcome, on every harness."""
     env = os.environ if environ is None else environ
