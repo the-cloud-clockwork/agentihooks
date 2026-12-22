@@ -2,6 +2,50 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1538 · 2026-12-22
+
+### 2026-12-22 · 3f942014b1d4 · direct commit · @Nestor Colt
+
+**Read the graded workflow's name before its type narrows, so the strict type gate holds the lane rule at no errors.**
+
+This change captures the graded workflow's name before any type-narrowing logic runs, ensuring the strict type gate can still correctly enforce the lane rule requiring zero errors. Previously, reading the name after narrowing risked losing access to the correct value once the type was refined, which could let the validation silently misbehave. Grabbing the name early guarantees the check reliably reflects the intended workflow, keeping the strict gating logic accurate and preventing subtle validation bugs from slipping through.
+
+### 2026-12-22 · 2921c5766820 · direct commit · @Nestor Colt
+
+**Read the graded workflow's name through the lane rule's mapping helper.**
+
+This change updates how we look up the graded workflow's name, now routing it through the lane rule's own mapping helper instead of accessing it directly. It's a small fix, but it keeps the logic consistent with how other parts of the system resolve workflow names, reducing the risk of mismatches or bugs if the underlying data structure changes later. Since this touches a core lookup path, it helps ensure grading results stay accurate and maintainable going forward.
+
+### 2026-12-22 · 93318b314fc7 · direct commit · @Nestor Colt
+
+**Expect the lane exemption of executor calls in the edited job sweep.**
+
+I've updated a test expectation in the edited job sweep logic so that it correctly accounts for the lane exemption applied to executor calls. Previously the test didn't reflect this exemption, which could have masked incorrect behavior or caused false failures. This small fix ensures our tests accurately validate that executor calls are properly exempted from lane restrictions during the sweep process, keeping our test suite trustworthy as the underlying logic evolves.
+
+### 2026-12-22 · 54d7bc3e2167 · direct commit · @Nestor Colt
+
+**Exempt an executor call from the hosted lanes by the recipes the installed executor carries, and read gate modules from carried jobs too.**
+
+This change updates how executor calls are evaluated against hosted lane restrictions by exempting them based on the recipes the installed executor itself carries, rather than some other criteria, so executors bundling their own recipes aren't incorrectly blocked. It also updates the gate-module lookup logic to read from carried jobs as well, ensuring gating checks see the full set of jobs an executor brings along. Together these fixes prevent valid executor configurations from being wrongly rejected by lane or gate checks, improving reliability for setups that package recipes or jobs directly with the executor.
+
+### 2026-12-22 · e022b67a22f6 · direct commit · @Nestor Colt
+
+**Count the jobs behind the protected executor in the runner sweep.**
+
+This change updates the runner sweep to also count jobs running behind the protected executor, not just the ones it was already tracking. Without this, the sweep could underreport how many jobs are actually in flight, making it harder to monitor system load or detect stuck/backed-up work hidden behind the protected executor. It's a small, low-risk fix that improves the accuracy of job accounting during sweeps, giving a clearer picture of real execution activity.
+
+### 2026-12-22 · 080c168a07b2 · direct commit · @Nestor Colt
+
+**Assert what an executor job without its own grant inherits, and count uv callers inside carried jobs.**
+
+This change adds test coverage confirming that an executor job without its own grant correctly inherits permissions from its parent context, closing a gap where that fallback behavior was previously untested. It also adds counting of "uv" caller references inside carried jobs, giving visibility into how often that dependency pattern appears within nested job executions. Together these tests reduce the risk of silent regressions in permission inheritance and help track usage of uv across carried jobs over time.
+
+### 2026-12-22 · 376708083287 · direct commit · @Nestor Colt
+
+**Run thirteen jobs of eight standalone workflows through the protected executor: chaos, CI lab image, Codex cache, coverage stability, runner reachability, startup stages, test leaks and worker resources.**
+
+This change routes thirteen jobs across eight standalone workflows—chaos testing, CI lab image builds, Codex cache handling, coverage stability, runner reachability checks, startup stage validation, test leak detection, and worker resource checks—through the protected executor instead of running them independently. Consolidating execution this way ensures consistent safeguards, resource limits, and failure handling across previously isolated workflows, reducing the risk of untracked or unguarded runs and making behavior more predictable and easier to audit across the project's automation.
+
 ## v2.17.1537 · 2026-12-22
 
 ### 2026-12-22 · fe1e6829971c · direct commit · @Nestor Colt
