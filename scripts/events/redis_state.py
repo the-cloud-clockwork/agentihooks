@@ -157,7 +157,8 @@ class RedisStateStore:
             yield entry
 
 
-WRITE = """
+class AtomicStateStore(RedisStateStore):
+    SCRIPT = """
 local found = redis.call('HGET', KEYS[1], ARGV[1])
 if ARGV[2] == '' then
     if found then return -1 end
@@ -190,8 +191,6 @@ end
 return written
 """
 
-
-class AtomicStateStore(RedisStateStore):
     def _write(self, key: str, value: bytes | None, revision: int | None, conflict: str) -> int:
         projects = self.projection is not None
         view = self.projection(value) if self.projection is not None and value is not None else b""
@@ -221,7 +220,9 @@ class AtomicStateStore(RedisStateStore):
 
         keys = (self._current, self._revision, self._published, self._projected, self._history + key)
         args = (key, "" if revision is None else str(revision), text, int(projects), shown)
-        written = int(step(self.redis, body, Script(WRITE, keys, (*args, "delete" if value is None else "write"))))
+        written = int(
+            step(self.redis, body, Script(self.SCRIPT, keys, (*args, "delete" if value is None else "write")))
+        )
         if written < 0:
             raise StateConflict(conflict)
         return written
