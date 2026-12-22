@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from hooks.common import log
 from hooks.context import master_checkpoints, seat_notes, tool_end
 from hooks.prompt_budget import PromptBudget
+from scripts.swarm import hook_process
 
 
 class BlockAction(Exception):
@@ -2886,8 +2887,6 @@ def main() -> None:
     The blocked event name is bound before the try, so the outer BlockAction handler can name the event
     even when the block fires before dispatch.
     """
-    from scripts.swarm import hook_process
-
     hook_process.active = True
     _blocked_event = "Unknown"
     try:
