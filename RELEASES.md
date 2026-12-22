@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1567 · 2026-12-22
+
+### 2026-12-22 · d8af492609f9 · direct commit · @Nestor Colt
+
+**Check every half hour that a swarm's tasks are really finished**
+
+This change adds a recurring check every half hour that verifies a swarm's tasks have actually completed, rather than trusting a single status update. It guards against cases where a task is reported as finished but is actually stuck, stalled, or failed silently, which could otherwise leave the system in an inconsistent state or cause downstream steps to run on incomplete work. By periodically re-validating task completion, the system becomes more resilient to missed or delayed status events.
+
+### 2026-12-22 · 8fdf14c24fb4 · direct commit · @Nestor Colt
+
+**Name the errors the limit step of the prompt hook catches and fold the expert mark into the refusal**
+
+This change updates the limit-checking step in the prompt hook so that when a request is blocked, the error message explicitly names the specific errors that triggered the limit, rather than a generic notice. It also folds the expert designation into the refusal text itself, so the response makes clear which expert's limits were hit. This gives users clearer, more actionable feedback when a request is refused, making it easier to understand why and adjust accordingly.
+
+### 2026-12-22 · 93d9df2213d7 · direct commit · @Nestor Colt
+
+**Run the parser's refusal of a word that is no clock time in its tests**
+
+I've added a test case confirming the parser correctly rejects a word that isn't a valid clock time, instead of just assuming that behavior worked. This closes a gap in our test coverage, ensuring that invalid time inputs are properly caught and rejected rather than silently accepted or mishandled, which protects against regressions if the parsing logic changes later.
+
 ## v2.17.1566 · 2026-12-22
 
 ### 2026-12-22 · 3d95e0dfa892 · direct commit · @Nestor Colt
