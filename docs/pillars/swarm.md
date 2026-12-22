@@ -1196,6 +1196,29 @@ pool items, points to the live seat list: check `swarm <id> status` for finished
 history, which `msg read <id>` prints for the master that claimed it, for the `claimed from the master pool by <seat>`
 line naming that seat. `msg read` also marks the item read, so run it only as the master taking up the item.
 
+#### How long a message is kept
+
+An open message is kept until it closes. A closed message, its history and its ledger entry are removed seven days
+after it closed, and the next redelivery pass takes its id out of the mailbox lists. After that `msg read <id>`
+answers `no message <id>`.
+
+| Case | What happens |
+|---|---|
+| The page refuses an answer and its message opens again | The message is open and no longer ends |
+| A sender repeats a message under a fixed id | The send is refused while the message exists, and each refusal keeps a closed one for seven more days |
+| The Doctor's inbox reader | It judges the open messages and those closed in the last seven days |
+| The recall index | It reads what the inbox still holds; what it indexed before stays, marked archived |
+
+Messages an older release closed have no end. Count them, then give those closed over seven days ago their seven days:
+
+```bash
+python -m scripts.inbox.closed_life
+python -m scripts.inbox.closed_life --apply
+```
+
+The first command prints counts and writes nothing. What the second one gives an end cannot be brought back once the
+seven days are over.
+
 #### Intent grouping
 
 Intent grouping sends a pooled item to the master that recently handled related work, so a run of items about one
