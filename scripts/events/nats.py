@@ -34,6 +34,7 @@ from . import nats_batch, nats_payload, nats_replicas, nkey
 from .bus import (
     SERVE_WAITED_MS,
     Bus,
+    BusClosed,
     Delivery,
     EventLog,
     NoStream,
@@ -202,7 +203,7 @@ class _Loop:
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         if self.closed:
             coro.close()
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=LOOP_RUN_S)
@@ -214,7 +215,7 @@ class _Loop:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
         if self.closed:
             coro.close()
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
     def close(self) -> None:
@@ -902,7 +903,7 @@ class NatsBus:
 
         event_subject(swarm, "events")
         if self._loop.closed:
-            raise RuntimeError("bus is closed")
+            raise BusClosed("bus is closed")
         if not self._config.scoped:
             return self
         with self._lock:
