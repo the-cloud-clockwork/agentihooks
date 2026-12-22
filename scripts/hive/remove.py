@@ -383,8 +383,7 @@ def revoke(
     if dry_run:
         bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
         return [*bus, f"would revoke member {hive} and its Redis user"]
-    bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
-    auth.revoke(redis, hive, bao)
+    bus = nats_grant.revoke_with(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
     return [*bus, f"revoked member {hive} and its Redis user"]
 
 

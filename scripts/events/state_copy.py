@@ -430,14 +430,17 @@ def live_switch(api: Api, namespace: str, workload: str) -> str:
 
 
 def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+    from scripts.hive import both_stores
+
     held = {**environ, state.BUS_BUCKETS_ENV: live}
     try:
         on = state.bus_buckets(held)
         switching = state.bus_buckets(environ) - on
+        written = both_stores.buckets(environ)
     except ValueError as refusal:
         print(f"state-copy: refused {refusal}", file=sys.stderr)
         return 2
-    if LOGINS in switching:
+    if LOGINS in switching - written:
         print(f"state-copy: refused {NO_LOGIN_COPY}", file=sys.stderr)
         return 2
     if not switching.intersection(buckets):
@@ -448,10 +451,12 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
         if bucket in on:
             print(f"{bucket}: kept, its switch is already on")
             continue
-        if bucket == LOGINS:
+        if bucket in written:
+            print(f"{bucket}: not copied, every write already reaches both stores")
+        elif bucket == LOGINS:
             print(f"{bucket}: left alone, logins are never copied")
-            continue
-        status = max(status, run([bucket], "apply", redis, target, held))
+        else:
+            status = max(status, run([bucket], "apply", redis, target, held))
         if bucket in switching:
             status = max(status, run([bucket], "verify", redis, target, held))
     return status
