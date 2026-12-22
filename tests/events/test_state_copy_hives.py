@@ -79,47 +79,35 @@ def test_no_login_removed_revoked_or_expired_on_redis_is_accepted_after_the_swit
     target: state_copy.NatsTarget,
     switched: Any,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     kept, revoked = "kept-credential", "revoked-credential"
     _member(redis, MEMBER, kept)
     _member(redis, "f" * 16, revoked)
     kept_agent = auth.issue_agent(redis, MEMBER, "rig", "engineer")
     revoked_agent = auth.issue_agent(redis, "f" * 16, "rig", "engineer")
-    pruned_agent = auth.issue_agent(redis, "f" * 16, "rig", "ci")
     kept_service = auth.issue_service(redis, "ledger-0")
-    removed_service = auth.issue_service(redis, "ledger-1")
     expired_service = auth.issue_service(redis, "ledger-2")
-    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
-
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + auth.SERVICE_TTL_S + 1)
     auth.keep_service(redis, kept_service)
-    _delete(redis, auth._service_key("ledger-1"))  # pyright: ignore[reportPrivateUsage]
     store = hive_state.credentials(redis, auth.PREFIX)
     hive_state.amend(store, f"ledger.{auth._digest(revoked)}", lambda _: None)  # pyright: ignore[reportPrivateUsage]
-    _delete(redis, auth._agent_key("f" * 16, "rig", "ci"))  # pyright: ignore[reportPrivateUsage]
-    capsys.readouterr()
 
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
-    assert capsys.readouterr().out.endswith("2 only in nats removed: agent 1, service 1\n")
     assert state_copy.run([LOGINS], "verify", redis, target, {}) == 0
     switched(LOGINS)
 
     assert auth.controller(redis, kept_service)
     assert auth.ledger_member(redis, kept) == MEMBER
     assert auth.agent_member(redis, kept_agent, "rig", "engineer") == MEMBER
-    assert not auth.controller(redis, removed_service)
     assert not auth.controller(redis, expired_service)
     assert auth.ledger_member(redis, revoked) is None
     assert auth.agent_member(redis, revoked_agent, "rig", "engineer") is None
-    assert auth.agent_member(redis, pruned_agent, "rig", "ci") is None
-    assert auth.controller(redis, auth.issue_service(redis, "ledger-1"))
 
 
 @pytest.mark.feature("fleet-state-copy")
-@pytest.mark.parametrize("kind", ["agent", "service"])
-def test_a_login_only_nats_holds_that_still_opens_a_door_stops_the_copy(
+@pytest.mark.parametrize("kind", ["agent", "service", "member"])
+def test_a_login_only_nats_holds_stops_the_copy_which_names_its_kind_and_deletes_nothing(
     redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     _member(redis, MEMBER, "credential")
@@ -128,128 +116,86 @@ def test_a_login_only_nats_holds_that_still_opens_a_door_stops_the_copy(
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
     held = target.entries(LOGINS)
     _delete(redis, f"{kind}.")
-
-    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
-
-    assert f"{LOGINS}: {kind} 1 only in nats, which Redis never deletes" in capsys.readouterr().err
-    assert target.entries(LOGINS) == held
-
-
-@pytest.mark.feature("fleet-state-copy")
-def test_the_dry_count_names_the_logins_apply_removes_and_an_empty_redis_removes_none(
-    redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _member(redis, MEMBER, "credential")
-    target.write(LOGINS, "service.gone", b"{}")
-    target.write("routing", "gone", b"{}")
-
-    assert state_copy.run([LOGINS, "routing"], "count", redis, target, {}) == 0
-    logins, routing = capsys.readouterr().out.splitlines()
-    assert "only in nats 1 (--apply removes them: service 1); to write 3 keys" in logins
-    assert "only in nats 1; to write 0 keys" in routing
-    assert set(target.entries(LOGINS) or {}) == {"service.gone"}
-
-    redis.flushall()
-    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
-    refusal = f"{LOGINS}: its Redis store is empty, so its 1 NATS keys are not removed as stale"
-    assert refusal in capsys.readouterr().err
-    assert state_copy.run(["routing"], "apply", redis, target, {}) == 0
-    assert capsys.readouterr().out == "routing: wrote 0 of 0 keys, 0 unchanged, 1 only in nats kept\n"
-    assert set(target.entries(LOGINS) or {}) == {"service.gone"}
-
-
-@pytest.mark.feature("fleet-state-copy")
-def test_a_login_revoked_on_the_bus_before_a_way_back_is_not_revived_by_the_next_copy(
-    redis: Any,
-    target: state_copy.NatsTarget,
-    switched: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    revoked = "revoked-credential"
-    _member(redis, MEMBER, revoked)
-    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
-    ledger = f"ledger.{auth._digest(revoked)}"  # pyright: ignore[reportPrivateUsage]
-    switched(LOGINS)
-    hive_state.amend(hive_state.credentials(redis, auth.PREFIX), ledger, lambda _: None)
-    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
-    assert auth.ledger_member(redis, revoked) == MEMBER
-    reason = "ledger 1 revoked in nats and live on Redis; revoke them on Redis first"
+    _member(redis, "f" * 16, "newer")
+    reason = f"{kind} 1 only in nats, and a copy cannot tell which side wrote last"
     capsys.readouterr()
 
     assert state_copy.run([LOGINS], "count", redis, target, {}) == 0
     assert f"(--apply refuses: {reason})" in capsys.readouterr().out
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
-    assert f"{LOGINS}: {reason}" in capsys.readouterr().err
-    assert (target.entries(LOGINS) or {})[ledger] == b""
-
-    hive_state.amend(hive_state.credentials(redis, auth.PREFIX), ledger, lambda _: None)
-    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
+    refused = capsys.readouterr().err
+    assert refused == f"state-copy: refused {LOGINS}: {reason}\n"
+    assert target.entries(LOGINS) == held
 
 
 @pytest.mark.feature("fleet-state-copy")
-def test_a_member_only_nats_holds_stops_the_copy_and_keeps_every_nats_login(
-    redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("kind", ["agent", "controller", "ledger", "service"])
+def test_a_login_revoked_or_rotated_on_the_bus_before_a_way_back_is_not_revived_by_the_next_copy(
+    redis: Any,
+    target: state_copy.NatsTarget,
+    switched: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
 ) -> None:
-    _member(redis, MEMBER, "credential")
-    target.write(LOGINS, "member.newer", b'{"name": "newer"}')
-    target.write(LOGINS, "service.gone", b"{}")
+    credential = "credential"
+    _member(redis, MEMBER, credential)
+    agent = auth.issue_agent(redis, MEMBER, "rig", "ci")
+    service, controller = auth.issue_service(redis, "ledger-1"), auth.issue_controller(redis)
+    assert state_copy.run([LOGINS], "apply", redis, target, {}) == 0
+    switched(LOGINS)
+    store = hive_state.credentials(redis, auth.PREFIX)
+
+    def accepted() -> bool:
+        if kind == "agent":
+            return auth.agent_member(redis, agent, "rig", "ci") is not None
+        if kind == "ledger":
+            return auth.ledger_member(redis, credential) is not None
+        return auth.controller(redis, controller if kind == "controller" else service)
+
+    assert accepted()
+    if kind == "agent":
+        agent_key = auth._agent_key(MEMBER, "rig", "ci")  # pyright: ignore[reportPrivateUsage]
+        hive_state.amend(store, agent_key, lambda _: None)
+    elif kind == "controller":
+        auth.issue_controller(redis)
+    elif kind == "ledger":
+        hive_state.amend(store, f"ledger.{auth._digest(credential)}", lambda _: None)  # pyright: ignore[reportPrivateUsage]
+    else:
+        auth.issue_service(redis, "ledger-1")
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
+    held = target.entries(LOGINS)
+    capsys.readouterr()
 
     assert state_copy.run([LOGINS], "apply", redis, target, {}) == 2
 
-    assert "member 1 only in nats, which Redis never deletes" in capsys.readouterr().err
-    assert set(target.entries(LOGINS) or {}) == {"member.newer", "service.gone"}
-
-
-@pytest.mark.feature("fleet-state-copy")
-def test_a_login_rewritten_since_it_was_read_is_not_removed(target: state_copy.NatsTarget) -> None:
-    target.write(LOGINS, "service.a", b'{"digest": "new"}')
-
-    with pytest.raises(state_copy.Refused, match="a service key changed in NATS while the copy ran"):
-        target.remove(LOGINS, "service.a", b'{"digest": "old"}')
-    assert target.entries(LOGINS) == {"service.a": b'{"digest": "new"}'}
-
-    target.remove(LOGINS, "service.a", b'{"digest": "new"}')
-    assert target.entries(LOGINS) == {}
-
-
-@pytest.mark.feature("fleet-state-copy")
-def test_a_login_rewritten_between_the_last_read_and_the_removal_is_kept(
-    target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    key = f"agent.{MEMBER}.a"
-    target.write(LOGINS, key, b'{"tokens": ["old"]}')
-    store = target._store(LOGINS)  # pyright: ignore[reportPrivateUsage]
-
-    class Racing:
-        def get(self, key: str) -> Any:
-            entry = store.get(key)
-            assert entry is not None
-            store.update(key, b'{"tokens": ["new"]}', entry.revision)
-            return entry
-
-    monkeypatch.setattr(target, "_store", lambda _: Racing())
-
-    with pytest.raises(state_copy.Refused, match=f"^{LOGINS}: NATS did not remove a stale agent key "):
-        target.remove(LOGINS, key, b'{"tokens": ["old"]}')
-    assert target.entries(LOGINS) == {key: b'{"tokens": ["new"]}'}
+    reason = f"{LOGINS}: {kind} 1 differing, and a copy cannot tell which side wrote last"
+    assert reason in capsys.readouterr().err
+    assert target.entries(LOGINS) == held
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
+    assert not accepted()
 
 
 @pytest.mark.feature("fleet-state-cutover")
-def test_a_cutover_touches_the_logins_only_when_its_list_adds_them(
+def test_a_login_only_nats_holds_never_stops_a_cutover_whose_list_does_not_add_the_logins(
     redis: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _member(redis, MEMBER, "credential")
     RedisStateStore(redis, "routing").create("settings", b"{}")
     target.write(LOGINS, "service.gone", b"{}")
+    every: list[str] = [*state.FLEET_BUCKETS]
     switch = state.BUS_BUCKETS_ENV
 
-    assert state_copy.cutover(["routing", LOGINS], redis, target, {switch: "routing"}, "") == 0
-    assert capsys.readouterr().out.endswith(f"{LOGINS}: not copied, this switch does not add it\n")
-    assert set(target.entries(LOGINS) or {}) == {"service.gone"}
+    assert state_copy.cutover(every, redis, target, {switch: "routing"}, "") == 0
+    assert f"{LOGINS}: not copied, this switch does not add it\n" in capsys.readouterr().out
+    assert target.entries(LOGINS) == {"service.gone": b"{}"}
+    assert state_copy.cutover(every, redis, target, {switch: "routing"}, "routing") == 0
+    assert target.entries(LOGINS) == {"service.gone": b"{}"}
+    capsys.readouterr()
 
-    assert state_copy.cutover([LOGINS], redis, target, {switch: LOGINS}, "") == 0
-    assert f"{LOGINS}: same; redis keys 3, nats keys 3" in capsys.readouterr().out
+    assert state_copy.cutover(every, redis, target, {switch: f"routing,{LOGINS}"}, "routing") == 2
+    assert f"refused {LOGINS}: service 1 only in nats" in capsys.readouterr().err
+    assert target.entries(LOGINS) == {"service.gone": b"{}"}
 
 
 def _record(beat: int, **fields: Any) -> dict[str, Any]:
