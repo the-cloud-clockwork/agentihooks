@@ -715,8 +715,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run = budget.run
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
-    master_checkpoints.prompt(payload, typed)
     _keep_going(payload, typed)
+    master_checkpoints.prompt(payload, typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)

@@ -10,7 +10,7 @@ from typing import Any
 from hooks.context import master_coding
 
 HAND = r"(?:hand[\s-]?(?:off|of|over)|handoof|hanoff|hanov)"
-END = r"(?=\s*(?:$|[.,;:!)'\"\n]|(?:and|then|please|again|now|immediately|right|but|so|because|for|to|of)\b))"
+END = r"(?=\s*(?:$|[.,;:!)'\"\n]|(?:and|then|please|again|now|immediately|right|but|so|because)\b))"
 KEEP = re.compile(r"\bke+p\s+(?:on\s+)?(?:go|push)(?:ing|in|ign|ng)(?![\w-])", re.IGNORECASE)
 HANDOFF = re.compile(
     rf"\b(?:continue\s+(?:with\s+)?(?:(?:the|your)\s+)?{HAND}{END}"
@@ -18,13 +18,11 @@ HANDOFF = re.compile(
     rf"|{HAND}\s+(?:(?:right\s+)?now|on){END})",
     re.IGNORECASE,
 )
+DELIVERY = r"<(teammate-message|agent-message|cross-session-message|task-notification|channel|system-reminder)\b"
+DELIVERED = re.compile(r"\s*" + DELIVERY)
 OTHERS_WORDS = (
     re.compile(r"<pasted_content( [^>]*)>.*?(?:</pasted_content\1>|\Z)", re.DOTALL),
-    re.compile(
-        r"<(teammate-message|agent-message|cross-session-message|task-notification|channel|system-reminder)\b"
-        r".*?(?:</\1>|\Z)",
-        re.DOTALL,
-    ),
+    re.compile(DELIVERY + r".*?(?:</\1>|\Z)", re.DOTALL),
     re.compile(r"```.*?(?:```|\Z)", re.DOTALL),
     re.compile(r"^[ \t]*>.*$", re.MULTILINE),
 )
@@ -60,8 +58,11 @@ def _path(session_id: str) -> Path:
 
 
 def held(session_id: str | None) -> bool:
-    """Whether the operator lifted the context limit of this session."""
-    return bool(session_id) and _path(session_id).is_file()
+    """Whether the operator lifted the context limit of this session; a state that cannot be read leaves it on."""
+    try:
+        return bool(session_id) and _path(session_id).is_file()
+    except OSError:
+        return False
 
 
 def _denied(clause: str, phrase: str) -> bool:
@@ -88,6 +89,8 @@ def _ordered(text: str, found: re.Match[str]) -> bool:
 
 def order(prompt: str) -> str:
     """The last order of the operator's message about the context limit: keep, handoff or nothing."""
+    if DELIVERED.match(prompt):
+        return ""
     text = prompt
     for others in OTHERS_WORDS:
         text = others.sub("\n", text)
