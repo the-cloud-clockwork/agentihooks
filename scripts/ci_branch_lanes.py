@@ -311,7 +311,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             and block == base_block
         ):
             continue
-        problem = None if executor_call(job) else lane_problem(block, cast(dict[Any, Any], workflow).get("name"))
+        problem = None if executor_call(job) else lane_problem(block, mapping(workflow).get("name"))
         if problem:
             found.append(f"job {name} {problem}")
     return found
