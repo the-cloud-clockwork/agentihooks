@@ -1,7 +1,9 @@
 import logging
 import os
+from argparse import Namespace
 from collections.abc import Iterator
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -9,7 +11,7 @@ import pytest
 from scripts.events import config, factory, nkey, state
 from scripts.events.bus import PayloadTooLarge, StateRefused
 from scripts.events.config import BusConfig
-from scripts.hive import auth, cli, daemon, hive_state, nats_grant, server
+from scripts.hive import auth, both_stores, cli, daemon, hive_state, nats_grant, server
 from tests.hive.test_nats_grant import PUBLIC, _signed
 from tests.hive.test_nats_grant import admin as admin
 from tests.hive.test_nats_grant import signer as signer
@@ -109,6 +111,28 @@ def test_hive_join_binds_its_own_user_only_when_a_hive_bucket_is_listed(monkeypa
     assert (found.backend, found.url, found.provision) == ("nats", signed.url, False)
     _, user = nkey.parse_creds(found.credentials or "")
     assert user.public == nkey.derive(signed.account, nkey.USER, nats_grant.HIVE_JOIN_LABEL).public
+
+
+@pytest.mark.feature("hive-both-stores")
+def test_the_hive_endpoint_has_its_nats_settings_before_it_writes_the_master_list(
+    admin: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in (config.BACKEND_ENV, config.URL_ENV, config.BIND_ENV, config.CREDENTIALS_ENV):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
+    monkeypatch.setenv(both_stores.BOTH_ENV, "hives,hive-credentials")
+    seen: list[str | None] = []
+    signed, served = _offline_signer(), SimpleNamespace(server_address=("", 1), serve_forever=lambda: None)
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setattr(cli, "_signer", lambda: signed)
+    monkeypatch.setattr(cli.auth, "settle_masters", lambda *_: seen.append(os.environ.get(config.BACKEND_ENV)))
+    monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
+    monkeypatch.setattr(cli.server, "make_server", lambda *_, **__: served)
+
+    assert cli._serve(Namespace(tls_cert=None, tls_key=None, redis_url=PUBLIC, host="127.0.0.1", port=1)) == 0
+
+    assert seen == ["nats"]
 
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
