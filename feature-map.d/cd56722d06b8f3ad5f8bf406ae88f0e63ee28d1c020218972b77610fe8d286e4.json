@@ -1,0 +1,10 @@
+{
+  "id": "swarm-removal-lease",
+  "origin": "inventory",
+  "behaviour": "A swarm removal holds a lease, on Redis and on NATS records. Every page of its deletions, and its last step with the list entry and the mark of a half restore, checks and renews the lease in the same step; the emptied fencing document and the released code are written right after a check. A removal whose lease ended, or whose swarm was restored meanwhile, stops with an error and deletes nothing more.",
+  "seam": "scripts.swarm.store.RedisStore.remove over a real nats-server and over Redis",
+  "tests": [
+    "tests/swarm/test_restore_neighbours_nats.py::test_a_removal_whose_lease_ended_leaves_the_swarm_that_was_restored_meanwhile",
+    "tests/swarm/test_restore_neighbours_nats.py::test_a_restore_on_redis_ends_a_removal_that_still_holds_its_lease"
+  ]
+}

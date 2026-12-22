@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli
+from scripts.swarm import cli, restore_parts
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_workspace
 
@@ -37,21 +37,23 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
     monkeypatch.setattr("scripts.swarm.store.SCAN_PAGE", page)
     scans: list[tuple[str | None, int | None]] = []
     deleted: list[int] = []
-    scan, delete = redis.scan_iter, redis.delete
+    monkeypatch.setattr(restore_parts, "KEYS_AT_ONCE", page)
+    scan, script = redis.scan_iter, redis.eval
 
     def paged(match: str | None = None, count: int | None = None, **kwargs: Any) -> Any:
         scans.append((match, count))
         return scan(match=match, count=count, **kwargs)
 
-    def chunked(*names: str) -> int:
-        deleted.append(len(names))
-        return delete(*names)
+    def chunked(text: str, count: int, *rest: Any) -> Any:
+        if text == restore_parts.DROP:
+            deleted.append(count - 2)
+        return script(text, count, *rest)
 
     def listed(*args: Any, **kwargs: Any) -> list[str]:
         raise AssertionError("removing a swarm scans in pages and never lists keys")
 
     monkeypatch.setattr(redis, "scan_iter", paged)
-    monkeypatch.setattr(redis, "delete", chunked)
+    monkeypatch.setattr(redis, "eval", chunked)
     monkeypatch.setattr(redis, "keys", listed)
     assert cli.main(["sw", "remove"]) == 0
     assert [key for key in copies.values() if redis.exists(key)] == [copies["h1", "swx"], copies["h2", "swx"]]

@@ -927,7 +927,7 @@ class RedisStore:
         from scripts.swarm import fencing
         from scripts.swarm_ledger import ledger_workspace
 
-        with restore_parts.removal(self, slug) as half:
+        with restore_parts.removal(self, slug) as (half, drop):
             if not half:
                 self.config(slug)
             seated = [agent.name for agent in self.agents(slug)]
@@ -935,7 +935,12 @@ class RedisStore:
                 raise SwarmError(f"swarm {slug} still has live agents ({', '.join(left)}); end their sessions first")
             if seated and not half:
                 raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
-            fencing.write(self, slug, lambda doc: doc.update({**fencing.EMPTY, "epoch": doc["epoch"]}))
+
+            def emptied(doc: dict[str, Any]) -> None:
+                drop()
+                doc.update({**fencing.EMPTY, "epoch": doc["epoch"]})
+
+            fencing.write(self, slug, emptied)
             marks = restore_parts.marks(self, slug)
             keys = [
                 key
@@ -943,10 +948,10 @@ class RedisStore:
                 for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
                 if key not in marks
             ]
-            for page in batched([*keys, *self.seats.sweep_keys(slug)], SCAN_PAGE):
-                self.redis.delete(*page)
+            for page in batched([*keys, *self.seats.sweep_keys(slug)], restore_parts.KEYS_AT_ONCE):
+                drop(*page)
             exits.forget_swarm(InboxStore(self.redis), slug, self)
-            self.redis.srem(f"{PREFIX}:index", slug)
+            drop()
             self.names.release(slug)
 
     def export(self, slug: str) -> dict[str, Any]:
@@ -1001,6 +1006,7 @@ class RedisStore:
             return restore_parts.run(self, slug, state, source)
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
+            pipe.delete(*restore_parts.marks(self, slug))
             pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
                 write_back(pipe, key, entry)
