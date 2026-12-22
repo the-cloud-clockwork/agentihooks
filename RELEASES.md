@@ -2,6 +2,44 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1547 · 2026-12-22
+
+### 2026-12-22 · 9f90deb85ece · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from.**
+
+This change simply renames the changelog fragment file so its name matches the branch the change is coming from, making it easier to trace which branch introduced a given entry. There's no code or logic change involved, just a file rename, but it improves organization and traceability of changelog fragments as they get merged in from different branches, which helps when reviewing history or debugging release notes later.
+
+### 2026-12-22 · c289dc713b71 · direct commit · @Nestor Colt
+
+**Bound the verdict index's write tries, and pin its threads, results and wiring in tests.**
+
+This change puts a hard cap on how many times the verdict index will retry a write before giving up, preventing it from spinning indefinitely under contention or persistent failure. It also adds dedicated tests that lock down the expected thread behavior, the specific results returned, and the internal wiring between components, so future changes can't silently alter these guarantees. Overall, this makes the write path more predictable and resilient, and gives us a safety net against regressions in concurrency handling.
+
+### 2026-12-22 · f1ae8fc36246 · direct commit · @Nestor Colt
+
+**Type the verdict index's parallel reads.**
+
+This change adds explicit type annotations to the parallel read operations within the verdict index code. By specifying the types involved in these concurrent read paths, the code becomes clearer about what data is being accessed and reduces the chance of type-related bugs slipping through during future edits. It's a small, low-risk improvement that strengthens type safety and makes the verdict index easier to maintain and reason about, especially where multiple reads happen simultaneously.
+
+### 2026-12-22 · fd3dd67e6157 · direct commit · @Nestor Colt
+
+**Compose the verdict store with its index instead of inheriting it, and name every bus failure as an unreachable index.**
+
+This change restructures the verdict store so it holds its index as an internal component rather than extending or inheriting from it, making the relationship explicit and easier to reason about or swap out later. Alongside that, every failure arising from the underlying bus is now consistently reported as an "unreachable index" error, replacing the previous scattershot of generic or bus-specific failure messages. The result is clearer error handling for callers and a cleaner, more maintainable separation between storage logic and indexing logic.
+
+### 2026-12-22 · d2cbfac573dd · direct commit · @Nestor Colt
+
+**Move the two default merge ports beside the merge code, so the scheduler stays within its size limit.**
+
+This change relocates the two default merge port definitions so they live alongside the merge logic itself rather than being bundled with the scheduler. The scheduler had grown too large under its configured size constraints, and moving this unrelated code out frees up space, keeping the scheduler within its limit while also improving organization by placing merge-related configuration closer to the code that actually uses it.
+
+### 2026-12-22 · 12b98d9338c2 · direct commit · @Nestor Colt
+
+**Keep the CI lab's verdict index in two bus buckets when CI_LAB_VERDICTS_ON_BUS is true.**
+
+This change ensures that when the CI_LAB_VERDICTS_ON_BUS flag is enabled, the CI lab's verdict index gets written to two separate bus buckets instead of just one. This provides redundancy and makes verdict data accessible through multiple access paths on the bus, improving reliability for downstream consumers who depend on reading those results. It matters because losing or missing verdict data due to a single point of storage could silently break CI reporting or consumers watching only one bucket; duplicating the index reduces that risk with minimal added complexity.
+
 ## v2.17.1546 · 2026-12-22
 
 ### 2026-12-22 · 014a13329b58 · direct commit · @Nestor Colt
