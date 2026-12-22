@@ -142,6 +142,29 @@ class RecordStore:
         except StateConflict:
             raise WatchError("Watched variable changed.") from None
 
+    def dump(
+        self, keys: list[str], sets: dict[str, list[str]]
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
+        """Every key's type, value and time to live, and which candidates each set holds, none changed meanwhile."""
+        for _ in range(TRIES):
+            step = self.step()
+            self.watch(step, [*keys, *sets])
+            view = record_commands.View(step, address, record_commands.now_ms())
+            held = {key: kept for key in keys if (kept := view.held(key)) is not None}
+            members = {key: [name for name in names if name in _held_set(view, key)] for key, names in sets.items()}
+            with as_redis(), contextlib.suppress(StateConflict):
+                self.records.verify(step, list(step.read))
+                dumped = {
+                    key: {
+                        "type": kept.kind,
+                        "value": [*kept.value.items()] if kept.kind == record_commands.ZSET else kept.value,
+                        "ttl_ms": max(kept.ends - view.now, 0),
+                    }
+                    for key, kept in held.items()
+                }
+                return dumped, {key: found for key, found in members.items() if found}
+        raise RedisConnectionError(f"the inbox records kept changing over {TRIES} tries")
+
     def scan(self, pattern: str) -> list[str]:
         from scripts.inbox.records import parts_of
 
@@ -154,6 +177,10 @@ class RecordStore:
             found = self.records.many(matched)
         now = record_commands.now_ms()
         return [named[name] for name in matched if record_commands.decode(found[name].value, now)]
+
+
+def _held_set(view: record_commands.View, key: str) -> set[str]:
+    return record_commands.smembers(view, key)
 
 
 def _apply(calls: list[Call], source: Any) -> list[Any]:
@@ -253,6 +280,35 @@ class RoutedRedis:
     def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> "RoutedPipeline":
         return RoutedPipeline(self, transaction)
 
+    def transaction(self, func: Callable[[Any], Any], *watches: str, **kwargs: Any) -> Any:
+        """func run on a pipeline that watches watches, again while one of them changed, as redis-py does."""
+        while True:
+            with self.pipeline() as pipe:
+                try:
+                    if watches:
+                        pipe.watch(*watches)
+                    value = func(pipe)
+                    answers = pipe.execute()
+                    return value if kwargs.get("value_from_callable") else answers
+                except WatchError:
+                    if delay := kwargs.get("watch_delay"):
+                        time.sleep(delay)
+
+
+def routed_client(redis: Any) -> Any:
+    """The client the inbox and the seats use over redis; one client keeps one, and what is routed already stays."""
+    if redis is None or isinstance(redis, (RoutedRedis, RoutedPipeline)):
+        return redis
+    kept: dict[str, Any] = getattr(redis, "__dict__", {})
+    if "_inbox_client" not in kept:
+        kept["_inbox_client"] = RoutedRedis(redis, open_records)
+    return kept["_inbox_client"]
+
+
+def plain_client(redis: Any) -> Any:
+    """The Redis client under a routed one, for the keys that stay on Redis."""
+    return redis.base if isinstance(redis, RoutedRedis) else redis
+
 
 def open_records() -> Any:
     """The inbox's bucket, over the one connection this process keeps to its root bus."""
@@ -338,6 +394,10 @@ class RoutedPipeline:
             self.client.store.watch(self.watched, mine)
         if rest := [name for name in names if name not in mine]:
             self._guard(*rest)
+        return True
+
+    def unwatch(self) -> bool:
+        self.reset()
         return True
 
     def multi(self) -> None:

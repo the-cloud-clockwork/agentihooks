@@ -64,7 +64,7 @@ def _change(store, slug, transfer, change, seat=""):
     from redis.exceptions import WatchError
 
     key = store.key(slug, "transfers")
-    with store.redis.pipeline() as pipe:
+    with store.seats.redis.pipeline() as pipe:
         try:
             pipe.watch(key)
             if seat:

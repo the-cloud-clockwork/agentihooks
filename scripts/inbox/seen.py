@@ -5,7 +5,9 @@ Whichever path shows a write first marks it; the others skip it, so each write r
 
 import contextlib
 import os
+from typing import Any
 
+from scripts.inbox.record_client import routed_client
 from scripts.inbox.store import MOVE_ATTEMPTS, InboxError, InboxStore, Item, now_ms, owner_key, prefix, redelivery_ms
 from scripts.swarm.naming import NameRegistry
 
@@ -22,8 +24,8 @@ def write_ref(slug, event):
 
 
 class SeenMarks:
-    def __init__(self, redis):
-        self.redis = redis
+    def __init__(self, redis: Any) -> None:
+        self.redis = routed_client(redis)
 
     @staticmethod
     def key(name):

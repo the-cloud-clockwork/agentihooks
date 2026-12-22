@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
+from scripts.inbox.record_client import routed_client
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
@@ -177,7 +178,7 @@ class InboxStore:
 
         if redis is None:
             raise InboxError("no Redis client; the inbox refuses to run without it")
-        self.redis = redis
+        self.redis = routed_client(redis)
         self.persist = persist
         self.session_id = session_id
         self.scheduler_cron = scheduler_cron

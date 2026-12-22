@@ -1,7 +1,6 @@
-"""A pytest plugin that runs a test file with every fake Redis it opens wrapped by the inbox's client.
+"""A pytest plugin that runs a test file with the inbox keys of every fake Redis it opens in NATS records.
 
-With AGENTIHOOKS_TEST_RECORDS_URL the inbox keys live in NATS there, and none may be left in the fake Redis; without it
-the client passes everything through to the fake Redis.
+The records live at AGENTIHOOKS_TEST_RECORDS_URL; no inbox key may be left in a fake Redis when a test ends.
 """
 
 import itertools
@@ -32,6 +31,10 @@ def _bus(url: str) -> Any:
     return _buses[0]
 
 
+def _server(client: Any) -> Any:
+    return client.connection_pool.connection_kwargs["server"]
+
+
 def _caller() -> str:
     frame: Any = sys._getframe(1)
     while Path(frame.f_code.co_filename).name in PLUMBING:
@@ -55,25 +58,28 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         records.run(lambda step: step.put(record_client.GATE, record_client.ON_RECORDS.encode()))
         base.set(record_client.SWITCH, record_client.ON_RECORDS)
 
-    class Client(record_client.RoutedRedis):
-        def flushall(self) -> None:
-            self.base.flushall()
-            if URL:
-                records = self.store.records
-                for key in records.under():
-                    records.run(lambda step, key=key: step.drop(key))
-                switched(self.base, records)
+    class Client(opened):
+        def flushall(self, *args: Any, **kwargs: Any) -> Any:
+            answer = super().flushall(*args, **kwargs)
+            records = stores[_server(self)]
+            for key in records.under():
+                records.run(lambda step, key=key: step.drop(key))
+            switched(self, records)
+            return answer
 
-    def routed(*args: Any, server: Any = None, **kwargs: Any) -> Client:
+    def fake(*args: Any, server: Any = None, **kwargs: Any) -> Any:
         server = server or fakeredis.FakeServer()
-        if URL and server not in stores:
+        if server not in stores:
             buckets.append(f"inbox-{os.getpid()}-{next(_numbers)}")
             stores[server] = Records(_bus(URL), buckets[-1])
             stores[server].provision()
             plain.append(opened(server=server, decode_responses=True))
             switched(plain[-1], stores[server])
-        return Client(opened(*args, server=server, **kwargs), lambda: stores[server])
+        return Client(*args, server=server, **kwargs)
 
+    if not URL:
+        yield
+        return
     both = record_client.RoutedPipeline._on_records
 
     def noted(pipe: Any) -> list[Any]:
@@ -83,16 +89,17 @@ def inbox_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
                 log.write(f"{'writes' if others else 'watches'} {_caller()}\n")
         return both(pipe)
 
-    monkeypatch.setattr(fakeredis, "FakeRedis", routed)
+    monkeypatch.setattr(fakeredis, "FakeRedis", fake)
+    found = property(lambda client: record_client.RecordStore(stores[_server(client.base)]))
+    monkeypatch.setattr(record_client.RoutedRedis, "store", found)
     monkeypatch.setattr(record_client.RoutedPipeline, "_on_records", noted)
     yield
     stored = 0
     for bucket in buckets:
         stored += _buses[0]._loop.run(_buses[0]._js.stream_info(f"KV_{bucket}")).state.last_seq
         _buses[0]._loop.run(_buses[0]._js.delete_stream(f"KV_{bucket}"))
-    if URL:
-        with Path(STORED).open("a") as log:
-            log.write(f"{stored}\n")
+    with Path(STORED).open("a") as log:
+        log.write(f"{stored}\n")
     for client in plain:
-        client.connection_pool.connection_kwargs["server"].connected = True
+        _server(client).connected = True
         assert not [key for key in client.keys("*") if record_client.owned(key)]

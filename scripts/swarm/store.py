@@ -9,6 +9,7 @@ from functools import lru_cache
 from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
+from scripts.inbox.record_client import RoutedRedis, owned, plain_client, routed_client
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, InboxStore
 from scripts.swarm import default_models, effort_range, timing
@@ -252,6 +253,7 @@ class RedisStore:
     def __init__(self, redis: Any) -> None:
         if redis is None:
             raise SwarmError("no Redis client; the swarm refuses to run without it")
+        redis = plain_client(redis)
         self.redis = redis
         self.seats = SeatRegistry(redis)
         self.memory = SeatMemory(redis)
@@ -976,19 +978,27 @@ class RedisStore:
         """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox."""
         from scripts.swarm import fencing
 
-        with self.redis.pipeline() as pipe:
-            pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
-            pipe.delete(self.seats.legacy_listed(slug), self.memory.learned_listed(slug))
+        client: RoutedRedis = routed_client(self.redis)
+        with self.redis.pipeline() as pipe, client.pipeline(transaction=False) as records:
+            on_records = client.on_records()
+
+            def side(key: str) -> Any:
+                return records if on_records and owned(key) else pipe
+
+            marks = (self.seats.legacy_listed(slug), self.memory.learned_listed(slug))
+            for key in dict.fromkeys([*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"], *marks]):
+                side(key).delete(key)
             for key, entry in state["keys"].items():
-                _WRITE[entry["type"]](pipe, key, entry["value"])
+                _WRITE[entry["type"]](side(key), key, entry["value"])
                 if entry["ttl_ms"] > 0:
-                    pipe.pexpire(key, entry["ttl_ms"])
+                    side(key).pexpire(key, entry["ttl_ms"])
             for key, found in state["members"].items():
-                pipe.sadd(key, *found)
+                side(key).sadd(key, *found)
             for key, ends in state.get("endings", {}).items():
                 if ends:
-                    pipe.zadd(key, ends)
+                    side(key).zadd(key, ends)
             pipe.execute()
+            records.execute()
         fencing.replace(self, slug, state.get("fencing"))
         self.names.names_state.restore(state.get("names", {}))
         self.ensure_code(slug)
@@ -1097,7 +1107,15 @@ def _dump_batch(
     redis: Any, keys: list[str], sets: dict[str, list[str]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """Every key's type, value and time to live and which candidates each set holds, read in one atomic script so no
-    write lands between two reads."""
+    write lands between two reads. Inbox and seat keys that live in NATS are read in one step of their own."""
+    client: RoutedRedis = routed_client(redis)
+    if client.on_records() and any(map(owned, (*keys, *sets))):
+        held, among = client.store.dump(
+            [key for key in keys if owned(key)], {k: v for k, v in sets.items() if owned(k)}
+        )
+        rest, others = [key for key in keys if not owned(key)], {k: v for k, v in sets.items() if not owned(k)}
+        dumped, members = _dump_batch(redis, rest, others) if rest or any(others.values()) else ({}, {})
+        return {**dumped, **held}, {**members, **among}
     pairs = [(key, candidates) for key, candidates in sets.items() if candidates]
     flat = [word for key, candidates in pairs for word in (str(len(candidates)), *candidates)]
     rows, found = redis.eval(DUMP_KEYS, len(keys) + len(pairs), *keys, *(key for key, _ in pairs), len(keys), *flat)

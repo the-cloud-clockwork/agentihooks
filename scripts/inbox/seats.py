@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from scripts.inbox.record_client import routed_client
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.ports import Embedder
 from scripts.swarm import naming
@@ -70,7 +71,7 @@ def master_of(address, names=None):
 
 class SeatRegistry:
     def __init__(self, redis: Any) -> None:
-        self.redis = redis
+        self.redis = routed_client(redis)
 
     def key(self, address):
         return f"{PREFIX}:{address}"
@@ -240,7 +241,7 @@ def _due(notes: list[dict[str, Any]], at: int, cap: int) -> bool:
 
 class SeatMemory:
     def __init__(self, redis: Any) -> None:
-        self.redis = redis
+        self.redis = routed_client(redis)
 
     def key(self, address: str, kind: str) -> str:
         return f"{PREFIX}:{address}:{kind}"

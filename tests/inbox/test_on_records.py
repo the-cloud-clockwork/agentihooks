@@ -1,4 +1,4 @@
-"""The inbox's own tests, run again through the inbox's client: with its keys in NATS records, and passed to Redis."""
+"""The inbox's own tests, run again with its keys in NATS records instead of Redis."""
 
 import os
 import subprocess
@@ -51,8 +51,3 @@ def test_the_inbox_tests_hold_on_records(url: str, name: str, tmp_path: Path) ->
     _run(name, tmp_path, {URL_ENV: url, STORED_ENV: str(stored), MIXED_ENV: str(mixed)})
     assert sum(int(line) for line in stored.read_text().split()) > 0
     assert set(mixed.read_text().splitlines()) <= MIXED
-
-
-@pytest.mark.parametrize("name", FILES)
-def test_the_inbox_tests_hold_through_the_client_on_redis(name: str, tmp_path: Path) -> None:
-    _run(name, tmp_path, {})
