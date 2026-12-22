@@ -19,12 +19,6 @@ pytestmark = pytest.mark.unit
 PUBLISH_HEADROOM = daemon.publish_headroom
 PUBLISH_HERDR_STATS = daemon.publish_herdr_stats
 REFRESH_READY = daemon.refresh_ready
-TIMER_STATE = daemon.timer_state
-
-
-@pytest.fixture(autouse=True)
-def timer_state(monkeypatch):
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
 
 
 @pytest.fixture(autouse=True)
@@ -37,25 +31,6 @@ def redis():
     import fakeredis
 
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-
-
-@pytest.mark.parametrize("backend", ["redis", "bus"])
-def test_the_timer_state_follows_the_state_backend(redis, monkeypatch, backend):
-    from scripts.events import scheduler_state
-    from scripts.events.redis_state import RedisStateStore
-    from scripts.scheduler.core import bucket
-
-    opened = Mock()
-    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", backend)
-    monkeypatch.setattr(scheduler_state, "open_scheduler_state", opened)
-    found = TIMER_STATE(redis)
-    if backend == "bus":
-        assert found is opened.return_value
-        opened.assert_called_once_with(bucket())
-        return
-    opened.assert_not_called()
-    assert found.redis is redis
-    assert found._current == RedisStateStore(None, bucket())._current
 
 
 def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch):
@@ -423,8 +398,7 @@ def test_run_beats_immediately_then_waits_a_beat_less_the_wake_slack(monkeypatch
 
     waits = []
 
-    def sleep(seconds, state, timeout):
-        assert state is connection
+    def sleep(seconds, timeout):
         assert timeout == seconds + 1
         events.append(seconds)
         waits.append(seconds)
@@ -432,7 +406,6 @@ def test_run_beats_immediately_then_waits_a_beat_less_the_wake_slack(monkeypatch
             raise KeyboardInterrupt
 
     monkeypatch.setattr(daemon, "scheduled_wait", sleep)
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     with pytest.raises(KeyboardInterrupt):
         daemon.run(_once(connection))
     environ = daemon.os.environ
@@ -536,11 +509,10 @@ def test_run_deducts_observation_time_from_the_beat_interval(monkeypatch):
     monkeypatch.setattr(daemon.time, "monotonic", lambda: next(timestamps))
     sleep = Mock(side_effect=KeyboardInterrupt)
     monkeypatch.setattr(daemon, "scheduled_wait", sleep)
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     waiter = object()
     with pytest.raises(KeyboardInterrupt):
         daemon.run(Mock(return_value=(object(), waiter)))
-    sleep.assert_called_once_with(12, state=waiter, timeout=12)
+    sleep.assert_called_once_with(12, timeout=12)
 
 
 def test_run_refreshes_the_bundle_on_every_beat_from_the_daemon_start(monkeypatch):
@@ -570,8 +542,8 @@ def _paced(monkeypatch, rounds):
     stop, waits, beats = threading.Event(), [], []
     monkeypatch.setattr(orders, "alive", lambda client, hive: beats.append((client, hive)))
 
-    def wait(seconds, state, timeout):
-        waits.append((seconds, state, timeout))
+    def wait(seconds, timeout):
+        waits.append((seconds, timeout))
         if len(waits) == rounds:
             stop.set()
 
@@ -592,7 +564,7 @@ def test_headroom_publishes_on_the_scheduler_cadence_until_stopped(monkeypatch):
     assert calls == [(connection, "local", 7_500), (connection, "local", 7_500)]
     assert touched == calls
     assert beats == [(connection, "local"), (connection, "local")]
-    assert waits == [(daemon.HEADROOM_SECONDS, waiter, daemon.HEADROOM_SECONDS + daemon.WAKE_SLACK_S)] * 3
+    assert waits == [(daemon.HEADROOM_SECONDS, daemon.HEADROOM_SECONDS + daemon.WAKE_SLACK_S)] * 3
     assert (daemon.HEADROOM_SECONDS + daemon.WAKE_SLACK_S) * 1000 < headroom.STALE_MS
     assert (daemon.HEADROOM_SECONDS + daemon.WAKE_SLACK_S) * 1000 < registry.LIVE_MS
 
@@ -735,7 +707,7 @@ def test_headroom_keeps_publishing_while_a_beat_blocks(monkeypatch):
     _quiet_quota(monkeypatch)
     monkeypatch.setattr(daemon, "hive_id", lambda: "local")
     monkeypatch.setattr(daemon, "publish_headroom", PUBLISH_HEADROOM)
-    monkeypatch.setattr(daemon, "scheduled_wait", lambda seconds, state, timeout: threading.Event().wait(0.001))
+    monkeypatch.setattr(daemon, "scheduled_wait", lambda seconds, timeout: threading.Event().wait(0.001))
     published = threading.Event()
     calls = []
 
@@ -773,7 +745,7 @@ def test_the_ready_marker_stays_fresh_while_a_slow_launch_blocks_the_beat(
     _quiet_quota(monkeypatch)
     monkeypatch.setattr(daemon, "hive_id", lambda: "local")
     monkeypatch.setattr(daemon, "publish_headroom", PUBLISH_HEADROOM)
-    monkeypatch.setattr(daemon, "scheduled_wait", lambda seconds, state, timeout: threading.Event().wait(0.001))
+    monkeypatch.setattr(daemon, "scheduled_wait", lambda seconds, timeout: threading.Event().wait(0.001))
     monkeypatch.setattr(headroom, "publish", lambda client, hive, now_ms: None)
     monkeypatch.setattr(registry, "touch", lambda client, hive, now_ms: None)
     monkeypatch.setattr(orders, "alive", lambda client, hive: None)
@@ -982,8 +954,8 @@ def ticks(monkeypatch, count):
     """A scheduler wait that returns `count` times, then sets the stop event."""
     stop, waits = threading.Event(), []
 
-    def wait(seconds, state, timeout):
-        waits.append((seconds, state, timeout))
+    def wait(seconds, timeout):
+        waits.append((seconds, timeout))
         if len(waits) > count:
             stop.set()
 
@@ -1001,7 +973,7 @@ def test_herdr_stats_publish_on_the_scheduler_cadence_from_the_interface_hive_on
     monkeypatch.setattr(daemon.time, "time", lambda: 12.3456)
     stop, waits = ticks(monkeypatch, 2)
     PUBLISH_HERDR_STATS(redis, "waiter", "machine", stop)
-    assert waits == [(herdr_stats.EVERY_S, "waiter", herdr_stats.EVERY_S + daemon.WAKE_SLACK_S)] * 3
+    assert waits == [(herdr_stats.EVERY_S, herdr_stats.EVERY_S + daemon.WAKE_SLACK_S)] * 3
     assert calls == [(redis, "machine", 12_345)] * published
 
 
@@ -1409,11 +1381,10 @@ def test_an_overlong_beat_does_not_sleep_again(monkeypatch):
     monkeypatch.setattr(daemon.time, "monotonic", lambda: next(timestamps))
     sleep = Mock(side_effect=KeyboardInterrupt)
     monkeypatch.setattr(daemon, "scheduled_wait", sleep)
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     connection = object()
     with pytest.raises(KeyboardInterrupt):
         daemon.run(_once(connection))
-    sleep.assert_called_once_with(0, state=connection, timeout=0)
+    sleep.assert_called_once_with(0, timeout=0)
 
 
 def test_run_resumes_registration_after_a_dropped_and_restored_redis(
@@ -1437,8 +1408,7 @@ def test_run_resumes_registration_after_a_dropped_and_restored_redis(
         if server.connected:
             queued.append(clients[-1].xadd(stream, {"order": "{}"}))
 
-    def wait(seconds, state, timeout):
-        assert state is clients[-1]
+    def wait(seconds, timeout):
         if now[0] == 2000.0:
             raise KeyboardInterrupt
         server.connected = False
@@ -1484,8 +1454,7 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
         if error:
             raise error("lost")
 
-    def wait(seconds, state, timeout):
-        assert state is connections[-1]
+    def wait(seconds, timeout):
         waits.append(seconds)
         if len(waits) == 1:
             raise ConnectionError("lost while waiting")
@@ -1632,7 +1601,7 @@ def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
 
 
 @pytest.mark.wall_clock
-def test_a_stalled_wait_socket_falls_back_and_beats_within_one_beat_interval(
+def test_a_stalled_wait_socket_never_holds_a_beat(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
 ) -> None:
     import time
@@ -1657,10 +1626,8 @@ def test_a_stalled_wait_socket_falls_back_and_beats_within_one_beat_interval(
     from scripts.scheduler import process_timer
 
     monkeypatch.setattr(process_timer.service, "ensure_running", lambda: None)
-    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
     _stall_run(monkeypatch, connect, beat)
     assert beats[1] - beats[0] < daemon.BEAT_SECONDS + 0.25
-    assert process_timer._retry_at > beats[1]
     assert capsys.readouterr().err == ""
 
 
@@ -1672,7 +1639,6 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(
 
     import fakeredis
 
-    from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler import process_timer
 
     silent = fakeredis.FakeRedis(decode_responses=True)
@@ -1698,11 +1664,6 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(
 
     monkeypatch.setattr(daemon, "time", SimpleNamespace(monotonic=monotonic, time=time.time, sleep=Mock()))
     monkeypatch.setattr(daemon, "publish_headroom", Mock())
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: RedisStateStore(waiter, "scheduler"))
-    from scripts.scheduler import core
-
-    monkeypatch.setattr(process_timer, "_retry_at", 0.0)
-    monkeypatch.setattr(core, "time", SimpleNamespace(monotonic=monotonic, time=time.time))
     monkeypatch.setattr(process_timer, "time", SimpleNamespace(monotonic=monotonic))
     monkeypatch.setattr(process_timer, "Event", lambda: SimpleNamespace(is_set=lambda: False, wait=never_wakes))
     monkeypatch.setattr(process_timer, "RECHECK_S", 0.05)

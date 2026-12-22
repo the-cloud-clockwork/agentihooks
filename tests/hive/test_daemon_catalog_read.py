@@ -69,7 +69,6 @@ def _drive(
     monkeypatch.setattr(daemon, "carry_lab", lambda environ: None)
     monkeypatch.setattr(daemon, "_keep_helpers", lambda helpers, args: None)
     monkeypatch.setattr(daemon, "hive_id", lambda: "machine")
-    monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
     monkeypatch.setattr(daemon, "_moved", lambda loaded: False)
     monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)

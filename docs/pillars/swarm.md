@@ -6318,11 +6318,11 @@ time inside the window of that log line.
 
 #### A supervisor started off the installed code exits with its starter
 
-Any process that waits on a scheduler timer or connects to the scheduler for a command calls `ensure_running`. When a
+Any long running process that waits between passes or connects to the scheduler for a command calls `ensure_running`. When a
 Redis URL is configured (`REDIS_URL`, `AGENTIHOOKS_HIVE_REDIS_URL` or `AGENTIHOOKS_SWARM_REDIS_URL`) and no supervisor
 holds the machine lock, it starts a detached scheduler supervisor, logging to `scheduler.log` in the runtime folder.
 A ledger server, tick or command run from a worktree or a scratch copy, such as a scratch ledger server proof, reaches
-it through the process timer. Before this change that
+it through its waits. Before this change that
 supervisor and its runner outlived the proof: two proofs on 19 October at 10:32 and 14:35 UTC still had their
 supervisor and runner running a day later, each with its own runtime folder (a scratch Redis endpoint gets its own
 hashed subfolder of the scheduler cache). The recycle above never reached them, because it only checks the lock holder

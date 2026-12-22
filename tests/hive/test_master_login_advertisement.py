@@ -11,7 +11,6 @@ from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
 from tests.hive.test_daemon import no_presence as no_presence
 from tests.hive.test_daemon import redis as redis
-from tests.hive.test_daemon import timer_state as timer_state
 from tests.hive.test_master_fallback_launch import master, master_login_hive
 from tests.hive.test_master_placement import NOW, REPO, hive
 

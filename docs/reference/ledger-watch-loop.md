@@ -7,9 +7,8 @@ nav_order: 43
 # Ledger server watch loop
 
 The ledger server keeps its background maintenance loop running when the
-scheduler cannot create its machine lock directory. It logs the failure once
-and uses ordinary sleep between passes for the rest of that server process.
-No operator action is needed to enable the fallback.
+scheduler cannot create its machine lock directory. The waits between passes
+are sleeps in the server's own process, so nothing they need can fail there.
 
 [PR #4704](https://github.com/the-cloud-clockwork/agentihooks/pull/4704)
 delivered this filesystem failure handling. Before the fix, an unwritable
@@ -26,9 +25,10 @@ later passes from reaching those operations. Each operation retains its own
 cadence; fallback does not make every operation run on every pass.
 
 The loop's default wait interval is **2.0 seconds**, after the pass finishes.
-With a working scheduler, `scheduled_wait` uses the scheduler timer alone.
-On an `OSError`, including `PermissionError` or `NotADirectoryError`, it writes
-this warning to stderr with the exception detail:
+The wait stores nothing. When it starts, and every thirty seconds of a longer
+wait, it starts the machine's scheduler if that is down, and it ignores an
+`OSError` of that start, such as an unwritable home cache. `scheduled_wait`
+still falls back on an `OSError` that reaches it, with this warning:
 
 ```text
 scheduler wait unavailable, sleeping instead: <exception detail>
@@ -39,11 +39,6 @@ process remembers that the scheduler is unavailable: it neither retries the
 scheduler nor repeats the warning on later passes. Correcting permissions
 while that process is alive does not switch it back. A fresh server process
 tries the scheduler again.
-
-If scheduler startup fails after a process timer has been registered, `Timer`
-retires its entry, deletes its wake key and closes the Redis connection it owns
-before re-raising. A caller-supplied connection remains caller-owned. Retirement
-allows the scheduler to remove the registered entry on a later due-work pass.
 
 Current code also falls back on Redis `NoPermissionError`. Other failures,
 including Redis connection loss and `RuntimeError`, still propagate from
@@ -61,10 +56,8 @@ alternative lock-directory setting. The relevant existing inputs are:
 | `SWARM_RELOAD=1` | Enables the watch loop's code-change reload check. Other values disable it; the Compose ledger service sets `0`. |
 | `watch_ledgers(interval=2.0)` | Internal Python argument controlling the wait between passes; it is not a new CLI option or environment variable. |
 
-For a deployment that should use scheduler timers, provide a writable home
-cache for the ledger service's runtime user through its deployment definition.
-Do not repair the running container in place. The fallback also permits the
-maintenance loop to continue when that cache is intentionally unwritable.
+The maintenance loop runs whether or not the home cache of the ledger service's
+runtime user is writable.
 See [Deployment modes](deployment-modes.md) for service placement and Redis
 configuration.
 
@@ -126,10 +119,8 @@ gh workflow run proofs.yml \
 ```
 
 The filesystem regression makes the isolated home cache unusable as a directory
-and observes **three passes**, three sleeps of **2.0 seconds** and exactly one
-fallback warning. A control checks that a working scheduler adds no plain sleep.
-The timer regression checks retirement and removal of entries and wake keys
-after scheduler startup fails. Current watch-loop tests also cover Redis
+and observes **three passes**, three sleeps of **2.0 seconds** and no fallback
+warning. The wait tests check that a wait opens no store. Current watch-loop tests also cover Redis
 permission refusal and propagation of connection loss and other exceptions.
 
 The original delivery retained these runs:
