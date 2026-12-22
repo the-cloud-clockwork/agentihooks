@@ -100,3 +100,7 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def type_gate_plant() -> int:
+    return "not a number"
