@@ -2,6 +2,260 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1557 · 2026-12-22
+
+### 2026-12-22 · 9c5f503c37e8 · direct commit · @Nestor Colt
+
+**Give each inbox test file that runs on NATS records 180 seconds**
+
+I bumped the timeout to 180 seconds on the inbox test files that run against NATS records, since the default was too tight and causing flaky failures under normal load. This gives those tests enough headroom to complete reliably without touching any logic, reducing false negatives in CI and cutting down on wasted time re-running builds that failed only because of timing, not actual bugs.
+
+### 2026-12-22 · 52ead16dd4fb · direct commit · @Nestor Colt
+
+**Load redis in the hive way back test only when its stand in for a stopped Redis raises**
+
+This change updates the Hive way-back test so the Redis stand-in is only loaded when it's actually needed, specifically when a previously stopped Redis instance raises an error during the test run. Previously it may have been loaded unconditionally, adding unnecessary overhead or risk of interference. By tying the load to that specific failure condition, the test becomes more efficient and accurately reflects the scenario it's meant to simulate, reducing false positives and keeping the test suite leaner and more reliable.
+
+### 2026-12-22 · b59416d0aa1c · direct commit · @Nestor Colt
+
+**Set and show the two hive store settings of a workstation with agentihooks state-bus**
+
+This change adds the ability to configure and display two hive store settings for a workstation using the agentihooks state-bus system. Previously these settings weren't exposed for adjustment or visibility, making it harder to manage workstation behavior. Now operators can both set and view these values directly, improving transparency and control over how the workstation's state-bus interacts with the hive store, which should make troubleshooting and configuration changes more straightforward going forward.
+
+### 2026-12-22 · 866798ce47d5 · direct commit · @Nestor Colt
+
+**Name a bucket for the login keys that no hive may read, and let the hive endpoint reach the swarm's records**
+
+This change introduces a dedicated, access-restricted storage bucket specifically for login keys, ensuring that no hive instance can read or access these sensitive credentials directly, which strengthens the separation between authentication secrets and general hive data. At the same time, it opens a path for the hive endpoint itself to query the swarm's records, enabling the service to look up necessary cluster-wide information without compromising the protected status of the key storage, improving both security and operational flexibility.
+
+### 2026-12-22 · 0aaaaf7e4bd8 · direct commit · @Nestor Colt
+
+**Close 50 items, not 1000, when the pending set tests run on NATS records**
+
+The pending set tests that run against NATS records now close out 50 items per batch instead of 1000. The original batch size was overshooting what the test setup actually needed, which slowed things down and risked masking issues with how partial batches are handled. Scaling it down to 50 keeps the tests faster and more representative of real-world batch sizes while still exercising the same logic.
+
+### 2026-12-22 · 91f55f9807c1 · direct commit · @Nestor Colt
+
+**Let a hive's login ask about the listing of the swarm's records it started**
+
+This change lets a hive's login process query the listing of swarm records it has started, giving the system visibility into which records are associated with a given login session. Touching four files with a small footprint of additions, it wires up this lookup so the login flow can correctly account for or validate swarm activity tied to it. This matters because it ensures login handling stays in sync with the swarm's actual state, preventing mismatches or stale assumptions about what records exist.
+
+### 2026-12-22 · c960120f019b · direct commit · @Nestor Colt
+
+**Keep a delivery's once only mark in the schedule's pending row**
+
+This change ensures that when a notification is marked as "once only," that flag now travels along with its pending entry in the delivery schedule rather than being lost or recalculated elsewhere. Previously, the pending row did not retain this marker, which could lead to the once-only delivery firing again or being handled incorrectly. By keeping the flag attached to the schedule's pending row, the system can reliably check it before dispatch, preventing duplicate or unintended repeat deliveries and keeping behavior consistent with what the notification was originally configured to do.
+
+### 2026-12-22 · 09bda2e3e0c7 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from**
+
+This change simply renames the changelog fragment file so it matches the branch name the change is coming from, with no content modifications or code logic affected. It makes it easier to trace which fragment corresponds to which branch when reviewing the changelog history, keeping things organized as multiple contributions get merged over time. Since the diff shows zero insertions and deletions, this is purely a file rename for clarity and consistency in the changelog workflow, not a functional update.
+
+### 2026-12-22 · b09da14a999e · direct commit · @Nestor Colt
+
+**Let the bounded wait take a call that answers**
+
+This change updates the bounded wait helper so it accepts a callable that returns an answer, rather than expecting a fixed value or a different signature. It's a small, two-line tweak, but it makes the wait logic more flexible since callers can now pass in a function whose result is evaluated each time, allowing dynamic or deferred checks instead of a static condition. This should make the helper reusable in more test scenarios without needing separate wait implementations.
+
+### 2026-12-22 · b554c5a51696 · direct commit · @Nestor Colt
+
+**Let NATS lead the hive stores written to both, with Redis following, as the step to NATS alone and back**
+
+This change switches the hive store write path so NATS becomes the primary target while Redis is written second, keeping both in sync as an intermediate step toward eventually running on NATS alone, with the ability to fall back if needed. It matters because it de-risks the migration off Redis: writes stay durable in both systems during the transition, letting us validate NATS under real load before cutting Redis out entirely, while preserving a safe rollback path if problems surface.
+
+### 2026-12-22 · 7eddb52330bd · direct commit · @Nestor Colt
+
+**Test the way back of hive records and logins from NATS alone to Redis at twice the production size**
+
+This change adds a test that verifies hive records and login data can be correctly synced back from NATS into Redis, running at twice the normal production data volume. It matters because it confirms the sync pathway remains reliable and performant under heavier load, catching potential bottlenecks or data integrity issues before they surface in production, where traffic could realistically scale beyond current baselines.
+
+### 2026-12-22 · 6c8cc9507290 · direct commit · @Nestor Colt
+
+**Let the records follow the clock an inbox test moves.**
+
+This change makes the inbox test's record timestamps move together with its simulated clock, rather than drifting independently. Previously, when a test advanced its fake clock to simulate time passing, the stored records could end up out of sync, risking flaky or misleading test results. Now the records are generated using the same clock reference, so their timestamps accurately reflect whatever time the test has advanced to, giving more reliable and predictable behavior when verifying time-dependent inbox logic.
+
+### 2026-12-22 · 84d263692492 · direct commit · @Nestor Colt
+
+**Read and list the records as of one moment, and never leave a listener or a lease behind.**
+
+This change ensures that reading and listing records now happens consistently as of a single point in time, preventing inconsistent or partial views when data changes mid-operation. It also guarantees that every listener and lease created during these operations is properly cleaned up afterward, closing a resource leak risk that could otherwise accumulate over time and degrade reliability. Together these fixes make data access more predictable and eliminate a class of subtle bugs tied to stale watchers or orphaned leases lingering in the system.
+
+### 2026-12-22 · af6aa471edab · direct commit · @Nestor Colt
+
+**Name the swarm in the tests that watch its fencing state**
+
+This change updates the test suite so the swarm instance used when checking fencing behavior is explicitly named rather than relying on an anonymous or default reference. Naming it makes the tests clearer and easier to debug, since failures or logs now point to a specific, identifiable swarm instead of a generic one, reducing ambiguity when multiple swarms or fencing states are involved in the same test run.
+
+### 2026-12-22 · 3ae809e87a6b · direct commit · @Nestor Colt
+
+**Watch the swarm's own fence revision beside the hash all swarms share**
+
+This change adds a check on the swarm's own fence revision alongside the shared hash that all swarms already watch, rather than relying solely on the common signal. It matters because a single shared hash can't capture per-swarm state changes, so without tracking each swarm's individual fence revision, updates specific to one swarm could be missed or applied out of order, risking stale or inconsistent behavior across the fleet.
+
+### 2026-12-22 · c2282306f570 · direct commit · @Nestor Colt
+
+**Judge a long shell command at the conditions gate in one pass**
+
+This change updates the conditions gate so that a long shell command is evaluated against its matching conditions in a single pass instead of being processed incrementally or re-checked multiple times. It matters because it reduces redundant evaluation overhead for lengthy commands, speeds up decision-making at the gate, and avoids inconsistent intermediate states that could arise from partial or repeated judging, making the approval or rejection of complex commands more reliable and efficient.
+
+### 2026-12-22 · 5001ef4677e2 · direct commit · @Nestor Colt
+
+**Delete a removed swarm's sweep keys in the pages its other keys go in**
+
+This change fixes cleanup logic so that when a swarm is removed, its associated sweep keys are properly deleted from the same pages where its other keys are stored, rather than being left behind or searched for in the wrong location. Previously, leftover sweep keys could linger after a swarm's removal, risking stale data or wasted storage. By aligning the deletion target with where the keys actually reside, the fix ensures consistent, complete cleanup and prevents subtle bugs from orphaned entries persisting in the system.
+
+### 2026-12-22 · 369940faae6c · direct commit · @Nestor Colt
+
+**List every seat each fifteen minutes, find old attaches by task and forget a removed swarm**
+
+This change adds a scheduled job that polls and lists every seat on a fifteen-minute interval, keeping seat state fresh without manual triggers. It also introduces logic to look up older attachments by their associated task so stale references can be matched correctly, and adds cleanup handling to forget a swarm once it has been removed, preventing dangling references. Together these updates reduce stale data, improve reliability of attachment lookups, and keep the system's internal state consistent with real-world removals.
+
+### 2026-12-22 · 10e2c053d309 · direct commit · @Nestor Colt
+
+**Carry the reopened exits in a snapshot and record the sweep's new keys**
+
+This change updates the snapshot mechanism to explicitly carry over any exits that were reopened during processing, rather than losing track of them, and now records the new keys generated during a sweep operation. This matters because without tracking reopened exits and sweep-generated keys, the system could lose state consistency, causing exits to be incorrectly treated as closed or keys to go unrecorded, which could lead to subtle bugs during recovery or replay of operations.
+
+### 2026-12-22 · 7732c9ddeb5a · direct commit · @Nestor Colt
+
+**Read transfers, seated names and executions by index in a pass and its recovery**
+
+This update changes how the system reads transfers, seated names, and executions within a pass and its recovery process, switching to index-based access instead of the previous method. This improves reliability and consistency when recovering from interruptions, ensuring that data is read in a predictable order and reducing the risk of mismatched or missing records during pass recovery. The broader scope of the change, touching 23 files, reflects the depth of integration needed to apply this indexing approach consistently across the affected components.
+
+### 2026-12-22 · 62824e4740b4 · direct commit · @Nestor Colt
+
+**Let the first beat test pass in a process of its own**
+
+This change isolates the first beat-related test so it runs in its own dedicated process instead of sharing one with other tests. It matters because beat tests can leave behind state or timing side effects that bleed into subsequent tests, causing flaky or misleading failures. Running it separately ensures a clean environment, making the test result more reliable and easier to trust when diagnosing future failures in the test suite.
+
+### 2026-12-22 · 0bc5bbcc99a4 · direct commit · @Nestor Colt
+
+**Hold the login of a hive like hive three to 60,000 bytes**
+
+This change increases the maximum allowed size for Hive-style login data from its previous limit up to 60,000 bytes, adjusting the relevant constant in the code. It matters because some Hive deployments send larger login payloads than the old cap permitted, causing connections to fail or be rejected; raising this threshold ensures compatibility with those heavier login requests without requiring further code changes elsewhere.
+
+### 2026-12-22 · 9dbaf5bdf6d4 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from**
+
+This change simply renames a changelog fragment file to match the branch it originates from, rather than altering any code logic. Although the diff shows no content changes, keeping changelog fragment filenames aligned with their source branch makes it easier to trace which branch introduced a particular entry, improving auditability and reducing confusion when reviewing release notes or troubleshooting changes later.
+
+### 2026-12-22 · e1e3a0312d57 · direct commit · @Nestor Colt
+
+**Name the record grant tests' keys by the key prefix the run uses**
+
+This change updates the record grant tests so that each test case's key is labeled according to the key prefix it actually uses, rather than a generic or mismatched name. This makes the test suite easier to read and debug, since failures now clearly indicate which key prefix scenario broke, reducing confusion when diagnosing issues and making it simpler to maintain and extend the tests over time without renaming overhead or guesswork.
+
+### 2026-12-22 · 9f5d01588ee5 · direct commit · @Nestor Colt
+
+**Let a hive's NATS login read the swarm's records and write the ones its Redis user may write**
+
+This change gives each hive's NATS login permission to read all of the swarm's records while limiting its write access to only the records its corresponding Redis user is already allowed to write. This keeps the NATS and Redis permission models consistent, preventing a hive from writing data through NATS that it wouldn't be allowed to write via Redis, while still letting it see the full shared state. It reduces the risk of privilege drift between the two messaging layers and tightens security boundaries between hives in the swarm.
+
+### 2026-12-22 · 510dc9cb37b0 · direct commit · @Nestor Colt
+
+**Send a stopping agent to the landing its opening prompt names**
+
+This change fixes a bug where a stopping agent could be sent to the wrong landing area instead of the one specified in its original opening prompt. Now the agent's destination is correctly matched to the landing named in that prompt, ensuring agents stop where they were actually instructed to go. This matters because misrouted agents could cause confusing or broken behavior downstream, and the fix keeps agent movement consistent and predictable with minimal code changes across the five affected files.
+
+### 2026-12-22 · d1ddae8f23fc · direct commit · @Nestor Colt
+
+**Keep the operator's approval at manual and assist autonomy without a pull request into dev**
+
+This change adjusts the autonomy settings so that manual approval remains in full operator control, while "assist" level autonomy can proceed without requiring a pull request into the dev branch. It matters because it preserves operator oversight where it's critical, but reduces friction for lower-risk, assisted actions, speeding up iteration without weakening the manual approval safeguard.
+
+### 2026-12-22 · d78fbd93c6ac · direct commit · @Nestor Colt
+
+**Test again the four condition and trace sweep lines the master only change left without a test**
+
+This change adds test coverage for the four-condition logic and the trace sweep line handling, which were the last pieces in the master branch lacking tests. By adding these 35 lines across six files, we close the gap in verification so the sweep line behavior and conditional branches are now exercised automatically, reducing the risk of regressions slipping through future merges without catching edge cases in these previously untested areas.
+
+### 2026-12-22 · fd0ff8ca4a51 · direct commit · @Nestor Colt
+
+**Keep exact ends in the move, name who holds the gate, and never read a missing bucket as Redis.**
+
+This update fixes a subtle but important bug set in how data windows are handled and reported. First, boundary values at the exact edges of a time range are now correctly preserved during moves instead of being silently dropped. Second, when a gate or lock blocks progress, the system now records and reports which specific process is holding it, making stalls far easier to diagnose. Finally, a missing data bucket is no longer mistakenly treated as if it came from Redis, preventing incorrect downstream assumptions. Together these changes improve data accuracy and make troubleshooting production issues significantly faster.
+
+### 2026-12-22 · 242a48445c9e · direct commit · @Nestor Colt
+
+**Delete the lapsed service logins when the logins are kept on NATS alone**
+
+This change cleans up lapsed service logins that are only tracked in NATS, removing stale entries that would otherwise linger indefinitely once a service's credentials expire or are no longer valid elsewhere. Without this fix, orphaned login records could accumulate in NATS, wasting resources and potentially causing confusion or security concerns when auditing active sessions. The fix ensures consistent state cleanup across the system, keeping NATS login records accurate and in sync with actual service validity.
+
+### 2026-12-22 · 43369871ea32 · direct commit · @Nestor Colt
+
+**Name the lapsed login test in the feature map, the docs and the changelog**
+
+This change adds a proper name for the lapsed login test across the feature map, documentation, and changelog, replacing any placeholder or unlabeled reference. It matters because consistent naming makes it easier to locate, discuss, and cross-reference this specific test case in future updates, reviews, or troubleshooting, reducing confusion for anyone navigating the codebase or project history.
+
+### 2026-12-22 · 28502d6338cb · direct commit · @Nestor Colt
+
+**Test that logins kept on NATS alone lose their lapsed service records**
+
+This change adds a test to confirm that when a login exists only in NATS (not persisted elsewhere), its lapsed service records are properly removed rather than lingering. It matters because without this coverage, we could silently accumulate stale session data for logins that aren't backed by durable storage, leading to incorrect state or memory bloat over time. The test locks in the expected cleanup behavior so future refactors won't regress this edge case.
+
+### 2026-12-22 · 7d05fe421dba · direct commit · @Nestor Colt
+
+**Load the NATS client only when the setting asks for it, so an install without nats-py keeps plain redis-py.**
+
+This change updates how the backend client library is selected so that NATS support is only imported when it's explicitly configured, rather than always attempting to load it. As a result, installations that don't have nats-py installed will no longer fail or error out, and will simply fall back to the standard redis-py client. This makes the system more resilient to varying deployment environments and avoids unnecessary hard dependencies on optional packages.
+
+### 2026-12-22 · 71989fce49d4 · direct commit · @Nestor Colt
+
+**Answer the swarm's Redis commands from NATS records behind one gate, off by default.**
+
+This change adds a bridge that lets the swarm's existing Redis-style commands be served from NATS-backed records instead, hidden behind a single feature gate that stays off by default. In practice, nothing changes for current deployments until the gate is explicitly enabled, but it lays the groundwork for migrating storage without rewriting client-facing command handling, and gives us a safe, reversible way to test and roll out the new backend incrementally.
+
+### 2026-12-22 · 3f954adefc0f · direct commit · @Nestor Colt
+
+**Stop telling readers of the docs, the README and the rig-doctor skill to open a pull request into dev**
+
+This change removes outdated instructions across the documentation, the README, and the rig-doctor skill that told contributors to open pull requests against the dev branch. Those references no longer match our actual workflow, so leaving them in place was confusing people and leading to misdirected PRs. Updating all sixteen affected files ensures consistent, accurate guidance for anyone contributing fixes or improvements, reducing friction and avoiding wasted effort from submissions targeting the wrong branch.
+
+### 2026-12-22 · f5bd6b7063ef · direct commit · @Nestor Colt
+
+**Name the swap's changelog fragment after its branch**
+
+This change renames the changelog fragment file so its filename matches the branch it belongs to, rather than using a generic or mismatched name. There's no functional code change here, just a file rename, but it matters because consistent naming makes it easier to trace which fragment corresponds to which branch or pull request, reducing confusion during release note compilation and keeping the changelog process tidy and maintainable over time.
+
+### 2026-12-22 · 9c471f206181 · direct commit · @Nestor Colt
+
+**Tell a stopping agent to push its finished task to dev**
+
+When an agent finishes its task and is about to stop, it now explicitly pushes that completed work to the dev branch before shutting down, rather than leaving it uncommitted or stranded locally. This small change ensures finished work is reliably captured upstream at the moment the agent exits, reducing the risk of losing completed task results due to a missed manual push or an agent terminating without syncing its changes first.
+
+### 2026-12-22 · 0f2cf9b50ae4 · direct commit · @Nestor Colt
+
+**Send related work straight to dev in the line every session starts with**
+
+This change updates the startup routine so that any related work items are routed directly to the dev environment as part of the very first line each session executes, rather than being handled separately or later in the flow. Consolidating this into the initial startup line reduces the chance of related work being missed or delayed, keeps session initialization consistent across all nine touched files, and ensures dev always has immediate visibility into relevant work the moment a session begins, simplifying downstream logic.
+
+### 2026-12-22 · 155c6023c1d7 · direct commit · @Nestor Colt
+
+**Stop passing the removed session_id to the condition tools in the lazy start test**
+
+I removed a leftover `session_id` argument from the condition tools call in the lazy start test, since that parameter no longer exists on the underlying function after a prior change. Leaving it in place would cause the test to fail or throw an unexpected-argument error, so cleaning it up keeps the test suite passing and accurately reflects the current API the test is exercising.
+
+### 2026-12-22 · adaf78410dcf · direct commit · @Nestor Colt
+
+**Refuse a swarm master a pull request into dev before the call runs**
+
+This change adds a safeguard that stops a swarm master node from accepting a pull request merge into the dev branch before its scheduled call has actually run. It prevents premature merges that could introduce untested or out-of-sequence changes into the dev branch, ensuring that integration only happens once the expected process step has completed. This reduces the risk of race conditions or inconsistent state across the swarm, keeping the development branch stable and predictable for everyone relying on it.
+
+### 2026-12-22 · 7edcc15da5f6 · direct commit · @Nestor Colt
+
+**Sweep ended messages out of the inbox indexes at most every ten minutes, not on every pass.**
+
+We've changed how the inbox cleans up messages for conversations that have ended: instead of scanning and sweeping them out of the index on every single pass, it now only does that cleanup at most once every ten minutes. This cuts down on repeated, unnecessary work when passes run frequently, reducing load on the system while still keeping the inbox tidy over time. The behavior is otherwise unchanged from the user's perspective, just less resource-intensive under the hood.
+
+### 2026-12-22 · 97694e2c4059 · direct commit · @Nestor Colt
+
+**Let only a master session and its sub agents change conditions**
+
+This change restricts condition changes so that only a master session and its subordinate agents can modify them, closing off a path where unrelated sessions could alter shared conditions and cause inconsistent or unsafe state. It touches a large portion of the codebase because related permission checks, helper functions, and dead code tied to the old broader access model were cleaned up and consolidated. The net effect is tighter control over who can change conditions, reducing the risk of race conditions or unintended side effects from unrelated agents, while also simplifying the surrounding code for easier maintenance going forward.
+
 ## v2.17.1556 · 2026-12-22
 
 ### 2026-12-22 · 05fcab7fe682 · direct commit · @Nestor Colt
