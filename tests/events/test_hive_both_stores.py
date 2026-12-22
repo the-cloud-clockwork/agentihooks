@@ -394,6 +394,27 @@ def test_a_service_login_is_handed_out_when_nats_goes_away_after_the_login_lande
 
 
 @pytest.mark.feature("hive-both-stores")
+def test_logins_kept_on_nats_alone_lose_their_lapsed_service_records_and_never_touch_redis(
+    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(both_stores.BOTH_ENV, "")
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
+    gone = auth._service_key("ledger-0")  # pyright: ignore[reportPrivateUsage]
+    kept = [auth._service_key(name) for name in ("ledger-1", "ledger-2")]  # pyright: ignore[reportPrivateUsage]
+    auth.issue_service(redis, "ledger-0")
+    live = auth.issue_service(redis, "ledger-1")
+    hive_state.amend(hive_state.credentials(redis, auth.PREFIX), gone, lambda held: {**held, "expires": 1})
+
+    new = auth.issue_service(redis, "ledger-2")
+
+    held = target.entries(LOGINS) or {}
+    assert set(held) == {auth.SERVICES, *kept}
+    assert json.loads(held[auth.SERVICES]) == sorted(kept)
+    assert auth.controller(redis, live) and auth.controller(redis, new)
+    assert redis.keys("*") == []
+
+
+@pytest.mark.feature("hive-both-stores")
 def test_a_write_decides_from_redis_even_when_nats_holds_an_older_login(
     redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch
 ) -> None:
