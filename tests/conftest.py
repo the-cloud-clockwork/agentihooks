@@ -22,9 +22,15 @@ for _redis_name in list(os.environ):
     if "REDIS" in _redis_name.upper():
         os.environ.pop(_redis_name)
 
+from tests import swarm_v2_isolation
+from tests.features import database_guard
+
+database_guard.drop_session_settings()
+database_guard.install()
+
 from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
-from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
+from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
 from tests.flake_ledger import WORKER_FILES
 from tests.records_limit import RECORDS_LIMIT_S, on_records
 from tests.shards import (
@@ -304,6 +310,7 @@ def _isolate_real_user_paths(
         "AGENTIHOOKS_CLAUDE_HOME",
         "AGENTIHOOKS_PROFILE",
         "AGENTIHOOKS_PROFILE_REPORT",
+        *database_guard.LEDGER_SERVERS,
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
@@ -407,6 +414,8 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.context_recycle.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_policy.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_usage.AGENTIHOOKS_HOME", fake_state_dir)
+    monkeypatch.setattr("hooks.context.swarm_refocus.STATE_DIR", fake_state_dir / "swarm-refocus")
+    monkeypatch.setattr("hooks.context.ledger_decision.STATE_DIR", fake_state_dir / "ledger-decision")
     monkeypatch.setattr("hooks.context.branch_guard.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.prod_lockdown.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.controls_toggle._FLAG_DIR", fake_state_dir / "controls_flags")
@@ -508,6 +517,13 @@ def _real_ledger_folder_guard():
     before = len(ledger_guard.touched)
     yield
     assert ledger_guard.touched[before:] == [], "this test reached the operator's real ledger folder"
+
+
+@pytest.fixture(autouse=True)
+def _remote_database_guard() -> Iterator[None]:
+    before = len(database_guard.refused)
+    yield
+    assert database_guard.refused[before:] == [], database_guard.REFUSAL
 
 
 @pytest.fixture(autouse=True)

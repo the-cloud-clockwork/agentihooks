@@ -40,6 +40,17 @@ def _run_probe(tmp_path, body, preload="", basetemp=None):
     return result, sentinel
 
 
+@pytest.mark.parametrize("module", ["swarm_refocus", "ledger_decision"])
+def test_a_state_folder_fixed_during_collection_moves_into_the_test_home(tmp_path: Path, module: str) -> None:
+    result, sentinel = _run_probe(
+        tmp_path,
+        f"    {module}.STATE_DIR.mkdir(parents=True)\n    assert {module}.STATE_DIR.is_relative_to(Path.home())\n",
+        preload=f"from pathlib import Path\n\nfrom hooks.context import {module}\n",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (sentinel / ".agentihooks").exists()
+
+
 @pytest.mark.parametrize("seed_state", [False, True])
 def test_external_render_fixture_requires_home_isolation(tmp_path, seed_state):
     suite = tmp_path / "external"
