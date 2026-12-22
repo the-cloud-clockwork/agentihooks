@@ -22,7 +22,7 @@ roles: [cicd, master]
 2. **Audit.** An agent entering the repo compares the controls the level demands
    (§3) against what CI actually runs, and lists every missing or unproven
    control.
-3. **Arm.** Each missing control is added as its own PR, with its both-ways proof
+3. **Arm.** Each missing control is added as its own landing, with its both-ways proof
    (§1.3).
 4. **Certify.** The level holds when every control of the level and all lower
    levels is wired as a required check and has a recorded proof (§6).
@@ -46,11 +46,13 @@ deploy and release source.
 
 | Tier | Runs on | Holds | Runs |
 |---|---|---|---|
-| Pull request | Each pushed pull request head, graded by the lab from content addressed units with cached verdicts, before it may enter the queue; never rerun in the queue | The pull request | Branch rules, lint, format, size, static analysis, the tests the change touches, the test count floor, changed-line ratchets |
+| Pull request (also the tier of a pushed branch) | Each pushed branch or pull request head, graded by the lab from content addressed units with cached verdicts, before it lands or enters a queue; never rerun in the queue | The landing | Branch rules, lint, format, size, static analysis, the tests the change touches, the test count floor, changed-line ratchets |
 | Queue | The merge queue's merge group (the combined head), once per group, from the lab's verdict cache: only the units the merge invalidates run, the whole suite under the interaction rule; a lost worker retries once, a failed test never | The merge | The unit suite on one Python version (property and oracle tests included) and the test count floor, nothing else; the other Python versions run at promotion |
 | Promotion | Each push to the integration branch; a running run finishes and the newest head replaces only the pending run | The release branch, never the queue | The unit suite on the other Python versions, whole-module ratchets, images and their smoke, cluster install, service and load smokes, delivery checks, durations and baseline refresh, time budget reports, an uncached full suite audit of the dev head compared with the cached verdicts; on green, the promotion app merges the head into the release branch through a PR, tags a version and publishes release artifacts |
 
-A repo without a merge queue runs the queue tier on the pull request head.
+A repo without a merge queue runs the queue tier on the integration push. Work
+into the integration branch opens no pull request: its branch is graded, then
+pushed.
 
 ---
 
@@ -80,35 +82,35 @@ These rules apply from Level 1. They are what makes a check a gate.
   run leaves the release branch where it is. Each failing check files one fixer
   task in the CI lane, ranked urgent, titled by the check and carrying the run id
   and SHA, one open task per check, and raises a swarm alert. The fix lands
-  forward by its own PR through the pull request and queue tiers; the next green
+  forward by its own direct push once its branch checks are green; the next green
   promotion run promotes the head.
 - **The release branch moves only by promotion.** The promotion app opens and
   merges the integration-to-release PR for a green head; no agent or human
   opens or merges a PR into it.
 - **A merge into the integration branch voids open exception proofs.** Re-run
   them on the new head before merging.
-- **Gate and exception PRs are proven in parallel on their own heads, then merged
-  back to back.**
+- **Gate and exception changes are proven in parallel on their own heads, then
+  landed back to back.**
 
 ### 1.2 Integrity rules
 
 - **Proof comes from CI or the lab.** A local run is never evidence. A claim in a
-  PR body carries a run id, a lab grade url (the `lab/<gate>` check run of the
+  commit message or PR body carries a run id, a lab grade url (the `lab/<gate>` check run of the
   graded head, read with `agentihooks ci lab show <sha> --objects <root>`), SHA
   or pasted command output.
 - **Floors and baselines are never typed by hand.** They are computed by a
   script, and a PR keeps the base branch's floor unless the gate itself raised it.
 - **Ratchets only tighten.** Coverage, test counts, allowlists and scanner floors
-  move one way. An allowlist only shrinks; when two PRs conflict on one, keep
+  move one way. An allowlist only shrinks; when two changes conflict on one, keep
   every removal from both sides.
 - **Agents cannot edit enforcement.** Rulesets, branch protection and frozen gate
   files are locked against agent writes, at the remote (ruleset) and on the agent
   host (guard condition).
-- **A gate change that alters what a gate test expects ships as two PRs when the
-  base branch's copy of the gate grades the PR** (§1.1): first a tests-first PR
-  that accepts both the old and the new state, then the gate PR, which grades
-  from the next PR on. A gate whose code and tests both run from the PR head
-  ships as one PR.
+- **A gate change that alters what a gate test expects ships as two landings when
+  the base branch's copy of the gate grades the change** (§1.1): first a tests-first
+  one that accepts both the old and the new state, then the gate itself, which
+  grades from the next change on. A gate whose code and tests both run from the
+  graded head ships as one landing.
 
 ### 1.3 What makes a gate
 
@@ -130,7 +132,7 @@ These rules apply from Level 1. They are what makes a check a gate.
 - **Gates read PR metadata from the event payload**, not from a second API call
   that can race the push.
 - **Bot-generated records do not restart suites.** Refreshed durations,
-  baselines and floors are batched into one commit per PR, not one push each.
+  baselines and floors are batched into one commit per landing, not one push each.
 - **A slow gate is a defect.** Its tier's wall time budget (§4) is part of the
   gate's contract; a check over budget gets a fix PR, never an exemption. Moving
   a control to another tier is a change to its level table in this document.
@@ -184,7 +186,7 @@ control.
 | S3 | Generic security rules | A Semgrep registry finding (secrets, injection, CI misuse) is new | Semgrep `p/ci`, `p/secrets`, `p/<language>` |
 | S4 | Domain rules as code | A domain invariant rule finds a match, or a rule's red fixture passes | Repo Semgrep rule file; each rule has a fixture that must go red; floors per rule; findings imported to Sonar |
 | S5 | Size and complexity | A new or changed unit breaks a limit (§4), or a shrink-only allowlist grows | Linter rules per language plus a length gate |
-| S6 | Unused code | Dead code is merged, or deleted without call-site evidence and a second reader | vulture, knip, deadcode, plus a reader; deletion in its own PR |
+| S6 | Unused code | Dead code is merged, or deleted without call-site evidence and a second reader | vulture, knip, deadcode, plus a reader; deletion in its own landing |
 | S7 | Silent failures | A swallowed exception, empty catch or ignored error return is new | Custom check or Semgrep rule |
 | S8 | Dependency vulnerabilities | A dependency with a known high or critical vulnerability is new | pip-audit, npm audit, govulncheck, Trivy fs; Renovate or Dependabot for updates |
 | S9 | Image vulnerabilities | A built image carries a fixable high or critical CVE | Trivy image scan |
@@ -375,14 +377,15 @@ budget reports it runs feed O1 and O2 without holding anything.
 
 ### 5.1 All levels
 
-- Every change is a PR into the integration branch, from its own branch.
-- One logical change per PR.
+- Every change lands on the integration branch by direct push from its own
+  branch, with no PR, once that branch's checks are green.
+- One logical change per landing.
 - A red integration branch keeps merging; promotion waits for a green run, and
   each failing promotion check has one fixer task until it is green (§1.1).
 
 ### 5.2 Level 2 and above
 
-- A change starts from a spec naming its seams: a GitHub issue, or the PR body.
+- A change starts from a spec naming its seams: a GitHub issue, the ledger task or the commit message.
 - Red before green: one failing test seen red per seam, then the least code that
   turns it green.
 - Review after the commit by a reader that did not write the change.
@@ -394,11 +397,11 @@ budget reports it runs feed O1 and O2 without holding anything.
   identity.
 - **False positives** (Sonar, Semgrep) need two readers.
 - **Dead code** is deleted, not tested: call-site evidence, a second reader, its
-  own PR. Deleting a class member needs an instance-attribute scan.
+  own landing. Deleting a class member needs an instance-attribute scan.
 - **Refactors** declare their kind: move or extract verbatim, rename with a
   declared rename map, comment removal and annotations only, or simplify. One
-  kind per PR. Tests keep their assertions.
-- **Refactor PRs (Level 4)** carry a plant run: a one-unit change planted in a
+  kind per landing. Tests keep their assertions.
+- **Refactors (Level 4)** carry a plant run: a one-unit change planted in a
   moved file, pushed to a `diffcheck/<name>` branch, must make the differential
   gate fail. The plant branch is never opened as a PR; PR-opened plants run the
   full suite for nothing.
@@ -455,7 +458,7 @@ lab:                            # read from the base branch
   An expired exception is red.
 - **Lab authority.** The `lab-verdict` job reads `lab.authoritative` from the
   base branch, and `scripts.ci_wiring` checks it. A gate joins the list only in a
-  PR that pastes a `python -m scripts.ci_lab shadow report` meeting the
+  change whose commit message pastes a `python -m scripts.ci_lab shadow report` meeting the
   acceptance rule. The repository variable `AGENTIHOOKS_LAB_OFF=true` empties it
   at once; that is the operator's rollback.
 - **Module registry (Level 3+).** Mutation and coverage gates select each
