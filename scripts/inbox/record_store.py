@@ -48,9 +48,9 @@ def as_redis() -> Generator[None, None, None]:
 class Answering(Records):
     """Records whose bus failures are Redis errors."""
 
-    def many(self, keys: list[str]) -> dict[str, Record]:
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():
-            return super().many(keys)
+            return super().at_once(keys)
 
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         with as_redis():
@@ -141,13 +141,14 @@ class RecordStore:
             if watched is not None:
                 names = map(head_of, _keys(calls))
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
+                step.moments = watched.moments
             try:
                 answers = _apply(self._view(step, calls), calls)
             except Exception:
                 if not self._torn(step):
                     raise
             else:
-                if not step.split and not (together and len(step.read) > 1) or not self._torn(step):
+                if not step.split and not (together and step.moments > 1) or not self._torn(step):
                     return answers
             self._still(watched)
             _pause(attempt)
