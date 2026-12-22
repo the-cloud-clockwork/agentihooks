@@ -113,6 +113,7 @@ from scripts.swarm import (
     reaper,
     reboot,
     remote_control,
+    restore_parts,
     review_rounds,
     run_window,
     seat_crons,
@@ -1174,6 +1175,7 @@ def cmd_close(store: RedisStore, args: argparse.Namespace) -> None:
 def cmd_reopen(store, args):
     runtime = routed(herdr=HerdrRuntime())
     live = runtime.live_names()
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, live)
     if any(a.name in live for a in store.agents(args.slug)):
@@ -1188,6 +1190,7 @@ def cmd_reopen(store, args):
 
 def cmd_take_master(store, args):
     runtime = routed(herdr=HerdrRuntime())
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, runtime.live_names())
     from scripts.gates import Who
@@ -1231,6 +1234,7 @@ def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
         return
     on_ledger_host(args.slug)
     runtime = routed(herdr=HerdrRuntime())
+    restore_parts.check(store, args.slug)
     if args.slug not in store.slugs():
         snapshot.recreate(store, args.slug, runtime.live_names())
     launched = master_launch.up(store, args.slug, runtime, now_ms(), args.choice, input, print)
