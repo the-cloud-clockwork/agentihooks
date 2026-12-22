@@ -13,12 +13,12 @@ UNREAD = {
     "scheduler-wakes": [
         f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm:wake:9f",
         f"{ROOT}:scheduler:hub-1:wake:9f",
-        "agenticore:inst-1:scheduler:root:wake:9f",
+        "local:inst-1:scheduler:root:wake:9f",
     ],
     "scheduler-hashes": [
         f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm:entries",
         f"{ROOT}:scheduler:hub-1:retired",
-        "agenticore:inst-1:scheduler:root:due",
+        "local:inst-1:scheduler:root:due",
         f"{ROOT}:scheduler:hub-1:pending",
     ],
     "state-history": [
@@ -65,7 +65,7 @@ UNIMPORTED = [
 ]
 IMPORTED = {
     "scheduler-068ce20686954481": [f"{ROOT}:hive:068ce20686954481:scheduler:automation-vm"],
-    "scheduler": [f"{ROOT}:scheduler:hub-1", "agenticore:inst-1:scheduler:root"],
+    "scheduler": [f"{ROOT}:scheduler:hub-1", "local:inst-1:scheduler:root"],
 }
 
 

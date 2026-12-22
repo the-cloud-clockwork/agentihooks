@@ -8,7 +8,6 @@ swarm with no fencing document.
 
 import argparse
 import json
-import os
 import re
 import sys
 from collections.abc import Iterator, Sequence
@@ -26,11 +25,10 @@ from scripts.swarm.store import (
     store_errors,
 )
 
-HOOKS = os.getenv("REDIS_KEY_PREFIX", "agenticore")
 LIFE_S = 7 * 86400
 PAGE = 5000
 IMPORTS, HASHES = "fencing-imports", "scheduler-hashes"
-SCHEDULER = rf"((?:{ROOT}(?::hive:([^:]+))?|{HOOKS}:inst-[^:]+):scheduler:[^:]+)"
+SCHEDULER = rf"((?:{ROOT}(?::hive:([^:]+))?|[^:]+:inst-[^:]+):scheduler:[^:]+)"
 FAMILIES = {
     "scheduler-wakes": re.compile(rf"{SCHEDULER}:wake:.+"),
     HASHES: re.compile(rf"{SCHEDULER}:(?:entries|retired|due|pending)"),
