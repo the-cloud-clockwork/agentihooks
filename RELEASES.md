@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1563 · 2026-12-22
+
+### 2026-12-22 · 793e61446c23 · direct commit · @Nestor Colt
+
+**Name what counts as a registered account in the quick swarm manual**
+
+I've updated the quick swarm manual to explicitly define what qualifies as a registered account, clearing up previous ambiguity. This matters because contributors and users following the manual need a precise, shared understanding of account registration criteria to correctly set up and manage swarm nodes, reducing confusion and potential misconfiguration when onboarding or troubleshooting account-related issues in the swarm.
+
+### 2026-12-22 · 1d078e32aa2b · direct commit · @Nestor Colt
+
+**Keep the routed start of a Codex quick seat, which reaches the ordinary login by itself**
+
+This change keeps the routed startup path for a Codex quick seat intact so it reaches the ordinary login flow on its own, without needing extra manual steps or special-casing elsewhere. It's a small, focused fix touching eight files to tidy up how the seat initializes and hands off to the standard login, reducing the risk of quick seats getting stuck or bypassing normal authentication. This matters because it keeps quick seat behavior consistent with regular sessions, avoiding subtle access or routing bugs that could confuse users or operators relying on predictable login flow.
+
+### 2026-12-22 · 533bc83bc777 · direct commit · @Nestor Colt
+
+**Start a quick swarm without a registered account or a cron table**
+
+This update lets you spin up a quick swarm immediately, without first needing a registered account or an existing cron schedule. Previously the system required those setup steps before any swarm could run, which added friction for ad-hoc or one-off tasks. Now the startup path has been relaxed across the relevant modules so a swarm can be launched on demand, making the tool more convenient for quick testing or exploratory use while leaving the full account and scheduling workflows available for recurring jobs.
+
 ## v2.17.1562 · 2026-12-22
 
 ### 2026-12-22 · 769e0972a68f · direct commit · @Nestor Colt
