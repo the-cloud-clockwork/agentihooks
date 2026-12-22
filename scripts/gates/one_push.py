@@ -120,16 +120,18 @@ def written(path: Path, args: list[str]) -> set[str]:
     return destinations(path, args)
 
 
-def open_refusal(slug, missing, held):
-    owed = []
+def open_refusal(slug: str, missing: list[str], held: str) -> str:
+    owed: list[str] = []
     if missing:
         agents = "sub-agent" if len(missing) == 1 else "sub-agents"
         owed.append(f"launch the {' and '.join(missing)} {agents} on the committed diff and close its findings")
     if held:
         owed.append(f"commit and push the {held}")
     return (
-        f"open the pull request once review closes, so one push carries it: {'; '.join(owed)}. A draft pull request "
-        f'for a block stays allowed: gh pr create --draft, then agentihooks swarm {slug} block "<why>"'
+        "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
+        "says. In any other repository open the pull request once review closes, so one push carries it: "
+        f"{'; '.join(owed)}. A draft pull request "
+        f'for a block stays allowed there: gh pr create --draft, then agentihooks swarm {slug} block "<why>"'
     )
 
 

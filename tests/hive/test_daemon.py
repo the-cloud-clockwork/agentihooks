@@ -1315,6 +1315,7 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
     ping = Mock(wraps=redis.ping)
     ticks = iter([1_000_000_000, 1_150_000_000])
     monkeypatch.setattr(redis, "ping", ping)
+    monkeypatch.setattr(daemon, "JOINED", set())
     monkeypatch.setattr(daemon, "perf_counter_ns", lambda: next(ticks))
     monkeypatch.setattr(updater, "installed_version", lambda: "1.4.2")
     monkeypatch.setattr(
@@ -1350,6 +1351,7 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
         "capabilities": [],
         "heartbeat_at": record["heartbeat_at"],
         "beat_at": record["beat_at"],
+        "daemon_write_failures": [],
         "link_rtt_ms": 150,
         "link_slow_beats": 1,
         "version": "1.4.2",

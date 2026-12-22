@@ -1,0 +1,32 @@
+"""How the swarm's Redis keys are named as records of one NATS bucket.
+
+A key is one head record and, once its value is large, parts beside it. The colons of the key become the dots of the
+subject, so a login may be given the records of one key pattern and no other.
+"""
+
+import re
+
+BUCKET = "swarm-records"
+HEADS, PARTS, CHECKS = "k", "p", "_check"
+BELL = "agentihooks.bell."
+PLAIN = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def token(part: str) -> str:
+    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
+    if not part:
+        return "="
+    return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
+
+
+def covering(pattern: str) -> list[str]:
+    """The subjects of every record of the keys a Redis pattern names: their heads, then their parts.
+
+    A * in a pattern stands for one whole segment of a key, the last one for the rest of the key. A part is named by its
+    key, the generation of the value and its own name."""
+    *front, last = pattern.split(":")
+    named = ["*" if segment == "*" else token(segment) for segment in front]
+    root = f"$KV.{BUCKET}."
+    if last == "*":
+        return [root + ".".join((kind, *named, ">")) for kind in (HEADS, PARTS)]
+    return [root + ".".join((HEADS, *named, token(last))), root + ".".join((PARTS, *named, token(last), "*", "*"))]

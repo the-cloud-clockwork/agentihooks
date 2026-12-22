@@ -1,0 +1,151 @@
+import json
+from dataclasses import replace
+from fnmatch import fnmatchcase
+from typing import Any
+
+import pytest
+
+from scripts.events import record_names
+from scripts.events.memory import subject_matches
+from scripts.events.nats_batch import last_per_subject
+from scripts.hive import auth, nats_grant, root_bus
+from scripts.swarm.keyspace import ROOT
+from tests.hive.test_nats_grant import (
+    _offline_signer,  # pyright: ignore[reportPrivateUsage]
+    _publish_refusals,  # pyright: ignore[reportPrivateUsage]
+    _user_creds,  # pyright: ignore[reportPrivateUsage]
+    _violations,  # pyright: ignore[reportPrivateUsage]
+)
+from tests.hive.test_nats_grant import signer as signer
+
+pytestmark = pytest.mark.unit
+
+BUCKET = f"$KV.{record_names.BUCKET}."
+OWN = (
+    f"{ROOT}:hive:m1",
+    f"{ROOT}:hive:m1:quota",
+    f"{ROOT}:hive:m1:owner:a@rig",
+    f"{ROOT}:swarm:state:hive-m1:current",
+    f"{ROOT}:swarm:state:scheduler-m1:current",
+    f"{ROOT}:swarm:state:fencing:current",
+    f"{ROOT}:swarm:rig:agents",
+    f"{ROOT}:swarm:rig:claim:task-1:generation",
+    f"{ROOT}:seat:eng@rig:learned",
+    f"{ROOT}:seat-of:eng@rig:exit",
+)
+MASTERS = (
+    f"{ROOT}:swarm:rig:config",
+    f"{ROOT}:swarm:rig:agents:more",
+    f"{ROOT}:swarm:slugs",
+    f"{ROOT}:swarm:state:hive-m2:current",
+    f"{ROOT}:swarm:state:scheduler:current",
+    f"{ROOT}:seat:eng@rig:occupant",
+    f"{ROOT}:names:taken",
+    f"{ROOT}:inbox:item:1",
+)
+FOREIGN = (
+    f"{ROOT}:hive:m10",
+    f"{ROOT}:hive:m2:quota",
+    f"{ROOT}:hives",
+    f"{auth.PREFIX}:state:credentials:current",
+    f"{auth.PREFIX}:nats-revoked",
+)
+
+
+def _records(key: str) -> tuple[str, str]:
+    name = ".".join(record_names.token(part) for part in key.split(":"))
+    return f"{BUCKET}k.{name}", f"{BUCKET}p.{name}.0a1b2c.f"
+
+
+def _writes(allow: list[str], subject: str) -> bool:
+    return any(subject_matches(pattern, subject) for pattern in allow)
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("master", [False, True])
+def test_a_hive_may_write_the_records_of_exactly_the_keys_its_redis_user_may_write(master: bool) -> None:
+    allow = nats_grant.member_claims("user", ("rig",), member="m1", master=master)["pub"]["allow"]
+    patterns = auth.writable_keys("m1", master)
+
+    for key in (*OWN, *MASTERS, *FOREIGN):
+        expected = key in OWN or (master and key in MASTERS)
+        assert any(fnmatchcase(key, pattern) for pattern in patterns) is expected, key
+        assert [_writes(allow, subject) for subject in _records(key)] == [expected, expected], key
+    assert not _writes(allow, f"{BUCKET}_gate")
+    assert not _writes(allow, f"{BUCKET}k")
+
+
+@pytest.mark.feature("swarm-record-grants")
+def test_a_state_admin_writes_every_record_and_the_gate() -> None:
+    allow = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)["pub"]["allow"]
+
+    assert all(_writes(allow, subject) for key in (*OWN, *MASTERS, *FOREIGN) for subject in _records(key))
+    assert _writes(allow, f"{BUCKET}_gate")
+
+
+@pytest.mark.feature("swarm-record-grants")
+def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(signer: nats_grant.Signer) -> None:
+    import nats as nats_client
+
+    from scripts.events.nats import auth_options
+
+    scoped = replace(signer, member_swarms={"m1": ("rig",)})
+    credentials = nats_grant.mint(scoped, "m1")
+    stream, seat, own = f"KV_{record_names.BUCKET}", _records(f"{ROOT}:seat:a:occupant")[0], _records(OWN[1])
+    seen: list[Any] = []
+
+    async def act(nc: Any) -> None:
+        hub = await nats_client.connect(
+            signer.url, allow_reconnect=False, **auth_options(_user_creds(signer.account, "hub"))
+        )
+        try:
+            js = hub.jetstream()
+            await js.add_stream(name=stream, subjects=[f"{BUCKET}>"], allow_direct=True)
+            await js.publish(seat, b"taken")
+            await js.publish(f"{BUCKET}_gate", b"redis")
+            member = nc.jetstream()
+            for subject in (*own, f"{BUCKET}_check.0"):
+                await member.publish(subject, b"mine", stream=stream)
+            seen.append((await member.get_last_msg(stream, f"{BUCKET}_gate")).data)
+            seen.append((await member.stream_info(stream)).state.messages)
+            replies = await nc.subscribe(nc.new_inbox())
+            wanted = json.dumps({"multi_last": [seat, *own]}).encode()
+            await nc.publish(f"$JS.API.DIRECT.GET.{stream}", wanted, reply=replies.subject)
+            seen.append(sorted([(await replies.next_msg(timeout=5)).data for _ in range(3)]))
+            seen.append(sorted(await last_per_subject(member, stream, [f"{BUCKET}k.>"])))
+            bell = await nc.subscribe(f"{record_names.BELL}agentihooks=3Awake")
+            await nc.publish(f"{record_names.BELL}agentihooks=3Awake", b"ring")
+            seen.append((await bell.next_msg(timeout=5)).data)
+        finally:
+            await hub.close()
+
+    assert _violations(scoped, credentials, act) == []
+    assert seen == [b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
+    for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
+        assert _publish_refusals(scoped, credentials, refused) == [
+            f'nats: permissions violation for publish to "{refused.lower()}"'
+        ]
+
+
+@pytest.mark.feature("swarm-record-grants")
+def test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes() -> None:
+    swarms = ("a" * 9, "b" * 16, "c" * 32)
+    signed = replace(_offline_signer(), member_swarms={"0123456789abcdef": swarms})
+
+    login = nats_grant.mint(signed, "0123456789abcdef", master=True)
+
+    assert len(login) <= 60_000 < root_bus.CONTROL_LINE - root_bus.CONNECT_ROOM
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize(
+    ("pattern", "names"),
+    [
+        ("a:b", ["k.a.b", "p.a.b.*.*"]),
+        ("a:*:c", ["k.a.*.c", "p.a.*.c.*.*"]),
+        ("a:b@c.d:*", ["k.a.b=40c=2Ed.>", "p.a.b=40c=2Ed.>"]),
+        ("a::b", ["k.a.=.b", "p.a.=.b.*.*"]),
+    ],
+)
+def test_a_key_pattern_covers_its_heads_and_its_parts(pattern: str, names: list[str]) -> None:
+    assert record_names.covering(pattern) == [f"{BUCKET}{name}" for name in names]
