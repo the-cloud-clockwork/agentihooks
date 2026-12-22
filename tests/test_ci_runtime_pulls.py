@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried
 from tests.test_ci_smoke_image_reuse import runtime_images
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -632,7 +633,7 @@ def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
 
 
 def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/startup-stages.yml").read_text())
+    workflow = carried(yaml.safe_load((ROOT / ".github/workflows/startup-stages.yml").read_text()))
     runs = [step.get("run", "") for step in workflow["jobs"]["measure"]["steps"]]
     create = next(run for run in runs if "kind create cluster" in run)
     pull = 'node_image="$(bash deploy/helm/agentihooks-swarm/ci/pull-kind-node.sh)"'

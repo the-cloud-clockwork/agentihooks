@@ -8,6 +8,7 @@ import yaml
 from coverage import CoverageData
 
 from tests import coverage_stability as stability
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 
@@ -154,7 +155,7 @@ def test_latest_without_two_complete_runs_is_red(tmp_path, monkeypatch, capsys):
 
 
 def _workflow() -> dict:
-    return yaml.safe_load((_ROOT / ".github/workflows/coverage-stability.yml").read_text())
+    return carried(yaml.safe_load((_ROOT / ".github/workflows/coverage-stability.yml").read_text()))
 
 
 def _installs_locked_coverage(run: str) -> bool:
@@ -181,6 +182,7 @@ def test_the_scheduled_job_compares_the_newest_dev_runs_and_fails_on_any_differe
     assert "pull_request" not in triggers
     assert triggers["push"]["branches"] == ["dev"]
     assert sorted(triggers["push"]["paths"]) == [
+        ".github/jobs/coverage-stability/**",
         ".github/workflows/coverage-stability.yml",
         "tests/coverage_grade.py",
         "tests/coverage_stability.py",

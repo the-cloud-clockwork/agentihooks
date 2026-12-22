@@ -1,0 +1,46 @@
+name: Carried job test-leaks/one-process
+description: The steps of test-leaks.yml/one-process that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install dependencies
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e ".[dev,all]"
+    - name: Run the whole suite in one process
+      id: suite
+      shell: bash -e {0}
+      env:
+        SEED: ${{ fromJSON(inputs.context).matrix.order == 'random' && github.run_id || '' }}
+        PYTHONUNBUFFERED: '1'
+      run: python -m pytest tests/ -n 0 -q -rfE --tb=short --report-log=run.jsonl ${SEED:+--random-order-seed=$SEED}
+    - name: Name each leaking pair
+      id: pairs
+      if: failure() && steps.suite.outcome == 'failure'
+      shell: bash -e {0}
+      env:
+        ORDER: ${{ fromJSON(inputs.context).matrix.order }}
+      run: python -m tests.leaks pairs run.jsonl "leaks-$ORDER.json" | tee -a "$GITHUB_STEP_SUMMARY"
+    - name: Keep the findings for the follow up job
+      id: keep
+      if: failure() && steps.suite.outcome == 'failure'
+      uses: actions/upload-artifact@v4
+      with:
+        name: leaks-${{ fromJSON(inputs.context).matrix.order }}
+        path: leaks-${{ fromJSON(inputs.context).matrix.order }}.json
+        retention-days: 14

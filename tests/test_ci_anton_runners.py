@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from scripts.ci_executor import CARRIERS, is_candidate
-from scripts.ci_runner_trust import ADMITTED_RUNNER, EXECUTOR_FILE
+from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_CALL, EXECUTOR_FILE
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -304,7 +304,11 @@ UNTRUSTED_EVENTS = [
 def test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors(workflow, job):
     if (workflow, job) in CONSOLIDATED and job not in workflows()[workflow]["jobs"]:
         pytest.skip("consolidated into its workflow's remaining smoke job")
-    assert workflows()[workflow]["jobs"][job]["runs-on"] == pool(MOVED[(workflow, job)])
+    spec = workflows()[workflow]["jobs"][job]
+    if spec.get("uses") == EXECUTOR_CALL:
+        assert CLASS_POOLS[spec["with"]["pool"]] == MOVED[(workflow, job)]
+    else:
+        assert spec["runs-on"] == pool(MOVED[(workflow, job)])
 
 
 def test_test_count_timeout_holds_three_times_its_slowest_recent_run():

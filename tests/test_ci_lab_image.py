@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts import ci_branch_lanes, ci_runner_classes
+from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = ROOT / "docker/ci-lab/Dockerfile"
 SMOKE = ROOT / "docker/ci-lab/smoke.sh"
 WORKFLOW = ROOT / ".github/workflows/ci-lab-image.yml"
+IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case " $* " in *" -i "*) cat >> "$DOCKER_STDIN" ;; esac
@@ -62,7 +64,7 @@ def _runs_as(user: str) -> list[str]:
 
 
 def _workflow() -> dict[Any, Any]:
-    return yaml.safe_load(WORKFLOW.read_text())
+    return carried(yaml.safe_load(WORKFLOW.read_text()))
 
 
 def _fake_docker(tmp_path: Path, exit_code: int = 0) -> dict[str, str]:
@@ -269,9 +271,12 @@ def test_the_start_waits_two_minutes_for_the_lease_call_and_for_the_exit_unless_
 def test_the_workflow_builds_on_dev_pushes_to_its_inputs_a_daily_refresh_and_dispatch() -> None:
     on = _workflow()[True]
     assert on["push"]["branches"] == ["dev", "diffcheck/ci-lab-image-*"]
-    assert {"docker/ci-lab/**", ".github/workflows/ci-lab-image.yml", ".github/test-requirements.lock"} <= set(
-        on["push"]["paths"]
-    )
+    assert {
+        "docker/ci-lab/**",
+        ".github/jobs/ci-lab-image/**",
+        ".github/workflows/ci-lab-image.yml",
+        ".github/test-requirements.lock",
+    } <= set(on["push"]["paths"])
     assert on["schedule"] == [{"cron": "47 14 * * *"}]
     assert "workflow_dispatch" in on
 
@@ -288,7 +293,7 @@ def test_a_dev_push_builds_on_its_own_group_and_every_other_run_queues_on_a_shar
 def test_the_daily_refresh_rebuilds_on_dev() -> None:
     refresh = _workflow()["jobs"]["refresh"]
     assert refresh["if"] == "github.event_name == 'schedule'"
-    assert refresh["permissions"] == {"actions": "write"}
+    assert refresh["permissions"] == {"actions": "write", "contents": "read"}
     (step,) = refresh["steps"]
     assert step["run"] == 'gh workflow run ci-lab-image.yml --repo "$GITHUB_REPOSITORY" --ref dev'
 
@@ -297,7 +302,14 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     job = _workflow()["jobs"]["image"]
     assert job["if"] == "github.event_name != 'schedule'"
     assert job["permissions"] == {"contents": "read", "packages": "write"}
-    checkout, guard, login, build, smoke, publish, release = job["steps"]
+    checkout, export, guard, login, build, smoke, publish, release = job["steps"]
+    exported = tmp_path / "env"
+    environ = {**os.environ, "GITHUB_ENV": str(exported), "GITHUB_SHA": "123456789abcdef"}
+    subprocess.run(["bash", "-e", "-c", export["run"]], env=environ, check=True)
+    assert exported.read_text().splitlines() == [
+        f"IMAGE={IMAGE}",
+        "CANDIDATE=agentihooks-ci-lab-worker-candidate:123456789abcdef",
+    ]
     assert checkout == {
         "uses": "actions/checkout@v4",
         "with": {"fetch-depth": "${{ github.event_name == 'release' && '0' || '1' }}", "persist-credentials": False},
@@ -309,14 +321,13 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     assert smoke["run"] == f'bash docker/ci-lab/smoke.sh "$CANDIDATE" "{digest}"'
     assert "if" not in smoke
     assert publish["if"] == "github.ref == 'refs/heads/dev'"
-    env = {**_fake_docker(tmp_path), **job["env"], "CANDIDATE": "candidate", "GITHUB_SHA": "123456789abcdef"}
+    env = {**_fake_docker(tmp_path), "IMAGE": IMAGE, "CANDIDATE": "candidate", "GITHUB_SHA": "123456789abcdef"}
     subprocess.run(["bash", "-e", "-c", publish["run"]], env=env, check=True)
-    image = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
     assert (tmp_path / "docker.log").read_text().splitlines() == [
-        f"tag candidate {image}:dev-1234567",
-        f"push {image}:dev-1234567",
-        f"tag candidate {image}:dev",
-        f"push {image}:dev",
+        f"tag candidate {IMAGE}:dev-1234567",
+        f"push {IMAGE}:dev-1234567",
+        f"tag candidate {IMAGE}:dev",
+        f"push {IMAGE}:dev",
     ]
 
 
@@ -330,23 +341,22 @@ def test_a_release_publishes_the_qualified_candidate_before_the_release_script_m
     script.write_text('printf "release.sh %s\\n" "$*" >> "$DOCKER_LOG"\n')
     env = {
         **_fake_docker(tmp_path),
-        **job["env"],
+        "IMAGE": IMAGE,
         "CANDIDATE": "candidate",
         "GITHUB_SHA": "123456789abcdef",
         "RELEASE": "v2.17.1071",
     }
     subprocess.run(["bash", "-e", "-c", release["run"]], env=env, cwd=tmp_path, check=True)
-    image = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
     assert (tmp_path / "docker.log").read_text().splitlines() == [
-        f"tag candidate {image}:sha-123456789abcdef",
-        f"push {image}:sha-123456789abcdef",
-        f"release.sh {image} v2.17.1071 123456789abcdef",
+        f"tag candidate {IMAGE}:sha-123456789abcdef",
+        f"push {IMAGE}:sha-123456789abcdef",
+        f"release.sh {IMAGE} v2.17.1071 123456789abcdef",
     ]
 
 
-def test_every_lab_image_job_is_registered_in_the_runner_class_map() -> None:
+def test_every_lab_image_job_calls_the_protected_executor_on_its_class_pool() -> None:
     table = json.loads((ROOT / ci_runner_classes.TABLE).read_text())
-    mine = {key: cls for key, cls in table.items() if key.startswith("ci-lab-image.yml/")}
-    assert mine == {"ci-lab-image.yml/image": "standard", "ci-lab-image.yml/refresh": "light"}
-    policy = json.loads((ROOT / ".github/workflows/trusted-actors.json").read_text())
-    assert ci_runner_classes.check({"ci-lab-image.yml": _workflow()}, mine, policy) == []
+    assert [key for key in table if key.startswith("ci-lab-image.yml/")] == []
+    jobs = _workflow()["jobs"]
+    assert {name: job["with"]["pool"] for name, job in jobs.items()} == {"refresh": "light", "image": "standard"}
+    assert {job["uses"] for job in jobs.values()} == {ci_runner_trust.EXECUTOR_CALL}
