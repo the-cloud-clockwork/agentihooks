@@ -6,6 +6,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -103,9 +104,10 @@ def test_several_accounts_go_in_order_and_stop_at_the_first_that_fails(monkeypat
             raise auth.HiveError("missing: two")
 
     monkeypatch.setattr(nats_grant, "push", push)
-    nats_grant.push_all(object(), ["first", "second"])
+    signer: Any = None
+    nats_grant.push_all(signer, ["first", "second"])
     with pytest.raises(auth.HiveError, match="missing: two"):
-        nats_grant.push_all(object(), ["third", "bad", "never"])
+        nats_grant.push_all(signer, ["third", "bad", "never"])
     assert pushed == ["first", "second", "third", "bad"]
 
 
@@ -140,7 +142,7 @@ def test_earlier_logins_end_up_to_a_time_and_a_retirement_still_ends_all(admin: 
     with pytest.raises(auth.HiveError, match=f"signed up to {now - 50} are ended already, later than {now - 51}$"):
         nats_grant.end_logins(admin, signer, member, now - 51)
     assert len(pushed) == 3
-    assert auth.member(admin, member)["name"] == "h1"
+    assert auth.recorded_name(admin, member) == "h1"
     nats_grant.revoke(admin, signer, member)
     assert pushed[-1] == {key: nats_grant.FOR_GOOD}
     with pytest.raises(auth.HiveError, match="are ended already"):
@@ -210,22 +212,18 @@ class Cluster:
 
     def pinged(self) -> dict[str, dict[str, Any]]:
         """What each server says of itself."""
-        import nats as nats_client
-
-        from scripts.events.nats import auth_options
-
+        library: Any = import_module("nats")
+        login: Any = import_module("scripts.events.nats").auth_options(self.signer.system_credentials)
         found: dict[str, dict[str, Any]] = {}
 
+        def hear(answer: dict[str, Any]) -> bool:
+            found[answer["server"]["name"]] = answer["statsz"]
+            return len(found) == 3
+
         async def ask() -> None:
-            client = await nats_client.connect(self.signer.url, **auth_options(self.signer.system_credentials))
+            client: Any = await library.connect(self.signer.url, **login)
             try:
-                await account_push._ask(
-                    client,
-                    account_push.PING,
-                    b"",
-                    lambda answer: bool(found.update({answer["server"]["name"]: answer["statsz"]})) or len(found) == 3,
-                    time.monotonic() + 1,
-                )
+                await account_push._ask(client, account_push.PING, b"", hear, time.monotonic() + 1)
             finally:
                 await client.close()
 
@@ -260,6 +258,7 @@ def three(tmp_path: Path) -> Iterator[Cluster]:
         config = {
             "server_name": name,
             "listen": "127.0.0.1:-1",
+            "max_control_line": 65536,
             "ports_file_dir": str(tmp_path),
             "jetstream": {"store_dir": str(tmp_path / f"{name}-js")},
             "cluster": {"name": "signed", "listen": listen, "routes": [f"nats://{each}" for each in listens]},
