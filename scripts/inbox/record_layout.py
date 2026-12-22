@@ -29,6 +29,7 @@ INLINE_BYTES = 64 * 1024
 INLINE_ITEMS = 400
 STRING_BYTES = 700 * 1024
 PIECE = 512 * 1024
+PIECE_MARK = "~"
 BUCKETS = 256
 LONGEST_TOKEN = 120
 DROPPED_AT_ONCE = 100
@@ -153,7 +154,7 @@ class Table:
         if self.parts is None:
             return dict(self.inline or {})
         self.parts.load_all()
-        rows = (row for name, row in self.parts.held.items() if row and "." not in name)
+        rows = (row for name, row in self.parts.held.items() if row and PIECE_MARK not in name[1:])
         return self._joined({member: value for row in rows for member, value in row.items()})
 
     def _joined(self, found: dict[str, Any]) -> dict[str, Any]:
@@ -168,7 +169,7 @@ class Table:
         return found
 
     def _pieces(self, member: str, count: int) -> list[str]:
-        return [f"{self.part_of(member)}.{number}" for number in range(count)]
+        return [f"{self.part_of(member)}{PIECE_MARK}{number}" for number in range(count)]
 
     def update(self, values: Mapping[str, Any]) -> int:
         """Write values; how many of their members are new."""

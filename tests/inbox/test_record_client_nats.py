@@ -9,7 +9,7 @@ from redis.exceptions import LockError, RedisError, WatchError
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox import record_client, record_layout
+from scripts.inbox import record_client, record_layout, record_store
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from tests.events.nats_server import running
@@ -127,6 +127,24 @@ def test_large_values_split_grow_and_shrink(client: StoreClient) -> None:
     client.zadd("scores", {f"m{number}": number for number in range(MANY)})
     assert client.zrangebyscore("scores", MANY - 2, "+inf") == [f"m{MANY - 2}", f"m{MANY - 1}"]
     assert client.delete("list", "hash", "scores", "text") == 4 and [*client.scan_iter("*")] == []
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_sweep_drops_only_the_parts_no_key_uses(client: StoreClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    records = client.store.records
+    client.hset("a:gone", mapping={f"f{number}": "v" for number in range(600)})
+    client.hset(
+        "a:kept", mapping={f"f{number}": "x" * (record_layout.PIECE + 1 if number < 1 else 1) for number in range(600)}
+    )
+    client.rpush("a:list", *(str(number) for number in range(600)))
+    client.ltrim("a:list", 200, -1)
+    client.delete("a:gone")
+    whole = (client.hgetall("a:kept"), client.lrange("a:list", 0, -1))
+    assert record_store.sweep(records) == 200
+    monkeypatch.setattr(record_store, "UNNAMED_MS", -1)
+    assert record_store.sweep(records) == 600 and record_store.sweep(records) == 0
+    assert (client.hgetall("a:kept"), client.lrange("a:list", 0, -1)) == whole
+    assert len(records.notes(record_layout.PARTS)) == 600 + 2 + 400
 
 
 @pytest.mark.feature("swarm-record-store")

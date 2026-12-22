@@ -32,6 +32,7 @@ COMMIT_S = 5.0
 DROPPED_LIFE_S = 3600
 CLOCK_S = 60.0
 STEP = "AgentiHooks-Step"
+WRITTEN = "AgentiHooks-Written"
 LAST = "Nats-Expected-Last-Subject-Sequence"
 LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
 LIFE = "Nats-TTL"
@@ -89,7 +90,9 @@ class Step:
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:
         """Stage a record that is only written together with the checked record that names it."""
-        (self.fresh if fresh else self.unchecked)[name] = Write(value, 0 if value is not None else DROPPED_LIFE_S)
+        life_s = 0 if value is not None else DROPPED_LIFE_S
+        written_at = {WRITTEN: str(self.records.now_ms())}
+        (self.fresh if fresh else self.unchecked)[name] = Write(value, life_s, written_at)
 
     def get(self, key: str) -> bytes | None:
         """The record as this step sees it: its own staged write, else what it read first."""
@@ -262,7 +265,7 @@ class Records:
         A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
         of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
         go in batches of their own first: nothing names them before this step is stored."""
-        if not step.writes:
+        if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
         name, rest = secrets.token_hex(16), {**step.writes, **step.unchecked}
         if len(rest) > BATCH_LIMIT:
@@ -284,6 +287,11 @@ class Records:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         self._run(self._publish(messages, name))
+
+    def load(self, writes: Mapping[str, Write]) -> None:
+        """Store records whatever is held under their names, for a bucket no step uses yet."""
+        for some in batched(writes.items(), BATCH_LIMIT):
+            self._send([self._message(Step(self), key, write, "") for key, write in some], secrets.token_hex(16))
 
     def verify(self, step: Step, keys: list[str]) -> None:
         """Raise StateConflict unless each of keys is still at the revision step read."""
@@ -332,6 +340,8 @@ class Records:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
         except BusTimeout:
+            if not step.writes:
+                raise
             [found] = self._run(self._last_all([next(iter(step.writes))]))
             headers: dict[str, str] = (found and found.headers) or {}
             if headers.get(STEP) != name:
