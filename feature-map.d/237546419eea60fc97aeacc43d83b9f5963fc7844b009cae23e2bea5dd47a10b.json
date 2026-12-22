@@ -1,7 +1,7 @@
 {
   "id": "delivery-mark-ends-with-its-delivery",
   "origin": "inventory",
-  "behaviour": "A schedule that calls a function marks the delivery as started in its own pending row before the function has any effect. The mark goes in the same write that ends the delivery, so a delivery repeated after a lost write never runs its effect again and no mark outlives its delivery.",
+  "behaviour": "A schedule that calls a function marks the delivery as started in its own pending row before the function has any effect. The write that ends the delivery also removes the mark, so a delivery repeated after a lost write never runs its effect again and no mark outlives its delivery.",
   "seam": "scripts.scheduler.slots.first_delivery and scripts.scheduler.core.Scheduler.run_due",
   "tests": [
     "tests/scheduler/test_storage_regressions.py::test_a_delivery_mark_lasts_until_the_write_that_ends_its_delivery"
