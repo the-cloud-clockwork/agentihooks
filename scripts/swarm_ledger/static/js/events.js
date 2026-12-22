@@ -9,23 +9,13 @@ import { loadOrders } from "./orders.js";
 
 let eventCursor = null;
 let snapshot = null;
-let cut = false;
-let gone = false;
 const latest = { swarm: null };
 const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "doctor", "findings", "handoffs", "recovery",
   "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
   "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
 
-function reconnected() {
-  resume();
-  if (!cut) return;
-  cut = false;
-  if (gone || latest.swarm) receiveSwarm(gone ? null : latest.swarm);
-}
-
 function swarmFrame(status) {
-  gone = !status;
-  if (gone) return receiveSwarm(null);
+  if (!status) return receiveSwarm(null);
   for (const name of Object.keys(status)) clearReads(`swarm/${name}`, false, true);
   latest.swarm = { config: {}, tasks: {}, ...latest.swarm, ...status };
   receiveSwarm(latest.swarm);
@@ -55,7 +45,7 @@ function onStreamEvent(name, data) {
     }
     retryReads("swarm/");
   } else if (name === "heartbeat") {
-    reconnected();
+    resume();
   }
   if (changed) loadOrders();
 }
@@ -104,7 +94,7 @@ async function takeFrame(block) {
   if (!data.length) return;
   try {
     const raw = data.join("\n");
-    if ((name === "snapshot" || name === "open") && raw === snapshot) reconnected();
+    if ((name === "snapshot" || name === "open") && raw === snapshot) resume();
     else {
       onStreamEvent(name, JSON.parse(raw));
       if (name === "snapshot" || name === "open") snapshot = raw;
@@ -148,7 +138,6 @@ export async function connectEvents() {
     } catch (error) {
       failures++;
       disconnected();
-      cut = true;
       swarmLost(error.message || "ledger server unreachable");
     }
     await new Promise((done) => setTimeout(done, RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]));

@@ -39,11 +39,11 @@ export function receiveSwarm(sw) {
 }
 
 export function swarmLost(reason, sw = swarm) {
-  swarmReadError = reason || "no reason given";
+  swarmReadError = reason;
   renderSwarm(sw);
   renderChatTo(sw);
   renderControls();
-  holdNote(`Could not read swarm status: ${swarmReadError}. Retrying. ${swarm ? "Last observed state shown." : "State is unavailable."}`);
+  holdNote(`Could not read swarm status: ${reason}. Retrying. ${swarm ? "Last observed state shown." : "State is unavailable."}`);
 }
 
 export function doctorOn(sw) {
