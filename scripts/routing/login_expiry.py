@@ -62,7 +62,7 @@ def notify(environ: Mapping[str, str]) -> None:
 
 def _record(path: Path, key: str) -> dict[str, object]:
     try:
-        found = json.loads(path.read_text())
+        found: dict[str, object] = json.loads(path.read_text())
     except (OSError, ValueError):
         found = {}
     return found if found.get("key") == key else {"key": key, "item": False, "mail": False}
@@ -102,7 +102,8 @@ def _item(text: str, key: str, environ: Mapping[str, str]) -> bool:
 def _mail(text: str, key: str, environ: Mapping[str, str]) -> bool:
     from scripts.swarm import operator_email
 
-    refused = operator_email.send("A stored master login needs a new sign in", text, dict(environ), str(Path.cwd()))
+    subject = "A stored master login needs a new sign in"
+    refused = operator_email.send(subject, text, dict(environ), str(Path.cwd()))  # pyright: ignore[reportUnknownMemberType]
     if refused:
         print(f"[agenti] master login warning not mailed: {refused}", file=sys.stderr)
     return not refused
