@@ -970,7 +970,7 @@ def test_nats_trust_publishes_only_the_revoked_members_reads_and_seeds_and_no_sc
     trust = published["nats trust"]
     assert trust["commands"] == {
         "HGETALL": ["scripts.hive.nats_grant:revoked"],
-        "HSETNX": ["scripts.hive.nats_trust:retire"],
+        "HSETNX": ["scripts.hive.nats_trust:end_moved", "scripts.hive.nats_trust:retire"],
     }
     assert trust["keys"] == {}
     assert trust["stores"] == {}
