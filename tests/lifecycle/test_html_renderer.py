@@ -1,0 +1,68 @@
+import importlib.util
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytestmark = pytest.mark.feature("durable-html-pages")
+SKILL = Path(__file__).resolve().parents[2] / "profiles/package/skills/create-html-artifact"
+
+
+def renderer() -> Any:
+    spec = importlib.util.spec_from_file_location("artifact_render", SKILL / "scripts/render.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path) -> None:
+    spec = {
+        "title": "Report",
+        "conclusion": "Kept",
+        "panels": [
+            {
+                "type": "table",
+                "title": "Rows",
+                "columns": [{"key": "name", "label": "Name"}],
+                "rows": [{"name": "</script><script>alert(1)</script>"}],
+            }
+        ],
+    }
+    page = renderer().render(spec, tmp_path / "index.html").read_text()
+    payload = page.split('<script id="spec" type="application/json">')[1].split("</script>")[0]
+    assert json.loads(payload) == spec
+    assert "</script>" not in payload
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in page
+
+
+@pytest.mark.parametrize(
+    "panel,match",
+    [
+        (
+            {
+                "type": "candlestick",
+                "title": "Price",
+                "series": [{"name": "Price", "values": [{"x": 1, "o": 5, "h": 4, "l": 1, "c": 3}]}],
+            },
+            "candle",
+        ),
+        (
+            {"type": "line", "title": "Trend", "labels": ["A"], "series": [{"name": "Trend", "values": [1, 2]}]},
+            "length",
+        ),
+        (
+            {
+                "type": "table",
+                "title": "Costs",
+                "columns": [{"key": "cost", "label": "Cost", "format": "money"}],
+                "rows": [{"cost": "1"}],
+            },
+            "finite",
+        ),
+    ],
+)
+def test_renderer_preserves_invalid_data_refusal(panel: dict[str, Any], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        renderer().validate({"title": "Report", "conclusion": "Kept", "panels": [panel]})
