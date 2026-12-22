@@ -12,6 +12,7 @@ from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.hive import auth, nats_grant, remove, server
 from tests.events import nats_server
+from tests.hive.nats_answers import Answers
 
 pytestmark = pytest.mark.unit
 
@@ -970,18 +971,18 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
     )
     seen = {}
 
-    class Client:
-        async def request(self, subject, payload, **kwargs):
-            seen["request"] = (subject, payload, kwargs)
-            return SimpleNamespace(data=b'{"data": {"code": 200}}')
+    class Client(Answers):
+        async def publish(self, subject: str, payload: bytes, reply: str) -> None:
+            seen.setdefault("sent", []).append((subject, payload))
+            await super().publish(subject, payload, reply)
 
-        async def close(self):
+        async def close(self) -> None:
             seen["closed"] = True
 
     async def connect(url, **kwargs):
         named = ("allow_reconnect", "connect_timeout", "inbox_prefix")
         seen["connect"] = (url, {key: kwargs[key] for key in named}, sorted(kwargs))
-        return Client()
+        return Client([["one"]], [["one"]])
 
     monkeypatch.setattr(nats_client, "connect", connect)
     nats_grant.push(signed, "a.b.c")
@@ -992,7 +993,7 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
             {"allow_reconnect": False, "connect_timeout": 10, "inbox_prefix": f"_INBOX.{system.public}"},
             ["allow_reconnect", "connect_timeout", "inbox_prefix", "signature_cb", "user_jwt_cb"],
         ),
-        "request": ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c", {"timeout": 10}),
+        "sent": [("$SYS.REQ.SERVER.PING", b""), ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c")],
         "closed": True,
     }
 
