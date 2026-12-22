@@ -12,7 +12,7 @@ from scripts.tick.ports.records import FencedBatch
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
-ROWS = 600
+ROWS, KEPT = 600, 450
 
 
 @pytest.fixture(params=["redis", "records"])
@@ -50,10 +50,12 @@ def test_a_large_backlog_is_archived_and_its_names_are_indexed_in_pages(
     fencing.migrate_records(store, "sw", writers_upgraded=True)
     for start in range(0, ROWS, 100):
         add(store, [row(number, f"seat-{number}") for number in range(start, start + 100)])
+    for start in range(ROWS, ROWS + KEPT, 90):
+        add(store, [row(number, f"seat-{number}", "working") for number in range(start, start + 90)])
     registry = store.execution_registry
     assert registry.archive("sw") == ROWS
     found = fencing.records(store, "sw").sections("sw", ("executions", "archive"))
-    assert (len(found["executions"]), len(found["archive"])) == (0, ROWS)
+    assert (len(found["executions"]), len(found["archive"])) == (KEPT, ROWS)
 
     sizes, commit = list[int](), RedisRecords.fenced_batch
 
