@@ -5,6 +5,7 @@ closes. Prints counts only and writes nothing without --apply; what --apply give
 import argparse
 import collections
 import json
+from importlib import import_module
 from typing import Any
 
 from scripts.inbox.store import CLOSED, CLOSED_LIFE_S, ROW_BATCH, InboxStore, now_ms
@@ -82,12 +83,11 @@ def run(redis: Any, apply: bool, now: int) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from scripts.swarm.store import redis_client
-
+    swarm_store: Any = import_module("scripts.swarm.store")
     parser = argparse.ArgumentParser(prog="python -m scripts.inbox.closed_life", description=__doc__)
     parser.add_argument("--apply", action="store_true", help="write; without it only count")
     args = parser.parse_args(argv)
-    print(json.dumps(run(redis_client(), args.apply, now_ms())))
+    print(json.dumps(run(swarm_store.redis_client(), args.apply, now_ms())))
     return 0
 
 
