@@ -104,8 +104,8 @@ def test_one_read_of_several_keys_shows_one_moment(
     from_leader = records._from_leader
     torn: list[int] = []
 
-    async def lagging(subjects: list[str]) -> tuple[dict[str, Any], int]:
-        return {}, -1
+    async def lagging(subjects: list[str]) -> tuple[dict[str, Any], int, int]:
+        return {}, -1, 0
 
     async def between(keys: list[str]) -> list[Any]:
         if len(keys) != 2 or torn:
