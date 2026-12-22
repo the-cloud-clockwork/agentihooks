@@ -22,7 +22,7 @@ from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
 from nats.js.errors import APIError, NotFoundError
 
-from scripts.events import nats_batch, nats_payload
+from scripts.events import nats_batch, nats_payload, nats_replicas
 from scripts.events.bus import StateConflict
 
 ATTEMPTS = 8
@@ -154,13 +154,12 @@ class Records:
             name=self._stream,
             subjects=[f"{self._prefix}>"],
             max_msgs_per_subject=1,
-            num_replicas=replicas,
             discard=api.DiscardPolicy.NEW,
             deny_delete=True,
             allow_atomic=True,
             allow_msg_ttl=True,
         )
-        self._run(self._bus._js.add_stream(config))
+        self._run(nats_replicas.create(self._bus._js, replicas, self._stream, config))
 
     def _run(self, call: Any) -> Any:
         return self._bus._loop.run(call)
