@@ -2,6 +2,110 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1554 · 2026-12-22
+
+### 2026-12-22 · c44d4c741fa4 · direct commit · @Nestor Colt
+
+**Honour a delivery mark in a schedule's pending row before a later release writes it there**
+
+This update fixes a timing issue where a schedule's pending delivery entry could be overwritten by a later release before an existing delivery mark was properly recognized. Now the system checks for and respects any delivery mark already present on the pending row first, ensuring that earlier delivery confirmations aren't silently lost or ignored when a subsequent release comes in. This matters because it prevents incorrect scheduling states and keeps delivery tracking accurate, avoiding confusion or missed confirmations in downstream processes that rely on this data being correct.
+
+### 2026-12-22 · 013078e09b4a · direct commit · @Nestor Colt
+
+**Read the waiting attempts once in the pass that ends agents whose Pod cannot be placed**
+
+This change updates the logic that terminates agents stuck because their Pod can't be scheduled, so it now reads the waiting attempts count a single time at the start of that pass instead of re-fetching it repeatedly during processing. This avoids inconsistent decisions if the value changes mid-pass and reduces redundant reads, making the termination behavior more predictable and slightly more efficient, especially when many agents are being evaluated in the same cycle.
+
+### 2026-12-22 · 8b2424927664 · direct commit · @Nestor Colt
+
+**Let long running processes wait in their own process instead of through the scheduler store**
+
+This change reworks how long running processes wait for completion: rather than having the scheduler store track and poll their status, each process now waits on itself, significantly simplifying the scheduler's responsibilities. The diff removes a large amount of now-unnecessary coordination code (over 1,200 lines deleted versus roughly 237 added), reducing complexity and potential sources of bugs in the scheduling store. This matters because it makes long running process handling more robust and easier to maintain, while shrinking the surface area the scheduler needs to manage.
+
+### 2026-12-22 · 916fce2cddd6 · direct commit · @Nestor Colt
+
+**Point the expert's prompt to the worktrees rule for the way into dev**
+
+I updated the expert's prompt so that its guidance on entering dev mode now points to the worktrees rule instead of the previous reference. This keeps the instructions aligned with how we actually set up isolated workspaces, reducing the chance the expert gives outdated or inconsistent advice when someone asks how to get into a working dev environment.
+
+### 2026-12-22 · 781f002f1c6f · direct commit · @Nestor Colt
+
+**Refuse the wording that opened the direct push to any unprotected dev**
+
+I've tightened the wording and logic around who can push directly to development branches that aren't explicitly protected. Previously the phrasing allowed direct pushes to any unprotected dev branch by default, which was too permissive. Now the check refuses that case outright, closing a gap where branches without explicit protection rules could be pushed to without review. This reduces the risk of unreviewed changes slipping into branches we assumed were safe, tightening overall branch protection posture.
+
+### 2026-12-22 · 578574b06397 · direct commit · @Nestor Colt
+
+**Name the two repositories that take a direct push in every text that ships a change**
+
+This change updates documentation and release notes so that every description of a deployment now explicitly names the two repositories that receive a direct push, rather than referring to them vaguely or generically. Spelling this out across all affected files removes ambiguity about where changes actually land, making it easier for anyone reading these texts to understand exactly which repositories are impacted whenever a change ships, reducing confusion and the risk of mistakes during release or review processes.
+
+### 2026-12-22 · b72e587de9dd · direct commit · @Nestor Colt
+
+**Keep the command that records a demanded pull request in the CI engineer's skill**
+
+This change preserves the command used to log a demanded pull request within the CI engineer's skill set, ensuring that the automation continues to properly track and record pull request demands rather than losing or dropping that reference. It's a small two-line fix, but it matters because without it, the CI workflow could silently fail to document pull request activity, making it harder to audit or trace demanded requests over time.
+
+### 2026-12-22 · 0033ac2b6e98 · direct commit · @Nestor Colt
+
+**Expect the group lead's prompt to name the master as the one who closes its members**
+
+I updated the test expectation for the group lead's prompt so it correctly states that the master is responsible for closing its group members, rather than implying the lead itself handles closure. This keeps the test suite aligned with the intended prompt wording, preventing confusion about which role performs the closing action and avoiding false negatives or misleading failures in future test runs as the prompt logic evolves.
+
+### 2026-12-22 · 32afb32ff413 · direct commit · @Nestor Colt
+
+**Say when a condition file from a worktree goes live, and name the changelog fragment after its branch**
+
+This change updates how condition files picked up from a worktree are logged, now explicitly noting when such a file goes live, so it's clearer where configuration is coming from during a session. It also renames the changelog fragment to match the branch it belongs to, keeping the changelog history organized and easier to trace back to the originating work, avoiding naming collisions or ambiguity when multiple branches are in flight.
+
+### 2026-12-22 · 65f8322f1b98 · direct commit · @Nestor Colt
+
+**Give the old path patterns a word end and keep the engineer rule's marked spans to commands**
+
+This change tightens the legacy path-matching patterns by adding a word-boundary anchor so they no longer accidentally match longer strings that merely start with the intended pattern, reducing false positives in routing or validation logic. It also scopes the engineer rule's marked spans so they apply strictly to commands rather than any matching text, preventing unintended highlighting or processing outside command contexts. Together these fixes improve matching precision and keep rule behavior predictable without altering unrelated functionality.
+
+### 2026-12-22 · 45e00a461470 · direct commit · @Nestor Colt
+
+**Limit the direct push to the two repositories that take it and complete the closing steps**
+
+This change restricts the automated direct-push deployment step so it only runs against the two repositories actually configured to accept it, preventing accidental push attempts against repositories that aren't set up for it. It also fills in the remaining closing steps of the workflow that were previously incomplete, ensuring the process finishes cleanly rather than stopping short. Together these updates make the deployment process safer and more reliable by matching behavior to the repositories' actual configuration and properly finalizing each run.
+
+### 2026-12-22 · a458cf94681e · direct commit · @Nestor Colt
+
+**Show an operator's ledger write only in the seat's own session**
+
+This change ensures that when an operator writes an entry to the ledger, that write only appears in the session belonging to that specific seat, rather than being visible or duplicated across other sessions. It matters because without this isolation, operators could see or be affected by ledger activity that isn't theirs, leading to confusion, incorrect state, or accidental cross-session interference. By scoping ledger writes to the originating seat's session, each operator gets an accurate, isolated view of their own actions, improving correctness and trust in the system's behavior during concurrent use.
+
+### 2026-12-22 · 0120a864a320 · direct commit · @Nestor Colt
+
+**Hold every package text to the direct push to dev**
+
+This change adds branch protection so that all package updates must go through pull requests targeting the dev branch instead of being pushed directly. It matters because it prevents unreviewed or accidental changes from landing straight in dev, enforcing a consistent review process, reducing the risk of breaking builds, and giving the team visibility into what's changing before it merges, which keeps the development branch stable and trustworthy for everyone relying on it.
+
+### 2026-12-22 · 6dbf46120543 · direct commit · @Nestor Colt
+
+**Describe the direct push to dev in the docs**
+
+I've updated the documentation to describe our practice of pushing directly to the dev branch rather than going through pull requests for that stage of the workflow. This clears up confusion about when PRs are required versus when direct pushes are acceptable, making the contribution process clearer for anyone reading the docs. The change only touches documentation files, so there's no effect on application behavior, but it should reduce onboarding friction and prevent people from unnecessarily opening PRs for dev-branch changes.
+
+### 2026-12-22 · 3db67821799c · direct commit · @Nestor Colt
+
+**Send work straight to dev in the role profiles and skills**
+
+This change updates the role profiles and skills workflow so that related work items move directly into development status rather than sitting in an intermediate queue. It streamlines the process across 29 files, simplifying routing logic and reducing manual steps needed to get tasks moving. The result is faster turnaround for profile and skills updates, less friction for contributors, and a clearer, more consistent workflow state that better reflects how this work actually gets picked up and completed.
+
+### 2026-12-22 · edf7c9912241 · direct commit · @Nestor Colt
+
+**Send work straight to dev in the manifestos and the package rules**
+
+This change updates the manifests and package rules so that work is routed directly to the dev environment instead of going through an intermediate step. It simplifies the deployment flow across the affected configuration files, reducing unnecessary indirection and making it clearer and faster to get changes into dev for testing. This matters because it cuts down on delays and potential misconfigurations when pushing updates, streamlining the overall development workflow.
+
+### 2026-12-22 · b2ef4f487840 · direct commit · @Nestor Colt
+
+**Send agents straight to dev in the swarm prompts and guard messages**
+
+This change updates the swarm prompts and guard messages so agents are directed straight to the dev environment instead of an intermediate step, streamlining the workflow and reducing confusion about where work should happen. It touches 27 files but mostly consists of small wording and reference updates, ensuring consistency across all prompts and guards so every agent receives the same clear instruction, which reduces setup friction and prevents agents from landing in the wrong environment during swarm operations.
+
 ## v2.17.1553 · 2026-12-22
 
 ### 2026-12-22 · 00431d3756d7 · direct commit · @Nestor Colt
