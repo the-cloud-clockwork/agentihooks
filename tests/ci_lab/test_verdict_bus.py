@@ -19,9 +19,10 @@ from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import DISABLED, INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
-from scripts.events import factory, nats
-from scripts.events.bus import BusClosed, StateConflict, StateEntry, StateRefused
+from scripts.events import factory, memory, nats
+from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateRefused
 from scripts.events.config import BusConfig
+from scripts.hub import registry, runner
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -508,6 +509,65 @@ def test_the_command_creates_the_missing_buckets_once_with_their_ages(
     assert capsys.readouterr().out == f"{AGED}: exists\n{KEPT}: exists\n"
     assert cli.main(["verdict-buckets", "--apply"], environ) == 2
     assert capsys.readouterr().err == "usage: python -m scripts.ci_lab verdict-buckets\n"
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_hub_start_creates_both_buckets_and_a_second_start_changes_nothing(url: str, tmp_path: Path) -> None:
+    environ = _environ(url)
+    found: list[list[dict[str, Any]]] = []
+    held: list[list[Verdict | None]] = []
+    for _ in range(2):
+        hub = nats.open_bus(BusConfig(url=url, scoped=True))
+        try:
+            verdict_bus.provision(cast(Bus, hub))
+        finally:
+            hub.close()
+        found.append([_config(environ, bucket).as_dict() for bucket in (AGED, KEPT)])
+        store = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path / "objects"))
+        held.append([store.get(kind, key(kind, 1)) for kind in ("test", "stats")])
+        store.put(_verdict("test"), {}, b"")
+        store.put(_verdict("stats"), {}, b"")
+    assert held == [[None, None], [_verdict("test"), _verdict("stats")]]
+    assert found[0] == found[1]
+    aged, kept = found[0]
+    assert (aged["max_age"], aged["max_msgs_per_subject"], aged["max_bytes"]) == (604800 * 10**9, 1, 1 << 29)
+    assert (kept["max_age"], kept["max_msgs_per_subject"], kept["max_bytes"]) == (0, 1, 1 << 27)
+    assert not any(config["allow_rollup_hdrs"] for config in found[0])
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_hub_that_cannot_create_a_lab_bucket_starts_and_names_each_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[str] = []
+    passes: list[object] = []
+    opened = memory.open_bus(BusConfig())
+    state = opened.state
+
+    def refused(bucket: str) -> Any:
+        if bucket not in (AGED, KEPT):
+            return state(bucket)
+        asked.append(bucket)
+        raise StateRefused("no create grant")
+
+    def once(hub: runner.HubRunner) -> dict[str, list[str]]:
+        passes.append(hub)
+        return {}
+
+    monkeypatch.setattr(opened, "state", refused)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry([]))
+    monkeypatch.setattr(runner.HubRunner, "run_once", once)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+
+    assert runner.main(["run", "--once"]) == 0
+
+    assert (asked, len(passes)) == ([AGED, KEPT], 1)
+    said = capsys.readouterr().err
+    for bucket in (AGED, KEPT):
+        assert f"hub: the lab bucket {bucket} is not there (StateRefused: no create grant)\n" in said
 
 
 @pytest.mark.feature("lab-verdict-bus")

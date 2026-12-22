@@ -4350,11 +4350,16 @@ about 1.7 million and 430,000 entries. The scheduler's NATS user needs no purge 
 one: with it, writes would also look for pages of large values, which verdicts never have.
 The buckets refuse the `Nats-Rollup` header, through which any login that may write one key could otherwise empty them.
 
-The scheduler only opens the buckets, so create them first with a NATS user that may create streams. A bucket that
-exists is left as it is, and a scheduler started without one stops with `BucketNotFoundError`:
+The scheduler only opens the buckets, and one started without them stops with `BucketNotFoundError`. The hub creates
+them when it starts, whether or not the switch is on, because the lab's login may not create streams. A second start
+leaves them as they are. A hub that cannot create one prints `hub: the lab bucket <bucket> is not there (...)` and starts.
+
+Without a hub, create them with a NATS user that may create and look up any stream. Leave
+`AGENTIHOOKS_BUS_REPLICAS` unset here unless the hub runs with it: above 1, this command also raises every other stream of
+the account to that count.
 
 ```bash
-AGENTIHOOKS_BUS=nats AGENTIHOOKS_BUS_REPLICAS=3 python -m scripts.ci_lab verdict-buckets
+AGENTIHOOKS_BUS=nats python -m scripts.ci_lab verdict-buckets
 # ci-lab-verdicts: created
 # ci-lab-verdicts-kept: created
 ```
