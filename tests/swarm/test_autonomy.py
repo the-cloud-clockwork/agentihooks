@@ -84,7 +84,8 @@ def test_delegate_is_todays_prompt_for_every_lane():
         assert build("delegate", lane) == build(lane=lane)
     text = build("delegate")
     assert "release your seat: agentihooks swarm sw ready <handoff doc>." in text
-    assert "merge queue" not in text and "done --pr" not in text
+    assert "merge queue <pr url>" not in text and "done --pr" not in text
+    assert "git push origin HEAD:dev" in text
 
 
 def test_manual_opens_a_draft_and_stops_for_the_operator():

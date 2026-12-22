@@ -269,12 +269,12 @@ def _apply_one(hit: Hit, correction: dict, session_id: str, ledger: str) -> str:
     repo = Path(correction["repo"]).name
     if hit.action == "pr":
         plan = (
-            f"pull request in {hit.repo}: remove {hit.key} from {hit.relpath} on a worktree off dev, "
-            f"then gh pr create --base dev; file left unchanged"
+            f"change in {hit.repo}: remove {hit.key} from {hit.relpath} on a worktree off dev, "
+            f"then push it straight to dev; file left unchanged"
         )
         text = (
             f"One {hit.layer} directive in the {Path(hit.repo).name} repo is marked wrong for the {repo} repo: "
-            f"{correction['reason']}. Remove it by pull request into dev."
+            f"{correction['reason']}. Remove it with a commit pushed straight to dev."
         )
         return f"{plan}; {_followup(ledger, text)}"
     if hit.action == "manual":

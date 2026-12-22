@@ -552,7 +552,7 @@ def test_place_titles_the_slave_task_after_its_master(swarm: RedisStore, monkeyp
     assert tasks[0]["title"] == "slave of master sw-master-1"
 
 
-ENGINEER_STEPS = ("dev-cycle", "wt.sh new", "Red test, least code to green", "pull request into dev")
+ENGINEER_STEPS = ("dev-cycle", "wt.sh new", "Red test, least code to green", "git push origin HEAD:dev")
 
 
 @pytest.mark.feature("slave-seat-opening-prompt")
