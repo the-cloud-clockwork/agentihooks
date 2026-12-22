@@ -99,7 +99,7 @@ def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pyt
     from scripts.hive import registry
     from scripts.swarm.keyspace import ROOT
 
-    redis = Mock()
+    redis = Mock(spec=["eval"])
     redis.eval.return_value = [0, 7]
     monkeypatch.setattr(registry, "hives", lambda client: [{"id": "worker", "heartbeat_at": 123}])
     reading = reservation.LaunchSlots(redis).reserve_reading("codex:one", "next", 4, 1000, "old")

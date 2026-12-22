@@ -1,11 +1,17 @@
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
 from hooks.context.account_sessions import INTERACTIVE_PREFIX
+from scripts.inbox.record_step import Script, step
 from scripts.routing import master_account
 from scripts.routing.slots import API, account_key
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 WORKER_WEEK_LEFT = 70.0
 WORKER_REASON = "reserved master slot: workers stop at 70% of the week left"
@@ -194,6 +200,94 @@ return {1, used}
 """
 
 
+REPORT_MS = 90_000
+EXITED_MS = 45_000
+
+
+@dataclass(frozen=True)
+class _Launch:
+    """What _LAUNCH does, on records: one method for each of its modes, called by the mode's name."""
+
+    listed: str
+    root: str
+    slot: str
+    execution: str
+    cap: int
+    ttl_ms: int
+    previous: str
+    heartbeats: Mapping[str, int]
+
+    def row_key(self, execution: str) -> str:
+        return f"{self.root}:launch-slot:{execution}"
+
+    def held(self, commands: "Commands") -> dict[str, str]:
+        raw = commands.get(self.row_key(self.execution))
+        return json.loads(raw) if raw else {}
+
+    def store(self, commands: "Commands", row: dict[str, str], life_ms: int) -> None:
+        commands.set(self.row_key(self.execution), json.dumps(row), px=life_ms)
+
+    def release(self, commands: "Commands") -> int:
+        held = self.held(commands)
+        if not held or held["state"] == "exited":
+            return 0
+        self.store(commands, {**held, "state": "exited"}, EXITED_MS)
+        return 1
+
+    def ack(self, commands: "Commands") -> int:
+        held = self.held(commands)
+        if held:
+            if held["state"] in ("exited", "live"):
+                return int(held["state"] == "live")
+        elif not self.slot:
+            return 0
+        else:
+            commands.sadd(self.listed, self.execution)
+        self.store(commands, {"slot": self.slot, **held, "state": "live"}, self.ttl_ms)
+        return 1
+
+    def reported(self, commands: "Commands") -> tuple[int, set[str]]:
+        """The sessions hives with a fresh heartbeat report on the slot, in any spelling, and their executions."""
+        used, seen = 0, set[str]()
+        spellings = dict.fromkeys((self.slot, self.slot.replace("-", "_"), self.slot.replace("_", "-")))
+        for hive, heartbeat in self.heartbeats.items():
+            raw = commands.get(f"{self.root}:hive:{hive}:sessions")
+            if not raw or heartbeat <= 0 or commands.now_ms() - heartbeat > REPORT_MS:
+                continue
+            report = json.loads(raw)
+            for name in spellings:
+                used += report.get(name) or 0
+                seen.update((report.get("_executions") or {}).get(name) or ())
+        return used, seen
+
+    def reserve(self, commands: "Commands") -> list[int]:
+        (used, seen), held, replaced = self.reported(commands), self.held(commands), False
+        if held:
+            return [int(held["slot"] == self.slot and held["state"] != "exited"), used]
+        for other in commands.smembers(self.listed):
+            raw = commands.get(self.row_key(other))
+            if not raw:
+                commands.srem(self.listed, other)
+                continue
+            row = json.loads(raw)
+            if row["slot"] != self.slot:
+                continue
+            if row["state"] == "exited":
+                used -= other in seen
+            elif other == self.previous and row["state"] == "reserved" and other not in seen:
+                replaced = True
+            else:
+                used += other not in seen
+        if used >= self.cap:
+            return [0, used]
+        if replaced:
+            commands.delete(self.row_key(self.previous))
+            commands.srem(self.listed, self.previous)
+        self.store(commands, {"slot": self.slot, "state": "reserved"}, self.ttl_ms)
+        commands.sadd(self.listed, self.execution)
+        return [1, used]
+
+
 @dataclass(frozen=True)
 class SlotReading:
     accepted: bool
@@ -204,28 +298,17 @@ class SlotReading:
 class LaunchSlots:
     redis: object
 
-    def _call(self, mode: str, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> object:
-        import json
-
+    def _call(self, mode: str, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> Any:
         from scripts.hive import registry
         from scripts.swarm.keyspace import ROOT
 
         heartbeats = (
             {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(self.redis)} if mode == "reserve" else {}
         )
-        return self.redis.eval(
-            _LAUNCH,
-            2,
-            f"{ROOT}:launch-slots",
-            f"{ROOT}:launch-slot:{execution}",
-            mode,
-            slot,
-            execution,
-            cap,
-            ttl_ms,
-            ROOT,
-            previous,
-            json.dumps(heartbeats),
+        launch = _Launch(f"{ROOT}:launch-slots", ROOT, slot, execution, cap, ttl_ms, previous, heartbeats)
+        args = (mode, slot, execution, cap, ttl_ms, ROOT, previous, json.dumps(heartbeats))
+        return step(
+            self.redis, getattr(launch, mode), Script(_LAUNCH, (launch.listed, launch.row_key(execution)), args)
         )
 
     def reserve(self, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> bool:
