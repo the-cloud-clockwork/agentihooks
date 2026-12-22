@@ -257,6 +257,15 @@ def test_home_still_lists_its_ledgers_when_the_archive_cannot_be_counted(open_ho
     expect(home.page.locator("#bin-fab .count")).to_have_text("1")
 
 
+def test_a_restore_names_no_hours_an_older_server_does_not_tell(open_home: Callable[..., Home]) -> None:
+    home = open_home("archive")
+    home.page.route("**/api/v1/tips", lambda route: route.fulfill(json={"data": {"bin_days": 30}}))
+    home.page.reload()
+    expect(home.page.locator("#life-rule")).to_contain_text("a ledger goes to the bin. With it")
+    home.page.get_by_role("button", name="Restore Ledger old to HOME", exact=True).click()
+    expect(home.page.get_by_role("status")).to_have_text("Ledger restored to HOME. Its swarm remains stopped.")
+
+
 def test_an_empty_archive_says_what_comes_here(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.lists["archive"] = []
