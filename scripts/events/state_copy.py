@@ -169,11 +169,7 @@ async def _entries(js: JetStreamContext, bucket: str) -> dict[str, bytes] | None
 
 
 async def _past(js: JetStreamContext, stream: str, subject: str) -> list[bytes]:
-    """Every value NATS still keeps for one key, oldest first; a paged value is left out, since its pages are gone."""
-
-    async def page(key: str) -> bytes:
-        raise NotFoundError(description=key)
-
+    """Every value NATS still keeps for one key, oldest first; a paged one stays a reference no store value equals."""
     values: list[bytes] = []
     sequence = 1
     while True:
@@ -182,8 +178,7 @@ async def _past(js: JetStreamContext, stream: str, subject: str) -> list[bytes]:
         except NotFoundError:
             return values
         sequence = (message.seq or sequence) + 1
-        if not (message.data or b"").startswith(nats_payload.PAGED):
-            values.append(await nats_payload.decode(page, message.data or b""))
+        values.append(nats_payload.expanded(message.data or b""))
 
 
 async def _account(js: JetStreamContext) -> tuple[int, int]:
@@ -503,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.back:
             from . import state_back
 
-            return state_back.run(args.store, args.apply, redis, target)
+            return state_back.run(args.store, args.apply, redis, target, os.environ)
         if live is not None:
             return cutover(buckets, redis, target, os.environ, live)
         return run(buckets, mode, redis, target, os.environ)
