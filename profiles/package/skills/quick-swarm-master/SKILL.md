@@ -123,7 +123,9 @@ without a handoff: `agentihooks quick relaunch master --folder <folder>
 own pane included. It ends a master that still runs, so use it only on one
 that is dead or unusable. The successor opens with the master's seed and the
 last handoff the seat holds, which can be older than the session that died. A
-seat that reads `launching` is refused, because a start is under way.
+seat that reads `launching` is refused while its start can still run. After 15
+minutes the start counts as cut off, by a restart of the computer for example,
+and the seat is accepted again, by `--adopt` too.
 
 When the seat's pane was closed, the command opens a new one beside a seat that
 still has its pane, or in a new tab when none has, and the registry takes it.

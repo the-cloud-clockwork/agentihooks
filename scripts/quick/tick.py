@@ -187,6 +187,8 @@ def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch
         if shell:
             return f"relaunched-{relaunch(folder, seat.seat)}"
         return _forced(folder, seat, herdr, force, shell) or "pending"
+    if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
+        return f"relaunched-{relaunch(folder, seat.seat)}"
     if seat.state != registry.READY:
         return seat.state
     exited = seat.seat != MASTER and herdr.bare(seat.pane_id)
