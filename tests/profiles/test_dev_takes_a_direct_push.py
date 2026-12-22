@@ -18,7 +18,7 @@ OLD_PATH = re.compile(
     r"|back to [^.]{0,40} by (?:PR|pull request)|returns? by (?:a reviewed )?PR|open a draft pull request"
     r"|every change is a PR|through a worktree PR|a (?:fold-back )?PR into the integration branch that"
     r"|closed with a merged pull request|having them queue on green|review closes after (?:two|three) rounds"
-    r"|one task per pull request|change per (?:PR|pull request)|its own PR)s?\b",
+    r"|one task per pull request|change per (?:PR|pull request)|its own PR|GitHub (?:rule [^.]{0,30})?demand)s?\b",
     re.IGNORECASE,
 )
 DIRECT = (
@@ -70,7 +70,7 @@ def test_a_worker_is_told_to_push_to_dev_and_have_the_master_close_its_task(kind
     steps = [line for line in text.splitlines() if line.startswith(("5. ", "6. "))]
 
     assert "no merge queue in agentihooks and agentihooks-bundle" in steps[0] and "origin HEAD:dev" in steps[0]
-    assert "Any other repository keeps its own way in" in steps[0]
+    assert "Any other repository keeps its own way in" in steps[0] and "GitHub rule" not in text
     assert "A landed task is closed by the master" in steps[1]
 
 
