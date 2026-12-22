@@ -151,7 +151,7 @@ def publishes(credentials: str | None, subject: str) -> bool:
 
 def purges(credentials: str | None, bucket: str) -> bool:
     """Whether the credential may purge the bucket's KV stream, which chunked values need to reclaim their pages."""
-    return publishes(credentials, f"$JS.API.STREAM.PURGE.KV_{bucket}")
+    return publishes(credentials, f"{nkey.api_name(credentials)}.STREAM.PURGE.KV_{bucket}")
 
 
 @dataclass
@@ -863,7 +863,7 @@ class NatsBus:
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:
                 self._nc._error_cb = self._refusals.recording(reported)  # pyright: ignore[reportPrivateUsage]
-            self._js = self._nc.jetstream()
+            self._js = self._nc.jetstream(prefix=nkey.api_name(config.credentials))
             event_stream, dead_stream = EVENT_STREAM, DEAD_STREAM
             if config.provision or not config.scoped:
                 event_stream = self._loop.run(

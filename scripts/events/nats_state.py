@@ -95,7 +95,8 @@ class ScopedStateStore:
 
     async def _write(self, key: str, value: bytes, last: int) -> int:
         limit = self._root._nc.max_payload - nats_payload.KV_HEADER_BUDGET
-        value = await nats_payload.encode(self._create_chunk, value, limit, nats_payload.scope(key, last))
+        pages = nats_batch.in_streams_account(self._root._js)
+        value = await nats_payload.encode(self._create_chunk, value, limit, nats_payload.scope(key, last), pages)
         try:
             revision = await self._write_raw(key, value, last)
         except APIError as exc:
@@ -103,6 +104,8 @@ class ScopedStateStore:
                 prefix = f"{subject(self._swarm, 'state', self._bucket)}."
                 await nats_payload.discard(self._root._js, self._stream, prefix, value)
             raise
+        if not pages:
+            return revision
         await self._reclaim(key, revision - self._revision_base)
         if now := nats_payload.due(self._swept, datetime.datetime.now(datetime.UTC)):
             self._swept = now
