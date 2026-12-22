@@ -254,6 +254,14 @@
       "css": ".ds-state { display: inline-flex; align-items: center; gap: 8px; font: 11px/1.6 ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--positive); } .ds-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }"
     },
     {
+      "name": "Active Check",
+      "kind": "input",
+      "refersTo": "input-inset",
+      "description": "The operator's mark that a ledger stays, in HOME and ARCHIVE rows and in the Swarm tab: a checkbox with the time the ledger still has beside it; the time turns warn under one hour.",
+      "html": "<label class=\"ds-life\"><input type=\"checkbox\">archive in 5 h</label>",
+      "css": ".ds-life { display: flex; align-items: center; gap: 8px; font: 11px/1.6 ui-monospace, 'JetBrains Mono', monospace; color: var(--muted); cursor: pointer; } .ds-life input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid var(--muted); border-radius: 4px; background: var(--surface-2); } .ds-life input:checked { border-color: var(--positive); background: var(--positive); } .ds-life input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }"
+    },
+    {
       "name": "Panel",
       "kind": "card",
       "refersTo": "panel",

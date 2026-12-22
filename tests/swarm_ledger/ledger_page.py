@@ -33,6 +33,8 @@ ORDER = (
     "render_cycle",
     "render",
     "stats",
+    "life_text",
+    "life",
     "edits",
     "notices",
 )

@@ -77,7 +77,7 @@ def policy(headers):
     return dict(part.strip().split(" ", 1) for part in headers["Content-Security-Policy"].split(";"))
 
 
-@pytest.mark.parametrize("path", [f"/{SLUG}", "/", "/?view=bin"])
+@pytest.mark.parametrize("path", [f"/{SLUG}", "/", "/?view=archive", "/?view=bin"])
 def test_every_page_shell_carries_the_enforced_policy_and_no_inline_code(base, path):
     status, headers, body = get(base + path)
     assert status == 200

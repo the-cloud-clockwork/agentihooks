@@ -12,6 +12,7 @@ import { markToggles } from "./folds.js";
 import { renderChat, renderChatBadge } from "./chat.js";
 import { renderSwarm, swarm } from "./swarm.js";
 import { renderStats } from "./stats.js";
+import { renderLife } from "./life.js";
 import { readWorkspace } from "./api.js";
 import { closedMore, firstPage, moreButton, openMore } from "./pages.js";
 import { frozen, held, ownFreeze, snowflake } from "./freezes.js";
@@ -352,7 +353,7 @@ export function render(focusKey, cooperative = false, live = false, first = "") 
       }],
       ["sync", () => { renderSync(); }], ["priorities", () => { renderPriorities(); }], ["notifications", () => { renderNotifications(); }], ["alerts", () => { renderAlerts(); }],
       ["artifacts", () => { renderArtifacts(); }], ["chat", () => { renderChat(); }], ["chat badge", () => { renderChatBadge(); }], ["stats", () => { renderStats(); }],
-      ["swarm", () => { renderSwarm(swarm); }], ["outline", () => { renderOutline(); }], ["toggles", () => { markToggles(); }],
+      ["swarm", () => { renderSwarm(swarm); }], ["life", () => { renderLife(); }], ["outline", () => { renderOutline(); }], ["toggles", () => { markToggles(); }],
     ];
     return [...sections.filter(([name]) => name === first), ...sections.filter(([name]) => name !== first)].map(([name, section]) => () => {
       const direct = ["sources", "phases", "tasks", "questions", "notes", "followups", "priorities"].includes(name);
