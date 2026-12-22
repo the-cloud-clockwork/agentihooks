@@ -58,7 +58,7 @@ task loads `tick-step` first, and that a tick step is:
    in `tests/tick/steps/` and a `feature-map.json` entry.
 4. A catalogue entry: `python -m scripts.tick.catalogue check` holds the
    registry against the feature map and the scenario index.
-5. One kind of change per pull request; a move cites the tick equivalence and
+5. One kind of change per landing; a move cites the tick equivalence and
    planted fault run ids.
 
 The rule changes no gate. Points 1 and 2 are what the
@@ -194,19 +194,19 @@ python -m scripts.ci_prepush
 report 0 errors, and the feature map check must report that every link
 exists.
 
-### 4. Pull request
+### 4. Landing
 
-- One kind of change per pull request: a new step, a move, or a body change.
+- One kind of change per landing: a new step, a move, or a body change.
 - Red then green per seam in CI, as in any code task.
 - A move cites the tick equivalence run id, green, and a planted fault run
   id, red on a small change planted inside the moved code; glue stays under
   50 statements. The equivalence run is the `Tick equivalence` workflow; see
   [The tick equivalence run](tick-pattern-gate.md#the-tick-equivalence-run).
-- Paste the scaffold output and the three check outputs in the pull request
-  body.
+- Paste the scaffold output and the three check outputs in the commit
+  message.
 
 The task is done when `--check` reports five `true`, the three checks pass,
-and a move's pull request body carries the two run ids.
+and a move's commit message carries the two run ids.
 
 ## Example
 

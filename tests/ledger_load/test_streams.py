@@ -126,10 +126,10 @@ def test_the_follow_pass_bound_follows_the_scheduler_pass_period() -> None:
     try:
         with patch.object(service, "PASS_S", 7):
             importlib.reload(streams)
-            assert streams.FOLLOW_PASS_S == 7 + streams.FOLLOW_S + streams.POLL_S + streams.PUBLISH_MARGIN_S
+            assert streams.FOLLOW_PASS_S == 7 + streams.FOLLOW_S + streams.PUBLISH_MARGIN_S
     finally:
         importlib.reload(streams)
-    assert streams.FOLLOW_PASS_S == service.PASS_S + streams.FOLLOW_S + streams.POLL_S + streams.PUBLISH_MARGIN_S
+    assert streams.FOLLOW_PASS_S == service.PASS_S + streams.FOLLOW_S + streams.PUBLISH_MARGIN_S
 
 
 def listener(variable: str) -> str:

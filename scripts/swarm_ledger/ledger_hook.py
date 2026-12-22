@@ -225,7 +225,11 @@ def on_tool(payload: dict[str, Any], session: dict[str, Any], state: dict[str, A
         note_outcome(session, kind)
     if touched(command) or kind or wait_seen(session):
         restart(session)
-    owed = ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", []))
+    owed = (
+        []
+        if payload.get("agent_id")
+        else ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", []))
+    )
     top = max((e["rev"] for e in owed), default=0)
     if owed and top > session["nudged_rev"]:
         session["nudged_rev"] = top

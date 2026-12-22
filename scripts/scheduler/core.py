@@ -342,8 +342,10 @@ class Scheduler:
             slot = dict(connection)
             connection_id = slot.pop("id")
             slot.pop("signal")
+            delivery_id = f"{pending['id']}:{connection_id}"
             try:
-                restore(slot).deliver(event, f"{pending['id']}:{connection_id}", self.state)
+                if delivery_id not in pending.get("started", []):
+                    restore(slot).deliver(event, delivery_id, self.state)
             except Exception as exc:
                 failed.append(connection_id)
                 _log.warning("scheduler slot delivery failed: entry %s slot %s error %r", entry_id, slot, exc)

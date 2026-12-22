@@ -26,7 +26,7 @@ first: the project intent, the phase intent and any send back note.
 - A build ready spec, 40 words or more with a stated proof, a territory and,
   for code and ci work, a named seam, goes straight to build; a master may write it, operator
   orders and follow ups included. Work with no spec, vague work or work wider
-  than one pull request goes to a planner before any engineer claims it:
+  than one delivery goes to a planner before any engineer claims it:
   follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
@@ -106,7 +106,7 @@ stays held from claims until it turns planned or skipped:
    `agentihooks api --slug <slug> --as <name> publish-plan <file> --phase <phase>`.
    Publication stores a plan artifact and computes the phase range. Done when
    the phase carries its plan artifact and computed range.
-3. One task per pull request, at most twelve tasks and six territory areas each:
+3. One task per landing, at most twelve tasks and six territory areas each:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind code --description "<seams and done when>" --depends-on <ids> --territory <areas>`.
    Depends on names the tasks that finish first; territory names the files or
    areas a task touches. Work across two repositories is two tasks, one

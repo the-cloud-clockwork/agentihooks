@@ -418,7 +418,7 @@ def test_later_stages_keep_the_launch_overrides(crew: ModuleType, capsys: pytest
             crew.main([stage, "demo"], runner=Ledger(), now=NOW)
     fixed(crew, capsys)
     brief = (
-        f"Critic for the troubleshooting crew on: launches stall. Proven causes: c1; c2. Review every pull request of "
+        f"Critic for the troubleshooting crew on: launches stall. Proven causes: c1; c2. Review every change of "
         f"the tasks {CID}-fix-1, {CID}-fix-2. Edit nothing; send every finding with its evidence to the fixer that "
         "owns it."
     )
