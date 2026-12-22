@@ -14,7 +14,7 @@ from time import monotonic, sleep
 from typing import Any, cast
 from urllib.parse import urlencode
 
-from scripts import dep_manifest
+from scripts import ci_jobs, dep_manifest
 from scripts.ci_budget import rate_limit
 from scripts.ci_test_plan import UnusableRecord, _api, _strings, _valid_test
 
@@ -81,8 +81,11 @@ def _listing(actions: str, run: dict[str, Any]) -> tuple[list[dict[str, Any]], s
     for attempt in range(1, run["run_attempt"] + 1):
         jobs, more = _paged(f"{actions}/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
         pages += more
-        for job in jobs:
-            if (leg := LEG_JOB.fullmatch(job["name"])) and _started(job):
+        for job in ci_jobs.logical(jobs, lambda: run):
+            leg = LEG_JOB.fullmatch(job["name"])
+            if leg and job.get("protected"):
+                raise Barrier(f"{job['name']} ran behind the protected executor, which lists no test step")
+            if leg and _started(job):
                 legacy = f"{PREFIX}{leg[1]}-{job['run_attempt']}"
                 bundle = f"durations-3.12-{leg[1]}-{job['run_attempt']}"
                 required.add(bundle if job["name"].startswith("unit-selected ") and bundle in available else legacy)

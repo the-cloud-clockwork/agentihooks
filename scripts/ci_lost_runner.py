@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import yaml
 
+from scripts import ci_jobs
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
@@ -180,7 +181,7 @@ def jobs_of(repo: str, run_id: int, cached: bool = False) -> list[dict[str, Any]
     if cached:
         from scripts.swarm import github_reads
 
-        return [
+        jobs = [
             job
             for page in cast(
                 list[dict[str, Any]],
@@ -188,7 +189,9 @@ def jobs_of(repo: str, run_id: int, cached: bool = False) -> list[dict[str, Any]
             )
             for job in page["jobs"]
         ]
-    return [json.loads(line) for line in _api("--paginate", url, "--jq", JOBS).splitlines()]
+    else:
+        jobs = [json.loads(line) for line in _api("--paginate", url, "--jq", JOBS).splitlines()]
+    return ci_jobs.logical(jobs, lambda: run_state(repo, run_id))
 
 
 def open_runs(repo: str, workflow: str) -> list[dict[str, Any]]:

@@ -1,3 +1,5 @@
+const { runJobs } = require('./executor_jobs.cjs');
+
 const OWNER = 'the-cloud-clockwork';
 const REPO = 'antoncore';
 const FILE = 'stacks/automation-vm/agentihooks-version';
@@ -45,8 +47,7 @@ async function gate(github, api, sha) {
   const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
     { ...api, head_sha: sha, event: 'pull_request', per_page: 100 });
   for (const run of runs) {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
-      { ...api, run_id: run.id, filter: 'latest', per_page: 50 });
+    const jobs = await runJobs(github, api, run.id);
     if (jobs.some(job => job.name === GATE && job.status === 'completed' && job.conclusion === 'success')) return true;
   }
   return false;

@@ -6,9 +6,9 @@ import subprocess
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from scripts import gh_audit
+from scripts import ci_jobs, gh_audit
 from scripts.doctor import ci, ci_cache
 from scripts.swarm import github_reads
 from scripts.swarm.keyspace import ROOT
@@ -180,9 +180,14 @@ def pull_requests(
     return [fresh[i] if i in fresh else saved[i]["record"] for i in range(len(pulls)) if i in fresh or saved[i]]
 
 
-def _repo_rows(repo_dir, endpoint, jq, run):
+def _repo_rows(repo_dir: str, endpoint: str, jq: str, run: Callable[..., Any], *pages: str) -> list[dict[str, Any]]:
     output = run(
-        ["gh", "api", endpoint, "--jq", jq], cwd=repo_dir, capture_output=True, text=True, check=True, timeout=60
+        ["gh", "api", endpoint, *pages, "--jq", jq],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
     ).stdout
     return [json.loads(line) for line in output.splitlines()]
 
@@ -199,8 +204,7 @@ def dev_pushes(repo_dir: str, run: Callable = subprocess.run) -> dict:
         )
         if last:
             green[path] = last[0]
-        found = _repo_rows(
-            repo_dir, f"repos/{{owner}}/{{repo}}/actions/runs/{streak[0]['id']}/jobs?per_page=100", JOBS_JQ, run
-        )
-        jobs[streak[0]["id"]] = sorted(j["name"] for j in found if j["conclusion"] in ci.DEV_FAILED)
+        listing = f"repos/{{owner}}/{{repo}}/actions/runs/{streak[0]['id']}/jobs?per_page=100"
+        found = _repo_rows(repo_dir, listing, JOBS_JQ, run, "--paginate")
+        jobs[streak[0]["id"]] = sorted(ci_jobs.caller(j["name"]) for j in found if j["conclusion"] in ci.DEV_FAILED)
     return {"runs": runs, "green": green, "jobs": jobs}

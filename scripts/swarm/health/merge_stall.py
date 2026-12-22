@@ -6,7 +6,9 @@ import time
 from collections import Counter
 from contextvars import ContextVar
 from datetime import datetime
+from typing import Any
 
+from scripts import ci_jobs
 from scripts.swarm import github_reads, holder_pod, tick_activity, timing
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import SwarmError
@@ -33,7 +35,7 @@ query($owner:String!,$name:String!,$cursor:String){
 """
 
 
-def request(repo: str, args: list[str]) -> dict:
+def request(repo: str, args: list[str]) -> dict[str, Any]:
     tick_activity.renew_now()
     remaining = 20 if DEADLINE.get() is None else DEADLINE.get() - time.monotonic()
     if remaining <= 0:
@@ -100,7 +102,7 @@ def failed_checks(repo: str, name: str) -> str:
             jobs = request(repo, ["api", f"repos/{name}/actions/runs/{run['id']}/jobs?per_page=100&page={page}"])[
                 "jobs"
             ]
-            failed.update(job["name"] for job in jobs if job["conclusion"] in FAILED)
+            failed.update(ci_jobs.caller(job["name"]) for job in jobs if job["conclusion"] in FAILED)
             if len(jobs) < 100:
                 break
             page += 1
