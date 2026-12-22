@@ -16,7 +16,7 @@ ALWAYS_ON = (
     "`ENFORCEMENT` and `BROADCAST` blocks are operative",
     "condition deny is a hard boundary",
     "root cause is proven with evidence",
-    "`condition_set`, `condition_clear`) only when the operator",
+    "Only a master changes conditions (`condition_set`, `condition_clear`).",
     "`QUOTA HANDOFF REQUIRED`",
     "close every item with where its work went",
 )
