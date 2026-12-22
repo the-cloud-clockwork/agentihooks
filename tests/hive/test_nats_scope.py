@@ -243,7 +243,7 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
                 f"$JS.ACK.{stream}.>",
             )
         )
-    for verb in ("INFO", "MSG.GET", "CREATE"):
+    for verb in ("INFO", "MSG.GET"):
         expected.add(f"$JS.API.STREAM.{verb}.{stream_name('rig', 'STATE_scheduler-m1')}")
     old = (*resources, "STATE_scheduler-m1")
     expected.update(f"$JS.API.STREAM.INFO.AGENTIHOOKS_726967_{resource}" for resource in old)
