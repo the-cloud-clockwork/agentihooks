@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -210,11 +211,12 @@ def test_a_write_that_loses_a_race_reads_the_entry_again(index: Index, monkeypat
         return held
 
     monkeypatch.setattr(index.aged, "get", get)
-    assert index.store.index.write("test", "one", "new", replace=True) is True
-    assert (index.aged.held["test.one"].value, index.aged.held["test.one"].revision) == (b"new", 3)
-    assert index.store.index.write("test", "one", "newer", replace=False) is False
-    assert index.aged.held["test.one"].value == b"new"
-    assert index.store.index.write("test", "two", "first", replace=False) is True
+    new, newer = (json.dumps(asdict(_verdict("test", number))) for number in (1, 2))
+    assert index.store.index.write("test", "one", new, replace=True) is True
+    assert (index.aged.held["test.one"].value, index.aged.held["test.one"].revision) == (new.encode(), 3)
+    assert index.store.index.write("test", "one", newer, replace=False) is False
+    assert index.aged.held["test.one"].value == new.encode()
+    assert index.store.index.write("test", "two", newer, replace=False) is True
 
 
 @pytest.mark.feature("lab-verdict-bus")
