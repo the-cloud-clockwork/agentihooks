@@ -8,7 +8,7 @@ import json
 import math
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from redis.exceptions import DataError, ResponseError
@@ -55,7 +55,6 @@ class View:
     source: Source
     address: Callable[[str], str]
     now: int
-    published: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     def held(self, key: str) -> Kept | None:
         return decode(self.source.get(self.address(key)), self.now)
@@ -98,11 +97,6 @@ def _slice(values: list[Any], start: int, end: int) -> list[Any]:
 
 def ping(view: View) -> bool:
     return True
-
-
-def publish(view: View, channel: str, message: Any) -> int:
-    view.published.append((channel, _text(message)))
-    return 0
 
 
 def exists(view: View, *keys: str) -> int:
@@ -390,7 +384,7 @@ def zrangebyscore(
 COMMANDS: dict[str, Callable[..., Any]] = {
     command.__name__: command
     for command in (
-        ping, publish, exists, delete, pexpire, expire, pttl, ttl, get, mget, incrby, decrby, hset, hsetnx, hincrby,
+        ping, exists, delete, pexpire, expire, pttl, ttl, get, mget, incrby, decrby, hset, hsetnx, hincrby,
         hget, hgetall, hmget, hexists, hdel, rpush, lpush, lrange, lset, ltrim, sadd, srem, smembers, scard, sismember,
         smismember, zadd, zrem, zcard, zscore, zrange, zrangebyscore,
     )
@@ -400,12 +394,11 @@ READS = frozenset(
     "zscore zrange zrangebyscore".split()
 )
 EVERY_ARGUMENT = frozenset({"exists", "delete", "mget"})
-NO_KEY = frozenset({"ping", "publish"})
 
 
 def keys_in(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[str]:
     """The keys one call names."""
-    if name in NO_KEY:
+    if name == "ping":
         return []
     if name not in EVERY_ARGUMENT:
         return [str(args[0] if args else kwargs.get("name", kwargs.get("key")))]
