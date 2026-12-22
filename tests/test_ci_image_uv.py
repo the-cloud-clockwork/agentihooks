@@ -49,7 +49,7 @@ def test_announced_writer_lock_scenario_takes_uv_from_the_runner_image() -> None
     blob = registry[".github/workflows/writer-lock.yml"][-1]
     workflow = yaml.safe_load((ROOT / "tests/registry/FROZEN_CANDIDATES" / blob).read_text())
     scenario = workflow["jobs"]["scenario"]
-    assert "anton-oss" in str(scenario["runs-on"])
+    assert scenario["runs-on"] == "${{ needs.lab-admission.outputs.standard }}"
     steps = scenario["steps"]
     assert not [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv")]
     setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-uv")
