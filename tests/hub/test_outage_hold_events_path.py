@@ -65,6 +65,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
 
     ledger: Any = SimpleNamespace(
         task=lambda slug, task_id: dict(row) if (slug, task_id) == (SLUG, "task") else None,
+        tasks_where=lambda _slug, states, fields: [dict(row)] if row["state"] in states else [],
         update_task=update,
         state=lambda _slug: {"tasks": [dict(row)]},
     )
