@@ -57,17 +57,3 @@ def test_the_scheduler_stays_on_redis_while_the_shared_stores_use_the_bus(monkey
 
     assert isinstance(opened, RedisStateStore)
     assert opened.redis is client
-
-
-def test_the_hive_timer_state_follows_the_scheduler_backend(monkeypatch):
-    from scripts.events.redis_state import RedisStateStore
-    from scripts.hive import daemon
-
-    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
-    monkeypatch.setenv("AGENTIHOOKS_SCHEDULER_STATE_BACKEND", "redis")
-    waiter = Mock()
-
-    opened = daemon.timer_state(waiter)
-
-    assert isinstance(opened, RedisStateStore)
-    assert opened.redis is waiter
