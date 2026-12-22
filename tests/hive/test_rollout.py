@@ -649,7 +649,7 @@ def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path,
     else:
         module.main()
         assert cluster.lease["spec"]["holderIdentity"] == ("first" if action == "acquire" else "")
-        assert len(pod_reads(cluster)) == (25 if action == "release" else 0)
+        assert len(pod_reads(cluster)) == (25 if action == "release" else 1)
 
 
 def test_kubernetes_creation_uses_the_exact_lease_envelope_and_collection(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -665,7 +665,14 @@ def test_kubernetes_creation_uses_the_exact_lease_envelope_and_collection(monkey
             {
                 "apiVersion": "coordination.k8s.io/v1",
                 "kind": "Lease",
-                "metadata": {"name": "capacity", "namespace": "rolls"},
+                "metadata": {
+                    "name": "capacity",
+                    "namespace": "rolls",
+                    "annotations": {
+                        "agentihooks.io/rollout-hives": '{"hive/app": {"since": 1794215510.407518, '
+                        '"seen": 1794215510.407518, "workers": null}}'
+                    },
+                },
                 "spec": {
                     "holderIdentity": "hive/app",
                     "leaseDurationSeconds": 3600,
@@ -779,7 +786,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     module.main()
     override = (api, "rolls", "shared", "hive/app")
     if action == "acquire":
-        expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers")})
+        expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers", workers="one,two")})
     elif action == "release":
         expected = ((*override, "workers", "one,two"), {"start_probe_seconds": 30})
     else:
