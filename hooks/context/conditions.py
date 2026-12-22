@@ -130,7 +130,7 @@ def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
     _write_json(directory / TTL_FILE, records)
 
 
-def _write_json(path: Path, record: dict[str, Any]) -> None:
+def _write_json(path: Path, record: Any) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(record))
     os.replace(tmp, path)
