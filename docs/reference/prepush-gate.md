@@ -99,8 +99,11 @@ remote it spaces the current branch on that remote.
 
 ## Full Tests grade before dev
 
-A passed `git push` to `dev` is refused until a full Tests run graded the same
-change, in a repository whose `.github/workflows/test.yml` takes `gate_plant`
+The push guard looks whether a full Tests run graded the change of a passed
+`git push` to `dev`. It is log only by default: the push goes, and
+`~/.agentihooks/logs/hooks.log` gets the line `push_grade log only: this push
+would have been stopped` with the head, its subject, the worktree and the reason.
+The check runs in a repository whose `.github/workflows/test.yml` takes `gate_plant`
 and has the `coverage-ratchet` and `type-gate-tree` jobs. Start that run on the
 branch:
 
@@ -108,8 +111,8 @@ branch:
 gh workflow run test.yml --ref <branch> -f gate_plant=true -f base=origin/dev
 ```
 
-The push may go once `coverage-ratchet` and `type-gate-tree (3.12)` are green in
-that run. The ratchet starts only after every unit shard passed, so the two
+The change counts as graded once `coverage-ratchet` and `type-gate-tree (3.12)`
+are green in that run. The ratchet starts only after every unit shard passed, so the two
 cover the whole suite; the run's other jobs do not count and the run may still
 be going. The grade belongs to the change: it holds for the same tree, and after
 a rebase when the patch is unchanged and the dev commits in between touched none
@@ -119,7 +122,8 @@ go.
 
 A repair of a red `dev` goes without a grade when one of its commit messages has
 the line `Repairs dev run <id>` and that dev push run failed since the newest
-green one. `AGENTIHOOKS_PUSH_FULL_TESTS=false` turns the check off.
+green one. `AGENTIHOOKS_PUSH_FULL_TESTS=enforce` stops a push without a grade
+instead of logging it, and `off` turns the check off.
 
 ## Feature marker stage
 

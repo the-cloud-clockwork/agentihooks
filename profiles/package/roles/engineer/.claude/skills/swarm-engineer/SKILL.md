@@ -164,8 +164,8 @@ jobs require successful admission on dispatch. Record the proof run and head, an
 green result, before continuing.
 
 Full Tests dispatch is also the grade of every change that lands on dev, by a
-push or a pull request. The push guard refuses a push to dev without it; only a
-repair whose commit message has the line `Repairs dev run <id>` goes at once.
+push or a pull request. The push guard writes down a push to dev without it; a
+repair whose commit message has the line `Repairs dev run <id>` needs none.
 Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
 queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
 dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.

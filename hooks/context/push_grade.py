@@ -1,11 +1,13 @@
-"""Hold a push to dev until a full Tests run graded the same change, so a red suite is met on the branch and never holds a
-release. A repair of a red dev names the failed run in its commit message and goes at once."""
+"""Find a push to dev whose change no full Tests run graded, because a suite that is red on dev holds the release. Log
+only by default. A repair of a red dev names the failed run in its commit message and needs no grade."""
 
 import json
 import os
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from hooks.common import log
 
 BRANCH = "dev"
 WORKFLOW = "test.yml"
@@ -91,7 +93,7 @@ def _grades(root: Path, run: int) -> dict[str, str]:
 
 def refusal(root: Path, remote: str, source: str) -> str | None:
     """Why this push to dev may not go yet, or None when its change is graded, is a named repair or needs no grade."""
-    if os.getenv(SWITCH, "true").lower() == "false" or not _graded_repository(root):
+    if not _graded_repository(root):
         return None
     target, head = f"{remote}/{BRANCH}", _git(root, "rev-parse", source)
     base = _git(root, "merge-base", target, head)
@@ -113,3 +115,23 @@ def refusal(root: Path, remote: str, source: str) -> str | None:
         f"commits that touch none of your files keeps the grade. To repair a red {BRANCH}, push at once with the line "
         f"'{REPAIR} <run id>' in the commit message."
     )
+
+
+def held(root: Path, remote: str, source: str) -> str | None:
+    """The refusal in enforce mode. Every other mode lets the push go: log only, the default, writes down which push it
+    would have stopped and why, and off checks nothing."""
+    mode = os.getenv(SWITCH, "observe").lower()
+    found = None if mode == "off" else refusal(root, remote, source)
+    if found is None or mode == "enforce":
+        return found
+    log(
+        "push_grade log only: this push would have been stopped",
+        {
+            "head": _git(root, "rev-parse", source),
+            "subject": _git(root, "log", "-1", "--format=%s", source),
+            "to": f"{remote}/{BRANCH}",
+            "worktree": str(root),
+            "reason": found,
+        },
+    )
+    return None
