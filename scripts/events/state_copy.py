@@ -392,7 +392,8 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
     """Whether a store written to both sides holds each key the same on both at some reading of this check.
 
     One reading asks Redis first and NATS after it, so a beat, a renewal or a new login in between differs in that
-    reading alone. A key no reading finds the same has a writer that reaches one side only, or a write NATS missed."""
+    reading alone, and a reading NATS does not answer counts for nothing. A key no reading finds the same has a writer
+    that reaches one side only, or a write NATS missed."""
     left: set[str] | None = None
     for reading in range(1, AGREE_READINGS + 1):
         want = read_redis(redis, bucket).values
@@ -400,12 +401,17 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
             held = target.entries(bucket) or {}
         except Unreadable as refusal:
             return False, f"{bucket}: unknown; redis keys {len(want)}, nats keys not readable; not readable: {refusal}"
-        differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
-        left = differing if left is None else left & differing
-        if not left:
-            return True, f"{bucket}: same; redis keys {len(want)}, nats keys {len(held)}, readings {reading}"
+        except (NatsError, OSError) as error:
+            print(f"{bucket}: reading {reading} went unanswered by NATS ({type(error).__name__})", file=sys.stderr)
+        else:
+            differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
+            left = differing if left is None else left & differing
+            if not left:
+                return True, f"{bucket}: same; redis keys {len(want)}, nats keys {len(held)}, readings {reading}"
         time.sleep(AGREE_PAUSE_S)
-    return False, f"{bucket}: differs; {len(left or ())} keys never the same in {AGREE_READINGS} readings"
+    if left is None:
+        return False, f"{bucket}: unknown; NATS answered none of {AGREE_READINGS} readings"
+    return False, f"{bucket}: differs; {len(left)} keys never the same in {AGREE_READINGS} readings"
 
 
 def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
@@ -518,7 +524,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--back goes alone or with --apply")
     from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
-    redis = redis_client()
     config = BusConfig.from_environ()
     if config.backend != "nats":
         print(f"state-copy: {BACKEND_ENV} is {config.backend!r}; the copy needs the nats bus", file=sys.stderr)
@@ -537,6 +542,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if (code := ended(buckets, os.environ, live)) is not None:
             return code
+    redis = redis_client()
     target = NatsTarget(config)
     try:
         if args.back:
