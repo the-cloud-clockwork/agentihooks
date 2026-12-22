@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -687,6 +688,7 @@ def test_mutant_creation_wraps_its_parse_and_visits_again_only_for_a_refused_cla
     monkeypatch.setattr(
         Config, "get", lambda: SimpleNamespace(do_not_mutate_patterns=[], source_paths=[], max_stack_depth=-1)
     )
+    import_module("mutmut.mutation.file_mutation")
     parsed: list[libcst.Module] = []
     parse = libcst.parse_module
     monkeypatch.setattr(libcst, "parse_module", lambda text, *args: parsed.append(parse(text, *args)) or parsed[-1])
