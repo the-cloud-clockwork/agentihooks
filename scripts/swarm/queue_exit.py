@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from scripts import ci_jobs
 from scripts.swarm import github_reads, merge_queue
 from scripts.swarm.store import SwarmError
 
@@ -14,6 +15,7 @@ FAILED_JOB = ("failure", "timed_out", "startup_failure")
 SUMMARY = "Queue gate summary"
 PAGE = 100
 PAGES = 5
+JOB_PAGES = 20
 ASSERTION = re.compile(r"AssertionError|FAILURES|FAILED\s|ERROR collecting|\b[1-9]\d*\s+(?:failed|errors?)\b")
 INFRASTRUCTURE = re.compile(
     r"The action '[^'\n]+' has timed out after \d+ minutes\."
@@ -55,13 +57,13 @@ def _failed(repo: str, item: dict, run: Callable[..., Any]) -> bool:
     if item["conclusion"] != "cancelled":
         return False
     jobs = []
-    for page in range(1, PAGES + 1):
+    for page in range(1, JOB_PAGES + 1):
         body = merge_queue.rest(f"repos/{repo}/actions/runs/{item['id']}/jobs?per_page={PAGE}&page={page}", run)
         jobs += body["jobs"]
         if len(jobs) >= body["total_count"] or not body["jobs"]:
             break
     return len(jobs) < body["total_count"] or any(
-        job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY for job in jobs
+        job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY for job in ci_jobs.logical(jobs, lambda: item)
     )
 
 
@@ -74,13 +76,13 @@ def _infrastructure_log(text: str, cancelled: bool, gate: bool) -> bool:
     return (cancelled or bool(errors)) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
 
 
-def _requeue_jobs(repo: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]] | None:
+def _requeue_jobs(repo: str, item: dict[str, Any], run: Callable[..., Any]) -> list[dict[str, Any]] | None:
     jobs = list[dict[str, Any]]()
-    for page in range(1, PAGES + 1):
-        body = merge_queue.rest(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page={PAGE}&page={page}", run)
+    for page in range(1, JOB_PAGES + 1):
+        body = merge_queue.rest(f"repos/{repo}/actions/runs/{item['id']}/jobs?per_page={PAGE}&page={page}", run)
         jobs += body["jobs"]
         if len(jobs) >= body["total_count"]:
-            return jobs
+            return ci_jobs.logical(jobs, lambda: item)
         if not body["jobs"]:
             return None
     return None
@@ -115,7 +117,7 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
         return False
     if item["conclusion"] not in (*FAILED_JOB, "cancelled"):
         return True
-    jobs = _requeue_jobs(repo, item["id"], run)
+    jobs = _requeue_jobs(repo, item, run)
     if not jobs:
         return True
     if any(job["conclusion"] not in (*CLEAN, *FAILED_JOB) for job in jobs):
@@ -161,7 +163,7 @@ def _timed_out_without_failure(
         return False
     if not removed:
         return False
-    jobs = _requeue_jobs(repo, item["id"], run)
+    jobs = _requeue_jobs(repo, item, run)
     if not jobs:
         return False
     return not any(

@@ -1,8 +1,10 @@
 import argparse
 import json
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
+from scripts import ci_jobs
 from scripts.ci_queue_retry import _api
 
 REPO = "the-cloud-clockwork/agentihooks"
@@ -27,6 +29,10 @@ def classify(jobs: list[dict[str, Any]], notes: Callable[[int], list[str]]) -> s
     return "rebuild" if any(REBUILT in note for note in notes(red[watcher]["id"])) else "drop"
 
 
+def _record(api: Callable[..., str], url: str) -> dict[str, Any]:
+    return json.loads(api(url))
+
+
 def count(repo: str, day: str, api: Callable[..., str]) -> dict[str, Any]:
     found: dict[str, Any] = {"day": day, "drops": [], "rebuilds": []}
 
@@ -35,8 +41,10 @@ def count(repo: str, day: str, api: Callable[..., str]) -> dict[str, Any]:
 
     runs = f"repos/{repo}/actions/workflows/test.yml/runs?event=merge_group&created={day}&per_page=100"
     for run_id in api("--paginate", runs, "--jq", FAILED_RUNS).split():
-        listed = api("--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--jq", ".jobs[]")
-        if kind := classify([json.loads(line) for line in listed.splitlines() if line], notes):
+        url = f"repos/{repo}/actions/runs/{run_id}"
+        listed = api("--paginate", f"{url}/jobs?per_page=100", "--jq", ".jobs[]")
+        jobs = [json.loads(line) for line in listed.splitlines() if line]
+        if kind := classify(ci_jobs.logical(jobs, partial(_record, api, url)), notes):
             found[f"{kind}s"].append(int(run_id))
     return found
 

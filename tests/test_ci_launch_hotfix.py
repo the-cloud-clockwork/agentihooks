@@ -48,6 +48,8 @@ def gh(
             out = json.dumps(pulls)
         elif argv[2] == TIMELINE:
             out = "".join(json.dumps(event) + "\n" for event in events)
+        elif "/workflows/test.yml/runs?" in argv[2]:
+            out = json.dumps({"workflow_runs": []})
         else:
             out = conclusions
         return subprocess.CompletedProcess(argv, 0, out, "")

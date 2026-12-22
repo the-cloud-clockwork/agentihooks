@@ -7,7 +7,7 @@ import time
 import urllib.parse
 from typing import Any
 
-from scripts import ci_wiring
+from scripts import ci_jobs, ci_wiring
 
 AGGREGATOR = ci_wiring.GATE
 PROTECTED = "Gate — Protected"
@@ -34,10 +34,15 @@ def latest(repository: str, head: str, name: str, suite: int | None = None) -> d
 
 
 def aggregator_run(repository: str, head: str) -> dict[str, Any] | None:
-    """Return the aggregator check run of the newest pull request Tests run on ``head``, or None before it exists."""
+    """Return the aggregator check run of the newest pull request Tests run on ``head``, or None before it exists.
+
+    An aggregator behind the protected executor has no check run of its own name, so that run's jobs answer for it."""
     query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 1})
     runs = _api(f"repos/{repository}/actions/workflows/test.yml/runs?{query}")["workflow_runs"]
-    return latest(repository, head, AGGREGATOR, runs[0]["check_suite_id"]) if runs else None
+    if not runs:
+        return None
+    named = latest(repository, head, AGGREGATOR, runs[0]["check_suite_id"])
+    return named or ci_jobs.protected_job(_api, repository, runs[0], AGGREGATOR)
 
 
 def protected_result(repository: str, head: str, polls: int = 20, interval: float = 10) -> str:

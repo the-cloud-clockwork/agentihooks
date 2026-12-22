@@ -12,7 +12,7 @@ import sys
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from scripts import ci_budget
+from scripts import ci_budget, ci_jobs
 from scripts.swarm import ci_speed, metrics_ci, metrics_outbox
 from scripts.swarm.health import standing
 from scripts.swarm.store import PREFIX
@@ -40,23 +40,15 @@ def _skipped(what: str, exc: Exception) -> None:
     print(f"ci budget skipped {what}: {error}", file=sys.stderr)
 
 
-def _jobs(repo_dir: str, run_id: int, run: Callable) -> list[dict]:
-    output = run(
-        [
-            "gh",
-            "api",
-            f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100",
-            "--paginate",
-            "--jq",
-            JOBS_JQ,
-        ],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    ).stdout
-    return [json.loads(line) for line in output.splitlines() if line]
+def _jobs(repo_dir: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]]:
+    url = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"
+
+    def read(*args: str) -> str:
+        return run(["gh", "api", *args], cwd=repo_dir, capture_output=True, text=True, check=True, timeout=60).stdout
+
+    listed = read(f"{url}/jobs?per_page=100", "--paginate", "--jq", JOBS_JQ)
+    jobs = [json.loads(line) for line in listed.splitlines() if line]
+    return ci_jobs.logical(jobs, lambda: json.loads(read(url)))
 
 
 def _spoken(spent: float) -> str:

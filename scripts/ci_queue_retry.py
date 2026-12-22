@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlencode
 
+from scripts import ci_jobs
 from scripts.ci_budget import rate_limit
 from scripts.swarm import queue_admission
 
@@ -123,9 +124,15 @@ def job_text(repo: str, job_id: int, log: bool) -> str:
 
 
 def failed_jobs(repo: str, run_id: int) -> list[dict[str, Any]]:
-    jobs = json.loads(_api(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"))
+    url = f"repos/{repo}/actions/runs/{run_id}"
+    listed = json.loads(_api(f"{url}/jobs?filter=latest&per_page={RUN_PAGE_SIZE}"))
+    jobs, total = listed["jobs"], listed["total_count"]
+    while len(listed["jobs"]) == RUN_PAGE_SIZE and len(jobs) < total:
+        page = len(jobs) // RUN_PAGE_SIZE + 1
+        listed = json.loads(_api(f"{url}/jobs?filter=latest&per_page={RUN_PAGE_SIZE}&page={page}"))
+        jobs += listed["jobs"]
     failed: list[dict[str, Any]] = []
-    for job in jobs["jobs"]:
+    for job in ci_jobs.logical(jobs, lambda: json.loads(_api(url))):
         shard = base_name(job["name"]) == SHARD
         if job["conclusion"] not in ("failure", "timed_out") and not (shard and job["conclusion"] == "cancelled"):
             continue
@@ -133,7 +140,7 @@ def failed_jobs(repo: str, run_id: int) -> list[dict[str, Any]]:
         if job["conclusion"] == "cancelled" and not (runner_lost(text) or FAILED_RESULT.search(text)):
             continue
         failed.append({"name": job["name"], "text": text})
-    unlisted = jobs["total_count"] - len(jobs["jobs"])
+    unlisted = total - len(jobs)
     if unlisted > 0:
         failed.append({"name": f"{unlisted} unlisted jobs", "text": ""})
     return failed
