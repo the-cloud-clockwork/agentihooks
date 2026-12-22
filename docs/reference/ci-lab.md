@@ -2787,7 +2787,15 @@ order the hash returns its fields in. A save reads the fields inside its transac
 only the fields whose value changed, removing those the state no longer holds: a pass that finishes
 one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
 stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
-its next save replaces the string with the fields. Live grades sit in
+its next save replaces the string with the fields.
+
+The save that closes a grade empties `members` in each `test` unit slot that has a manifest digest, because the names of
+its tests were most of a closed grade's size. It adds the field `unit:names left out`, which holds how many units have no
+names and where they are: `lab/test/<digest>/manifest.json` in the object store, `<digest>` being the 64 hex digits that
+end the unit's key. The key and the manifest digest both cover the names, so the [audit](#reuse-audit) compares those
+two for such a unit and refuses one that lacks either. Other kinds keep their members.
+
+Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in

@@ -70,6 +70,7 @@ from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
+from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
@@ -545,17 +546,7 @@ class State:
     unmerged: int = 0
 
 
-UNIT_FIELD = "unit:"
 StoredGrade = str | bytes | Mapping[str, str]
-
-
-def grade_fields(document: Mapping[str, Any]) -> dict[str, str]:
-    """Return the hash fields that store a grade state document: each top level key's JSON value, the unit refs in
-    order under `units`, and each unit slot's JSON under `unit:<ref>`."""
-    units = document["units"]
-    fields = {key: json.dumps(value) for key, value in {**document, "units": list(units)}.items()}
-    fields.update({UNIT_FIELD + ref: json.dumps(slot) for ref, slot in units.items()})
-    return fields
 
 
 def grade_document(stored: StoredGrade) -> dict[str, Any]:
@@ -650,14 +641,15 @@ def _document(client: Any, run: str) -> StoredGrade | None:
 
 def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
-    grade_fields, writing only those that differ from the fields the key holds, and, while the grade is live, its next
-    revision and the demand record of that revision, or for a closed grade the removal of both and the closed grade
-    expiry, and return the revision it stores, None for a closed grade."""
+    grade_fields, or of closed_fields once it is closed, writing only those that differ from the fields the key holds,
+    and, while the grade is live, its next revision and the demand record of that revision, or for a closed grade the
+    removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade."""
     run = document["run"]
     stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
     pipe.multi()
-    stage_fields(pipe, GRADES + run, stored, grade_fields(document))
+    fields = closed_fields(document) if revision is None else grade_fields(document)
+    stage_fields(pipe, GRADES + run, stored, fields)
     if revision is None:
         pipe.hdel(REVISIONS, run)
         pipe.hdel(RECORDS, run)
