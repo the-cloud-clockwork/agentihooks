@@ -26,7 +26,7 @@ DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
-EXITS_RELIST_S = 86_400  # pragma: no mutate
+EXITS_RELIST_S = 900  # pragma: no mutate
 MEMORY_KINDS = ("history", "recaps", "learned")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
@@ -182,8 +182,8 @@ class SeatRegistry:
 
     def exits_listed(self, slug: str) -> str:
         """The key marking that a full listing filled the unsettled names; without it the next sweep lists every
-        seated name again. It ends after a day, so mail that a process of an older release sent to a settled agent is
-        found then."""
+        seated name again. It ends after EXITS_RELIST_S, so an agent that a process of an older release seated, or sent
+        mail to after its exit was settled, is found then."""
         return f"{self.seat_index(slug)}:exits-listed"
 
     def _swept_key(self, slug: str) -> str:
@@ -214,6 +214,9 @@ class SeatRegistry:
         if seats - held:
             self.redis.sadd(self._swept_key(slug), *(seats - held))
         return held | seats
+
+    def forget_sweep(self, slug: str) -> None:
+        self.redis.delete(self.unsettled_key(slug), self.exits_listed(slug), self._swept_key(slug))
 
     def _known_seats(self, names):
         return [seat or "" for seat in self.redis.mget([f"{PREFIX}-of:{name}" for name in names])] if names else []

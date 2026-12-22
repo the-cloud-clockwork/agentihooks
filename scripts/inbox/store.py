@@ -24,6 +24,7 @@ NOTIFY = f"{PREFIX}:notify"
 MOVE_ATTEMPTS = 3
 SETTLED_EXITS = "exits-settled"
 REOPENED_EXITS = "exits-reopened"
+REOPENED_LIFE_S = 86_400
 # The swarm Redis over TLS closes connections mid pipeline on reads of a thousand item rows or more.
 ROW_BATCH = 500
 RAMP_ROWS = 50
@@ -434,10 +435,12 @@ class InboxStore:
         return set(self.redis.smembers(self.key(SETTLED_EXITS)))
 
     def _reopen_exit(self, pipe: Any, address: str) -> None:
-        """Mail opens at address: an agent's exit there is unsettled again, and the exits sweep reads which."""
+        """Mail opens at address: an agent's exit there is unsettled again, and the exits sweep reads which. The notes
+        end together a day after the first, so those of a swarm no sweep reads go; a full listing finds a lost one."""
         pipe.srem(self.key(SETTLED_EXITS), address)
         if parse(address) or legacy_slug(address):
             pipe.sadd(self.key(REOPENED_EXITS), address)
+            pipe.expire(self.key(REOPENED_EXITS), REOPENED_LIFE_S, nx=True)
 
     def reopened_exits(self) -> set[str]:
         """Agents mail opened at since a sweep last took them."""

@@ -924,6 +924,7 @@ class RedisStore:
         self.config(slug)
         if self.agents(slug):
             raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
+        from scripts.inbox import exits
         from scripts.swarm import fencing
         from scripts.swarm_ledger import ledger_workspace
 
@@ -935,6 +936,7 @@ class RedisStore:
         ]
         for page in batched(keys, SCAN_PAGE):
             self.redis.delete(*page)
+        exits.forget_swarm(InboxStore(self.redis), slug, self)
         self.redis.srem(f"{PREFIX}:index", slug)
         self.names.release(slug)
 

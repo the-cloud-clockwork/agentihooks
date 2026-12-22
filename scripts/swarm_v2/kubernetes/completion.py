@@ -22,9 +22,11 @@ class Completion:
     def __call__(self, pods: Iterable[dict]) -> dict[str, str]:
         pods = list(pods)
         listed = Counter(pod["metadata"]["labels"].get(EXECUTION_LABEL) for pod in pods)
-        for pod in pods:
-            if self._completed(pod, listed):
-                self._finalize(pod)
+        done = {pod["metadata"]["labels"][EXECUTION_LABEL]: pod for pod in pods if self._completed(pod, listed)}
+        for execution_id, agent in self.store.execution_registry.found(self.slug, done.keys()).items():
+            generation = done[execution_id]["metadata"]["labels"].get(GENERATION_LABEL)
+            if agent.runtime_backend == BACKEND and generation == str(agent.generation):
+                self._finalize(done[execution_id])
         self._retire()
         finals = set(self.store.redis.hkeys(self.store.key(self.slug, "attempt-finals")))
         finals -= set(self.store.redis.hkeys(self.store.key(self.slug, "attempt-retained")))
@@ -39,12 +41,7 @@ class Completion:
             and listed[execution_id] == 1
             and not self.store.redis.hexists(self.store.key(self.slug, FENCES), execution_id)
             and retention.final(self.store, self.slug, execution_id) is None
-            and self._known(execution_id, labels.get(GENERATION_LABEL))
         )
-
-    def _known(self, execution_id: str, generation: str | None) -> bool:
-        agent = self.store.execution_or_none(self.slug, execution_id)
-        return agent is not None and agent.runtime_backend == BACKEND and generation == str(agent.generation)
 
     def _finalize(self, pod: dict) -> None:
         metadata = pod["metadata"]

@@ -1,7 +1,7 @@
 {
   "id": "tick-pass-reads-by-index",
   "origin": "inventory",
-  "behaviour": "A tick pass reads the handoff transfers it needs by task, by seat, by age and by open binding, and the exits sweep reads only the agents whose exit is not settled or that mail reached since. No pass reads every transfer. The sweep lists every seated name once a day and after a restore, not on each pass. A transfer an older release wrote is indexed at the next read, and the published status holds the same newest transfers and seat rows as before.",
+  "behaviour": "A tick pass reads the handoff transfers it needs by task, by seat, by age and by open binding, and the exits sweep reads only the agents whose exit is not settled or that mail reached since. No pass reads every transfer. The sweep lists every seated name every fifteen minutes and after a restore, not on each pass, which finds what a process of an older release seated or sent. A transfer an older release wrote is indexed at the next read, and the published status holds the same newest transfers and seat rows as before.",
   "seam": "scripts.handoff.transfers, scripts.inbox.exits.sweep, scripts.inbox.seats.SeatRegistry.unsettled_seats and scripts.swarm.command_runner.publish",
   "tests": [
     "tests/swarm/test_pass_whole_reads.py::test_a_pass_reads_neither_the_transfers_nor_the_seated_names_whole",
@@ -13,6 +13,15 @@
     "tests/swarm/test_pass_whole_reads.py::test_a_later_sweep_lists_only_the_names_still_unsettled",
     "tests/swarm/test_pass_whole_reads.py::test_a_sweep_takes_only_its_own_swarms_reopened_names",
     "tests/swarm/test_pass_whole_reads.py::test_a_live_agent_an_older_release_seated_is_swept_once_it_is_gone",
-    "tests/swarm/test_pass_whole_reads.py::test_a_restore_builds_the_transfer_indexes_the_snapshot_left_out"
+    "tests/swarm/test_pass_whole_reads.py::test_a_restore_builds_the_transfer_indexes_the_snapshot_left_out",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_mail_an_older_release_sent_to_a_settled_agent_is_found_by_the_next_listing",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_an_agent_an_older_release_seated_and_lost_between_sweeps_is_found_by_the_next_listing",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_a_restore_makes_the_next_sweep_list_every_name",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_a_sweep_cut_off_before_it_marks_its_listing_has_kept_the_seats",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_a_launch_an_older_release_attached_hands_its_transfer_back_when_released",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_a_failed_launch_an_older_release_attached_leaves_a_transfer_to_retry",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_a_transfer_attached_while_it_is_indexed_is_listed_under_its_new_seat_alone",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_removing_a_swarm_drops_what_the_sweep_kept_of_it",
+    "tests/swarm/test_pass_reads_mixed_releases.py::test_the_names_mail_reached_end_a_day_after_the_first"
   ]
 }
