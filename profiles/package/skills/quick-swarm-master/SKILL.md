@@ -146,6 +146,18 @@ this, in this order, which is the one the first read hook accepts:
    `handoff` ends the session at its next stop.
 4. Load the `quick-swarm-master` skill when the seat is the master.
 
+## Known limits
+
+- The first master must be a Claude session: `quick up` names the swarm after
+  its session id, which a Codex session does not have.
+- Linux or WSL only. Sessions are found and ended through `/proc`, which macOS
+  does not have.
+- A GitHub link under Read first in a handoff needs `gh` with a login. Without
+  one the handoff is refused; name `seat:<seat>` or None instead.
+- Where no account is registered, a seat starts on the ordinary login of its
+  agent. Without a cron table `quick up` starts the swarm without the hourly
+  round and says so.
+
 ## Enforcing the merge request discipline
 
 Every seat's seed and cadence block already carry the rule: pack each

@@ -304,6 +304,29 @@ def test_a_program_seat_has_no_agent_start_to_check(tmp_path: Path) -> None:
     assert recovery.refusal(found, {}, lambda pane: None) == ""
 
 
+@pytest.mark.feature("quick-seat-without-a-registered-account")
+@pytest.mark.parametrize("host", ["master", "eng-1"], indirect=True)
+@pytest.mark.parametrize("tokens", [{}, {"AH_CC_TOKEN_alpha": "unused"}])
+def test_a_routed_seat_insists_on_an_account_only_where_one_is_registered(
+    host: Host, monkeypatch: pytest.MonkeyPatch, tokens: dict[str, str]
+) -> None:
+    asked: list[list[str]] = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[1:3] == ["-m", "scripts.init_agent"]:
+            asked.append(argv[3:])
+        return host.run(argv, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    host.environ |= tokens
+    assert cli.main(["handoff"], host.environ) == 0
+    host.alive = False
+    argv = ["relaunch", host.seat, "--folder", str(host.folder)]
+    assert cli.main(argv, _elsewhere(host)) == 0
+    assert host.record().state == registry.READY
+    assert [("--routed-only" in arguments, "--auth" in arguments) for arguments in asked] == [(bool(tokens), False)] * 2
+
+
 @pytest.mark.feature("quick-handoff-without-redis")
 def test_a_quick_seat_never_asks_a_redis_that_answers_and_leaves_no_admission_mark(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

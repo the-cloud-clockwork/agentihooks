@@ -381,9 +381,10 @@ def test_native_wrappers_use_the_saved_authentication_launcher(tmp_path: Path, h
         calls.append((arguments, environ))
         return 0
 
-    assert launch.start_seat(tmp_path, swarm, seat, {"AGENTIHOOKS_ROUTE_ACCOUNT": "other"}, start) == 0
+    base = {"AGENTIHOOKS_ROUTE_ACCOUNT": "other", "AH_CC_TOKEN_alpha": "unused", "AH_CX_TOKEN_alpha": "unused"}
+    assert launch.start_seat(tmp_path, swarm, seat, base, start) == 0
     [(arguments, environ)] = calls
-    assert arguments == launch.argv(swarm, seat, paths.opening(tmp_path, seat.seat))
+    assert arguments == launch.argv(swarm, seat, paths.opening(tmp_path, seat.seat), base)
     if auth == "routed":
         assert "--routed-only" in arguments
     else:

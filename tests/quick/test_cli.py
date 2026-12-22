@@ -265,14 +265,24 @@ def test_an_engineer_whose_agent_exits_at_launch_fails_up_and_waits_for_a_relaun
     assert "eng-3 did not start" in capsys.readouterr().err
 
 
-def test_a_cron_table_that_refuses_the_round_fails_up_in_one_line(monkeypatch, quick_env, tmp_path, capsys):
+@pytest.mark.feature("quick-up-without-the-hourly-round")
+@pytest.mark.parametrize(
+    "error", [RuntimeError("the cron table refused the entry"), FileNotFoundError(2, "No such file", "crontab")]
+)
+def test_up_without_a_cron_table_names_the_reason_and_starts_the_swarm(
+    monkeypatch: pytest.MonkeyPatch,
+    quick_env: dict[str, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
     def refuse(environ: dict[str, str]) -> str:
-        raise RuntimeError("the cron table refused the entry")
+        raise error
 
     monkeypatch.setattr(cli.safety_nudge, "install", refuse)
-    assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 2
-    assert capsys.readouterr().err == "agentihooks quick: the cron table refused the entry\n"
-    assert registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169") is None
+    assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
+    assert f"the hourly round could not be installed ({error}); the swarm starts without it" in capsys.readouterr().err
+    assert registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169") is not None
 
 
 def test_up_twice_is_refused(quick_env, tmp_path, capsys):

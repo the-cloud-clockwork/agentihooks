@@ -23,6 +23,10 @@ NO_START = (
     "handoff refused: the successor cannot start now: {reason}\n"
     "This session stays open; run the command again once that is fixed."
 )
+NO_ROUND = (
+    "agentihooks quick: the hourly round could not be installed ({reason}); the swarm starts without it, so nobody "
+    "nudges an idle engineer, and a start that fails is tried again for about 15 minutes only"
+)
 DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
 
 
@@ -127,8 +131,8 @@ def _up(args: argparse.Namespace, environ: dict[str, str]) -> int:
             raise QuickError(f"quick swarm {quick_id} is already up; see agentihooks quick status")
         try:
             safety_nudge.install(environ)
-        except RuntimeError as error:
-            raise QuickError(str(error)) from error
+        except (RuntimeError, OSError) as error:
+            print(NO_ROUND.format(reason=error), file=sys.stderr)
         swarm = _swarm_for(args, environ, caller, quick_id, directory)
         paths.create(folder, [seat.seat for seat in swarm.seats])
         registry.save(folder, swarm)

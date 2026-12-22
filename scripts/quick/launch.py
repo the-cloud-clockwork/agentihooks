@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from scripts.quick import paths, recipe, registry, seeds, tick
+from scripts.quick import authentication, paths, recipe, registry, seeds, tick
 from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV, Member
 
 WAIT_BARE_S = 60.0
@@ -19,9 +19,11 @@ SWARM_KEYS = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_SWARM_
 Start = Callable[[list[str], dict[str, str]], int]
 
 
-def argv(swarm: registry.Swarm, seat: registry.Seat, prompt_file: Path) -> list[str]:
+def argv(swarm: registry.Swarm, seat: registry.Seat, prompt_file: Path, base: Mapping[str, str]) -> list[str]:
+    """The init-agent arguments of a seat; a routed one starts on the ordinary login where no account is registered."""
     selection = seat.auth if seat.auth == "default" else f"named:{seat.account}"
-    policy = ["--routed-only"] if seat.auth == "routed" else ["--auth", selection]
+    routed = ["--routed-only"] if authentication.registered(seat.harness, base) else []
+    policy = routed if seat.auth == "routed" else ["--auth", selection]
     return [
         *("--host", "herdr", "--pane", seat.pane_id, "--name", seat.name, "--agent", seat.harness),
         *("--dir", swarm.directory, "--prompt-file", str(prompt_file)),
@@ -78,7 +80,7 @@ def start_seat(folder: Path, swarm: registry.Swarm, seat: registry.Seat, base: M
     prompt_file = _write_opening(Member(folder, swarm, seat))
     if recipe.kind(seat) == recipe.PROGRAM:
         return start_command(folder, swarm, seat, base)
-    return start(argv(swarm, seat, prompt_file), environ(base, folder, swarm, seat))
+    return start(argv(swarm, seat, prompt_file, base), environ(base, folder, swarm, seat))
 
 
 def start_all(folder: Path, swarm: registry.Swarm, base: Mapping[str, str]) -> dict[str, int]:
@@ -97,7 +99,7 @@ def start_all(folder: Path, swarm: registry.Swarm, base: Mapping[str, str]) -> d
                 codes[seat.seat] = start_command(folder, swarm, seat, base)
                 continue
             prompt_file = _write_opening(Member(folder, swarm, seat))
-            command = [sys.executable, "-m", "scripts.init_agent", *argv(swarm, seat, prompt_file)]
+            command = [sys.executable, "-m", "scripts.init_agent", *argv(swarm, seat, prompt_file, base)]
             running[seat.seat] = subprocess.Popen(command, env=environ(base, folder, swarm, seat))
         for name, process in running.items():
             codes[name] = process.wait()
