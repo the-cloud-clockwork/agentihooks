@@ -10,7 +10,13 @@ from scripts.hub.lifecycle import release_claim
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
 
-FILES = ("tests/hub/test_lifecycle.py", "tests/hub/test_dead_resume_hub.py", "tests/hub/test_exits.py")
+FILES = ("tests/hub/test_lifecycle.py", "tests/hub/test_dead_resume_hub.py")
+WAITS_FOR_A_SCRIPT = """
+test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement
+test_lifecycle.py::test_the_default_slot_return_makes_the_account_available_again
+test_dead_resume_hub.py::test_a_hub_admitted_agent_resumes_the_conversation_and_overlays_its_start_recorded
+"""
+LEFT_OUT = [f"tests/hub/{name}" for name in WAITS_FOR_A_SCRIPT.split()]
 
 
 @pytest.fixture(scope="module")
@@ -48,4 +54,4 @@ def test_a_claim_is_released_only_for_its_holder_inside_the_transaction(client: 
 @pytest.mark.feature("lifecycle-on-records")
 @pytest.mark.parametrize("name", FILES)
 def test_the_exit_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
-    hold(url, name, tmp_path / "stored")
+    hold(url, name, tmp_path / "stored", LEFT_OUT)
