@@ -17,6 +17,7 @@ def renderer() -> Any:
     return module
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path) -> None:
     spec = {
         "title": "Report",
@@ -63,6 +64,7 @@ def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path) -> None:
         ),
     ],
 )
+@pytest.mark.feature("durable-html-pages")
 def test_renderer_preserves_invalid_data_refusal(panel: dict[str, Any], match: str) -> None:
     with pytest.raises(ValueError, match=match):
         renderer().validate({"title": "Report", "conclusion": "Kept", "panels": [panel]})

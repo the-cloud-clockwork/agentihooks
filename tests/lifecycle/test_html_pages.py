@@ -28,6 +28,7 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return repo
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_bookmark_survives_source_removal_and_server_restart(repository: Path, tmp_path: Path) -> None:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -56,6 +57,7 @@ def test_bookmark_survives_source_removal_and_server_restart(repository: Path, t
     assert saved["url"].startswith("http://127.0.0.1:8767/pages/")
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_fresh_agent_finds_repository_and_seat_learning(repository: Path, tmp_path: Path) -> None:
     page = tmp_path / "index.html"
     page.write_text("<title>Capacity review</title><p>Room</p>")
@@ -83,6 +85,7 @@ def test_fresh_agent_finds_repository_and_seat_learning(repository: Path, tmp_pa
     assert all(value in seat_notes for value in ("Capacity review", saved["date"], saved["url"]))
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_concurrent_pages_keep_distinct_addresses_and_repository_groups(repository: Path, tmp_path: Path) -> None:
     page = tmp_path / "index.html"
     page.write_text("<title>Same title</title><p>Report</p>")
@@ -101,6 +104,7 @@ def test_concurrent_pages_keep_distinct_addresses_and_repository_groups(reposito
     assert len(html_pages.list_pages(repository=second)) == 1
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_import_is_idempotent_and_preserves_unmarked_pages(repository: Path, tmp_path: Path) -> None:
     legacy = tmp_path / "legacy"
     legacy.mkdir()
@@ -112,6 +116,7 @@ def test_import_is_idempotent_and_preserves_unmarked_pages(repository: Path, tmp
     assert len(html_pages.list_pages()) == 1
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_server_refuses_traversal_and_escaping_symlinks(repository: Path, tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
@@ -135,6 +140,7 @@ def test_server_refuses_traversal_and_escaping_symlinks(repository: Path, tmp_pa
         server.server_close()
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_plain_install_registers_a_fixed_port_boot_service(
     repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
