@@ -73,6 +73,7 @@ from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchai
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
+from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, MISSING_MANIFEST, PASSED, UNGRADED, UNSTORED, missing_manifests
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
@@ -451,17 +452,6 @@ class Relaying(Protocol):
     def tick(self) -> list[str]:
         """Relay what the closed grades answer and return the actions taken."""
         ...
-
-
-def no_merges(repo: str, number: int, head: str) -> tuple[str, str] | None:
-    """The merges port of a scheduler built without one: every pull request grades its bare head, as before this
-    port existed."""
-    return None
-
-
-def unasked(repo: str, number: int, head: str) -> None:
-    """The ask ahead port of a scheduler built without one: no test merge is asked for before a head's quiet window
-    ends."""
 
 
 @dataclass(frozen=True)
@@ -937,12 +927,10 @@ class Scheduler:
 
     _swept = False
 
-    def __init__(
-        self, client: Any, objects: Objects, ports: Ports, settings: Settings, store: Store | None = None
-    ) -> None:
+    def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
-        self.store = store or Store(client, objects)
+        self.store = Store(client, objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
@@ -1412,13 +1400,11 @@ class Scheduler:
                 try:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
-                except (FetchPending, merges.MergePending) as error:
+                except (FetchPending, merges.MergePending, VerdictsUnreachable) as error:
                     self.client.hset(WAITING, name, raw)
                     actions.append(f"holding {request.head}: {error}")
-                except VerdictsUnreachable as error:
-                    self.client.hset(WAITING, name, raw)
-                    actions.append(f"holding {request.head}: {error}")
-                    break
+                    if isinstance(error, VerdictsUnreachable):
+                        break
                 except FetchUnanswered as error:
                     fetches = held.get("unanswered", 0) + 1
                     if fetches < UNANSWERED_FETCHES:
@@ -1816,16 +1802,14 @@ class Scheduler:
         self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
         merged_retirement.register(self, run, lane)
 
-    def _place(
-        self, state: State, unit: Unit, verdicts: Verdicts, carried: Mapping[str, str], misses: list[Unit]
-    ) -> str:
+    def _place(self, state: State, unit: Unit, read: Verdicts, carried: Mapping[str, str], misses: list[Unit]) -> str:
         """Answer a unit from the store, a carried job or a new job held for the budget, counting the store lookup, and
         return its ref."""
         ref = f"{unit.kind}:{unit.key}"
         if ref in state.units:
             return ref
         slot = Slot(unit.kind, unit.key, list(unit.members), manifest_digest=unit.manifest_digest)
-        verdict = verdicts(unit.kind, unit.key)
+        verdict = read(unit.kind, unit.key)
         lookup = contract.CACHE_MISSES_TOTAL if verdict is None else contract.CACHE_HITS_TOTAL
         self.registry.inc(lookup, 1.0, {"cache": caches.VERDICT})
         if verdict is not None:
@@ -2320,9 +2304,8 @@ class MirrorExpander:
         verdicts: Verdicts,
         lab: Lab | None = None,
         auth: Callable[[str], Token] | None = None,
-        reader: Callable[[Sequence[Unit]], Verdicts] | None = None,
     ) -> None:
-        self.reader = reader
+        self.reader: Callable[[Sequence[Unit]], Verdicts] | None = None
         self.auth = auth
         self.node = node
         self.root = root
@@ -2818,9 +2801,8 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         return credentials[repo]
 
     store = verdict_bus.opened(environ, client, objects)
-    expander = MirrorExpander(
-        node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth, reader=store.reader
-    )
+    expander = MirrorExpander(node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth)
+    expander.reader = store.reader
     checks: dict[str, Poster] = {}
 
     def poster(repo: str) -> Poster:
@@ -2848,7 +2830,8 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
-    scheduler = Scheduler(client, objects, ports, settings, store)
+    scheduler = Scheduler(client, objects, ports, settings)
+    scheduler.store = store
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
@@ -2865,8 +2848,8 @@ def serve(
     sleep: Callable[[float], None],
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
-    action of both; a Redis error or an unreachable verdict index ends only its pass, which prints one line naming the
-    pass and the error, and the next pass runs on schedule; return 0."""
+    action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
+    error, and the next pass runs on schedule; return 0."""
     from redis import RedisError
 
     done = 0
