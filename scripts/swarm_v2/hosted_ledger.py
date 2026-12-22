@@ -4,13 +4,17 @@ holds every task and applies every write."""
 import json
 import time
 import urllib.error
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from scripts.inbox.record_step import Script, step
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger
 from scripts.swarm_ledger.api import client as hub_client
 from scripts.swarm_v2.api.tasks import RECEIPTS, RevisionConflict, spec_revision
 from scripts.swarm_v2.auth_context import GrantRefused
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 RECEIPTS_KEY = "hosted-ledger-receipts"
 RECEIPT_TTL = 86400
@@ -33,6 +37,27 @@ redis.call('EXPIRE', KEYS[1], ttl)
 """
 CHANGED = "the task specification changed; refresh and retry"
 REUSED = "the operation ID was already used for different content"
+
+
+def keep_receipts(client: Any, key: str, now: float, operation_id: str = "", receipt: str = "") -> None:
+    """Add a write's receipt when one is given, drop the ones that ended, and carry the old layout, one string for all
+    of them, into the hash."""
+
+    def body(commands: "Commands") -> None:
+        if commands.type(key) == "string":
+            old = json.loads(commands.get(key))
+            commands.delete(key)
+            for held, record in old["operations"].items():
+                kept = {**record, "generation": old["generation"], "expires_at": now + RECEIPT_TTL}
+                commands.hset(key, held, json.dumps(kept))
+        if operation_id:
+            commands.hset(key, operation_id, receipt)
+        for held, raw in commands.hgetall(key).items():
+            if json.loads(raw)["expires_at"] <= now:
+                commands.hdel(key, held)
+        commands.expire(key, RECEIPT_TTL)
+
+    step(client, body, Script(RECEIPTS_SCRIPT, (key,), (now, RECEIPT_TTL, operation_id, receipt)))
 
 
 def _unavailable(error: BaseException) -> GrantRefused:
@@ -81,7 +106,7 @@ class HostedLedger:
             write.gate = gate
             task_id, receipts = key.split("/")[1], self.store.key(slug, RECEIPTS_KEY, key)
             if hasattr(gate, "scope"):
-                self.store.redis.eval(RECEIPTS_SCRIPT, 1, receipts, time.time(), RECEIPT_TTL, "")
+                keep_receipts(self.store.redis, receipts, time.time())
                 operation_id = gate.request["operation_id"]
                 if stored := self.store.redis.hget(receipts, operation_id):
                     record = json.loads(stored)
@@ -136,15 +161,8 @@ class _Write:
         record = self.meta[RECEIPTS][task_id]["operations"][operation_id]
         now = time.time()
         kept = {**record, "generation": self.gate.request["task_generation"], "expires_at": now + RECEIPT_TTL}
-        self.hosted.store.redis.eval(
-            RECEIPTS_SCRIPT,
-            1,
-            self.hosted.store.key(self.slug, RECEIPTS_KEY, self.key),
-            now,
-            RECEIPT_TTL,
-            operation_id,
-            json.dumps(kept),
-        )
+        key = self.hosted.store.key(self.slug, RECEIPTS_KEY, self.key)
+        keep_receipts(self.hosted.store.redis, key, now, operation_id, json.dumps(kept))
 
     def _refusal(self, error: urllib.error.HTTPError) -> GrantRefused:
         detail = hub_client.failure(error)[1]
