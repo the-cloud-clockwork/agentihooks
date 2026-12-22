@@ -75,6 +75,9 @@ end
 return {out, members}
 """
 DUMP_BATCH = 1000
+RESTORE_BATCH = 400
+UNFINISHED = "restore-unfinished"
+HALF_RESTORED = "a restore of swarm {slug} ended part way; run agentihooks swarm {slug} restore again"
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
@@ -324,6 +327,8 @@ class RedisStore:
             return refused
         if self.redis.exists(self.key(config.slug, "config")):
             return f"swarm {config.slug} already exists"
+        if self.redis.exists(self.key(config.slug, UNFINISHED)):
+            return HALF_RESTORED.format(slug=config.slug)
         return ""
 
     def create(self, config: SwarmConfig) -> None:
@@ -338,6 +343,8 @@ class RedisStore:
     def config(self, slug: str) -> SwarmConfig:
         raw = cast(dict[str, str], self.redis.hgetall(self.key(slug, "config")))
         if not raw:
+            if self.redis.exists(self.key(slug, UNFINISHED)):
+                raise SwarmError(HALF_RESTORED.format(slug=slug))
             raise SwarmError(f"no swarm {slug}")
         return SwarmConfig(
             raw["slug"],
@@ -981,25 +988,48 @@ class RedisStore:
         }
 
     def restore(self, slug: str, state: dict[str, Any]) -> None:
-        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox."""
+        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox.
+
+        A stopped swarm is written in parts of at most RESTORE_BATCH keys. It leaves the index and loses its config
+        first and gets both back last, so nothing ticks a half written swarm. A restore that ended part way runs again
+        from the start, and until then config names it."""
         from scripts.swarm import fencing
 
+        config, index, unfinished = self.key(slug, "config"), f"{PREFIX}:index", self.key(slug, UNFINISHED)
         with self.redis.pipeline() as pipe:
-            pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
-            pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
-            for key, entry in state["keys"].items():
-                _WRITE[entry["type"]](pipe, key, entry["value"])
-                if entry["ttl_ms"] > 0:
-                    pipe.pexpire(key, entry["ttl_ms"])
-            for key, found in state["members"].items():
-                pipe.sadd(key, *found)
-            for key, ends in state.get("endings", {}).items():
-                if ends:
-                    pipe.zadd(key, ends)
+            pipe.srem(index, slug)
+            pipe.delete(config)
+            pipe.set(unfinished, "1")
             pipe.execute()
+        gone = [key for key in self.redis.scan_iter(match=self.key(slug, "*")) if key != unfinished]
+        gone += [self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug)]
+        for part in batched(dict.fromkeys([*gone, *state["keys"]]), RESTORE_BATCH):
+            self.redis.delete(*part)
+        self._write_back({key: entry for key, entry in state["keys"].items() if key != config})
+        for key, found in state["members"].items():
+            for part in batched(found if key != index else (), RESTORE_BATCH):
+                self.redis.sadd(key, *part)
+        for key, ends in state.get("endings", {}).items():
+            for part in batched(ends.items(), RESTORE_BATCH):
+                self.redis.zadd(key, dict(part))
         fencing.replace(self, slug, state.get("fencing"))
         self.names.names_state.restore(state.get("names", {}))
+        with self.redis.pipeline() as pipe:
+            pipe.hset(config, mapping=state["keys"][config]["value"])
+            pipe.sadd(index, slug)
+            pipe.delete(unfinished)
+            pipe.execute()
         self.ensure_code(slug)
+
+    def _write_back(self, entries: dict[str, Any]) -> None:
+        """Write exported keys, each with its time to live, in transactions of at most RESTORE_BATCH keys."""
+        for part in batched(entries.items(), RESTORE_BATCH):
+            with self.redis.pipeline() as pipe:
+                for key, entry in part:
+                    _WRITE[entry["type"]](pipe, key, entry["value"])
+                    if entry["ttl_ms"] > 0:
+                        pipe.pexpire(key, entry["ttl_ms"])
+                pipe.execute()
 
 
 def _fields(config):

@@ -1,0 +1,10 @@
+{
+  "id": "swarm-restore-in-parts",
+  "origin": "inventory",
+  "behaviour": "Restoring a snapshot writes a swarm of any number of keys in parts, on Redis and on NATS records. Until the last part the swarm is not listed and has no config, so nothing ticks it. A restore that ended part way is named when the swarm is read or created again, and running it again gives back the whole swarm.",
+  "seam": "scripts.swarm.store.RedisStore.restore, config and create, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_restore_parts_nats.py::test_a_swarm_over_one_steps_limit_is_restored_whole_and_again_over_itself",
+    "tests/swarm/test_restore_parts_nats.py::test_a_restore_that_ended_part_way_is_named_and_runs_again"
+  ]
+}
