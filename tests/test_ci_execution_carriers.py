@@ -141,6 +141,16 @@ def test_an_undeclared_token_grant_is_red() -> None:
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
+def test_a_job_without_its_own_grant_holds_the_workflows() -> None:
+    assert authority.authority_of({"steps": []}, None) == authority.Authority(authority.CALLER)
+    assert authority.authority_of({"steps": []}, {"contents": "write"}) == authority.Authority("write-contents")
+    inheriting = deepcopy(ci_runner_trust.executor_contract())
+    inheriting["jobs"]["execute"]["if"] = "${{ needs.admission.outputs.recipe == 'job' }}"
+    with pytest.raises(ValueError, match="^execute: its steps hold other secrets than its recipe declares$"):
+        authority.authorized(inheriting, {"execute": authority.Authority(authority.CALLER)})
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
 def test_admission_bounds_the_callers_minutes() -> None:
     assert select("job", {"COMMAND": CONTEXT}) == "recipe=job\nbase=\nminutes=30\n"
     assert select("job_sonar", {"COMMAND": json.dumps({"job": "test/sonar", "minutes": 120})}).endswith("minutes=120\n")
