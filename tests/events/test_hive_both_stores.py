@@ -393,8 +393,13 @@ def test_writing_both_is_off_until_listed_and_refuses_another_store(
 
 @pytest.mark.feature("fleet-state-cutover")
 def test_a_cutover_adds_logins_written_to_both_stores_by_checking_them_and_copying_nothing(
-    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0)
     key = _member(redis, MEMBER, "kept")
     environ = {state.BUS_BUCKETS_ENV: LOGINS, both_stores.BOTH_ENV: LOGINS}
 
@@ -406,3 +411,106 @@ def test_a_cutover_adds_logins_written_to_both_stores_by_checking_them_and_copyi
     assert state_copy.cutover([LOGINS], redis, target, environ, "") == 1
     assert f"{LOGINS}: differs" in capsys.readouterr().out
     assert copies[LOGINS].get(key).value == b'"other"'
+
+
+BOTH = {both_stores.BOTH_ENV: f"{RECORDS},{LOGINS}"}
+LISTED = {**BOTH, state.BUS_BUCKETS_ENV: f"{RECORDS},{LOGINS}"}
+
+
+class Between:
+    def __init__(self, target: state_copy.NatsTarget, write: Any, always: bool) -> None:
+        self.target = target
+        self.write = write
+        self.always = always
+        self.read: list[str] = []
+
+    def entries(self, bucket: str) -> Any:
+        if self.always or bucket not in self.read:
+            self.write(len(self.read))
+        self.read.append(bucket)
+        return self.target.entries(bucket)
+
+
+def _fleet(redis: Any) -> None:
+    _member(redis, MEMBER, "kept")
+    registry.beat(redis, "box", {"heartbeat_at": 1000})
+    auth.issue_service(redis, "hub-0")
+
+
+@pytest.mark.feature("fleet-state-cutover")
+def test_a_beat_a_renewal_or_a_new_login_between_the_two_reads_never_stops_the_sync(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+
+    def busy(turn: int) -> None:
+        registry.beat(redis, "box", {"heartbeat_at": 9000 + turn})
+        auth.keep_service(redis, auth.issue_service(redis, f"ledger-{turn}"))
+        auth.issue_agent(redis, MEMBER, "rig", f"ci-{turn}")
+
+    racing: Any = Between(target, busy, False)
+    assert state_copy.cutover([RECORDS, LOGINS], redis, racing, LISTED, "") == 0
+    said = capsys.readouterr().out
+    assert f"{RECORDS}: same; redis keys 1, nats keys 1, readings 2\n" in said
+    assert f"{LOGINS}: same; " in said and said.endswith(", readings 2\n")
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("bucket", [RECORDS, LOGINS])
+def test_a_writer_that_reaches_redis_alone_stops_the_release_that_adds_the_store(
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bucket: str,
+) -> None:
+    monkeypatch.setattr(state_copy, "AGREE_PAUSE_S", 0, raising=False)
+    _fleet(redis)
+    credential = auth.issue_service(redis, "ledger-0")
+    monkeypatch.setenv(both_stores.BOTH_ENV, "")
+
+    def behind(turn: int) -> None:
+        registry.beat(redis, "box", {"heartbeat_at": 9000 + turn})
+        auth.keep_service(redis, credential)
+
+    behind(99)
+    stale: Any = Between(target, behind, True)
+    assert state_copy.cutover([bucket], redis, stale, {**BOTH, state.BUS_BUCKETS_ENV: bucket}, "") == 1
+    assert f"{bucket}: differs; 1 keys never the same in 31 readings\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("live", ["", f"{RECORDS},{LOGINS}"], ids=["not-listed", "already-live"])
+def test_a_release_that_adds_no_store_passes_the_hook_whatever_nats_and_the_two_stores_hold(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], live: str
+) -> None:
+    from scripts.swarm import store
+    from scripts.swarm_v2.kubernetes import client
+
+    def unreachable(*_: object) -> Any:
+        raise ConnectionError("nats: no server answered")
+
+    def switched(*_: object) -> str:
+        return live
+
+    def in_cluster(environ: object) -> None:
+        return None
+
+    (tmp_path / "namespace").write_text("swarm\n")
+    monkeypatch.setattr(client, "ACCOUNT", tmp_path)
+    monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(in_cluster))
+    monkeypatch.setattr(state_copy, "live_switch", switched)
+    monkeypatch.setattr(state_copy, "NatsTarget", unreachable)
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv(both_stores.BOTH_ENV, BOTH[both_stores.BOTH_ENV])
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, live)
+
+    assert state_copy.main(["all", "--cutover", "controller/controller"]) == 0
+    assert capsys.readouterr().out == f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}\n"

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
@@ -42,6 +43,8 @@ LEFT_OUT = {
     LOGINS: "expires of service logins",
 }
 SCAN_PAGE = 1000
+AGREE_READINGS = 31
+AGREE_PAUSE_S = 3.0
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -385,7 +388,29 @@ def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
     )
 
 
+def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
+    """Whether a store written to both sides holds each key the same on both at some reading of this check.
+
+    One reading asks Redis first and NATS after it, so a beat, a renewal or a new login in between differs in that
+    reading alone. A key no reading finds the same has a writer that reaches one side only, or a write NATS missed."""
+    left: set[str] | None = None
+    for reading in range(1, AGREE_READINGS + 1):
+        want = read_redis(redis, bucket).values
+        try:
+            held = target.entries(bucket) or {}
+        except Unreadable as refusal:
+            return False, f"{bucket}: unknown; redis keys {len(want)}, nats keys not readable; not readable: {refusal}"
+        differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
+        left = differing if left is None else left & differing
+        if not left:
+            return True, f"{bucket}: same; redis keys {len(want)}, nats keys {len(held)}, readings {reading}"
+        time.sleep(AGREE_PAUSE_S)
+    return False, f"{bucket}: differs; {len(left or ())} keys never the same in {AGREE_READINGS} readings"
+
+
 def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
+    from scripts.hive import both_stores
+
     status = 0
     for bucket in buckets:
         try:
@@ -394,7 +419,8 @@ def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: 
                 raise Refused(reason)
             source = read_redis(redis, bucket)
             if mode == "verify":
-                same, line = verify(bucket, source, target)
+                both = bucket in both_stores.buckets(environ)
+                same, line = agreed(bucket, redis, target) if both else verify(bucket, source, target)
                 status = max(status, int(not same))
             else:
                 line = apply(bucket, source, target) if mode == "apply" else count(bucket, source, target)
@@ -429,13 +455,12 @@ def live_switch(api: Api, namespace: str, workload: str) -> str:
     return entry.get("value", "")
 
 
-def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+def ended(buckets: list[str], environ: Mapping[str, str], live: str) -> int | None:
+    """The exit code of a cutover that has nothing to copy or check, or is refused; None when it has."""
     from scripts.hive import both_stores
 
-    held = {**environ, state.BUS_BUCKETS_ENV: live}
     try:
-        on = state.bus_buckets(held)
-        switching = state.bus_buckets(environ) - on
+        switching = state.bus_buckets(environ) - state.bus_buckets({state.BUS_BUCKETS_ENV: live})
         written = both_stores.buckets(environ)
     except ValueError as refusal:
         print(f"state-copy: refused {refusal}", file=sys.stderr)
@@ -446,6 +471,18 @@ def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping
     if not switching.intersection(buckets):
         print(f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}")
         return 0
+    return None
+
+
+def cutover(buckets: list[str], redis: Any, target: NatsTarget, environ: Mapping[str, str], live: str) -> int:
+    from scripts.hive import both_stores
+
+    if (code := ended(buckets, environ, live)) is not None:
+        return code
+    held = {**environ, state.BUS_BUCKETS_ENV: live}
+    on = state.bus_buckets(held)
+    switching = state.bus_buckets(environ) - on
+    written = both_stores.buckets(environ)
     status = 0
     for bucket in buckets:
         if bucket in on:
@@ -498,6 +535,8 @@ def main(argv: list[str] | None = None) -> int:
         except (Refused, OSError, KeyError) as refusal:
             print(f"state-copy: refused the cutover, its live switch is unread: {refusal}", file=sys.stderr)
             return 2
+        if (code := ended(buckets, os.environ, live)) is not None:
+            return code
     target = NatsTarget(config)
     try:
         if args.back:
