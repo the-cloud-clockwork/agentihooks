@@ -2870,6 +2870,9 @@ def main() -> None:
     The blocked event name is bound before the try, so the outer BlockAction handler can name the event
     even when the block fires before dispatch.
     """
+    from scripts.swarm import hook_process
+
+    hook_process.active = True
     _blocked_event = "Unknown"
     try:
         _raw_stdin = sys.stdin.read()
