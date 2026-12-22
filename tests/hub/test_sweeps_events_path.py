@@ -80,6 +80,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
         return dict(row)
 
     ledger.update_task = update
+    ledger.tasks_where = lambda _slug, states, fields: [dict(row)] if row["state"] in states else []
     returned: list[tuple[Any, ...]] = []
     life = lifecycle.Lifecycle(bus, store, ledger, release=lambda *args: returned.append(args))
     started = Envelope(
