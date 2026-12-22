@@ -1619,6 +1619,8 @@ def cmd_status(store: Any, args: Any) -> None:
         print(json.dumps(status_report(store, args.slug, LedgerClient().state(args.slug), HerdrRuntime())))
         return
     outage.show(args.slug, False)
+    if refused := restore_parts.refusal(store, args.slug):
+        print(refused, flush=True)
     config = store.config(args.slug)
     agents = live_agents(store.agents(args.slug), HerdrRuntime())
     ledger = LedgerClient()

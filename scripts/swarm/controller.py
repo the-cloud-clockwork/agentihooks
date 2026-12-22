@@ -459,6 +459,8 @@ def ticking(store: RedisStore, slug: str) -> bool:
 
 
 def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int, caller: str = "unnamed") -> str | None:
+    """The token of the lock, or None while another holds it or the swarm is restored or half restored. A restore looks
+    for the lock once it holds its lease, so whoever takes the lock looks for a restore once it holds that."""
     from redis.exceptions import WatchError
 
     key = store.key(slug, "tick-lock")
@@ -479,12 +481,14 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
             return None
         _LIVE.add(token)
         _journal_lock(slug, caller, "replaced a dead holder" if raw else "taken", raw)
-        return token
+    if restore_parts.refusal(store, slug):
+        release_tick_lock(store, slug, token, caller)
+        return None
+    return token
 
 
 def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
-    """The controller lease and the tick lock of a new pass, or why none may begin. A restore looks for the tick lock
-    once it holds its lease, so a pass looks for a restore again once it holds the lock."""
+    """The controller lease and the tick lock of a new pass, or why none may begin."""
     from scripts.swarm.commands import hive_id
 
     if refused := restore_parts.refusal(store, slug):
@@ -494,10 +498,7 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
         return "the swarm belongs to another hive"
     token = take_tick_lock(store, slug, held, ttl_ms, "pass")
     if token is None:
-        return "another tick is running"
-    if refused := restore_parts.refusal(store, slug):
-        release_tick_lock(store, slug, token, "pass")
-        return refused
+        return restore_parts.refusal(store, slug) or "another tick is running"
     return held, token
 
 
