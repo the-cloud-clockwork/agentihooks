@@ -333,14 +333,14 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
     others = {*re.findall(r'"(\w+)"', listed[1])} - {"agents"}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     held: list[Any] = []
-    ended: set[str] = set()
-    context.on("requestfinished", lambda request: ended.add(request.url.split("?")[0].rsplit("/", 1)[1]))
+    answered: set[str] = set()
+    context.on("response", lambda response: answered.add(response.url.split("?")[0].rsplit("/", 1)[1]))
     context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents", lambda route: held.append(route))
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
     page.goto(f"{base}/{SLUG}")
     page.locator("#tab-swarm").click()
-    _until(page, lambda: held and others <= ended and server.HUB.resource(SLUG, "swarm"))
+    _until(page, lambda: held and others <= answered and server.HUB.resource(SLUG, "swarm"))
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     server.HUB.publish(SLUG, "swarm", None)
     page.wait_for_function(
