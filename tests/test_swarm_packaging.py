@@ -166,7 +166,7 @@ def test_the_swarm_image_carries_gh_behind_the_app_token_wrapper_for_hub_pull_po
 
 
 ABSENT_FROM_THE_IMAGE = {
-    "docker/swarm-node/layout.json": "its loader falls back to /opt/swarm-node/layout.json",
+    "docker/swarm-node/layout.json": "only the worker image starts agents, and it ships /opt/swarm-node/layout.json",
     "feature-map.json": "its reader checks no feature without the file",
     "pyproject.toml": "only a workstation install reads it",
 }
@@ -256,11 +256,16 @@ def test_the_swarm_image_copies_every_repository_file_its_modules_read() -> None
     copied = {source.rstrip("/") for source, target in copies if target == site + source}
     ignored = (root / ".dockerignore").read_text().splitlines()
     sent = [line[1:].rstrip("/") for line in ignored if line.startswith("!")]
-    hub = sorted(f"scripts.hub.{source.stem}" for source in (root / "scripts/hub").glob("*.py"))
+    started = [
+        f"scripts.{package}.{source.stem}"
+        for package in ("hub", "swarm_ledger")
+        for source in (root / "scripts" / package).glob("*.py")
+    ]
 
-    read = _image_files(root, ["scripts.swarm_ledger", "scripts.swarm.controller", *hub])
+    read = _image_files(root, ["scripts.swarm.controller", *started])
 
-    assert {"media/agentihooks-logo.png", "docs/swarm-v2/schemas", "observability/swarm-v2.json"} <= read
+    assert {"media/agentihooks-logo.png", "docs/swarm-v2/schemas"} <= read
+    assert {"observability/swarm-v2.json", "Swarm-v2.md"} <= read
     assert set(ABSENT_FROM_THE_IMAGE) <= read
     needed = read - set(ABSENT_FROM_THE_IMAGE)
     assert {path for path in needed if not {path, *map(str, Path(path).parents)} & copied} == set()
