@@ -22,11 +22,15 @@ def state():
     bus.close()
 
 
+def _first(state, event, delivery):
+    return slots.first_delivery(state, "owner", delivery, event)
+
+
 def test_interleaved_deliveries_keep_their_history(state):
     one, other = pending(state, "one"), pending(state, "other")
-    assert slots.first_delivery(state, *one) is True
-    assert slots.first_delivery(state, *other) is True
-    assert slots.first_delivery(state, *one) is False
+    assert _first(state, *one) is True
+    assert _first(state, *other) is True
+    assert _first(state, *one) is False
 
 
 def test_distinct_concurrent_deliveries_are_not_acknowledged_without_delivery(state, monkeypatch):
@@ -40,7 +44,7 @@ def test_distinct_concurrent_deliveries_are_not_acknowledged_without_delivery(st
 
     monkeypatch.setattr(state, "create", together)
     with ThreadPoolExecutor(2) as workers:
-        results = list(workers.map(lambda delivery: slots.first_delivery(state, *delivery), deliveries))
+        results = list(workers.map(lambda delivery: _first(state, *delivery), deliveries))
     assert results == [True, True]
 
 
@@ -52,7 +56,7 @@ def _marked(delivery):
 
 def test_a_delivery_is_kept_under_its_hashed_owner_and_id(state):
     event, delivery = pending(state, "one")
-    assert slots.first_delivery(state, event, delivery) is True
+    assert _first(state, event, delivery) is True
     assert state.get(_marked(delivery)).value == delivery.encode()
 
 
@@ -62,7 +66,7 @@ def test_a_delivery_key_holding_another_id_is_refused(state):
     event, delivery = pending(state, "one")
     state.create(_marked(delivery), b"B")
     with pytest.raises(StateConflict):
-        slots.first_delivery(state, event, delivery)
+        _first(state, event, delivery)
 
 
 @pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
@@ -70,7 +74,7 @@ def test_a_mark_in_the_pending_row_keeps_a_delivery_from_running_again(state):
     event, delivery = pending(state, "one")
     scheduler = Scheduler(state, machine="proof")
     scheduler.update(event["id"], lambda entry: entry["pending"].update(started=[delivery]))
-    assert slots.first_delivery(state, event, delivery) is False
+    assert _first(state, event, delivery) is False
     assert state.get(_marked(delivery)) is None
 
 

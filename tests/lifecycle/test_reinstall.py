@@ -510,7 +510,7 @@ def test_the_sweep_slot_detaches_one_subprocess_per_delivery(monkeypatch):
     reinstall.sweep(event, delivery, state)
     reinstall.sweep(event, delivery, state)
     started.assert_called_once()
-    assert first_delivery(state, event, delivery) is False
+    assert first_delivery(state, reinstall.UNIT, delivery, event) is False
     assert started.call_args.args == (["nice", "-n", "10", "/venv/bin/python", "-m", "scripts.reinstall_cli"],)
     kwargs = dict(started.call_args.kwargs)
     env = kwargs.pop("env")

@@ -182,7 +182,7 @@ def reconcile(home: Path) -> str:
 def tick(event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
     from scripts.scheduler.slots import first_delivery
 
-    if not first_delivery(state, event, delivery_id):
+    if not first_delivery(state, OWNER, delivery_id, event):
         return
     script = json.loads(event["payload"])["script"]
     limit = ["timeout", str(EVERY * 2)] if shutil.which("timeout") else []

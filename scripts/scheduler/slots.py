@@ -184,7 +184,7 @@ def restore(record: dict[str, Any]) -> Slot:
     return KINDS[kind](**fields)
 
 
-def first_delivery(state: "StateStore", event: dict[str, Any], delivery_id: str) -> bool:
+def first_delivery(state: "StateStore", owner: str, delivery_id: str, event: dict[str, Any]) -> bool:
     """Whether this delivery may start its effect. A mark in the schedule's own pending row counts, for a later release
     writes it there; this one still writes the key of its own that the release before it reads."""
     from scripts.events.bus import StateConflict
@@ -193,7 +193,7 @@ def first_delivery(state: "StateStore", event: dict[str, Any], delivery_id: str)
     entries = Scheduler(state, namespace=event["document"]).document()["entries"]
     if delivery_id in entries.get(event["id"], {}).get("pending", {}).get("started", []):
         return False
-    key = "delivered." + hashlib.sha256(json.dumps([event["owner"], delivery_id]).encode()).hexdigest()
+    key = "delivered." + hashlib.sha256(json.dumps([owner, delivery_id]).encode()).hexdigest()
     try:
         state.create(key, delivery_id.encode())
     except StateConflict:

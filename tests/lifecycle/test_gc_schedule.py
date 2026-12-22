@@ -208,7 +208,7 @@ def test_the_gc_slot_starts_one_detached_sweep_per_delivery(monkeypatch):
     timer.sweep(event, delivery, state)
     timer.sweep(event, delivery, state)
     started.assert_called_once()
-    assert first_delivery(state, event, delivery) is False
+    assert first_delivery(state, timer.UNIT, delivery, event) is False
     assert started.call_args.args == (
         ["nice", "-n", "10", "/venv/bin/python", "-m", "scripts.gc_cli", "gc", "--enforce"],
     )

@@ -109,7 +109,7 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
 def sweep(event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
     from scripts.scheduler.slots import first_delivery
 
-    if not first_delivery(state, event, delivery_id):
+    if not first_delivery(state, UNIT, delivery_id, event):
         return
     target = json.loads(event["payload"])
     limit = ["timeout", "3600"] if shutil.which("timeout") else []

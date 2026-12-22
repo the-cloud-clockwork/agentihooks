@@ -481,7 +481,7 @@ def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
         )
     ]
     assert len([key for key in redis.hkeys(state._current) if key.startswith("delivered.")]) == 1
-    assert first_delivery(state, event, delivery) is False
+    assert first_delivery(state, sync.OWNER, delivery, event) is False
     sync.tick(*pending(state, payload), state)
     assert len(started) == 2
 
