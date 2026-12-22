@@ -49,13 +49,14 @@ def test_bus_provisions_only_when_requested(monkeypatch: pytest.MonkeyPatch, pro
         state = bus.state("hub-github")
         assert bus.state("hub-github") is state
         if provision:
-            js.create_key_value.assert_awaited_once_with(bucket="hub-github", replicas=1, history=nats.KV_HISTORY)
-            js.key_value.assert_not_awaited()
-            assert state._kv is js.create_key_value.return_value
+            made = js.add_stream.await_args_list[3]
+            assert (made.args[0].name, made.args[0].max_msgs_per_subject) == ("KV_hub-github", nats.KV_HISTORY)
+            assert (made.args[0].allow_rollup_hdrs, made.kwargs) == (False, {"num_replicas": 1})
         else:
-            js.key_value.assert_awaited_once_with("hub-github")
-            js.create_key_value.assert_not_awaited()
-            assert state._kv is js.key_value.return_value
+            assert js.add_stream.await_count == 0
+        js.key_value.assert_awaited_once_with("hub-github")
+        js.create_key_value.assert_not_awaited()
+        assert state._kv is js.key_value.return_value
     finally:
         bus.close()
 
