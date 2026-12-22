@@ -442,8 +442,3 @@ def test_the_hub_pushes_every_account_of_its_record_and_names_who_confirmed(
     ]
     assert "names no signer here" in said.err
     assert pushed == ["SWARM", "MEMBERS", "WEBHOOK"]
-
-
-@pytest.mark.feature("nats-accounts-of-their-own")
-def test_the_controller_may_answer_a_request_from_another_account() -> None:
-    assert "_R_.>" in nats_grant.controller_claims()["pub"]["allow"]

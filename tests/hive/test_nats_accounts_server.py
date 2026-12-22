@@ -42,12 +42,15 @@ async def _work(client: Any, member: str, api: str) -> list[Any]:
 
 
 def _with_hub(cluster: Cluster, run: Callable[[], Awaitable[None]]) -> None:
-    """Run beside a hub that keeps the hive records and answers slot requests under the controller's own rights."""
+    """Run beside a hub that keeps the hive records and answers slot requests under the controller's own rights
+    and the one to answer a request from another account, which its users file entry gets with the layout."""
 
     async def act() -> None:
         signer = cluster.signer
         owner = await _connected(signer.url, _user_creds(signer.account, "owner"))
-        hub = await _connected(cluster.urls["three"], _signed(signer, "hub", nats_grant.controller_claims()))
+        claims = nats_grant.controller_claims()
+        claims["pub"]["allow"].append("_R_.>")
+        hub = await _connected(cluster.urls["three"], _signed(signer, "hub", claims))
         try:
             await owner.jetstream().add_stream(name="KV_hives", subjects=["$KV.hives.>"])
 

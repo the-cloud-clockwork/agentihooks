@@ -25,7 +25,6 @@
     "tests/hive/test_nats_layout.py::test_a_users_file_that_contradicts_its_accounts_is_refused",
     "tests/hive/test_nats_layout.py::test_a_signing_run_signs_users_into_their_accounts_and_keeps_the_layout_for_the_hub",
     "tests/hive/test_nats_layout.py::test_the_hub_pushes_every_account_of_its_record_and_names_who_confirmed",
-    "tests/hive/test_nats_layout.py::test_the_controller_may_answer_a_request_from_another_account",
     "tests/hive/test_nats_accounts_server.py::test_moved_and_unmoved_members_work_side_by_side_through_every_push",
     "tests/hive/test_nats_accounts_server.py::test_an_update_that_keeps_what_the_servers_hold_is_pushed",
     "tests/hive/test_nats_accounts_server.py::test_an_update_that_one_server_would_lose_a_subject_by_is_refused_by_name",

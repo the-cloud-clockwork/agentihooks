@@ -127,7 +127,6 @@ CONTROLLER_PUBLISH = (
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
     *record_names.service_publish(CONTROLLER_LOGINS),
     "_INBOX.>",
-    "_R_.>",
 )
 
 
