@@ -80,6 +80,8 @@ def fill(redis: Any) -> None:
         redis.sadd(store.key(shared), *everyone)
     addresses = {"eng-1@big", *(f"eng-{number}@sw" for number in range(ADDRESSES))}
     redis.sadd(store.key("open-indexed"), *addresses)
+    redis.sadd(store.key("indexed"), *addresses)
+    redis.set(store.key("delivered:built"), 1)
     redis.set(store.key("waiting:built"), 1)
     with redis.pipeline(transaction=False) as pipe:
         for address in addresses:
@@ -113,7 +115,7 @@ def measure(label: str, trips: Trips, act: Callable[[], Any], times: int = 15) -
         begun = time.perf_counter()
         act()
         took.append((time.perf_counter() - begun) * 1000)
-    return label, statistics.median(took), (trips.count - begun_at) / times
+    return f"{label} (slowest {max(took):.0f} ms)", statistics.median(took), (trips.count - begun_at) / times
 
 
 def paths(redis: Any, trips: Trips) -> list[tuple[str, float, float]]:
@@ -154,18 +156,20 @@ def test_the_inbox_paths_on_both_sides(redis: Any, records: Answering) -> None:
     notes.append(f"move {moved}, whole {time.perf_counter() - begun:.1f} s, {redis.dbsize()} keys on Redis")
     on_redis, on_nats = Trips(), Trips()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(redis_py.Redis, "execute_command", on_redis.around(redis_py.Redis.execute_command))
-        patch.setattr(
-            redis_py.client.Pipeline, "execute_command", on_redis.around(redis_py.client.Pipeline.execute_command)
-        )
-        patch.setattr(redis_py.client.Pipeline, "execute", on_redis.around(redis_py.client.Pipeline.execute))
+        pipeline = redis_py.client.Pipeline
+        for owner, name in (
+            (redis_py.Redis, "execute_command"),
+            (pipeline, "immediate_execute_command"),
+            (pipeline, "execute"),
+        ):
+            patch.setattr(owner, name, on_redis.around(getattr(owner, name)))
         before = paths(redis, on_redis)
     client = StoreClient(None, lambda: records)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(Answering, "_run", on_nats.around(Answering._run))
         after = paths(client, on_nats)
     lines = [
-        f"{label:38} redis {one:9.2f} ms {trips:7.1f} trips | nats {two:9.2f} ms {asked:7.1f} trips | x{two / max(one, 0.001):.1f}"
+        f"{label:58} redis {one:9.2f} ms {trips:7.1f} trips | nats {two:9.2f} ms {asked:7.1f} trips | x{two / max(one, 0.001):.1f}"
         for (label, one, trips), (_, two, asked) in zip(before, after)
     ]
     begun = time.perf_counter()
