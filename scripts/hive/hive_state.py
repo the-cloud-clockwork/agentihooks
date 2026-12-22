@@ -42,7 +42,8 @@ def _copy(bucket: str) -> StateStore:
 
 def _chosen(bucket: str, held: RedisStateStore) -> StateStore:
     if bucket in both_stores.buckets():
-        return both_stores.BothStores(bucket, held, partial(_copy, bucket), not on_redis(bucket))
+        leads = both_stores.nats_leads()
+        return both_stores.BothStores(bucket, held, partial(_copy, bucket), not on_redis(bucket), leads)
     return held if on_redis(bucket) else _bus(bucket)
 
 

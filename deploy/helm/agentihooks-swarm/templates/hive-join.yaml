@@ -84,6 +84,10 @@ spec:
             - name: AGENTIHOOKS_HIVE_WRITE_BOTH
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.hiveWriteLead }}
+            - name: AGENTIHOOKS_HIVE_WRITE_LEAD
+              value: {{ . | quote }}
+            {{- end }}
             {{- if $join.redisSecret.name }}
             - name: AGENTIHOOKS_SWARM_REDIS_URL
               valueFrom:
