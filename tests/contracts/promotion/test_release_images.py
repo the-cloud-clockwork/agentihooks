@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried
 from tests.test_ci_hosted_lanes import _resolve
 
 pytestmark = pytest.mark.unit
@@ -21,7 +22,7 @@ SEEDED = {"2.1.6": "d6", "release": "d6", "sha-aaa": "d7", "sha-bbb": "d8"}
 
 
 def _load(name):
-    return yaml.safe_load((WORKFLOWS / name).read_text())
+    return carried(yaml.safe_load((WORKFLOWS / name).read_text()))
 
 
 def _step(job, name):

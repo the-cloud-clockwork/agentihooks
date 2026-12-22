@@ -1,0 +1,66 @@
+name: Carried job worker-resources/measure
+description: The steps of worker-resources.yml/measure that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      run: |
+        {
+          echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/.playwright"
+          echo "SV2_FAKE_CREDENTIAL=fixture-not-a-credential-4b1f"
+          echo "EVIDENCE=$GITHUB_WORKSPACE/worker-resources"
+        } >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+        enable-cache: false
+    - name: Install dependencies
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+    - name: Install the browser the browser workload drives
+      uses: ./.github/actions/browser-cache
+    - name: Measure the worker resource suite
+      shell: bash -e {0}
+      run: |
+        source="Worker resources run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT} at ${GITHUB_SHA}"
+        python -m scripts.swarm_v2.resource_bench run --suite tests/performance/swarm_v2/workloads/suite.json \
+          --root "$RUNNER_TEMP/worker-resources" --generation "$((GITHUB_RUN_NUMBER * 10))" \
+          --source "$source" --output "$EVIDENCE/measurements.json"
+        python -m scripts.swarm_v2.resource_bench run --suite tests/performance/swarm_v2/workloads/suite.json \
+          --root "$RUNNER_TEMP/worker-resources" --generation "$((GITHUB_RUN_NUMBER * 10 + 1))" \
+          --source "$source, independent repeat" --output "$EVIDENCE/repeat.json"
+        python -m scripts.swarm_v2.resource_bench run --suite tests/performance/swarm_v2/workloads/suite-update.json \
+          --root "$RUNNER_TEMP/worker-resources" --generation "$((GITHUB_RUN_NUMBER * 10 + 2))" \
+          --source "$source" --output "$EVIDENCE/update.json"
+    - name: Derive profiles against the recorded Anton nodes
+      shell: bash -e {0}
+      run: |
+        python -m scripts.swarm_v2.resource_bench derive --measurements "$EVIDENCE/measurements.json" \
+          --nodes tests/fixtures/swarm_v2/worker-resources/nodes.json \
+          --output "$EVIDENCE/report.json" --markdown "$EVIDENCE/report.md"
+        cat "$EVIDENCE/report.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: Refuse to publish a record holding the fake credential
+      shell: bash -e {0}
+      run: |
+        test -s "$EVIDENCE/measurements.json"
+        found=0
+        grep -rlq "$SV2_FAKE_CREDENTIAL" "$EVIDENCE" || found=$?
+        test "$found" -eq 1
+    - if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: worker-resources
+        path: ${{ env.EVIDENCE }}
+        retention-days: 7

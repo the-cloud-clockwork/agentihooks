@@ -1,0 +1,38 @@
+name: Carried job chaos/restore
+description: The steps of chaos.yml/restore that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+        enable-cache: false
+    - name: Install dependencies
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+    - name: Install the pinned nats server
+      uses: ./.github/actions/nats-server
+    - name: Capture, wipe, restore and reconcile JetStream under load
+      shell: bash -e {0}
+      env:
+        PYTHONUNBUFFERED: '1'
+      run: python -m tests.chaos.restore --folder "$RUNNER_TEMP/restore"
+    - name: Retain every journal and the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: restore
+        path: ${{ runner.temp }}/restore
+        if-no-files-found: error
+        retention-days: 7
