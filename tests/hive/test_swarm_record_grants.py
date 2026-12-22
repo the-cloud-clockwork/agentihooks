@@ -147,6 +147,7 @@ def test_a_service_uses_both_buckets_through_the_record_client_on_a_real_server(
             backend="nats",
             url=signer.url,
             credentials=_signed(signer, service, {**nats_grant.user_claims(), **claims()}),
+            provision=False,
         )
     )
     try:
