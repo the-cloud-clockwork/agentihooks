@@ -928,9 +928,13 @@ def _feature_branch(path: Path) -> bool:
     """Whether *path* sits in a git checkout on a branch other than main, master, dev or origin's HEAD."""
     directory = next(p for p in (path, *path.parents) if p.is_dir())
     branch = _git_out(directory, "symbolic-ref", "--short", "HEAD")
+    return bool(branch) and branch not in _default_branches(directory)
+
+
+def _default_branches(directory: Path) -> frozenset[str]:
     origin_head = _git_out(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    defaults = _DEFAULT_BRANCHES | {os.environ.get("WT_BASE_BRANCH"), origin_head.removeprefix("origin/")}
-    return bool(branch) and branch not in defaults
+    named = {os.environ.get("WT_BASE_BRANCH") or "", origin_head.removeprefix("origin/")}
+    return _DEFAULT_BRANCHES | (named - {""})
 
 
 def _live_dirs() -> list[Path]:
@@ -1119,7 +1123,13 @@ def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
     if name == "Bash":
         command = _CAT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), str(tool_input.get("command")))
         plain = _UNQUOTE.sub(lambda m: m.group(1) or "", command)
-        if not any(_NEAR_CONDITIONS.search(text) or _touches_conditions(text) for text in (command, plain)):
+        named = any(_NEAR_CONDITIONS.search(text) or _touches_conditions(text) for text in (command, plain))
+        if "push" in command:
+            from hooks.context import condition_push
+
+            if condition_push.lands(command, cwd, _default_branches, named):
+                return True
+        if not named:
             return False
         return not _read_only_shell(command, cwd) and not _staged_command(command, cwd)
     return False

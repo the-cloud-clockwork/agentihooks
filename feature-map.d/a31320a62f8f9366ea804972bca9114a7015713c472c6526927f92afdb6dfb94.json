@@ -1,0 +1,14 @@
+{
+  "id": "condition-push-needs-the-operators-words",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The conditions gate treats a git push that lands a condition file on dev, main, master, the base branch or origin's HEAD as a live write: it needs the operator's words. A file committed by the same command counts, and so does a push whose changes cannot be read. A push with no condition file and a push to a feature branch pass.",
+  "seam": "hooks.context.conditions.write_guard on a Bash call and hooks.context.condition_push.lands",
+  "tests": [
+    "tests/hooks/test_condition_push.py::test_a_push_of_a_condition_file_to_dev_needs_the_operators_words",
+    "tests/hooks/test_condition_push.py::test_a_condition_file_committed_in_the_command_that_pushes_it_is_refused",
+    "tests/hooks/test_condition_push.py::test_a_push_to_dev_whose_changes_cannot_be_read_is_refused",
+    "tests/hooks/test_condition_push.py::test_a_push_to_dev_with_no_condition_file_is_untouched",
+    "tests/hooks/test_condition_push.py::test_a_condition_file_still_reaches_its_own_branch"
+  ]
+}
