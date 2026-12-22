@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import apply_wait, claim_hold, fleet_red, freeze, readiness, release_wait
+from scripts.swarm import apply_wait, change_class, claim_hold, fleet_red, freeze, readiness, release_wait
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -171,9 +171,11 @@ class Narrow:
         return {"overview": overview, "tasks": list(rows.values()), "phases": [phase] if phase else []}
 
     def _snapshot(self, slug: str, rows: dict[str, Any]) -> readiness.Snapshot:
+        """The rows as the local checks judge them, marked trimmed so the feature hold, which needs the task's phase,
+        is left to the ledger's claim gate."""
         store = self._store()
         config = store.config(slug)
-        doc = {"tasks": list(rows.values()), "phases": [], "freezes": []}
+        doc = {"tasks": list(rows.values()), "phases": [], "freezes": [], change_class.TRIMMED: True}
         fix = freeze.fix_phase(config)
         return readiness.Snapshot(
             slug, rows, doc, {}, fix, self._claims(store, slug), self._admitting(store, slug, config, rows)
