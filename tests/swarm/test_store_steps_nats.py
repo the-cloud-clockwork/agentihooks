@@ -80,7 +80,8 @@ def test_a_dump_reads_every_kind_of_key_the_same(clients: tuple[Any, Any]) -> No
         client.zadd("zset", {"m": 1.5, "n": 2})
         client.xadd("stream", {"f": "v"})
     asked: dict[str, list[str]] = {"set": ["x", "absent", "z"], "nothing": ["x"], "unasked": []}
-    groups = [(list(KEYS), asked)]
+    names: list[str] = [*KEYS]
+    groups = [(names, asked)]
     (redis, held), (records, held_there) = (store_module._dump(client, groups) for client in clients)
     ends = [{key: row.pop("ttl_ms") for key, row in dumped.items()} for dumped in (redis, records)]
     assert list(redis) == list(KEYS[:5])
