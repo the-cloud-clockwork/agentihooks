@@ -18,6 +18,7 @@ pytestmark = pytest.mark.unit
 
 RECORDS, LOGINS = hive_state.RECORDS, hive_state.CREDENTIALS
 MEMBER, GONE = "0123456789abcdef", "f" * 16
+PUBLIC = "rediss://hive.example:6380/0"
 
 
 @pytest.fixture
@@ -69,6 +70,20 @@ def _same(redis: Any, target: state_copy.NatsTarget, bucket: str) -> bool:
 class Down:
     def get(self, key: str) -> Any:
         raise BusTimeout
+
+
+class DownFor:
+    def __init__(self, working: Any, *families: str) -> None:
+        self.working = working
+        self.families = families
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.working, name)
+
+    def get(self, key: str) -> Any:
+        if key.partition(".")[0] in self.families:
+            raise BusTimeout
+        return self.working.get(key)
 
 
 @pytest.mark.feature("hive-both-stores")
@@ -165,33 +180,103 @@ def test_a_login_write_nats_missed_is_raised_only_while_readers_look_it_up_there
 
 
 @pytest.mark.feature("hive-both-stores")
+@pytest.mark.parametrize("accessor", ["", "accessor"])
 @pytest.mark.parametrize("readers", ["", LOGINS])
 def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_a_second_run_finishes_it(
-    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
+    redis: Any,
+    copies: dict[str, Any],
+    target: state_copy.NatsTarget,
+    monkeypatch: pytest.MonkeyPatch,
+    readers: str,
+    accessor: str,
 ) -> None:
-    ledger = _member(redis, MEMBER, "credential")
-    working = copies[LOGINS]
-    dropped: list[str] = []
+    grant = auth.mint(redis, "box", PUBLIC, accessor)
+    member, credential = grant["id"], grant["ledger_credential"]
+    working, ended = copies[LOGINS], list[str]()
+    users: list[list[str]] = []
 
-    def drop(_: Any, user: str) -> None:
-        dropped.append(user)
+    class Asked(Down):
+        def get(self, key: str) -> Any:
+            users.append(redis.acl_users())
+            return super().get(key)
 
-    monkeypatch.setattr(auth.redis_acl, "drop", drop)
-    monkeypatch.setattr(auth.redis_acl, "save", lambda *_: None)
+    def end(_: object, held: str) -> None:
+        ended.append(held)
+
+    monkeypatch.setattr(auth.openbao_kv, "revoke_accessor", end)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
-    monkeypatch.setitem(copies, LOGINS, Down())
+    monkeypatch.setitem(copies, LOGINS, Asked())
+    bao: Any = object()
 
-    with pytest.raises(auth.HiveError, match=f"revoking {MEMBER} is incomplete"):
-        auth.revoke(redis, MEMBER)
-    assert dropped == [f"hive-{MEMBER}"]
-    assert working.get(ledger).value == json.dumps(MEMBER).encode()
+    with pytest.raises(auth.HiveError, match=f"revoking {member} is incomplete"):
+        auth.revoke(redis, member, bao)
+    assert users == [["default"]]
 
     monkeypatch.setitem(copies, LOGINS, working)
     assert not _same(redis, target, LOGINS)
-    auth.revoke(redis, MEMBER)
-    assert working.get(ledger).value == b""
-    assert auth.ledger_member(redis, "credential") is None
+    with pytest.raises(auth.HiveError, match="the ledger credential belongs to no hive member"):
+        auth.refresh(redis, credential, PUBLIC)
+    assert redis.acl_users() == ["default"]
+
+    auth.revoke(redis, member, bao)
+    assert auth.ledger_member(redis, credential) is None
     assert _same(redis, target, LOGINS)
+    assert ended == [accessor] * bool(accessor)
+
+
+@pytest.mark.feature("hive-both-stores")
+@pytest.mark.parametrize("readers", ["", LOGINS])
+def test_a_revocation_that_only_missed_the_member_record_is_incomplete_until_a_second_run(
+    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
+) -> None:
+    member = auth.mint(redis, "box", PUBLIC)["id"]
+    working = copies[LOGINS]
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
+    monkeypatch.setitem(copies, LOGINS, DownFor(working, "member"))
+
+    for _ in range(2):
+        with pytest.raises(auth.HiveError, match=f"revoking {member} is incomplete"):
+            auth.revoke(redis, member)
+    monkeypatch.setitem(copies, LOGINS, working)
+    assert not _same(redis, target, LOGINS)
+
+    auth.revoke(redis, member)
+    assert _same(redis, target, LOGINS)
+    with pytest.raises(auth.HiveError, match=f"no hive member {member}"):
+        auth.revoke(redis, member)
+
+
+@pytest.mark.feature("hive-both-stores")
+@pytest.mark.parametrize("readers", ["", LOGINS])
+def test_a_service_login_is_handed_out_when_nats_goes_away_after_the_login_landed(
+    redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
+) -> None:
+    auth.issue_service(redis, "ledger-0")
+    store = hive_state.credentials(redis, auth.PREFIX)
+    lapsed = auth._service_key("ledger-0")  # pyright: ignore[reportPrivateUsage]
+    hive_state.amend(store, lapsed, lambda held: {**held, "expires": 1})
+    working, kept = copies[LOGINS], auth._service_key("ledger-1")  # pyright: ignore[reportPrivateUsage]
+
+    class Dying:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(working, name)
+
+        def get(self, key: str) -> Any:
+            if key != kept:
+                raise BusTimeout
+            return working.get(key)
+
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
+    monkeypatch.setitem(copies, LOGINS, Dying())
+
+    credential = auth.issue_service(redis, "ledger-1")
+
+    assert auth.controller(redis, credential)
+    monkeypatch.setitem(copies, LOGINS, working)
+    assert not _same(redis, target, LOGINS)
+    both_stores.fill(redis, LOGINS, target.entries(LOGINS) or {}, working, True)
+    assert _same(redis, target, LOGINS)
+    assert auth.controller(redis, credential)
 
 
 @pytest.mark.feature("hive-both-stores")
@@ -208,6 +293,10 @@ def test_a_write_decides_from_redis_even_when_nats_holds_an_older_login(
     monkeypatch.setattr(auth.redis_acl, "save", lambda *_: None)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
 
+    auth.settle_masters(redis, {auth.MASTERS_ENV: MEMBER})
+    listed = copies[LOGINS].get(auth.MASTERS)
+    copies[LOGINS].update(auth.MASTERS, b"[]", listed.revision)
+    assert auth.masters(redis) == {MEMBER}
     token = auth.issue_agent(redis, MEMBER, "rig", "ci")
     assert auth.agent_member(redis, token, "rig", "ci") == MEMBER
     auth.revoke(redis, MEMBER)

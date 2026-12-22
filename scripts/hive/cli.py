@@ -252,8 +252,10 @@ def _retire(args: argparse.Namespace) -> str:
 
         unlisted = _unlist(args.id)
         redis, signer = redis_client(), _signer()
-        bus = [nats_grant.revoke(redis, signer, args.id)] if signer is not None else []
-        _revoke_member(redis, args.id)
+        try:
+            bus = [nats_grant.revoke(redis, signer, args.id)] if signer is not None else []
+        finally:
+            _revoke_member(redis, args.id)
         return "\n".join([*unlisted, *bus, f"revoked {args.id}"])
     if args.command == "drain":
         return _drain(args.wait)

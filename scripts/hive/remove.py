@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from scripts import openbao_kv
 from scripts.hive import (
     auth,
+    both_stores,
     create,
     create_github,
     create_render,
@@ -383,7 +384,14 @@ def revoke(
     if dry_run:
         bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
         return [*bus, f"would revoke member {hive} and its Redis user"]
-    bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
+    try:
+        bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
+    except (auth.HiveError, *both_stores.failures()) as error:
+        auth.revoke(redis, hive, bao)
+        raise auth.HiveError(
+            f"revoked member {hive} and its Redis user, but NATS did not take the end of its bus credential "
+            f"({type(error).__name__}); agentihooks hive revoke {hive} sends it again"
+        ) from error
     auth.revoke(redis, hive, bao)
     return [*bus, f"revoked member {hive} and its Redis user"]
 
