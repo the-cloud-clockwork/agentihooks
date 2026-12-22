@@ -126,7 +126,8 @@ def test_a_reservation_among_rows_that_heartbeats_keep_writing(url: str, direct:
                 writer.start()
             wrong, begun = collections.Counter[str](), time.monotonic()
             held = iter(range(10**6))
-            took = timed(lambda: slots.reserve("s", f"new-{listed}-{every_s}-{next(held)}", 10**6, 300_000), 10, wrong)
+            fresh = f"new-{direct}-{listed}-{every_s}"
+            took = timed(lambda: slots.reserve("s", f"{fresh}-{next(held)}", 10**6, 300_000), 30, wrong)
             rate = written[0] / (time.monotonic() - begun)
             stop.set()
             if every_s:
