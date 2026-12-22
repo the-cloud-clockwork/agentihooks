@@ -84,6 +84,22 @@ def test_a_state_admin_writes_every_record_and_the_gate() -> None:
 
 
 @pytest.mark.feature("swarm-record-grants")
+def test_only_a_state_admin_and_the_hive_endpoint_reach_the_login_records() -> None:
+    logins = "swarm-login-records"
+    reads = {
+        f"$JS.API.{verb}.KV_{logins}" for verb in ("STREAM.INFO", "STREAM.MSG.GET", "DIRECT.GET", "CONSUMER.CREATE")
+    }
+    for master in (False, True):
+        hive = nats_grant.member_claims("user", ("rig",), member="m1", master=master)
+        assert logins not in json.dumps(hive)
+    admin = nats_grant.member_claims("user", ("rig",), member="m1", state_admin=True)
+    for claims in (admin, nats_grant.hive_join_claims("user")):
+        allow = claims["pub"]["allow"]
+        assert reads <= set(allow)
+        assert _writes(allow, f"$KV.{logins}.k.{record_names.token(auth.PREFIX)}.nats-revoked")
+
+
+@pytest.mark.feature("swarm-record-grants")
 def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(signer: nats_grant.Signer) -> None:
     import nats as nats_client
 

@@ -23,7 +23,7 @@
     "tests/hive/test_state_bus_grants.py::test_a_render_for_no_one_hive_carries_no_fleet_grant",
     "tests/hive/test_state_bus_grants.py::test_a_master_member_writes_the_fleet_families_but_not_credentials",
     "tests/hive/test_state_bus_grants.py::test_a_state_admin_member_writes_every_fleet_bucket_with_credentials",
-    "tests/hive/test_state_bus_grants.py::test_hive_join_claims_cover_only_its_two_buckets_and_may_page_them",
+    "tests/hive/test_state_bus_grants.py::test_hive_join_claims_cover_only_its_buckets_and_may_page_the_two_of_the_hives",
     "tests/hive/test_state_bus_grants.py::test_hive_join_binds_its_own_user_only_when_a_hive_bucket_is_listed",
     "tests/hive/test_state_bus_grants.py::test_the_grant_handed_out_carries_the_state_bus_buckets",
     "tests/hive/test_state_bus_grants.py::test_a_refresh_mints_master_and_state_admin_grants_from_the_deployment",
