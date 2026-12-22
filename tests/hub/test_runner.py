@@ -568,22 +568,26 @@ def test_a_refused_ledger_credential_leaves_a_line_and_the_detached_loop_goes_on
     from scripts.swarm_ledger.ledger import Unauthenticated
 
     monkeypatch.setattr(runner, "IDLE_S", 0.001)
-    refusals, polled = iter([Unauthenticated("unauthenticated: expired")]), threading.Event()
+    swept = threading.Semaphore(0)
 
-    def poll(_: Callable[[], bool]) -> None:
-        if refusal := next(refusals, None):
-            raise refusal
-        polled.set()
+    def refused(_: Callable[[], bool]) -> None:
+        raise Unauthenticated("unauthenticated: expired")
 
-    reconciler = registry.Reactor(
-        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=poll
-    )
-    hosted = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    def sweep(_: Callable[[], bool]) -> None:
+        swept.release()
+
+    detached = [
+        registry.Reactor(name, f"swarm.*.{name}.requested", lambda _: None, singleton=True, poll=poll)
+        for name, poll in (("reconciler", refused), ("record-sweep", sweep))
+    ]
+    hosted = runner.HubRunner(bus, registry.Registry(detached=detached), "a", clock=Clock(), lease_ttl_ms=100)
     try:
-        reported = hosted.run_once(timeout_ms=0).get("reconciler", [])
-        assert polled.wait(10)
-        reported += hosted.run_once(timeout_ms=0).get("reconciler", [])
-        assert reported == ["failed"]
+        reported = hosted.run_once(timeout_ms=0)
+        assert swept.acquire(timeout=10) and swept.acquire(timeout=10)
+        for name, outcomes in hosted.run_once(timeout_ms=0).items():
+            reported.setdefault(name, []).extend(outcomes)
+        assert {*reported["reconciler"]} == {"failed"}
+        assert "failed" not in reported.get("record-sweep", [])
     finally:
         hosted.stop()
     assert "unauthenticated: expired" in capsys.readouterr().err
