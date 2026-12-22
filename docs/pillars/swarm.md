@@ -45,8 +45,8 @@ at most with the master (`--agents 2` to `--agents 5`). Every
 agent, the master included, gets an equal column. Outside herdr, or with its server down, `quick up` refuses and
 says why. An engineer whose agent exits back to a bare shell within 20 seconds of its launch, such as a seat with no
 account free, fails `quick up`, which names it and leaves it pending for the next round. Without an authentication
-option, an engineer starts on a routed account. Where no account is registered for its agent, it starts on the
-ordinary login; where one is, a quick seat never falls back to bare Claude, the router reads the operator's token block even
+option, an engineer starts on a routed account. Where no account is registered, a seat starts on the ordinary login of
+its agent; where one is, a quick seat never falls back to bare Claude, the router reads the operator's token block even
 when the shell left in a reused pane never loaded it, and a launch whose agent was not routed fails and leaves the
 seat pending instead of ready.
 

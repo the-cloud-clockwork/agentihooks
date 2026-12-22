@@ -271,7 +271,7 @@ def test_the_hourly_safety_round_runs_the_quick_tick(monkeypatch, tmp_path):
 def test_the_launch_lands_in_the_seat_pane_with_the_quick_variables(tmp_path):
     swarm = _swarm(tmp_path)
     seat = swarm.seats[1]
-    argv = launch.argv(swarm, seat, tmp_path / "opening.md", {"AH_CX_TOKEN_alpha": "unused"})
+    argv = launch.argv(swarm, seat, tmp_path / "opening.md", {})
     expected = "--host herdr --pane w1:p2 --name quick-abc-eng-1 --agent codex --dir /work --prompt-file"
     assert argv == [*expected.split(), str(tmp_path / "opening.md"), "--routed-only"]
     env = launch.environ({"PATH": "/bin", "AGENTIHOOKS_SWARM": "x"}, tmp_path, swarm, seat)
@@ -295,11 +295,10 @@ def test_saved_native_authentication_reaches_the_launcher(
     seat = registry.Seat(2, "eng-1", "w1:p2", harness, "quick-proof-eng-1", auth=mode, account=account)
     swarm = registry.Swarm("quick-proof", str(tmp_path), (seat,))
     prompt = tmp_path / "prompt.md"
-    own = {"AH_CC_TOKEN_alpha" if harness == "claude" else "AH_CX_TOKEN_alpha": "unused"}
-    other = {"AH_CX_TOKEN_alpha" if harness == "claude" else "AH_CC_TOKEN_alpha": "unused"}
-    without = launch.argv(swarm, seat, prompt, other)
-    assert without[-len(tail) :] == tail if mode != "routed" else without[-2:] == ["--prompt-file", str(prompt)]
-    assert launch.argv(swarm, seat, prompt, own) == [
+    without = launch.argv(swarm, seat, prompt, {"AH_CX_TOKEN_alpha": "unused"})
+    ordinary = (harness, mode) == ("claude", "routed")
+    assert without[without.index(str(prompt)) + 1 :] == ([] if ordinary else tail)
+    assert launch.argv(swarm, seat, prompt, {"AH_CC_TOKEN_alpha": "unused"}) == [
         "--host",
         "herdr",
         "--pane",

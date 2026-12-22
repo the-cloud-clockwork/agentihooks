@@ -2,7 +2,7 @@
   "id": "quick-seat-without-a-registered-account",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "A routed quick seat, the master's included, insists on a routed account only where one is registered for its agent; where none is, it starts on the ordinary login and the start counts.",
+  "behaviour": "A routed Claude quick seat, the master's included, insists on a routed account only where one is registered; where none is, it starts on the ordinary login and the start counts.",
   "seam": "scripts.quick.launch.argv through scripts.quick.cli handoff and relaunch",
   "tests": [
     "tests/quick/test_no_redis.py::test_a_routed_seat_insists_on_an_account_only_where_one_is_registered"

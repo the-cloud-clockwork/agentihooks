@@ -157,6 +157,8 @@ this, in this order, which is the one the first read hook accepts:
 - Where no account is registered, a seat starts on the ordinary login of its
   agent. Without a cron table `quick up` starts the swarm without the hourly
   round and says so.
+- `agentihooks quick handoff` does not check whether an account has room. A
+  successor that finds none is tried again like any other failed start.
 
 ## Enforcing the merge request discipline
 
