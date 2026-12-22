@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
-from hooks.context import keep_going
+from hooks.context import keep_going, master_coding
 from hooks.context.context_usage import left_pct, used_tokens
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
@@ -49,6 +49,7 @@ _ORDERED = (
     "off now, whatever the size of this session. Write a handoff document "
 )
 WINDOW_LEFT_PCT = 5
+DEFAULT_LIMIT = 600
 _QUICK_INSTRUCTIONS = (
     "in Handoff v2 form: the line # Handoff v2, then ## Intent, ## Done, ## Stopped at, ## Decisions and promises, "
     "## Next and ## Read first, each once and in that order, None under a heading with nothing to say, and "
@@ -170,6 +171,10 @@ def pinned_slug(environ: Mapping[str, str], session_id: str) -> str:
 def _limit(session_id: str) -> int:
     pinned: dict[str, Any] = _pinned_swarm(session_id)
     return pinned.get("compact_limit") or COMPACT_LIMIT
+
+
+def _usual_limit() -> int:
+    return max(COMPACT_LIMIT, DEFAULT_LIMIT)
 
 
 def over_limit(session_id: str, environ=None) -> str | None:
@@ -340,6 +345,27 @@ def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:
     return args[:2] == [slug, "handoff"] and (len(args) == 3 or (len(args) == 5 and args[3] == "--recap"))
 
 
+def _raises_limit(command: str, slug: str, session_id: str) -> bool:
+    """Whether a master runs exactly the command that brings its swarm's limit back up, never above the usual one."""
+    tokens = _single_command(command) or []
+    if len(tokens) != 5 or os.path.basename(tokens[0]) != "agentihooks" or tokens[1:4] != ["swarm", slug, "set"]:
+        return False
+    key, _, value = tokens[4].partition("=")
+    if key != "compact-limit" or not (value.isascii() and value.isdigit()):
+        return False
+    asked = int(value) or COMPACT_LIMIT
+    return _limit(session_id) < asked <= _usual_limit() and master_coding.is_master(session_id)
+
+
+def _raise_hint(slug: str, session_id: str) -> str:
+    if _limit(session_id) >= _usual_limit() or not master_coding.is_master(session_id):
+        return ""
+    return (
+        f" If the swarm's limit was set too low by mistake, `agentihooks swarm {slug} set "
+        f"compact-limit={_usual_limit()}` as one command raises it back and ends this block."
+    )
+
+
 def gate(
     tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str] | None = None
 ) -> str | None:
@@ -354,10 +380,13 @@ def gate(
         return None
     command = str(tool_input.get("command") or "")
     expert = _expert(env)
+    if tool_name == "Bash" and _raises_limit(command, slug, session_id):
+        return None
     if tool_name == "Bash" and _allowed_command(command, slug, expert):
         return _handoff_refusal(command, slug, env)
     told = _HEAD + _EXPERT_INSTRUCTIONS + _EXPERT_ALLOWED if expert else _DIRECTIVE + _ALLOWED
-    return "BLOCKED: " + told.format(used=used // 1000, limit=_gate_limit(_limit(session_id)), slug=slug)
+    refusal = told.format(used=used // 1000, limit=_gate_limit(_limit(session_id)), slug=slug)
+    return "BLOCKED: " + refusal + _raise_hint(slug, session_id)
 
 
 def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str]) -> str | None:

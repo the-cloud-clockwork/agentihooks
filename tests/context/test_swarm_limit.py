@@ -94,6 +94,65 @@ def test_the_last_limit_read_holds_while_redis_is_gone(store: RedisStore, monkey
     assert "650k limit" in refusal("high")
 
 
+def test_a_quick_or_removed_swarm_keeps_its_limit_and_raises_nothing(store: RedisStore) -> None:
+    size(650, "gone")
+    assert not swarm_heartbeat.follow_limit("gone", env("gone"), store.redis)
+    assert "650k limit" in refusal("gone")
+
+
+@pytest.mark.feature("swarm-compact-limit-per-swarm")
+def test_a_blocked_master_may_only_raise_the_limit_of_its_own_swarm_back(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "low")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
+    size(400, "low")
+    swarm_heartbeat.follow_limit("low", env("low"), store.redis)
+
+    def passes(command: str) -> bool:
+        return context_recycle.gate("Bash", {"command": command}, "low", env("low")) is None
+
+    assert "`agentihooks swarm low set compact-limit=600`" in refusal("low")
+    for value in ("301", "600", "0"):
+        assert passes(f"agentihooks swarm low set compact-limit={value}")
+    for command in (
+        "agentihooks swarm low set compact-limit=300",
+        "agentihooks swarm low set compact-limit=200",
+        "agentihooks swarm low set compact-limit=601",
+        "agentihooks swarm low set compact-limit=high",
+        "agentihooks swarm low set max-agents=600",
+        "agentihooks swarm low set compact-limit=600 max-agents=9",
+        "agentihooks swarm high set compact-limit=600",
+        "agentihooks swarm low set compact-limit=600 && git push",
+        "other swarm low set compact-limit=600",
+    ):
+        assert not passes(command), command
+    store.update("low", compact_limit=600)
+    swarm_heartbeat.follow_limit("low", env("low"), store.redis)
+    assert refusal("low") == ""
+
+
+def test_at_the_usual_limit_a_blocked_master_cannot_raise_it_and_no_other_seat_ever_can(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = {"command": "agentihooks swarm {} set compact-limit={}"}
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "none")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
+    size(650, "none")
+    swarm_heartbeat.follow_limit("none", env("none"), store.redis)
+    for value in (0, 600, 900):
+        raised = {"command": command["command"].format("none", value)}
+        assert "BLOCKED" in (context_recycle.gate("Bash", raised, "none", env("none")) or "")
+    assert "set too low" not in refusal("none")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "low")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
+    size(400, "low")
+    swarm_heartbeat.follow_limit("low", env("low"), store.redis)
+    raised = {"command": command["command"].format("low", 600)}
+    assert "BLOCKED" in (context_recycle.gate("Bash", raised, "low", env("low")) or "")
+    assert "set too low" not in refusal("low")
+
+
 def test_a_session_of_no_swarm_reads_no_setting(store: RedisStore) -> None:
     size(700, "alone")
     assert not swarm_heartbeat.follow_limit("alone", {}, Mock(side_effect=AssertionError))
