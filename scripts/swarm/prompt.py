@@ -345,7 +345,7 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         *priming_lines(task),
         "",
         "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev on green "
-        "branch checks, in agentihooks and agentihooks-bundle with no pull request, and a decision the mission leaves open goes to the master, never "
+        "branch checks as the worktrees rule says, and a decision the mission leaves open goes to the master, never "
         f'to the operator: agentihooks msg send {MASTER}@{slug} "<plain words>".',
         f"Your stop is refused while your lineage runs. While you wait on something, declare it: {me} wait --on "
         f'checks <url>, {me} wait --on merge <url>, {me} wait --on reply <id>, or {me} wait 30 --reason "<what>".',
