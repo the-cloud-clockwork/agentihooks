@@ -1,0 +1,11 @@
+{
+  "id": "fable-failed-probe-reading",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fable-limit",
+  "behaviour": "A failed Fable probe retains the exhausted model week and reset and the usable general week, caches the refusal and displays zero Fable left rather than ERROR. Unrelated failures remain errors.",
+  "seam": "probe_credential through collect_results and render_table",
+  "tests": [
+    "tests/test_fable_probe_refusal.py::test_failed_fable_probe_retains_both_weeks_and_caches_the_refusal",
+    "tests/test_fable_probe_refusal.py::test_unrelated_failed_probe_still_reports_error"
+  ]
+}
