@@ -1,0 +1,13 @@
+{
+  "id": "task-completion-check",
+  "origin": "inventory",
+  "behaviour": "A swarm names one task list with the task-list setting, headings of a Google Doc or its own ledger. Every 30 minutes, paused or not, a code owned seat cron has the front door's slave, or the master while no slave is seated, start the read only task-completion-reviewer sub agent on that list, compare its report with the last one and poke the master with what is missing. The reviewer looks for the proof of each task itself and takes no note or word as proof. Setting the list puts the cron at once; a swarm without a list gets no cron and one poke that says so, and a value that names no document headings or ledger is refused.",
+  "seam": "scripts.swarm.seat_crons.ensure, scripts.swarm.task_list.setting, scripts.swarm.cli.cmd_set, profiles/package/agents/task-completion-reviewer.md",
+  "tests": [
+    "tests/swarm/test_task_completion.py::test_the_reviewer_ships_read_only_and_takes_no_word_as_proof",
+    "tests/swarm/test_task_completion.py::test_a_paused_swarm_with_a_list_checks_it_every_half_hour_and_the_master_gets_it_without_a_slave",
+    "tests/swarm/test_task_completion.py::test_a_swarm_without_a_list_gets_one_poke_and_no_cron_until_its_list_is_named_and_removed",
+    "tests/swarm/test_task_completion.py::test_the_set_command_stores_the_list_and_puts_the_cron_at_once",
+    "tests/swarm/test_task_completion.py::test_a_list_that_names_no_document_headings_or_ledger_is_refused"
+  ]
+}

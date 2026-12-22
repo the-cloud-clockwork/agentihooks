@@ -121,6 +121,7 @@ from scripts.swarm import (
     stack,
     stages,
     take_master,
+    task_list,
     templates,
     tick_heartbeat,
     tick_master,
@@ -285,6 +286,7 @@ CONFIG_KEYS = {
     PLACEMENT_NODES: "placement_nodes",
     "master-hives": "master_hives",
     **slave_seats.SETTINGS,
+    task_list.KEY: "task_list",
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -1356,6 +1358,8 @@ def config_value(key: str, value: str) -> str | bool | int | float:
         return on_off(value)
     if key in slave_seats.SETTINGS:
         return slave_seats.setting(key, value)
+    if key == task_list.KEY:
+        return task_list.setting(value)
     if key == PLACEMENT_NODES:
         if not (value.isascii() and value.isdigit()):
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
@@ -1461,6 +1465,8 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
+    if "task_list" in changes:
+        seat_crons.on_start(store, args.slug)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
     master = affinity.order(store, args.slug, now_ms()) if asked else affinity.pending(store, args.slug)
     print(

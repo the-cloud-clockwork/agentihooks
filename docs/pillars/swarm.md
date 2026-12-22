@@ -1382,6 +1382,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set masters-step=N` | `swarm create` stores 12; a swarm created before the setting loads `0` until it is set. With no `master-per` rule the master count is one plus the unfinished engineer, CI and planner agents divided by N, masters not counted: 0 to 11 agents one master, 12 two, 24 three. The front door seat `master@<id>` never retires by scaling; backend seats are `master-2@<id>`, `master-3@<id>`, launched by the same seat launcher as the first master. A smaller count waits until it stayed lower for ten minutes, and that cool off restarts whenever the wanted count rises; a rise also withdraws the retire request of a seat wanted again. The highest backend seat retires first, as `master-per` describes below. `0` keeps the `masters=N` count, and `set masters=N` sets the step to `0` unless the same command sets it. The ledger page shows it beside the lane caps. |
 | `agentihooks swarm <id> set master-per=N\|hive\|off` | Overrides `masters-step`. The master count follows the swarm size: one seat per N working agents rounded up, or one per hive (agents with no hive count as the local hive), with a floor of one; `off` (default) hands sizing back to `masters-step`. A larger swarm raises the count at once. A swarm smaller for ten minutes asks each extra master to hand off, and the count falls only past seats whose master has left. When an asked seat empties, its handoff and its other open items go to the lead and its retire request is withdrawn; until the count falls past it, items for its phases reach the lead. Each change rebalances phase owners and posts them on the masters channel. |
 | `agentihooks swarm <id> set slave-effort=high\|medium slave-harness=claude\|codex` | The effort and harness each slave launches at: `slave-effort` defaults to `high` and never goes above it, `slave-harness` defaults to empty, the master's own harness. A slave on its master's harness keeps the master's model and account; a slave on the other harness takes that harness's default model and no account, so a Codex slave takes no claude ai login and no Remote Control. Any other value is refused. |
+| `agentihooks swarm <id> set "task-list=gdoc:DOCUMENT_ID#HEADING\|HEADING"`, `task-list=ledger` or `task-list=none` | The one list whose tasks the completion check proves; see [Task completion check](#task-completion-check). |
 | `agentihooks swarm <id> set load-high=N load-low=N memory-per-agent=MB swap-full-share=N swap-floor=MB` | The local host budget behind host room; see [Local host room](#local-host-room). |
 | `agentihooks swarm <id> set compact-limit=N` | Launch this swarm's next agents with `AGENTIHOOKS_COMPACT_LIMIT=N` (thousands of tokens); 0 keeps the default. |
 | `agentihooks swarm <id> set autonomy=LEVEL` | Set how far agents go without the operator: at `manual` and `assist`, engineers in agentihooks and agentihooks-bundle open no pull request: they push the branch, ask on the ledger task and land it on `dev` only after an operator approval line there. In a repository that takes pull requests, `manual` engineers open a draft pull request and stop for the operator, and `assist` engineers open a pull request and merge only after that line. `delegate` (default) engineers land green work on `dev` themselves in the same two repositories and elsewhere release a reviewed pull request to the merge pass with `ready`; `full` is delegate, and the master also turns follow ups into tasks without asking. Agents spawned next get it in their prompt and as `AGENTIHOOKS_SWARM_AUTONOMY`; the ledger page swarm panel shows it. |
@@ -1437,6 +1438,24 @@ For the startup log and exit reason a refused worker Pod leaves after removal, s
 
 For grouped CI stage counts, worst times, run links and report retention, see
 [Standing CI budget report](../ci-timing.md#standing-ci-budget-report).
+
+### Task completion check
+
+A swarm names one list of work with the `task-list` setting: headings of a Google Doc, or its own ledger. Every 30
+minutes, paused or not, a seat cron has the front door's slave start the `task-completion-reviewer` sub agent on that
+list; with no slave seated the item goes to the master. The reviewer is read only. For each open task, and each task
+newly called done, it looks for the proof itself: the change on the work branch or a merged pull request, the release,
+the running version and the behaviour seen working. It answers one line per task: done, half done with what is missing,
+never started, or not checked. A note or a master's word is never proof.
+
+The slave compares the report with the last one, kept in `~/.agentihooks/swarm/<id>/master/task-completion.md`, and
+sends the master one message with what is missing. Tasks that stood still with nobody on them come first, and
+the first of them is held as a passed time limit, so the master starts no other builder until an expert is on it. When
+nothing is missing the slave sends nothing. A task proven done is not checked again. A swarm without a list gets one message that
+says so.
+
+Any session, a quick swarm included, can start the reviewer by hand: give it `list gdoc:DOCUMENT_ID#HEADING|HEADING` or
+`list ledger:SLUG`, and the repo. A Google Doc list needs the `gws` command signed in on the host of the session.
 
 ### Run window
 

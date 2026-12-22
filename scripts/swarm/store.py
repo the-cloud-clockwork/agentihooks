@@ -166,6 +166,7 @@ class SwarmConfig:
     max_agents: int = MAX_AGENTS
     slave_effort: str = effort_range.SLAVE[1]
     slave_harness: str = ""
+    task_list: str = ""
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -385,6 +386,7 @@ class RedisStore:
             int(raw.get("max_agents") or MAX_AGENTS),
             raw.get("slave_effort") or effort_range.SLAVE[1],
             raw.get("slave_harness", ""),
+            raw.get("task_list", ""),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

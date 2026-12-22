@@ -18,7 +18,7 @@ from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
 from scripts.scheduler.slots import InboxSlot, swarm_store
-from scripts.swarm import naming, safety_nudge
+from scripts.swarm import naming, safety_nudge, task_list
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -34,6 +34,7 @@ DOCUMENT = "seat-crons"
 TICKED = "tick"
 SERVED = "seat_docs"
 MOVING = "moving"
+UNLISTED = "no-task-list"
 STAMP_S = 60
 BACKUP_S = 600
 
@@ -47,6 +48,9 @@ class Place:
     stall: Path
     readings: Path
     resources: Path
+    repo: str
+    tasks: str
+    completion: Path
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,10 @@ def _email(place: Place) -> list[str] | None:
     if enabled is False:
         return None
     return [] if enabled is True else [f"an enabled {place.email}"]
+
+
+def _listed(place: Place) -> list[str] | None:
+    return [] if place.tasks else None
 
 
 RETIRED = ("7,37 * * * *", "11,41 * * * *")
@@ -139,6 +147,22 @@ CRONS = (
         _resources,
         ("top", "kubectl"),
     ),
+    SeatCron(
+        "19,49 * * * *",
+        "Task completion check (seat cron), paused swarm or not: launch the task-completion-reviewer sub agent with "
+        "list {tasks}, repo {repo} and last report {completion}. Never check the tasks yourself and never tell it "
+        "what you believe is done. When it answers, compare its report with the last one, then save it whole over "
+        "{completion}. Poke {master} with one message, agentihooks msg send {master}, one line per task: its name, "
+        "what is missing and who is on it. First, under NOT MOVED, PUT SOMEBODY ON THIS BEFORE ANY OTHER WORK: each "
+        "task half done or never started in both reports with the same part missing and nobody on it. Then every "
+        "other task half done or never started, and each not checked task and each part a master cut that the last "
+        "report does not hold. A list that could not be read is one poke, not repeated while the last report says "
+        "the same. No line left: send nothing. If {master} is your own seat, act on the lines instead. For the first "
+        'NOT MOVED task run agentihooks seat limits hold "TASK NAME" --slug {slug}, unless agentihooks seat limits '
+        "--slug {slug} already lists one: the master then starts no other builder until an expert is on it. Drop the "
+        "one you held, with its reason, once its task is proven done. " + QUIET,
+        _listed,
+    ),
 )
 
 
@@ -153,6 +177,9 @@ def place(config: SwarmConfig, home: Path) -> Place:
         duties / "stall-plan.md",
         duties / "stall-readings.log",
         duties / "resource-check.log",
+        config.repo,
+        task_list.address(config.slug, config.task_list),
+        duties / "task-completion.md",
     )
 
 
@@ -350,6 +377,10 @@ def _text(cron: SeatCron, where: Place) -> str:
         stall=where.stall,
         readings=where.readings,
         resources=where.resources,
+        repo=where.repo,
+        tasks=where.tasks,
+        completion=where.completion,
+        master=front_door.seat(where.slug),
     )
 
 
@@ -361,6 +392,17 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
     _drop(on, [view for view in found if view is not adopted])
     if adopted is None:
         commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+
+
+def _ask_for_list(on: Scheduler, config: SwarmConfig, front: str, side: str) -> None:
+    """Poke the front door once while its swarm names no task list; naming one arms the poke again."""
+    told = on.read(UNLISTED)
+    if config.task_list and told:
+        on.put(UNLISTED, "")
+    if config.task_list or told or config.state in ENDED:
+        return
+    commands.add_timer(on, side, InboxSlot(front), task_list.MISSING.format(slug=config.slug), delay=0)  # pyright: ignore[reportUnknownMemberType]
+    on.put(UNLISTED, "told")
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
@@ -381,6 +423,7 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
         live = {front: aimed(on, front), side: aimed(on, side)}
         _drop(on, [view for views in live.values() for view in views if view["expression"] in RETIRED])
         _drop(on, _reports(live[side]))
+        _ask_for_list(on, config, front, side)
         for cron in CRONS:
             seat, other = (front, side) if cron.master else (side, front)
             found = [view for view in live[seat] if view["expression"] == cron.expression]
