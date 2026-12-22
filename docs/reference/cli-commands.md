@@ -1814,6 +1814,30 @@ The `/agentihooks` skill (delivered via the bundle at `.claude/skills/agentihook
 
 ---
 
+## `agentihooks unread-keys`
+
+Counts the Redis keys of the families no code reads any more, and writes nothing. With `--apply` it gives each of them
+that has no expiry a 7 day life. It never deletes a key and never changes a life already set, so it can be run again
+after a lost connection. Name one or more families to count or write only those.
+
+```bash
+agentihooks unread-keys                      # count every family
+agentihooks unread-keys order-acks --apply   # give one family its 7 day life
+```
+
+| Family | Keys |
+|---|---|
+| `scheduler-wakes` | Wake lists of process timers, which now poll the scheduler document |
+| `scheduler-hashes` | The scheduler hashes from before its state documents. A machine that never ran a newer release still imports its own at its first read, so it has 7 days to come back |
+| `state-history` | Earlier revisions of the Redis state stores |
+| `order-acks` | Copies of launch and run order acks; the ack itself is on the order's receipt |
+| `reclaims` | Copies of the branch a reclaimed task continues from; the claimed task carries it |
+| `fencing-imports` | Execution rows from before the fencing document. Those of a swarm with no fencing document are kept and counted as `kept`, since that document is made from them |
+| `fleet-panic` | The fleet wide panic counters from before each swarm had its own |
+
+A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
+host runs the release that stopped writing them.
+
 ## `agentihooks lint-claude`
 
 Analyze a CLAUDE.md file for token cost and suggest sections to extract into on-demand skills.

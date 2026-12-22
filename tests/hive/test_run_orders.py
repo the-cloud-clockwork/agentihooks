@@ -40,7 +40,7 @@ def test_a_run_order_round_trips_through_its_hive_stream(setup: "tuple[Any, Modu
     store.finish("host", item, order, Ack("done", {"host_id": "host"}))
     store.finish("host", item, order, Ack("failed", {}, "late"))
     assert store.ack(order) == Ack("done", {"host_id": "host"})
-    assert redis.hget(f"{store.stream('host')}:acks", item) == Ack("done", {"host_id": "host"}).encode()
+    assert not redis.exists(f"{store.stream('host')}:acks")
     assert redis.xlen(store.stream("host")) == 0
 
 
