@@ -13,6 +13,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from scripts.swarm_v2.worker_base_revision import pinned_revision
+from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -492,7 +493,7 @@ def test_the_hive_image_carries_the_pyproject_ruff_pin_and_the_kind_proof_runs_i
 
 
 def hive_jobs():
-    return yaml.safe_load((ROOT / ".github/workflows/hive-worker.yml").read_text())["jobs"]
+    return carried(yaml.safe_load((ROOT / ".github/workflows/hive-worker.yml").read_text()))["jobs"]
 
 
 def test_the_kind_job_publishes_the_proven_image_on_dev_pushes_after_the_chart_proof() -> None:
