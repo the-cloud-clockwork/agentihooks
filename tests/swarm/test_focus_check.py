@@ -376,6 +376,19 @@ def test_a_selector_target_is_known_only_with_a_value_and_split_at_its_first_col
     assert [row["id"] for row in focus_check.under("lane:eng:x", focus_check.view(split, ""))] == ["t1"]
 
 
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_an_ids_target_judges_each_task_it_names_as_its_own_read_does() -> None:
+    found = doc(tasks=[task("t1"), task("t2", depends_on=["t1"]), task("t3", state="done"), task("t4")])
+    named = one(found, "focus/ids:t1,t2,t3,gone")
+    assert named is not None
+    assert [row["id"] for row in named["tasks"]] == ["t1", "t2"]
+    assert named["done"] == ["t3"]
+    for row in named["tasks"]:
+        alone = one(found, f"focus/tasks/{row['id']}")
+        assert alone is not None and alone["tasks"] == [row]
+    assert one(found, "focus/ids:") is None
+
+
 @pytest.mark.feature("swarm-focus-read")
 def test_unclaimed_minutes_count_whole_minutes_and_never_go_below_zero() -> None:
     found = {"tasks": [{"state": "open"}]}
