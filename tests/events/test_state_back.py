@@ -18,6 +18,7 @@ pytestmark = pytest.mark.unit
 
 CODE, SLUG = "c0ffee", "rig"
 LIVE = ",".join(state_back.STORES)
+SWITCHED = {state.BUS_BUCKETS_ENV: LIVE}
 SEQ = name_state.state_key("seq", CODE)
 
 
@@ -48,6 +49,7 @@ def live(redis: Any, target: state_copy.NatsTarget, url: str, monkeypatch: pytes
     names.adopt(SLUG, CODE, SLUG, "/rig")
     for lane in ("slave", "eng"):
         names.next(SLUG, lane, 1)
+    names.adopt("old", "beef00", "old", "/old")
     StateSettings(RedisStateStore(redis, "routing")).set("claude-api-weight", 1, "master", 1.0)
     RedisStateStore(redis, "operator-words").create("names", b'["master"]')
     RedisStateStore(redis, "metrics-interval").create(SLUG, b"1000")
@@ -96,6 +98,8 @@ def test_what_was_written_on_nats_alone_reads_equal_on_redis_and_no_name_is_hand
     minted = on_nats.next(SLUG, "slave", 2)
     on_nats.retire(first, 5)
     on_nats.alias("slave-old", minted)
+    on_nats.next(SLUG, "ci", 2)
+    on_nats.release("old")
     StateSettings(live["routing"]).set("claude-api-weight", 7, "master", 2.0)
     _put(live["operator-words"], "names", b'["master", "planner"]')
     _put(live["operator-words"], "name.a", b'[{"at": 1, "words": "go"}]')
@@ -104,15 +108,15 @@ def test_what_was_written_on_nats_alone_reads_equal_on_redis_and_no_name_is_hand
     held = {bucket: target.entries(bucket) for bucket in state_back.STORES}
     before = _written(redis)
 
-    assert state_back.run("all", False, redis, target) == 0
+    assert state_back.run("all", False, redis, target, {}) == 0
     counted = capsys.readouterr().out.splitlines()
     assert _written(redis) == before
     assert counted[3] == (
-        "names: nats keys 8, redis keys 5, to write 5 keys (3 new, 1 counters), "
+        "names: nats keys 11, redis keys 7, to write 7 keys (4 new, 1 counters), "
         "kept 0 changed on Redis alone, only on redis 0"
     )
 
-    assert state_back.run("all", True, redis, target) == 0
+    assert state_back.run("all", True, redis, target, SWITCHED) == 0
     assert all(line.endswith("; left to write 0") for line in capsys.readouterr().out.splitlines())
     for bucket in ("routing", "names", "operator-words", "metrics-interval"):
         assert _redis(redis, bucket) == held[bucket]
@@ -127,7 +131,9 @@ def test_what_was_written_on_nats_alone_reads_equal_on_redis_and_no_name_is_hand
     assert back.entry(first)["retired_at"] == 5
     assert back.resolve("slave-old") == minted == naming.build("slave", CODE, 2)
     assert StateSettings(RedisStateStore(redis, "routing")).get("claude-api-weight") == 7
+    assert back.code_of("old") == ""
     assert back.next(SLUG, "slave", 3) == naming.build("slave", CODE, 3)
+    assert back.next(SLUG, "ci", 3) == naming.build("ci", CODE, 2)
 
 
 @pytest.mark.feature("fleet-state-back")
@@ -151,12 +157,12 @@ def test_a_change_made_on_redis_since_is_never_overwritten_and_no_counter_goes_d
     _put(live["metrics-interval"], SLUG, b"0")
     _put(live["fleet-checkpoint"], SLUG, _rows(a=20, b=5))
 
-    for left in ("left to write 0", "left to write 0"):
-        assert state_back.run("all", True, redis, target) == 1
+    for _ in range(2):
+        assert state_back.run("all", True, redis, target, SWITCHED) == 1
         lines = capsys.readouterr().out.splitlines()
         assert "kept 1 changed on Redis alone" in lines[2] and lines[2].startswith("routing: ")
         assert "kept 1 changed on Redis alone" in lines[3] and lines[3].startswith("names: ")
-        assert all(line.endswith(left) for line in lines)
+        assert all(line.endswith("; left to write 0") for line in lines)
 
     found = _redis(redis, "names")
     assert json.loads(found[SEQ]) == {"slave": 2, "engineer": 9}
@@ -188,7 +194,7 @@ def test_a_key_redis_moved_while_the_copy_ran_is_left_alone_and_reported(
         return found
 
     monkeypatch.setattr(state_back, "plan", moving)
-    assert state_back.run("routing", True, redis, target) == 1
+    assert state_back.run("routing", True, redis, target, SWITCHED) == 1
 
     line = capsys.readouterr().out
     assert "wrote 0 of 1 keys (0 new, 0 counters), kept 0 changed on Redis alone" in line
@@ -196,9 +202,43 @@ def test_a_key_redis_moved_while_the_copy_ran_is_left_alone_and_reported(
 
     monkeypatch.setattr(state_back, "plan", planned)
     source = state_copy.Source({}, 0, 0)
-    writes = {"name.b": b"[]"}
-    assert state_back._write(redis, "operator-words", source, writes) == 0  # pyright: ignore[reportPrivateUsage]
+    writes = {"name.b": b"[]", "name.c": b"[]"}
+    assert state_back._write(redis, "operator-words", source, writes) == 1  # pyright: ignore[reportPrivateUsage]
     assert _redis(redis, "operator-words")["name.b"] == b'["redis"]'
+    assert _redis(redis, "operator-words")["name.c"] == b"[]"
+
+
+@pytest.mark.feature("fleet-state-back")
+def test_an_apply_needs_the_store_on_the_switch_list_and_one_refused_store_does_not_stop_the_rest(
+    redis: Any, live: Any, target: state_copy.NatsTarget, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _put(live["operator-words"], "names", b'["nats"]')
+    before = _written(redis)
+
+    assert state_back.run("operator-words", True, redis, target, {state.BUS_BUCKETS_ENV: "names"}) == 2
+    assert capsys.readouterr().err == (
+        f"state-copy: refused operator-words: {state.BUS_BUCKETS_ENV} does not list it, so Redis is its current copy\n"
+    )
+    assert _written(redis) == before
+
+    RedisStateStore(redis, "routing").create("odd.", b"{}")
+    assert state_back.run("all", True, redis, target, SWITCHED) == 2
+    said = capsys.readouterr()
+    assert said.err == (
+        "state-copy: refused routing: 1 keys have names NATS refuses, so the two sides cannot be compared\n"
+    )
+    assert len(said.out.splitlines()) == 4
+    assert _redis(redis, "operator-words")["names"] == b'["nats"]'
+
+
+@pytest.mark.feature("fleet-state-back")
+def test_a_redis_value_nats_no_longer_keeps_is_kept_and_so_is_a_release_made_on_redis() -> None:
+    def past() -> list[bytes]:
+        return [b'"c0ffee"', b"{}"]
+
+    assert state_back.merged("routing", "settings", b"{}", b'{"a": 1}', past) == b'{"a": 1}'
+    assert state_back.merged("routing", "settings", b'{"b": 1}', b'{"a": 1}', past) is None
+    assert state_back.merged("names", "code-of.a", b"", b'"c0ffee"', past) is None
 
 
 @pytest.mark.feature("fleet-state-back")
@@ -210,12 +250,12 @@ def test_only_the_five_live_stores_are_copied_back_and_logins_and_hive_records_a
     before = _written(redis)
 
     for bucket in ("hives", "hive-credentials"):
-        assert state_back.run(bucket, True, redis, target) == 2
+        assert state_back.run(bucket, True, redis, target, SWITCHED) == 2
         assert capsys.readouterr().err == (
             f"state-copy: refused {bucket}: only metrics-interval, fleet-checkpoint, routing, names, operator-words "
             "are copied back\n"
         )
-    assert state_back.run("all", True, redis, target) == 0
+    assert state_back.run("all", True, redis, target, SWITCHED) == 0
     assert _written(redis) == before
     assert sorted(line.partition(":")[0] for line in capsys.readouterr().out.splitlines()) == sorted(state_back.STORES)
 
@@ -230,7 +270,7 @@ def test_the_command_counts_by_default_and_writes_only_with_apply(
     monkeypatch.setenv("AGENTIHOOKS_BUS_URL", url)
 
     assert state_copy.main(["names", "--back"]) == 0
-    assert "names: nats keys 6, redis keys 5, to write 2 keys (1 new, 1 counters)" in capsys.readouterr().out
+    assert "names: nats keys 8, redis keys 7, to write 2 keys (1 new, 1 counters)" in capsys.readouterr().out
     assert json.loads(_redis(redis, "names")[SEQ])["slave"] == 1
 
     assert state_copy.main(["names", "--back", "--apply"]) == 0

@@ -1,9 +1,10 @@
 """agentihooks state-copy --back: brings the fleet stores that went live on NATS back into Redis, before their switch is
 turned off.
 
-It counts and writes nothing without --apply, and never writes NATS. A key NATS alone holds is created. A key both hold
-differently takes the NATS value only when Redis holds a value NATS held before, so a change made on Redis since is
-kept and reported. Counters and times take the higher side, checkpoints the later row, operator words every row.
+It counts and writes nothing without --apply, which needs the store on the switch list, and never writes NATS. A key
+NATS alone holds is created. A key both hold differently takes the NATS value only when Redis holds a value NATS held
+before, so a change made on Redis since is kept and reported. Counters and times take the higher side, checkpoints the
+later row, operator words every row.
 """
 
 import json
@@ -12,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import state
 from .bus import StateConflict
 from .redis_state import RedisStateStore
 from .state_copy import NAMES, NatsTarget, Refused, Source, Unreadable, read_redis
@@ -64,7 +66,7 @@ def merged(bucket: str, key: str, ours: bytes, theirs: bytes, past: Callable[[],
         found = _higher(held or {}, wanted or {})
     elif bucket == CHECKPOINTS:
         found = _later(held or {}, wanted or {})
-    elif held in [_parsed(value) for value in past()]:
+    elif ours in past():
         return theirs
     elif bucket == WORDS:
         found = _joined(held or [], wanted or [])
@@ -132,12 +134,14 @@ def back(bucket: str, redis: Any, target: NatsTarget, apply: bool) -> tuple[bool
     return not (left.writes or left.kept), f"{line}; left to write {len(left.writes)}"
 
 
-def run(store: str, apply: bool, redis: Any, target: NatsTarget) -> int:
+def run(store: str, apply: bool, redis: Any, target: NatsTarget, environ: Mapping[str, str]) -> int:
     status = 0
     for bucket in STORES if store == "all" else (store,):
         try:
             if bucket not in STORES:
                 raise Refused(f"{bucket}: only {', '.join(STORES)} are copied back")
+            if apply and bucket not in state.bus_buckets(environ):
+                raise Refused(f"{bucket}: {state.BUS_BUCKETS_ENV} does not list it, so Redis is its current copy")
             clean, line = back(bucket, redis, target, apply)
         except (Refused, Unreadable) as refusal:
             print(f"state-copy: refused {refusal}", file=sys.stderr)
