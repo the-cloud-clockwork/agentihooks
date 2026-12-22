@@ -3,6 +3,7 @@ import re
 import subprocess
 from collections.abc import Callable
 
+from scripts import ci_jobs
 from scripts.swarm.store import SwarmError
 
 MARKER = "<!-- staged-compatibility"
@@ -56,7 +57,7 @@ def contracts(proof: dict, path: str, head: str, read: Callable[[str], dict]) ->
     names = proof.get("contracts")
     if not isinstance(names, list) or not names or any(not isinstance(name, str) or not name.strip() for name in names):
         raise SwarmError("staged compatibility: declare every affected contract job")
-    results = jobs(path, read)
+    results = ci_jobs.logical(jobs(path, read), lambda: read(path))
     missing = [
         name
         for name in names

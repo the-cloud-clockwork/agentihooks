@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -16,6 +17,7 @@ from scripts.gates.verdicts import Verdicts
 PASSED = frozenset({"success", "skipped", "neutral"})
 VALUE_FLAGS = {"-j": "job", "--job": "job", "-R": "repo", "--repo": "repo"}
 GH_TIMEOUT_SEC = 8
+JOB_PAGE = 100
 RERUN_CAP = 2
 REST_RERUN = re.compile(
     r"(?:^|/)repos/(?P<repo>[^/]+/[^/]+)/actions/(?:runs/(?P<run>\d+)/rerun(?:-failed-jobs)?|jobs/(?P<job>\d+)/rerun)$"
@@ -66,12 +68,18 @@ def _api(path, run):
     return json.loads(out.stdout)
 
 
-def gh_jobs(target, run=subprocess.run):
+def gh_jobs(target: Target, run: Callable[..., Any] = subprocess.run) -> list[dict[str, Any]]:
     repo = target.repo or "{owner}/{repo}"
     if target.job:
         return [_api(f"repos/{repo}/actions/jobs/{target.job}", run)]
     if target.run:
-        return _api(f"repos/{repo}/actions/runs/{target.run}/jobs?per_page=100", run)["jobs"]
+        path = f"repos/{repo}/actions/runs/{target.run}/jobs?per_page={JOB_PAGE}"
+        listed = _api(path, run)["jobs"]
+        jobs: list[dict[str, Any]] = [*listed]
+        while len(listed) == JOB_PAGE:
+            listed = _api(f"{path}&page={len(jobs) // JOB_PAGE + 1}", run)["jobs"]
+            jobs += listed
+        return jobs
     return []
 
 

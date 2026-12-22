@@ -241,7 +241,7 @@ def test_cancelled_job_without_execution_metadata_refuses_requeue() -> None:
 @pytest.mark.feature("merge-queue-infrastructure-requeue")
 @pytest.mark.parametrize("cap", [1, 2])
 def test_infrastructure_recovery_requires_all_job_pages(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
-    monkeypatch.setattr(queue_exit, "PAGES", cap)
+    monkeypatch.setattr(queue_exit, "JOB_PAGES", cap)
     job = {"id": 7, "name": UNIT, "conclusion": "failure"}
     run = infrastructure_runner(
         "failure", [], {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}, [[job], [gate_summary()]]
@@ -355,10 +355,10 @@ def test_every_job_page_of_a_cancelled_run_is_read():
 
 
 def test_a_cancelled_run_whose_jobs_cannot_all_be_listed_is_a_failure():
-    pages = [["success"] * 100] * queue_exit.PAGES + [["success"]]
+    pages = [["success"] * 100] * queue_exit.JOB_PAGES + [["success"]]
     run = runner([run_of(7, "cancelled", run_id=5)], jobs={5: pages})
     assert queue_exit.own_failures(URL, SINCE, run) == ["Tests https://github.com/o/r/actions/runs/5"]
-    assert run.calls[-1] == ["gh", "api", jobs_path(5, page=queue_exit.PAGES)]
+    assert run.calls[-1] == ["gh", "api", jobs_path(5, page=queue_exit.JOB_PAGES)]
 
 
 def test_jobs_of_other_pull_requests_runs_are_not_read():
