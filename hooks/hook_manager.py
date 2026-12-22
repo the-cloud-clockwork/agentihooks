@@ -2903,7 +2903,6 @@ def main() -> None:
         record_lifecycle_context(payload)
 
         presence.mark(payload)
-
         _recover_reinstall()
 
         event_name = payload.get("hook_event_name", "Unknown")
