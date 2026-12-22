@@ -5,6 +5,7 @@ import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from scripts.seat_brief import sources
 from scripts.swarm.store import SwarmError, Unreachable, store_errors
@@ -50,6 +51,14 @@ def build_parser() -> argparse.ArgumentParser:
     checkpoints = commands.add_parser("checkpoints", help="Print newest master interaction records")
     checkpoints.add_argument("--limit", type=int, default=3)
     checkpoints.set_defaults(read=checkpoint_text)
+    limits = commands.add_parser("limits", help="Print the operator's open time limits, close, drop or hold one")
+    limits.add_argument("action", nargs="?", choices=("close", "drop", "hold"))
+    limits.add_argument("id", nargs="?")
+    limits.add_argument("reason", nargs="?", default="")
+    limits.add_argument("--commit", default="")
+    limits.add_argument("--seen", default="")
+    limits.add_argument("--slug", default="")
+    limits.set_defaults(read=limit_text)
     return parser
 
 
@@ -143,17 +152,25 @@ def with_words(brief: sources.Brief, prefix: str) -> str:
     """The checkpoint block with the operator's words of the last day under its header, whole and outside the budget."""
     if not prefix:
         return prefix
-    from scripts.swarm import checkpoints
+    from scripts.swarm import limits
 
-    return prefix.replace("\n", "\n" + checkpoints.spoken(brief.seat.removeprefix("master@")), 1)
+    return prefix.replace("\n", "\n" + limits.block(brief.seat.removeprefix("master@")), 1)
 
 
 def offline_words(environ: Mapping[str, str]) -> str:
     """A master's operator words from this computer's own files, for when the swarm store cannot be reached."""
-    from scripts.swarm import checkpoints, naming
+    from scripts.swarm import limits, naming
 
     seat = sources.swarm_seat(environ)
-    return checkpoints.spoken(seat.slug) if seat and naming.lane_of(seat.name) == "master" else ""
+    return limits.block(seat.slug) if seat and naming.lane_of(seat.name) == "master" else ""
+
+
+def limit_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    """The seat limits command for the swarm the session or the --slug option names."""
+    from scripts.swarm import limits
+
+    slug = args.slug or environ.get("AGENTIHOOKS_SWARM", "")
+    return limits.command(args, slug, Path.cwd()) if slug else NO_SEAT
 
 
 def checkpoint_prefix(brief: sources.Brief, max_bytes: int) -> str:

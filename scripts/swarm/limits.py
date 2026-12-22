@@ -1,0 +1,200 @@
+"""The time limits the operator typed in a master pane, one file each beside the checkpoints: caught from his words
+when he types, told to the master, refused past the deadline until an expert runs, closed only on a commit on dev."""
+
+import json
+from argparse import Namespace
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from subprocess import DEVNULL, Popen, run
+
+from scripts.swarm import checkpoints, order_limits
+
+OPEN, CLOSED, DROPPED = "open", "closed", "dropped"
+DEV = "origin/dev"
+COMMAND = "agentihooks seat limits"
+CAUGHT = (
+    "TIME LIMIT CAUGHT in the operator's words just now and kept by code. Start your answer to him with this line, "
+    "so he sees it was caught:"
+)
+STATUS = (
+    "OPERATOR TIME LIMITS open in this seat. Only words he types move one. Close one with "
+    f'{COMMAND} close ID --commit SHA --seen "<one line on what was seen live>", the commit on dev; '
+    f'drop a wrong catch with {COMMAND} drop ID "<reason>":'
+)
+STILL = f" Skip this when {COMMAND} no longer lists it."
+HALF = "HALF THE TIME of an operator time limit is gone. "
+PASSED = "An operator time limit has PASSED and is not closed. Start an expert on that order now. "
+REFUSAL = (
+    "BLOCKED: an operator time limit has passed and is not closed. Start an expert on that order before any other "
+    "builder (agentihooks swarm {slug} expert start MISSION, or agentihooks init-agent with the expert profile); "
+    f"close it with {COMMAND} close, or drop a wrong catch with {COMMAND} drop."
+)
+CLOSING = 'a limit closes with --commit SHA, a commit on dev, and --seen "<one line on what was seen live>"'
+
+
+@dataclass(frozen=True)
+class Kept:
+    """One limit: his words, when he set it, when it is due, and how it ended."""
+
+    id: str
+    words: str
+    phrase: str
+    set_at: str
+    due: str
+    state: str = OPEN
+    expert: str = ""
+    commit: str = ""
+    note: str = ""
+
+
+def directory(slug: str) -> Path:
+    return checkpoints.directory(slug).parent / "limits"
+
+
+def save(slug: str, limit: Kept) -> Kept:
+    root = directory(slug)
+    root.mkdir(parents=True, exist_ok=True)
+    partial = root / f".{limit.id}.partial"
+    partial.write_text(json.dumps(asdict(limit)))
+    partial.replace(root / f"{limit.id}.json")
+    return limit
+
+
+def kept(slug: str) -> list[Kept]:
+    """Every limit of the swarm's master pane, oldest first; a file that cannot be read is left out."""
+    found: list[Kept] = []
+    for path in sorted(directory(slug).glob("*.json")):
+        try:
+            found.append(Kept(**json.loads(path.read_bytes())))
+        except (OSError, ValueError, TypeError):
+            continue
+    return found
+
+
+def opened(slug: str) -> list[Kept]:
+    return [limit for limit in kept(slug) if limit.state == OPEN]
+
+
+def span(seconds: float) -> str:
+    minutes = int(abs(seconds)) // 60
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+def line(limit: Kept, now: datetime) -> str:
+    """One limit in one line: its id, when it is due, how long it has left or how late it is, and his words."""
+    due = datetime.fromisoformat(limit.due)
+    left = (due - now).total_seconds()
+    when = f"{span(left)} left" if left > 0 else f"{span(left)} LATE"
+    return f'{limit.id}: due {due:%Y-%m-%d %H:%M} UTC, {when}. His words: "{limit.words}"'
+
+
+def wake(slug: str, at: datetime, message: str) -> None:
+    """A durable timer to the master seat through the scheduler; a timer that cannot start changes nothing else."""
+    command = ["agentihooks", "timer", "add", "--at", at.isoformat(timespec="seconds"), "--seat", f"master@{slug}"]
+    try:
+        Popen([*command, message], stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True)
+    except OSError:
+        return
+
+
+def fresh(slug: str, start: datetime) -> str:
+    """An id no limit of the swarm holds yet: the month, day and time it was set, numbered when two share a second."""
+    taken = {limit.id for limit in kept(slug)}
+    base = f"{start:%m%d-%H%M%S}"
+    return next(name for name in (base, *(f"{base}-{count}" for count in range(2, 1000))) if name not in taken)
+
+
+def hold(slug: str, words: str, due: datetime, now: datetime, phrase: str = "") -> Kept:
+    """Keep a limit on the given words and wake the master seat at half its time and at its deadline."""
+    start, end = now.astimezone(UTC), due.astimezone(UTC)
+    stamps = (start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"))
+    limit = save(slug, Kept(fresh(slug, start), words, phrase, *stamps))
+    if end > start:
+        wake(slug, start + (end - start) / 2, HALF + line(limit, start + (end - start) / 2) + STILL)
+        wake(slug, end, PASSED + line(limit, end) + STILL)
+    return limit
+
+
+def catch(slug: str, words: str, now: datetime) -> Kept | None:
+    """The limit the operator's words set, kept at once; None when they set none."""
+    found = order_limits.caught(words, now)
+    if found is None:
+        return None
+    return hold(slug, order_limits.typed_only(words).strip(), found.at, now, found.phrase)
+
+
+def late(slug: str, now: datetime) -> list[Kept]:
+    return [limit for limit in opened(slug) if not limit.expert and datetime.fromisoformat(limit.due) <= now]
+
+
+def refusal(slug: str, now: datetime) -> str:
+    """Why a master may start no builder now: his words and how late each passed limit is; empty when none is."""
+    found = late(slug, now)
+    return "\n".join((REFUSAL.format(slug=slug), *(line(limit, now) for limit in found))) if found else ""
+
+
+def expert_started(slug: str, now: datetime) -> None:
+    """Mark every passed limit as worked by an expert, which opens the master's other builders again."""
+    for limit in late(slug, now):
+        save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
+
+
+def status(slug: str, now: datetime) -> str:
+    """The open limits of the seat with how late each is, under the line that says how one is closed or dropped."""
+    lines = [line(limit, now) for limit in opened(slug)]
+    return "\n".join((STATUS, *lines)) if lines else ""
+
+
+def told(slug: str, caught: Kept | None, now: datetime) -> str:
+    """What the master reads when the operator types: the catch of this message, then every open limit."""
+    parts = [status(slug, now)]
+    if caught:
+        due = datetime.fromisoformat(caught.due)
+        shown = f'Time limit caught: due {due:%Y-%m-%d %H:%M} UTC ("{caught.phrase}").'
+        parts.insert(0, f'{CAUGHT}\n{shown} Wrong catch: {COMMAND} drop {caught.id} "<reason>".')
+    return "\n".join(part for part in parts if part)
+
+
+def block(slug: str) -> str:
+    """What a new master of the seat reads first: the open limits, then the operator's words of the last day."""
+    held = status(slug, datetime.now(UTC))
+    return (f"{held}\n\n" if held else "") + checkpoints.spoken(slug)
+
+
+def one(slug: str, ident: str) -> Kept:
+    found = [limit for limit in opened(slug) if limit.id == ident]
+    if not found:
+        raise ValueError(f"no open time limit {ident or '(no id given)'}; {COMMAND} lists them")
+    return found[0]
+
+
+def close(slug: str, ident: str, commit: str, seen: str, repo: Path) -> Kept:
+    """Close a limit on a commit that is on dev and one line on what was seen live; anything less is refused."""
+    limit = one(slug, ident)
+    if not (commit and seen.strip()):
+        raise ValueError(CLOSING)
+    found = run(["git", "-C", str(repo), "merge-base", "--is-ancestor", commit, DEV], capture_output=True)
+    if found.returncode != 0:
+        raise ValueError(f"commit {commit} is not on {DEV} in {repo}; {CLOSING}")
+    return save(slug, replace(limit, state=CLOSED, commit=commit, note=seen.strip()))
+
+
+def drop(slug: str, ident: str, reason: str) -> Kept:
+    """Drop a wrong catch and keep the reason."""
+    limit = one(slug, ident)
+    if not reason.strip():
+        raise ValueError(f'{COMMAND} drop {ident} "<reason>" needs the reason')
+    return save(slug, replace(limit, state=DROPPED, note=reason.strip()))
+
+
+def command(args: Namespace, slug: str, cwd: Path) -> str:
+    """The seat limits command: list the open limits, close one, drop one, or hold one that is due at once."""
+    now = datetime.now(UTC)
+    if args.action == "hold":
+        return f"held {hold(slug, args.id or '', now, now).id}"
+    if args.action == "close":
+        return f"closed {close(slug, args.id or '', args.commit, args.seen, cwd).id}"
+    if args.action == "drop":
+        return f"dropped {drop(slug, args.id or '', args.reason).id}"
+    return status(slug, now) or "none"

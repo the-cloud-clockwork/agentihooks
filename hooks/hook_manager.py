@@ -716,6 +716,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     master_checkpoints.prompt(payload, typed)
+    _order_limits(payload, typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -1234,6 +1235,17 @@ def _operator_words(payload: dict) -> bool:
     except Exception as e:
         log("operator words record failed", {"error": str(e)})
         return False
+
+
+def _order_limits(payload: dict, typed: bool) -> None:
+    try:
+        from hooks.common import inject_context
+
+        text = master_checkpoints.limits(payload, typed)
+        if text:
+            inject_context(text, also_log=False, skip_compression=True, kind="alert")
+    except Exception as e:
+        log("order limits failed", {"error": str(e)})
 
 
 def _scheduled_prompt(payload: dict[str, Any]) -> None:

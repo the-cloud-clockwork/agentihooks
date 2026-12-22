@@ -112,9 +112,9 @@ def ledger_read(slug: str) -> str:
 
 def operator_lines(slug: str) -> list[str]:
     """Everything the operator typed in the master pane in the last day, as this computer's checkpoints hold it."""
-    from scripts.swarm import checkpoints
+    from scripts.swarm import limits
 
-    return [words] if (words := checkpoints.spoken(slug).rstrip()) else []
+    return [words] if (words := limits.block(slug).rstrip()) else []
 
 
 def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
