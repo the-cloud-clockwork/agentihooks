@@ -666,6 +666,25 @@ def _end_hold(store: RedisStore, slug: str, token: str, keeping: Token[Any], rev
         tick_stop.drop(token)
 
 
+def _begin_pass(store: RedisStore, slug: str) -> tuple[Any, str] | str:
+    """The controller lease and the tick lock of a new pass, or why none may begin. A restore looks for the tick lock
+    once it holds its lease, so a pass looks for a restore again once it holds the lock."""
+    from scripts.swarm import commands, controller, lease
+
+    if refused := restore_parts.refusal(store, slug):
+        return refused
+    held = lease.acquire(store, slug, commands.hive_id())
+    if held is None:
+        return "the swarm belongs to another hive"
+    token = controller.take_tick_lock(store, slug, held, TICK_LOCK_MS, "pass")
+    if token is None:
+        return "another tick is running"
+    if refused := restore_parts.refusal(store, slug):
+        controller.release_tick_lock(store, slug, token, "pass")
+        return refused
+    return held, token
+
+
 @timing.instrument_tick
 @scope.one_pass()
 @outage.guard_tick
@@ -686,7 +705,7 @@ def run_tick(
     ledger = ledger or LedgerClient()
     outbox.flush(InboxStore(store.redis))
     runtime = runtime or routed(herdr=deferring(HerdrRuntime()))
-    begun = controller.begin_pass(store, slug, TICK_LOCK_MS)
+    begun = _begin_pass(store, slug)
     if isinstance(begun, str):
         return [begun]
     held, token = begun
@@ -1531,7 +1550,7 @@ def cmd_save_template(store, args):
 def cmd_remove(store, args):
     store.remove(args.slug, HerdrRuntime().live_names() if restore_parts.refusal(store, args.slug) else ())
     activity.clear(args.slug)
-    print(json.dumps({"removed": args.slug, "kept": restore_parts.KEPT}))
+    print(json.dumps({"removed": args.slug}))
 
 
 def _snapshot(store, slug):

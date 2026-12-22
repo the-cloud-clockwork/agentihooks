@@ -20,7 +20,7 @@ from scripts.events.factory import open_bus
 from scripts.events.state import unavailable
 from scripts.gates import intent
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, restore_parts, tick_stop, timing
+from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, tick_stop, timing
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
 from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
@@ -480,25 +480,6 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         _LIVE.add(token)
         _journal_lock(slug, caller, "replaced a dead holder" if raw else "taken", raw)
         return token
-
-
-def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
-    """The controller lease and the tick lock of a new pass, or why none may begin. A restore looks for the tick lock
-    once it holds its lease, so a pass looks for a restore again once it holds the lock."""
-    from scripts.swarm.commands import hive_id
-
-    if refused := restore_parts.refusal(store, slug):
-        return refused
-    held = lease.acquire(store, slug, hive_id())
-    if held is None:
-        return "the swarm belongs to another hive"
-    token = take_tick_lock(store, slug, held, ttl_ms, "pass")
-    if token is None:
-        return "another tick is running"
-    if refused := restore_parts.refusal(store, slug):
-        release_tick_lock(store, slug, token, "pass")
-        return refused
-    return held, token
 
 
 def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "unnamed") -> None:
