@@ -1079,6 +1079,29 @@ swarm, such as `slave@<slug>`, and an empty line for a session with no seat. It 
 no culture, notes or traces, so a script that must act from one seat can call it on
 every run; a store failure prints the error and exits 1.
 
+A master seat's brief and opening prompt also print, under the `Checkpoints:` line and
+outside the byte budget, everything the operator typed in that pane in the last 24
+hours, whole and newest first, each pasted block cut to one line. The open time limits
+stand above those words.
+
+`seat limits` prints the time limits the operator typed in the master pane that are
+still open, each with its id, its deadline, how long it has left or how late it is, and
+his words. Code reads a limit from his typed words and keeps it at once, as one file
+beside the checkpoints. Past the deadline the master's guard refuses a builder until an
+expert was started. The swarm comes from the session, or from `--slug`.
+
+```bash
+agentihooks seat limits
+agentihooks seat limits close <id> --commit <sha> --seen "<one line on what was seen live>"
+agentihooks seat limits drop <id> "<reason>"
+agentihooks seat limits hold "<words>" --slug <slug>
+```
+
+`close` is refused unless the commit is on `origin/dev` of the folder it runs in and the
+line is given. `drop` ends a wrong catch and keeps the reason. `hold` keeps a limit that
+is due at once on the given words. No command moves a deadline: only words the operator
+types set one.
+
 ## `agentihooks progress-data`
 
 `progress-data <slug>` prints the ledger collections the progress email links
