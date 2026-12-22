@@ -1,11 +1,13 @@
 """Throwaway: one of three JetStream servers loses its volume and comes back empty, while clients read and write."""
 
 import asyncio
+import faulthandler
 import hashlib
 import json
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import urllib.request
 import warnings
@@ -196,18 +198,42 @@ async def _scenario(servers: list[Server], said: list[str]) -> None:
     await nc.close()
 
 
-@pytest.mark.timeout(400)
-def test_a_server_comes_back_on_an_empty_volume(tmp_path: Path) -> None:
+class Said(list[str]):
+    def append(self, line: str) -> None:
+        super().append(line)
+        print(f"{time.monotonic():.0f} {line}", flush=True)
+
+    def __iadd__(self, lines: Any) -> "Said":
+        for line in lines:
+            self.append(line)
+        return self
+
+
+def main(root: Path) -> None:
+    faulthandler.dump_traceback_later(270, exit=True)
     ports = [nats_server.free_port() for _ in range(9)]
     routes = [f"nats://127.0.0.1:{port}" for port in ports[6:]]
-    servers = [Server(tmp_path, n, ports[n], ports[3 + n], ports[6 + n], routes) for n in range(3)]
-    said: list[str] = []
+    servers = [Server(root, n, ports[n], ports[3 + n], ports[6 + n], routes) for n in range(3)]
     try:
         for server in servers:
             server.start()
-        asyncio.run(_scenario(servers, said))
+        asyncio.run(_scenario(servers, Said()))
     finally:
         for server in servers:
-            if server.process.poll() is None:
-                server.process.kill()
-        warnings.warn("REPLACE SERVER | " + " | ".join(said), stacklevel=1)
+            server.process.kill()
+        print("ENDED", flush=True)
+
+
+@pytest.mark.timeout(330)
+def test_a_server_comes_back_on_an_empty_volume(tmp_path: Path) -> None:
+    command = [sys.executable, "-m", "tests.events.test_replace_server", str(tmp_path)]
+    with (tmp_path / "said").open("w") as said:
+        subprocess.run(command, stdout=said, stderr=subprocess.STDOUT, timeout=300)
+    text = (tmp_path / "said").read_text()
+    warnings.warn("REPLACE SERVER | " + text[-6000:].replace("\n", " | "), stacklevel=1)
+    assert "ENDED" in text, text[-6000:]
+    assert "with another server gone afterwards" in text, text[-6000:]
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))
