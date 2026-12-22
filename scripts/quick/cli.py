@@ -187,6 +187,8 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
 
 def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
     seat, folder = args.seat, Path(args.folder)
+    if args.force:
+        registry.release(folder, seat)
     if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, args.force):
         recovery.detach(folder.resolve(), seat, environ, args.force)
         print(DETACHED.format(seat=seat))

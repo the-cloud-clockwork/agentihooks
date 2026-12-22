@@ -270,4 +270,5 @@ def adopt(folder: Path, seat_name: str, pane_id: str, session_id: str, *, bare: 
         return f"pane-of-{holder.seat}"
     if seat.pane_id != pane_id and bare(seat.pane_id) is False:
         return "occupied"
+    registry.release(folder, seat_name)
     return "adopted" if registry.adopt(folder, seat_name, pane_id, session_id) else "launching"

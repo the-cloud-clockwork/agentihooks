@@ -2,6 +2,8 @@
 launch whose agent never records itself leaves the seat pending, and quick relaunch --adopt seats a live session."""
 
 import argparse
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -301,6 +303,71 @@ def test_adopt_with_no_session_id_seats_the_pane_alone(
     sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
     option = sub.choices["relaunch"]._option_string_actions["--adopt"]
     assert option.help == "Record this live session and its herdr pane as the seat's occupant"
+
+
+def _cut_off(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, recorded: bool = True) -> Path:
+    """A master seat whose start began ``age`` seconds ago and never ended."""
+    folder = _swarm(tmp_path, master_state=registry.PENDING)
+    now = time.time()
+    monkeypatch.setattr(registry.time, "time", lambda: now - age)
+    assert registry.take(folder, "master", registry.PENDING, registry.LAUNCHING) is not None
+    monkeypatch.setattr(registry.time, "time", lambda: now)
+    if not recorded:
+        (paths.seat_dir(folder, "master") / registry.BEGAN).unlink()
+        os.utime(registry.path(folder), (now - age, now - age))
+    return folder
+
+
+@pytest.mark.feature("quick-seat-stuck-launching")
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize(("age", "freed"), [(registry.START_LIMIT_S - 1, False), (registry.START_LIMIT_S + 1, True)])
+@pytest.mark.parametrize("option", ["--force", "--adopt"])
+def test_a_seat_stuck_launching_is_accepted_only_after_the_longest_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, option: str, age: float, freed: bool, recorded: bool
+) -> None:
+    folder = _cut_off(monkeypatch, tmp_path, age, recorded)
+    seen: list[str] = []
+
+    def force(folder: Path, seat_name: str, base: dict[str, str], *, bare: object) -> str:
+        seen.append(_master(folder).state)
+        return "started"
+
+    monkeypatch.setattr(cli.guard, "require", lambda environ: "w1:pA")
+    monkeypatch.setattr(cli.tick, "LiveHerdr", lambda environ: Herdr({"w1:p8": True}))
+    monkeypatch.setattr(cli.recovery.herdr_host, "gone", lambda pane_id, environ: False)
+    monkeypatch.setattr(cli.launch, "force", force)
+    code = cli.main(["relaunch", "master", "--folder", str(folder), option], _unbound(tmp_path))
+    if option == "--force":
+        assert seen == [registry.PENDING if freed else registry.LAUNCHING]
+    else:
+        assert code == (0 if freed else 1)
+        assert _master(folder).state == (registry.READY if freed else registry.LAUNCHING)
+
+
+@pytest.mark.feature("quick-seat-stuck-launching")
+@pytest.mark.parametrize(
+    ("age", "bare", "outcome"),
+    [
+        (registry.START_LIMIT_S - 1, True, "launching"),
+        (registry.START_LIMIT_S + 1, True, "relaunched-started"),
+        (registry.START_LIMIT_S + 1, False, "launching"),
+        (registry.START_LIMIT_S + 1, None, "launching"),
+    ],
+)
+def test_the_round_starts_a_stuck_seat_again_only_in_a_bare_pane_after_the_longest_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, bare: bool | None, outcome: str
+) -> None:
+    folder = _cut_off(monkeypatch, tmp_path, age)
+    states: list[str] = []
+
+    def relaunch(folder: Path, seat_name: str) -> str:
+        states.append(_master(folder).state)
+        return "started"
+
+    rows = tick.round_for(folder, Herdr({"w1:p8": bare, "w1:p2": False}), relaunch, 0.0, relaunch)
+    assert rows[0] == {"seat": "master", "outcome": outcome}
+    assert states == ([registry.PENDING] if outcome == "relaunched-started" else [])
+    assert _master(folder).state == (registry.PENDING if states else registry.LAUNCHING)
 
 
 @pytest.mark.feature("quick-seat-binding")

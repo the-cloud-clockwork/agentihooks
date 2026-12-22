@@ -5,15 +5,20 @@ import dataclasses
 import fcntl
 import json
 import os
+import time
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts.quick import paths
+
 FILE = "seats.json"
 READY = "ready"
 PENDING = "handoff"
 LAUNCHING = "launching"
+BEGAN = "launching.at"
+START_LIMIT_S = 900.0
 
 
 @dataclass(frozen=True)
@@ -98,8 +103,28 @@ def _change(folder: Path, name: str, allowed: Callable[[Seat], bool], **fields: 
             return None
         changed = dataclasses.replace(found, **fields)
         seats = tuple(changed if seat.seat == name else seat for seat in swarm.seats)
+        if changed.state == LAUNCHING != found.state:
+            _began(folder, name).parent.mkdir(parents=True, exist_ok=True)
+            _began(folder, name).write_text(str(time.time()))
         save(folder, dataclasses.replace(swarm, seats=seats))
         return changed
+
+
+def _began(folder: Path, name: str) -> Path:
+    return paths.seat_dir(folder, name) / BEGAN
+
+
+def _overdue(folder: Path, name: str) -> bool:
+    """Whether the seat's start began longer ago than a start can take; the registry's own last change counts for a
+    seat with no recorded beginning."""
+    text = paths.read_text(_began(folder, name))
+    began = float(text) if text else path(folder).stat().st_mtime
+    return time.time() - began > START_LIMIT_S
+
+
+def release(folder: Path, name: str) -> Seat | None:
+    """Make a seat pending again whose start was cut off and left it launching; None while a start can still run."""
+    return _change(folder, name, lambda seat: seat.state == LAUNCHING and _overdue(folder, name), state=PENDING)
 
 
 def set_state(folder: Path, name: str, state: str) -> Seat | None:
