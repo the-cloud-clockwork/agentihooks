@@ -117,7 +117,7 @@ def _step(memory: Memory, now: int = NOW) -> Iterator[Any]:
     from scripts.inbox.record_store import Commands
 
     view = View(memory, now)
-    yield Commands(view)
+    yield Commands(view, lambda calls: [])
     view.flush()
 
 
