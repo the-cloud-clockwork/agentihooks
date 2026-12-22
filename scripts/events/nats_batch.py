@@ -26,7 +26,7 @@ NO_MESSAGE = 10037
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 1_000_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
-LAST_SENT = "Nats-Last-Consumer"
+SENT, PASSED = "Nats-Last-Consumer", "Nats-Last-Stream"
 
 
 _ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
@@ -146,16 +146,19 @@ def _read(msg: Msg) -> Last:
     return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
 
 
-async def _numbered(js: JetStreamContext, sub: Subscription, number: int, until_idle: bool = False) -> Msg | None:
+async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after: int | None = None) -> Msg | None:
     """The next message of a consumer, which numbers them from 1: one lost while the client reconnected is a gap. What a
-    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer. With
-    until_idle it is None once a heartbeat says that everything the consumer has was received."""
+    paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer.
+
+    With after, the stream sequence of the last message received, it is None once a heartbeat says that the consumer
+    sent no other message and is past after: only the end of the stream moves it on without a message. A heartbeat that
+    names after itself proves nothing, the consumer may wait for its reader or for its store."""
     stop = time.monotonic() + TIMEOUT_S
     msg = await sub.next_msg(timeout=TIMEOUT_S)
     while (headers := msg.headers or {}).get(STATUS) == CONTROL:
         if asked := msg.reply or headers.get(STALLED):
             await js._nc.publish(asked, b"")  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
-        elif until_idle and headers.get(LAST_SENT) == str(number - 1):
+        elif after is not None and headers.get(SENT) == str(number - 1) and int(headers.get(PASSED, 0)) > after:
             return None
         msg = await sub.next_msg(timeout=max(0.001, stop - time.monotonic()))
     if msg.metadata.sequence.consumer != number:
@@ -170,11 +173,13 @@ async def _last(
     found: dict[str, Last] = {}
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only, paced)
+        after = info["delivered"].get("stream_seq", 0)
         try:
             for number in range(1, info["num_pending"] + info["delivered"]["consumer_seq"] + 1):
-                if (msg := await _numbered(js, sub, number, until_idle=True)) is None:
+                if (msg := await _numbered(js, sub, number, after)) is None:
                     break
                 found[msg.subject] = _read(msg)
+                after = found[msg.subject].seq
         finally:
             await sub.unsubscribe()
     return found
