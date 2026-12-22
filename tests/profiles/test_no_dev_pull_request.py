@@ -9,9 +9,12 @@ from typing import Any
 
 import pytest
 
+from hooks.context import conditions
 from profiles.package.roles._guards import no_dev_pull_request as guard
 
 pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
 
 HOOKS = "The-Cloud-Clockwork/agentihooks"
 BUNDLE = "the-cloud-clockwork/agentihooks-bundle"
@@ -209,3 +212,39 @@ def test_a_payload_or_command_it_cannot_parse_passes(master: None, monkeypatch: 
     monkeypatch.setattr("sys.stdin", io.StringIO(text))
 
     assert guard.main() == 0
+
+
+@pytest.mark.feature("no-dev-pull-request")
+@pytest.mark.parametrize("sub_agent", [{}, {"agent_id": "a1"}])
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("master", "master", HOOKS, "dev", True),
+        ("master", "master-2", BUNDLE, "dev", True),
+        ("master", "master", HOOKS, "main", False),
+        ("master", "master", OTHER, "dev", False),
+        ("engineer", "eng-1", HOOKS, "dev", False),
+    ],
+)
+def test_the_master_roles_condition_judges_the_call_before_it_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sub_agent: dict[str, str],
+    case: tuple[str, str, str, str, bool],
+) -> None:
+    role, task, repository, base, refused = case
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.delenv("GH_REPO", raising=False)
+    layer = ROOT / "profiles" / "package" / "roles" / role / ".claude" / "conditions"
+    entries, _ = conditions.scan_layers([(f"profile:{role}", layer)])
+    index = conditions.build_index([entry for entry in entries if entry["file"].endswith("-no_dev_pull_request.py")])
+    folder = checkout(tmp_path / "work", repository)
+
+    for call in (bash(f"gh pr create --base {base} --fill", folder), mcp(base, repository)):
+        payload = {**call, "cwd": str(folder), **sub_agent}
+        found = conditions.matching("pre", payload["tool_name"], payload["tool_input"], index)
+        assert len(found) == (role == "master")
+        codes = [conditions.execute(entry, "pre", payload, 30).get("returncode") for entry in found]
+        assert codes == ([2 if refused else 0] if found else [])
