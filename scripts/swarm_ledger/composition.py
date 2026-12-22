@@ -3,7 +3,7 @@ from scripts.swarm_ledger.adapters import hive, hooks, presence, swarm
 
 
 def adapters() -> dict[str, object]:
-    return {"swarm": swarm.Swarm(), "hive": hive.Hive(), "hooks": hooks.Hooks(), "presence": presence}
+    return {"swarm": swarm.Swarm(), "hive": hive.Hive(), "hooks": hooks, "presence": presence}
 
 
 def wire() -> None:

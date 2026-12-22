@@ -107,9 +107,9 @@ def fleet_held(store: RedisStore, now: int) -> dict[str, int]:
 
 
 def fleet_held_now() -> dict[str, int]:
-    from hooks._redis import get_redis
+    from scripts.swarm.store import shared_client
 
-    redis = get_redis()
+    redis = shared_client()
     if redis is None:
         return {}
     store = RedisStore(redis)

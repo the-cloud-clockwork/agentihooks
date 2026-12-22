@@ -57,8 +57,9 @@ def open_records() -> Answering:
 
 
 class StoreClient:
-    def __init__(self, redis: Any, records: Callable[[], Answering]) -> None:
+    def __init__(self, redis: Any, records: Callable[[], Answering], held_s: float | None = None) -> None:
         self.base = redis
+        self._held_s = held_s
         self._records = records
         self._side, self._read_at = "", Moment()
 
@@ -83,7 +84,7 @@ class StoreClient:
         return side
 
     def on_records(self) -> bool:
-        stop = time.monotonic() + HELD_S
+        stop = time.monotonic() + (HELD_S if self._held_s is None else self._held_s)
         while (side := self._gate()) == HELD:
             if time.monotonic() > stop:
                 raise RedisConnectionError("the swarm's keys are moving between Redis and NATS; try again")

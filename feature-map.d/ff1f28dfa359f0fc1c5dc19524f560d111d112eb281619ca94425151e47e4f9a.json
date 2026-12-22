@@ -1,0 +1,27 @@
+{
+  "id": "hooks-follow-the-records",
+  "origin": "inventory",
+  "behaviour": "With the records switched on, a hook process, a worker's claim watch, the hive's clients, the operator's private store and the readers that go on without the swarm's keys read them where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim. One hook opens one connection for the swarm's keys at most; the claim fence of a worker opens one of its own beside it. After an outage, one in which the gate could not be read, all hooks of the host skip NATS for 15 seconds. A login that is missing, malformed, refused or not readable in time stops only the hooks that have it, for as long. A hook reads login keys from their own bucket. Over TLS a hook starts the handshake at once and does not wait for the server's greeting; where the server greets first, the hook goes the usual way in the same time limit, and the next hooks do so at once for ten minutes. On a host that lacks a package NATS needs, a hook goes on as beside a NATS it cannot reach.",
+  "seam": "scripts.swarm.hook_redis.client, scripts.swarm.store.shared_client, hooks.context.claim_watch, scripts.hive.daemon.clients and publications.connect, over a real nats-server",
+  "tests": [
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_process_reads_the_keys_on_nats_without_redis",
+    "tests/inbox/test_hook_records_nats.py::test_a_worker_keeps_the_claim_that_names_it_on_nats",
+    "tests/inbox/test_hook_records_nats.py::test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim",
+    "tests/inbox/test_hook_records_nats.py::test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only",
+    "tests/inbox/test_hook_records_nats.py::test_a_reader_that_goes_on_without_the_keys_finds_them_on_nats",
+    "tests/inbox/test_hook_records_nats.py::test_the_private_store_opens_when_redis_is_gone",
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_without_nats_settings_says_so",
+    "tests/inbox/test_hook_records_nats.py::test_the_hives_clients_follow_the_keys_when_switched_on",
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_of_a_worker_opens_one_connection",
+    "tests/inbox/test_hook_connections_nats.py::test_every_way_to_the_store_shares_the_one_connection_of_a_hook",
+    "tests/inbox/test_hook_connections_nats.py::test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while",
+    "tests/inbox/test_hook_connections_nats.py::test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats",
+    "tests/inbox/test_hook_connections_nats.py::test_the_claim_fence_of_a_worker_opens_a_second_connection",
+    "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_at_a_held_gate",
+    "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_without_a_package_nats_needs",
+    "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_beside_a_silent_server",
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first",
+    "tests/inbox/test_hook_connections_nats.py::test_a_login_that_fails_stops_only_the_hooks_that_have_it",
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_reads_a_login_key_from_its_own_bucket"
+  ]
+}

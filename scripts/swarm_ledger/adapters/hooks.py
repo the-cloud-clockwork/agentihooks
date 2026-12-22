@@ -1,48 +1,20 @@
-class Hooks:
-    @property
-    def account_sessions(self):
-        from hooks.context import account_sessions
+from importlib import import_module
+from typing import Any
 
-        return account_sessions
 
-    @property
-    def config(self):
-        from hooks import config
-
-        return config
-
-    @property
-    def conditions(self):
-        from hooks.context import conditions
-
-        return conditions
-
-    @property
-    def filters(self):
-        from hooks.filters import check
-
-        return check
-
-    @property
-    def operator_words(self):
-        from hooks.context import operator_words
-
-        return operator_words
-
-    @property
-    def classifier(self):
-        import hooks.classifier.code_rules
-        import hooks.classifier.runner
-
-        return hooks.classifier
-
-    @property
-    def profile_chain(self):
-        from hooks.context import profile_chain
-
-        return profile_chain
-
-    def redis(self):
-        from hooks._redis import get_redis
-
-        return get_redis()
+def __getattr__(name: str) -> Any:
+    modules = {
+        "account_sessions": "hooks.context.account_sessions",
+        "config": "hooks.config",
+        "conditions": "hooks.context.conditions",
+        "filters": "hooks.filters.check",
+        "operator_words": "hooks.context.operator_words",
+        "classifier": "hooks.classifier",
+        "profile_chain": "hooks.context.profile_chain",
+    }
+    if name not in modules:
+        raise AttributeError(name)
+    if name == "classifier":
+        import_module("hooks.classifier.code_rules")
+        import_module("hooks.classifier.runner")
+    return import_module(modules[name])

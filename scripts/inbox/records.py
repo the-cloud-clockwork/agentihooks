@@ -173,8 +173,9 @@ def parts_of(key: str) -> list[str]:
 
 
 class Records:
-    def __init__(self, bus: Any, bucket: str) -> None:
+    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None) -> None:
         self._bus = bus
+        self._run_call = run
         self.bucket = bucket
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
@@ -203,7 +204,7 @@ class Records:
     def _run(self, call: Any) -> Any:
         since = time.monotonic()
         try:
-            return self._bus._loop.run(call)
+            return (self._run_call or self._bus._loop.run)(call)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise

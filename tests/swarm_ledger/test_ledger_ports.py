@@ -35,7 +35,7 @@ def test_the_composition_root_binds_an_adapter_for_every_port(unbound):
 
 @pytest.mark.parametrize(
     ("adapter", "port"),
-    [(swarm.Swarm(), ports.Swarm), (hive.Hive(), ports.Hive), (hooks.Hooks(), ports.Hooks)],
+    [(swarm.Swarm(), ports.Swarm), (hive.Hive(), ports.Hive), (hooks, ports.Hooks)],
 )
 def test_each_adapter_implements_the_interface_the_ledger_owns(adapter, port):
     assert isinstance(adapter, port)
