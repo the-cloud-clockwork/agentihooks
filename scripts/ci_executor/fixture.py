@@ -4,7 +4,7 @@ The fixture is the candidate with only its admission decision replaced by a host
 the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
 sequence as a producer, a failing producer, a two leg matrix with one failing leg, a skipped caller, a carried job
 that moves an artifact and a cache, a stray job no composite carries and an overdue job, then compares
-every returned output and result with the expected ones. Regenerate both workflows with --write .github/workflows.
+every returned output and result with the expected ones. Regenerate the executor, the fixture and the proof with --write .github/workflows.
 """
 
 import json
@@ -21,6 +21,7 @@ from . import candidate_contract
 HOSTED = "ubuntu-latest"
 FIXTURE = "protected-execution-fixture.yml"
 PROOF = "protected-execution-proof.yml"
+EXECUTOR_NAME = "Protected execution"
 FIXTURE_NAME = "Protected execution fixture"
 PROOF_NAME = "Protected execution proof"
 PROOF_BRANCHES = "diffcheck/protected-execution-*"
@@ -158,8 +159,14 @@ def proof_workflow() -> dict[str, Any]:
 
 
 def workflows() -> dict[str, dict[str, Any]]:
-    """Both generated workflow documents by file name."""
-    return {FIXTURE: fixture_contract(), PROOF: proof_workflow()}
+    """Every generated workflow document by file name."""
+    from scripts.ci_runner_trust import EXECUTOR_FILE
+
+    return {
+        EXECUTOR_FILE: {"name": EXECUTOR_NAME, **candidate_contract()},
+        FIXTURE: fixture_contract(),
+        PROOF: proof_workflow(),
+    }
 
 
 def text(workflow: Mapping[str, Any]) -> str:
@@ -170,7 +177,7 @@ def text(workflow: Mapping[str, Any]) -> str:
 
 
 def write(folder: Path) -> list[Path]:
-    """Regenerate both workflow files in folder and return their paths."""
+    """Regenerate every workflow file in folder and return their paths."""
     paths: list[Path] = []
     for name, workflow in workflows().items():
         path = folder / name

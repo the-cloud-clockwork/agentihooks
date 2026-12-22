@@ -86,10 +86,9 @@ def test_the_installed_executor_carries_every_carrier() -> None:
     planted["jobs"]["execute"]["runs-on"] = "anton-oss"
     assert not ci_executor.is_candidate(planted)
     assert not ci_executor.is_candidate({**installed, "defaults": object()})
-    if "execute_job" in installed["jobs"]:
-        assert installed["jobs"].keys() == ci_executor.candidate_contract()["jobs"].keys()
-        assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
-        assert installed["jobs"]["admission"]["steps"][1]["env"]["COMMAND"] == "${{ inputs.command }}"
+    assert installed["jobs"].keys() == ci_executor.candidate_contract()["jobs"].keys()
+    assert installed["jobs"]["admission"]["outputs"]["minutes"] == "${{ steps.select.outputs.minutes }}"
+    assert installed["jobs"]["admission"]["steps"][1]["env"]["COMMAND"] == "${{ inputs.command }}"
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
