@@ -630,9 +630,11 @@ def watch(store: Any, slug: str, pipe: Any) -> None:
         pipe.watch(fence_key(slug, "revision"))
 
 
-def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], between: Callable[[], None]) -> None:
+def _replace_in_pages(
+    port: RedisRecords, slug: str, restored: dict[str, Any], beside: Callable[[Any], object] | None
+) -> None:
     """Writes what restored changes a page at a time: the new rows first, then the deletions, then the lease and the
-    other single values."""
+    other single values. beside goes in the step of each page."""
     from scripts.swarm.store import SwarmError
 
     for attempt in range(ATTEMPTS):
@@ -641,8 +643,7 @@ def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], b
         writes.sort(key=lambda write: (write.section == META, write.kind == "delete"))
         try:
             for page in batched(writes, NAMES_AT_ONCE):
-                between()
-                port.fenced_batch(slug, FencedBatch(page))
+                port.fenced_batch(slug, FencedBatch(page), beside)
         except RevisionConflict:
             _retry(attempt)
             continue
@@ -650,17 +651,20 @@ def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], b
     raise SwarmError(CONTENTION)
 
 
-def replace(store: Any, slug: str, saved: dict[str, Any] | None, between: Callable[[], None] | None = None) -> None:
-    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys. A restore in
-    parts gives between, which runs before each page of a document kept as single records."""
+def replace(store: Any, slug: str, saved: dict[str, Any] | None, beside: Callable[[Any], object] | None = None) -> None:
+    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys. A restore on
+    NATS records gives beside, which goes in the step of each page of a document kept as single records, and runs
+    between the read and the write of one kept whole."""
     restored: dict[str, Any] = _legacy(store, slug) if saved is None else {**EMPTY, **saved}
     restored.pop(MOVED, None)
     restored.pop(RECORDS_SLUG, None)
-    port = _migrated(store, slug) if between is not None else None
-    if port is not None and between is not None:
-        return _replace_in_pages(port, slug, restored, between)
+    port = _migrated(store, slug) if beside is not None else None
+    if port is not None:
+        return _replace_in_pages(port, slug, restored, beside)
 
     def change(doc: dict[str, Any]) -> Any:
+        if beside is not None:
+            beside(store.redis)
         records = RECORDS_SLUG in doc
         if records:
             _record_archive(store, slug)
