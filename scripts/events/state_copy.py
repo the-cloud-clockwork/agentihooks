@@ -26,7 +26,7 @@ from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
 
 from . import nats as nats_bus
-from . import nats_batch, nats_payload, state
+from . import nats_batch, nats_payload, nats_replicas, state
 from .bus import StateStore
 from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
@@ -250,6 +250,11 @@ class NatsTarget:
             _entries(self._js, bucket), f"$JS.API.STREAM.INFO.{stream}", f"$JS.API.CONSUMER.CREATE.{stream}"
         )
 
+    def unsealed(self) -> list[str]:
+        """The buckets of the account that accept rollups."""
+        found = self._read(nats_replicas.rollup_buckets(self._js), "$JS.API.STREAM.LIST")
+        return sorted((info.config.name or "").removeprefix("KV_") for info in found)
+
     def past(self, bucket: str, key: str) -> list[bytes]:
         stream = f"KV_{bucket}"
         return self._read(_past(self._js, stream, f"$KV.{bucket}.{key}"), f"$JS.API.STREAM.MSG.GET.{stream}")
@@ -465,6 +470,17 @@ def run(buckets: list[str], mode: str, redis: Any, target: NatsTarget, environ: 
     return status
 
 
+def rollups(target: NatsTarget) -> int:
+    """Name every bucket that accepts rollups, through which a login that may write one key can empty it."""
+    try:
+        found = target.unsealed()
+    except Unreadable as refusal:
+        print(f"rollups: unknown; {refusal}")
+        return 1
+    print(f"rollups: {len(found)} buckets accept them{': ' + ', '.join(found) if found else ''}")
+    return int(bool(found))
+
+
 class Api(Protocol):
     def send(self, method: str, path: str) -> tuple[int, Any]: ...
 
@@ -579,7 +595,8 @@ def main(argv: list[str] | None = None) -> int:
             return state_back.run(args.store, args.apply, redis, target, os.environ)
         if live is not None:
             return cutover(buckets, redis, target, os.environ, live)
-        return run(buckets, mode, redis, target, os.environ)
+        status = run(buckets, mode, redis, target, os.environ)
+        return max(status, rollups(target)) if args.verify else status
     except unanswered() as error:
         if live is None:
             raise
