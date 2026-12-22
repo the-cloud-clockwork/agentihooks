@@ -20,8 +20,24 @@ def _legs(*paths: list[str]) -> list[dict[str, Any]]:
     return [{"leg": number, "paths": " ".join(leg)} for number, leg in enumerate(paths, 1)]
 
 
-def _record(leg: int, paths: list[str], items: int | None, **counts: int) -> dict[str, Any]:
-    return {"leg": leg, "paths": paths, "items": items, "counts": counts}
+def _record(leg: int, paths: list[str], items: int | None, attempt: int = 1, **counts: int) -> dict[str, Any]:
+    return {"leg": leg, "attempt": attempt, "paths": paths, "items": items, "counts": counts}
+
+
+def _grade_attempts(tmp_path: Path, *records: dict[str, Any]) -> int:
+    """Grade records laid out as their artifacts are downloaded, each in a directory of its own."""
+    for record in records:
+        artifact = tmp_path / f"proof-reports-leg-{record['leg']}-attempt-{record['attempt']}"
+        artifact.mkdir()
+        (artifact / f"focused-leg-{record['leg']}.json").write_text(json.dumps(record))
+    legs = _legs(["tests/test_a.py"], ["tests/test_b.py"])
+    environ = {
+        "PLAN_RESULT": "success",
+        "LEGS_RESULT": "success",
+        "MATRIX": json.dumps({"include": legs}),
+        "REQUESTED": "tests/test_a.py tests/test_b.py",
+    }
+    return ci_proof_legs.grade(tmp_path, environ)
 
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
@@ -321,6 +337,36 @@ def test_the_verdict_names_every_problem_as_an_error(tmp_path: Path, capsys: pyt
 
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+@pytest.mark.parametrize(("older", "newer"), [(1, 2), (9, 10)])
+@pytest.mark.parametrize("newest_first", [False, True])
+@pytest.mark.parametrize(("before", "after", "code"), [("passed", "failed", 1), ("failed", "passed", 0)])
+def test_the_newest_attempt_of_a_leg_decides(
+    tmp_path: Path, older: int, newer: int, newest_first: bool, before: str, after: str, code: int
+) -> None:
+    other = _record(2, ["tests/test_b.py"], 1, newer, passed=1)
+    attempts = [
+        _record(1, ["tests/test_a.py"], 3, older, **{before: 3}),
+        _record(1, ["tests/test_a.py"], 3, newer, **{after: 3}),
+    ]
+    assert _grade_attempts(tmp_path, other, *(attempts[::-1] if newest_first else attempts)) == code
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_a_leg_that_was_not_rerun_keeps_its_older_record(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    records = [
+        _record(1, ["tests/test_a.py"], 3, 1, failed=3),
+        _record(1, ["tests/test_a.py"], 3, 2, passed=3),
+        _record(2, ["tests/test_b.py"], 4, 1, passed=4),
+    ]
+    assert _grade_attempts(tmp_path, *records) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "leg 1: 1 paths, 3 collected, 3 passed",
+        "leg 2: 1 paths, 4 collected, 4 passed",
+        "2 legs collected 7 cases: 7 passed",
+    ]
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
 def test_a_plan_that_did_not_succeed_fails_the_verdict_before_any_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], result: str
@@ -362,12 +408,14 @@ def test_a_leg_records_its_paths_collected_items_and_outcomes(tmp_path: Path, mo
     )
     reports = tmp_path / "temp" / "proof-reports"
     monkeypatch.setenv("TEST_LEG", "3")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     monkeypatch.setenv("TEST_PATHS", "tests/test_a.py tests/test_b.py::test_y")
     monkeypatch.setenv("PROOF_REPORT_DIR", str(reports))
     assert ci_proof_outcome.main([str(log)]) == 0
     assert ci_proof_outcome.main([str(log)]) == 0
     assert json.loads((reports / "focused-leg-3.json").read_text()) == {
         "leg": 3,
+        "attempt": 2,
         "paths": ["tests/test_a.py", "tests/test_b.py::test_y"],
         "items": 7,
         "counts": {"passed": 6, "skipped": 1, "warnings": 2},
@@ -382,11 +430,13 @@ def test_a_red_leg_still_records_its_counts(tmp_path: Path, monkeypatch: pytest.
         b"\x1b[31m=== \x1b[1m1 failed\x1b[0m\x1b[31m in 0.20s ===\x1b[0m\n"
     )
     monkeypatch.setenv("TEST_LEG", "1")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setenv("TEST_PATHS", "tests/test_a.py")
     monkeypatch.setenv("PROOF_REPORT_DIR", str(tmp_path))
     assert ci_proof_outcome.main([str(log)]) == 1
     assert json.loads((tmp_path / "focused-leg-1.json").read_text()) == {
         "leg": 1,
+        "attempt": 1,
         "paths": ["tests/test_a.py"],
         "items": 1,
         "counts": {"failed": 1},
@@ -409,6 +459,7 @@ def test_a_leg_accepts_a_skipped_only_run_while_a_single_proof_needs_a_completed
     path = tmp_path / "focused-proof.log"
     path.write_text(log)
     monkeypatch.setenv("TEST_LEG", leg)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setenv("TEST_PATHS", "tests/test_memory_postgres_parity.py")
     monkeypatch.setenv("PROOF_REPORT_DIR", str(tmp_path))
     assert ci_proof_outcome.main([str(path)]) == code
@@ -416,8 +467,9 @@ def test_a_leg_accepts_a_skipped_only_run_while_a_single_proof_needs_a_completed
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
 def test_a_log_without_a_collection_line_records_no_items() -> None:
-    assert ci_proof_outcome.record("=== 1 passed in 0.10s ===\n", "2", "tests/test_a.py") == {
+    assert ci_proof_outcome.record("=== 1 passed in 0.10s ===\n", "2", "tests/test_a.py", "3") == {
         "leg": 2,
+        "attempt": 3,
         "paths": ["tests/test_a.py"],
         "items": None,
         "counts": {"passed": 1},

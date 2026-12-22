@@ -134,7 +134,7 @@ runs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ fromJSON(inputs.context).leg && format('proof-reports-leg-{0}', fromJSON(inputs.context).leg) || 'proof-reports' }}
+        name: ${{ fromJSON(inputs.context).leg && format('proof-reports-leg-{0}-attempt-{1}', fromJSON(inputs.context).leg, github.run_attempt) || 'proof-reports' }}
         path: ${{ runner.temp }}/proof-reports
         if-no-files-found: ignore
         retention-days: 7
