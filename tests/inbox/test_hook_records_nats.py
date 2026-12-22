@@ -103,6 +103,7 @@ def test_a_worker_keeps_the_claim_that_names_it_on_nats(switched_on: Any) -> Non
 
 
 @pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.wall_clock
 def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any) -> None:
     from redis.exceptions import ConnectionError as Unreachable
 
@@ -117,6 +118,7 @@ def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any)
 
 
 @pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.wall_clock
 def test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from redis.exceptions import RedisError
 
