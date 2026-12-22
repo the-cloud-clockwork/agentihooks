@@ -215,10 +215,9 @@ class LaunchSlots:
         )
         return self.redis.eval(
             _LAUNCH,
-            3,
+            2,
             f"{ROOT}:launch-slots",
             f"{ROOT}:launch-slot:{execution}",
-            registry.INDEX,
             mode,
             slot,
             execution,
