@@ -388,6 +388,16 @@ def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
     )
 
 
+def unanswered() -> tuple[type[BaseException], ...]:
+    from redis.exceptions import RedisError
+
+    return (NatsError, OSError, RedisError)
+
+
+def _named(error: BaseException) -> str:
+    return f"{type(error).__module__.partition('.')[0]} {type(error).__name__}"
+
+
 def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
     """Whether a store written to both sides holds each key the same on both at some reading of this check.
 
@@ -396,13 +406,13 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
     that reaches one side only, or a write NATS missed."""
     left: set[str] | None = None
     for reading in range(1, AGREE_READINGS + 1):
-        want = read_redis(redis, bucket).values
         try:
+            want = read_redis(redis, bucket).values
             held = target.entries(bucket) or {}
         except Unreadable as refusal:
-            return False, f"{bucket}: unknown; redis keys {len(want)}, nats keys not readable; not readable: {refusal}"
-        except (NatsError, OSError) as error:
-            print(f"{bucket}: reading {reading} went unanswered by NATS ({type(error).__name__})", file=sys.stderr)
+            return False, f"{bucket}: cannot be read; {refusal}"
+        except unanswered() as error:
+            print(f"{bucket}: reading {reading} went unanswered ({_named(error)})", file=sys.stderr)
         else:
             differing = {key for key in want.keys() | held.keys() if want.get(key) != held.get(key)}
             left = differing if left is None else left & differing
@@ -410,7 +420,7 @@ def agreed(bucket: str, redis: Any, target: NatsTarget) -> tuple[bool, str]:
                 return True, f"{bucket}: same; redis keys {len(want)}, nats keys {len(held)}, readings {reading}"
         time.sleep(AGREE_PAUSE_S)
     if left is None:
-        return False, f"{bucket}: unknown; NATS answered none of {AGREE_READINGS} readings"
+        return False, f"{bucket}: cannot be read; none of {AGREE_READINGS} readings was answered"
     return False, f"{bucket}: differs; {len(left)} keys never the same in {AGREE_READINGS} readings"
 
 
@@ -542,9 +552,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if (code := ended(buckets, os.environ, live)) is not None:
             return code
-    redis = redis_client()
-    target = NatsTarget(config)
+    target: NatsTarget | None = None
     try:
+        redis = redis_client()
+        target = NatsTarget(config)
         if args.back:
             from . import state_back
 
@@ -552,5 +563,11 @@ def main(argv: list[str] | None = None) -> int:
         if live is not None:
             return cutover(buckets, redis, target, os.environ, live)
         return run(buckets, mode, redis, target, os.environ)
+    except unanswered() as error:
+        if live is None:
+            raise
+        print(f"state-copy: refused, a store cannot be read ({_named(error)}); nothing is switched", file=sys.stderr)
+        return 2
     finally:
-        target.close()
+        if target is not None:
+            target.close()

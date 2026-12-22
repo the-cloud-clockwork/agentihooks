@@ -513,7 +513,7 @@ def test_a_reading_nats_does_not_answer_counts_for_nothing_and_none_answered_sto
     listed = {**BOTH, state.BUS_BUCKETS_ENV: RECORDS}
     assert state_copy.cutover([RECORDS], redis, flaky, listed, "") == code
     said = f"{RECORDS}: same; redis keys 1, nats keys 1, readings 4\n"
-    assert (said if not code else f"{RECORDS}: unknown; NATS answered none of 31 readings\n") in capsys.readouterr().out
+    assert (said if not code else f"{RECORDS}: cannot be read; none of 31 readings was answered\n") in capsys.readouterr().out
 
 
 @pytest.mark.feature("fleet-state-cutover")
@@ -545,3 +545,47 @@ def test_a_release_that_adds_no_store_passes_the_hook_while_redis_and_nats_are_d
 
     assert state_copy.main(["all", "--cutover", "controller/controller"]) == 0
     assert capsys.readouterr().out == f"state-copy: nothing to cut over; the live switch lists {live or 'no store'}\n"
+
+
+@pytest.mark.feature("fleet-state-cutover")
+@pytest.mark.parametrize("down", ["redis", "nats"])
+def test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], down: str
+) -> None:
+    from nats.errors import NoServersError
+    from redis.exceptions import ConnectionError as Unreachable
+
+    from scripts.swarm import store
+    from scripts.swarm_v2.kubernetes import client
+
+    def opened() -> Any:
+        if down == "redis":
+            raise Unreachable("closed")
+        return redis
+
+    def unreachable(*_: object) -> Any:
+        raise NoServersError
+
+    def in_cluster(environ: object) -> None:
+        return None
+
+    def switched(*_: object) -> str:
+        return ""
+
+    (tmp_path / "namespace").write_text("swarm\n")
+    monkeypatch.setattr(client, "ACCOUNT", tmp_path)
+    monkeypatch.setattr(client.KubeHttp, "in_cluster", staticmethod(in_cluster))
+    monkeypatch.setattr(state_copy, "live_switch", switched)
+    monkeypatch.setattr(state_copy, "NatsTarget", unreachable)
+    monkeypatch.setattr(store, "redis_client", opened)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    for name, value in LISTED.items():
+        monkeypatch.setenv(name, value)
+
+    assert state_copy.main(["all", "--cutover", "controller/controller"]) == 2
+    kind = "redis ConnectionError" if down == "redis" else "nats NoServersError"
+    said = capsys.readouterr()
+    assert (said.out, said.err) == (
+        "",
+        f"state-copy: refused, a store cannot be read ({kind}); nothing is switched\n",
+    )
