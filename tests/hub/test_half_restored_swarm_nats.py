@@ -6,9 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
+from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence
 from scripts.hub import hive_loss, reconciler
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -45,7 +45,7 @@ def test_the_reconciler_sends_no_stop_of_a_half_restored_swarm(
 
     monkeypatch.setattr(execution_stop, "stop", stop)
     clock = Mock(return_value=T0)
-    react = reconciler.Reconciler(memory.open_bus(BusConfig()), records, Mock(), clock)
+    react = reconciler.Reconciler(open_bus(BusConfig(backend="memory")), records, Mock(), clock)
     react.poll()
     assert sent == ["other"]
     records.restore("sw", state)
@@ -65,7 +65,7 @@ def test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm(
     records.create(SwarmConfig("sw", "/repo", 1, 1))
     end_part_way(records, state)
     clock = Mock(return_value=T0)
-    bus = memory.open_bus(BusConfig(), clock=clock)
+    bus = open_bus(BusConfig(backend="memory"))
     loss = hive_loss.HiveLoss(bus, clock, records)
     presence.beat(bus, "hive-a", T0)
     bus.state("spoke-work").create("claim", json.dumps({"state": "started", "claim_revision": 1}).encode())
