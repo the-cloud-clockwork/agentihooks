@@ -34,8 +34,6 @@ NAMES = "names"
 HIVES = "hives"
 LOGINS = "hive-credentials"
 SERVICE = "service."
-CONTROLLER = "controller"
-LASTING = ("ledger.", "member.", "holder.")
 CLOCKS = {HIVES: "heartbeat_at", LOGINS: "expires"}
 BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms", "link_slow_beats"), LOGINS: ("expires",)}
 LEFT_OUT = {
@@ -262,19 +260,14 @@ def _digests(values: Mapping[str, bytes]) -> dict[str, str]:
 
 
 def _login_fault(bucket: str, source: Source, held: Mapping[str, bytes]) -> str | None:
-    """Why the NATS logins may not follow Redis: one store cannot tell a login the other deleted from one it minted,
-    nor which side rotated the controller login last, so any sign that NATS was written on its own stops the copy."""
+    """Why the NATS logins may not follow Redis: a login only NATS holds may be one Redis deleted or one NATS minted,
+    and a differing one may be revoked or rotated on either side, so the copy only ever adds logins NATS lacks."""
     if bucket != LOGINS:
         return None
-    if unknown := sorted(held.keys() - source.values.keys()):
-        return f"{_kinds(unknown)} only in nats, so it holds logins Redis deleted or never had"
-    if revoked := [
-        key for key in source.values if key.startswith(LASTING) and source.values[key] and held.get(key) == b""
-    ]:
-        return f"{_kinds(revoked)} revoked in nats and live on Redis"
-    if held.get(CONTROLLER, source.values.get(CONTROLLER)) != source.values.get(CONTROLLER):
-        return "the controller login differs, and the copy cannot tell which side rotated it last"
-    return None
+    alone = [key for key in held if key not in source.values]
+    changed = [key for key, value in source.values.items() if held.get(key, value) != value]
+    found = [f"{_kinds(keys)} {what}" for keys, what in ((alone, "only in nats"), (changed, "differing")) if keys]
+    return f"{' and '.join(found)}, and a copy cannot tell which side wrote last" if found else None
 
 
 def _kinds(keys: list[str]) -> str:
