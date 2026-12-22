@@ -4,7 +4,7 @@ import { clearReads, resourceRead, retryReads } from "./read_state.js";
 import { applyPatch } from "./patch.js";
 import { disconnected, resume } from "./sync.js";
 import { receiveChange, receiveOpen, receiveSnapshot } from "./seed.js";
-import { receiveParts, receiveSwarm, swarmLost } from "./swarm.js";
+import { receiveSwarm, swarmLost } from "./swarm.js";
 import { loadOrders } from "./orders.js";
 
 let eventCursor = null;
@@ -71,7 +71,7 @@ async function swarmPart(name) {
 export function loadSwarm() {
   return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
     (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
-    () => { if (latest.swarm) receiveParts(latest.swarm); })));
+    () => { if (latest.swarm) receiveSwarm(latest.swarm); })));
 }
 
 async function takeFrame(block) {
