@@ -3197,7 +3197,7 @@
       "id": "bus-state-batch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2186",
-      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store with one JetStream request per run of keys whose consumer create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer; one that says everything was received ends a listing that waits for a message whose life ended meanwhile.",
+      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store with one JetStream request per run of keys whose consumer create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer; one that says the consumer reached the end of the stream ends a listing that waits for a message whose life ended meanwhile, and no other heartbeat does.",
       "seam": "NameRegistry.resolve_many through NameState.get_many to StateStore.get_many",
       "tests": [
         "tests/events/test_state_batch.py::test_memory_batch_preserves_order_missing_keys_and_duplicates",
@@ -3215,6 +3215,7 @@
         "tests/events/test_nats_batch_units.py::test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and_keeps_only_the_asked",
         "tests/events/test_nats_batch_units.py::test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_heartbeats",
         "tests/events/test_nats_batch_units.py::test_a_listing_ends_at_a_heartbeat_that_says_all_was_received_and_at_no_other",
+        "tests/events/test_nats_batch_units.py::test_a_heartbeat_that_names_the_last_message_received_ends_no_listing",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_wait_for_the_mark_past_a_heartbeat",
         "tests/events/test_nats_batch_units.py::test_shared_is_the_token_prefix_every_subject_extends",
         "tests/events/test_nats_batch_units.py::test_read_entries_keeps_key_order_and_reads_deleted_or_missing_keys_as_none",
