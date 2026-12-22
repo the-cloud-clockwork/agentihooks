@@ -789,8 +789,8 @@ def archived_name(store: Any, slug: str, name: str) -> bool:
 
 
 def archived_lives(store: Any, slug: str, name: str, started_at: Any) -> list[dict[str, Any]]:
-    """The archived executions of name that began at started_at. The index names the newest one of a name, so the whole
-    archive is read only for an older one, or while there is no index."""
+    """The archived executions of name that began at started_at, the newest last. The index names the newest one of a
+    name, so the whole archive is read only for an older one, or while there is no index."""
 
     def wanted(row: dict[str, Any]) -> bool:
         return (row["name"], row.get("started_at")) == (name, started_at)
@@ -803,13 +803,14 @@ def archived_lives(store: Any, slug: str, name: str, started_at: Any) -> list[di
         if newest is not None and wanted(cast(dict[str, Any], newest.value)):
             return [cast(dict[str, Any], newest.value)]
     rows = records(store, slug).sections(slug, (ARCHIVE,))[ARCHIVE].values()
-    return [found for row in rows if wanted(found := cast(dict[str, Any], row.value))]
+    lives = [found for row in rows if wanted(found := cast(dict[str, Any], row.value))]
+    return sorted(lives, key=lambda row: (row["seat"], row["generation"]))
 
 
 def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, Any]]:
     """The newest execution of each of names that has one, live or archived. Once migrated each comes from the indexes
     by name; the whole archive is read only while it has no index."""
-    port, wanted = _migrated(store, slug), dict.fromkeys(names)
+    port, wanted = _migrated(store, slug), dict.fromkeys(filter(None, names))
     if port is None or port.record(slug, ARCHIVED_NAMES, INDEXED) is None:
         held = records(store, slug).sections(slug, ("executions", ARCHIVE))
         rows = [cast(dict[str, Any], row.value) for section in held.values() for row in section.values()]
