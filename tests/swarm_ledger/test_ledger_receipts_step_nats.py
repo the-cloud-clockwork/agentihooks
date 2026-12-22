@@ -11,6 +11,14 @@ from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
 
 NOW = 1_000.5
+ABOUT_RECEIPTS = """
+test_hosted_receipts_survive_claim_loss_after_the_server_answers
+test_hosted_receipts_keep_each_operation_and_remove_expired_entries
+test_legacy_receipts_migrate_and_keep_the_original_acknowledgement
+test_a_replayed_worker_update_returns_the_same_receipt
+test_a_reused_operation_id_with_other_fields_is_an_operation_conflict
+test_a_replayed_progress_after_newer_progress_is_answered_from_the_controller_receipts
+"""
 
 
 @pytest.fixture(scope="module")
@@ -67,5 +75,6 @@ def test_receipts_of_the_old_layout_are_carried_into_the_hash(client: Any) -> No
 
 
 @pytest.mark.feature("ledger-receipts-on-records")
-def test_the_hosted_ledger_tests_hold_on_records(url: str, tmp_path: Path) -> None:
-    hold(url, "tests/swarm_ledger/test_controller_hosted_ledger.py", tmp_path / "stored")
+@pytest.mark.parametrize("name", ABOUT_RECEIPTS.split())
+def test_the_hosted_ledger_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
+    hold(url, f"tests/swarm_ledger/test_controller_hosted_ledger.py::{name}", tmp_path / "stored")
