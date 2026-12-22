@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypeGuard
 import yaml
 
 from scripts import openbao_kv
-from scripts.hive import auth, member_swarms
+from scripts.hive import auth, bus_revocations, member_swarms
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -101,12 +101,22 @@ def invite(
         done = "; ".join([done, *member_swarms.sync(request.sync, run)])
     previous = _env(current.get(CREDENTIAL)).get(HIVE_ID)
     if previous and previous != grant["id"]:
-        try:
-            auth.revoke(redis, previous, bao)
-        except auth.HiveError as exc:
-            return f"{done}; the previous member was not revoked ({exc})"
-        return f"{done}; revoked the previous member {previous}"
+        return f"{done}; {_replaced(redis, bao, previous)}"
     return done
+
+
+def _replaced(redis: "Redis", bao: openbao_kv.OpenBao, previous: str) -> str:
+    """Revoke the member the record named before, and say how far that got."""
+    try:
+        auth.revoke(redis, previous, bao)
+    except auth.HiveError as exc:
+        return f"the previous member was not revoked ({exc})"
+    if not bus_revocations.unsent(redis, previous):
+        return f"revoked the previous member {previous}"
+    return (
+        f"revoked the previous member {previous}, whose NATS credential works until "
+        f"agentihooks hive revoke {previous} ends it"
+    )
 
 
 def _mint(redis: "Redis", bao: openbao_kv.OpenBao, label: str, redis_url: str, accessor: str) -> dict[str, str]:
