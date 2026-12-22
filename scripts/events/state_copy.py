@@ -3,7 +3,8 @@
 With no flag it counts and writes nothing; --apply copies, and a rerun writes nothing; --verify compares the key sets
 and value digests of both sides. --cutover reads a Deployment container's live switch list, copies every store
 it lacks and verifies each store this process's list adds; with nothing added it copies nothing. It never deletes
-from Redis or NATS and never changes a store switch.
+from Redis and never changes a store switch. From NATS it removes only hive logins Redis no longer holds, so a login
+removed there cannot come back with the switch.
 """
 
 import argparse
@@ -14,9 +15,10 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
@@ -29,6 +31,15 @@ from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
 
 NAMES = "names"
+HIVES = "hives"
+LOGINS = "hive-credentials"
+SERVICE = "service."
+CLOCKS = {HIVES: "heartbeat_at", LOGINS: "expires"}
+BEATS = {HIVES: ("heartbeat_at", "beat_at", "link_rtt_ms"), LOGINS: ("expires",)}
+LEFT_OUT = {
+    HIVES: "heartbeat_at, beat_at, link_rtt_ms and members.*.heartbeat_at",
+    LOGINS: "expires of service logins",
+}
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -233,6 +244,13 @@ class NatsTarget:
         else:
             store.update(key, value, entry.revision)
 
+    def remove(self, bucket: str, key: str) -> None:
+        async def erase() -> None:
+            entries = await self._js.key_value(bucket)
+            await entries.delete(key, last=(await entries.get(key)).revision)
+
+        self._loop.run_until_complete(erase())
+
     def close(self) -> None:
         if self._writer is not None:
             self._writer.close()
@@ -242,6 +260,36 @@ class NatsTarget:
 
 def _digests(values: Mapping[str, bytes]) -> dict[str, str]:
     return {key: hashlib.sha256(value).hexdigest() for key, value in values.items()}
+
+
+def _stale(bucket: str, source: Source, held: Mapping[str, bytes]) -> list[str]:
+    return sorted(held.keys() - source.values.keys()) if bucket == LOGINS else []
+
+
+def _kinds(keys: list[str]) -> str:
+    counted = Counter(key.partition(".")[0] for key in keys)
+    return ", ".join(f"{kind} {number}" for kind, number in sorted(counted.items()))
+
+
+def _blanked(record: dict[str, Any], beats: tuple[str, ...]) -> dict[str, Any]:
+    return {field: None if field in beats else value for field, value in record.items()}
+
+
+def _only_beats(bucket: str, key: str, want: bytes, have: bytes) -> bool:
+    """True when two copies differ only in the fields a beat moves and the NATS copy is not the newer one."""
+    if bucket not in BEATS or (bucket == LOGINS and not key.startswith(SERVICE)) or not (want and have):
+        return False
+    current, copied = json.loads(want), json.loads(have)
+    if not (isinstance(current, dict) and isinstance(copied, dict)):
+        return False
+    still: list[dict[str, Any]] = []
+    for record in (cast("dict[str, Any]", current), cast("dict[str, Any]", copied)):
+        blank = _blanked(record, BEATS[bucket])
+        if "members" in blank:
+            blank["members"] = {name: _blanked(entry, BEATS[bucket]) for name, entry in blank["members"].items()}
+        still.append(blank)
+    clock = CLOCKS[bucket]
+    return still[0] == still[1] and copied.get(clock, 0) <= current.get(clock, 0)
 
 
 def _shown(value: int | None) -> str:
@@ -259,11 +307,13 @@ def count(bucket: str, source: Source, target: NatsTarget) -> str:
     pending = {key: value for key, value in source.values.items() if (held or {}).get(key) != value}
     size = sum(len(value) for value in pending.values())
     free = room.free()
+    stale = _stale(bucket, source, held or {})
+    removal = f" (--apply removes them: {_kinds(stale)})" if stale else ""
     nats = (
         "nats keys not readable; to write unknown"
         if unread
         else f"nats bucket {'present' if held is not None else 'absent'}, keys {len(held or {})}, "
-        f"only in nats {len((held or {}).keys() - source.values.keys())}; "
+        f"only in nats {len((held or {}).keys() - source.values.keys())}{removal}; "
         f"to write {len(pending)} keys, {size} bytes"
     )
     fits = (
@@ -296,27 +346,37 @@ def apply(bucket: str, source: Source, target: NatsTarget) -> str:
     if room.refused:
         raise Refused(f"{bucket}: its room cannot be read, so nothing is copied blind; {'; '.join(room.refused)}")
     pending = {key: value for key, value in source.values.items() if held.get(key) != value}
+    stale = _stale(bucket, source, held)
+    if stale and not source.values:
+        raise Refused(f"{bucket}: its Redis store is empty, so its {len(stale)} NATS keys are not removed as stale")
+    for key in stale:
+        target.remove(bucket, key)
     for key in sorted(pending):
         target.write(bucket, key, pending[key])
     return (
         f"{bucket}: wrote {len(pending)} of {len(source.values)} keys, "
-        f"{len(source.values) - len(pending)} unchanged, {len(held.keys() - source.values.keys())} only in nats kept"
+        f"{len(source.values) - len(pending)} unchanged, {len(held.keys() - source.values.keys())} only in nats "
+        + (f"removed: {_kinds(stale)}" if stale else "kept")
     )
 
 
 def verify(bucket: str, source: Source, target: NatsTarget) -> tuple[bool, str]:
     want = _digests(source.values)
     try:
-        have = _digests(target.entries(bucket) or {})
+        held = target.entries(bucket) or {}
     except Unreadable as refusal:
         return False, f"{bucket}: unknown; redis keys {len(want)}, nats keys not readable; not readable: {refusal}"
+    have = _digests(held)
     missing = len(want.keys() - have.keys())
     extra = len(have.keys() - want.keys())
-    differing = sum(want[key] != have[key] for key in want.keys() & have.keys())
+    changed = [key for key in want.keys() & have.keys() if want[key] != have[key]]
+    beats = sum(_only_beats(bucket, key, source.values[key], held[key]) for key in changed)
+    differing = len(changed) - beats
+    left_out = f"; {beats} moved only by a beat, left out {LEFT_OUT[bucket]}" if beats else ""
     same = not (missing or extra or differing)
     return same, (
         f"{bucket}: {'same' if same else 'differs'}; redis keys {len(want)}, nats keys {len(have)}, "
-        f"missing {missing}, only in nats {extra}, differing {differing}"
+        f"missing {missing}, only in nats {extra}, differing {differing}{left_out}"
     )
 
 

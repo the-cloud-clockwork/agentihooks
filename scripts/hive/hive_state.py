@@ -87,6 +87,5 @@ def indexed(client: Any, hive_id: str, present: bool) -> None:
         return KEEP if wanted == ids and current is not None else sorted(wanted)
 
     amend(records(client, INDEX), INDEX, change, _legacy_index(client))
-    # Redis readers that are not on the protocol yet, the launch slot script among them, still read the legacy set.
     if on_redis():
         (client.sadd if present else client.srem)(LEGACY_INDEX, hive_id)
