@@ -49,7 +49,7 @@ MERIDIEMS = {"am": 0, "pm": 12}
 QUOTES = "\"'“”‘’"
 HURRY = ("hurr", "hury")
 YOURS = frozenset({"tienes", "teneis"})
-ADDRESSED = frozenset({"you", "u", "we", "i", "ya"})
+ADDRESSED = frozenset({"you", "u", "we", "i", "ya", "your", "my", "agents", "builders", "masters"})
 FILLERS = frozenset(
     {"ok", "okay", "please", "now", "all", "just", "mate", "man", "max", "and", "yes", "no", "then", "so", "ya", "done"}
 )
@@ -59,7 +59,10 @@ DONE_TO = frozenset({"do", "get", "make", "haz"})
 OBJECTS = frozenset({"it", "this", "that", "them", "all", "everything", "now", "todo", "esto", "eso"})
 COMPLAINED = frozenset({"havent", "haven't", "ehavent", "hasnt", "hasn't", "didnt", "didn't"})
 PEOPLE = frozenset({"you", "u", "we"})
-DUTY = frozenset({"must", "need", "gotta"})
+DUTY = frozenset({"must", "needs", "gotta"})
+OWED = frozenset({"has", "have", "are", "is"})
+DENIED = frozenset({"no", "not", "dont", "don't"})
+TOLD = frozenset({"have", "can", "how", "was", "were", "resets"})
 FINISHED = (
     *("deliver", "ship", "finis", "finsh", "fnish", "done", "fix", "build", "built", "buid", "land", "releas", "clos"),
     *("merg", "complet", "compelt", "accompl", "ready", "strok", "strik", "push", "deploy", "solv"),
@@ -270,40 +273,63 @@ def quoted(typed: list[str], start: int, end: int) -> bool:
 
 
 def strong(tokens: list[str], start: int, end: int) -> bool:
-    """Whether the words of a duration alone make it a limit: next, hurry, time he gave, or time you, we or he have."""
-    if any(token in NEXT or gave(token) or token.startswith(HURRY) for token in tokens[start:end]):
+    """Whether the words of a duration alone make it a limit: next, hurry, time he gave, or time that he, you, we or
+    his agents have."""
+    leads = tokens[start:end]
+    if any(token in NEXT or gave(token) for token in leads):
         return True
-    if tokens[start] not in HAVE or WITHIN.intersection(tokens[start:end]):
+    if any(token.startswith(HURRY) for token in leads):
+        return not start or tokens[start - 1] not in DENIED
+    if tokens[start] not in HAVE or WITHIN.intersection(leads):
         return False
     return tokens[start] in YOURS or bool(ADDRESSED.intersection(tokens[max(start - 3, 0) : start]))
 
 
+def finished(tokens: list[str]) -> bool:
+    """Whether a word for finished work stands among these."""
+    return any(token.startswith(FINISHED) for token in tokens)
+
+
+def wanted(before: list[str]) -> bool:
+    """Whether the words before a time order it by themselves: he wants or needs something and nothing after that
+    describes it, or names the thing to finish right before the time, as in fix it."""
+    close = before[-CLOSE_BY:]
+    if WISHED.intersection(close) or (
+        close and close[-1] in OBJECTS and (DONE_TO.intersection(close) or finished(close))
+    ):
+        return True
+    wish = max((index for index, token in enumerate(before) if token in WISHED), default=-1)
+    return wish >= 0 and not DESCRIBED.intersection(before[wish:])
+
+
 def demanded(tokens: list[str]) -> bool:
-    """Whether the words say what you or we must do, need to do or have to do."""
-    pairs = zip(tokens, tokens[1:], [*tokens[2:], ""])
-    return any(who in PEOPLE and (verb in DUTY or (verb == "have" and then == "to")) for who, verb, then in pairs)
+    """Whether the words say what must be, needs to be or has to be, or what you or we need to do."""
+    pairs = list(zip(tokens, [*tokens[1:], ""]))
+    return any(
+        first in DUTY or (first in OWED and then == "to") or (first in PEOPLE and then in WISHED)
+        for first, then in pairs
+    )
 
 
 def ordered(tokens: list[str], start: int, end: int) -> bool:
-    """Whether the sentence around a duration orders work to end by then. Bare words such as in 8 hours also say how
-    a thing behaves, so they count only when nothing else is said, when he wants or needs something right before
-    them, when you or we must do it, or beside a word for finished work that no plain present or future describes.
-    A condition before them always makes a description, and a sentence that opens with why is a complaint."""
+    """Whether the sentence around a duration orders work to end by then. A lost limit is worse than a wrong one, which
+    one command drops, so in 8 hours is a limit unless the words before it describe how a thing behaves, set a
+    condition or complain, and nothing among them orders the work all the same."""
     before, after = tokens[:start], [token for token in tokens[end:] if token]
-    if all(token in FILLERS for token in (*before, *after)):
+    if all(token in FILLERS for token in (*before, *after)) or wanted(before):
         return True
-    if CONDITIONS.intersection(before):
+    if CONDITIONS.intersection(before) or before[:1] == ["why"] or COMPLAINED.intersection(tokens):
         return False
-    close = before[-CLOSE_BY:]
-    if WISHED.intersection(close) or (close and close[-1] in OBJECTS and DONE_TO.intersection(close)):
-        return True
-    if before[:1] == ["why"] or COMPLAINED.intersection(tokens):
-        return False
-    around = [*before[-NEAR:], *after[:NEAR]]
+    lately = before[-NEAR:]
+    around = [*lately, *after[:NEAR]]
     if demanded(around):
         return True
-    finished = any(token.startswith(FINISHED) for token in around)
-    return finished and (not DESCRIBED.intersection(before[-NEAR:]) or bool(PRESSED.intersection(around)))
+    if finished(around) and (PRESSED.intersection(around) or not DESCRIBED.intersection(lately)):
+        return True
+    if tokens[start] not in WITHIN:
+        return False
+    named = before[-1:] and before[-1] in OBJECTS and "will" not in before[-3:]
+    return bool(named) or not (DESCRIBED | TOLD).intersection(lately)
 
 
 def caught(words: str, now: datetime) -> Limit | None:
