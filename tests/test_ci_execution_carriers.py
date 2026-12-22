@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -10,7 +12,7 @@ import yaml
 from scripts import ci_executor, ci_runner_trust
 from scripts.ci_executor import authority, carriers
 from scripts.ci_executor.__main__ import select
-from tests.carried_jobs import context, is_carried
+from tests.carried_jobs import context, exports, is_carried
 from tests.test_ci_execution_authority import APP, SHAPE, call
 from tests.test_ci_runner_trust import ACTORS, POLICY, TRUSTED, decide, pull, source
 
@@ -405,3 +407,48 @@ def test_every_carried_call_names_a_composite_its_context_and_secrets_feed() -> 
         assert read <= set(given), (workflow, name)
     called = {context(job)["job"] for job in calls.values()}
     assert called == set(composites) - {"protected-execution-proof/carrier"}
+
+
+CALLS = {
+    f"{path.name}/{name}": job
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+    for name, job in yaml.safe_load(path.read_text())["jobs"].items()
+    if job.get("uses") == ci_runner_trust.EXECUTOR_CALL
+}
+EXPORTING = {
+    name: action["runs"]["steps"][0]
+    for name, action in carriers.discover(ROOT).items()
+    if exports(action["runs"]["steps"])
+}
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+@pytest.mark.parametrize("name", sorted(CALLS))
+def test_every_job_behind_the_executor_reaches_a_home_lab_runner_only_for_a_trusted_run(name: str) -> None:
+    pool = CALLS[name]["with"]["pool"]
+    push = {"ref": "refs/heads/dev", "payload": {}}
+    outsiders = [
+        source(payload={"pull_request": pull(7, "nestorcolt", head="Outsider-1/agentihooks")}),
+        source(payload={"pull_request": pull(9, "Outsider-1")}),
+        *(
+            source(event, actor=actor, triggering_actor=again, **push)
+            for event in sorted(ci_runner_trust.ACTOR_EVENTS)
+            for actor, again in (("Outsider-1", "Outsider-1"), ("nestorcolt", "Outsider-1"))
+        ),
+    ]
+    assert {decide(case, pool=pool)[0] for case in outsiders} == {"ubuntu-latest"}
+    trusted = [source(event, **push) for event in sorted(ci_runner_trust.ACTOR_EVENTS)]
+    assert {decide(case, pool=pool)[0] for case in trusted} == {ci_runner_trust.CLASS_POOLS[pool]}
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
+@pytest.mark.parametrize("name", sorted(EXPORTING))
+def test_a_carried_job_exports_every_variable_of_its_job_environment_unchanged(name: str, tmp_path: Path) -> None:
+    step = EXPORTING[name]
+    values = {variable: f"{variable} value\nEOF" for variable in step["env"]}
+    exported = tmp_path / "env"
+    environ = {**os.environ, **values, "GITHUB_ENV": str(exported)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=environ, check=True)
+    lines = exported.read_text()
+    found = dict(re.findall(r"^(\w+)<<(?:\S+)\n(.*?)\n[0-9a-f-]{36}$", lines, re.MULTILINE | re.DOTALL))
+    assert found == values

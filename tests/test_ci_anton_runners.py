@@ -7,6 +7,7 @@ import yaml
 
 from scripts.ci_executor import CARRIERS, is_candidate
 from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_CALL, EXECUTOR_FILE
+from tests.carried_jobs import context
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -105,7 +106,7 @@ MOVED = {
     ("test.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
-    ("count-record.yml" if (WORKFLOWS / "count-record.yml").exists() else "test.yml", "count-record"): QUEUED,
+    ("count-record.yml" if (WORKFLOWS / "count-record.yml").exists() else "test.yml", "count-record"): STANDARD,
     ("test.yml", "reuse"): LIGHT,
     ("test.yml", "type-gate"): QUEUED,
     ("test.yml", "type-gate-tree"): QUEUED,
@@ -384,15 +385,9 @@ def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
 
 
 @pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
-@pytest.mark.parametrize(
-    ("github", "runner"),
-    [(github, LIGHT) for github in TRUSTED_EVENTS] + [(github, "ubuntu-latest") for github in UNTRUSTED_EVENTS],
-)
-def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors(
-    github: dict[str, object], runner: str
-) -> None:
-    jobs = workflows()["proofs.yml"]["jobs"]
-    assert [resolve(jobs[job]["runs-on"], **github) for job in ("tests-plan", "tests-leg", "tests")] == [runner] * 3
+def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
+    jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
+    assert [(job["uses"], CLASS_POOLS[job["with"]["pool"]]) for job in jobs] == [(EXECUTOR_CALL, LIGHT)] * 3
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
@@ -401,10 +396,9 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     jobs = proofs["jobs"]
     assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
     assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
-    assert jobs["tests-docker"]["runs-on"] == pool(STANDARD)
-    assert {key: jobs["tests-docker"][key] for key in ("timeout-minutes", "env", "steps")} == {
-        key: jobs["tests-leg"][key] for key in ("timeout-minutes", "env", "steps")
-    }
+    docker, leg = context(jobs["tests-docker"]), context(jobs["tests-leg"])
+    assert (jobs["tests-docker"]["uses"], jobs["tests-docker"]["with"]["pool"]) == (EXECUTOR_CALL, "standard")
+    assert docker == leg
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():

@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried, is_carried
+
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/browser-cache"
 
@@ -217,11 +219,11 @@ def test_each_attempt_has_room_for_the_measured_anton_install():
 
 def _browser_cache_callers():
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        workflow = yaml.safe_load(path.read_text())
+        workflow = carried(yaml.safe_load(path.read_text()))
         for name, job in workflow["jobs"].items():
             for index, step in enumerate(job.get("steps", [])):
                 if step.get("uses", "").endswith("/.github/actions/browser-cache"):
-                    yield path.name, name, job["steps"], index
+                    yield path.name, name, job, index
 
 
 def test_every_browser_cache_caller_gives_its_step_both_attempts_and_names_that_bound():
@@ -230,10 +232,11 @@ def test_every_browser_cache_caller_gives_its_step_both_attempts_and_names_that_
     assert len(callers) >= 9
     words = {6: "six", 7: "seven", 8: "eight"}
     reported = 0
-    for workflow, job, steps, index in callers:
-        minutes = steps[index]["timeout-minutes"]
+    for workflow, job, spec, index in callers:
+        bounded = spec if is_carried(spec) else spec["steps"][index]
+        minutes = bounded["timeout-minutes"]
         assert minutes * 60 >= budget, (workflow, job)
-        for step in steps[index + 1 :]:
+        for step in spec["steps"][index + 1 :]:
             if step.get("name") == "Report browser setup failure":
                 assert f"{words[minutes]} minute timeout" in step["run"], (workflow, job)
                 reported += 1

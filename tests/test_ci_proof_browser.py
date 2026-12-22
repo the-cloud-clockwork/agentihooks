@@ -6,11 +6,13 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.carried_jobs import carried
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _job():
-    return yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["tests-leg"]
+    return carried(yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text()))["jobs"]["tests-leg"]
 
 
 def test_proof_dependencies_use_the_baked_playwright_constraint():
@@ -105,9 +107,9 @@ def test_proof_baked_browser_drift_fails_without_a_download(tmp_path):
     offline = next(step for step in steps if "use-image.sh" in step.get("run", ""))
     assert offline["if"] == "runner.environment == 'self-hosted'"
     hosted = next(step for step in steps if step.get("uses") == "./.github/actions/browser-cache")
-    assert hosted["if"] == "inputs.browser && runner.environment != 'self-hosted'"
+    assert hosted["if"] == "fromJSON(inputs.context).browser && runner.environment != 'self-hosted'"
     isolated = next(step for step in steps if "proof-browser" in step.get("run", ""))
-    assert isolated["if"] == "inputs.browser || runner.environment == 'self-hosted'"
+    assert isolated["if"] == "fromJSON(inputs.context).browser || runner.environment == 'self-hosted'"
     baked = tmp_path / "baked"
     baked.mkdir()
     calls = tmp_path / "calls"

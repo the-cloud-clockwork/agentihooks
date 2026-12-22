@@ -11,21 +11,15 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts.ci_runner_trust import EXECUTOR_CALL
+from tests.carried_jobs import carried
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 
 
 WORKFLOWS = ROOT / ".github/workflows"
 HIVE_PUBLISH = "Publish the hive worker once per release version"
-TRUSTED = '["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'
-HIVE_RUNNER = (
-    "${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || "
-    "github.event.pull_request.head.repo.full_name == github.repository) && "
-    f"contains(fromJSON('{TRUSTED}'), github.actor) && contains(fromJSON('{TRUSTED}'), github.triggering_actor) || "
-    "(github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && "
-    "github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || "
-    f"contains(fromJSON('{TRUSTED}'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}}}"
-)
 KIND_VERSION = "v0.33.0"
 KIND_NODE_IMAGE = (
     "mirror.gcr.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
@@ -33,7 +27,7 @@ KIND_NODE_IMAGE = (
 
 
 def _workflow() -> dict[str, Any]:
-    return yaml.safe_load((WORKFLOWS / "swarm-node-image.yml").read_text())
+    return carried(yaml.safe_load((WORKFLOWS / "swarm-node-image.yml").read_text()))
 
 
 def _chart_steps() -> list[dict[str, Any]]:
@@ -52,7 +46,7 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert hive["needs"] == "image"
     assert hive["permissions"] == {"contents": "read", "packages": "write"}
     assert not hive.get("continue-on-error")
-    assert hive["runs-on"] == HIVE_RUNNER
+    assert (hive["uses"], hive["with"]["pool"]) == (EXECUTOR_CALL, "standard")
     steps = _chart_steps()
     assert [step.get("name", step.get("uses")) for step in steps] == [
         "azure/setup-helm@v4",
@@ -63,10 +57,14 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     ]
     assert steps[0]["with"] == {"version": "v3.18.6"}
     assert all(not step.get("continue-on-error") and "if" not in step for step in steps)
-    assert steps[-1]["env"] == {"GHCR_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
-    texts = {path.name: path.read_text() for path in sorted(WORKFLOWS.glob("*.y*ml"))}
+    assert steps[-1]["env"] == {"GHCR_TOKEN": "${{ github.token }}"}
+    github = ROOT / ".github"
+    texts = {
+        path.relative_to(github).as_posix(): path.read_text()
+        for path in sorted((*github.glob("workflows/*.y*ml"), *github.glob("jobs/*/*/action.yml")))
+    }
     assert [name for name, text in texts.items() if "helm package" in text or "helm push" in text] == [
-        "swarm-node-image.yml"
+        "jobs/swarm-node-image/hive/action.yml"
     ]
     promote = yaml.safe_load((WORKFLOWS / "promote.yml").read_text())
     release = next(step for step in promote["jobs"]["promote"]["steps"] if "gh release create" in step.get("run", ""))

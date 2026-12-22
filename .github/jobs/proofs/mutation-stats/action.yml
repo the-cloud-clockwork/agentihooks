@@ -1,0 +1,82 @@
+name: Carried job proofs/mutation-stats
+description: The steps of proofs.yml/mutation-stats that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export the job environment
+      shell: bash -e {0}
+      env:
+        PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
+        MUTATION_PROFILE_CPU: ${{ fromJSON(inputs.context).pairs && '0' || '1' }}
+        MUTATION_STATS_VARIANT: ${{ fromJSON(inputs.context).matrix.mode }}
+        MUTATION_STATS_BASE: ${{ fromJSON(inputs.context).base }}
+        PYTHONNOUSERSITE: '1'
+        PYTHONUNBUFFERED: '1'
+      run: |
+        read -r end < /proc/sys/kernel/random/uuid
+        for name in PROOF_REPORT_DIR MUTATION_PROFILE_CPU MUTATION_STATS_VARIANT MUTATION_STATS_BASE PYTHONNOUSERSITE PYTHONUNBUFFERED; do
+          printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
+        done >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install dependencies
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        BAKED_VENV: /opt/agentihooks-venv
+        WHEELHOUSE: /opt/wheelhouse
+      run: |
+        editable="$RUNNER_TEMP/editable"
+        mkdir -p "$editable"
+        if [[ -x "$BAKED_VENV/bin/python" ]] \
+          && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
+          && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
+          && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
+          echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
+        else
+          uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+        fi
+    - name: Install the pinned nats server for the bus backend tests
+      uses: ./.github/actions/nats-server
+    - name: Select the measured workflow setup implementation
+      shell: bash -e {0}
+      run: |
+        setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
+        revision=$(git rev-parse HEAD)
+        [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+        if [[ "$MUTATION_STATS_VARIANT" == before ]] && git diff --quiet "$revision" HEAD -- "${setup[@]}"; then
+          echo "::error::Before leg setup files at $revision match HEAD; the pair would measure no change."
+          exit 1
+        fi
+        echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
+        for path in "${setup[@]}"; do
+          git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
+          git show "$revision:$path" > "$path"
+        done
+    - name: Collect one stats part for every mutation shard
+      shell: bash -e {0}
+      run: |
+        python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+        test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
+        test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
+    - name: Upload statistics timing and semantic evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mutation-stats-${{ fromJSON(inputs.context).matrix.repeat }}-${{ fromJSON(inputs.context).matrix.mode }}
+        path: ${{ env.PROOF_REPORT_DIR }}
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 7

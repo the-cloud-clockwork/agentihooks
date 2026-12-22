@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from tests.carried_jobs import carried, composite, context
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ _STATS_SETUP = ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scrip
 
 
 def _workflow():
-    return yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())
+    return carried(yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text()))
 
 
 def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
@@ -105,14 +106,18 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     jobs = workflow["jobs"]
     for proof in ("tests-leg", "tests-docker"):
         job = jobs[proof]
-        assert job["env"]["PROOF_FETCH_DEPTH"] == "${{ inputs.full_history && '0' || '1' }}"
-        assert job["steps"][0]["with"]["fetch-depth"] == "${{ env.PROOF_FETCH_DEPTH }}"
+        assert '"history": ${{ toJSON(inputs.full_history) }}' in job["with"]["command"]
+        checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
+        assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
         names = [step.get("name") for step in job["steps"]]
         history = job["steps"][names.index("Require explicit test paths") + 1]
         assert history["name"] == "Fetch the history selected tests read"
-        assert history["env"]["FULL_HISTORY"] == "${{ inputs.full_history }}"
+        assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
+        assert context(job)["replay"] is False
     carry = jobs["coverage-carry"]
-    assert carry["env"]["PROOF_FETCH_DEPTH"] == "0"
+    assert (context(carry)["history"], context(carry)["replay"]) == (True, True)
+    replay = next(step for step in carry["steps"] if "GH_TOKEN" in step.get("env", {}))
+    assert (replay["if"], replay["env"]) == ("fromJSON(inputs.context).replay", {"GH_TOKEN": "${{ github.token }}"})
     assert carry["steps"] == jobs["tests-leg"]["steps"]
     assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
     assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
@@ -121,13 +126,14 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
 @pytest.mark.feature("proofs-shallow-checkout-without-base")
 def test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees() -> None:
     jobs = _workflow()["jobs"]
-    assert jobs["coverage-carry"]["env"]["TEST_PATHS"] == "tests/coverage_carry_replay.py"
+    assert context(jobs["coverage-carry"])["paths"] == "tests/coverage_carry_replay.py"
     for proof in ("operations-receipts", "operations-cpu"):
         checkouts = [step for step in jobs[proof]["steps"] if step.get("uses") == "actions/checkout@v4"]
         assert len(checkouts) == 2
         assert checkouts[0]["with"]["path"] == "head"
+        assert '"base": ${{ toJSON(inputs.base) }}' in jobs[proof]["with"]["command"]
         assert checkouts[1]["with"] == {
-            "ref": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}",
+            "ref": "${{ fromJSON(inputs.context).base == 'origin/dev' && 'dev' || fromJSON(inputs.context).base }}",
             "path": "base",
         }
 
@@ -551,7 +557,12 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
     plan = jobs["tests-plan"]
     assert (plan["if"], plan["timeout-minutes"]) == ("inputs.proof == 'tests'", 15)
     assert "needs" not in plan
-    assert plan["env"] == {"TEST_PATHS": "${{ inputs.tests }}", "EXISTING_ONLY": "${{ inputs.existing_only }}"}
+    assert plan["env"] == {
+        "TEST_PATHS": "${{ fromJSON(inputs.context).paths }}",
+        "EXISTING_ONLY": "${{ fromJSON(inputs.context).existing }}",
+    }
+    assert '"paths": ${{ toJSON(inputs.tests) }}' in plan["with"]["command"]
+    assert '"existing": ${{ toJSON(inputs.existing_only) }}' in plan["with"]["command"]
     assert [step.get("name", step.get("uses")) for step in plan["steps"]] == [
         "actions/checkout@v4",
         "Require explicit test paths",
@@ -562,9 +573,13 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
     assert plan["steps"][-1] == {
         "name": "Split the requested tests into legs by recorded durations",
         "id": "plan",
+        "shell": "bash -e {0}",
         "run": "python -m scripts.ci_proof_legs plan",
     }
-    assert plan["outputs"] == {"matrix": "${{ steps.plan.outputs.matrix }}", "paths": "${{ steps.plan.outputs.paths }}"}
+    assert composite(plan)["outputs"] == {
+        "matrix": {"value": "${{ steps.plan.outputs.matrix }}"},
+        "paths": {"value": "${{ steps.plan.outputs.paths }}"},
+    }
 
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
@@ -574,14 +589,21 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
     assert (leg["if"], leg["needs"], leg["timeout-minutes"]) == ("inputs.proof == 'tests'", "tests-plan", 15)
     assert leg["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.tests-plan.outputs.matrix) }}"}
     assert (leg["env"]["TEST_PATHS"], leg["env"]["TEST_LEG"]) == (
-        "${{ matrix.paths || inputs.tests }}",
-        "${{ matrix.leg }}",
+        "${{ fromJSON(inputs.context).paths }}",
+        "${{ fromJSON(inputs.context).leg }}",
+    )
+    assert (
+        '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}'
+        in (leg["with"]["command"])
     )
     uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "upload-artifact" in step.get("uses", "")}
+    held = "fromJSON(inputs.context).leg"
     assert uploads == {
-        "Retain nested proof reports": "${{ matrix.leg && format('proof-reports-leg-{0}', matrix.leg) || 'proof-reports' }}",
+        "Retain nested proof reports": (
+            f"${{{{ {held} && format('proof-reports-leg-{{0}}', {held}) || 'proof-reports' }}}}"
+        ),
         "Retain focused browser screenshots": (
-            "${{ matrix.leg && format('focused-browser-screenshots-leg-{0}', matrix.leg) "
+            f"${{{{ {held} && format('focused-browser-screenshots-leg-{{0}}', {held}) "
             "|| 'focused-browser-screenshots' }}"
         ),
     }
@@ -604,11 +626,16 @@ def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports
     }
     assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
     assert grade["env"] == {
-        "PLAN_RESULT": "${{ needs.tests-plan.result }}",
-        "LEGS_RESULT": "${{ needs.tests-leg.result }}",
-        "MATRIX": "${{ needs.tests-plan.outputs.matrix }}",
-        "REQUESTED": "${{ needs.tests-plan.outputs.paths }}",
+        "PLAN_RESULT": "${{ fromJSON(inputs.context).plan }}",
+        "LEGS_RESULT": "${{ fromJSON(inputs.context).legs }}",
+        "MATRIX": "${{ fromJSON(inputs.context).matrix }}",
+        "REQUESTED": "${{ fromJSON(inputs.context).paths }}",
     }
+    assert verdict["with"]["command"] == (
+        '{"job": "proofs/tests", "minutes": 15, "plan": ${{ toJSON(needs.tests-plan.result) }}, '
+        '"legs": ${{ toJSON(needs.tests-leg.result) }}, "matrix": ${{ toJSON(needs.tests-plan.outputs.matrix) }}, '
+        '"paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}}'
+    )
     assert (publish["if"], publish["uses"]) == ("always()", "actions/upload-artifact@v4")
     assert (publish["with"]["name"], publish["with"]["path"]) == (REPORT_ARTIFACT, download["with"]["path"])
 
