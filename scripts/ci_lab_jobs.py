@@ -130,7 +130,7 @@ def _job_problem(name: str, job: Workflow) -> str | None:
         or {"environment", "permissions", "uses"} & set(job)
     ):
         return "a called job waits for the admission, runs by its name and is admitted"
-    if set(SECRET.findall(json.dumps(job))) != READS.get(name, frozenset()):
+    if frozenset(SECRET.findall(json.dumps(job))) != READS.get(name, frozenset()):
         return "a called job reads only the secrets reviewed for it"
     return None
 

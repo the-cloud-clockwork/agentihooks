@@ -503,18 +503,15 @@ def _duration_problems(base: dict, head: dict) -> list[str]:
         mutable.add("permissions")
     outputs = previous.get("outputs") or {}
     trimmed = {key: value for key, value in outputs.items() if key not in UNUSED_SELECT_OUTPUTS}
+    selecting = producer is head["jobs"].get("select")
     problems += [
         f"The head changes the durations provenance context {field}."
         for field in sorted((set(previous) | set(producer)) - mutable)
         if previous.get(field) != producer.get(field)
-        and not (
-            field == "timeout-minutes"
-            and producer is head["jobs"].get("select")
-            and producer.get(field) == SELECT_MINUTES
-        )
+        and not (selecting and field == "timeout-minutes" and producer.get(field) == SELECT_MINUTES)
         and not (
             field == "outputs"
-            and producer is head["jobs"].get("select")
+            and selecting
             and (
                 set(UNUSED_SELECT_OUTPUTS).issubset(outputs)
                 and producer.get(field) == trimmed
