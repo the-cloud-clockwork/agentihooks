@@ -1,16 +1,20 @@
 """The swarm store retires a row and dumps keys the same on Redis, by its scripts, and on NATS records, by its steps."""
 
 import random
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import pytest
 
+from scripts.inbox.store import InboxStore
 from scripts.swarm import store as store_module
 from scripts.swarm.store_steps import retire_row
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
+from tests.swarm.test_snapshot import catalog as catalog
+from tests.swarm.test_snapshot import seed
 
 PARTS = ("agents", "hosts", "since")
 KEYS = ("text", "hash", "list", "set", "zset", "stream", "missing")
@@ -83,6 +87,55 @@ def test_a_dump_reads_every_kind_of_key_the_same(clients: tuple[Any, Any]) -> No
     assert held_there == held == {"set": ["x", "z"]}
     assert all(0 < found.pop("text") <= 60_000 for found in ends)
     assert ends[0] == ends[1] == dict.fromkeys(KEYS[1:5], 0)
+
+
+def before_commit(client: Any, key: str, change: Callable[[], object]) -> list[int]:
+    """Make change once, when a step that read key is about to commit. The answer gets how many records each step read."""
+    from scripts.inbox.record_layout import head_of
+
+    records, reads, pending = client.store.records, list[int](), [change]
+    commit, lock = records.commit, Lock()
+
+    def late(step: Any) -> None:
+        with lock:
+            reads.append(len(step.read))
+            now = pending.pop() if pending and head_of(key) in step.read else None
+        if now is not None:
+            now()
+        commit(step)
+
+    records.commit = late
+    return reads
+
+
+@pytest.mark.feature("swarm-store-steps-on-records")
+def test_a_row_that_changes_before_the_commit_is_not_retired(clients: tuple[Any, Any]) -> None:
+    _, records = clients
+    for part in PARTS:
+        records.hset(part, "a", "one")
+    before_commit(records, "agents", lambda: records.hset("agents", "a", "two"))
+    assert not retire_row(records, PARTS, "history", "a", "one", "row", 4)
+    assert [records.hgetall(part) for part in PARTS] == [{"a": "two"}, {"a": "one"}, {"a": "one"}]
+    assert records.lrange("history", 0, -1) == []
+
+
+@pytest.mark.feature("swarm-store-steps-on-records")
+def test_a_delivery_that_closes_during_a_dump_is_exported_whole(clients: tuple[Any, Any], catalog: None) -> None:
+    _, records = clients
+    store, inbox = store_module.RedisStore(records), InboxStore(records)
+    seed(store, "sw")
+    eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
+    item = inbox.send("operator", eng, "close me while the snapshot reads")
+    for number in range(50):
+        records.set(store.key("sw", "filler", str(number)), "1")
+    held, history = inbox.key("item", item.id), inbox.key("history", item.id)
+    reads = before_commit(records, held, lambda: inbox.close(item.id, eng, "done", "answered meanwhile"))
+    state = store.export("sw")
+    assert state["keys"][held]["value"] == records.hgetall(held)
+    assert state["keys"][history]["value"] == records.lrange(history, 0, -1)
+    for shared in ("waiting", "indexed", "open-indexed"):
+        assert (eng in state["members"].get(inbox.key(shared), [])) == records.sismember(inbox.key(shared), eng)
+    assert max(reads) < 50
 
 
 @pytest.mark.feature("swarm-store-steps-on-records")
