@@ -4,7 +4,9 @@ A move copies while the swarm works and reads each key back, then holds the gate
 that, copies what changed since the same way and only then opens the gate on the new side. A move that fails before that
 opens the gate where the keys were; one that is killed or loses NATS leaves it held under its own name, and release
 opens it. A key that changes on the side being left while the gate is held stops the move: some process does not follow
-the gate. Prints counts only, and writes nothing without --apply.
+the gate. While the keys are in NATS no user of the swarm may write them on Redis, so a process of an older release
+fails instead; a Redis that starts again forgets that, count says so and stop-writes puts it back. Prints counts and
+names only, and writes nothing without --apply.
 """
 
 import argparse
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
+from scripts.hive import auth, write_stop
 from scripts.inbox.record_client import (
     GATE,
     HELD,
@@ -34,9 +37,10 @@ from scripts.inbox.record_client import (
 from scripts.inbox.record_layout import HASH, LIST, NONE, SET, STREAM, STRING, ZSET, View, head_of
 from scripts.inbox.record_store import Answering
 from scripts.inbox.records import DROPPED_LIFE_S, Records, Step, Write
-from scripts.swarm.keyspace import ROOT
 
-ROOTS = (f"{ROOT}:*", "agentihooks-hive:*")
+RIGHTS = "_rights"
+NOT_OURS = "the gate is no longer this move's: another move or a release wrote it"
+ROOTS = tuple(f"{root}:*" for root in write_stop.SWARM)
 PAGE = 500
 SETTLE_S = TRUSTED_S + 15.0
 ROUNDED_MS = 1
@@ -238,7 +242,7 @@ def _turn(records: Records, was: bytes | None, to: bytes) -> None:
 
     def body(step: Step) -> None:
         if step.get(GATE) != was:
-            raise MoveError("the gate is no longer this move's: another move or a release wrote it")
+            raise MoveError(NOT_OURS)
         step.put(GATE, to)
 
     records.run(body)
@@ -252,12 +256,56 @@ def _holder(gate: bytes | None) -> tuple[str, str]:
     return source, owner
 
 
-def release(records: Records, owner: str) -> None:
+def _saved(records: Records) -> dict[str, write_stop.Rights]:
+    raw = records.get(RIGHTS).value
+    return json.loads(raw) if raw else {}
+
+
+def _stop_writes(redis: Any, records: Records, gate: bytes) -> None:
+    """Take the right to write the swarm's keys on Redis from its users, once what they had is kept in NATS."""
+    saved = _saved(records) | write_stop.writers(redis)
+
+    def body(step: Step) -> None:
+        if step.get(GATE) != gate:
+            raise MoveError(NOT_OURS)
+        step.put(RIGHTS, json.dumps(saved).encode())
+
+    records.run(body)
+    write_stop.stop(redis)
+
+
+def _give_back(redis: Any, records: Records) -> None:
+    if not (saved := _saved(records)):
+        return
+    write_stop.give(redis, saved)
+    if any(user.startswith(write_stop.MEMBER) and user not in saved for user in write_stop.rights(redis)):
+        auth.regrant(redis)
+    records.run(lambda step: step.drop(RIGHTS))
+
+
+def _follow(redis: Any, records: Records, side: str, gate: bytes) -> None:
+    """Let the swarm's users write on Redis while the keys are there and not while they are in NATS."""
+    if side == ON_RECORDS:
+        _stop_writes(redis, records, gate)
+    else:
+        _give_back(redis, records)
+
+
+def stop_again(redis: Any, records: Records) -> None:
+    """Put the write stop back after a Redis that started again rebuilt its users."""
+    gate = records.get(GATE).value
+    if gate is None or side_of(gate) != ON_RECORDS:
+        raise MoveError("the keys are not in NATS, so Redis has to take writes")
+    _stop_writes(redis, records, gate)
+
+
+def release(redis: Any, records: Records, owner: str) -> None:
     """Open the gate where the keys were, for a move that ended without it. A move that still runs then fails."""
     gate = records.get(GATE).value
     source, holder = _holder(gate)
-    if owner != holder:
+    if owner != holder or gate is None:
         raise MoveError(f"the gate is held by {holder}, not by {owner}")
+    _follow(redis, records, source, gate)
     _turn(records, gate, source.encode())
 
 
@@ -273,22 +321,38 @@ def move(redis: Any, records: Answering, to: str, settle_s: float = SETTLE_S) ->
         )
     if side_of(gate) != source.name:
         raise MoveError(f"the keys are not on {source.name}, where a move to {to} starts")
-    ahead = copy(source, target, dict.fromkeys(target.keys(), ("", 0)))
-    begun = time.monotonic()
+    if strangers := write_stop.unknown(redis):
+        raise MoveError(f"the write stop does not know {', '.join(strangers)}")
     held = f"{HELD} {source.name} {socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}".encode()
-    _turn(records, gate, held)
+    now, begun = gate, time.monotonic()
     try:
+        if to == ON_REDIS:
+            _give_back(redis, records)
+        ahead = copy(source, target, dict.fromkeys(target.keys(), ("", 0)))
+        begun = time.monotonic()
+        _turn(records, gate, held)
+        now = held
         time.sleep(settle_s)
+        if to == ON_RECORDS:
+            _stop_writes(redis, records, held)
         moved = copy(source, target, ahead)
-        there = target.keys()
-        if wrong := _differ(moved, {key: moved.get(key, ("", 0)) for key in there}, target.now_ms()):
-            raise MoveError(f"{len(wrong)} keys are on one side only")
+        there = target.marks() if to == ON_REDIS else {key: moved.get(key, ("", 0)) for key in target.keys()}
+        if wrong := _differ(moved, there, target.now_ms()):
+            raise MoveError(f"{len(wrong)} keys are on one side only or not the same")
         if wrong := _differ(moved, source.marks(), source.now_ms()):
             raise MoveError(f"{len(wrong)} keys changed while the gate was held: a process does not follow it")
     except BaseException:
-        _turn(records, held, source.name.encode())
+        _follow(redis, records, source.name, now or b"")
+        if now == held:
+            _turn(records, held, source.name.encode())
         raise
-    _turn(records, held, to.encode())
+    try:
+        _turn(records, held, to.encode())
+    except MoveError:
+        gate = records.get(GATE).value
+        if side_of(gate) == source.name:
+            _follow(redis, records, source.name, gate or b"")
+        raise
     return {"keys moved": len(moved), "held seconds": round(time.monotonic() - begun, 1)}
 
 
@@ -298,6 +362,8 @@ def counts(redis: Any, records: Answering) -> dict[str, Any]:
         "the keys are in": raw.decode() if raw else ON_REDIS,
         "keys on Redis": len(Side(redis, records, ON_REDIS).keys()),
         "keys in NATS": len(Side(redis, records, ON_RECORDS).keys()),
+        "may write the swarm's keys on Redis": sorted(write_stop.writers(redis)),
+        "unknown to the write stop": write_stop.unknown(redis),
     }
 
 
@@ -307,8 +373,8 @@ def _stop(*_: object) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.inbox.records_move", description=__doc__)
-    parser.add_argument("step", choices=["provision", "count", "to-nats", "to-redis", "release"])
-    parser.add_argument("--apply", action="store_true", help="move or release; without it only count")
+    parser.add_argument("step", choices=["provision", "count", "to-nats", "to-redis", "release", "stop-writes"])
+    parser.add_argument("--apply", action="store_true", help="do the step; without it only count")
     parser.add_argument("--replicas", type=int, default=3)
     parser.add_argument("--owner", default="", help="who holds the gate to release, as count prints it")
     args = parser.parse_args(argv)
@@ -319,7 +385,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.step == "provision":
         records.provision(args.replicas)
     elif args.step == "release" and args.apply:
-        release(records, args.owner)
+        release(redis, records, args.owner)
+    elif args.step == "stop-writes" and args.apply:
+        stop_again(redis, records)
     elif args.step != "count" and args.apply:
         print(json.dumps(move(redis, records, ON_RECORDS if args.step == "to-nats" else ON_REDIS)))
     print(json.dumps(counts(redis, records)))

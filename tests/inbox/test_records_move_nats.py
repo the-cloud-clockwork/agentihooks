@@ -37,6 +37,14 @@ def redis() -> Any:
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
+@pytest.fixture(autouse=True)
+def every_user_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake Redis has one user and no rights for reading alone; test_write_stop_nats.py moves on a real one."""
+    from scripts.hive import write_stop
+
+    monkeypatch.setattr(write_stop, "unknown", lambda redis: [])
+
+
 def fill(redis: Any) -> None:
     redis.set(f"{ROOT}:text", "ü" * 900_000)
     redis.hset(f"{ROOT}:hash", mapping={f"field.{number}": f"value {number}" for number in range(1200)})
@@ -195,8 +203,8 @@ def test_a_gate_a_killed_move_left_held_is_opened_by_its_owners_name(
     with pytest.raises(records_move.MoveError, match=owner):
         records_move.move(redis, records, ON_RECORDS, settle_s=0)
     with pytest.raises(records_move.MoveError, match=owner):
-        records_move.release(records, "somebody-else")
-    records_move.release(records, owner)
+        records_move.release(redis, records, "somebody-else")
+    records_move.release(redis, records, owner)
     assert records.get(GATE).value == ON_REDIS.encode()
     assert records_move.move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == 1
 
@@ -209,7 +217,7 @@ def test_a_move_whose_gate_was_released_does_not_open_it(
     from scripts.inbox.records_move import MoveError, move, release
 
     redis.set(f"{ROOT}:text", "kept")
-    after_copy(lambda: release(records, records.get(GATE).value.decode().split()[2]), 2)
+    after_copy(lambda: release(redis, records, records.get(GATE).value.decode().split()[2]), 2)
     with pytest.raises(MoveError, match="no longer this move's"):
         move(redis, records, ON_RECORDS, settle_s=0)
     assert records.get(GATE).value == ON_REDIS.encode()

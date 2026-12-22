@@ -96,6 +96,12 @@ def test_the_member_user_reads_every_root_key_and_writes_only_its_granted_patter
         def hget(self, *args):
             return None
 
+        def acl_whoami(self):
+            return "swarm"
+
+        def acl_getuser(self, user):
+            return {"keys": ["~*"]}
+
     auth._set_user(Recorder(), "m1", "pw")
 
     assert calls == [
