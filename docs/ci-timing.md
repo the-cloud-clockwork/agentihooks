@@ -268,7 +268,7 @@ A worse run past that margin, or the end of the verdict cooldown, sends the
 finding once per verdict; later runs stay silent until a new verdict.
 
 The ten minute slice is a module constant in the Doctor loop. No flag or
-environment variable changes it; a change goes through a pull request and CI.
+environment variable changes it; a change goes through code and CI.
 
 ### Active run lists whose count lags
 
@@ -316,7 +316,7 @@ deduplicated by id.
 
 `SETTLE_READS`, the one second pause and the two second margin are module
 constants in the Doctor CI speed reader. No flag or environment variable
-changes them; a change goes through a pull request and CI. A lagging count
+changes them; a change goes through code and CI. A lagging count
 that settles leaves no trace in the action line: the read reports
 `complete` with the same counts as any other complete read.
 
@@ -381,7 +381,7 @@ to the masters reads, for example:
 
 The counted conclusions (`COUNTED`) and the threshold are module constants in
 the Doctor CI speed detector. No flag or environment variable changes them; a
-change goes through a pull request and CI.
+change goes through code and CI.
 
 To check a run named in a finding, read its status and conclusion:
 
@@ -957,7 +957,7 @@ The hold and the grouping are automatic. No flag or environment variable turns
 either off. The status page address, the `Actions` component name and the 24
 hour retention of closed incidents are module constants in the Doctor GitHub
 status reader; the summary wording is a module constant in the Doctor CI speed
-detector. A change goes through a pull request and CI. Only the window width
+detector. A change goes through code and CI. Only the window width
 follows `AGENTIHOOKS_DOCTOR_INTERVAL_MINUTES`, which also sets the time between
 detection passes.
 

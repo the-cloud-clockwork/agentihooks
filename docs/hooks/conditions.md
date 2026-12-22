@@ -136,8 +136,8 @@ and injected context never open the gate. It closes at the end of the turn
 A conditions path is **staged**, and passes without your request, when it lies
 outside the bundle, profile and runtime layers hooks read now and sits in a git
 checkout on a branch other than `main`, `master`, `dev`, `WT_BASE_BRANCH` or
-origin's HEAD: a worktree file reaches `dev` only through a reviewed pull request
-and goes live only after `agentihooks init`. Every other conditions path is live.
+origin's HEAD: a worktree file goes live only once its commit is on `dev` and
+`agentihooks init` ran. Every other conditions path is live.
 A relative path counts as staged only when it resolves against the session's
 directory and each `cd` target; a path behind a shell variable counts as live.
 
