@@ -14,7 +14,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 
 from scripts.events.bus import StateConflict
-from scripts.events.record_names import LOGIN_BUCKET
+from scripts.events.record_names import LAB_BUCKET, LOGIN_BUCKET
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_layout import HEADS, PARTS
 from scripts.inbox.record_store import Answering, as_redis
@@ -147,7 +147,9 @@ class Sweeper:
 
 
 def hub_sweepers() -> list[Sweeper]:
-    return [Sweeper(open_records())]
+    """The swarm's keys and the CI lab's, which move on their own and so have their own gate."""
+    swarm = open_records()
+    return [Sweeper(swarm), Sweeper(Answering(swarm.bus, LAB_BUCKET))]
 
 
 def login_sweepers() -> list[Sweeper]:
