@@ -2,8 +2,9 @@
 
 It holds the rule the runs-on expressions of those files held, so it needs no token: the operator's identity and the
 organization's Apps on this repository's own branches, and the merge queue's groups and dev pushes. It admits only a
-file GitHub names as dev's copy, so a branch's copy, and any other repository, stays on GitHub runners. In the Tests
-jobs file it fails when that file, or a file it calls in turn, is not the graded commit's.
+file GitHub names as dev's copy, so a branch's copy, and any other repository, stays on GitHub runners. COMPARES
+names every file that may admit, and says whether its admission also fails when the called files are not the graded
+commit's. tests-jobs.yml compares itself and every file it calls in turn, so those files do not compare again.
 """
 
 import json
@@ -18,15 +19,31 @@ from scripts import ci_tests_file
 from scripts.ci_runner_trust import ACTORS, CLASS_POOLS, HOSTED, QUEUE_POOLS, validate_actors
 from scripts.ci_tests_file import POOLS, REPOSITORY
 
-TESTS_FILE = f"/{ci_tests_file.JOBS}@"
-DEV_FILE = re.compile(re.escape(f"{REPOSITORY}/{ci_tests_file.FOLDER}/") + r"[\w-]+\.yml@refs/heads/dev")
+COMPARES = {
+    ci_tests_file.JOBS: True,
+    "brain-smoke.yml": False,
+    "events-smoke.yml": False,
+    "feature-suite.yml": False,
+    "helm-kind.yml": False,
+    "hierarchy-cpu.yml": False,
+    "hive-join.yml": False,
+    "ledger-load.yml": False,
+    "semgrep.yml": False,
+    "swarm-node-smoke.yml": False,
+    "swarm-smoke.yml": False,
+    "tick-equivalence.yml": False,
+    "writer-lock.yml": False,
+}
+FILE = re.compile(re.escape(f"{REPOSITORY}/{ci_tests_file.FOLDER}/") + r"([\w-]+\.yml)@(.+)")
+DEV = "refs/heads/dev"
 
 
 def refusal(run: Mapping[str, str], head: str | None, policy: dict[str, Any]) -> str | None:
     """Return why the run stays on GitHub runners, or None. head is the repository a pull request comes from."""
     event, actor, trigger = run["GITHUB_EVENT_NAME"], run["GITHUB_ACTOR"], run["GITHUB_TRIGGERING_ACTOR"]
-    if not DEV_FILE.fullmatch(run["JOB_WORKFLOW_REF"]):
-        return f"{run['JOB_WORKFLOW_REF'] or 'an unnamed workflow'} is not dev's copy of a workflow of {REPOSITORY}"
+    named = FILE.fullmatch(run["JOB_WORKFLOW_REF"])
+    if named is None or named[1] not in COMPARES or named[2] != DEV:
+        return f"{run['JOB_WORKFLOW_REF'] or 'an unnamed workflow'} is not dev's copy of a file that may admit"
     if run["GITHUB_REPOSITORY"] != REPOSITORY:
         return f"{run['GITHUB_REPOSITORY']} is not {REPOSITORY}"
     if event == "pull_request_target":
@@ -57,7 +74,8 @@ def _head(event: dict[str, Any]) -> str | None:
 
 def main() -> int:
     run = os.environ
-    if run["GITHUB_REPOSITORY"] == REPOSITORY and TESTS_FILE in run["JOB_WORKFLOW_REF"]:
+    named = FILE.fullmatch(run["JOB_WORKFLOW_REF"])
+    if run["GITHUB_REPOSITORY"] == REPOSITORY and named and COMPARES.get(named[1], True):
         changed = ci_tests_file.differing(run["GITHUB_SHA"], run["LOADED"])
         for path in changed:
             print(f"::error::{path} at the graded commit is not the file this run loaded")

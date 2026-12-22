@@ -132,6 +132,21 @@ def test_a_workflow_that_does_not_call_the_jobs_file_reads_as_it_is() -> None:
     assert ci_tests_file.problems(plain) == []
 
 
+def test_load_reads_the_joined_workflow_and_any_file_beside_it(tmp_path: Path) -> None:
+    folder = tmp_path / FOLDER
+    folder.mkdir(parents=True)
+    split = _split()
+    for name, workflow in split.items():
+        (folder / name).write_text(json.dumps(workflow))
+    (folder / "trusted-actors.json").write_text(json.dumps(_policy()))
+    (folder / "broken.yml").write_text("jobs: [")
+    joined = ci_tests_file.view(split, _policy())
+    assert ci_tests_file.load(tmp_path) == joined["test.yml"]
+    assert ci_tests_file.load(tmp_path, "smoke.yml") == joined["smoke.yml"]
+    assert ci_tests_file.load(tmp_path, ci_tests_file.JOBS) == split[ci_tests_file.JOBS]
+    assert ci_tests_file.jobs_path(tmp_path) == folder / ci_tests_file.JOBS
+
+
 def _input(split: dict[str, Any]) -> None:
     split["smoke.yml"]["jobs"]["run"]["runs-on"] = "${{ inputs.runner || needs.lab-admission.outputs.light }}"
 
@@ -403,6 +418,7 @@ CALLED_FILE = f"{OURS}/{FOLDER}/semgrep.yml@refs/heads/dev"
         ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("heads/dev", "pull/7/merge")}, None, False),
         ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("heads/dev", "tags/dev")}, None, False),
         ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("the-cloud-clockwork", "outsider")}, None, False),
+        ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("semgrep.yml", "proofs.yml")}, None, False),
         ({"JOB_WORKFLOW_REF": ""}, None, False),
     ],
 )

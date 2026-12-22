@@ -269,7 +269,7 @@ def load(root: Path, file: str = TRIGGER) -> Workflow:
     workflows: dict[str, Workflow] = {path.name: yaml.safe_load(path.read_text()) for path in paths}
     if len(paths) == 1 and ADMISSION not in _jobs(workflows[file]):
         return workflows[file]
-    return view(workflows, json.loads(policy.read_text()))[file]
+    return view(workflows, json.loads(policy.read_text())).get(file, workflows[file])
 
 
 def jobs_path(root: Path) -> Path:
