@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts import ci_jobs, ci_runner_trust, ci_tests_file
+from scripts import ci_jobs, ci_lab_admission, ci_runner_trust, ci_tests_file
 
 pytestmark = pytest.mark.unit
 
@@ -97,7 +97,7 @@ def _policy() -> dict[str, Any]:
 def _split() -> dict[str, dict[Any, Any]]:
     needs: Job = {"needs": [ci_tests_file.ADMISSION], "runs-on": "${{ needs.lab-admission.outputs.standard }}"}
     admission = {ci_tests_file.ADMISSION: dict(ci_tests_file.ADMISSION_CALL)}
-    smoke = {"uses": f"./{FOLDER}/smoke.yml", "secrets": "inherit"}
+    smoke = {"uses": f"./{FOLDER}/smoke.yml"}
     return {
         ci_tests_file.TRIGGER: {"name": "Tests", "on": "push", "jobs": ci_tests_file.trigger_jobs()},
         ci_tests_file.JOBS: {
@@ -149,6 +149,10 @@ def _choice(split: dict[str, Any]) -> None:
     split["test.yml"]["jobs"]["tests"]["if"] = "true"
 
 
+def _inherit(split: dict[str, Any]) -> None:
+    split["tests-jobs.yml"]["jobs"]["smoke"]["secrets"] = "inherit"
+
+
 def _missing(split: dict[str, Any]) -> None:
     del split["tests-jobs.yml"]
 
@@ -161,6 +165,7 @@ def _missing(split: dict[str, Any]) -> None:
         (_foreign, "smoke.yml/lab-admission: the admission may only call lab-admission.yml"),
         (_gate, "test.yml: the jobs that choose the copy and require its gate differ from the reviewed ones"),
         (_choice, "test.yml: the jobs that choose the copy and require its gate differ from the reviewed ones"),
+        (_inherit, "tests-jobs.yml/smoke: a called file gets the secrets it names, never all of them"),
         (_missing, "test.yml: the workflow calls tests-jobs.yml, which is missing"),
     ],
 )
@@ -276,39 +281,78 @@ def test_the_promotion_scripts_read_the_called_file_alike() -> None:
     assert json.loads(done.stdout) == [ci_jobs.logical(rows, lambda run=run: run) for run in runs for rows in cases]
 
 
-def test_the_admission_file_decides_for_itself_and_checks_what_the_run_loaded() -> None:
-    workflow = yaml.safe_load((ROOT / FOLDER / "lab-admission.yml").read_text())
+def test_the_admission_file_takes_no_input_or_secret_and_checks_what_the_run_loaded() -> None:
+    text = (ROOT / FOLDER / "lab-admission.yml").read_text()
+    workflow = yaml.safe_load(text)
     called = workflow[True]["workflow_call"]
     assert set(called) == {"outputs"}
-    job = workflow["jobs"]["decide"]
+    assert "secrets" not in text
+    assert workflow["permissions"] == {"contents": "read"}
+    [job] = workflow["jobs"].values()
     assert job["runs-on"] == "ubuntu-latest"
     assert job["env"] == {"JOB_WORKFLOW_REF": "${{ job.workflow_ref }}", "LOADED": "${{ job.workflow_sha }}"}
-    policy, check, *rest = job["steps"]
+    policy, check, decide = job["steps"]
     assert policy["with"]["ref"] == "dev"
+    assert check["if"] == f"github.repository == '{ci_lab_admission.REPOSITORY}'"
     assert 'same --graded "$GITHUB_SHA" --loaded "$LOADED"' in check["run"]
-    pools = [step["env"]["POOL"] for step in rest if "--admit" in step.get("run", "")]
-    assert pools == list(called["outputs"]) == ["light", "standard", "batch"]
+    assert decide["run"] == "python3 -m scripts.ci_lab_admission"
+    assert tuple(called["outputs"]) == ci_lab_admission.POOLS
     for name, pool in called["outputs"].items():
         assert pool["value"] == f"${{{{ jobs.decide.outputs.{name} }}}}"
+        assert job["outputs"][name] == f"${{{{ steps.admit.outputs.{name} }}}}"
 
 
-@pytest.mark.parametrize("ref", ["refs/pull/7/merge", "refs/heads/feature", "refs/heads/main"])
-def test_a_copy_of_the_admission_off_dev_never_admits(ref: str) -> None:
-    source = ci_runner_trust.Source(
-        event="push",
-        payload={},
-        repository=ci_tests_file.REPOSITORY,
-        sha="a" * 40,
-        ref="refs/heads/dev",
-        actor="nestorcolt",
-        triggering_actor="nestorcolt",
-        workflow_ref=ci_runner_trust.LAB_ADMISSION,
-    )
+OPERATOR, APP, OTHER, QUEUE = "nestorcolt", "tcc-main-ci[bot]", "outsider", "github-merge-queue[bot]"
+OURS = ci_lab_admission.REPOSITORY
 
-    def api(path: str) -> tuple[int, Any]:
-        return (204, None) if path.startswith("orgs/") else (404, None)
 
-    assert ci_runner_trust.admit(source, "light", api, ["nestorcolt"]).runner == "anton-oss-light"
-    moved = ci_runner_trust.LAB_ADMISSION.replace("refs/heads/dev", ref)
-    copied = ci_runner_trust.Source(**{**source.__dict__, "workflow_ref": moved})
-    assert ci_runner_trust.admit(copied, "light", api, ["nestorcolt"]).runner == "ubuntu-latest"
+@pytest.mark.parametrize(
+    ("changes", "head", "admitted"),
+    [
+        ({}, None, True),
+        ({"GITHUB_ACTOR": APP, "GITHUB_TRIGGERING_ACTOR": OPERATOR}, None, True),
+        ({"GITHUB_ACTOR": OTHER}, None, False),
+        ({"GITHUB_TRIGGERING_ACTOR": OTHER}, None, False),
+        ({"GITHUB_ACTOR": "", "GITHUB_TRIGGERING_ACTOR": ""}, None, False),
+        ({"GITHUB_EVENT_NAME": "pull_request"}, OURS, True),
+        ({"GITHUB_EVENT_NAME": "pull_request"}, "outsider/agentihooks", False),
+        ({"GITHUB_EVENT_NAME": "pull_request"}, None, False),
+        ({"GITHUB_EVENT_NAME": "pull_request", "GITHUB_ACTOR": OTHER}, OURS, False),
+        ({"GITHUB_EVENT_NAME": "pull_request_target"}, OURS, False),
+        ({"GITHUB_REPOSITORY": "outsider/agentihooks"}, None, False),
+        ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": QUEUE}, None, True),
+        ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": OPERATOR}, None, True),
+        ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": OTHER}, None, False),
+        ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": QUEUE, "GITHUB_REF": "refs/heads/x"}, None, False),
+        ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": QUEUE, "GITHUB_EVENT_NAME": "merge_group"}, None, True),
+        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("heads/dev", "pull/7/merge")}, None, False),
+        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("heads/dev", "tags/dev")}, None, False),
+        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("the-cloud-clockwork", "outsider")}, None, False),
+        ({"JOB_WORKFLOW_REF": ""}, None, False),
+    ],
+)
+def test_only_the_protected_identities_on_devs_copy_reach_a_home_lab_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict[str, str], head: str | None, admitted: bool
+) -> None:
+    event, output = tmp_path / "event.json", tmp_path / "output"
+    event.write_text(json.dumps({"pull_request": {"head": {"repo": {"full_name": head} if head else None}}}))
+    run = {
+        "GITHUB_EVENT_NAME": "push",
+        "GITHUB_ACTOR": OPERATOR,
+        "GITHUB_TRIGGERING_ACTOR": OPERATOR,
+        "GITHUB_REPOSITORY": OURS,
+        "GITHUB_REF": "refs/heads/dev",
+        "JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW,
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_OUTPUT": str(output),
+        **changes,
+    }
+    for name, value in run.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(ROOT)
+    assert ci_lab_admission.main() == 0
+    standard = "anton-oss-queue" if run["GITHUB_EVENT_NAME"] == "merge_group" else "anton-oss"
+    labels = ["anton-oss-light", standard, "anton-oss-batch"] if admitted else ["ubuntu-latest"] * 3
+    assert output.read_text().splitlines() == [
+        f"{pool}={label}" for pool, label in zip(ci_lab_admission.POOLS, labels, strict=True)
+    ]
