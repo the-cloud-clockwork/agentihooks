@@ -24,6 +24,7 @@ from nats.js.errors import APIError, NotFoundError
 
 from scripts.events import nats_batch, nats_payload, nats_replicas
 from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.record_names import CHECKS, token
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -50,11 +51,9 @@ LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
 LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
-CHECKS = "_check"
 CHANGED = frozenset({10071, 10164})
 NO_MESSAGE = 10037
 BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
-PLAIN = re.compile(r"[^A-Za-z0-9_-]")
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
 Message = tuple[str, bytes, dict[str, str]]
@@ -161,13 +160,6 @@ class Moment:
         """Whether at most seconds passed since on the boot clock and the wall clock did not jump meanwhile."""
         now = Moment.now()
         return now.boot_s - self.boot_s <= seconds and abs(now.apart_s - self.apart_s) <= JUMP_S
-
-
-def token(part: str) -> str:
-    """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
-    if not part:
-        return "="
-    return PLAIN.sub(lambda found: "".join(f"={byte:02X}" for byte in found.group().encode()), part)
 
 
 def key_of(*parts: str) -> str:

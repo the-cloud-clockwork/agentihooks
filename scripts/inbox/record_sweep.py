@@ -15,9 +15,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 
 from scripts.events.bus import StateConflict
-from scripts.events.record_names import LOGIN_BUCKET
+from scripts.events.record_names import HEADS, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
-from scripts.inbox.record_layout import HEADS, PARTS
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Step
 
@@ -153,7 +152,7 @@ def hub_sweepers() -> list[Sweeper]:
 def login_sweepers() -> list[Sweeper]:
     """The login keys move with the swarm's, so their bucket has no gate of its own."""
     swarm = open_records()
-    return [Sweeper(Answering(swarm.bus, LOGIN_BUCKET), swarm)]
+    return [Sweeper(swarm.logins, swarm)]
 
 
 class Sweeps:

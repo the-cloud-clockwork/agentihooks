@@ -243,6 +243,7 @@ def test_the_buckets_are_opened_again_until_nats_answers(
 def test_the_login_bucket_follows_the_gate_of_the_swarms_keys(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(record_sweep, "open_records", lambda: records)
+    both = Answering(records.bus, records.bucket, LOGIN_BUCKET)
+    monkeypatch.setattr(record_sweep, "open_records", lambda: both)
     [sweeper] = record_sweep.login_sweepers()
-    assert (sweeper.records.bucket, sweeper.gate) == (LOGIN_BUCKET, records)
+    assert (sweeper.records.bucket, sweeper.gate) == (LOGIN_BUCKET, both)

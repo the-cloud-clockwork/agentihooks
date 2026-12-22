@@ -9,6 +9,7 @@ import pytest
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.events.record_names import LOGIN_ROOT
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import running
 
@@ -24,7 +25,7 @@ def records(url: str, tmp_path: Path) -> Iterator[Any]:
     from scripts.inbox.record_store import Answering
 
     bus = open_bus(BusConfig(backend="nats", url=url))
-    found = Answering(bus, f"swarm-{tmp_path.name}")
+    found = Answering(bus, f"swarm-{tmp_path.name}", f"logins-{tmp_path.name}")
     found.provision()
     yield found
     bus.close()
@@ -54,6 +55,7 @@ def fill(redis: Any) -> None:
     for number in range(1, 5):
         redis.xadd(f"{ROOT}:stream", {"n": number}, id=f"{number}-1")
     redis.set(f"{ROOT}:ending", "soon", ex=5000)
+    redis.hset(f"{LOGIN_ROOT}:member:m1", mapping={f"field.{number}": "v" for number in range(700)})
     redis.set("another:key", "stays")
 
 
@@ -72,7 +74,9 @@ def test_every_key_moves_to_nats_and_back_as_it_was(redis: Any, records: Any) ->
 
     fill(redis)
     before = held(redis, records, ON_REDIS)
-    assert move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == len(before) == 7
+    assert move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == len(before) == 8
+    assert not any(LOGIN_ROOT in name for name in records.names())
+    assert all(name.split(".")[1] == LOGIN_ROOT for name in records.logins.names()) and records.logins.names()
     assert held(redis, records, ON_RECORDS) == before and records.get(GATE).value == ON_RECORDS.encode()
 
     client = StoreClient(redis, lambda: records)

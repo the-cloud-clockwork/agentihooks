@@ -18,11 +18,12 @@ from typing import Any
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError, LockNotOwnedError, NoPermissionError, RedisError, ResponseError, WatchError
 
+from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
+from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore, as_redis
 from scripts.inbox.records import GATE, Moment
 
-BUCKET = "swarm-records"
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
 MEMO_S = 1.0
 TRUSTED_S = 30.0
@@ -63,14 +64,14 @@ def side_of(gate: bytes | None) -> str:
 
 
 def open_records() -> Answering:
-    """The store's bucket, over the one connection this process keeps to its root bus."""
+    """The store's two buckets, over the one connection this process keeps to its root bus."""
     from scripts.events.config import BusConfig
 
     config = BusConfig.from_environ()
     if config.backend != "nats":
         raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
     state: Any = import_module("scripts.events.state")
-    return Answering(state._root(replace(config, scoped=False)), BUCKET)
+    return Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
 
 
 class StoreClient:
@@ -80,9 +81,9 @@ class StoreClient:
         self._side, self._read_at = "", Moment()
 
     @cached_property
-    def store(self) -> RecordStore:
+    def store(self) -> Stores:
         with as_redis():
-            return RecordStore(self._records())
+            return Stores(self._records())
 
     def _gate(self) -> str:
         """Where the keys live. An answer is used for MEMO_S; one that cannot be read again is trusted for TRUSTED_S,
@@ -361,8 +362,12 @@ class StorePipeline:
             return store.read(calls, together=self.transaction) if calls else []
         if self.transaction or watched is not None:
             return store.transact(calls, watched)
-        slices = [calls[start : start + SLICE] for start in range(0, len(calls), SLICE)]
-        return [answer for part in slices for answer in _sliced(store, part)]
+        return store.apart(calls, _in_slices)
+
+
+def _in_slices(store: RecordStore, calls: list[Call]) -> list[Any]:
+    slices = [calls[start : start + SLICE] for start in range(0, len(calls), SLICE)]
+    return [answer for part in slices for answer in _sliced(store, part)]
 
 
 def _sliced(store: RecordStore, calls: list[Call]) -> list[Any]:

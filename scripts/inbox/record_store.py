@@ -14,8 +14,9 @@ from redis.exceptions import NoPermissionError, ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, HEADS, KIND, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, Parts, Table, View, head_of
 from scripts.inbox.records import Record, Records, Step, TooLarge, key_of, parts_of
 
 TRIES = 64
@@ -44,7 +45,20 @@ def as_redis() -> Generator[None, None, None]:
 
 
 class Answering(Records):
-    """Records whose bus failures are Redis errors."""
+    """Records whose bus failures are Redis errors. logins names the bucket of the login keys, when there is one beside."""
+
+    def __init__(self, bus: Any, bucket: str, logins: str = "") -> None:
+        super().__init__(bus, bucket)
+        self.logins: Answering = Answering(bus, logins) if logins else self
+
+    def of(self, key: str) -> "Answering":
+        """The records that hold a key, these or the login ones beside them."""
+        return self.logins if bucket_of(key) == LOGIN_BUCKET else self
+
+    def provision(self, replicas: int = 1) -> None:
+        super().provision(replicas)
+        if self.logins is not self:
+            self.logins.provision(replicas)
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():
@@ -87,7 +101,7 @@ def _pause(attempt: int) -> None:
     time.sleep(random.uniform(0, min(PAUSE_S * 2**attempt, LONGEST_PAUSE_S)))
 
 
-def _keys(calls: Iterable[Call]) -> list[str]:
+def keys_of(calls: Iterable[Call]) -> list[str]:
     """The keys calls name; a step names the ones it wants read together."""
     return [
         key
@@ -104,8 +118,10 @@ def _apply(view: View, calls: list[Call]) -> list[Any]:
 
 
 class RecordStore:
-    def __init__(self, records: Records) -> None:
-        self.records = records
+    """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
+
+    def __init__(self, records: Records, bucket: str = "") -> None:
+        self.records, self.bucket = records, bucket
 
     def step(self) -> Step:
         return Step(self.records)
@@ -115,8 +131,8 @@ class RecordStore:
 
     def _view(self, step: Step, calls: list[Call]) -> View:
         """What a step sees, with the heads of the keys and the members its calls name already read together."""
-        self.watch(step, _keys(calls))
-        view = View(step, self.records.now_ms())
+        self.watch(step, keys_of(calls))
+        view = View(step, self.records.now_ms(), bucket=self.bucket)
         wanted: list[tuple[Parts, dict[str, str]]] = []
         for name, args, kwargs in calls:
             if members := record_commands.members_in(name, args, kwargs):
@@ -137,7 +153,7 @@ class RecordStore:
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
-                names = map(head_of, _keys(calls))
+                names = map(head_of, keys_of(calls))
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
                 step.moments = watched.moments
             try:
