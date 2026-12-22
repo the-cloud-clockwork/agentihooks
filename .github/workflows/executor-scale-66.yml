@@ -1,0 +1,10 @@
+name: Executor scale 66
+
+on:
+  push:
+    branches: [master-323133-1650-3]
+
+permissions:
+  contents: read
+
+jobs: {a01: &call {if: "${{ false }}", uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main, with: {pool: light, recipe: job, command: '{"job": "runner-reachability/probe", "minutes": 10, "pool": "anton-oss-light"}'}}, a02: *call, a03: *call, a04: *call, a05: *call, a06: *call, a07: *call, a08: *call, a09: *call, a10: *call, a11: *call, a12: *call, a13: *call, a14: *call, a15: *call, a16: *call, a17: *call, a18: *call, a19: *call, a20: *call, a21: *call, a22: *call, a23: *call, a24: *call, a25: *call, a26: *call, a27: *call, a28: *call, a29: *call, a30: *call, a31: *call, a32: *call, a33: *call, a34: *call, a35: *call, a36: *call, a37: *call, a38: *call, a39: *call, a40: *call, a41: *call, a42: *call, a43: *call, a44: *call, a45: *call, a46: *call, a47: *call, a48: *call, a49: *call, a50: *call, a51: *call, a52: *call, a53: *call, a54: *call, a55: *call, a56: *call, a57: *call, a58: *call, a59: *call, a60: *call, a61: *call, a62: *call, a63: *call, a64: *call, a65: *call, a66: *call}
