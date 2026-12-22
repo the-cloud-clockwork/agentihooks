@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1539 · 2026-12-22
+
+### 2026-12-22 · 531e40281866 · direct commit · @Nestor Colt
+
+**Run the worker hive chart proof and image build through the protected executor.**
+
+We routed the worker hive chart proof and image build steps through the protected executor, which is the same guarded execution path already used for sensitive build stages. This means these steps now benefit from the extra safety checks and consistent error handling that path provides, reducing the risk of partial or unsafe builds slipping through, and keeping the build pipeline's behavior uniform across all critical operations rather than treating this one inconsistently.
+
 ## v2.17.1538 · 2026-12-22
 
 ### 2026-12-22 · 3f942014b1d4 · direct commit · @Nestor Colt
