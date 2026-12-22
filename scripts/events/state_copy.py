@@ -28,6 +28,7 @@ from . import nats_batch, nats_payload, state
 from .config import BACKEND_ENV, CREDENTIALS_ENV, BusConfig
 from .redis_state import RedisStateStore
 
+NAMES = "names"
 MAPPED = "_mapped-"
 CHUNKS = "_chunks."
 NATS_KEY = re.compile(r"[-/_=a-zA-Z0-9]+(?:\.[-/_=a-zA-Z0-9]+)*")
@@ -105,6 +106,10 @@ def read_redis(redis: Any, bucket: str) -> Source:
     values: dict[str, bytes] = {}
     holders: dict[str, str] = {}
     mapped = ttl_ms = 0
+    if bucket == NAMES:
+        from scripts.swarm.naming import NameRegistry
+
+        values = {key: json.dumps(value).encode() for key, value in NameRegistry(redis).legacy_rows(redis).items()}
     for current in redis_hashes(redis, bucket):
         ttl_ms = max(ttl_ms, int(redis.pttl(current)))
         for key, raw in redis.hscan_iter(current):
