@@ -513,6 +513,27 @@ def test_without_a_claude_transcript_the_event_alone_closes_the_window(
     assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
 
 
+def test_a_damaged_note_closes_the_window_and_an_unreadable_one_hides_no_order(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch, home: Path
+) -> None:
+    say("keep going")
+    start(transcript)
+    (home / "keep_going" / f"{SID}.compacted").write_text("not json")
+    assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
+    say("keep going")
+    start(transcript)
+    is_file = Path.is_file
+
+    def unreadable(path: Path) -> bool:
+        if path.suffix == ".compacted":
+            raise PermissionError("closed")
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", unreadable)
+    assert prompted(monkeypatch, "handoff now").startswith("HANDOFF ORDERED")
+    assert not keep_going.held(SID)
+
+
 def test_a_compaction_that_cannot_be_noted_is_logged_and_ends_no_hook(
     transcript: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

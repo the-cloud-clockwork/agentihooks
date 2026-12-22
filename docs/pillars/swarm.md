@@ -4131,22 +4131,29 @@ survives `remove` and a swarm created again under the same id reads it.
 
 ### Keep going past the limit
 
-The operator can lift the limit of one master session by typing in its pane.
+The operator can open a window without a limit for one master session by typing in its pane. The first compaction of
+that session closes it, so after each compaction he has to open it again.
 
 | He types | What happens |
 |---|---|
 | `keep going` or `keep pushing`, anywhere in a message, in any case | No preparation directive, no hard gate and no `context overrun` finding for this session and its sub agents, and the tick resumes it in its own conversation when its pane ends. The master confirms it in one line. |
+| nothing, and the session is compacted | The window closes: the limit and its directives are back, and one line tells the master to say so, to start no new sub agents and to let the running ones finish and hand off before the hard gate. |
 | `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. |
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
-inside quotation marks or after an article ("the keep going") is a mention, and one asked about ("why did you keep
+inside quotation marks, after an article ("the keep going") or spoken of ("this keep going is") is a mention, and one asked about ("why did you keep
 going"), a denied one ("don't keep going") or a handoff meant for another agent ("tell
 inbox6 to do the handoff now") changes nothing.
 
-The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a compaction and a restart, needs no
+The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a restart, needs no
 Redis, and belongs to that session alone: a successor starts with the limit on. The model's own window stays: once the
 harness reports less than 5 percent of it left, the master gets one warning line and nothing is blocked.
+
+Claude Code reports the compaction of a sub agent with the session id of its master (`SessionStart`, source `compact`).
+The hook therefore only notes the event, in `<session id>.compacted`, and at the master's next step reads its transcript
+from that point on: a `compact_boundary` of the master's own conversation closes the window, one of a sub agent does not.
+On another harness, or without a transcript, the event alone closes it.
 
 ### Sessions that lose their swarm identity
 
