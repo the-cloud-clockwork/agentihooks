@@ -37,6 +37,14 @@ def redis() -> Any:
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
+@pytest.fixture(autouse=True)
+def every_user_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake Redis has one user and no rights for reading alone; test_write_stop_nats.py moves on a real one."""
+    from scripts.hive import write_stop
+
+    monkeypatch.setattr(write_stop, "unknown", lambda redis: [])
+
+
 def fill(redis: Any) -> None:
     redis.set(f"{ROOT}:text", "ü" * 900_000)
     redis.hset(f"{ROOT}:hash", mapping={f"field.{number}": f"value {number}" for number in range(1200)})
@@ -195,23 +203,36 @@ def test_a_gate_a_killed_move_left_held_is_opened_by_its_owners_name(
     with pytest.raises(records_move.MoveError, match=owner):
         records_move.move(redis, records, ON_RECORDS, settle_s=0)
     with pytest.raises(records_move.MoveError, match=owner):
-        records_move.release(records, "somebody-else")
-    records_move.release(records, owner)
+        records_move.release(redis, records, "somebody-else")
+    records_move.release(redis, records, owner)
     assert records.get(GATE).value == ON_REDIS.encode()
     assert records_move.move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == 1
 
 
 @pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("when", ["before the write stop", "after the last copy"])
 def test_a_move_whose_gate_was_released_does_not_open_it(
-    redis: Any, records: Any, after_copy: Callable[..., None]
+    redis: Any, records: Any, after_copy: Callable[..., None], monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
+    from scripts.inbox import records_move
     from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
-    from scripts.inbox.records_move import MoveError, move, release
 
     redis.set(f"{ROOT}:text", "kept")
-    after_copy(lambda: release(records, records.get(GATE).value.decode().split()[2]), 2)
-    with pytest.raises(MoveError, match="no longer this move's"):
-        move(redis, records, ON_RECORDS, settle_s=0)
+    stop_writes: Callable[..., None] = records_move._stop_writes
+
+    def released() -> None:
+        records_move.release(redis, records, records.get(GATE).value.decode().split()[2])
+
+    def released_first(*args: Any) -> None:
+        released()
+        stop_writes(*args)
+
+    if when == "after the last copy":
+        after_copy(released, 2)
+    else:
+        monkeypatch.setattr(records_move, "_stop_writes", released_first)
+    with pytest.raises(records_move.MoveError, match="no longer this move's"):
+        records_move.move(redis, records, ON_RECORDS, settle_s=0)
     assert records.get(GATE).value == ON_REDIS.encode()
 
 
