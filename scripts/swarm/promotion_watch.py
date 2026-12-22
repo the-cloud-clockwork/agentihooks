@@ -19,6 +19,7 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from scripts import ci_jobs
 from scripts.ci_budget import GATE
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, dev_red, done_gate, github_reads, naming, promotion_owner, release_wait
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore, SwarmConfig
 
 JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
+CALLED_JQ = "{referenced_workflows} | @json"
 ANNOTATIONS_JQ = ".[] | {annotation_level, message} | @json"
 FAILED = ("failure", "timed_out")
 SUPERSEDED_STEP = "Check dev still points at this commit"
@@ -124,7 +126,13 @@ def _read(repo_dir: str, endpoint: str, jq: str, run: Callable, pages: tuple = (
 
 
 def jobs(repo_dir: str, run_id: int, run: Callable = subprocess.run) -> list[dict]:
-    return _read(repo_dir, f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100", JOBS_JQ, run)
+    return _jobs(repo_dir, run_id, JOBS_JQ, run)
+
+
+def _jobs(repo_dir: str, run_id: int, jq: str, run: Callable[..., Any]) -> list[dict[str, Any]]:
+    url = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"
+    found = _read(repo_dir, f"{url}/jobs?per_page=100", jq, run)
+    return ci_jobs.logical(found, lambda: _read(repo_dir, url, CALLED_JQ, run, pages=())[0])
 
 
 def superseded(repo_dir: str, job: dict, run: Callable = subprocess.run) -> bool:
@@ -475,9 +483,7 @@ def _untaken(
                 continue
             if now_ms - iso_ms(last["created_at"]) < UNTAKEN_MS:
                 continue
-            found = _read(
-                repo, f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100", UNTAKEN_JOBS_JQ, run
-            )
+            found = _jobs(repo, last["id"], UNTAKEN_JOBS_JQ, run)
             if cancelled:
                 redis.sadd(read, str(last["id"]))
             idle = [(job, waited) for job in found if (waited := _job_wait_ms(job, now_ms))]
