@@ -81,7 +81,7 @@ WORKER_KEYS = (
     "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
-MASTERS = "masters"
+MASTERS = both_stores.MASTERS
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
 STATE_ADMINS_ENV = "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
@@ -227,7 +227,7 @@ def member_of(redis, credential: str) -> str | None:
         raise _refused(exc, "the member lookup") from exc
 
 
-def refresh(redis, credential: str, redis_url: str) -> dict:
+def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
     password = secrets.token_urlsafe()
     held = both_stores.authority(_store(redis))
     try:
@@ -331,7 +331,7 @@ def _with_user(url: str, user: str, password: str) -> str:
     return urlunsplit(parts._replace(netloc=f"{user}:{password}@{host}"))
 
 
-def ledger_member(redis, credential: str) -> str | None:
+def ledger_member(redis: Any, credential: str) -> str | None:
     return _ledger_member(redis, _store(redis), credential)
 
 

@@ -175,6 +175,8 @@ def test_a_login_write_nats_missed_is_raised_only_while_readers_look_it_up_there
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, LOGINS)
     with pytest.raises(BusTimeout):
         auth.issue_controller(redis)
+    auth.settle_masters(redis, {auth.MASTERS_ENV: MEMBER})
+    assert auth.masters(redis) == {MEMBER}
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
     assert not auth.controller(redis, second)
 

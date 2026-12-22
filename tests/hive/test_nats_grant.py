@@ -734,10 +734,14 @@ def test_hive_revoke_revokes_the_bus_credential_then_the_member(admin, wired, ca
 @pytest.mark.feature("hive-both-stores")
 @pytest.mark.parametrize("command", ["revoke", "remove"])
 def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
-    admin: Any, wired: Any, monkeypatch: pytest.MonkeyPatch, command: str
+    admin: Any, wired: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
     cli, signed, revoked = wired
     member = auth.mint(admin, "h1", PUBLIC)
+    missed = (
+        f"NATS did not take the end of the bus credential of {member['id']} (TimeoutError); "
+        f"agentihooks hive revoke {member['id']} sends it again"
+    )
 
     def down(*_: object) -> str:
         raise TimeoutError
@@ -745,14 +749,18 @@ def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
     with monkeypatch.context() as outage:
         outage.setattr(nats_grant, "revoke", down)
         if command == "revoke":
-            with pytest.raises(TimeoutError):
-                cli.main(["revoke", member["id"]])
+            assert cli.main(["revoke", member["id"]]) == 1
+            first = capsys.readouterr().err
         else:
-            with pytest.raises(auth.HiveError, match=f"agentihooks hive revoke {member['id']} sends it again"):
+            with pytest.raises(auth.HiveError) as refused:
                 remove.revoke(admin, member["id"], signed)
+            first = f"hive revoke refused: {refused.value}\n"
+        assert first == f"hive revoke refused: {missed}; the member and its Redis user are revoked\n"
+        assert admin.acl_users() == ["default"]
+        assert auth.ledger_member(admin, member["ledger_credential"]) is None
+        assert cli.main(["revoke", member["id"]]) == 1
+        assert capsys.readouterr().err == f"hive revoke refused: {missed}; no hive member {member['id']}\n"
 
-    assert admin.acl_users() == ["default"]
-    assert auth.ledger_member(admin, member["ledger_credential"]) is None
     assert cli.main(["revoke", member["id"]]) == 1
     assert revoked == [(admin, signed, member["id"])]
 
