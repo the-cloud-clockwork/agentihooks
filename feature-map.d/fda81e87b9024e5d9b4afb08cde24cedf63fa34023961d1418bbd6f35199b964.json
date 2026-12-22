@@ -9,7 +9,7 @@
     "tests/inbox/test_record_sweep_nats.py::test_a_part_in_use_stays_while_its_value_is_written_anew",
     "tests/inbox/test_record_sweep_nats.py::test_a_bucket_whose_gate_is_in_another_one_follows_that_gate",
     "tests/inbox/test_record_sweep_nats.py::test_a_call_stops_at_its_limits_and_the_next_one_goes_on",
-    "tests/inbox/test_record_sweep_nats.py::test_a_key_that_keeps_changing_is_left_for_the_next_call",
+    "tests/inbox/test_record_sweep_nats.py::test_a_key_that_could_not_be_changed_loses_no_later_part_in_that_call",
     "tests/inbox/test_record_sweep_nats.py::test_parts_stored_one_after_another_are_judged_at_one_time",
     "tests/inbox/test_record_sweep_nats.py::test_no_part_of_a_generation_goes_while_another_one_is_young",
     "tests/inbox/test_record_sweep_nats.py::test_two_sweeps_at_once_remove_the_unused_parts_and_no_other",
