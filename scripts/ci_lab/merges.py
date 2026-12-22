@@ -45,7 +45,9 @@ __all__ = [
     "MergeUnanswered",
     "PullRequests",
     "Resolver",
+    "no_merges",
     "resolve",
+    "unasked",
 ]
 
 API = "https://api.github.com"
@@ -130,6 +132,17 @@ def _parents(mirror: Mirror, sha: str, timeout: float | None = None) -> list[str
         timeout=timeout,
     )
     return done.stdout.split()[1:]
+
+
+def no_merges(repo: str, number: int, head: str) -> tuple[str, str] | None:
+    """The merges port of a scheduler built without one: every pull request grades its bare head, as before this
+    port existed."""
+    return None
+
+
+def unasked(repo: str, number: int, head: str) -> None:
+    """The ask ahead port of a scheduler built without one: no test merge is asked for before a head's quiet window
+    ends."""
 
 
 def resolve(
