@@ -12,7 +12,7 @@ from scripts import openbao_kv
 from scripts.events import config, nkey, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
-from scripts.hive import auth, both_stores, buckets, stop_names
+from scripts.hive import auth, both_stores, buckets, bus_revocations, stop_names
 from scripts.hub import slots
 
 if TYPE_CHECKING:
@@ -23,10 +23,12 @@ FILE_SCHEME = "file:"
 HUB_PATH = "agentihooks/hub/"
 TRUSTED_OPERATOR_ENV = "AGENTIHOOKS_NATS_TRUSTED_OPERATOR"
 ACCOUNT_NAME = "SWARM"
-REVOKED = f"{auth.PREFIX}:nats-revoked"
-UNSENT = f"{auth.PREFIX}:nats-revocations-unsent"
+REVOKED = bus_revocations.REVOKED
+PUSHING = f"{auth.PREFIX}:nats-account-push"
+FOR_GOOD = 253402300799
 CLAIMS_UPDATE = "$SYS.REQ.CLAIMS.UPDATE"
 PUSH_TIMEOUT_S = 10
+PUSH_LOCK_S = 60
 UNSCOPED_RECORD = (
     "the hub signer record has no member_swarms field, so it scopes no member; it mints no unscoped bus credential"
 )
@@ -410,41 +412,60 @@ def revoked(redis: "Redis") -> dict[str, int]:
 
 
 def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
-    redis.sadd(UNSENT, member_id)
-    redis.hset(REVOKED, member_user(signer, member_id).public, int(time.time()))
-    jwt = account_jwt(signer.operator, signer.account, revoked(redis))
-    issuer = nkey.claims(jwt)["iss"]
-    if issuer != signer.trusted_operator:
-        raise auth.HiveError(
-            f"refusing to push an account update issued by {issuer}, "
-            f"which is not the trusted operator {signer.trusted_operator}"
-        )
-    push(signer, jwt)
-    redis.srem(UNSENT, member_id)
+    """Revoke a member's bus user, for good unless its id is used again, so no later refresh outlives it: a revocation
+    ends every credential issued up to its time, and FOR_GOOD is the last second of the year 9999.
+
+    One push at a time: a push carries every revocation read before it, and an older one landing last would drop some."""
+    with redis.lock(PUSHING, timeout=PUSH_LOCK_S, blocking_timeout=PUSH_LOCK_S):
+        since = int(time.time()) if bus_revocations.reused(member_id) else FOR_GOOD
+        redis.hset(REVOKED, member_user(signer, member_id).public, since)
+        jwt = account_jwt(signer.operator, signer.account, revoked(redis))
+        issuer = nkey.claims(jwt)["iss"]
+        if issuer != signer.trusted_operator:
+            raise auth.HiveError(
+                f"refusing to push an account update issued by {issuer}, "
+                f"which is not the trusted operator {signer.trusted_operator}"
+            )
+        push(signer, jwt)
     return f"revoked the NATS credential of {member_id}"
 
 
-def unsent(redis: "Redis", member_id: str) -> bool:
-    """Whether NATS did not take the last revocation of this member's bus credential."""
-    return bool(redis.sismember(UNSENT, member_id))
-
-
-def revoke_with(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[[], None]) -> list[str]:
-    """Revoke the bus credential, then end the member; a NATS that does not take it never keeps the member alive."""
+def _confirmed(redis: "Redis", signer: Signer | None, member_id: str) -> str:
     if signer is None:
-        end()
-        return []
-    try:
-        done = revoke(redis, signer, member_id)
-    except (auth.HiveError, *both_stores.failures()) as error:
-        missed = (
-            f"NATS did not take the end of the bus credential of {member_id} ({str(error) or type(error).__name__}); "
-            f"agentihooks hive revoke {member_id} sends it again"
-        )
+        raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
+    done = revoke(redis, signer, member_id)
+    bus_revocations.confirm(redis, member_id)
+    return done
+
+
+def retire(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[[], None]) -> tuple[list[str], bool]:
+    """End a member on the bus and then with end(), trying both, and raise unless both are confirmed.
+
+    Returns what NATS confirmed and whether end() still found the member; one it never knew raises NoMember."""
+    name = auth.recorded_name(redis, member_id)
+    if name is None:
+        name = bus_revocations.name_of(redis, member_id)
+    done: list[str] = []
+    problems: list[str] = []
+    for each in bus_revocations.begin(redis, member_id, name, signer is not None):
         try:
-            end()
-        except auth.HiveError as refused:
-            raise auth.HiveError(f"{missed}; {refused}") from error
-        raise auth.HiveError(f"{missed}; the member and its Redis user are revoked") from error
-    end()
-    return [done]
+            done.append(_confirmed(redis, signer, each))
+        except (auth.HiveError, *both_stores.failures()) as error:
+            problems.append(
+                f"the NATS credential of {each} may still work ({str(error) or type(error).__name__}); "
+                f"agentihooks hive revoke {each} ends it"
+            )
+    found = True
+    try:
+        end()
+    except auth.NoMember:
+        if not (done or problems):
+            raise
+        found = False
+    except auth.HiveError as refused:
+        problems.append(str(refused))
+        found = False
+    if problems:
+        ended = [f"the member {member_id} and its Redis user are revoked"] if found else []
+        raise auth.HiveError("; ".join([*problems, *ended]))
+    return done, found

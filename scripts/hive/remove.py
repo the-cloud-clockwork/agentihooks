@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from scripts import openbao_kv
 from scripts.hive import (
     auth,
+    bus_revocations,
     create,
     create_github,
     create_render,
@@ -64,7 +65,7 @@ MANIFESTS = (
     "k8s/values-overlays/{release}/",
 )
 NO_SIGNER = f"{nats_grant.SIGNER_ENV} names no hub signer record, so no member swarms entry to unlist"
-MEMBER_ID = re.compile("[0-9a-f]{16}")
+MEMBER_ID = bus_revocations.MEMBER_ID
 TREE = 'if .truncated then error("the tree listing is truncated") else .tree[] | select(.type == "blob") | .path end'
 STOP_UNITS = (
     'for unit in {units}; do if test -f "$HOME/.config/systemd/user/$unit"; then '
@@ -135,6 +136,8 @@ def resolve(redis: "Redis", given: str) -> tuple[str, str]:
         return _sole(redis, given, name), name
     if member := machine.named_member(redis, given):
         return _sole(redis, member, given), given
+    if unsent := bus_revocations.unsent(redis, given):
+        return unsent[0], bus_revocations.name_of(redis, unsent[0]) or given
     if registry.show(redis, given) is not None or MEMBER_ID.fullmatch(given):
         raise auth.HiveError(f"hive {given} holds no member record to name it; pass --label")
     return given, given
@@ -378,18 +381,17 @@ def revoke(
     dry_run: bool = False,
     bao: openbao_kv.OpenBao | None = None,
 ) -> list[str]:
-    if auth.member(redis, hive) is None:
-        bus: list[str] = []
-        if nats_grant.unsent(redis, hive):
-            if signer is None:
-                raise auth.HiveError(f"NATS never took the end of the bus credential of {hive}; run it with a signer")
-            bus = ["would send its bus revocation again"] if dry_run else [nats_grant.revoke(redis, signer, hive)]
-        return [*bus, f"{hive} holds no member credential"]
+    gone = f"{hive} holds no member credential"
     if dry_run:
-        bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
-        return [*bus, f"would revoke member {hive} and its Redis user"]
-    bus = nats_grant.revoke_with(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
-    return [*bus, f"revoked member {hive} and its Redis user"]
+        held = auth.member(redis, hive) is not None
+        ending = (held and signer is not None) or bus_revocations.unsent(redis, hive)
+        bus = [f"would revoke the NATS credential of {hive}"] if ending else []
+        return [*bus, f"would revoke member {hive} and its Redis user" if held else gone]
+    try:
+        done, found = nats_grant.retire(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
+    except auth.NoMember:
+        return [gone]
+    return [*done, f"revoked member {hive} and its Redis user" if found else gone]
 
 
 def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
