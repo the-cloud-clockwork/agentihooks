@@ -505,9 +505,9 @@ python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inp
 | Setting | Value | Where it comes from |
 |---|---|---|
 | `MAX_SHARDS` | 40 | The 48 `maxRunners` of the antoncore `anton-oss-queue` scale set, less `split`, `test-count` and `collect`, the other merge group jobs on that pool, with five runners spare for an overlapping group's planning jobs |
-| `STEP_SECONDS` | 960 | The `timeout-minutes` of the `unit` job's `Run tests` step, 16 minutes, read from `.github/workflows/test.yml` at import; see [Step timeout limits](#step-timeout-limits) |
+| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 16 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 240 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
 | `TARGET_SECONDS` | 195 | The slowest shard the planner sizes for: 15 s under the 210 s acceptance, because merge group runs [40119907157](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119907157) and [40119162144](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119162144) after pull request [6707](https://github.com/the-cloud-clockwork/agentihooks/pull/6707) predicted 240 s and 264 s against a slowest `Run tests` step of 239 s and 242 s |
-| Half step timeout | 480 s | The most a plan may predict before `combine` refuses it; also the sizing target when lower than `TARGET_SECONDS` |
+| Half step timeout | 360 s | The most a plan may predict before `combine` refuses it; also the sizing target when lower than `TARGET_SECONDS` |
 | `SLOWDOWN` | 1.85 | The one margin: factor applied to the predicted slowest shard from median durations, calibrated so the prediction lands within 15 % of the slowest `Run tests` step of ten recorded merge groups |
 | `STARTUP_SECONDS` | 30 | Added to every shard's prediction |
 
@@ -517,13 +517,13 @@ Every plan that is not refused ends with the line `<n> queue jobs fit one wave o
 
 | Plan | Outcome | Log line |
 |---|---|---|
-| At most 40 jobs, slowest under 480 s | Runs as one wave | `<n> queue jobs fit one wave of 40 runners; predicted slowest test step <s>s` |
-| At most 40 jobs, slowest at or over 480 s | The step fails and the merge group goes red | `Queue plan exceeds 480s of the step timeout: <s>s` |
+| At most 40 jobs, slowest under 360 s | Runs as one wave | `<n> queue jobs fit one wave of 40 runners; predicted slowest test step <s>s` |
+| At most 40 jobs, slowest at or over 360 s | The step fails and the merge group goes red | `Queue plan exceeds 360s of the step timeout: <s>s` |
 | More than 40 jobs, from `--from-output` with `--root` and `--inputs` | Replanned at 40 shards for every version and written back to `queue-plan.txt` | `::warning::<n> queue jobs exceed the pool of 40; capped at 40 shards` |
-| Capped plan whose slowest shard reaches 960 s | Still runs at 40 shards, with a warning | `::warning::The capped queue plan predicts <s>s, over 960s of the step timeout` |
+| Capped plan whose slowest shard reaches 720 s | Still runs at 40 shards, with a warning | `::warning::The capped queue plan predicts <s>s, over 720s of the step timeout` |
 | More than 40 jobs from `--plans` | Refused | `<n> queue jobs exceed the pool of 40` |
 
-The capped path caps the total across Python versions, not each version, so two versions share the 40 runners. With 3.12 alone the first command already stops at 40, so a plan that cannot reach 480 s at 40 shards is refused rather than capped. A single test too slow to fit any shard produces that refusal.
+The capped path caps the total across Python versions, not each version, so two versions share the 40 runners. With 3.12 alone the first command already stops at 40, so a plan that cannot reach 360 s at 40 shards is refused rather than capped. A single test too slow to fit any shard produces that refusal.
 
 ### Changing the pool
 
@@ -683,13 +683,13 @@ The queue shard planner and the shard budget grade shards against the time their
 
 | Reader | Job | Step | Timeout today | Limit it sets |
 |---|---|---|---|---|
-| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s; the planner grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 480 s |
+| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s, of which the planner leaves 240 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
 | `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 16 minutes | 960 s of elapsed test step time |
 | `tests.shard_budget`, a selected leg | `unit-selected` | `Run the selected tests` | 16 minutes | 960 s of elapsed test step time |
 
 ### How a limit is read
 
-`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`, `unit-selected` to `Run the selected tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit")` when the module loads, so the planner needs no YAML library.
+`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`, `unit-selected` to `Run the selected tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
 
 The reader expects the plain form the workflow uses today:
 
@@ -752,7 +752,7 @@ When shards over budget have different limits, the last line joins them with `or
 
 | Test | Pins |
 |---|---|
-| `test_the_planner_step_timeout_is_the_unit_run_tests_step_timeout` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout |
+| `test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 240 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
 | `test_a_selected_leg_is_graded_against_the_selected_tests_step_deadline` in `tests/test_shard_budget.py` | A leg whose `elapsed.json` names `unit-selected` is graded against the `Run the selected tests` timeout |
 | `test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_status` in `tests/test_ci_workflow.py` | The selected step writes `elapsed.json` with its job and keeps pytest's exit status |
