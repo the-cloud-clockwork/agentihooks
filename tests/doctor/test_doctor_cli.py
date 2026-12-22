@@ -290,11 +290,13 @@ def test_the_watched_master_reopens_its_closed_doctor_as_itself(env, monkeypatch
 
 @pytest.mark.feature("ledger-life-restore")
 def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
-    env: Any, capsys: pytest.CaptureFixture[str]
+    env: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm_ledger.repository import bin_storage
 
     store, rt, _ = env
+    detached = []
+    monkeypatch.setattr(doctor.scheduled_tick, "fire", lambda *args: detached.append(args))
     assert doctor.main([WATCHED, "start"]) == 0
     assert bin_storage.archive(DOCTOR) is True
     config, left = swarm_cli.stop_now(store, DOCTOR, rt, FileLedger())
@@ -302,6 +304,7 @@ def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
     assert doctor.main([WATCHED, "start"]) == 0, capsys.readouterr().err
     assert bin_storage.marks().where(DOCTOR) == "home"
     assert store.config(DOCTOR).state == "running"
+    assert detached == [({}, "", store.redis), ({}, "", store.redis)]
 
 
 @pytest.mark.feature("ledger-life-doctor-notice")
