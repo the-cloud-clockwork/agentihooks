@@ -45,7 +45,7 @@ const TESTS_PREFIX = 'tests / ';
 const GATE = 'Gate — Required';
 const TRIGGER_ONLY = ['choose', 'tests'];
 
-const callsTests = run => (run.referenced_workflows || []).some(row => {
+const callsTests = run => run.path === '.github/workflows/test.yml' && (run.referenced_workflows || []).some(row => {
   const found = TESTS.exec(row.path);
   return found && (found[1] !== 'dev' || row.ref === 'refs/heads/dev');
 });

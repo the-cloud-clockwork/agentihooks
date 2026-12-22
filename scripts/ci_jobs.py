@@ -18,6 +18,7 @@ CARRIER_STEP = "Run ./source/.github/actions/protected-job"
 ENTRY = re.compile(r"(?P<caller>.+) / (?P<part>admission|execute(?:_[a-z]+)*)")
 TESTS = re.compile(r"the-cloud-clockwork/agentihooks/\.github/workflows/tests-jobs\.yml@(?P<at>dev|[0-9a-f]{40})")
 TESTS_REF = "refs/heads/dev"
+TESTS_WORKFLOW = ".github/workflows/test.yml"
 TESTS_PREFIX = "tests / "
 GATE = "Gate — Required"
 TRIGGER_ONLY = ("choose", "tests")
@@ -41,8 +42,8 @@ def attested(run: Mapping[str, Any]) -> bool:
 
 
 def calls_tests(run: Mapping[str, Any]) -> bool:
-    """Say whether GitHub's record of the run names the file of the Tests jobs, dev's copy or the run's own."""
-    return any(
+    """Say whether GitHub's record names a Tests run that called the file of its jobs, dev's copy or its own."""
+    return run.get("path") == TESTS_WORKFLOW and any(
         (found := TESTS.fullmatch(str(row.get("path")))) and (found["at"] != "dev" or row.get("ref") == TESTS_REF)
         for row in run.get("referenced_workflows") or ()
     )
