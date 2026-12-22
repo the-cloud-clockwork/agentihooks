@@ -8,9 +8,9 @@ import pytest
 
 from scripts.hub.lifecycle import release_claim
 from tests.events.nats_server import running
-from tests.inbox.records_backend import hold, opened
+from tests.inbox.records_backend import hold, opened, shares
 
-FILES = ("tests/hub/test_lifecycle.py", "tests/hub/test_dead_resume_hub.py")
+FILES = (*shares("tests/hub/test_lifecycle.py", 4), *shares("tests/hub/test_dead_resume_hub.py", 4))
 
 
 @pytest.fixture(scope="module")

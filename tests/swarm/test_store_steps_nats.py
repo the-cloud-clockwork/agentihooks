@@ -10,11 +10,11 @@ import pytest
 from scripts.swarm import store as store_module
 from scripts.swarm.store_steps import retire_row
 from tests.events.nats_server import running
-from tests.inbox.records_backend import hold, opened
+from tests.inbox.records_backend import hold, opened, shares
 
 PARTS = ("agents", "hosts", "since")
 KEYS = ("text", "hash", "list", "set", "zset", "stream", "missing")
-FILES = ("tests/swarm/test_execution_retirement.py", "tests/swarm/test_snapshot.py")
+FILES = (*shares("tests/swarm/test_execution_retirement.py", 3), *shares("tests/swarm/test_snapshot.py", 4))
 REPLACES_THE_SCRIPT = """
 test_execution_retirement.py::test_drop_refuses_persistent_contention_without_partial_changes
 test_execution_retirement.py::test_a_drop_with_a_before_write_never_commits_through_the_row_fallback
