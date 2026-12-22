@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,7 +12,7 @@ from scripts import openbao_kv
 from scripts.events import config, nkey, record_names, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
-from scripts.hive import account_push, auth, both_stores, buckets, bus_revocations, stop_names
+from scripts.hive import account_push, auth, both_stores, buckets, bus_revocations, nats_layout, stop_names
 from scripts.hub import slots
 
 if TYPE_CHECKING:
@@ -23,11 +23,13 @@ FILE_SCHEME = "file:"
 HUB_PATH = "agentihooks/hub/"
 TRUSTED_OPERATOR_ENV = "AGENTIHOOKS_NATS_TRUSTED_OPERATOR"
 ACCOUNT_NAME = "SWARM"
+MOVED = "moved_members"
+LISTED_FIELDS = ("member_swarms", nats_layout.FIELD, MOVED)
 REVOKED = bus_revocations.REVOKED
 PUSHING = f"{auth.PREFIX}:nats-account-push"
 FOR_GOOD = 253402300799
 PUSH_TIMEOUT_S = 10
-PUSH_LOCK_S = 60
+PUSH_LOCK_S = 120
 UNSCOPED_RECORD = (
     "the hub signer record has no member_swarms field, so it scopes no member; it mints no unscoped bus credential"
 )
@@ -46,6 +48,8 @@ ACCOUNT_LIMITS = {
     "streams": -1,
     "consumer": -1,
 }
+STORES = ("mem_storage", "disk_storage", "streams", "consumer")
+LISTED_LIMITS = {name: limit for name, limit in ACCOUNT_LIMITS.items() if name not in STORES}
 MEMBER_PUBLISH = (
     "swarm.*.execution.>",
     "dead.*",
@@ -123,6 +127,7 @@ CONTROLLER_PUBLISH = (
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
     *record_names.service_publish(CONTROLLER_LOGINS),
     "_INBOX.>",
+    "_R_.>",
 )
 
 
@@ -134,6 +139,8 @@ class Signer:
     url: str
     trusted_operator: str
     member_swarms: Mapping[str, tuple[str, ...]] | None = None
+    accounts: tuple[nats_layout.Account, ...] | None = None
+    moved: frozenset[str] = frozenset()
 
 
 def member_swarms(value) -> dict[str, tuple[str, ...]]:
@@ -146,6 +153,13 @@ def member_swarms(value) -> dict[str, tuple[str, ...]]:
     except ValueError as exc:
         raise auth.HiveError(f"member_swarms contains an invalid swarm name ({exc})") from None
     return {member: tuple(swarms) for member, swarms in value.items()}
+
+
+def moved_members(value: Any) -> frozenset[str]:
+    listed = nats_layout.items(value)
+    if listed is None or not all(isinstance(member, str) and member for member in listed):
+        raise auth.HiveError(f"{MOVED} must be a list of member ids")
+    return frozenset(listed)
 
 
 def swarm_publish(swarm: str) -> list[str]:
@@ -220,7 +234,7 @@ def from_environ(environ: Mapping[str, str]) -> Signer | None:
         )
     try:
         record, _ = openbao_kv.read(bao, path)
-        return _signer(record, trusted)
+        return signer_of(record, trusted)
     except (openbao_kv.OpenBaoError, KeyError, nkey.NkeyError) as exc:
         raise auth.HiveError(f"the NATS signer record {path} cannot be used ({exc})") from None
 
@@ -234,7 +248,8 @@ def _trusted(environ: Mapping[str, str]) -> str:
     return trusted
 
 
-def _signer(record: Mapping, trusted: str) -> Signer:
+def signer_of(record: Mapping[str, Any], trusted: str) -> Signer:
+    """The signer a hub record holds, with the accounts and the moved members it lists."""
     return Signer(
         nkey.from_seed(record["operator_seed"]),
         nkey.from_seed(record["account_seed"]),
@@ -242,6 +257,8 @@ def _signer(record: Mapping, trusted: str) -> Signer:
         record["url"],
         trusted,
         member_swarms(record["member_swarms"]) if "member_swarms" in record else None,
+        nats_layout.parse(record[nats_layout.FIELD]) if nats_layout.FIELD in record else None,
+        moved_members(record[MOVED]) if MOVED in record else frozenset(),
     )
 
 
@@ -249,14 +266,13 @@ def _from_file(path: str, environ: Mapping[str, str]) -> Signer:
     trusted = _trusted(environ)
     try:
         record = {found.name: found.read_text() for found in Path(path).iterdir() if found.is_file()}
-        if "member_swarms" in record:
-            record["member_swarms"] = json.loads(record["member_swarms"])
-        return _signer(record, trusted)
+        listed = {name: json.loads(record[name]) for name in LISTED_FIELDS if name in record}
+        return signer_of({**record, **listed}, trusted)
     except (OSError, ValueError, KeyError, TypeError, nkey.NkeyError) as exc:
         raise auth.HiveError(f"the NATS signer file {path} cannot be used ({exc})") from None
 
 
-def user_claims() -> dict:
+def user_claims() -> dict[str, Any]:
     return {"type": "user", "version": 2, "pub": {}, "sub": {}, **UNLIMITED}
 
 
@@ -406,29 +422,81 @@ def require_listed(signer: Signer, member_id: str) -> tuple[str, ...]:
     return tuple(signer.member_swarms[member_id])
 
 
-def mint(signer: Signer, member_id: str, master: bool = False, state_admin: bool = False) -> str:
-    user = member_user(signer, member_id)
+@dataclass(frozen=True)
+class Login:
+    """A member's login: the account that signs it, its user and what it may do."""
+
+    account: nkey.KeyPair
+    user: nkey.KeyPair
+    claims: dict[str, Any]
+
+
+def member_login(signer: Signer, member_id: str, master: bool = False, state_admin: bool = False) -> Login:
+    """The login of a listed member: in the members account once it is moved there, else in the swarm account, where a
+    state admin stays."""
     swarms = require_listed(signer, member_id)
+    listed = nats_layout.members(signer.accounts)
+    moves = listed is not None and member_id in signer.moved and not state_admin
+    account = listed.pair(signer.account) if listed and moves else signer.account
+    user = nkey.derive(account, nkey.USER, member_id)
     claims = member_claims(user.public, swarms, member=member_id, master=master, state_admin=state_admin)
-    return nkey.creds(nkey.encode_jwt(signer.account, user.public, f"hive-{member_id}", claims), user.seed)
+    return Login(account, user, nats_layout.moved_claims(claims, listed) if listed and moves else claims)
 
 
-def account_jwt(operator: nkey.KeyPair, account: nkey.KeyPair, revocations: Mapping[str, int]) -> str:
+def mint(signer: Signer, member_id: str, master: bool = False, state_admin: bool = False) -> str:
+    login = member_login(signer, member_id, master, state_admin)
+    jwt = nkey.encode_jwt(login.account, login.user.public, f"hive-{member_id}", login.claims)
+    return nkey.creds(jwt, login.user.seed)
+
+
+def account_jwt(
+    operator: nkey.KeyPair,
+    account: nkey.KeyPair,
+    revocations: Mapping[str, int],
+    accounts: Sequence[nats_layout.Account] = (),
+) -> str:
+    """The swarm account's JWT, with what it offers the listed accounts."""
     claims = {"type": "account", "version": 2, "limits": ACCOUNT_LIMITS, "default_permissions": {"pub": {}, "sub": {}}}
+    if accounts:
+        claims["exports"] = nats_layout.exports(accounts)
     if revocations:
         claims["revocations"] = dict(revocations)
     return nkey.encode_jwt(operator, account.public, ACCOUNT_NAME, claims)
 
 
-def push(signer: Signer, jwt: str) -> None:
-    """Send one account update and return once every NATS server confirmed it."""
-    asyncio.run(account_push.send(signer.url, signer.system_credentials, jwt, PUSH_TIMEOUT_S))
+def account_jwts(
+    operator: nkey.KeyPair,
+    account: nkey.KeyPair,
+    revocations: Mapping[str, int],
+    accounts: Sequence[nats_layout.Account] | None,
+) -> dict[str, str]:
+    """The JWT of every account by its public key, the swarm account's first: a server lets another account in only once
+    it holds what the swarm account offers."""
+    listed = tuple(accounts or ())
+    signed = {account.public: account_jwt(operator, account, revocations, listed)}
+    for one in listed:
+        claims: dict[str, Any] = {
+            "type": "account",
+            "version": 2,
+            "limits": LISTED_LIMITS,
+            "default_permissions": {"pub": {}, "sub": {}},
+            "imports": one.imports(account.public),
+        }
+        if revocations:
+            claims["revocations"] = dict(revocations)
+        public = one.pair(account).public
+        signed[public] = nkey.encode_jwt(operator, public, one.name, claims)
+    return signed
 
 
-def push_all(signer: Signer, jwts: Iterable[str]) -> None:
+def push(signer: Signer, jwt: str) -> list[str]:
+    """Send one account update and return the names of the NATS servers once every one confirmed it."""
+    return asyncio.run(account_push.send(signer.url, signer.system_credentials, jwt, PUSH_TIMEOUT_S))
+
+
+def push_all(signer: Signer, jwts: Iterable[str]) -> list[list[str]]:
     """Send account updates in their order, each one confirmed by every server before the next is sent."""
-    for jwt in jwts:
-        push(signer, jwt)
+    return [push(signer, jwt) for jwt in jwts]
 
 
 def revoked(redis: "Redis") -> dict[str, int]:
@@ -442,21 +510,47 @@ def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
     One push at a time: a push carries every revocation read before it, and an older one landing last would drop some."""
     with redis.lock(PUSHING, timeout=PUSH_LOCK_S, blocking_timeout=PUSH_LOCK_S):
         since = int(time.time()) if bus_revocations.reused(member_id) else FOR_GOOD
-        _end(redis, signer, member_id, since)
+        _end(redis, signer, member_users(signer, member_id), since)
     return f"revoked the NATS credential of {member_id}"
 
 
-def _end(redis: "Redis", signer: Signer, member_id: str, since: int) -> None:
-    """Record that every credential of a member signed up to since is over, and push the account that says so."""
-    redis.hset(REVOKED, member_user(signer, member_id).public, since)
-    jwt = account_jwt(signer.operator, signer.account, revoked(redis))
-    issuer = nkey.claims(jwt)["iss"]
+def member_users(signer: Signer, member_id: str) -> list[str]:
+    """The public key of a member's login in each account the hub may sign it into."""
+    listed = nats_layout.members(signer.accounts)
+    found = [member_user(signer, member_id).public]
+    return [*found, nkey.derive(listed.pair(signer.account), nkey.USER, member_id).public] if listed else found
+
+
+def _end(redis: "Redis", signer: Signer, users: Iterable[str], since: int) -> None:
+    """Record that every credential of these users signed up to since is over, and push the accounts that say so."""
+    for user in users:
+        redis.hset(REVOKED, user, since)
+    push_accounts(redis, signer)
+
+
+def push_accounts(redis: "Redis", signer: Signer) -> dict[str, list[str]]:
+    """Push every account with every revocation and return which servers confirmed each. The caller holds the PUSHING
+    lock."""
+    signed = [*account_jwts(signer.operator, signer.account, revoked(redis), signer.accounts).values()]
+    issuer = nkey.claims(signed[0])["iss"]
     if issuer != signer.trusted_operator:
         raise auth.HiveError(
             f"refusing to push an account update issued by {issuer}, "
             f"which is not the trusted operator {signer.trusted_operator}"
         )
-    push(signer, jwt)
+    names = [ACCOUNT_NAME, *(one.name for one in signer.accounts or ())]
+    return dict(zip(names, push_all(signer, signed)))
+
+
+def push_listed(redis: "Redis", signer: Signer | None) -> str:
+    """Hand the servers every account the signer record lists, for a new one or a server that holds an old one."""
+    if signer is None:
+        raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
+    if not signer.accounts:
+        return "the hub signer record lists no NATS accounts, so nothing was pushed"
+    with redis.lock(PUSHING, timeout=PUSH_LOCK_S, blocking_timeout=PUSH_LOCK_S):
+        confirmed = push_accounts(redis, signer)
+    return "\n".join(f"{name}: confirmed by {', '.join(servers)}" for name, servers in confirmed.items())
 
 
 def end_logins(redis: "Redis", signer: Signer | None, member_id: str, until: int) -> str:
@@ -472,7 +566,7 @@ def end_logins(redis: "Redis", signer: Signer | None, member_id: str, until: int
         held = revoked(redis).get(member_user(signer, member_id).public, 0)
         if until < held:
             raise auth.HiveError(f"the logins of {member_id} signed up to {held} are ended already, later than {until}")
-        _end(redis, signer, member_id, until)
+        _end(redis, signer, [member_user(signer, member_id).public], until)
     return f"ended the NATS logins of {member_id} signed up to {until}"
 
 

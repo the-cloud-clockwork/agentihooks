@@ -2,15 +2,16 @@
 
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 from scripts import openbao_kv
 from scripts.events import nkey
 from scripts.events.config import CREDENTIALS_FIELD
-from scripts.hive import auth, nats_grant
+from scripts.hive import auth, nats_grant, nats_layout
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -21,6 +22,14 @@ SYSTEM_USER = "system"
 SYSTEM_LIMITS = {"subs": -1, "data": -1, "payload": -1, "imports": -1, "exports": -1, "conn": -1, "leaf": -1}
 DIRECTIONS = {"publish": "pub", "subscribe": "sub"}
 RULES = ("allow", "deny")
+
+
+@dataclass(frozen=True)
+class Layout:
+    """accounts is None for a users file that lists none; moved names the users whose old login ends."""
+
+    accounts: tuple[nats_layout.Account, ...] | None = None
+    moved: tuple[str, ...] = ()
 
 
 def load_users(path: Path | str) -> list[dict]:
@@ -47,6 +56,20 @@ def load_retired(path: Path | str) -> list[dict]:
     return listed
 
 
+def load_layout(path: Path | str) -> "Layout":
+    """The accounts beside the swarm account and the users that moved into one, as the users file lists them."""
+    held: dict[str, Any] = yaml.safe_load(Path(path).read_text()) or {}
+    accounts = nats_layout.parse(held["accounts"]) if "accounts" in held else None
+    named = {one.name for one in accounts or ()}
+    placed = {entry["user"]: entry["account"] for entry in load_users(path) if "account" in entry}
+    if unknown := sorted({str(name) for name in placed.values()} - named):
+        raise auth.HiveError(f"{path} puts users in {', '.join(unknown)}, which it does not list under accounts")
+    moved = nats_layout.items(held.get("moved") or [])
+    if moved is None or any(name not in placed for name in moved):
+        raise auth.HiveError(f"moved in {path} must list users that have an account")
+    return Layout(accounts, tuple(moved))
+
+
 def _subjects(rules) -> dict:
     if not isinstance(rules, dict):
         rules = {"allow": rules}
@@ -66,9 +89,17 @@ def service_user(account: nkey.KeyPair, name: str) -> nkey.KeyPair:
     return nkey.derive(account, nkey.USER, f"service-{name}")
 
 
-def service_creds(account: nkey.KeyPair, entry: Mapping) -> str:
+def service_creds(
+    swarm: nkey.KeyPair, entry: Mapping[str, Any], accounts: Sequence[nats_layout.Account] | None = None
+) -> str:
+    """The user's login, signed by the account it names, else by the swarm account."""
+    listed = next((one for one in accounts or () if one.name == entry.get("account")), None)
+    account = listed.pair(swarm) if listed else swarm
+    claims = service_claims(entry)
+    if listed:
+        claims["tags"] = listed.tags()
     user = service_user(account, entry["user"])
-    return nkey.creds(nkey.encode_jwt(account, user.public, entry["user"], service_claims(entry)), user.seed)
+    return nkey.creds(nkey.encode_jwt(account, user.public, entry["user"], claims), user.seed)
 
 
 def _keys(bao: openbao_kv.OpenBao, url: str) -> dict[str, nkey.KeyPair]:
@@ -111,7 +142,36 @@ def retire(
     return nats_grant.revoked(redis), lines
 
 
-def trust_values(keys: Mapping[str, nkey.KeyPair], revoked: Mapping[str, int]) -> dict:
+def end_moved(redis: "Redis", swarm: nkey.KeyPair, moved: Sequence[str]) -> list[str]:
+    """Revoke the login each moved user had in the swarm account; its record holds the new one and stays."""
+    now, lines = int(time.time()), list[str]()
+    for name in moved:
+        user = service_user(swarm, name).public
+        redis.hsetnx(nats_grant.REVOKED, user, now)
+        lines.append(f"{name}: revoked its earlier login {user} in the swarm account")
+    return lines
+
+
+def _keep_accounts(bao: openbao_kv.OpenBao, accounts: Sequence[nats_layout.Account]) -> None:
+    """Write the accounts into the hub signer record, so the hub signs the same ones."""
+
+    def change(record: dict[str, Any]) -> dict[str, Any]:
+        held = {one.name for one in nats_layout.parse(record.get(nats_layout.FIELD) or [])}
+        if lost := sorted(held - {one.name for one in accounts}):
+            raise auth.HiveError(
+                f"{SIGNER_PATH} holds the NATS accounts {', '.join(lost)}, which the users file does not list"
+            )
+        wanted = [one.record() for one in accounts]
+        return {} if record.get(nats_layout.FIELD, []) == wanted else {nats_layout.FIELD: wanted}
+
+    openbao_kv.update(bao, SIGNER_PATH, change)  # pyright: ignore[reportUnknownMemberType]
+
+
+def trust_values(
+    keys: Mapping[str, nkey.KeyPair],
+    revoked: Mapping[str, int],
+    accounts: Sequence[nats_layout.Account] | None = None,
+) -> dict[str, Any]:
     operator, system = keys["operator"], keys["system"]
     operator_claims = {"type": "operator", "version": 2, "system_account": system.public}
     system_claims = {"type": "account", "version": 2, "limits": SYSTEM_LIMITS}
@@ -122,7 +182,7 @@ def trust_values(keys: Mapping[str, nkey.KeyPair], revoked: Mapping[str, int]) -
                 "system_account": system.public,
                 "resolver_preload": {
                     system.public: nkey.encode_jwt(operator, system.public, SYSTEM_ACCOUNT_NAME, system_claims),
-                    keys["account"].public: nats_grant.account_jwt(operator, keys["account"], revoked),
+                    **nats_grant.account_jwts(operator, keys["account"], revoked, accounts),
                 },
             }
         }
@@ -130,12 +190,21 @@ def trust_values(keys: Mapping[str, nkey.KeyPair], revoked: Mapping[str, int]) -
 
 
 def bootstrap(
-    bao: openbao_kv.OpenBao, redis: "Redis", users: list[dict], url: str, retired: Sequence[Mapping] = ()
-) -> tuple[dict, list[str]]:
+    bao: openbao_kv.OpenBao,
+    redis: "Redis",
+    users: list[dict[str, Any]],
+    url: str,
+    retired: Sequence[Mapping[str, Any]] = (),
+    layout: Layout = Layout(),
+) -> tuple[dict[str, Any], list[str]]:
     keys = _keys(bao, url)
+    _keep_accounts(bao, layout.accounts or ())
     lines = [f"operator {keys['operator'].public}, swarm account {keys['account'].public}"]
+    lines += [f"account {one.name} {one.pair(keys['account']).public}" for one in layout.accounts or ()]
     for entry in users:
-        total = openbao_kv.merge(bao, entry["openbao"], {CREDENTIALS_FIELD: service_creds(keys["account"], entry)})
+        signed = service_creds(keys["account"], entry, layout.accounts)
+        total = openbao_kv.merge(bao, entry["openbao"], {CREDENTIALS_FIELD: signed})
         lines.append(f"{entry['user']}: {openbao_kv.summary(entry['openbao'], [CREDENTIALS_FIELD], total)}")
+    lines += end_moved(redis, keys["account"], layout.moved)
     revoked, retired_lines = retire(bao, redis, keys["account"], retired)
-    return trust_values(keys, revoked), [*lines, *retired_lines]
+    return trust_values(keys, revoked, layout.accounts), [*lines, *retired_lines]

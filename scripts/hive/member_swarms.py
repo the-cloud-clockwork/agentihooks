@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from scripts import openbao_kv
-from scripts.hive import auth, nats_grant, scope
+from scripts.hive import auth, nats_grant, nats_layout, scope
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -120,6 +120,29 @@ def extend(bao: openbao_kv.OpenBao, path: str, member: str, chosen: tuple[str, .
     except openbao_kv.OpenBaoError as exc:
         raise auth.HiveError(str(exc)) from None
     return added
+
+
+def move(bao: openbao_kv.OpenBao, path: str, member: str, there: bool) -> bool:
+    """List member among those the hub signs into the members account, or take it off; whether that changed anything."""
+    changed: list[str] = []
+
+    def change(record: dict[str, Any]) -> dict[str, Any]:
+        changed.clear()
+        moved = nats_grant.moved_members(record.get(nats_grant.MOVED) or [])
+        if there and member not in (record.get(FIELD) or {}):
+            raise auth.HiveError(f"the hub signer record {path} lists no swarms for hive member {member}")
+        if there and nats_layout.members(nats_layout.parse(record.get(nats_layout.FIELD) or [])) is None:
+            raise auth.HiveError(f"the hub signer record {path} lists no NATS account for members")
+        if (member in moved) is there:
+            return {}
+        changed.append(member)
+        return {nats_grant.MOVED: sorted(moved | {member} if there else moved - {member})}
+
+    try:
+        openbao_kv.update(bao, path, change)  # pyright: ignore[reportUnknownMemberType]
+    except openbao_kv.OpenBaoError as exc:
+        raise auth.HiveError(str(exc)) from None
+    return bool(changed)
 
 
 def unassign(bao: openbao_kv.OpenBao, path: str, member: str) -> bool:
