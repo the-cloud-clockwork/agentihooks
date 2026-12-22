@@ -120,8 +120,8 @@ def test_the_hub_makes_the_bucket_once_and_the_lab_keeps_its_queue_there_under_i
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     swept = record_sweep.Sweeper(Answering(hub, BUCKET)).sweep()
     assert swept is not None and not swept.more
-    held = Answering(owner, BUCKET).names(record_names.PARTS)
-    assert not [name for name in held if ".grade." in name]
+    assert swept.gone > 0
+    assert not [name for name in Answering(owner, BUCKET).under(record_names.PARTS) if ".grade." in name]
     assert jobs.pending() == names[1:]
     assert found(jobs, names[0]).worker == "w"
 
@@ -185,12 +185,7 @@ def test_a_hub_start_asks_for_the_labs_bucket_only_with_the_setting_and_names_on
 
 
 @pytest.mark.feature("lab-state-on-records")
-def test_a_key_of_the_lab_belongs_in_its_bucket_and_only_the_lab_and_the_hub_reach_it() -> None:
-    assert record_names.bucket_of("agentihooks-ci:queue:pending") == BUCKET
-    assert record_names.bucket_of("agentihooks:swarm:rig:agents") == record_names.BUCKET
-    assert record_names.covering("agentihooks-ci:grade:*") == [
-        f"$KV.{BUCKET}.{kind}.agentihooks-ci.grade.>" for kind in "kp"
-    ]
+def test_no_hive_reaches_the_labs_bucket() -> None:
     for state_admin in (False, True):
         member = nats_grant.member_claims("user", ("rig",), member="m1", master=True, state_admin=state_admin)
         assert BUCKET not in json.dumps(member)

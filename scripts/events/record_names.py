@@ -15,7 +15,6 @@ BUCKET = "swarm-records"
 LOGIN_BUCKET = "swarm-login-records"
 LAB_BUCKET = "ci-lab-records"
 LOGIN_ROOT = f"{ROOT}-hive"
-BUCKETS = {LOGIN_ROOT: LOGIN_BUCKET, "agentihooks-ci": LAB_BUCKET}
 GATE = "_gate"
 HEADS, PARTS, CHECKS = "k", "p", "_check"
 BELL = "agentihooks.bell."
@@ -31,7 +30,7 @@ def token(part: str) -> str:
 
 def bucket_of(key: str) -> str:
     """The bucket that holds a key, or the keys a pattern names."""
-    return BUCKETS.get(key.split(":", 1)[0], BUCKET)
+    return LOGIN_BUCKET if key.split(":", 1)[0] == LOGIN_ROOT else BUCKET
 
 
 def covering(pattern: str) -> list[str]:
