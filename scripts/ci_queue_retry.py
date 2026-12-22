@@ -17,6 +17,8 @@ gh_api = cast("Callable[..., subprocess.CompletedProcess[Any]]", rate_limit.gh_a
 SHARD = "unit"
 RERUN = "unit rerun"
 WORKFLOW = Path(".github/workflows/test.yml")
+CARRIED_JOBS = Path(".github/jobs")
+CARRIED_JOB = re.compile(r'"job":\s*"([a-z0-9-]+/[a-z0-9_-]+)"')
 UNREADABLE_LOG = "The job log could not be read"
 RUNNER_LOSS = re.compile(
     r"The runner has received a shutdown signal"
@@ -54,6 +56,18 @@ def job_names(workflow: dict[Any, Any]) -> dict[str, str]:
     return names
 
 
+def job_steps(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the job's steps, read from its composite when the protected executor carries it."""
+    if spec.get("uses") != ci_jobs.EXECUTOR:
+        return spec.get("steps", [])
+    import yaml
+
+    carried = CARRIED_JOB.search(spec["with"]["command"])
+    if carried is None:
+        return []
+    return yaml.safe_load((CARRIED_JOBS / carried[1] / "action.yml").read_text())["runs"]["steps"]
+
+
 def polling_jobs(workflow: dict[Any, Any]) -> set[str]:
     names = job_names(workflow)
     return {
@@ -62,7 +76,7 @@ def polling_jobs(workflow: dict[Any, Any]) -> set[str]:
         if any(
             "python -m scripts.ci_gate_shards" in step.get("run", "")
             or "python3 -m scripts.ci_gate_queue" in step.get("run", "")
-            for step in spec.get("steps", [])
+            for step in job_steps(spec)
         )
     }
 
