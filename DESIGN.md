@@ -223,6 +223,7 @@ Small, quiet radii: 4px for inline controls, checkboxes and code, 6px for panels
 ### Active check
 - The operator's mark that a ledger stays. It is a checkbox, never a chip, in the HOME and ARCHIVE rows and in the Swarm tab's control bar, always with the time beside it: `archive in 5 h`, `to the bin in 6 d`, `stays: active`. Under one hour the time turns warn.
 - One muted line under the header of HOME, ARCHIVE and BIN says in plain words what happens to a ledger there and when. Its numbers come from `/api/v1/tips`, never from the page text.
+- Clearing it asks first when the ledger's time is already over, because the ledger then moves within a minute and its swarm stops.
 - Setting or clearing it shows in the row itself, with no notice that would move the list; only a failure writes one, with Retry. The keyboard focus stays on the check.
 
 ### Panels / Sections

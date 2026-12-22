@@ -1,6 +1,6 @@
 import { monitor } from "./monitor.js";
 import { loadTips, readCollection, readLayout, openSession, writeBin, writeLayout, writeLedgerSwarm } from "../js/api.js";
-import { leavesSoon, lifeRule, lifeText } from "../js/life_text.js";
+import { clearWarning, leavesSoon, lifeRule, lifeText } from "../js/life_text.js";
 
 const HEADINGS = { home: "HOME", archive: "ARCHIVE", bin: "BIN" };
 const asked = new URLSearchParams(location.search).get("view");
@@ -70,7 +70,7 @@ async function collection(path) {
     let cursor = null, restart = false;
     do {
       const resp = await readCollection(path, cursor);
-      if (resp.status === 409) { restart = true; break; }
+      if (resp.status === 409 || (cursor && resp.status === 400)) { restart = true; break; }
       if (!resp.ok) throw new Error(`the server answered ${resp.status}`);
       const page = await resp.json();
       rows.push(...page.data);
@@ -180,23 +180,28 @@ async function perform(b) {
     const response = action === "reopen" ? await reopenLedger(b) : await writeBin(action, slug);
     if (!response.ok) throw new Error("action failed");
   } catch (error) {
-    const verb = { delete: "moved to the bin", restore: "restored to HOME", archive: "moved back to the archive", reopen: "reopened" }[action];
+    const verb = { delete: "moved to the bin", restore: "restored to HOME", reopen: "reopened" }[action];
     notice(`The ledger could not be ${verb}. Check your connection and try again.`, [["Retry", () => perform(b)]]);
     return;
   } finally {
     b.disabled = false;
   }
   const loaded = await refresh(false);
-  const actions = action === "delete" ? [["Undo", () => perform(act("restore", view === "archive" ? "archive" : "restore", slug, "Undo"))]] : [];
+  const actions = action === "delete" ? [[view === "home" ? "Undo" : "Restore to HOME", () => perform(act("restore", "restore", slug, "Undo"))]] : [];
   if (!loaded) actions.push(["Retry", () => refresh()]);
   const text = { delete: "Ledger moved to the bin. It can be restored for 30 days.",
     restore: `Ledger restored to HOME. Its swarm remains stopped.${unchecked && tips ? ` Check Active there within ${tips.home_hours} hours to keep it.` : ""}`,
-    archive: "Ledger moved back to the archive.", reopen: "Ledger reopened." }[action];
+    reopen: "Ledger reopened." }[action];
   notice(text + (loaded ? "" : " The list could not be refreshed."), actions);
 }
 
 async function setActive(box) {
   const slug = box.dataset.slug, on = box.checked, focused = document.activeElement === box;
+  const warning = on ? "" : clearWarning(shown.get(slug), view, Date.now(), tips);
+  if (warning && !confirm(warning)) {
+    box.checked = true;
+    return;
+  }
   box.disabled = true;
   try {
     const response = await writeBin(on ? "activate" : "deactivate", slug);

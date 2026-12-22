@@ -27,7 +27,8 @@ VIEWS = {"home": "/", "archive": "/?view=archive", "bin": "/?view=bin"}
 
 def row(slug: str, **more: Any) -> dict[str, Any]:
     base = {"slug": slug, "title": f"Ledger {slug}", "overview": f"Overview {slug}", "size": "swarm"}
-    return {**base, "open": 1, "done": 2, "closed_at": 0, "updated_at": NOW_MS - HOUR, "swarm": "running", **more}
+    base = {**base, "open": 1, "done": 2, "closed_at": 0, "updated_at": NOW_MS - HOUR, "created_at": NOW_MS - 3 * HOUR}
+    return {**base, "swarm": "running", **more}
 
 
 def lists() -> dict[str, list[dict[str, Any]]]:
@@ -35,7 +36,7 @@ def lists() -> dict[str, list[dict[str, Any]]]:
         "ledgers": [
             row("test", active=False, leaves_at=NOW_MS + 5 * HOUR),
             row("last", active=False, leaves_at=NOW_MS + 41 * MINUTE, updated_at=NOW_MS - 2 * HOUR),
-            row("work", active=True, leaves_at=None, updated_at=NOW_MS - 3 * HOUR),
+            row("work", active=True, leaves_at=None, created_at=NOW_MS - 9 * DAY, updated_at=NOW_MS - 3 * HOUR),
             row(
                 "rest",
                 active=True,
@@ -68,7 +69,7 @@ class Home:
         return lambda route: route.fulfill(json={"data": self.lists[name], "next_cursor": None})
 
     def act(self, route: Route) -> None:
-        body = route.request.post_data_json
+        body: dict[str, str] = json.loads(route.request.post_data or "{}")
         self.sent.append((body["action"], body["slug"]))
         if self.fails:
             return route.fulfill(status=500, body="private server traceback")
@@ -142,9 +143,9 @@ def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home
     expect(home.page.get_by_role("status")).to_contain_text("restored to HOME")
     expect(home.page.get_by_role("status")).to_contain_text("Check Active there within 8 hours to keep it.")
     home.page.get_by_role("button", name="Move Ledger kept to the bin", exact=True).click()
-    home.page.get_by_role("button", name="Undo", exact=True).click()
-    expect(home.page.get_by_role("status")).to_contain_text("moved back to the archive")
-    assert home.sent == [("restore", "old"), ("delete", "kept"), ("archive", "kept")]
+    home.page.get_by_role("button", name="Restore to HOME", exact=True).click()
+    expect(home.page.get_by_role("status")).to_have_text("Ledger restored to HOME. Its swarm remains stopped.")
+    assert home.sent == [("restore", "old"), ("delete", "kept"), ("restore", "kept")]
 
 
 @pytest.mark.feature("ledger-layers-page")
@@ -219,9 +220,51 @@ def test_a_refused_check_goes_back_and_offers_a_retry(open_home: Callable[..., H
     assert home.sent == [("activate", "old")] * 2
 
 
+@pytest.mark.feature("ledger-layers-page")
+@pytest.mark.parametrize(
+    ("view", "slug", "warning"),
+    [
+        ("home", "work", "more than 8 hours old, so it can go to the archive within a minute, and its swarm stops."),
+        ("archive", "kept", "more than 7 days, so it goes to the bin within a minute."),
+    ],
+)
+def test_clearing_the_check_of_a_ledger_whose_time_is_over_asks_first(
+    open_home: Callable[..., Home], view: str, slug: str, warning: str
+) -> None:
+    home = open_home(view)
+    expect(home.page.locator("#life-rule")).to_contain_text("30 days" if view == "home" else "7 days")
+    asked: list[str] = []
+    home.page.once("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+    home.check(slug).click()
+    expect(home.check(slug)).to_be_checked()
+    assert len(asked) == 1 and asked[0].endswith(warning)
+    assert home.sent == []
+    home.page.once("dialog", lambda dialog: dialog.accept())
+    home.check(slug).click()
+    expect(home.check(slug)).not_to_be_checked()
+    assert home.sent == [("deactivate", slug)]
+
+
+def test_a_list_that_changed_between_two_pages_is_read_again_from_its_start(open_home: Callable[..., Home]) -> None:
+    home = open_home()
+    replies = [(200, "r1:1"), (400, None), (200, "r2:1"), (409, None), (200, None)]
+    asked: list[bool] = []
+
+    def answer(route: Route) -> None:
+        status, cursor = replies[len(asked)]
+        asked.append("cursor=" in route.request.url)
+        route.fulfill(status=status, json={"data": home.lists["ledgers"][:1], "next_cursor": cursor})
+
+    home.page.route("**/api/v1/ledgers?*", answer)
+    home.page.reload()
+    expect(home.page.locator("li.row")).to_have_count(1)
+    assert asked == [False, True, False, True, False]
+
+
 def test_a_set_check_whose_list_cannot_be_read_again_says_so(open_home: Callable[..., Home]) -> None:
     home = open_home()
     home.page.route("**/api/v1/ledgers?*", lambda route: route.abort())
+    home.page.once("dialog", lambda dialog: dialog.accept())
     home.check("work").click()
     notice = home.page.get_by_role("status")
     expect(notice).to_contain_text("The Active check is cleared. The list could not be refreshed.")
@@ -285,7 +328,7 @@ class LifePage(SwarmPage):
             self.reads += 1
             return route.fulfill(json={"data": self.life}) if self.life else route.fulfill(status=404, body="no")
         if url.endswith("/api/v1/bin/actions"):
-            body = route.request.post_data_json
+            body: dict[str, str] = json.loads(route.request.post_data or "{}")
             self.sent.append((body["action"], body["slug"]))
             if self.fails:
                 return route.fulfill(status=502, body="no")
@@ -310,7 +353,8 @@ def open_life(browser: Any) -> Iterator[Callable[..., LifePage]]:
 
 
 def life_of(where: str = "home", active: bool = False, leaves_at: int | None = None) -> dict[str, Any]:
-    return {"where": where, "active": active, "leaves_at": leaves_at}
+    old = NOW_MS - 9 * DAY
+    return {"where": where, "active": active, "leaves_at": leaves_at, "created_at": old, "archived_at": old}
 
 
 @pytest.mark.feature("ledger-layers-page")
@@ -326,6 +370,11 @@ def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callabl
     expect(leaves).to_have_text("stays: active")
     expect(check).to_be_checked()
     expect(check).to_be_focused()
+    page.tab.once("dialog", lambda dialog: dialog.dismiss())
+    check.click()
+    expect(check).to_be_checked()
+    assert len(page.sent) == 1
+    page.tab.once("dialog", lambda dialog: dialog.accept())
     check.click()
     expect(leaves).to_have_text("archive in 8 h")
     expect(check).not_to_be_checked()
@@ -417,6 +466,15 @@ def test_the_time_left_reads_in_its_largest_plain_unit() -> None:
         30 * DAY: "in 30 d",
     }
     assert life_js(f"{json.dumps(list(cases))}.map(within)") == list(cases.values())
+
+
+def test_clearing_warns_only_once_the_time_of_a_ledger_is_over() -> None:
+    values = json.dumps({"home_hours": 8, "archive_days": 7})
+    home = f"[1, 8, 9].map((h) => clearWarning({{created_at: 0}}, 'home', h * {HOUR}, {values}) !== '')"
+    archive = f"[1, 7, 8].map((d) => clearWarning({{archived_at: 0}}, 'archive', d * {DAY}, {values}) !== '')"
+    assert life_js(home) == life_js(archive) == [False, True, True]
+    unknown = life_js("['home', 'archive'].map((w) => clearWarning({created_at: 0, archived_at: 0}, w, 1, null))")
+    assert all(text.startswith("Clear the Active check?") and "undefined" not in text for text in unknown)
 
 
 def test_the_rules_take_their_numbers_from_the_server_and_leave_them_out_without() -> None:

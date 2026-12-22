@@ -2,7 +2,7 @@ import { SLUG } from "./config.js";
 import { $, setText } from "./dom.js";
 import { readLife, writeBin } from "./api.js";
 import { showNote } from "./controls.js";
-import { leavesSoon, lifeText, swarmRule } from "./life_text.js";
+import { clearWarning, leavesSoon, lifeText, swarmRule } from "./life_text.js";
 import { tips } from "./state.js";
 
 const READ_MS = 60000;
@@ -29,6 +29,8 @@ async function loadLife() {
 }
 
 async function setActive(on) {
+  const warning = on ? "" : clearWarning(life, life.where, Date.now(), tips);
+  if (warning && !confirm(warning)) return renderLife();
   const focused = document.activeElement === $("life-active");
   sending = true;
   $("life-active").disabled = true;

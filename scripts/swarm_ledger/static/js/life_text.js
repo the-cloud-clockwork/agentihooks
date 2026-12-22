@@ -1,4 +1,4 @@
-const MINUTE = 60000;
+const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const NEXT = { home: "archive", archive: "to the bin", trash: "deleted" };
 
 export function within(ms) {
@@ -14,7 +14,15 @@ export function lifeText(life, place, now) {
 }
 
 export function leavesSoon(life, now) {
-  return !!life.leaves_at && life.leaves_at - now < 60 * MINUTE;
+  return !!life.leaves_at && life.leaves_at - now < HOUR;
+}
+
+export function clearWarning(life, where, now, values) {
+  const v = values || {}, archived = where === "archive";
+  const since = archived ? life.archived_at : life.created_at, time = archived ? v.archive_days * DAY : v.home_hours * HOUR;
+  if (now - since < time) return "";
+  return archived ? `Clear the Active check? This ledger has been in the archive for${v.archive_days ? ` more than ${v.archive_days} days` : " long"}, so it goes to the bin within a minute.`
+    : `Clear the Active check? This ledger is${v.home_hours ? ` more than ${v.home_hours} hours` : ""} old, so it can go to the archive within a minute, and its swarm stops.`;
 }
 
 function after(count, unit) {
