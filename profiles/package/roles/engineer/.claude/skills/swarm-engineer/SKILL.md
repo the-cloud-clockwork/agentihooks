@@ -137,8 +137,11 @@ follow-up through the api, or block the task.
 
 Where the repository has a Proofs workflow, it grades your branch: the type
 gate, Semgrep and the focused tests. A repository without one runs its own
-Tests workflow on the branch. Tests runs every required check again on the dev
-push.
+Tests workflow on the branch. The dev push runs the whole unit suite, the
+coverage ratchet, the tree type gate and the image and scale jobs. It skips
+`lint`, `lint-actions`, `semgrep`, `type-gate`, `test-count` and `mutation`, so
+prove Semgrep, the types and every test folder you touched on the branch before
+you land.
 
 
 ```bash

@@ -18,13 +18,15 @@ OVERLAP_LINE = (
 )
 GROUP_LINE = (
     "Your task leads a group: deliver these grouped tasks too, in the same worktree and one landing, and name "
-    "each in its commit message. When it is on dev, swarm done on your task closes them all:"
+    "each in its commit message. When it is on dev, the master closes them all with your task:"
 )
 PUBLISHED = "It opens a GitHub issue where the repo has issues, else a ledger artifact"
 PULLED_KINDS = ("ops", "tune", "troubleshoot", "research")
 READY_PULL = (
-    "A code change this work needs goes straight to dev, with no pull request. Only where a GitHub rule demands one, "
-    "record it with {me} pr <pr url>. Once its review closed and it is out of draft, write a Handoff v2 document, leave the crew with {led} leave and release your seat with {me} ready "
+    "A code change this work needs goes straight to dev, with no pull request: then close the task with done and its "
+    "proof. Only where a GitHub rule demands a pull request, record it with {me} pr <pr url>. Once a recorded one has "
+    "its review closed and is out of draft, write a Handoff v2 document, leave the crew with {led} leave and release "
+    "your seat with {me} ready "
     "<handoff doc> instead of done: the swarm merges it and reopens the task for its proof. Done refuses while a "
     "recorded pull request is open, unless the proof gives --filed for a fix proposed instead of made."
 )
@@ -812,7 +814,7 @@ def troubleshoot_steps(me, led, name, phase):
         f"4. Fix it through the dev-cycle skill in a worktree (wt.sh new {name}), pushed straight to dev, or "
         f'propose the fix as a follow up for the master: {led} followup add "<plain words>"',
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --root-cause "<cause>" '
-        '--evidence "<what shows it>" --fix <commit url>, or --filed "<the follow up you proposed>" instead of --fix. '
+        '--evidence "<what shows it>" --fix <pr or commit url>, or --filed "<the follow up you proposed>" instead of --fix. '
         f"The ledger refuses done without the cause, the evidence and the fix or the filed follow up. {CLOSES}",
     ]
 

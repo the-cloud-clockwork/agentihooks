@@ -18,7 +18,7 @@ OLD_PATH = re.compile(
     r"|returns? by (?:a reviewed )?PR|open a draft pull request|every change is a PR|through a worktree PR"
     r"|a (?:fold-back )?PR into the integration branch that|closed with a merged pull request"
     r"|having them queue on green|review closes after (?:two|three) rounds|one task per pull request"
-    r"|change per (?:PR|pull request)|its own PR",
+    r"|change per (?:PR|pull request)|\bits own PRs?\b",
     re.IGNORECASE,
 )
 DIRECT = (

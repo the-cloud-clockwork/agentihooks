@@ -4986,7 +4986,7 @@ The handoff names the measuring command and the value before, so the next engine
 agentihooks swarm example done --command "<the same command>" --output "<values before and after>"
 ```
 
-A troubleshoot task closes the same way with `done --root-cause "<cause>" --evidence "<what shows it>" --fix <pr url>`.
+A troubleshoot task closes the same way with `done --root-cause "<cause>" --evidence "<what shows it>" --fix <pr or commit url>`.
 
 Red checks, a closed pull request or a queue ejection reopen a task of any kind with `awaiting` set to `fix`, as listed in [Ready merge pass queue exits](#ready-merge-pass-queue-exits).
 

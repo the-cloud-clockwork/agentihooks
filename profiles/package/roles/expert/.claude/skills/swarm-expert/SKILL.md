@@ -55,7 +55,6 @@ Work the open deliverables in order.
   a spec naming the seams, red then green per seam in CI, the gates, one
   reader, then the green head pushed straight to dev with no pull request. Only
   where a GitHub rule demands a pull request into dev, queue it on green checks with
- 
   `agentihooks swarm <slug> merge queue <url>`.
 - A problem is solved at its root. A patch around a cause, a workaround, a
   skipped instruction or a follow up left for someone else leaves the
