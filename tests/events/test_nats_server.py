@@ -85,9 +85,12 @@ def test_a_server_that_exits_while_starting_shows_the_end_of_its_log(tmp_path: P
     assert len(ports) == 1
 
     (tmp_path / "jetstream").write_text("not a folder")
-    with pytest.raises(RuntimeError, match=r"exited with 1\nthe last lines of its log:\n(.*\n)*.*jetstream"):
+    with pytest.raises(RuntimeError) as failed:
         with nats_server.running(tmp_path / "jetstream"):
             pytest.fail("a server without a store counts as started")
+    first, second, *_, last = str(failed.value).splitlines()
+    assert (first, second) == ("nats-server exited with 1", "the last lines of its log:")
+    assert "[FTL]" in last
 
 
 @pytest.mark.feature("ci-nats-test-server-start")
