@@ -102,7 +102,7 @@ def _moved(raw: str | None, wanted: LeaseFence) -> str:
 
 
 def fence_key(slug: str, part: str, prefix: str | None = None) -> str:
-    """The key of one fenced records part, built without registering the batch script."""
+    """The key of one fenced records part."""
     return f"{prefix or _prefix()}:{{{slug}}}:fence:{part}"
 
 
