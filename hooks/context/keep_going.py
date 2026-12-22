@@ -14,7 +14,7 @@ END = r"(?=\s*(?:$|[.,;:!)'\"\n]|(?:and|then|please|again|now|immediately|right|
 KEEP = re.compile(r"\bke+p\s+(?:on\s+)?(?:go|push)(?:ing|in|ign|ng)(?![\w-])", re.IGNORECASE)
 HANDOFF = re.compile(
     rf"\b(?:continue\s+(?:with\s+)?(?:(?:the|your)\s+)?{HAND}{END}"
-    rf"|do\s+(?:(?:the|your|a)\s+)?{HAND}\s+(?:right\s+)?now\b"
+    rf"|do\s+(?:(?:the|your|a)\s+)?{HAND}\s+(?:right\s+)?now\b(?!\s+(?:for|to|of)\b)"
     rf"|{HAND}\s+(?:(?:right\s+)?now|on){END})",
     re.IGNORECASE,
 )
@@ -31,6 +31,11 @@ SENTENCE = re.compile(r"[.;!?\n]")
 CLAUSE = re.compile(r"[,:]")
 REPORTED = re.compile(
     r"\b(?:until|till|unless|if|when|whenever|once)\s+(?:i|we)\s+(?:say|type|tell|write|order|give|ask)\b",
+    re.IGNORECASE,
+)
+OTHERS_HANDOFF = re.compile(
+    r"\b(?:(?:tell|ask|remind|want|need)\s+(?!you(?:rself)?\b)\S.*\s+to"
+    r"|(?!(?:you|u|we|i)\b)[\w@-]+\s+(?:should|must|can|will|could|has\s+to|needs\s+to))\s*$",
     re.IGNORECASE,
 )
 NEGATION = re.compile(
@@ -79,12 +84,15 @@ def _denied(clause: str, phrase: str) -> bool:
 
 
 def _ordered(text: str, found: re.Match[str]) -> bool:
-    """Whether the phrase is an order: not a quoted mention, not what he says he will type later, not denied."""
+    """Whether the phrase is an order: not a quoted mention, not said for later, not another agent's handoff, not denied."""
     before, after = text[: found.start()], text[found.end() :].lstrip(",.!?")
     if before and after and before[-1] in QUOTES and after[0] in QUOTES:
         return False
     sentence = SENTENCE.split(before)[-1]
-    return not REPORTED.search(sentence) and not _denied(CLAUSE.split(sentence)[-1], found.group())
+    clause = CLAUSE.split(sentence)[-1]
+    if found.re is HANDOFF and OTHERS_HANDOFF.search(clause):
+        return False
+    return not REPORTED.search(sentence) and not _denied(clause, found.group())
 
 
 def order(prompt: str) -> str:
