@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1536 · 2026-12-22
+
+### 2026-12-22 · 5e0e1c6bb0e3 · direct commit · @Nestor Colt
+
+**Type the conditions JSON writer's record as Any, the type json.dumps takes, since the strict type gate reports the index record's partly unknown type against any other parameter type and held dev red at 406 errors over 405.**
+
+I updated the type annotation on the conditions JSON writer's record parameter to Any, matching what json.dumps actually accepts. The strict type checker was flagging the index record's partly unknown type whenever it was passed against a more specific parameter type elsewhere, which pushed our dev error count to 406 instead of the expected 405. This is a minimal, low-risk fix that unblocks the type gate without changing runtime behavior, keeping the build green while preserving accurate typing for the json serialization call.
+
+### 2026-12-22 · b551333daa2d · direct commit · @Nestor Colt
+
+**Keep the closed sync window failure when the hive rollout lease cannot be read back, saying its state is unknown, and correct the hive docs on freed leases and older hook images.**
+
+This change ensures that if the sync window check cannot read back the hive rollout lease after closing it, the operation now fails with a clear "state unknown" error instead of silently proceeding or masking the problem. This matters because an unreadable lease could leave the rollout state ambiguous, risking unsafe deployments during a supposedly closed sync window. Additionally, the hive documentation has been corrected to accurately describe how leases are freed and to fix outdated guidance about older hook images, preventing operator confusion.
+
+### 2026-12-22 · 4427e38d2a01 · direct commit · @Nestor Colt
+
+**Say in a closed sync window failure whether the hive rollout lease was freed or is still held with its release failed mark, instead of always saying it was freed.**
+
+When a closed sync window causes the hive rollout lease logic to bail out, the failure message now accurately reports whether the lease was actually freed or whether it is still held because the release attempt itself failed, rather than always claiming it was freed. This avoids misleading operators into thinking a lease is available when it's actually stuck, which could otherwise lead to confusing double-lease conflicts or wasted debugging time chasing a false "freed" state.
+
+### 2026-12-22 · c088c4c561d0 · direct commit · @Nestor Colt
+
+**Make the Semgrep scan and its fixture tests pass on dev again: read pending fresh proofs with counted hash scans, correct four rules that flagged correct code without adding an exception to any rule, flag a stop loop that sleeps in both its try body and its handler, and run the fixture tests with two workers in one process, since the plain command starts one per node core and ran the light runner out of memory.**
+
+This change restores the Semgrep scan and its fixture tests on the dev branch. The scan now reads pending fresh proofs using counted hash scans, and four rules that were incorrectly flagging valid code have been fixed directly rather than suppressed with exceptions, keeping the ruleset strict and trustworthy. A new rule now flags a stop loop that sleeps in both its try body and its handler, catching a subtle bug pattern. Finally, the fixture test runner is now invoked with two workers in a single process instead of letting it spawn one per node core, since the unrestricted default was exhausting memory on the lightweight CI runner.
+
 ## v2.17.1535 · 2026-12-22
 
 ### 2026-12-22 · 9a624fe8a7da · direct commit · @Nestor Colt
