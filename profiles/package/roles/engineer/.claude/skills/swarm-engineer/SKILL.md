@@ -163,8 +163,9 @@ The admission job refuses an ordinary full dispatch and names Proofs; expensive
 jobs require successful admission on dispatch. Record the proof run and head, and its expected red or
 green result, before continuing.
 
-Full Tests dispatch is also the grade of a change that lands through a pull
-request.
+Full Tests dispatch is also the grade of every change that lands on dev, by a
+push or a pull request. The push guard writes down a push to dev without it; a
+repair whose commit message has the line `Repairs dev run <id>` needs none.
 Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
 queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
 dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.
@@ -205,7 +206,7 @@ head, rebase on `origin/dev` and `git push origin HEAD:dev`; never a merge
 commit, never a force push, never main. A red dev after it is yours to fix
 forward at once. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close the task,
 because `swarm done` and `swarm ready` take only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`,
+`agentihooks msg send master@<slug> "landed on dev as https://github.com/<owner>/<repo>/commit/<full sha>, green runs <ids>: close task <id> with that link as its pr_url"`,
 then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
 answers that it is closed.
 

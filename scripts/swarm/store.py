@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched, compress
@@ -918,28 +918,45 @@ class RedisStore:
     def clear_peer(self, slug):
         self.redis.delete(self.key(slug, "peer"))
 
-    def remove(self, slug: str) -> None:
+    def remove(self, slug: str, live: Collection[str] = ()) -> None:
+        """Delete a swarm with no agents left. One a restore left half written goes with its agent rows, unless live
+        names one of them."""
         if not slug or set(slug) & set("*?[]\\"):
             raise SwarmError(f"refusing to remove swarm {slug!r}: an empty or pattern name would match other swarms")
-        if not restore_parts.ended_part_way(self, slug):
-            self.config(slug)
-        if self.agents(slug):
-            raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
         from scripts.inbox import exits
         from scripts.swarm import fencing
         from scripts.swarm_ledger import ledger_workspace
 
-        fencing.write(self, slug, lambda doc: doc.update({**fencing.EMPTY, "epoch": doc["epoch"]}))
-        keys = [
-            key
-            for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
-            for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
-        ]
-        for page in batched([*keys, *self.seats.sweep_keys(slug)], SCAN_PAGE):
-            self.redis.delete(*page)
-        exits.forget_swarm(InboxStore(self.redis), slug, self)
-        self.redis.srem(f"{PREFIX}:index", slug)
-        self.names.release(slug)
+        with restore_parts.removal(self, slug) as (half, drop):
+            if not half and slug not in self.slugs():
+                self.config(slug)
+            seated = [agent.name for agent in self.agents(slug)]
+            if half and (left := sorted({*seated} & {*live})):
+                raise SwarmError(f"swarm {slug} still has live agents ({', '.join(left)}); end their sessions first")
+            if seated and not half:
+                raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
+
+            config = self.key(slug, "config")
+            if self.redis.exists(config):
+                self.redis.hset(config, "state", "stopped")
+
+            def emptied(doc: dict[str, Any]) -> None:
+                drop()
+                doc.update({**fencing.EMPTY, "epoch": doc["epoch"]})
+
+            fencing.write(self, slug, emptied)
+            last = {config, *restore_parts.marks(self, slug)}
+            keys = [
+                key
+                for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
+                for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
+                if key not in last
+            ]
+            for page in batched([*keys, *self.seats.sweep_keys(slug)], restore_parts.KEYS_AT_ONCE):
+                drop(*page)
+            exits.forget_swarm(InboxStore(self.redis), slug, self)
+            drop()
+            self.names.release(slug)
 
     def export(self, slug: str) -> dict[str, Any]:
         """Everything the swarm holds: its own keys, its fencing document, its seats and memory, its inbox addresses."""
@@ -989,10 +1006,11 @@ class RedisStore:
         source names the snapshot for a restore that ends part way."""
         from scripts.swarm import fencing
 
-        if restore_parts.needed(self, slug, state):
+        if restore_parts.on_records(self.redis):
             return restore_parts.run(self, slug, state, source)
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
+            pipe.delete(*restore_parts.marks(self, slug))
             pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
             for key, entry in state["keys"].items():
                 write_back(pipe, key, entry)

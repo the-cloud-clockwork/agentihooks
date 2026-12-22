@@ -184,6 +184,19 @@ def test_a_capped_run_listing_is_halved_until_it_fits(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_only_force_pushes_count_against_the_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        busy = pull(1)
+        if "totalCount: filteredCount" not in " ".join(args):
+            busy["timelineItems"]["totalCount"] = 119
+        return answers([busy], [run(1, "s1")])(args, repo_dir, runner)
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    report = delivery_week.collect(".", WEEK, now=datetime(2026, 12, 15, tzinfo=UTC))
+    assert (report["complete"], report["unlinked_pulls"]) == (True, [])
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_a_failed_listing_is_not_split(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 

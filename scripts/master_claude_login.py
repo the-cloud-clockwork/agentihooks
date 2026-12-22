@@ -709,6 +709,13 @@ def mark_held_failed(name: str) -> list[int]:
     return held
 
 
+def refresh_expires(number: int) -> int | None:
+    """When slot ``number``'s login ends in epoch milliseconds, None when native Claude stored no such date."""
+    grant = cast("dict[str, dict[str, object]]", _read(home(number) / CREDENTIALS)).get(GRANT) or {}
+    found = grant.get("refreshTokenExpiresAt")
+    return found if isinstance(found, int) else None
+
+
 def spare() -> bool:
     """Whether a local slot holds a stored login that has not failed its check since that login was last written."""
     return any(_private(home(number)) is not None and not failed(number) for number in numbers())

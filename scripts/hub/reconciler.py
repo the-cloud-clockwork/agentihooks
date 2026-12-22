@@ -13,6 +13,7 @@ from scripts.hive import execution_events, execution_stop, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
+from scripts.swarm import restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
@@ -157,7 +158,8 @@ def _resend(
 
 
 def event_slugs(store: RedisStore) -> list[str]:
-    return list(store.slugs())
+    """The swarms the hub may change: a swarm that is being restored, or was left half restored, is not one."""
+    return [slug for slug in store.slugs() if not restore_parts.refusal(store, slug)]
 
 
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
@@ -291,17 +293,8 @@ class Reconciler:
         snapshots = reports.Reports(self._store.redis).live()
         skipped: dict[str, str] = {}
         for slug in event_slugs(self._store):
-            retry_stops(self._store, slug, self._bus, guard)
-            for agent in _unsettled(self._store, self._lifecycle.ledger, slug, skipped):
-                if not guard():
-                    return
-                event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
-                if event is None:
-                    continue
-                hive = agent.hive or agent.runtime_target.get("host_id")
-                if hive == event.data.get("hive"):
-                    self._settle(self._lifecycle, snapshots, hive, event, agent, now)
-            exit_holds.release_dropped(self._store, slug, now)
+            if not self._reconcile(self._store, self._lifecycle, slug, snapshots, skipped, now, guard):
+                return
         if not guard():
             return
         self._record_skipped(skipped, now)
@@ -328,6 +321,34 @@ class Reconciler:
             )
         if since != held:
             self._write(SKIPPED, json.dumps(since).encode(), entry)
+
+    def _reconcile(
+        self,
+        store: RedisStore,
+        lifecycle: Lifecycle,
+        slug: str,
+        snapshots: dict[str, dict[str, Any]],
+        skipped: dict[str, str],
+        now: int,
+        guard: Callable[[], bool],
+    ) -> bool:
+        """One swarm of the pass, left alone as soon as it is being restored; False once the guard ends the pass."""
+        if restore_parts.refusal(store, slug):
+            return True
+        retry_stops(store, slug, self._bus, guard)
+        for agent in _unsettled(store, lifecycle.ledger, slug, skipped):
+            if not guard():
+                return False
+            if restore_parts.refusal(store, slug):
+                return True
+            event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
+            if event is None:
+                continue
+            hive = agent.hive or agent.runtime_target.get("host_id")
+            if hive == event.data.get("hive"):
+                self._settle(lifecycle, snapshots, hive, event, agent, now)
+        exit_holds.release_dropped(store, slug, now)
+        return True
 
     def _settle(
         self,

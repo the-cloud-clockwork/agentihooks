@@ -1,0 +1,13 @@
+{
+  "id": "dev-push-needs-full-tests-grade",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The push guard writes down a push to dev it would have stopped, and stops it only in enforce mode, in a repository whose Tests workflow grades coverage and the type tree on dispatch when no full Tests run passed both jobs on the same change; a rebase over dev commits that touch none of its files keeps the grade, and a commit naming a dev run that failed since dev was last green needs no grade.",
+  "seam": "hooks.context.push_grade.held through prepush_guard.check_prepush",
+  "tests": [
+    "tests/context/test_push_grade.py::test_by_default_the_push_goes_and_the_log_names_the_one_it_would_have_stopped",
+    "tests/context/test_push_grade.py::test_a_change_no_full_run_graded_is_refused_and_names_the_way",
+    "tests/context/test_push_grade.py::test_a_clean_rebase_keeps_the_grade_unless_dev_changed_a_file_of_the_change",
+    "tests/context/test_push_grade.py::test_a_repair_names_a_dev_run_that_failed_since_dev_was_green"
+  ]
+}

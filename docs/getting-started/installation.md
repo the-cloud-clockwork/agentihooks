@@ -243,10 +243,11 @@ check that needs more than a second is cut short. It writes no stamp, so the
 next session start or launch tries again. `ensure` writes the stamp only when it
 finishes with no required system tool missing.
 
-The check runs after `start` conditions and before the Codex refresh, the swarm
+The check runs after `start` conditions and before the Codex refresh, the login
+warning of a master, the swarm
 ledger step and broadcast session registration. A stale stamp can add up to one
 second to session start; a fresh stamp adds none. An exception in this step is
-logged as `deps kick failed` and session start continues.
+logged as `start kicks failed` and session start continues.
 
 Before pull request 5194 the hook started the check detached and returned at once.
 The check then outlived the hook, and the worker image profiles proof failed

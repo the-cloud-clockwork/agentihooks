@@ -2,7 +2,7 @@ import json
 from dataclasses import asdict, replace
 from typing import Any, cast
 
-from scripts.swarm import commands, controller, lease, live_binding, naming
+from scripts.swarm import commands, controller, lease, live_binding, naming, restore_parts
 from scripts.swarm.runtime import herdr_target
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 
@@ -10,13 +10,13 @@ LOCK_MS = 600_000
 CONNECT_S = 5.0
 
 
-def rename_swarm(store, slug, ledger, runtime, at):
+def rename_swarm(store: Any, slug: str, ledger: Any, runtime: Any, at: int) -> list[str]:
     held = lease.acquire(store, slug, commands.hive_id())
     if held is None:
         raise SwarmError(f"swarm {slug}: belongs to another hive")
     token = controller.take_tick_lock(store, slug, held, LOCK_MS, "rename")
     if token is None:
-        raise SwarmError(f"swarm {slug}: another tick or rename is running")
+        raise SwarmError(restore_parts.refusal(store, slug) or f"swarm {slug}: another tick or rename is running")
 
     def keep():
         controller.keep_tick(store, slug, held, token, LOCK_MS, "rename")

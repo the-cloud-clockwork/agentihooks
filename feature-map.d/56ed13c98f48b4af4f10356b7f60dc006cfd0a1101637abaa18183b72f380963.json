@@ -1,0 +1,25 @@
+{
+  "id": "swarm-restore-lease",
+  "origin": "inventory",
+  "behaviour": "On NATS records every step of a restore checks and renews its lease, so a restore that lost it writes nothing more and leaves its mark. A restore and a removal keep each other out, a tick, the wait pass, a start and the hub's reconciler and hive loss check leave a swarm alone while it is restored or half restored, a reconciler pass asks again before each swarm and each execution, no other taker of the tick lock works on such a swarm, the tick watcher tells the master once a day in place of repairing its tick, status names it, a restore waits for the tick that began before it, a large fencing document is replaced a page at a time, and remove clears a half restored swarm whose agents are gone and prints what it keeps. A swarm with a large fencing document is removed whole and keeps its epoch; that test is a guard, it passes on the code before the lease too.",
+  "seam": "scripts.swarm.store.RedisStore.restore and remove, scripts.swarm.cli.run_tick, run_waits, start and remove, scripts.hub.reconciler.event_slugs, over a real nats-server",
+  "tests": [
+    "tests/swarm/test_restore_lease_nats.py::test_a_restore_whose_lease_another_took_writes_nothing_more",
+    "tests/swarm/test_restore_lease_nats.py::test_a_restore_whose_lease_ended_leaves_the_fencing_and_its_mark",
+    "tests/swarm/test_restore_lease_nats.py::test_a_restore_that_fits_one_step_is_refused_when_another_began_before_its_commit",
+    "tests/swarm/test_restore_lease_nats.py::test_a_restore_that_fits_one_step_leaves_its_mark_until_the_fencing_is_back",
+    "tests/swarm/test_restore_lease_nats.py::test_a_small_swarm_with_a_large_fencing_document_is_restored_whole",
+    "tests/swarm/test_restore_lease_nats.py::test_a_swarm_with_a_large_fencing_document_is_removed_and_keeps_its_epoch",
+    "tests/swarm/test_restore_lease_nats.py::test_a_tick_the_wait_pass_and_a_start_leave_a_half_restored_swarm_alone",
+    "tests/swarm/test_restore_lease_nats.py::test_a_restore_waits_for_the_tick_that_began_before_it",
+    "tests/swarm/test_restore_lease_nats.py::test_a_tick_that_takes_its_lock_during_a_restore_lets_it_go",
+    "tests/swarm/test_restore_lease_nats.py::test_remove_clears_a_half_restored_swarm_whose_agents_are_gone",
+    "tests/hub/test_half_restored_swarm_nats.py::test_the_reconciler_sends_no_stop_of_a_half_restored_swarm",
+    "tests/hub/test_half_restored_swarm_nats.py::test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm",
+    "tests/hub/test_half_restored_swarm_nats.py::test_the_reconciler_asks_for_a_restore_again_before_each_swarm",
+    "tests/hub/test_half_restored_swarm_nats.py::test_the_reconciler_asks_for_a_restore_again_before_each_execution",
+    "tests/swarm/test_restore_neighbours_nats.py::test_no_taker_of_the_tick_lock_works_on_a_half_restored_swarm",
+    "tests/swarm/test_restore_neighbours_nats.py::test_the_tick_watcher_tells_the_master_once_and_repairs_no_half_restored_swarm",
+    "tests/swarm/test_restore_neighbours_nats.py::test_status_names_the_half_restored_swarm_before_it_has_a_config"
+  ]
+}

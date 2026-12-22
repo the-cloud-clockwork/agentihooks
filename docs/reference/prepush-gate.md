@@ -97,6 +97,34 @@ URL or path rather than a configured remote is not spaced. A bare `--all`
 or `--tags` push spaces the current branch's `@{push}` branch; with a named
 remote it spaces the current branch on that remote.
 
+## Full Tests grade before dev
+
+The push guard looks whether a full Tests run graded the change of a passed
+`git push` to `dev`. It is log only by default: the push goes, and
+`~/.agentihooks/logs/hooks.log` gets the line `push_grade log only: this push
+would have been stopped` with the head, its subject, the worktree and the reason.
+The check runs in a repository whose `.github/workflows/test.yml` takes `gate_plant`
+and has the `coverage-ratchet` and `type-gate-tree` jobs. Start that run on the
+branch:
+
+```bash
+gh workflow run test.yml --ref <branch> -f gate_plant=true -f base=origin/dev
+```
+
+The change counts as graded once `coverage-ratchet` and `type-gate-tree (3.12)`
+are green in that run. The ratchet starts only after every unit shard passed, so the two
+cover the whole suite; the run's other jobs do not count and the run may still
+be going. The grade belongs to the change: it holds for the same tree, and after
+a rebase when the patch is unchanged and the dev commits in between touched none
+of its files. The guard reads the 40 newest dispatched runs whose commits this
+clone holds. A guard that cannot reach GitHub logs the error and lets the push
+go.
+
+A repair of a red `dev` goes without a grade when one of its commit messages has
+the line `Repairs dev run <id>` and that dev push run failed since the newest
+green one. `AGENTIHOOKS_PUSH_FULL_TESTS=enforce` stops a push without a grade
+instead of logging it, and `off` turns the check off.
+
 ## Feature marker stage
 
 When the repository holds `feature-map.json` and `scripts/feature_map.py` and
