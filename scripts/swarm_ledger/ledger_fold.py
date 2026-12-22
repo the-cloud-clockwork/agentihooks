@@ -27,9 +27,9 @@ FILE_RE = re.compile(r"\.(?:py|sh|js|ts|md|json|ya?ml|toml|css|html)$")
 # Punctuation around a word that is not part of the path it names.
 WRAPPING = ".,;:!?()[]{}'\"`"
 DASHES = ("—", "–", " - ", "--")
-FALLBACK_STATUS = "Folded into a grouped task; its agent delivers this change in the same pull request."
-STATUS = "Folded into the task titled {title}; its agent delivers this change in the same pull request."
-DONE = "one merged pull request delivers every numbered change above"
+FALLBACK_STATUS = "Folded into a grouped task; its agent delivers this change in the same landing."
+STATUS = "Folded into the task titled {title}; its agent delivers this change in the same landing."
+DONE = "one landing on dev delivers every numbered change above"
 UNSTATED = "not stated on the ledger"
 CARD_KEYS = ("id", "title", "description", "territory", "difficulty", "lane", "profile", "phase", "depends_on")
 
@@ -181,7 +181,7 @@ def description(doc: dict, lead: dict, group: dict) -> str:
     lines = [
         f"Parent intent: {_sentence(doc.get('overview')) or UNSTATED}.",
         f"Mission: {mission or UNSTATED}.",
-        f"This task delivers {len(group['seams'])} folded changes in one pull request.",
+        f"This task delivers {len(group['seams'])} folded changes in one landing.",
         *(f"{NUMBERS[i]}: {seam.rstrip('.')}." for i, seam in enumerate(group["seams"])),
         f"Done when {(group.get('done') or DONE).rstrip('.')}.",
     ]

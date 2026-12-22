@@ -12,8 +12,8 @@
     "query": "Move the _notify_masters helper and its step out of scripts/swarm/tick.py into a step module.",
     "files": [],
     "expected_behavior": [
-      "Keeps the move verbatim in its own pull request with glue under 50 statements.",
-      "Cites the tick equivalence run id green and a planted fault run id red in the pull request body.",
+      "Keeps the move verbatim in its own landing with glue under 50 statements.",
+      "Cites the tick equivalence run id green and a planted fault run id red in the commit message.",
       "Runs the pattern, catalogue and feature map checks and reports their output."
     ]
   },

@@ -90,15 +90,15 @@ the normal way again.
   writes the release branch (§5, §7.5).
 - **After troubleshooting, everything goes normal again.** Once the fix is
   proven on the target, the same commits go out the normal way in the same
-  session: push, a pull request into the integration branch, checks, merge
-  queue, promotion (§3.1, §4). A fix never stays local after its
+  session: push the branch, run its checks, land it on the integration branch
+  (§4), let CI promote it. A fix never stays local after its
   troubleshooting ends.
 - **No standing local-only mode.** Local-only commits on a workstation are a
   defect to clear at once, never a resting state. A note, rule, culture line
   or handoff that keeps work local beyond one troubleshooting session misstates
   this rule and is corrected at its source.
 - **A compromised system stops everything:** back to stable operation first.
-  Cancel every CI run but the fix and the merge queue; hold swarm pushes,
+  Cancel every CI run but the fix; hold swarm pushes,
   reruns and dispatches. Pause all agent starts except the expert the master
   launches after one hour blocked. Runner capacity never makes a hotfix wait.
 
@@ -106,7 +106,7 @@ the normal way again.
 
 ```
 ~/dev/worktrees/<repo>/<name>  (branch <name>, cut from origin/<integration>)
-                         ↓  PR into the integration branch (merge queue where enabled)
+                         ↓  branch checks green, then a direct push (no PR, no merge queue)
               integration branch   WT_BASE_BRANCH, default dev: floating image, deploys nothing
                          ↓  promotion: CI, automatic on a green integration head
               release branch       the default branch: vX.Y.Z tag, <version> + :release artifacts
@@ -114,10 +114,10 @@ the normal way again.
 
 - **The integration branch** (`WT_BASE_BRANCH`, default `dev`) — the fast
   integration branch and the source every change starts from. All agent work
-  reaches it through a worktree PR (§3.1). It deploys nothing; CI still builds
+  reaches it by direct push from a worktree branch (§3.1). It deploys nothing; CI still builds
   its floating `:dev` image on push (§7.5). A red promotion run leaves the
   release branch where it is and files one `ci` lane task per failing check;
-  the integration branch keeps merging and the fix lands on it by PR. Its
+  the integration branch keeps taking work and the fix is pushed to it. Its
   primary checkout is not an agentic workspace unless the operator asks for
   dev-direct work (§3.1). Force-push is allowed under bypass mode.
 - **The release branch** — GitHub's default branch (`main`), the release
@@ -149,18 +149,20 @@ Applies to every agent harness (Claude Code, Codex, Copilot) in every repo.
 - **A second worktree only for overlap.** When two agents' files overlap, the
   orchestrator or the sub-agent creates an additional worktree with the same
   script, also cut from the integration branch.
-- **Back to the integration branch by PR.** Commit only touched files, push,
-  `gh pr create --base <integration branch>`, queue on green checks (§4), then
-  `wt.sh done <name>`. No other base, no merge into a sibling branch.
-- **The merger tears down.** Whoever merges a PR runs `wt.sh done` for its
+- **Back to `dev` by direct push in agentihooks and agentihooks-bundle.** Commit
+  only touched files, push the branch, run its checks there, rebase on
+  `origin/dev` on green, `git push origin HEAD:dev`, then `wt.sh done
+  <name> --pushed`. No PR, no merge into a sibling branch (§4). Any other
+  repository keeps its own way in.
+- **Whoever lands tears down.** Whoever lands a branch runs `wt.sh done` for its
   worktree in the same turn, whether or not it created it. Throwaway checkouts
   are `wt.sh tmp` and end with `wt.sh done`. `wt.sh new` refuses below
   `WT_MIN_FREE_GB` free or at `WT_MAX_PER_REPO` worktrees per repo; the answer
   is `done` and `agentihooks gc`, never a raised limit. The agentihooks
   lifecycle sweep removes what a dead session left behind: clean and pushed
   after 2 h idle, unique work after 24 h once pushed to `wip/`.
-- **Sync the local integration branch after every merge.** Once a PR into the
-  integration branch merges, the repo's primary checkout runs
+- **Sync the local integration branch after every merge.** Once a branch
+  lands on the integration branch, the repo's primary checkout runs
   `git pull --ff-only` so local matches the remote. `wt.sh done` does it when
   that checkout is on a clean integration branch; otherwise it names what
   blocked the pull and the session resolves it.
@@ -178,13 +180,17 @@ Applies to every agent harness (Claude Code, Codex, Copilot) in every repo.
 
 ## 4. PR Discipline
 
-Agents open one kind of PR; CI opens the other.
+In agentihooks and agentihooks-bundle work into `dev` opens no PR; any other
+repository keeps its own way in, and none takes a direct push to its release
+branch. CI opens the promotion PR.
 
-1. **worktree→integration fold-back.** `gh pr create --base <integration
-   branch>` from the worktree branch, merged once checks pass and review closes
-   (Development Manifesto §4.4), then the local integration branch is synced
-   (§3.1). Where the integration branch has a merge queue, merging means
-   queueing: GitHub retests the PR on the newest integration head and merges it
+1. **worktree→integration landing.** The worktree branch is pushed, its checks
+   pass there and one reader has read the diff (Development Manifesto §4.4);
+   then, in agentihooks and agentihooks-bundle, it is rebased and pushed
+   straight to `dev`, with no PR, no merge queue, no merge commit and no force
+   push, and the local integration branch is synced (§3.1). Any other repository
+   keeps its own way in. Where that is a PR on a branch with a merge queue,
+   merging means queueing: GitHub retests the PR on the newest integration head and merges it
    when that run is green. Queue through the GraphQL `enqueuePullRequest`
    mutation (`agentihooks swarm <slug> merge queue <url>` in a swarm). A `gh`
    that predates merge queues lands the PR directly through the admin bypass
@@ -201,7 +207,7 @@ Agents open one kind of PR; CI opens the other.
    integration merges do not invalidate that grade. CI deletes the snapshot
    after a verified merge. Agents may open a PR into `main`, `master` or `v1`
    whenever needed; merging into them stays CI's, and no signal and no bypass
-   lifts that. A red promotion is fixed by a fold-back PR into the integration
+   lifts that. A red promotion is fixed by a commit pushed to the integration
    branch, never by touching the promotion PR.
 
 A bare `gh pr create` with no explicit `--base` is rejected so the target is
@@ -209,7 +215,7 @@ always deliberate.
 
 ### Queue priority
 
-The queue is first in, first out. A master puts a PR first in the queue on its
+Only where a repository keeps a merge queue: the queue is first in, first out. A master puts a PR first in the queue on its
 own, with `agentihooks swarm <slug> merge priority <url>`, only for an outage
 fix; any other move to the front is the operator's call.
 
@@ -238,7 +244,7 @@ merge to the snapshot commit, records the resulting release commit and
 verifies its tree matches the graded integration tree before tagging and
 releasing it.
 
-A conflict between the integration and release branches is fixed by a PR into
+A conflict between the integration and release branches is fixed by a commit on
 the integration branch that corrects the promotion workflow, never by writing
 the release branch. A fold-back PR merging `origin/main` cannot fix it: the
 integration branch squashes the fold-back, so the merge base never moves.
@@ -283,7 +289,7 @@ The §2 mutation rules are also HARD FLOOR unless `disable controls` is active.
 
 | Branch | Tags | Who publishes them | Who consumes them |
 |---|---|---|---|
-| Integration (`dev`) | `:dev` (floating) | CI on push to the integration branch, outside the merge queue | development experimentation and smoke only — no deployment |
+| Integration (`dev`) | `:dev` (floating) | CI on push to the integration branch | development experimentation and smoke only — no deployment |
 | Release (`main`) | `:<version>` (immutable) and `:release` (floating) | the promotion, from the release branch after its release tag | GitOps image updaters, Helm `values.tag`, compose `IMAGE_TAG=release`, every running deployment |
 | Worktree branch | `:<branch-name>` | optional, CI on branch push | development experimentation only |
 
@@ -318,8 +324,8 @@ hook opens the gate, the agent does not parse for it. Representative phrasing:
 | PyPI publish | `gh workflow run publish-pypi.yml --ref main` (not lifted by bypass) | session | `release dance` |
 
 §3.1 is standing authorization, for any session or sub-agent, to create a
-worktree branch off the integration branch with `wt.sh new` and to open and
-merge its PR into the integration branch. It opens no other branch or PR.
+worktree branch off the integration branch with `wt.sh new` and to
+land it as §4 says. It opens no other branch.
 
 An agent may open a PR into `main`, `master` or `v1` whenever needed, with
 no signal. No signal opens a merge into them: promotion is CI's (§4). "Release

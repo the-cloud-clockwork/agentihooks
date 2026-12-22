@@ -5,6 +5,6 @@
   "seam": "scripts.hive.daemon_failures.WriteFailures.step, scripts.hive.daemon.run",
   "tests": [
     "tests/hive/test_outage.py::test_failed_step_publishes_and_waits_until_its_deadline",
-    "tests/hive/test_outage.py::test_daemon_beats_twice_when_the_scheduler_conflicts"
+    "tests/hive/test_outage.py::test_daemon_beats_twice_without_asking_its_wait_connection"
   ]
 }

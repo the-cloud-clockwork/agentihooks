@@ -12,7 +12,7 @@
 - A build ready spec, 40 words or more with a stated proof, a territory and,
   for code and ci work, a named seam, goes straight to build; a master may write it, operator
   orders and follow ups included. Work with no spec, vague work or work wider
-  than one pull request goes to a planner before any engineer claims it:
+  than one delivery goes to a planner before any engineer claims it:
   follow the planners-first rule.
 - A standalone task that a master or planner expands because it grew wide
   becomes a plan: write and publish the plan with slice markers, then add its
@@ -22,8 +22,8 @@
 
 ## Related delivery scope
 
-- Slice related work into one complete pull request whose unique changed files run from the `AGENTIHOOKS_DELIVERY_MIN_FILES` floor to the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap; never add padding to meet the floor.
+- Slice related work into one complete delivery whose unique changed files run from the `AGENTIHOOKS_DELIVERY_MIN_FILES` floor to the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap; never add padding to meet the floor.
 - Derive repository scoped document item, phase seam, plan slice and normalized territory relations from existing task scope. A shared phase alone is not sibling evidence. Missing fields preserve current claims; no new metadata is required. Record the intended file union where it is known.
 - The dispatcher folds open and in flight siblings before claim. Preserve claims, branches, reviews and proof until current owners accept a fenced scope transfer. Planners supply evidence and complete slices; they set no rank and change no groups.
 - A smaller delivery requires checked isolation from every active sibling, or a verified outage with admission evidence. Refresh sibling state and the observed head before queue mutation, including retries and direct squash.
-- Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships through the pull request of that repository.
+- Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships as that repository's own delivery.
