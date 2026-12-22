@@ -140,6 +140,15 @@ metadata:
 spec:
   activeDeadlineSeconds: 5500
   backoffLimit: 3
+  {{- if eq $action "acquire" }}
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: rollout
+          operator: In
+          values: [75]
+  {{- end }}
   ttlSecondsAfterFinished: 3600
   template:
     spec:

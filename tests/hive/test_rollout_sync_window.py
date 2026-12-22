@@ -238,6 +238,32 @@ def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kuber
     ) in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-rollout-acquire-window-room")
+def test_the_acquire_hook_exits_with_its_own_code_only_for_a_closed_window(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a closed window kept waiting"))
+    clock[0] = OPENED + 3600
+    monkeypatch.setattr(module, "Kubernetes", lambda: cluster)
+    monkeypatch.setattr(module, "keep", lambda *args: pytest.fail("a closed window touched the worker"))
+    monkeypatch.setattr(sys, "argv", ["rollout", "acquire", *WINDOW_FLAGS, "--release", "2.0.0"])
+    with pytest.raises(SystemExit) as closed:
+        module.main()
+    assert closed.value.code == module.WINDOW_CLOSED_EXIT == 75
+    assert "WindowClosed: the hive sync window 0 */3 * * * UTC of 2400s has no room left" in capsys.readouterr().out
+    assert cluster.lease is None
+    for failure in (RuntimeError("refused"), TimeoutError("held"), module.Halted("halted"), module.Conflict()):
+
+        def fail(*args: Any, error: Exception = failure, **kwargs: Any) -> None:
+            raise error
+
+        monkeypatch.setattr(module, "acquire", fail)
+        with pytest.raises(type(failure)):
+            module.main()
+
+
 @pytest.mark.feature("hive-rollout-window-budget-refusal")
 def test_the_pull_request_chart_job_renders_the_window_refusal_and_flags() -> None:
     template = (CHART / "templates" / "hive-rollout.yaml").read_text()
