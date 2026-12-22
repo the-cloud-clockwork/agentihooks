@@ -1,0 +1,198 @@
+"""Time whole tick passes on a real Redis and, after the real move, on three real NATS servers, with made up data."""
+
+import collections
+import functools
+import json
+import os
+import sys
+import threading
+import time
+from contextlib import ExitStack
+from unittest.mock import Mock, patch
+
+REDIS, NATS, SIZES = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+SLUG, PASSES = "sw", 5
+
+
+class Waits:
+    """Seconds and calls spent in the store, the outermost call of each thread only."""
+
+    def __init__(self):
+        self.lock, self.local = threading.Lock(), threading.local()
+        self.reset()
+
+    def reset(self):
+        self.seconds, self.calls, self.slow = 0.0, collections.Counter(), []
+
+    def wrap(self, owner, name, label):
+        real = getattr(owner, name)
+
+        @functools.wraps(real)
+        def timed(*args, **kwargs):
+            if getattr(self.local, "inside", False):
+                return real(*args, **kwargs)
+            self.local.inside, begun = True, time.perf_counter()
+            try:
+                return real(*args, **kwargs)
+            finally:
+                self.local.inside, took = False, time.perf_counter() - begun
+                with self.lock:
+                    shown = label(args)
+                    self.seconds += took
+                    self.calls[shown] += 1
+                    self.slow.append((round(took * 1000, 1), shown))
+
+        setattr(owner, name, timed)
+
+
+WAITS = Waits()
+
+
+def named(calls):
+    names = [call[0] if isinstance(call[0], str) else str(call[0][0]) for call in calls]
+    return "+".join(dict.fromkeys(names)).lower()[:60]
+
+
+def watch_the_stores():
+    import redis
+
+    from scripts.inbox.record_client import StoreClient
+    from scripts.inbox.record_store import RecordStore
+
+    WAITS.wrap(redis.Redis, "execute_command", lambda args: str(args[1]).lower())
+    WAITS.wrap(redis.client.Pipeline, "immediate_execute_command", lambda args: str(args[1]).lower())
+    WAITS.wrap(redis.client.Pipeline, "execute", lambda args: "pipeline")
+    for name in ("read", "transact"):
+        WAITS.wrap(RecordStore, name, lambda args, name=name: f"{name} {named(args[1])}")
+    for name in ("scan", "watch"):
+        WAITS.wrap(RecordStore, name, lambda args, name=name: name)
+    WAITS.wrap(StoreClient, "_gate", lambda args: "gate")
+
+
+def say(kind, **row):
+    print("REPLAY", json.dumps({"kind": kind, **row}), flush=True)
+
+
+def seed(store):
+    from scripts.handoff import transfers
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import fencing
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+
+    begun = time.monotonic()
+    store.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
+    agents = []
+    for number in (1, 2):
+        agent = AgentRecord(
+            store.next_name(SLUG, "eng"), "eng", f"t{number}", seat=f"eng-{number}@{SLUG}", state="working"
+        )
+        agents.append(store.start_execution(SLUG, agent))
+        store.seats.occupy(agent.seat, agent.name, 1)
+        store.claim(SLUG, agent.task, agent.name, 86_400_000)
+    fencing.migrate_records(store, SLUG, writers_upgraded=True)
+    fence = next(key for key in store.redis.scan_iter(match="*:fence:executions"))
+    execution, row = next(iter(store.redis.hgetall(fence).items()))
+    archive = fence.replace(":executions", ":archive")
+    pipe = store.redis.pipeline(transaction=False)
+    for number in range(SIZES["archive"]):
+        pipe.hset(archive, f"{number:032x}", row.replace(execution, f"{number:032x}"))
+        if number % 2000 == 1999:
+            pipe.execute()
+    pointer = store.seats.key("").rstrip(":")
+    for number in range(SIZES["seated"]):
+        name = f"{SLUG}-eng-x{number}"
+        pipe.set(f"{pointer}-of:{name}", f"eng-{number % 40 + 1}@{SLUG}")
+        pipe.set(f"{pointer}-of:{name}:exit", json.dumps({"at": number, "state": "finished"}))
+        if number % 2000 == 1999:
+            pipe.execute()
+    pipe.execute()
+    for number in range(SIZES["transfers"]):
+        given = AgentRecord(f"{SLUG}-eng-x{number}", "eng", f"t{number % 900}", seat=f"eng-{number % 40 + 1}@{SLUG}")
+        transfers.record(store, SLUG, given, "recycle", "# Next\n- go on\n" + "x" * 3500, number + 1)
+    inbox = InboxStore(store.redis)
+    for number in range(SIZES["items"]):
+        address = f"eng-{number % 40 + 1}@{SLUG}"
+        item = inbox.send("operator-desk", address, f"note {number} " + "y" * 400)
+        if number % 40:
+            inbox.close(item.id, address, "done", "seen")
+    say(
+        "seeded", seconds=round(time.monotonic() - begun, 1), keys=store.redis.dbsize(), agents=[a.name for a in agents]
+    )
+    return agents
+
+
+def passes(side, store, agents):
+    from scripts.swarm import cli
+    from tests.inbox.test_wake import FakeHerdr
+    from tests.swarm.test_tick import FakeLedger, FakeRuntime
+
+    tasks = [{"id": a.task, "state": "claimed", "claimed_by": a.name, "title": a.task} for a in agents]
+    tasks += [{"id": f"t{number}", "state": "done", "done": True} for number in range(3, SIZES["tasks"] // 2)]
+    tasks += [
+        {"id": f"t{number}", "state": "open", "depends_on": ["t1"]}
+        for number in range(SIZES["tasks"] // 2, SIZES["tasks"])
+    ]
+    ledger, runtime = FakeLedger(tasks), FakeRuntime()
+    runtime.live = {a.name for a in agents}
+    for number in range(PASSES):
+        WAITS.reset()
+        begun, cpu = time.perf_counter(), time.process_time()
+        actions = cli.run_tick(store, SLUG, ledger, runtime, FakeHerdr({}), scheduled=True)
+        wall, cpu = time.perf_counter() - begun, time.process_time() - cpu
+        say(
+            "pass",
+            side=side,
+            number=number,
+            wall_s=round(wall, 2),
+            cpu_s=round(cpu, 2),
+            store_s=round(WAITS.seconds, 3),
+            waits=sum(WAITS.calls.values()),
+            calls=WAITS.calls.most_common(25),
+            slowest=sorted(WAITS.slow, reverse=True)[:8],
+            actions=[str(a)[:160] for a in actions][:12],
+        )
+    [(_, last)] = store.redis.xrevrange(store.key(SLUG, "tick:passes"), count=1) or [("", {})]
+    say("last pass record", side=side, record=str(last)[:3000])
+
+
+def offline(stack):
+    from hooks.classifier import ClassifierUnavailable
+    from scripts.swarm import difficulty, github_reads
+
+    for name in ("rest", "snapshot", "conditional_pages", "job_log", "run"):
+        stack.enter_context(patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline")))
+    stack.enter_context(patch.object(difficulty, "decide", Mock(side_effect=ClassifierUnavailable("offline"))))
+
+
+def main():
+    import redis
+
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.inbox import records_move
+    from scripts.inbox.record_client import ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+    from scripts.swarm.store import RedisStore
+
+    plain = redis.Redis.from_url(REDIS, decode_responses=True)
+    agents = seed(RedisStore(plain))
+    watch_the_stores()
+    with ExitStack() as stack:
+        offline(stack)
+        passes("redis", RedisStore(plain), agents)
+        bus = open_bus(BusConfig(backend="nats", url=NATS))
+        records = Answering(bus, "replay")
+        records.provision(3)
+        begun = time.monotonic()
+        moved = records_move.move(plain, records, ON_RECORDS)
+        say("moved", seconds=round(time.monotonic() - begun, 1), **moved)
+        client = StoreClient(plain, lambda: records)
+        assert client.on_records()
+        passes("records", RedisStore(client), agents)
+        say("done", keys_in_redis=plain.dbsize())
+        bus.close()
+
+
+if __name__ == "__main__":
+    print("home", os.environ["HOME"], flush=True)
+    main()
