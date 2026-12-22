@@ -82,12 +82,19 @@ def test_a_state_admin_member_writes_every_fleet_bucket_with_credentials() -> No
 
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
-def test_hive_join_claims_cover_only_its_two_buckets_and_may_page_them() -> None:
+def test_hive_join_claims_cover_only_its_buckets_and_may_page_the_two_of_the_hives() -> None:
     allow = _allow(nats_grant.hive_join_claims("user"))
 
-    assert {subject.split(".")[1] for subject in allow if subject.startswith("$KV.")} == {"hives", "hive-credentials"}
-    assert {subject.rsplit(".", 1)[-1] for subject in allow if ".KV_" in subject} == {"KV_hives", "KV_hive-credentials"}
-    assert "$JS.API.STREAM.PURGE.KV_hive-credentials" in allow
+    assert {subject.split(".")[1] for subject in allow if subject.startswith("$KV.")} == {
+        "hives",
+        "hive-credentials",
+        "swarm-records",
+        "swarm-login-records",
+    }
+    assert [subject for subject in allow if "PURGE" in subject] == [
+        "$JS.API.STREAM.PURGE.KV_hives",
+        "$JS.API.STREAM.PURGE.KV_hive-credentials",
+    ]
     assert not [subject for subject in allow if "CREATE.KV" in subject and "CONSUMER" not in subject]
 
 
