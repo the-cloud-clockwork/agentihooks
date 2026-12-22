@@ -5,6 +5,8 @@ import os
 from collections.abc import MutableMapping
 from typing import Any
 
+from scripts.swarm import hook_process
+
 CONNECT_TIMEOUT_S = 0.5
 SOCKET_TIMEOUT_S = 1.0
 
@@ -34,11 +36,9 @@ def _connect(url: str, environ: MutableMapping[str, str]) -> Any:
     found = factory.from_url(
         url, decode_responses=True, socket_connect_timeout=CONNECT_TIMEOUT_S, socket_timeout=SOCKET_TIMEOUT_S
     )
-    if environ.get("AGENTIHOOKS_SWARM_STORE") == "records":
-        from scripts.inbox.hook_records import follow
-
-        found = follow(found)
     try:
+        if environ.get("AGENTIHOOKS_SWARM_STORE") == "records":
+            found = hook_process.follow(found)
         found.ping()
         return found
     except redis.AuthenticationError:

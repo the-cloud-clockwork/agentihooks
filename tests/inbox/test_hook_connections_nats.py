@@ -147,6 +147,40 @@ def test_a_real_hook_goes_on_at_a_held_gate(door: Counted, tmp_path: Path) -> No
 
 
 @pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("package", ["nats", "cryptography"])
+def test_a_real_hook_goes_on_without_a_package_nats_needs(
+    door: Counted, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package: str
+) -> None:
+    import builtins
+
+    from redis.exceptions import ConnectionError as Unreachable
+
+    from scripts.swarm import hook_process, store
+
+    (tmp_path / "hidden").mkdir()
+    (tmp_path / "hidden" / f"{package}.py").write_text(f"raise ImportError('no {package}')\n")
+    before = door.came
+    run_hook(door.url, tmp_path, "PreToolUse", PYTHONPATH=str(tmp_path / "hidden"))
+    assert door.came == before
+
+    found = builtins.__import__
+
+    def hiding(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "scripts.inbox" and "hook_records" in (args[2] or ()):
+            raise ImportError(f"no {package}")
+        return found(name, *args, **kwargs)
+
+    for name, value in settings(door.url, tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(hook_redis, "_clients", {})
+    monkeypatch.setattr(hook_process, "active", True)
+    monkeypatch.setattr(builtins, "__import__", hiding)
+    for ask in (hook_client, lambda: store.following(None)):
+        with pytest.raises(Unreachable, match=f"lacks a package for it: no {package}"):
+            ask()
+
+
+@pytest.mark.feature("hooks-follow-the-records")
 def test_a_real_hook_goes_on_beside_a_silent_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
@@ -267,9 +301,12 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
 
     from redis.exceptions import RedisError
 
+    from scripts.events.nats import Refusals
     from scripts.inbox.record_client import GATE
 
     class Stuck:
+        _refusals = Refusals()
+
         class _config:
             credentials = None
 
