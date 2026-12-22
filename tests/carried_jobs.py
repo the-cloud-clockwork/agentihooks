@@ -1,16 +1,31 @@
 import json
 import re
+from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from scripts import ci_tests_file
 from scripts.ci_executor import CARRIERS
 from scripts.ci_executor.carriers import JOBS
 from scripts.ci_runner_trust import EXECUTOR_CALL
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT = "Export the job environment"
+
+
+@cache
+def views() -> dict[str, dict[Any, Any]]:
+    folder = ROOT / ".github/workflows"
+    workflows = {path.name: yaml.safe_load(path.read_text()) or {} for path in sorted(folder.glob("*.y*ml"))}
+    return ci_tests_file.view(workflows, json.loads((folder / "trusted-actors.json").read_text()))
+
+
+def viewed(file: str) -> dict[Any, Any]:
+    """Return a workflow with each job it calls in a home lab jobs file read in place of the call."""
+    return deepcopy(views()[file])
 
 
 def context(job: dict[str, Any]) -> dict[str, Any]:

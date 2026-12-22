@@ -57,6 +57,7 @@ CALLED = {
     "semgrep.yml:feature-tests": "feature fixtures run in a called workflow and must not hold the caller lane",
     "semgrep.yml:charts": "a job added to a called workflow needs the called lane form for the branch lane grader",
     "semgrep.yml:gates": "the gates moved beside the scan run in a called workflow and must not hold the caller lane",
+    "lab-jobs.yml": "the called home lab jobs run inside their caller's run and must not hold the caller lane",
     "protected-execution-fixture.yml": "the protected execution fixture runs inside its proof caller's run and must not "
     "hold the caller lane",
 }

@@ -18,7 +18,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from scripts import ci_executor, ci_runner_trust
+from scripts import ci_executor, ci_runner_trust, ci_tests_file
 from scripts.ci_executor import authority, fixture
 
 pytestmark = pytest.mark.unit
@@ -160,7 +160,9 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
         for path in folder.iterdir()
         if path.suffix in (".yml", ".yaml")
     }
-    assert ci_runner_trust.check(workflows, json.loads((root / ci_runner_trust.ACTORS).read_text())) == []
+    policy = json.loads((root / ci_runner_trust.ACTORS).read_text())
+    assert ci_tests_file.problems(workflows) == []
+    assert ci_runner_trust.check(ci_tests_file.view(workflows, policy), policy) == []
 
 
 @pytest.mark.feature("runner-trust-home-lab-consumer-discovery")
@@ -182,9 +184,10 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
         named = {pool for pool in pools if "uses" not in job and f"'{pool}'" in str(job.get("runs-on", ""))}
         consumers.setdefault(key.partition("/")[0], set()).update(named)
     consumers = {file: named for file, named in consumers.items() if named}
-    behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
+    called = (ci_runner_trust.EXECUTOR_CALL, ci_tests_file.LAB_CALL)
+    behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") in called}
     assert set().union(*consumers.values()) == set(pools)
-    assert len(consumers) <= 22
+    assert len(consumers) <= 21
     assert len(consumers.keys() | behind) >= 34
 
 
