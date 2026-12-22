@@ -104,8 +104,14 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             await js.publish(seat, b"taken")
             await js.publish(f"{BUCKET}_gate", b"redis")
             member = nc.jetstream()
-            for subject in (*own, f"{BUCKET}_check.0"):
+            for subject in (*own, f"{BUCKET}_check.0a1b2c3d4e5f6071"):
                 await member.publish(subject, b"mine", stream=stream)
+            listing = {"deliver_policy": "last_per_subject", "ack_policy": "none", "filter_subjects": [f"{BUCKET}k.>"]}
+            config = {**listing, "deliver_subject": nc.new_inbox(), "inactive_threshold": 5_000_000_000}
+            wanted = json.dumps({"stream_name": stream, "config": config}).encode()
+            created = json.loads((await nc.request(f"$JS.API.CONSUMER.CREATE.{stream}", wanted, timeout=5)).data)
+            about = f"$JS.API.CONSUMER.INFO.{stream}.{created['name']}"
+            seen.append(json.loads((await nc.request(about, b"", timeout=5)).data)["num_pending"])
             seen.append((await member.get_last_msg(stream, f"{BUCKET}_gate")).data)
             seen.append((await member.stream_info(stream)).state.messages)
             replies = await nc.subscribe(nc.new_inbox())
@@ -120,7 +126,7 @@ def test_a_hive_reads_every_record_and_writes_only_its_own_on_a_real_server(sign
             await hub.close()
 
     assert _violations(scoped, credentials, act) == []
-    assert seen == [b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
+    assert seen == [2, b"redis", 5, [b"mine", b"mine", b"taken"], sorted([seat, own[0]]), b"ring"]
     for refused in (seat, f"{BUCKET}_gate", *_records(FOREIGN[1]), _records(FOREIGN[-1])[0]):
         assert _publish_refusals(scoped, credentials, refused) == [
             f'nats: permissions violation for publish to "{refused.lower()}"'
