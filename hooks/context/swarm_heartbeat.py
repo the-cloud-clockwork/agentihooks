@@ -73,7 +73,8 @@ def report(model: str, effort: str = "", environ: Any = None, redis: Any = None,
 
 
 def follow_limit(session_id: str, environ: Any = None, redis: Any = None) -> bool:
-    """Bring the compact limit a running session is held to in line with its swarm's setting, on every host."""
+    """Bring the compact limit a running session is held to in line with its swarm's setting, on every host. A quick
+    swarm and a removed one have no setting, so their sessions keep the limit they have."""
     from hooks.context import context_recycle
 
     env = os.environ if environ is None else environ
@@ -84,9 +85,13 @@ def follow_limit(session_id: str, environ: Any = None, redis: Any = None) -> boo
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    from scripts.swarm.store import RedisStore
+    from scripts.swarm.store import RedisStore, SwarmError
 
-    context_recycle.follow_limit(session_id, slug, RedisStore(redis).config(slug).compact_limit)
+    try:
+        configured = RedisStore(redis).config(slug).compact_limit
+    except SwarmError:
+        return False
+    context_recycle.follow_limit(session_id, slug, configured)
     return True
 
 

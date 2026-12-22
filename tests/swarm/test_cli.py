@@ -1861,9 +1861,15 @@ def test_agent_prompt_runs_gates_and_review_before_the_merge_and_ends_with_leave
 def test_set_compact_limit_stores_it_on_the_swarm(env, capsys):
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
-    assert run("sw", "set", "compact-limit=40") == 0
-    assert store.config("sw").compact_limit == 40
-    assert json.loads(capsys.readouterr().out.splitlines()[-1])["compact_limit"] == 40
+    assert run("sw", "set", "compact-limit=100") == 0
+    assert store.config("sw").compact_limit == 100
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["compact_limit"] == 100
+    for typo in ("1", "60", "99"):
+        assert run("sw", "set", f"compact-limit={typo}") != 0
+        assert f"0 or at least 100, not {typo}" in capsys.readouterr().err
+        assert store.config("sw").compact_limit == 100
+    assert run("sw", "set", "compact-limit=0") == 0
+    assert store.config("sw").compact_limit == 0
 
 
 def test_the_master_takes_no_task_commands(env, capsys):
