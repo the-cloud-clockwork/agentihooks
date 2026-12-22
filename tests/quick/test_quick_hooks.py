@@ -140,7 +140,7 @@ def test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches(monkeypat
     close = "/bin/agentihooks terminate-agent 42 --type any --force-shared --keep-pane"
     assert handoff_close.close_command(42, keep_pane=True) == close.split()
     relaunch = handoff_close.relaunch_command(found)
-    assert relaunch == [*"/bin/agentihooks quick relaunch eng-1 --folder".split(), str(tmp_path)]
+    assert relaunch == [*"/bin/agentihooks quick relaunch eng-1 --folder".split(), str(tmp_path), "--keep-trying"]
     assert handoff_close.quick_pending({**environ, "HERDR_PANE_ID": "w1:p1"}) is None
     assert handoff_close.quick_pending(_quick(tmp_path)) is None
 
@@ -161,7 +161,7 @@ def test_a_quick_handoff_runs_the_close_then_the_relaunch(monkeypatch, tmp_path)
         ),
         (
             ["relaunch"],
-            {"stdin": handoff_close.subprocess.DEVNULL, "capture_output": True, "timeout": 600, "check": False},
+            {"stdin": handoff_close.subprocess.DEVNULL, "capture_output": True, "timeout": 3600, "check": False},
         ),
     ]
 

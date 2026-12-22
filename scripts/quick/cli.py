@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts.quick import guard, handoff, launch, layout, member, paths, recipe, registry, room, tick
+from scripts.quick import guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
 from scripts.quick.guard import QuickError
 from scripts.swarm import safety_nudge
 
@@ -19,6 +19,11 @@ UNBOUND = (
     "agentihooks quick: {seat} started but its agent never recorded its session in the seat, so the seat stays "
     "pending; from the pane it runs in, run agentihooks quick relaunch {seat} --folder {folder} --adopt"
 )
+NO_START = (
+    "handoff refused: the successor cannot start now: {reason}\n"
+    "This session stays open; run the command again once that is fixed."
+)
+DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
 
 
 def parser() -> argparse.ArgumentParser:
@@ -55,6 +60,11 @@ def parser() -> argparse.ArgumentParser:
     )
     kind.add_argument(
         "--adopt", action="store_true", help="Record this live session and its herdr pane as the seat's occupant"
+    )
+    again.add_argument(
+        "--keep-trying",
+        action="store_true",
+        help="Try again for about 15 minutes while the start fails, and print each reason in the seat's pane",
     )
     send = sub.add_parser("send", help="Post a message to another seat through the room")
     send.add_argument("to")
@@ -153,13 +163,19 @@ def _status_row(seat: registry.Seat) -> dict[str, object]:
 
 
 def _status(environ: Mapping[str, str]) -> int:
-    for seat in _member(environ).swarm.seats:
-        print(json.dumps(_status_row(seat)))
+    found = _member(environ)
+    for seat in found.swarm.seats:
+        ways = {"resume": recovery.resume(seat), "restart": recovery.restart(found.folder, seat)}
+        print(json.dumps({**_status_row(seat), **ways}))
     return 0
 
 
 def _handoff(document: str, environ: Mapping[str, str]) -> int:
     found = _member(environ)
+    reason = recovery.refusal(found, environ, tick.LiveHerdr(dict(environ)).bare)
+    if reason:
+        print(NO_START.format(reason=reason), file=sys.stderr)
+        return 1
     problems = handoff.accept(found, Path(document).expanduser() if document else None)
     if problems:
         print("handoff refused; fix the document and run the command again:", file=sys.stderr)
@@ -169,10 +185,18 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _relaunch(seat: str, folder: str, environ: dict[str, str], forced: bool) -> int:
+def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
+    seat, folder = args.seat, Path(args.folder)
+    if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, args.force):
+        recovery.detach(folder.resolve(), seat, environ, args.force)
+        print(DETACHED.format(seat=seat))
+        return 0
     live = tick.LiveHerdr(environ)
-    start = launch.force if forced else launch.relaunch
-    outcome = start(Path(folder), seat, environ, bare=live.bare)
+    start = launch.force if args.force else launch.relaunch
+    if args.keep_trying:
+        outcome = recovery.persist(folder, seat, environ, live, start)
+    else:
+        outcome = start(folder, seat, environ, bare=live.bare)
     print(outcome)
     if outcome == "unbound":
         print(UNBOUND.format(seat=seat, folder=folder), file=sys.stderr)
@@ -221,7 +245,7 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
     if args.command == "relaunch" and args.adopt:
         return _adopt(args.seat, args.folder, environ)
     if args.command == "relaunch":
-        return _relaunch(args.seat, args.folder, environ, args.force)
+        return _relaunch(args, environ)
     if args.command == "send":
         return _send(args.to, args.text, environ)
     if args.command == "tick":

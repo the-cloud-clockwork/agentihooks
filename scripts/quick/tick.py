@@ -91,6 +91,14 @@ class LiveHerdr:
             return False
         return True
 
+    def show(self, pane_id: str, text_file: Path) -> bool:
+        """Print the file in the pane's shell; False when herdr refuses it."""
+        try:
+            herdr_host.show(pane_id, text_file, self.environ)
+        except (herdr_host.HerdrError, subprocess.TimeoutExpired):
+            return False
+        return True
+
 
 def _stamp(folder: Path, seat: str, name: str) -> Path:
     return paths.seat_dir(folder, seat) / name

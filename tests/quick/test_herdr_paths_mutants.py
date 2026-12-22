@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from scripts import herdr_host, init_agent
+from scripts.launch_admission import EXPORTS
 from scripts.quick import paths
 from scripts.quick.guard import QuickError
 from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV
@@ -150,4 +151,5 @@ def test_host_locked_creates_the_nested_home_before_taking_its_lock(tmp_path: Pa
 def test_quick_exports_joins_each_variable_on_its_own_line() -> None:
     environ = {QUICK_ENV: "quick-abc", SEAT_ENV: "eng-1", DIR_ENV: "/work/q"}
     text = init_agent._quick_exports(environ)
-    assert text == (f"export {QUICK_ENV}=quick-abc\nexport {SEAT_ENV}=eng-1\nexport {DIR_ENV}=/work/q\n")
+    dropped = "".join(f"unset {name}\n" for name in EXPORTS)
+    assert text == f"{dropped}export {QUICK_ENV}=quick-abc\nexport {SEAT_ENV}=eng-1\nexport {DIR_ENV}=/work/q\n"

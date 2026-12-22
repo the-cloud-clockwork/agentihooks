@@ -5,7 +5,7 @@ description: >
   herdr tab, how a seat launches and registers through init-agent, how
   messages travel between seats, how to troubleshoot a seat, and how to force
   a handoff of an engineer seat or the master's own seat. Every quick master
-  loads this before any other action, on its first launch and on every
+  loads this right after its seat brief, on its first launch and on every
   successor launch. Use when a quick swarm master starts or hands off, or when
   the operator says "how does the quick swarm work", "troubleshoot the quick
   swarm" or "force a quick seat handoff".
@@ -13,16 +13,19 @@ description: >
 
 # Quick Swarm Master Manual
 
-Load this before any other action, on your first launch and on every
-successor's.
+Load this right after `agentihooks seat brief`, on your first launch and on
+every successor's. The first read hook refuses every other tool until the
+brief has been read.
 
 ## How a quick swarm is built
 
 One herdr tab: the master in pane 1, up to four engineers in the panes to its
 right (`--agents 5` for five, `--agents 2` for two), each an equal column.
 Everything a quick swarm keeps lives in one scratchpad folder, named after the
-session that ran `quick up`: `~/scratchpad/<repo>/quick-<session8>/`. Inside
-it:
+session that ran `quick up`: `~/scratchpad/<repo>/quick-<session8>/`. That
+name is fixed for the life of the swarm: after the first handoff it points at
+a session that is over, so never resume it. `agentihooks quick status` names
+the current one. Inside it:
 
 - `seats.json` — the registry: every seat's pane, harness, session name,
   session id and state (`ready`, `handoff` meaning pending, or `launching`),
@@ -81,7 +84,12 @@ SENT and send the message through the room instead with
 `agentihooks quick status` prints every seat's registry row, one JSON line
 per seat: pane, harness, session name, session id and state. A seat is bound
 when its session id is non-empty and its state reads `ready`; `handoff` means
-pending, a successor not yet started or not yet bound.
+pending, a successor not yet started or not yet bound. Each line also carries
+`restart`, the command that starts the seat's successor from any shell, and
+`resume`, the command that reopens the seat's last recorded session.
+
+A quick swarm needs no Redis and never asks for one, also where one answers.
+A successor takes the place of one seat, so its start checks no agent cap.
 
 An old launcher path copied from shell history or a log almost never still
 exists: the launcher script removes itself (`rm -f`) once the agent running
@@ -95,25 +103,43 @@ their own, whether or not an agent ever ran in it
 
 Of your own seat: follow the `quick-swarm-handoff` skill — write the Handoff
 v2 into the seat's handoff file, record any lesson, tick finished stages, then
-run `agentihooks quick handoff`. It ends this session at its next stop with
-its pane kept, and the successor opens in the same pane from the handoff.
+run `agentihooks quick handoff`. It first checks that the successor can start.
+When it cannot, it names the reason, accepts nothing and this session stays
+open. Otherwise it ends this session at its next stop with its pane kept, and
+the successor opens in the same pane from the handoff.
+
+When the start still fails after the session ended, the pane shows the reason,
+the command that starts the seat again and the way back to its last session.
+The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly
+quick tick round.
 
 Of an engineer's seat: `agentihooks quick relaunch <seat> --folder <folder>
 --force`. It ends the engineer's live but unusable agent with its pane kept,
 then starts its successor the same way `quick up` did.
 
-The master's own seat has no such force today: on current dev,
-`agentihooks quick relaunch master --folder <folder> --force` returns
-`master` at once and starts nothing (`scripts/quick/launch.py::force`), and
-the quick tick never forces the master either. Start a master successor by
-hand instead: open a new session in the master's pane with its quick
-variables set (`AGENTIHOOKS_QUICK_SWARM`, `AGENTIHOOKS_QUICK_SEAT=master`,
-`AGENTIHOOKS_QUICK_DIR`), then from that pane run `agentihooks quick relaunch
-master --folder <folder> --adopt`. `launch.adopt` (`cli._adopt`) only binds
-that live session into the registry; unlike `start_seat` it writes no opening
-prompt, so the successor's first message, typed into the pane before the
-adopt command, must be told by hand to load the `quick-swarm-master` skill
-before anything else. An open operator order is changing this.
+Of the master's seat, the same command works, also when its session died
+without a handoff: `agentihooks quick relaunch master --folder <folder>
+--force`. Run it from any pane or a plain shell on that computer, the seat's
+own pane included. It ends a master that still runs, so use it only on one
+that is dead or unusable. The successor opens with the master's seed and the
+last handoff the seat holds, which can be older than the session that died. A
+seat that reads `launching` is refused, because a start is under way.
+
+## Taking over a seat by hand
+
+Only when the command above cannot start the successor. Open the session in
+the seat's pane with its quick variables set (`AGENTIHOOKS_QUICK_SWARM`,
+`AGENTIHOOKS_QUICK_SEAT`, `AGENTIHOOKS_QUICK_DIR`), or reopen the last one with
+the `resume` command of `agentihooks quick status`. Then have that session do
+this, in this order, which is the one the first read hook accepts:
+
+1. Run `agentihooks seat brief`, alone. It prints the culture, the handoff and
+   the newest learned notes.
+2. Read the learned notes the brief left out, with the command it names.
+3. Run `agentihooks quick relaunch <seat> --folder <folder> --adopt`. It
+   records this session as the seat's occupant. Until then a seat that reads
+   `handoff` ends the session at its next stop.
+4. Load the `quick-swarm-master` skill when the seat is the master.
 
 ## Enforcing the merge request discipline
 

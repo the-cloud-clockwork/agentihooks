@@ -51,6 +51,7 @@ def _recycle_isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(recycle, "HANDOFF_MARGIN", 50)
     monkeypatch.setattr(recycle, "used_tokens", lambda session_id: None)
     monkeypatch.setattr(recycle, "codex_context", lambda session_id: None)
+    monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
 
 
 def _home(tmp_path: Path) -> dict[str, str]:
