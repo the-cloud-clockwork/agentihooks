@@ -318,8 +318,8 @@ def on_session_start(payload: dict) -> None:
         from hooks.lifecycle.deps_kick import kick as deps_kick
         from hooks.lifecycle.start_kicks import kick as start_kicks
 
-        start_kicks()
         deps_kick()
+        start_kicks()
     except Exception as e:
         log("start kicks failed", {"error": str(e)})
     _herdr_resume(payload)
