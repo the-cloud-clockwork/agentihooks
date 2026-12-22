@@ -1,4 +1,5 @@
 import ast
+import fnmatch
 import importlib.metadata
 import json
 import os
@@ -162,3 +163,105 @@ def test_the_swarm_image_carries_gh_behind_the_app_token_wrapper_for_hub_pull_po
     assert "!deploy/worker/gh" in (root / ".dockerignore").read_text().splitlines()
     wrapper = (root / "deploy/worker/gh").read_text()
     assert "scripts.github_app_cli exec /usr/bin/gh" in wrapper
+
+
+ABSENT_FROM_THE_IMAGE = {
+    "docker/swarm-node/layout.json": "its loader falls back to /opt/swarm-node/layout.json",
+    "feature-map.json": "its reader checks no feature without the file",
+    "pyproject.toml": "only a workstation install reads it",
+}
+
+
+def _imported(tree: ast.Module, module: str, package: str) -> set[str]:
+    """Return every hooks and scripts module a module names in any import, its own parents included."""
+    names = {".".join(module.split(".")[:depth]) for depth in range(1, module.count(".") + 1)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            parts = package.split(".")[: len(package.split(".")) - node.level + 1] if node.level else []
+            base = ".".join(parts + ([node.module] if node.module else []))
+            names |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
+    return {name for name in names if name.split(".")[0] in {"hooks", "scripts"}}
+
+
+def _constant_path(node: ast.expr, source: Path, names: dict[str, Path | str]) -> Path | str | None:
+    """Return the path or text an expression builds from __file__ and constants, None for any other expression."""
+    match node:
+        case ast.Constant(value=str(text)):
+            return text
+        case ast.Name(id="__file__"):
+            return source
+        case ast.Name(id=name):
+            return names.get(name)
+        case ast.Call(func=ast.Name(id="Path"), args=[inner]):
+            return _constant_path(inner, source, names)
+        case ast.Call(func=ast.Attribute(value=inner, attr="resolve")):
+            return _constant_path(inner, source, names)
+        case ast.Attribute(value=inner, attr="parent"):
+            found = _constant_path(inner, source, names)
+            return found.parent if isinstance(found, Path) else None
+        case ast.Subscript(value=ast.Attribute(value=inner, attr="parents"), slice=ast.Constant(value=int(depth))):
+            found = _constant_path(inner, source, names)
+            return found.parents[depth] if isinstance(found, Path) else None
+        case ast.BinOp(left=left, op=ast.Div(), right=right):
+            start, end = _constant_path(left, source, names), _constant_path(right, source, names)
+            return start / end if isinstance(start, Path) and end is not None else None
+        case _:
+            return None
+
+
+def _unpackaged_files(root: Path, tree: ast.Module, source: Path) -> set[str]:
+    """Return the repository files and folders outside the wheel's packages that a module names by a fixed path."""
+    names: dict[str, Path | str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            found = _constant_path(node.value, source, names)
+            if found is not None:
+                names[node.targets[0].id] = found
+    built = {_constant_path(node, source, names) for node in ast.walk(tree) if isinstance(node, ast.BinOp)}
+    paths = {path for path in built if isinstance(path, Path) and path.is_relative_to(root) and path.exists()}
+    whole = {path for path in paths if not any(path in other.parents for other in paths)}
+    relative = {path.relative_to(root) for path in whole - {root}}
+    return {
+        path.as_posix()
+        for path in relative
+        if path.parts[0] not in {"hooks", "scripts", "profiles"} and not path.parts[0].startswith(".")
+    }
+
+
+def _image_files(root: Path, entry_points: list[str]) -> set[str]:
+    """Return every unpackaged file the entry points and all they import, lazily too, name by a fixed path."""
+    seen: set[str] = set()
+    found: set[str] = set()
+    pending = set(entry_points)
+    while pending:
+        module = pending.pop()
+        source = _module_file(root, module)
+        if module in seen or source is None:
+            continue
+        seen.add(module)
+        tree = ast.parse(source.read_text())
+        pending |= _imported(tree, module, module if source.name == "__init__.py" else module.rpartition(".")[0])
+        found |= _unpackaged_files(root, tree, source)
+    return found
+
+
+@pytest.mark.skipif("MUTANT_UNDER_TEST" in os.environ, reason="the mutated copy names other paths")
+def test_the_swarm_image_copies_every_repository_file_its_modules_read() -> None:
+    root = Path(__file__).resolve().parents[1]
+    site = "/opt/venv/lib/python3.12/site-packages/"
+    final = (root / "Dockerfile").read_text().rpartition("\nFROM ")[2]
+    copies = [line.split()[-2:] for line in final.splitlines() if line.startswith("COPY ") and "--from=" not in line]
+    copied = {source.rstrip("/") for source, target in copies if target == site + source}
+    ignored = (root / ".dockerignore").read_text().splitlines()
+    sent = [line[1:].rstrip("/") for line in ignored if line.startswith("!")]
+    hub = sorted(f"scripts.hub.{source.stem}" for source in (root / "scripts/hub").glob("*.py"))
+
+    read = _image_files(root, ["scripts.swarm_ledger", "scripts.swarm.controller", *hub])
+
+    assert {"media/agentihooks-logo.png", "docs/swarm-v2/schemas", "observability/swarm-v2.json"} <= read
+    assert set(ABSENT_FROM_THE_IMAGE) <= read
+    needed = read - set(ABSENT_FROM_THE_IMAGE)
+    assert {path for path in needed if not {path, *map(str, Path(path).parents)} & copied} == set()
+    assert {path for path in needed if not any(fnmatch.fnmatch(path, line) for line in sent)} == set()
