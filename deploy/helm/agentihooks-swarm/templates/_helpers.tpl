@@ -127,6 +127,10 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ .Values.hive.id | default (include "swarm.fullname" .) | quote }}
 - name: AGENTIHOOKS_STATE_BUS_BUCKETS
   value: {{ include "swarm.stateBusBuckets" . | quote }}
+{{- with .Values.hiveWriteBoth }}
+- name: AGENTIHOOKS_HIVE_WRITE_BOTH
+  value: {{ . | quote }}
+{{- end }}
 {{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}

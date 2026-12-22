@@ -113,6 +113,10 @@ spec:
           env:
             - name: AGENTIHOOKS_STATE_BUS_BUCKETS
               value: {{ include "swarm.stateBusBuckets" . | quote }}
+            {{- with .Values.hiveWriteBoth }}
+            - name: AGENTIHOOKS_HIVE_WRITE_BOTH
+              value: {{ . | quote }}
+            {{- end }}
             - name: AGENTIHOOKS_SWARM_REDIS_URL
               valueFrom:
                 secretKeyRef:

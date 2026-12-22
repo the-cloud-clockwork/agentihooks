@@ -5,11 +5,13 @@ On Redis each hive's record gets its own store, so a member's ACL user is grante
 
 import json
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
 from scripts.events.redis_state import RedisStateStore
+from scripts.hive import both_stores
 from scripts.swarm.keyspace import ROOT
 
 RECORDS = "hives"
@@ -32,12 +34,24 @@ def _bus(bucket: str) -> StateStore:
     return _OPENED[bucket]
 
 
+def _copy(bucket: str) -> StateStore:
+    if bucket not in _OPENED:
+        _OPENED[bucket] = both_stores.open_copy(bucket)
+    return _OPENED[bucket]
+
+
+def _chosen(bucket: str, held: RedisStateStore) -> StateStore:
+    if bucket in both_stores.buckets():
+        return both_stores.BothStores(bucket, held, partial(_copy, bucket), not on_redis(bucket))
+    return held if on_redis(bucket) else _bus(bucket)
+
+
 def records(client: Any, hive_id: str) -> StateStore:
-    return RedisStateStore(client, f"hive-{hive_id}") if on_redis() else _bus(RECORDS)
+    return _chosen(RECORDS, RedisStateStore(client, f"hive-{hive_id}"))
 
 
 def credentials(client, prefix: str) -> StateStore:
-    return RedisStateStore(client, "credentials", prefix) if on_redis(CREDENTIALS) else _bus(CREDENTIALS)
+    return _chosen(CREDENTIALS, RedisStateStore(client, "credentials", prefix))
 
 
 def read(store: StateStore, key: str, legacy: Callable[[], object] = lambda: None) -> Any:
@@ -49,8 +63,9 @@ def read(store: StateStore, key: str, legacy: Callable[[], object] = lambda: Non
 
 def amend(store: StateStore, key: str, change: Callable, legacy: Callable[[], object] = lambda: None):
     """Writes change(current) at the revision it read, retrying on a race; KEEP writes nothing, None removes."""
+    held = both_stores.authority(store)
     for _ in range(TRIES):
-        entry = store.get(key)
+        entry = held.get(key)
         if entry is None:
             current = legacy()
         else:
@@ -87,5 +102,5 @@ def indexed(client: Any, hive_id: str, present: bool) -> None:
         return KEEP if wanted == ids and current is not None else sorted(wanted)
 
     amend(records(client, INDEX), INDEX, change, _legacy_index(client))
-    if on_redis():
+    if on_redis() or RECORDS in both_stores.buckets():
         (client.sadd if present else client.srem)(LEGACY_INDEX, hive_id)
