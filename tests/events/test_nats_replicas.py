@@ -755,64 +755,78 @@ def test_measure_the_highest_memory_while_one_large_stream_is_copied(
         warnings.warn(f"COPIES peak {case} | " + " | ".join(lines), stacklevel=1)
 
 
-@pytest.mark.timeout(400)
+@pytest.mark.timeout(500)
 @pytest.mark.parametrize("survivor", [0, 1, 2])
 @pytest.mark.parametrize("round_", [1, 2])
-def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int, round_: int) -> None:
+@pytest.mark.parametrize("together", [True, False], ids=["bothdead", "rolling"])
+def test_measure_two_servers_back_on_empty_disks(tmp_path: Path, survivor: int, round_: int, together: bool) -> None:
     lines: list[str] = []
-    names = [f"KEPT{index}" for index in range(8)]
-    each = 2000
-
-    async def counted(url: str) -> dict[str, int | str]:
-        client = await nats_py.connect(url, connect_timeout=3, max_reconnect_attempts=1)
-        found: dict[str, int | str] = {}
-        for name in names:
-            info = await _raw(client, name)
-            found[name] = info["state"]["messages"] if "state" in info else str(info.get("error", "no answer"))
-        await client.close()
-        return found
-
-    async def filled(url: str) -> None:
-        client = await nats_py.connect(url)
-        js = client.jetstream(timeout=10)
-        for name in names:
-            await js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=COUNT)
-            for number in range(each):
-                await client.publish(f"{name}.{number}", b"x" * 200)
-            await client.flush()
-            await _until_current(client, name)
-        await client.close()
-
-    async def whole(url: str) -> None:
-        client = await nats_py.connect(url)
-        js = client.jetstream(timeout=10)
-        for name in names:
-            await _until_current(client, name)
-            assert len(await _payloads(js, name)) == each, name
-        await client.close()
-
-    def started(number: int) -> subprocess.Popen[bytes]:
-        config = str(tmp_path / f"server-{number}.conf")
-        return subprocess.Popen(
-            [nats_server.binary(), "-c", config], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-
     back: list[subprocess.Popen[bytes]] = []
+    gone = [number for number in range(COUNT) if number != survivor]
     try:
         with nats_server.cluster(tmp_path) as urls:
-            asyncio.run(filled(urls[0]))
-            lines.append(f"before {asyncio.run(counted(urls[survivor]))}")
-            gone = [number for number in range(COUNT) if number != survivor]
-            pids = _pids(tmp_path)
-            _lost(tmp_path, [pids[urls[number]] for number in gone], gone)
-            lines.append(f"one left {asyncio.run(counted(urls[survivor]))}")
-            for number in gone:
-                back.append(started(number))
-                time.sleep(25)
-                lines.append(f"server {number} back empty, 25 s later {asyncio.run(counted(urls[survivor]))}")
-            asyncio.run(whole(urls[survivor]))
+            asyncio.run(_kept(urls[0]))
+            pids = [_pids(tmp_path)[urls[number]] for number in gone]
+            if together:
+                _lost(tmp_path, pids, gone)
+            for number, pid in zip(gone, pids, strict=True):
+                if not together:
+                    _lost(tmp_path, [pid], [number])
+                config = str(tmp_path / f"server-{number}.conf")
+                back.append(
+                    subprocess.Popen(
+                        [nats_server.binary(), "-c", config], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    )
+                )
+                lines.append(asyncio.run(_joined(urls[survivor], number)))
+            asyncio.run(_whole(urls[survivor]))
             lines.append("all three current, every message read back")
     finally:
         for process in back:
             process.kill()
-        warnings.warn(f"COPIES two lost survivor={survivor} | " + " | ".join(lines), stacklevel=1)
+        warnings.warn(f"COPIES two lost {together=} {survivor=} | " + " | ".join(lines), stacklevel=1)
+
+
+KEPT = [f"KEPT{index}" for index in range(12)]
+EACH = 2000
+
+
+async def _kept(url: str) -> None:
+    client = await nats_py.connect(url)
+    js = client.jetstream(timeout=10)
+    for name in KEPT:
+        await js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=COUNT)
+        for number in range(EACH - 1):
+            await client.publish(f"{name}.{number}", b"x" * 200)
+        await js.publish(f"{name}.last", b"x")
+        await _until_current(client, name)
+    await client.close()
+
+
+async def _joined(url: str, number: int) -> str:
+    client = await nats_py.connect(url)
+    began, slow, wrong = time.monotonic(), [], []
+    for name in KEPT:
+        while True:
+            info = await _raw(client, name)
+            peers = (info.get("cluster") or {}).get("replicas") or []
+            mine = next((one for one in peers if one["name"] == f"{nats_server.CLUSTER}-{number}"), {})
+            if mine.get("current") and not mine.get("offline") and not mine.get("lag"):
+                break
+            if time.monotonic() - began > 60:
+                slow.append((name, info.get("cluster"), info.get("error")))
+                break
+            await asyncio.sleep(0.1)
+        if info.get("state", {}).get("messages") != EACH:
+            wrong.append((name, info.get("state", {}).get("messages"), info.get("cluster")))
+    await client.close()
+    return f"server {number} joined after {time.monotonic() - began:.1f} s, not current {slow}, wrong count {wrong}"
+
+
+async def _whole(url: str) -> None:
+    client = await nats_py.connect(url)
+    js = client.jetstream(timeout=10)
+    for name in KEPT:
+        await _until_current(client, name, 30)
+        assert len(await _payloads(js, name)) == EACH, name
+    await client.close()
