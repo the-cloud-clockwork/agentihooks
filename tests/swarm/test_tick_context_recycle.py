@@ -68,16 +68,21 @@ def test_tick_pins_an_already_known_conversation_without_a_prior_hook(store, mon
 
 
 @pytest.mark.parametrize("compact_limit", [0, 700])
-def test_tick_pin_retains_the_swarm_limit_and_an_existing_session_pin(store, monkeypatch, compact_limit):
+def test_the_tick_pin_follows_the_limit_of_the_swarm_while_the_session_runs(store, monkeypatch, compact_limit):
+    monkeypatch.setattr("scripts.tick.engine.resting", lambda ordered, cadence: frozenset())
     runtime = FakeRuntime()
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}])
     store.update("sw", compact_limit=compact_limit)
     runtime.conversation_ids = {"w1:p1": "bound"}
     seated(store, ledger, runtime)
     tick_module.tick("sw", store, ledger, runtime, 1000)
-    monkeypatch.setattr(context_recycle, "used_tokens", lambda session_id: 650_000)
-    expected = None if compact_limit else 650_000
-    assert context_recycle.unmarked_overrun("bound", 900) == expected
-    store.update("sw", compact_limit=900)
+    monkeypatch.setattr(context_recycle, "used_tokens", lambda session_id: 660_000)
+    blocked = "BLOCKED" in (context_recycle.gate("Bash", {"command": "git commit"}, "bound", {}) or "")
+    assert blocked is (compact_limit == 0)
+    assert context_recycle.unmarked_overrun("bound", 600) == (None if compact_limit else 660_000)
+    store.update("sw", compact_limit=500)
     tick_module.tick("sw", store, ledger, runtime, 2000)
-    assert context_recycle.unmarked_overrun("bound", 900) == expected
+    assert "550k limit" in (context_recycle.gate("Bash", {"command": "git commit"}, "bound", {}) or "")
+    store.update("sw", compact_limit=900)
+    tick_module.tick("sw", store, ledger, runtime, 3000)
+    assert context_recycle.gate("Bash", {"command": "git commit"}, "bound", {}) is None

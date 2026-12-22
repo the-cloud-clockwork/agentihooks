@@ -99,7 +99,7 @@ def _used(session_id: str) -> int | None:
 def _overrun(session_id: str, environ) -> tuple[str, int] | None:
     slug = _swarm_of(os.environ if environ is None else environ, session_id)
     used = _used(session_id) if slug and session_id else None
-    if used is None or used < _gate_limit() * 1000 or keep_going.held(session_id):
+    if used is None or used < _gate_limit(_limit(session_id)) * 1000 or keep_going.held(session_id):
         return None
     return slug, used
 
@@ -133,13 +133,41 @@ def _pinned_swarm(session_id: str) -> dict:
         return {}
 
 
-def pin_swarm(session_id: str, slug: str, compact_limit: int | None = None) -> None:
+def _write_pin(session_id: str, slug: str, limit: int) -> None:
     pin = _marker(session_id, "swarm")
-    if not pin.exists():
-        pin.parent.mkdir(parents=True, exist_ok=True)
-        pin.write_text(
-            json.dumps({"swarm": slug, "compact_limit": COMPACT_LIMIT if compact_limit is None else compact_limit})
-        )
+    pin.parent.mkdir(parents=True, exist_ok=True)
+    temporary = pin.with_name(f".{pin.name}.{os.getpid()}.tmp")
+    temporary.write_text(json.dumps({"swarm": slug, "compact_limit": limit}))
+    os.replace(temporary, pin)
+
+
+def pin_swarm(session_id: str, slug: str) -> None:
+    if not _marker(session_id, "swarm").exists():
+        _write_pin(session_id, slug, COMPACT_LIMIT)
+
+
+def follow_limit(session_id: str, slug: str, configured: int) -> None:
+    """Pin the limit the session's swarm is set to, 0 where it has none and the computer's own holds. A changed limit
+    forgets the directives told under the old one, so the session is told again at the new."""
+    pinned = _pinned_swarm(session_id)
+    if pinned.get("compact_limit") == configured:
+        return
+    before = _limit(session_id)
+    _write_pin(session_id, pinned.get("swarm") or slug, configured)
+    if _limit(session_id) != before:
+        for stage in ("prepare", "recycle"):
+            _marker(session_id, stage).unlink(missing_ok=True)
+
+
+def pinned_slug(environ: Mapping[str, str], session_id: str) -> str:
+    """The swarm this session is pinned to, pinning it first when its environment names one; empty when it has none."""
+    if not session_id or not _swarm_of(environ, session_id):
+        return ""
+    return _pinned_swarm(session_id).get("swarm", "")
+
+
+def _limit(session_id: str) -> int:
+    return _pinned_swarm(session_id).get("compact_limit") or COMPACT_LIMIT
 
 
 def over_limit(session_id: str, environ=None) -> str | None:
@@ -162,9 +190,10 @@ def directive(
     slug = _swarm_of(env, session_id)
     found = None if slug else _quick(env)
     used = _used(session_id) if (slug or found) and session_id else None
-    if used is None or used < COMPACT_LIMIT * 1000:
+    limit = _limit(session_id)
+    if used is None or used < limit * 1000:
         return None
-    hard = used >= _gate_limit() * 1000
+    hard = used >= _gate_limit(limit) * 1000
     marker = _marker(session_id, "recycle" if hard else "prepare")
     if marker.exists():
         return None
@@ -172,11 +201,11 @@ def directive(
     marker.touch()
     instructions = _quick_instructions(found) if found else _instructions(env).format(slug=slug)
     if hard:
-        return _HEAD.format(used=used // 1000, limit=_gate_limit()) + instructions
+        return _HEAD.format(used=used // 1000, limit=_gate_limit(limit)) + instructions
     deadline = (now or datetime.now(timezone.utc)) + timedelta(minutes=25)
     return (
         f"HANDOFF PREPARATION — this session holds {used // 1000}k tokens. Write your handoff now. "
-        f"Deadline: {deadline:%Y-%m-%d %H:%M UTC}, or before the {_gate_limit()}k hard gate, whichever comes first. "
+        f"Deadline: {deadline:%Y-%m-%d %H:%M UTC}, or before the {_gate_limit(limit)}k hard gate, whichever comes first. "
         + instructions
     )
 
@@ -228,7 +257,7 @@ def _quick_instructions(found: Member) -> str:
 
 def unmarked_overrun(session_id: str, compact_limit: int) -> int | None:
     used = _used(session_id)
-    limit = _pinned_swarm(session_id).get("compact_limit", compact_limit)
+    limit = _pinned_swarm(session_id).get("compact_limit") or compact_limit
     if used is None or used < _gate_limit(limit) * 1000 or keep_going.held(session_id):
         return None
     return None if any(_marker(session_id, stage).exists() for stage in ("prepare", "recycle")) else used
@@ -326,7 +355,7 @@ def gate(
     if tool_name == "Bash" and _allowed_command(command, slug, expert):
         return _handoff_refusal(command, slug, env)
     told = _HEAD + _EXPERT_INSTRUCTIONS + _EXPERT_ALLOWED if expert else _DIRECTIVE + _ALLOWED
-    return "BLOCKED: " + told.format(used=used // 1000, limit=_gate_limit(), slug=slug)
+    return "BLOCKED: " + told.format(used=used // 1000, limit=_gate_limit(_limit(session_id)), slug=slug)
 
 
 def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str]) -> str | None:

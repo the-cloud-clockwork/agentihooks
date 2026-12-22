@@ -613,7 +613,7 @@ def _conversations(slug: str, store: Any, runtime: Any) -> None:
             return
         current = found.get(pane, "")
         if current:
-            tick.context_recycle.pin_swarm(current, slug, store.config(slug).compact_limit or None)
+            tick.context_recycle.follow_limit(current, slug, store.config(slug).compact_limit)
         if current and current != agent.conversation_id:
             store.put_agent(slug, tick.replace(agent, conversation_id=current))
             store.names.note(agent.name, session_id=current)
