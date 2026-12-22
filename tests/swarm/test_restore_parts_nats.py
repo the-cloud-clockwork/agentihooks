@@ -173,21 +173,26 @@ def test_a_snapshot_that_cannot_be_written_whole_changes_nothing(
     assert everything(records.redis) == {}
 
 
-@pytest.mark.feature("swarm-restore-in-parts")
-def test_a_large_fencing_document_is_replaced_in_pages(records: RedisStore, saved: Saved) -> None:
-    state = saved[0]
-    fencing.migrate_records(records, "sw", writers_upgraded=True)
+def enlarge(store: RedisStore, count: int = 1_100) -> dict[str, Any]:
+    """Keeps the swarm's fencing as single records and gives it count executions and one fence."""
+    fencing.migrate_records(store, "sw", writers_upgraded=True)
     rows = {
         f"e{n}": {"execution_id": f"e{n}", "name": f"n{n}", "seat": f"s{n}", "generation": n, "state": "ended"}
-        for n in range(1_100)
+        for n in range(count)
     }
 
     def add(doc: dict[str, Any]) -> None:
         doc["executions"].update(rows)
         doc["fences"]["old"] = 1
 
-    fencing.write(records, "sw", add)
-    kept = dict(list(rows.items())[:450])
+    fencing.write(store, "sw", add)
+    return rows
+
+
+@pytest.mark.feature("swarm-restore-in-parts")
+def test_a_large_fencing_document_is_replaced_in_pages(records: RedisStore, saved: Saved) -> None:
+    state = saved[0]
+    kept = dict(list(enlarge(records).items())[:450])
     state["fencing"] = {**state["fencing"], "executions": kept, "fences": {"new": 2}, "epoch": 9}
     records.restore("sw", state)
     found = fencing.read(records, "sw")
@@ -195,3 +200,32 @@ def test_a_large_fencing_document_is_replaced_in_pages(records: RedisStore, save
     assert set(fencing.records(records, "sw").sections("sw", (fencing.BY_NAME,))[fencing.BY_NAME]) == {
         f"n{n}" for n in range(450)
     }
+
+
+@pytest.mark.feature("swarm-restore-in-parts")
+def test_a_fenced_row_changed_between_two_pages_is_replaced_all_the_same(records: RedisStore) -> None:
+    rows, pages = enlarge(records), list[int]()
+
+    def between() -> None:
+        pages.append(1)
+        if len(pages) == 2:
+            fencing.write(records, "sw", lambda doc: doc["fences"].update(old=2))
+
+    fencing.replace(records, "sw", {"executions": {"e1": rows["e1"]}, "fences": {}, "epoch": 9}, between)
+    found = fencing.read(records, "sw")
+    assert (found["executions"], found["fences"], found["epoch"]) == ({"e1": rows["e1"]}, {}, 9)
+
+
+@pytest.mark.feature("swarm-restore-in-parts")
+def test_a_fenced_row_that_changes_before_every_page_ends_the_restore(records: RedisStore) -> None:
+    enlarge(records, 2)
+    pages: list[int] = []
+
+    def between() -> None:
+        pages.append(1)
+        fencing.write(records, "sw", lambda doc: doc["fences"].update(old=len(pages) + 1))
+
+    with pytest.raises(SwarmError, match="the swarm fencing state kept changing"):
+        fencing.replace(records, "sw", {"executions": {}, "fences": {}}, between)
+    assert len(pages) == fencing.ATTEMPTS
+    assert fencing.read(records, "sw")["fences"] == {"old": fencing.ATTEMPTS + 1}
