@@ -450,7 +450,7 @@ def retire(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[
     for each in bus_revocations.begin(redis, member_id, name, signer is not None):
         try:
             done.append(_confirmed(redis, signer, each))
-        except (auth.HiveError, *both_stores.failures()) as error:
+        except (auth.HiveError, *state.unavailable(), *both_stores.failures()) as error:
             problems.append(
                 f"the NATS credential of {each} may still work ({str(error) or type(error).__name__}); "
                 f"agentihooks hive revoke {each} ends it"
