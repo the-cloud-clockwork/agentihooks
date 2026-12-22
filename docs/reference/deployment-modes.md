@@ -393,14 +393,45 @@ for `root`. A signer that is not an OpenBao hub record prints no unlist line.
 A refusal prints `hive revoke refused: <message>` and exits 1. `no OpenBao client to unlist root from <path>`
 means `OPENBAO_URL` or `OPENBAO_TOKEN` is unset, and nothing has changed yet. Step 2 records the revocation in
 Redis before it pushes the account, so a failed push leaves `root` unlisted, the revocation recorded and both files
-in place. The push fails with `hive revoke refused: NATS refused the account update (<description>)`, or with a
-`TimeoutError` traceback when NATS does not answer within 10 seconds. Run `agentihooks hive revoke root` again once
-NATS answers.
+in place. The push fails with `hive revoke refused: NATS refused the account update (<description>)`, with
+`the account update is not confirmed by every NATS server within 10 s; missing: <servers>` when a server did not
+confirm, or with a `TimeoutError` traceback when NATS takes no connection within 10 seconds. Run
+`agentihooks hive revoke root` again once every server answers. [An account update waits for every
+server](#an-account-update-waits-for-every-server) says how it finds them.
 
 The command does not restart the hive service. After the next restart the hive reads its bus settings from its
 other env files only; when they set none, it runs on the memory bus and its lane spokes refuse, as above. Run
 `agentihooks hive root-bus` again to give the root hive a new credential; its connect check proves the hub
 accepts it.
+
+#### An account update waits for every server
+
+`hive revoke` and `hive end-logins` push the updated account to NATS. Every server of a NATS cluster takes an account
+update for itself, so the push asks the servers who they are, waits until each has confirmed and sends the update
+again to reach the ones that have not. A single server confirms at once.
+
+A server that is down counts as missing: the command fails after 10 seconds and names it. The servers that confirmed
+apply the update already and the revocation stays recorded in Redis, so the same command finishes the work once the
+server is back.
+
+#### End a member's earlier bus logins
+
+`agentihooks hive end-logins <member> --until <unixtime>` ends every bus login of the member that was signed up to that
+second, without retiring it. The member, its Redis user and every login signed later keep working. The time is
+required, so note it before the member gets its new login:
+
+```bash
+until=$(date +%s)
+# on the member, once the second is over: agentihooks hive refresh
+agentihooks hive end-logins <member> --until "$until"
+```
+
+```text
+ended the NATS logins of 0123456789abcdef signed up to 1791744000
+```
+
+It refuses a time in the future, a time before the one already recorded for the member, and a member nobody knows. A
+later `hive revoke` still ends every login of the member for good.
 
 #### Limits
 

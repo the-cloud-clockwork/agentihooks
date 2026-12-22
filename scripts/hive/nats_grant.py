@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,7 +12,7 @@ from scripts import openbao_kv
 from scripts.events import config, nkey, record_names, scope, state, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
-from scripts.hive import auth, both_stores, buckets, bus_revocations, stop_names
+from scripts.hive import account_push, auth, both_stores, buckets, bus_revocations, stop_names
 from scripts.hub import slots
 
 if TYPE_CHECKING:
@@ -26,7 +26,6 @@ ACCOUNT_NAME = "SWARM"
 REVOKED = bus_revocations.REVOKED
 PUSHING = f"{auth.PREFIX}:nats-account-push"
 FOR_GOOD = 253402300799
-CLAIMS_UPDATE = "$SYS.REQ.CLAIMS.UPDATE"
 PUSH_TIMEOUT_S = 10
 PUSH_LOCK_S = 60
 UNSCOPED_RECORD = (
@@ -422,27 +421,14 @@ def account_jwt(operator: nkey.KeyPair, account: nkey.KeyPair, revocations: Mapp
 
 
 def push(signer: Signer, jwt: str) -> None:
-    import nats as nats_client
+    """Send one account update and return once every NATS server confirmed it."""
+    asyncio.run(account_push.send(signer.url, signer.system_credentials, jwt, PUSH_TIMEOUT_S))
 
-    from scripts.events.nats import auth_options
 
-    async def send() -> dict:
-        async with asyncio.timeout(PUSH_TIMEOUT_S):
-            nc = await nats_client.connect(
-                signer.url,
-                allow_reconnect=False,
-                connect_timeout=PUSH_TIMEOUT_S,
-                **auth_options(signer.system_credentials),
-            )
-            try:
-                reply = await nc.request(CLAIMS_UPDATE, jwt.encode(), timeout=PUSH_TIMEOUT_S)
-            finally:
-                await nc.close()
-            return json.loads(reply.data)
-
-    answer = asyncio.run(send())
-    if "error" in answer:
-        raise auth.HiveError(f"NATS refused the account update ({answer['error'].get('description')})")
+def push_all(signer: Signer, jwts: Iterable[str]) -> None:
+    """Send account updates in their order, each one confirmed by every server before the next is sent."""
+    for jwt in jwts:
+        push(signer, jwt)
 
 
 def revoked(redis: "Redis") -> dict[str, int]:
@@ -456,16 +442,38 @@ def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
     One push at a time: a push carries every revocation read before it, and an older one landing last would drop some."""
     with redis.lock(PUSHING, timeout=PUSH_LOCK_S, blocking_timeout=PUSH_LOCK_S):
         since = int(time.time()) if bus_revocations.reused(member_id) else FOR_GOOD
-        redis.hset(REVOKED, member_user(signer, member_id).public, since)
-        jwt = account_jwt(signer.operator, signer.account, revoked(redis))
-        issuer = nkey.claims(jwt)["iss"]
-        if issuer != signer.trusted_operator:
-            raise auth.HiveError(
-                f"refusing to push an account update issued by {issuer}, "
-                f"which is not the trusted operator {signer.trusted_operator}"
-            )
-        push(signer, jwt)
+        _end(redis, signer, member_id, since)
     return f"revoked the NATS credential of {member_id}"
+
+
+def _end(redis: "Redis", signer: Signer, member_id: str, since: int) -> None:
+    """Record that every credential of a member signed up to since is over, and push the account that says so."""
+    redis.hset(REVOKED, member_user(signer, member_id).public, since)
+    jwt = account_jwt(signer.operator, signer.account, revoked(redis))
+    issuer = nkey.claims(jwt)["iss"]
+    if issuer != signer.trusted_operator:
+        raise auth.HiveError(
+            f"refusing to push an account update issued by {issuer}, "
+            f"which is not the trusted operator {signer.trusted_operator}"
+        )
+    push(signer, jwt)
+
+
+def end_logins(redis: "Redis", signer: Signer | None, member_id: str, until: int) -> str:
+    """End every bus login of a member signed up to until, a unix time, and leave the member, its Redis user and every
+    later login alone. The same time may be sent again, to finish a push some server missed."""
+    if signer is None:
+        raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
+    if until > time.time():
+        raise auth.HiveError(f"{until} is in the future, so it would end logins that are not signed yet")
+    if not bus_revocations.reused(member_id) and auth.recorded_name(redis, member_id) is None:
+        raise auth.NoMember(f"no hive member {member_id}")
+    with redis.lock(PUSHING, timeout=PUSH_LOCK_S, blocking_timeout=PUSH_LOCK_S):
+        held = revoked(redis).get(member_user(signer, member_id).public, 0)
+        if until < held:
+            raise auth.HiveError(f"the logins of {member_id} signed up to {held} are ended already, later than {until}")
+        _end(redis, signer, member_id, until)
+    return f"ended the NATS logins of {member_id} signed up to {until}"
 
 
 def _confirmed(redis: "Redis", signer: Signer | None, member_id: str) -> str:
