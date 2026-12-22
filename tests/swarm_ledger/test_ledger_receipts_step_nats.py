@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_v2.hosted_ledger import RECEIPT_TTL, keep_receipts
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened
 
@@ -37,6 +36,8 @@ def held(client: Any) -> dict[str, Any]:
 
 @pytest.mark.feature("ledger-receipts-on-records")
 def test_receipts_are_added_and_dropped_at_their_end(client: Any) -> None:
+    from scripts.swarm_v2.hosted_ledger import RECEIPT_TTL, keep_receipts
+
     keep_receipts(client, "receipts", NOW)
     assert not client.exists("receipts")
     keep_receipts(client, "receipts", NOW, "past", json.dumps({"expires_at": NOW}))
@@ -51,6 +52,8 @@ def test_receipts_are_added_and_dropped_at_their_end(client: Any) -> None:
 
 @pytest.mark.feature("ledger-receipts-on-records")
 def test_receipts_of_the_old_layout_are_carried_into_the_hash(client: Any) -> None:
+    from scripts.swarm_v2.hosted_ledger import RECEIPT_TTL, keep_receipts
+
     client.set(
         "receipts", json.dumps({"generation": 7, "operations": {"one": {"digest": "a"}, "two": {"digest": "b"}}})
     )
