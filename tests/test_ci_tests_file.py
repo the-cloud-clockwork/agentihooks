@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from scripts import ci_jobs, ci_lab_admission, ci_runner_trust, ci_tests_file
 
@@ -62,7 +61,7 @@ def test_an_edit_of_any_called_file_runs_the_commits_own_copy(commit: Commit, fi
     graded = commit({file: FILES[file] + "# edited\n"} if file else {})
     changed = [f"{FOLDER}/{file}"] if copy == "own" else []
     assert ci_tests_file.choose({"referenced_workflows": [{**DEV, "sha": dev}]}, graded) == (copy, changed)
-    assert ci_tests_file.main(["same", "--graded", graded, "--loaded", dev]) == (copy == "own")
+    assert ci_tests_file.differing(graded, dev) == changed
 
 
 def test_a_file_only_one_commit_calls_counts_as_changed(commit: Commit) -> None:
@@ -86,7 +85,7 @@ def test_choose_writes_the_copy_for_the_workflow(tmp_path: Path, monkeypatch: py
     output, run = tmp_path / "output", tmp_path / "run.json"
     run.write_text(json.dumps({"referenced_workflows": [{**DEV, "sha": "a" * 40}]}))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    assert ci_tests_file.main(["choose", "--graded", "a" * 40, "--run", str(run)]) == 0
+    assert ci_tests_file.main(["--graded", "a" * 40, "--run", str(run)]) == 0
     assert output.read_text() == "copy=dev\n"
 
 
@@ -96,17 +95,17 @@ def _policy() -> dict[str, Any]:
 
 def _split() -> dict[str, dict[Any, Any]]:
     needs: Job = {"needs": [ci_tests_file.ADMISSION], "runs-on": "${{ needs.lab-admission.outputs.standard }}"}
-    admission = {ci_tests_file.ADMISSION: dict(ci_tests_file.ADMISSION_CALL)}
+    admission = {ci_tests_file.ADMISSION: copy.deepcopy(ci_tests_file.ADMISSION_JOB)}
+    trigger = {"tests": {"uses": ci_tests_file.DEV_CALL}, "tests-own": {"uses": ci_tests_file.OWN_CALL}}
     smoke = {"uses": f"./{FOLDER}/smoke.yml"}
     return {
-        ci_tests_file.TRIGGER: {"name": "Tests", "on": "push", "jobs": ci_tests_file.trigger_jobs()},
+        ci_tests_file.TRIGGER: {"name": "Tests", "on": "push", "jobs": trigger},
         ci_tests_file.JOBS: {
             "name": "Tests jobs",
             "on": "workflow_call",
             "jobs": {**admission, "unit": {**needs, "steps": []}, "smoke": smoke},
         },
         "smoke.yml": {"on": "workflow_call", "jobs": {**admission, "run": {**needs, "steps": []}}},
-        "lab-admission.yml": {"on": "workflow_call", "jobs": {"decide": {"runs-on": "ubuntu-latest"}}},
     }
 
 
@@ -138,15 +137,7 @@ def _unneeded(split: dict[str, Any]) -> None:
 
 
 def _foreign(split: dict[str, Any]) -> None:
-    split["smoke.yml"]["jobs"]["lab-admission"] = {"uses": "outsider/repo/.github/workflows/lab-admission.yml@dev"}
-
-
-def _gate(split: dict[str, Any]) -> None:
-    split["test.yml"]["jobs"]["required"]["steps"] = [{"run": "true"}]
-
-
-def _choice(split: dict[str, Any]) -> None:
-    split["test.yml"]["jobs"]["tests"]["if"] = "true"
+    split["smoke.yml"]["jobs"]["lab-admission"]["steps"][0]["with"]["repository"] = "outsider/agentihooks"
 
 
 def _inherit(split: dict[str, Any]) -> None:
@@ -162,9 +153,7 @@ def _missing(split: dict[str, Any]) -> None:
     [
         (_input, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
         (_unneeded, "smoke.yml/run: a job takes its runner from its own file's admission output alone"),
-        (_foreign, "smoke.yml/lab-admission: the admission may only call lab-admission.yml"),
-        (_gate, "test.yml: the jobs that choose the copy and require its gate differ from the reviewed ones"),
-        (_choice, "test.yml: the jobs that choose the copy and require its gate differ from the reviewed ones"),
+        (_foreign, "smoke.yml/lab-admission: the admission job differs from the reviewed one"),
         (_inherit, "tests-jobs.yml/smoke: a called file gets the secrets it names, never all of them"),
         (_missing, "test.yml: the workflow calls tests-jobs.yml, which is missing"),
     ],
@@ -173,31 +162,6 @@ def test_a_wiring_the_view_would_hide_is_refused(edit: Callable[[dict[str, Any]]
     split = _split()
     edit(split)
     assert problem in ci_tests_file.problems(split)
-
-
-@pytest.mark.parametrize(
-    ("copy", "dev", "own", "green"),
-    [
-        ("dev", ("success", "success"), ("skipped", ""), True),
-        ("own", ("skipped", ""), ("success", "success"), True),
-        ("own", ("skipped", ""), ("failure", "success"), True),
-        ("dev", ("failure", "failure"), ("skipped", ""), False),
-        ("dev", ("cancelled", ""), ("skipped", ""), False),
-        ("dev", ("skipped", ""), ("skipped", ""), False),
-        ("own", ("success", "success"), ("skipped", ""), False),
-        ("own", ("success", "success"), ("success", "success"), False),
-        ("", ("skipped", ""), ("skipped", ""), False),
-        ("", ("success", "success"), ("skipped", ""), False),
-    ],
-)
-def test_the_required_check_passes_only_on_the_gate_of_the_chosen_copy(
-    copy: str, dev: tuple[str, str], own: tuple[str, str], green: bool
-) -> None:
-    [step] = ci_tests_file.trigger_jobs()["required"]["steps"]
-    env = {"COPY": copy, "DEV": dev[0], "DEV_GATE": dev[1], "OWN": own[0], "OWN_GATE": own[1]}
-    assert set(step["env"]) == set(env)
-    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
-    assert (done.returncode == 0) is green, done.stdout
 
 
 def _row(name: str, conclusion: str | None = "success") -> Job:
@@ -213,8 +177,8 @@ def _read(rows: list[Job], *called: dict[str, str]) -> list[tuple[str, str | Non
 CALLED = [
     _row("choose"),
     _row("tests", "skipped"),
-    _row("tests / lab-admission / decide"),
-    _row("tests / semgrep / lab-admission / decide"),
+    _row("tests / lab-admission"),
+    _row("tests / semgrep / lab-admission"),
     _row("tests / unit (3.12, 1)"),
     _row(f"tests / {GATE}"),
 ]
@@ -234,7 +198,7 @@ def test_a_red_gate_of_test_yml_stands_and_an_unfinished_one_does_not_hide_the_c
 
 
 def test_a_refused_admission_stays_listed() -> None:
-    assert ("lab-admission / decide", "failure") in _read([_row("tests / lab-admission / decide", "failure")], DEV)
+    assert ("lab-admission", "failure") in _read([_row("tests / lab-admission", "failure")], DEV)
 
 
 @pytest.mark.parametrize(
@@ -262,6 +226,11 @@ def test_a_carried_job_inside_the_called_file_reads_under_its_own_name() -> None
     assert _read(rows, DEV, executor) == [("smoke", "failure")]
 
 
+def test_reports_name_a_job_of_the_called_file_by_its_own_name() -> None:
+    assert ci_jobs.caller("tests / unit (3.12, 1)") == "unit (3.12, 1)"
+    assert ci_jobs.caller("tests / smoke / execute_job") == "smoke"
+
+
 def test_the_promotion_scripts_read_the_called_file_alike() -> None:
     cases = [
         [*CALLED, _row(GATE)],
@@ -281,29 +250,20 @@ def test_the_promotion_scripts_read_the_called_file_alike() -> None:
     assert json.loads(done.stdout) == [ci_jobs.logical(rows, lambda run=run: run) for run in runs for rows in cases]
 
 
-def test_the_admission_file_takes_no_input_or_secret_and_checks_what_the_run_loaded() -> None:
-    text = (ROOT / FOLDER / "lab-admission.yml").read_text()
-    workflow = yaml.safe_load(text)
-    called = workflow[True]["workflow_call"]
-    assert set(called) == {"outputs"}
-    assert "secrets" not in text
-    assert workflow["permissions"] == {"contents": "read"}
-    [job] = workflow["jobs"].values()
+def test_the_admission_job_reads_devs_policy_and_no_secret_or_input() -> None:
+    job = ci_tests_file.ADMISSION_JOB
     assert job["runs-on"] == "ubuntu-latest"
-    assert job["env"] == {"JOB_WORKFLOW_REF": "${{ job.workflow_ref }}", "LOADED": "${{ job.workflow_sha }}"}
-    policy, check, decide = job["steps"]
-    assert policy["with"]["ref"] == "dev"
-    assert check["if"] == f"github.repository == '{ci_lab_admission.REPOSITORY}'"
-    assert 'same --graded "$GITHUB_SHA" --loaded "$LOADED"' in check["run"]
-    assert decide["run"] == "python3 -m scripts.ci_lab_admission"
-    assert tuple(called["outputs"]) == ci_lab_admission.POOLS
-    for name, pool in called["outputs"].items():
-        assert pool["value"] == f"${{{{ jobs.decide.outputs.{name} }}}}"
-        assert job["outputs"][name] == f"${{{{ steps.admit.outputs.{name} }}}}"
+    assert "secrets" not in json.dumps(job) and "inputs" not in json.dumps(job)
+    policy, decide = job["steps"]
+    assert (policy["with"]["repository"], policy["with"]["ref"]) == (ci_tests_file.REPOSITORY, "dev")
+    checked = set(policy["with"]["sparse-checkout"].split())
+    assert checked >= {"/scripts/ci_lab_admission.py", "/scripts/ci_tests_file.py", f"/{ci_runner_trust.ACTORS}"}
+    assert decide["env"] == {"JOB_WORKFLOW_REF": "${{ job.workflow_ref }}", "LOADED": "${{ job.workflow_sha }}"}
 
 
 OPERATOR, APP, OTHER, QUEUE = "nestorcolt", "tcc-main-ci[bot]", "outsider", "github-merge-queue[bot]"
 OURS = ci_lab_admission.REPOSITORY
+CALLED_FILE = f"{OURS}/{FOLDER}/semgrep.yml@refs/heads/dev"
 
 
 @pytest.mark.parametrize(
@@ -325,9 +285,9 @@ OURS = ci_lab_admission.REPOSITORY
         ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": OTHER}, None, False),
         ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": QUEUE, "GITHUB_REF": "refs/heads/x"}, None, False),
         ({"GITHUB_ACTOR": QUEUE, "GITHUB_TRIGGERING_ACTOR": QUEUE, "GITHUB_EVENT_NAME": "merge_group"}, None, True),
-        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("heads/dev", "pull/7/merge")}, None, False),
-        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("heads/dev", "tags/dev")}, None, False),
-        ({"JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW.replace("the-cloud-clockwork", "outsider")}, None, False),
+        ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("heads/dev", "pull/7/merge")}, None, False),
+        ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("heads/dev", "tags/dev")}, None, False),
+        ({"JOB_WORKFLOW_REF": CALLED_FILE.replace("the-cloud-clockwork", "outsider")}, None, False),
         ({"JOB_WORKFLOW_REF": ""}, None, False),
     ],
 )
@@ -342,7 +302,9 @@ def test_only_the_protected_identities_on_devs_copy_reach_a_home_lab_runner(
         "GITHUB_TRIGGERING_ACTOR": OPERATOR,
         "GITHUB_REPOSITORY": OURS,
         "GITHUB_REF": "refs/heads/dev",
-        "JOB_WORKFLOW_REF": ci_lab_admission.WORKFLOW,
+        "GITHUB_SHA": "a" * 40,
+        "LOADED": "a" * 40,
+        "JOB_WORKFLOW_REF": CALLED_FILE,
         "GITHUB_EVENT_PATH": str(event),
         "GITHUB_OUTPUT": str(output),
         **changes,
@@ -356,3 +318,14 @@ def test_only_the_protected_identities_on_devs_copy_reach_a_home_lab_runner(
     assert output.read_text().splitlines() == [
         f"{pool}={label}" for pool, label in zip(ci_lab_admission.POOLS, labels, strict=True)
     ]
+
+
+def test_admission_fails_when_the_run_loaded_other_files_than_the_graded_commit_holds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ci_tests_file, "differing", lambda graded, loaded: [f"{graded[0]}{loaded[0]}.yml"])
+    for name, value in {"GITHUB_REPOSITORY": OURS, "GITHUB_SHA": "a" * 40, "LOADED": "d" * 40}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    assert ci_lab_admission.main() == 1
+    assert "ad.yml at the graded commit is not the file this run loaded" in capsys.readouterr().out

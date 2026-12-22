@@ -49,7 +49,7 @@ const callsTests = run => (run.referenced_workflows || []).some(row => {
   const found = TESTS.exec(row.path);
   return found && (found[1] !== 'dev' || row.ref === 'refs/heads/dev');
 });
-const admitted = job => job.conclusion === 'success' && ` / ${job.name}`.endsWith(' / lab-admission / decide');
+const admitted = job => job.conclusion === 'success' && ` / ${job.name}`.endsWith(' / lab-admission');
 
 function calledJobs(jobs) {
   const inner = new Map();
