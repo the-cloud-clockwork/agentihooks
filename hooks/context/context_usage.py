@@ -44,6 +44,14 @@ def used_tokens(session_id: str) -> int | None:
         return None
 
 
+def left_pct(session_id: str) -> float | None:
+    """The percent of the model's window still free, as the harness last reported it."""
+    try:
+        return 100 - float(json.loads(_snapshot_path(session_id).read_text(encoding="utf-8"))["used_pct"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def session_cost(session_id: str) -> float | None:
     if not session_id:
         return None

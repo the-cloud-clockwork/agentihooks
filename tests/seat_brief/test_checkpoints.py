@@ -1,12 +1,13 @@
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from scripts import seat_brief
 from scripts.seat_brief import sources
-from scripts.swarm import runtime
-from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm import checkpoints, runtime
+from scripts.swarm.store import AgentRecord, RedisStore, Unreachable
 
 
 @pytest.fixture
@@ -158,3 +159,83 @@ def test_every_older_checkpoint_past_three_is_named_by_the_left_out_line(home: P
     )
     assert found is not None
     assert int(found.group(1)) == 10 - text.count("operator ")
+
+
+ORDER = (
+    "I want the artifact to be build right now prioritising this artifact. Build end to end right now today in "
+    "dev.. I want that delivered in the next hour no prs just dev fuxking work"
+)
+PASTED = (
+    '<pasted_content id="1c3f">\n● System Directive: your quick swarm bug is now my most urgent job.\n\n  Details:\n'
+    '  - What must work\n</pasted_content id="1c3f">\n\n\nok fucking hurry with my releases mate --\n\n'
+    "about the bug, fix it"
+)
+
+
+def spoke(home: Path, at: datetime, words: str, answer: str = "answer") -> None:
+    stamp = at.isoformat(timespec="microseconds")
+    text = f"# Checkpoint {stamp}\n\n## Operator\n{words}\n\n## Master\n{answer}\n"
+    record(home, f"{stamp.replace(':', '')}-x.md", text)
+
+
+@pytest.mark.feature("operator-words-in-brief")
+def test_a_brief_over_its_budget_still_holds_an_order_typed_eight_hours_earlier(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime.now(UTC)
+    spoke(home, now - timedelta(hours=30), "older than a day")
+    spoke(home, now - timedelta(hours=8), ORDER, "a" * 3000)
+    for minutes in range(40, 0, -1):
+        spoke(home, now - timedelta(minutes=minutes), f"later {minutes:02d} " + "w" * 400, "b" * 2000)
+    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES="1600")) == 0
+    output = capsys.readouterr().out
+    assert output.startswith(f"Checkpoints:\n{checkpoints.WORDS}\n[")
+    held = output[: output.index("# Checkpoint ")]
+    assert len(held.encode()) > 16000
+    assert f" UTC] {ORDER}\n" in held and "older than a day" not in output
+    assert [int(found) for found in re.findall(r"UTC\] later (\d\d) w", held)] == list(range(1, 41))
+    assert held.index("later 40 ") < held.index(ORDER)
+    assert all(f"later {minutes:02d} " + "w" * 400 + "\n" in held for minutes in range(1, 41))
+    assert "older checkpoints left out" in output and "\nCulture:\n" in output
+
+
+@pytest.mark.feature("operator-words-in-brief")
+def test_a_pasted_block_is_cut_to_one_line_and_an_unreadable_or_undated_record_is_left_out(home: Path) -> None:
+    now = datetime.now(UTC)
+    spoke(home, now - timedelta(hours=2), PASTED)
+    spoke(home, now - timedelta(hours=1), '<pasted_content id="zz">never closed')
+    spoke(home, now - timedelta(minutes=30), " ")
+    record(home, "2026-12-12T1400Z.md", "undated operator\nundated master")
+    (home / "sw" / "master" / "checkpoints" / "folder.md").mkdir()
+    assert [words for _, words in checkpoints.typed("sw", now - timedelta(hours=24))] == [
+        '<pasted_content id="zz">never closed',
+        "[pasted block, lines 3, starts: ● System Directive: your quick swarm bug is now my most urgent job.]"
+        "\n\n\nok fucking hurry with my releases mate --\n\nabout the bug, fix it",
+    ]
+    assert checkpoints.typed("sw", now) == [] and checkpoints.spoken("other") == ""
+    block = checkpoints.spoken("sw")
+    assert block.startswith(f"{checkpoints.WORDS}\n[") and block.count(" UTC] ") == 2
+    assert block.endswith("about the bug, fix it\n\n")
+
+
+@pytest.mark.feature("operator-words-in-brief")
+def test_a_master_opening_prompt_and_an_unreachable_store_still_print_the_operator_words(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import prompt
+
+    assert checkpoints.WORDS not in prompt.build_master("sw", "/repo", "master@000001-1001", {})
+    spoke(home, datetime.now(UTC) - timedelta(hours=8), ORDER)
+    opening = prompt.build_master("sw", "/repo", "master@000001-1001", {})
+    assert f"{checkpoints.WORDS}\n[" in opening and f" UTC] {ORDER}\n" in opening
+
+    def down() -> RedisStore:
+        raise Unreachable("Redis is unreachable (refused)")
+
+    monkeypatch.setattr(sources, "connect", down)
+    assert seat_brief.main(["brief"], environ()) == 0
+    output = capsys.readouterr().out
+    assert output.startswith(f"{seat_brief.UNREACHABLE}\n{checkpoints.WORDS}\n[")
+    assert output.endswith(f" UTC] {ORDER}\n\n")
+    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_AGENT_NAME="sw-eng-1")) == 0
+    assert capsys.readouterr().out == f"{seat_brief.UNREACHABLE}\n"

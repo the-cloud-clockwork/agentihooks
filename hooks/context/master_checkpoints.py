@@ -1,6 +1,7 @@
 import logging
 import os
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,21 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
         words = payload.get("prompt")
         if typed and words and not scan(words, mode="strict"):
             checkpoints.begin(slug, session, words, payload.get("transcript_path") or "")
+
+
+def limits(payload: Mapping[str, Any], typed: bool) -> str:
+    """What a master reads of the operator's time limits when he types: a limit caught in this message, then every
+    open one with how late it is; empty for any other session or prompt."""
+    session = payload.get("session_id")
+    slug = slug_for(session) if session and typed else ""
+    if not slug:
+        return ""
+    from scripts.swarm import limits as kept
+
+    now = datetime.now().astimezone()
+    words = payload.get("prompt") or ""
+    caught = None if scan(words, mode="strict") else kept.catch(slug, words, now)
+    return kept.told(slug, caught, now)
 
 
 def final_text(entry: dict[str, Any]) -> str | None:

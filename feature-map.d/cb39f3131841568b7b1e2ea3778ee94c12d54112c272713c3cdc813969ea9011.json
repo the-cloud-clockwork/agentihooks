@@ -1,0 +1,17 @@
+{
+  "id": "master-keep-going",
+  "origin": "inventory",
+  "behaviour": "The operator types keep going or keep pushing in a master's pane and the context limit no longer prepares, warns, blocks a tool call or makes the tick replace that session, its sub agents included, until he types continue with handoff, do the handoff now, handoff on or handoff now, which sets the limit again and orders the handoff at once, whatever the size. Only his typed words count, never a pasted block, a scheduled prompt, a delivery, a quoted mention or a denied phrase; the last order wins. The state is one file per session, so it survives a compaction and a restart, needs no Redis and is not inherited by a successor. Under 5 percent of the model's own window one line warns and nothing is blocked.",
+  "seam": "hooks.context.keep_going.notice, order and held; hooks.context.context_recycle directive, gate and unmarked_overrun; scripts.swarm.dead_resume; hook_manager._prompt_steps",
+  "tests": [
+    "tests/context/test_keep_going.py::test_typed_keep_going_lifts_the_limit",
+    "tests/context/test_keep_going.py::test_a_typed_handoff_order_sets_the_limit_again_and_orders_the_handoff",
+    "tests/context/test_keep_going.py::test_the_limit_reached_after_keep_going_never_prepares_until_the_handoff_order",
+    "tests/context/test_keep_going.py::test_the_sub_agents_of_a_lifted_session_work_past_the_limit",
+    "tests/context/test_keep_going.py::test_a_successor_and_every_other_session_keep_their_limit",
+    "tests/context/test_keep_going.py::test_the_lifted_limit_survives_a_compaction_and_a_restart",
+    "tests/context/test_keep_going.py::test_a_nearly_full_model_window_is_told_once_and_blocks_nothing",
+    "tests/context/test_keep_going.py::test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order",
+    "tests/context/test_keep_going.py::test_every_typed_prompt_reaches_the_order_outside_the_prompt_budget"
+  ]
+}

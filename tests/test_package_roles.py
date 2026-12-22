@@ -31,6 +31,7 @@ PULL_GUARD = (
     "pre-bash.gh+bash.bash+bash.sh+bash.zsh+bash.eval+mcp__gateway-tools__github-create_pull_request"
     "+mcp__github__create_pull_request-no_dev_pull_request.py"
 )
+LIMIT_GUARD = "pre-agent+task+bash.agentihooks-order_limit.py"
 SHELL_GUARDED = ("qa", "reviewer")
 SHELL_GUARD = "pre-bash-no_shell_writes.py"
 
@@ -85,7 +86,7 @@ def test_guard_conditions_load_for_master_planner_and_qa_only(world, monkeypatch
     loaded = [e["file"] for e in entries if e["source"] == f"profile:{role}"]
     expected = (GUARDS if role in GUARDED else set()) | (GATES if role in GATED else set()) | {PROMPTS}
     expected |= {SHELL_GUARD} if role in SHELL_GUARDED else set()
-    expected |= {PULL_GUARD} if role == "master" else set()
+    expected |= {PULL_GUARD, LIMIT_GUARD} if role == "master" else set()
     assert sorted(loaded) == sorted(expected)
     assert invalid == []
 
