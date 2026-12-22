@@ -1,0 +1,23 @@
+{
+  "id": "quick-handoff-without-redis",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A quick seat's handoff, the master's included, starts its successor in the same pane with the handoff in its opening prompt and never asks for Redis, whether one answers or not; only a quick swarm started inside a ledger swarm holds that swarm's agent caps. The handoff is refused with its reason, and the session stays open, when a dry run of the launch shows the successor cannot start. A start that fails after the session ended is tried again after 1, 2, 4 and 8 minutes and leaves in the pane the reason, the command that starts the seat and the way back to its last session; the same command works from the seat's own pane, and quick status names each seat's current session.",
+  "seam": "scripts.quick.cli handoff, relaunch and status with hooks.lifecycle.handoff_close.close_and_relaunch over the real scripts.launch_admission.check and a dry run of scripts.init_agent; only herdr's panes are faked",
+  "tests": [
+    "tests/quick/test_no_redis.py::test_a_handoff_without_redis_starts_the_successor_in_the_same_pane",
+    "tests/quick/test_no_redis.py::test_a_handoff_whose_successor_cannot_start_is_refused_and_the_session_stays",
+    "tests/quick/test_no_redis.py::test_the_check_before_a_handoff_names_what_it_could_not_read",
+    "tests/quick/test_no_redis.py::test_a_failed_start_names_the_way_back_in_the_pane_and_is_tried_again",
+    "tests/quick/test_no_redis.py::test_a_start_that_never_works_ends_after_its_tries_and_leaves_the_seat_pending",
+    "tests/quick/test_no_redis.py::test_a_pane_that_runs_something_is_never_typed_into_and_a_seat_taken_back_ends_the_tries",
+    "tests/quick/test_no_redis.py::test_a_relaunch_typed_in_the_seats_own_pane_leaves_the_pane_first",
+    "tests/quick/test_no_redis.py::test_a_relaunch_of_a_seat_that_is_not_pending_answers_in_its_own_pane",
+    "tests/quick/test_no_redis.py::test_status_names_each_seats_current_session_and_the_way_back",
+    "tests/quick/test_no_redis.py::test_the_way_back_to_a_codex_seat_and_the_notice_of_a_seat_without_a_session",
+    "tests/quick/test_no_redis.py::test_a_program_seat_has_no_agent_start_to_check",
+    "tests/quick/test_no_redis.py::test_a_quick_seat_never_asks_a_redis_that_answers_and_leaves_no_admission_mark",
+    "tests/quick/test_no_redis.py::test_a_launch_of_a_ledger_swarm_is_still_refused_without_redis",
+    "tests/quick/test_no_redis.py::test_the_notice_is_printed_by_the_panes_own_shell"
+  ]
+}

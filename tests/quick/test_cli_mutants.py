@@ -197,6 +197,7 @@ def test_handoff_with_no_problems_reports_where_the_successor_starts(
     swarm = registry.Swarm("quick-abc", "/work", (seat,))
     found = member.Member(tmp_path, swarm, seat)
     monkeypatch.setattr(cli, "_member", lambda environ: found)
+    monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
 
     def accept(member_arg: member.Member, document_arg: Path | None) -> list[str]:
         calls["args"] = (member_arg, document_arg)
@@ -215,6 +216,7 @@ def test_handoff_with_a_given_document_expands_its_path(monkeypatch: pytest.Monk
     swarm = registry.Swarm("quick-abc", "/work", (seat,))
     found = member.Member(tmp_path, swarm, seat)
     monkeypatch.setattr(cli, "_member", lambda environ: found)
+    monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
 
     def accept(member_arg: member.Member, document_arg: Path | None) -> list[str]:
         calls["document"] = document_arg
@@ -232,6 +234,7 @@ def test_handoff_with_problems_refuses_and_lists_them_on_stderr(
     swarm = registry.Swarm("quick-abc", "/work", (seat,))
     found = member.Member(tmp_path, swarm, seat)
     monkeypatch.setattr(cli, "_member", lambda environ: found)
+    monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
     monkeypatch.setattr(cli.handoff, "accept", lambda member_arg, document_arg: ["missing seams", "stale notes"])
     assert cli.main(["handoff"], {"HOME": str(tmp_path)}) == 1
     captured = capsys.readouterr()

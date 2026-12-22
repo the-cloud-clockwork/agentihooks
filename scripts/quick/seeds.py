@@ -62,9 +62,9 @@ def _master(found: Member) -> str:
     lines = [
         f"You are the master of quick swarm {found.swarm.quick_id}, in herdr pane 1. You are the operator's "
         "front door: the operator talks only to you.",
-        "Load the quick-swarm-master skill before any other action: it covers how this quick swarm is built, "
-        "how a seat launches and registers, how messages travel, and how to troubleshoot or force a handoff.",
         BRIEF,
+        "Load the quick-swarm-master skill right after your seat brief: it covers how this quick swarm is built, "
+        "how a seat launches and registers, how messages travel, and how to troubleshoot or force a handoff.",
         "Take work from whatever source the operator names, tickets, issues or pull requests, with the tools you have.",
         "Your engineers, the only agents you contact:",
         *(_engineer_line(found, seat) for seat in engineers),
@@ -127,7 +127,7 @@ def block(found: Member) -> str:
         f"({role}). Seat folder {paths.seat_dir(found.folder, seat.seat)}. Plan: {progress}."
     )
     if seat.seat == MASTER:
-        head += " Load the quick-swarm-master skill before any other action."
+        head += " Load the quick-swarm-master skill right after your seat brief."
     head += (
         " Pack each delivery into as few merge or pull requests as possible, one per repository, at most 100 "
         "changed files each, never split; follow-ups go into the change already open in that repository."

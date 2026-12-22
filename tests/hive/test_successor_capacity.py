@@ -210,7 +210,8 @@ def test_quick_relaunch_checks_a_full_host_and_credits_only_its_registered_seat(
     monkeypatch.setattr(launch, "exited", lambda *args, **kwargs: [])
     monkeypatch.setattr(launch, "ready", lambda *args, **kwargs: True)
     start = Mock(return_value=0)
-    result = launch.relaunch(tmp_path, seat.seat, {}, bare=lambda pane: True, start=start)
+    base = {"AGENTIHOOKS_SWARM": setup.config.slug}
+    result = launch.relaunch(tmp_path, seat.seat, base, bare=lambda pane: True, start=start)
     if replacement:
         assert result == "started"
         start.assert_called_once()

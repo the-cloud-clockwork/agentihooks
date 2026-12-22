@@ -23,6 +23,7 @@ from scripts.quick.registry import PENDING
 
 CLOSE_ENV = "AGENTIHOOKS_HANDOFF_CLOSE_OLD"
 CLAIM_HOLD_S = 180
+RELAUNCH_S = 3600
 
 
 def due(payload: dict, environ: dict, status: str) -> bool:
@@ -58,7 +59,7 @@ def quick_pending(environ: Mapping[str, str]) -> Member | None:
 
 def relaunch_command(found: Member) -> list[str]:
     exe = shutil.which("agentihooks") or "agentihooks"
-    return [exe, "quick", "relaunch", found.seat.seat, "--folder", str(found.folder)]
+    return [exe, "quick", "relaunch", found.seat.seat, "--folder", str(found.folder), "--keep-trying"]
 
 
 def _ran(argv: list[str], timeout: int, step: str) -> bool:
@@ -84,7 +85,7 @@ def close_and_relaunch(close_argv: list[str], relaunch_argv: list[str], claim: P
     if not _ran(close_argv, 120, "terminate"):
         claim.unlink(missing_ok=True)
         return
-    _ran(relaunch_argv, 600, "relaunch")
+    _ran(relaunch_argv, RELAUNCH_S, "relaunch")
 
 
 def close(command: list[str], marker: Path, record: Path, claim: Path) -> None:
@@ -130,7 +131,7 @@ def on_stop(payload: dict[str, Any]) -> bool:
         return False
     if quick is not None:
         job = (close_and_relaunch, close_command(pid, keep_pane=True), relaunch_command(quick), _claim(pid, session_id))
-        fork_and_call(*job, timeout_sec=720, task_name="quick-handoff-close")
+        fork_and_call(*job, timeout_sec=RELAUNCH_S + 180, task_name="quick-handoff-close")
         return True
     fork_and_call(
         close,

@@ -30,11 +30,14 @@ The quick swarm block names your seat folder. Everything goes there.
 
    `agentihooks quick handoff`
 
-   It checks the document and marks the seat pending. A refusal lists what to
-   fix; fix it and run it again. Done when it prints that the handoff was
-   accepted.
+   It checks that the successor can start, then the document, and marks the
+   seat pending. A refusal names what to fix and leaves this session open; fix
+   it and run the command again. When the reason is outside your reach, report
+   it to the operator, or to the master from an engineer seat. Done when it
+   prints that the handoff was accepted.
 
 5. Stop. At your next stop this session ends with its pane kept, and the
    successor opens in the same pane with the seat's seed and your handoff as
-   its opening prompt. If it does not, the next hourly quick tick round starts
-   it.
+   its opening prompt. If it does not, the pane shows the reason and the command
+   that starts it, and it is tried again after 1, 2, 4 and 8 minutes, then by
+   each hourly quick tick round.

@@ -226,12 +226,14 @@ def _swarm_exports(environ: dict[str, str]) -> str:
 
 
 def _quick_exports(environ: dict[str, str]) -> str:
-    """A quick swarm seat's variables, which a pane it did not create cannot receive from herdr."""
+    """A quick swarm seat's variables, which a pane it did not create cannot receive from herdr; the admission marks an
+    earlier launch left in that pane's shell are dropped."""
     from scripts.launch_admission import EXPORTS
     from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV
 
     names = (QUICK_ENV, SEAT_ENV, DIR_ENV, *EXPORTS)
-    return "".join(f"export {name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name))
+    stale = "".join(f"unset {name}\n" for name in EXPORTS if environ.get(QUICK_ENV) and not environ.get(name))
+    return stale + "".join(f"export {name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name))
 
 
 def _access_export() -> str:
@@ -1181,6 +1183,8 @@ def _check_successor(args: argparse.Namespace, environ: dict[str, str], name: st
         from scripts import launch_admission
 
         launch_admission.check(environ, name, agent, dry_run=args.dry_run)
+        if launch_admission.alone(environ):
+            return
         environ["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
         if args.execution:
             environ["AGENTIHOOKS_SLOT_EXECUTION"] = args.execution

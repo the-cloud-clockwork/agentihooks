@@ -237,7 +237,16 @@ def finish(success: bool) -> None:
         local_slots.release_successor(*receipt)
 
 
+def alone(environ: Mapping[str, str]) -> bool:
+    """Whether the launch is a quick swarm seat's outside any ledger swarm: one seat replaces one, so no cap applies."""
+    return bool(environ.get(DIR_ENV)) and not (environ.get(SWARM) or environ.get("AGENTIHOOKS_SWARM"))
+
+
 def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> None:
+    if alone(environ):
+        for export in EXPORTS:
+            environ.pop(export, None)
+        return
     store = connect(environ)
     live = sessions()
     if not environ.get(DIR_ENV) and not (environ.get(SESSION) or environ.get("AGENTIHOOKS_PREDECESSOR_SESSION")):

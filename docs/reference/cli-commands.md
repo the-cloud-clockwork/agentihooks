@@ -966,12 +966,13 @@ Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current he
 
 ```bash
 agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--dir PATH]
-agentihooks quick status                  # one JSON line per seat
+agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
-agentihooks quick handoff [<doc>]         # accept this seat's Handoff v2; the successor starts in this pane
+agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
-agentihooks quick relaunch <seat> --folder <quick folder> --force   # end a live but unusable agent, keep its pane, start again
+agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs
+agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick stop                    # remove the room and the registry; seat folders stay
