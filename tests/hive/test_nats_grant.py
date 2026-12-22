@@ -443,7 +443,9 @@ def test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that
     with pytest.raises(TimeoutError):
         remove.revoke(admin, member, signer)
     gone = f"{member} holds no member credential"
-    assert remove.revoke(admin, member, signer, dry_run=True) == [gone]
+    assert remove.revoke(admin, member, signer, dry_run=True) == ["would send its bus revocation again", gone]
+    with pytest.raises(auth.HiveError, match=f"NATS never took the end of the bus credential of {member}"):
+        remove.revoke(admin, member)
 
     monkeypatch.setattr(nats_grant, "push", sent)
     assert remove.revoke(admin, member, signer) == [f"revoked the NATS credential of {member}", gone]
