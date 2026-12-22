@@ -16,7 +16,7 @@ from scripts.ci_lab.store import INDEX, RedisIndex, Store, Verdict
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.verdict_bus import AGED, KEPT, READERS, SWITCH, BusIndex, VerdictsUnreachable
 from scripts.events import factory, nats
-from scripts.events.bus import StateConflict, StateEntry, StateRefused
+from scripts.events.bus import BusClosed, StateConflict, StateEntry, StateRefused
 from scripts.events.config import BusConfig
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
@@ -223,7 +223,7 @@ def test_the_lookup_reads_each_unit_once_at_most_thirty_two_at_a_time_and_never_
     index.store.disable("static")
     index.aged.wait = 0.01
     lookup = index.store.reader([*units, *units])
-    assert sorted(index.aged.read) == sorted(f"{item.kind}.{item.key}" for item in [*units[:100], units[101]])
+    assert sorted(index.aged.read) == sorted(f"test.{item.key}" for item in units[:100])
     assert index.kept.read == [f"stats.{units[100].key}"]
     assert 1 < index.aged.most <= READERS == 32
     found = [lookup(item.kind, item.key) for item in units]
@@ -240,7 +240,7 @@ def test_the_lookup_reads_each_unit_once_at_most_thirty_two_at_a_time_and_never_
 @pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.parametrize(
     "error",
-    [nats.FetchTimeout(), TimeoutError(), ConnectionError("gone"), RuntimeError("closed"), StateRefused("grant")],
+    [nats.FetchTimeout(), TimeoutError(), ConnectionError("gone"), BusClosed("closed"), StateRefused("grant")],
 )
 def test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict(index: Index, error: Exception) -> None:
     index.aged.error = error
@@ -251,6 +251,56 @@ def test_a_bus_that_does_not_answer_is_named_and_is_never_a_missing_verdict(inde
     ):
         with pytest.raises(VerdictsUnreachable, match=type(error).__name__):
             call()
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_programming_error_is_not_taken_for_an_outage(index: Index) -> None:
+    index.aged.error = RuntimeError("a bug")
+    with pytest.raises(RuntimeError, match="^a bug$") as raised:
+        index.store.reader([unit(1, "test")])
+    assert not isinstance(raised.value, VerdictsUnreachable)
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_closed_nats_bus_is_an_unreachable_index(url: str, tmp_path: Path) -> None:
+    bus = nats.open_bus(BusConfig(url=url))
+    found = Store(fake_redis(), LocalObjects(tmp_path / "objects"), BusIndex(bus.state(AGED), bus.state(KEPT)))
+    bus.close()
+    with pytest.raises(VerdictsUnreachable, match="BusClosed: bus is closed"):
+        found.get("test", key("test", 1))
+
+
+@pytest.mark.feature("lab-verdict-bus")
+@pytest.mark.parametrize("value", [b"\xff", b"{", b"[]", b"{}", b'{"flaky": true, "passed": false}'])
+def test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_it(
+    index: Index, monkeypatch: pytest.MonkeyPatch, value: bytes
+) -> None:
+    printed: list[tuple[str, bool]] = []
+    monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
+    verdict = _verdict("test")
+    name = f"test.{verdict.key}"
+    index.store.put(verdict, {}, b"")
+    index.aged.update(name, value, 1)
+    assert index.store.reader([unit(1, "test")])("test", verdict.key) is None
+    assert index.store.get("test", verdict.key) is None
+    [(line, flushed), again] = printed
+    assert line.startswith(f"verdict index: {name} holds no verdict: ") and flushed
+    assert again == (line, flushed)
+    assert index.store.put(verdict, {}, b"") is False
+    assert index.store.get("test", verdict.key) == verdict
+
+
+@pytest.mark.feature("lab-verdict-bus")
+def test_a_head_of_disabled_kinds_only_starts_while_the_bus_is_silent(lab: Callable[..., Run], index: Index) -> None:
+    item = unit(1, "test")
+    run = lab({HEAD_A: plan({"lint": (item,)})})
+    _on_bus(run, index)
+    run.store.disable("test")
+    index.aged.error = TimeoutError("no answer")
+    run.push(HEAD_A)
+    run.tick(1000)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    assert index.aged.read == []
 
 
 @pytest.mark.feature("lab-verdict-bus")
