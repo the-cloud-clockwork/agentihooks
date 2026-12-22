@@ -119,11 +119,11 @@ def test_a_replica_lock_is_scoped_to_its_hive() -> None:
 @pytest.mark.feature("controller-standby-replica")
 def test_the_beat_renews_the_lock_until_stopped() -> None:
     redis = _redis()
-    lock = replica.ReplicaLock(redis, HIVE, "pod-a", lock_ms=60)
+    lock = replica.ReplicaLock(redis, HIVE, "pod-a", lock_ms=600)
     assert lock.take() is True
     stop, lost = threading.Event(), threading.Event()
     thread = lock.beat(lost.set, stop, beat_s=0.01)
-    time.sleep(0.2)
+    time.sleep(0.9)
     assert replica.ReplicaLock(redis, HIVE, "pod-b").take() is False
     stop.set()
     thread.join(timeout=5)

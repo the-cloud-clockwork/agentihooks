@@ -1,8 +1,10 @@
 import asyncio
+import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -380,6 +382,25 @@ def test_the_first_key_that_cannot_be_read_ends_the_reads_of_the_others(
         records.many([f"key-{number}" for number in range(200)])
     time.sleep(0.5)
     assert nats_batch.READERS <= len(asked) < 2 * nats_batch.READERS
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_name_that_goes_between_two_pages_hides_no_other(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server lists 100,000 names a page and counts the next page's begin on the list as it is then."""
+    names = [key_of("row", f"{number:04}") for number in range(4000)]
+    held = {*names[1:]}
+
+    async def listed(subject: str, payload: bytes, timeout: float) -> Any:
+        begin = json.loads(payload)["offset"]
+        found = {f"$KV.inbox-proof.{name}": 1 for name in names[begin : begin + 1500]}
+        answer = json.dumps({"total": len(names), "state": {"subjects": found}}).encode()
+        if begin == 0:
+            names.pop(0)
+        return SimpleNamespace(data=answer)
+
+    monkeypatch.setattr(records.bus._nc, "request", listed)
+    found = records.names()
+    assert held <= {*found} and len(found) == len({*found}) == 4000
 
 
 def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:

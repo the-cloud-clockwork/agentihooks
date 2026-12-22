@@ -284,6 +284,8 @@ def test_a_hive_does_its_whole_work(hive: Callable[[str, bool], Hive], own_accou
     made = {verb for verb in member.verbs() if any(word in verb for word in MAKES)}
     assert made == (set() if own_account else {"CONSUMER.CREATE"})
     assert ("DIRECT.GET" in member.verbs()) is own_account
+    written = [one for one in member.asked if f"$KV.{RECORDS}." in one]
+    assert written and all(one.startswith(f"$KV.{RECORDS}.") for one in written)
     assert member.listened and all(one.startswith(("_INBOX", BELL)) for one in member.listened)
 
 
