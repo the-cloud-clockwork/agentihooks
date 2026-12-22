@@ -27,6 +27,7 @@
     "tests/ci_lab/test_verdict_bus.py::test_a_merge_group_asks_for_the_verdicts_of_its_suite_in_one_call",
     "tests/ci_lab/test_verdict_bus.py::test_the_command_creates_the_missing_buckets_once_with_their_ages",
     "tests/ci_lab/test_verdict_bus.py::test_an_entry_leaves_its_bucket_at_its_age_and_the_next_put_indexes_it_again",
+    "tests/ci_lab/test_verdict_bus.py::test_a_verdict_bucket_is_created_on_as_many_servers_as_the_bus_asks_for",
     "tests/ci_lab/test_verdict_bus.py::test_a_write_cannot_empty_a_verdict_bucket_through_a_rollup",
     "tests/ci_lab/test_verdict_bus.py::test_a_missing_bucket_stops_the_lab_at_its_start"
   ]
