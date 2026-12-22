@@ -7,6 +7,7 @@ import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.slots import first_delivery
+from tests.scheduler.deliveries import pending
 
 pytestmark = pytest.mark.unit
 
@@ -202,12 +203,12 @@ def test_the_gc_slot_starts_one_detached_sweep_per_delivery(monkeypatch):
     monkeypatch.setattr(timer.shutil, "which", lambda name: None)
     monkeypatch.setenv("AGENTIHOOKS_PROOF", "kept")
     payload = {"python": "/venv/bin/python", "root": "/opt/agentihooks", "home": "/srv/ah"}
-    event = {"payload": json.dumps(payload)}
     state = RedisStateStore(redis, "scheduler")
-    timer.sweep(event, "delivery-1", state)
-    timer.sweep(event, "delivery-1", state)
+    event, delivery = pending(state, json.dumps(payload))
+    timer.sweep(event, delivery, state)
+    timer.sweep(event, delivery, state)
     started.assert_called_once()
-    assert first_delivery(state, timer.UNIT, "delivery-1") is False
+    assert first_delivery(state, event, delivery) is False
     assert started.call_args.args == (
         ["nice", "-n", "10", "/venv/bin/python", "-m", "scripts.gc_cli", "gc", "--enforce"],
     )

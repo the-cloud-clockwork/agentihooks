@@ -184,15 +184,24 @@ def restore(record: dict[str, Any]) -> Slot:
     return KINDS[kind](**fields)
 
 
-def first_delivery(state: "StateStore", owner: str, delivery_id: str) -> bool:
-    from scripts.events.bus import StateConflict
+def first_delivery(state: "StateStore", event: dict[str, Any], delivery_id: str) -> bool:
+    """Whether this delivery may start its effect. The mark is kept in the schedule's own pending row, which goes in the
+    write that ends the delivery, so a delivery that can still repeat always finds its mark. A mark an earlier release
+    kept under its own key counts too."""
+    from scripts.scheduler.core import Scheduler
 
-    key = "delivered." + hashlib.sha256(json.dumps([owner, delivery_id]).encode()).hexdigest()
-    try:
-        state.create(key, delivery_id.encode())
-    except StateConflict:
-        entry = state.get(key)
-        if entry is not None and entry.value == delivery_id.encode():
+    earlier = hashlib.sha256(json.dumps([event["owner"], delivery_id]).encode()).hexdigest()
+    if state.get(f"delivered.{earlier}") is not None:
+        return False
+
+    def start(document: dict[str, Any]) -> bool:
+        pending = document["entries"].get(event["id"], {}).get("pending")
+        if pending is None or delivery_id.partition(":")[0] != pending["id"]:
             return False
-        raise
-    return True
+        started: list[str] = pending.get("started", [])
+        if delivery_id in started:
+            return False
+        pending["started"] = [*started, delivery_id]
+        return True
+
+    return Scheduler(state, namespace=event["document"]).change(start)

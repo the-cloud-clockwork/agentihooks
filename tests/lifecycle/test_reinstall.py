@@ -9,6 +9,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import first_delivery
+from tests.scheduler.deliveries import pending
 
 pytestmark = pytest.mark.unit
 
@@ -504,12 +505,12 @@ def test_the_sweep_slot_detaches_one_subprocess_per_delivery(monkeypatch):
         "notify": "master@rig-grade-swarm",
         "home": "/home/u/.agentihooks",
     }
-    event = {"payload": json.dumps(payload)}
     state = RedisStateStore(redis, "scheduler")
-    reinstall.sweep(event, "delivery-1", state)
-    reinstall.sweep(event, "delivery-1", state)
+    event, delivery = pending(state, json.dumps(payload))
+    reinstall.sweep(event, delivery, state)
+    reinstall.sweep(event, delivery, state)
     started.assert_called_once()
-    assert first_delivery(state, reinstall.UNIT, "delivery-1") is False
+    assert first_delivery(state, event, delivery) is False
     assert started.call_args.args == (["nice", "-n", "10", "/venv/bin/python", "-m", "scripts.reinstall_cli"],)
     kwargs = dict(started.call_args.kwargs)
     env = kwargs.pop("env")
