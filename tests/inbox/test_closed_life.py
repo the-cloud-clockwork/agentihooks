@@ -195,3 +195,18 @@ def test_the_one_time_command_counts_then_gives_only_old_closed_items_a_life(red
     assert old not in central.redis.zrange(central.key("address", "bob"), 0, -1)
     with pytest.raises(Gone):
         central.get(old)
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_takes_the_life_off_again(store: InboxStore) -> None:
+    old = close(store)
+    _old(store, old)
+    store.redis.hset(store.key("item", old), "text", "kept as it was")
+    closed_life.run(store.redis, True, now_ms())
+    counted = closed_life.run(store.redis, False, now_ms(), undo=True)
+    assert counted[closed_life.ENDS] == 1 and whole(lives(store, old)[0])
+    assert closed_life.run(store.redis, True, now_ms(), undo=True)[closed_life.TAKEN] == 1
+    assert all(life > 100 * CLOSED_LIFE_S for life in lives(store, old)[:2])
+    assert store.redis.zcard(store.key(ENDING)) == 0
+    assert store.get(old).text == "kept as it was"
+    assert closed_life.run(store.redis, False, now_ms())[closed_life.OLD] == 1
