@@ -52,9 +52,9 @@ class Answering(Records):
         with as_redis():
             return super().many(keys)
 
-    def below(self, root: str) -> dict[str, Record]:
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         with as_redis():
-            return super().below(root)
+            return super().below(root, beside, revision)
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         with as_redis():
@@ -74,6 +74,10 @@ class Commands:
 
     def __init__(self, view: View) -> None:
         self._view = view
+
+    def now_ms(self) -> int:
+        """The server's clock, the same moment for the whole step."""
+        return self._view.now
 
     def __getattr__(self, name: str) -> Callable[..., Any]:
         if name not in record_commands.COMMANDS:

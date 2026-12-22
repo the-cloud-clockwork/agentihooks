@@ -30,7 +30,7 @@ class Memory:
     def parts(self, names: list[str]) -> dict[str, bytes]:
         return {name: self.held[name] for name in names if name in self.held}
 
-    def parts_under(self, root: str) -> dict[str, bytes]:
+    def parts_under(self, root: str, beside: str) -> dict[str, bytes]:
         return {name: value for name, value in self.held.items() if name.startswith(f"{root}.")}
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None:

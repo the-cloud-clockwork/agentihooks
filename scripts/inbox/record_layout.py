@@ -45,7 +45,7 @@ class Source(Protocol):
 
     def parts(self, names: list[str]) -> dict[str, bytes]: ...
 
-    def parts_under(self, root: str) -> dict[str, bytes]: ...
+    def parts_under(self, root: str, beside: str) -> dict[str, bytes]: ...
 
     def put_part(self, name: str, value: bytes | None, fresh: bool) -> None: ...
 
@@ -82,7 +82,7 @@ class Parts:
         """Without a generation the parts are of a new one, which holds nothing yet."""
         self.source, self.fresh = source, not generation
         self.generation = generation or secrets.token_hex(6)
-        self.root = parts_root(key, self.generation)
+        self.head, self.root = head_of(key), parts_root(key, self.generation)
         self.held: dict[str, Any] = {}
         self.changed: set[str] = set()
         self.whole = self.fresh
@@ -102,7 +102,7 @@ class Parts:
     def load_all(self) -> None:
         if self.whole:
             return
-        for full, raw in self.source.parts_under(self.root).items():
+        for full, raw in self.source.parts_under(self.root, self.head).items():
             self.held.setdefault(full.removeprefix(f"{self.root}."), json.loads(raw))
         self.whole = True
 
