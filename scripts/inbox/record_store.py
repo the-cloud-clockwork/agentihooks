@@ -72,12 +72,17 @@ class Answering(Records):
 class Commands:
     """The Redis commands on one step: each sees the changes before it, and none is stored before the step ends."""
 
-    def __init__(self, view: View) -> None:
-        self._view = view
+    def __init__(self, view: View, read: Callable[[list[Call]], list[Any]]) -> None:
+        self._view, self._read = view, read
 
     def now_ms(self) -> int:
         """The server's clock, the same moment for the whole step."""
         return self._view.now
+
+    def glance(self, keys: list[str]) -> list[str | None]:
+        """The texts stored under keys, of one moment. The commit does not check them, so a writer that changes one
+        meanwhile never makes the step run again; the step's own changes are not in them."""
+        return self._read([("mget", (keys,), {})])[0] if keys else []
 
     def __getattr__(self, name: str) -> Callable[..., Any]:
         if name not in record_commands.COMMANDS:
@@ -95,13 +100,6 @@ def _keys(calls: Iterable[Call]) -> list[str]:
         key
         for name, args, kwargs in calls
         for key in (args[1] if name == STEP else record_commands.keys_in(name, args, kwargs))
-    ]
-
-
-def _apply(view: View, calls: list[Call]) -> list[Any]:
-    return [
-        args[0](Commands(view)) if name == STEP else record_commands.COMMANDS[name](view, *args, **kwargs)
-        for name, args, kwargs in calls
     ]
 
 
@@ -131,6 +129,14 @@ class RecordStore:
                 parts.take(missing, found)
         return view
 
+    def _apply(self, view: View, calls: list[Call]) -> list[Any]:
+        return [
+            args[0](Commands(view, self.read))
+            if name == STEP
+            else record_commands.COMMANDS[name](view, *args, **kwargs)
+            for name, args, kwargs in calls
+        ]
+
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
@@ -143,7 +149,7 @@ class RecordStore:
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
                 step.moments = watched.moments
             try:
-                answers = _apply(self._view(step, calls), calls)
+                answers = self._apply(self._view(step, calls), calls)
             except Exception:
                 if not self._torn(step):
                     raise
@@ -169,7 +175,7 @@ class RecordStore:
                 step.read.update(watched.read)
             try:
                 view = self._view(step, calls)
-                answers = _apply(view, calls)
+                answers = self._apply(view, calls)
                 view.flush()
             except Exception:
                 if not self._torn(step):
