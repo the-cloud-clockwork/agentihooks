@@ -214,20 +214,40 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
     return None
 
 
+def _source(args: list[str], branch: str) -> str:
+    for spec in args:
+        source, _, target = spec.removeprefix("+").partition(":")
+        if source and (target or source).removeprefix("refs/heads/") == branch:
+            return source
+    return "HEAD"
+
+
+def _ungraded(pushes: list[tuple[Path, list[str]]]) -> str | None:
+    from hooks.context import push_grade
+
+    for root, args in pushes:
+        remote, branches = _branches(root, args)
+        if push_grade.BRANCH in branches:
+            found = push_grade.refusal(root, remote, _source(args, push_grade.BRANCH))
+            if found:
+                return found
+    return None
+
+
 def check_prepush(payload: dict) -> None:
     import shlex
 
     try:
         pushes = []
         root = _unpassed(_pushes(payload), pushes)
-        crowded = None if root else _crowded(pushes, time.time())
+        refused = None if root else _crowded(pushes, time.time()) or _ungraded(pushes)
     except BlockAction:
         raise
     except Exception as exc:
         log("prepush_guard failed", {"error": str(exc)})
         return
-    if crowded:
-        raise BlockAction(crowded)
+    if refused:
+        raise BlockAction(refused)
     if root is None:
         return
     command = "python -m scripts.ci_prepush"
