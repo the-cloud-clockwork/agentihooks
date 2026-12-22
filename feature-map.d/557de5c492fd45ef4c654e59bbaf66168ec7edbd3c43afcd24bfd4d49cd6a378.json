@@ -1,0 +1,10 @@
+{
+  "id": "hub-admission-ordered-feature",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The hub admits a feature in the swarm, tick, hive, gates or ledger areas when the operator ordered its phase, also when that phase waits on a finished one, and counts it for a root slot. A feature of a phase without the order mark stays refused while the weekly merge count has not recovered. The claim gate of the ledger, which reads every phase, gives that verdict, not the trimmed view of the hub.",
+  "seam": "admission_view.withdrawal and Narrow.waiting over change_class.reason and the focus read of the ledger",
+  "tests": [
+    "tests/swarm/test_admission_view.py::test_the_feature_hold_follows_the_order_mark_of_the_tasks_phase"
+  ]
+}
