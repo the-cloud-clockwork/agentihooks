@@ -28,6 +28,8 @@ HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 WAITERS_ANNOTATION = "agentihooks.io/rollout-waiters"
 WAITER_RENEW_SECONDS = 60
+HIVES_ANNOTATION = "agentihooks.io/rollout-hives"
+HIVE_RECORD_SECONDS = 86400
 START_PROBE_FAILED_MARK = "start-probe"
 CHECKING_MARK = "checking"
 RELEASE_ANNOTATION = "agentihooks.io/release"
@@ -114,10 +116,12 @@ def readable_window(schedule: str, time_zone: str) -> bool:
 
 @dataclass(frozen=True)
 class Hive:
-    """The hive taking the lease: the namespace its halt alert goes to and the sync window its sync runs in."""
+    """The hive taking the lease: the namespace its halt alert goes to, the sync window its sync runs in and its
+    worker Deployments, separated by commas."""
 
     namespace: str = ""
     window: SyncWindow | None = None
+    workers: str = ""
 
 
 NO_HIVE = Hive()
@@ -229,16 +233,36 @@ def wait_turn(waiting: Waiters, owner: str) -> bool:
     return min(waiting, key=lambda name: (waiting[name]["started"], name)) == owner
 
 
-def store_waiters(lease: Json, waiting: Waiters) -> bool:
+def hive_records(lease: Json | None, now: float) -> dict[str, Json]:
+    """Read what the lease keeps of each hive until it finishes a turn: since, the start of its first wait, seen, and
+    workers, its worker pods before that turn. A hive not seen for HIVE_RECORD_SECONDS is left out, so the next write
+    drops it."""
+    metadata: Json = (lease or {}).get("metadata") or {}
+    annotations: Json = metadata.get("annotations") or {}
+    recorded: dict[str, Json] = json.loads(annotations.get(HIVES_ANNOTATION, "{}"))
+    return {name: record for name, record in recorded.items() if now - record["seen"] <= HIVE_RECORD_SECONDS}
+
+
+def keep_place(records: dict[str, Json], waiting: Waiters, owner: str) -> Json:
+    """Start owner's live waiter entry at its first wait and return its record. The order is read from the waiter
+    entries alone, so a hook image that does not know the records reads the same order."""
+    stamp = waiting[owner]
+    record = records.setdefault(owner, {"since": stamp["started"]})
+    record["since"] = stamp["started"] = min(record["since"], stamp["started"])
+    record["seen"] = stamp["renewed"]
+    return record
+
+
+def store_entries(lease: Json, name: str, entries: Json) -> bool:
     annotations = lease["metadata"].setdefault("annotations", {})
-    before = annotations.get(WAITERS_ANNOTATION)
-    if waiting:
-        annotations[WAITERS_ANNOTATION] = json.dumps(waiting)
+    before = annotations.get(name)
+    if entries:
+        annotations[name] = json.dumps(entries)
     else:
-        annotations.pop(WAITERS_ANNOTATION, None)
+        annotations.pop(name, None)
     if not annotations:
         lease["metadata"].pop("annotations")
-    return before != annotations.get(WAITERS_ANNOTATION)
+    return before != annotations.get(name)
 
 
 @retry_conflicts
@@ -250,7 +274,7 @@ def leave_waiter(api: Kubernetes, path: str, owner: str) -> None:
     waiting: Waiters = json.loads(annotations.get(WAITERS_ANNOTATION, "{}"))
     if owner in waiting:
         waiting.pop(owner)
-        store_waiters(lease, waiting)
+        store_entries(lease, WAITERS_ANNOTATION, waiting)
         api.request("PUT", path, lease)
 
 
@@ -305,6 +329,8 @@ def acquire(
                     f"for a {window.budget}s rollout; no lease was taken"
                 )
             waiting = live_waiters(lease, owner, now)
+            records = hive_records(lease, now)
+            record = keep_place(records, waiting, owner)
             wanted = lease or {
                 "apiVersion": "coordination.k8s.io/v1",
                 "kind": "Lease",
@@ -315,13 +341,18 @@ def acquire(
             try:
                 if wait_turn(waiting, owner) and cooled(lease, now, cool_off_seconds) and has_room(window, now):
                     waiting.pop(owner)
-                    store_waiters(wanted, waiting)
+                    record["seen"] = now
+                    if "workers" not in record:
+                        record["workers"] = worker_reading(api, hive.namespace, hive.workers)
+                    store_entries(wanted, WAITERS_ANNOTATION, waiting)
+                    store_entries(wanted, HIVES_ANNOTATION, records)
                     wanted["spec"].update(
                         holderIdentity=owner, leaseDurationSeconds=LEASE_SECONDS, renewTime=micro_time(now)
                     )
                     api.request(method, destination, wanted)
                     return
-                if store_waiters(wanted, waiting):
+                queued = store_entries(wanted, WAITERS_ANNOTATION, waiting)
+                if store_entries(wanted, HIVES_ANNOTATION, records) or queued:
                     api.request(method, destination, wanted)
             except Conflict:
                 pass
@@ -390,15 +421,16 @@ def release(
     start_probe_seconds: float = 0,
 ) -> None:
     """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
-    its start probe for start_probe_seconds. Before any deployment read, writes a sticky CHECKING_MARK so a reader
-    sees an in-progress release rather than an unmarked lease; any failure before the lease frees, including a
-    failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never free a hive this
-    never confirmed healthy. A start probe that finds a pod failed rewrites it START_PROBE_FAILED_MARK, and every
-    later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on that or OUTCOME_UNRECORDED on
-    CHECKING_MARK without reading or writing, so only the master's clear frees it; a refused API read rewrites it
-    1, which a later release that passes may still free. Each write retries itself alone on a Conflict; when the
-    outcome write exhausts its retries the original failure is raised and the lease keeps CHECKING_MARK, not the
-    rewritten outcome."""
+    its start probe for start_probe_seconds. A turn that proves it replaced no worker pod leaves the earlier healthy
+    time, so it starts no cool off, and the owner's hive record ends here. Before any deployment read, writes a sticky
+    CHECKING_MARK so a reader sees an in-progress release rather than an unmarked lease; any failure before the lease
+    frees, including a failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never
+    free a hive this never confirmed healthy. A start probe that finds a pod failed rewrites it START_PROBE_FAILED_MARK,
+    and every later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on that or
+    OUTCOME_UNRECORDED on CHECKING_MARK without reading or writing, so only the master's clear frees it; a refused API
+    read rewrites it 1, which a later release that passes may still free. Each write retries itself alone on a Conflict;
+    when the outcome write exhausts its retries the original failure is raised and the lease keeps CHECKING_MARK, not
+    the rewritten outcome."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
@@ -431,10 +463,14 @@ def release(
     @retry_conflicts
     def release_success() -> None:
         freed = owned_lease(api, path, owner)
+        records = hive_records(freed, time.time())
+        before = records.pop(owner, {}).get("workers")
         freed["spec"]["holderIdentity"] = ""
         annotations = freed["metadata"].setdefault("annotations", {})
-        annotations[HEALTHY_ANNOTATION] = str(time.time())
+        if not before or worker_reading(api, hive_namespace, deployment) != before:
+            annotations[HEALTHY_ANNOTATION] = str(time.time())
         annotations.pop(RELEASE_FAILED_ANNOTATION, None)
+        store_entries(freed, HIVES_ANNOTATION, records)
         api.request("PUT", path, freed)
 
     release_success()
@@ -566,6 +602,21 @@ def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str
     if not pods or not all(started(pod, uid) for pod in pods):
         raise ProbeFailed(PROBE_FAILED)
     return {pod["metadata"]["name"]: restarts(pod) for pod in pods}
+
+
+def worker_reading(api: Kubernetes, namespace: str, deployments: str) -> dict[str, int] | None:
+    """Read the restart count of every worker pod of the named deployments by pod name, None when none is named, one
+    is not started or one cannot be read."""
+    reading: dict[str, int] = {}
+    try:
+        for name in filter(None, deployments.split(",")):
+            deployment = api.request("GET", apps_path(namespace, "deployments", name))
+            if deployment is None:
+                return None
+            reading.update(probe_reading(api, namespace, deployment))
+    except (RuntimeError, Conflict, OSError, KeyError):
+        return None
+    return reading or None
 
 
 def start_probe(api: Kubernetes, namespace: str, deployments: list[Json], seconds: float) -> None:
@@ -801,6 +852,7 @@ def main() -> None:
                     )
                     if args.sync_window_schedule
                     else None,
+                    args.deployment,
                 ),
             )
         except WindowClosed as closed:
