@@ -364,7 +364,14 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
         assert jobs[(name, job)]["runs-on"] == "ubuntu-latest", f"{name}:{job}"
     for name, job in PROTECTED | TARGET | CLASSED:
         assert jobs[(name, job)]["runs-on"] == "ubuntu-latest", f"{name}:{job}"
-    assert set(jobs) | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
+    behind = {
+        (name, job)
+        for name, workflow in workflows().items()
+        for job, spec in workflow["jobs"].items()
+        if spec.get("uses") == EXECUTOR_CALL
+    }
+    assert behind <= set(MOVED)
+    assert set(jobs) | behind | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
 
 
 @pytest.mark.feature("release-changelog-model-call-hosted")
