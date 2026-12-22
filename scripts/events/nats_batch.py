@@ -1,10 +1,13 @@
 """Reads the last message of many JetStream subjects through short lived consumers that each fit the payload limit."""
 
+import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from nats.aio.msg import Msg
 from nats.aio.subscription import Subscription
@@ -21,6 +24,15 @@ WIDE = 256
 KV_OPERATION = "KV-Operation"
 BEAT_NS = 1_000_000_000
 STATUS, CONTROL, STALLED = "Status", "100", "Nats-Consumer-Stalled"
+
+
+_ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
+
+
+def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
+    """The places a connection has for one kind of large read, whoever asks for it. The server closes a connection for
+    which more than 64 MiB wait, and everything else that uses the connection fails with it."""
+    return _ROOMS.setdefault(connection, {}).setdefault(name, asyncio.Semaphore(size))
 
 
 @dataclass(frozen=True)
@@ -81,11 +93,19 @@ async def last_per_subject(
     tens of thousands of filters outlasts its timeout; fewer go in runs of named filters whose create fits the limit.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
-    which takes the right to publish on $JS.FC of the stream.
+    up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
+    time.
     """
     wanted = list(dict.fromkeys(subjects))
     if not wanted:
         return {}
+    async with room(js._nc, "paced", 1) if paced else nullcontext():  # pyright: ignore[reportPrivateUsage]
+        return await _spread(js, stream, wanted, headers_only, paced)
+
+
+async def _spread(
+    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
+) -> dict[str, Last]:
     if len(wanted) > WIDE and (shared := _shared(wanted)):
         held = set(wanted)
         every = await _last(js, stream, [f"{shared}.>"], headers_only, paced)
@@ -155,15 +175,16 @@ async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], 
     out here, so the caller has to look for it. The server's own count of what is left cannot tell: a message that is
     replaced leaves that count at once, and the one that replaces it joins it later.
     """
-    sub, _ = await _consumer(js, stream, [*subjects, mark], True, True)
-    found: dict[str, Last] = {}
-    number = 1
-    try:
-        while (msg := await _numbered(js, sub, number)).subject != mark:
-            found[msg.subject] = _read(msg)
-            number += 1
-    finally:
-        await sub.unsubscribe()
+    async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        sub, _ = await _consumer(js, stream, [*subjects, mark], True, True)
+        found: dict[str, Last] = {}
+        number = 1
+        try:
+            while (msg := await _numbered(js, sub, number)).subject != mark:
+                found[msg.subject] = _read(msg)
+                number += 1
+        finally:
+            await sub.unsubscribe()
     return found
 
 

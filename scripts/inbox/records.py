@@ -32,7 +32,7 @@ READERS = 16
 GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
-ANSWERS = 4
+ANSWERS = 3
 LAGS = 64
 LAG_S = 0.01
 DIRECT = "$JS.API.DIRECT.GET."
@@ -180,7 +180,6 @@ class Records:
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
         self._clock = (0.0, Moment())
-        self._room = asyncio.Semaphore(ANSWERS)
 
     @property
     def bus(self) -> Any:
@@ -230,8 +229,7 @@ class Records:
             return await self._from_leader(keys), True
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-            async with self._room:
-                return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
+            return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
 
         pages = [[*page] for page in batched(keys, TOGETHER)]
         newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*map(answer, pages)))
@@ -273,7 +271,12 @@ class Records:
         answer that lost one on the way fails.
 
         Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
-        leader's. It is -1 when there is no such answer: too many subjects match, or none does."""
+        leader's. It is -1 when there is no such answer: too many subjects match, or none does. ANSWERS of them run at
+        once on a connection, so that they and one paced listing stay below what the server lets wait."""
+        async with nats_batch.room(self._bus._nc, "answers", ANSWERS):
+            return await self._answer(subjects)
+
+    async def _answer(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
