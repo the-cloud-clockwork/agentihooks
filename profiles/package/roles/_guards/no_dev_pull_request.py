@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-DIRECT = frozenset({"the-cloud-clockwork/agentihooks", "the-cloud-clockwork/agentihooks-bundle"})
+DIRECT = frozenset({"agentihooks", "agentihooks-bundle"})
 BASE = "dev"
 MCP_CREATE = re.compile(r"mcp__.*create_pull_request")
 REMOTE = re.compile(r"github\.com[\w.-]*[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
@@ -122,7 +122,8 @@ def deny_reason(payload: dict[str, Any]) -> str:
     if not master_coding.is_master(str(payload.get("session_id") or "")):
         return ""
     for base, repository, here in opens(payload):
-        if base.removeprefix("refs/heads/") == BASE and (repository or checkout_repository(here)).lower() in DIRECT:
+        name = (repository or checkout_repository(here)).lower().rpartition("/")[2]
+        if base.removeprefix("refs/heads/") == BASE and name in DIRECT:
             return REASON
     return ""
 
