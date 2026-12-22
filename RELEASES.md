@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1537 · 2026-12-22
+
+### 2026-12-22 · fe1e6829971c · direct commit · @Nestor Colt
+
+**Name account rows by index in the quota conflict error when two rows share a harness and account name, so a changed row is never hidden by its twin.**
+
+This fix addresses an edge case in the quota conflict error reporting: when two account rows shared the same harness and account name, the error message could reference the wrong row, effectively hiding which specific entry had actually changed. Now each account row is identified by its index in the error output, ensuring that duplicate harness/account name combinations are distinguished correctly. This prevents confusing or misleading error messages and makes it easier to pinpoint exactly which row caused the quota conflict when troubleshooting configuration issues.
+
+### 2026-12-22 · 48166154527c · direct commit · @Nestor Colt
+
+**Name every input that differs in the quota step's inputs changed error, with both values when they are numbers, so the next conflict shows which field moved; the step still fails as before.**
+
+When the quota step detects that inputs changed mid-run, the error message now lists every field that actually differs instead of a generic notice, and for numeric fields it includes both the old and new values. This makes it immediately clear which specific input moved and by how much, speeding up diagnosis of conflicting or stale data without changing the underlying behavior—the step still fails exactly as it did before.
+
 ## v2.17.1536 · 2026-12-22
 
 ### 2026-12-22 · 5e0e1c6bb0e3 · direct commit · @Nestor Colt
