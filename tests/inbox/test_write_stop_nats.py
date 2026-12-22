@@ -3,6 +3,7 @@
 import hashlib
 import secrets
 import shutil
+import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -18,13 +19,15 @@ from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.hive import auth, hive_state, redis_acl, write_stop
 from scripts.inbox import records_move
-from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
+from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_store import Answering
+from scripts.swarm import store
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import free_port, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 PW = secrets.token_urlsafe()
+Command = Callable[..., int]
 DIGEST = hashlib.sha256(PW.encode()).hexdigest()
 HIVE = f"{ROOT}-hive"
 MEMBER = "hive-m1"
@@ -109,6 +112,16 @@ def records(url: str, tmp_path: Path) -> Iterator[Answering]:
     bus.close()
 
 
+@pytest.fixture
+def command(server: RealRedis, records: Answering, monkeypatch: pytest.MonkeyPatch) -> Iterator[Command]:
+    """Runs a step of the module as the command line does."""
+    monkeypatch.setattr(store, "redis_client", lambda: server.user("swarm"))
+    monkeypatch.setattr(records_move, "open_records", lambda: records)
+    before = signal.getsignal(signal.SIGTERM)
+    yield lambda *args: records_move.main([*args])
+    signal.signal(signal.SIGTERM, before)
+
+
 def writes(server: RealRedis) -> dict[str, Callable[[], Any]]:
     """One write to a swarm's key by each user who has the right, the controller's through its selector as well."""
     swarm, controller = server.user("swarm"), server.user("swarm-controller")
@@ -134,8 +147,14 @@ def allowed(server: RealRedis) -> list[str]:
 
 
 def held(server: RealRedis) -> dict[str, Any]:
+    """What every user has. Redis may name a user's commands in another order after each start."""
     admin = server.user("swarm")
-    return {user: admin.acl_getuser(user) for user in admin.acl_users()}
+    found = {user: admin.acl_getuser(user) for user in admin.acl_users()}
+    for rights in found.values():
+        rights["commands"].sort()
+        for selector in rights["selectors"]:
+            selector[1] = sorted(selector[1].split())
+    return found
 
 
 def may_write(server: RealRedis, records: Answering) -> Any:
@@ -143,7 +162,9 @@ def may_write(server: RealRedis, records: Answering) -> Any:
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(server: RealRedis, records: Answering) -> None:
+def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(
+    server: RealRedis, records: Answering, command: Command
+) -> None:
     admin, opened_before = server.user("swarm"), server.user("swarm-controller")
     assert opened_before.get(f"{ROOT}:text") == "kept"
     before = held(server)
@@ -165,7 +186,7 @@ def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(server: R
     server.start()
     assert may_write(server, records) == ["swarm", "swarm-controller", "swarm-nats-trust"]
     assert MEMBER not in allowed(server) and "swarm-controller on its login" in allowed(server)
-    records_move.stop_again(server.user("swarm"), records)
+    command("stop-writes", "--apply")
     assert allowed(server) == [] and may_write(server, records) == []
 
     records_move.move(server.user("swarm"), records, ON_REDIS, settle_s=0)
@@ -176,9 +197,30 @@ def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(server: R
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_hive_that_joined_or_became_a_master_during_the_stop_writes_after_the_move_back(
+    server: RealRedis, records: Answering
+) -> None:
+    admin = server.user("swarm")
+    client = StoreClient(admin, lambda: records)
+    records_move.move(admin, records, ON_RECORDS, settle_s=0)
+    auth.settle_masters(client, {auth.MASTERS_ENV: "m1"})
+    hive_state.indexed(client, "m2", True)
+    auth._set_user(client, "m2", PW)
+    joined, master = server.user("hive-m2"), server.user(MEMBER)
+    new = f"{ROOT}:{auth.MASTER_FAMILIES[0]}:new"
+    assert joined.get(f"{ROOT}:text") == "kept"
+    for user, key in ((joined, f"{ROOT}:hive:m2:new"), (master, new)):
+        with pytest.raises(NoPermissionError):
+            user.set(key, "x")
+
+    records_move.move(admin, records, ON_REDIS, settle_s=0)
+    assert joined.set(f"{ROOT}:hive:m2:new", "x") and master.set(new, "x")
+
+
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("killed", [False, True])
 def test_a_move_that_fails_or_is_released_gives_the_rights_back(
-    server: RealRedis, records: Answering, monkeypatch: pytest.MonkeyPatch, killed: bool
+    server: RealRedis, records: Answering, monkeypatch: pytest.MonkeyPatch, command: Command, killed: bool
 ) -> None:
     before = held(server)
     copy: Callable[..., Any] = records_move.copy
@@ -204,7 +246,7 @@ def test_a_move_that_fails_or_is_released_gives_the_rights_back(
         assert allowed(server) == []
         gate = records.get(GATE).value
         assert gate is not None
-        records_move.release(server.user("swarm"), records, gate.decode().split()[2])
+        command("release", "--owner", gate.decode().split()[2], "--apply")
     assert records.get(GATE).value == ON_REDIS.encode()
     assert held(server) == before and allowed(server) == list(writes(server))
 
