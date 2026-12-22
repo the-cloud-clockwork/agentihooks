@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from scripts.events import state
 from scripts.hive import both_stores
@@ -77,9 +78,7 @@ HIVE_STORES = {
 }
 
 
-def _commands(
-    parser: argparse.ArgumentParser, setting: Setting
-) -> "argparse._SubParsersAction[argparse.ArgumentParser]":
+def _commands(parser: argparse.ArgumentParser, setting: Setting) -> Any:
     parser.set_defaults(setting=setting)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("set", help=f"Write {setting.about}").add_argument("value", nargs="?", default="")
