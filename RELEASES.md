@@ -16,6 +16,20 @@ This change moves the Semgrep feature test suite from the lightweight CI pool to
 
 This change introduces a general job carrier within the protected executor, offering six job recipes—one for each named secret set—that run a caller's job composite from the admitted commit through the protected-job dispatcher. Each carried job executes with the caller's own permissions, with admission controls limiting its runtime in minutes, while jobs from outsiders are safely confined to a hosted runner without access to secrets. This matters because it standardizes how trusted and untrusted contributions are handled, preserving security boundaries while allowing flexible, permission-aware job execution across different secret contexts.
 
+## v2.17.1534 · 2026-12-22
+
+### 2026-12-22 · 26f2b463c5bf · direct commit · @Nestor Colt
+
+**Read the legacy names keys before the names store when state-copy copies it, so a store row written meanwhile wins, and scan them 500 at a time**
+
+This change fixes a subtle race condition during state-copy migrations involving account names. Previously the names store could be read before the legacy names keys, meaning if a write happened to the store in between the two reads, the newer store value could be overwritten by stale legacy data. Now the legacy keys are read first, so any row written to the store during the copy correctly takes precedence. Additionally, the legacy keys are now scanned in batches of 500 instead of all at once, reducing memory pressure and improving reliability on large datasets.
+
+### 2026-12-22 · 01ab8218e359 · direct commit · @Nestor Colt
+
+**Carry every legacy names key into the names store when state-copy copies it, so the bus keeps old rows, aliases and counters**
+
+This change updates the state-copy logic so that when the legacy names data is migrated into the new names store, it carries over every key from the old structure—not just the primary entries—including historical rows, aliases, and counters. Previously these extra fields could be dropped during the copy, causing the bus to lose track of aliases or counters tied to older records. Now the full legacy structure is preserved, ensuring continuity and preventing silent data loss when upgrading or copying state between versions.
+
 ## v2.17.1533 · 2026-12-22
 
 ### 2026-12-22 · e9ba5424dd7c · direct commit · @Nestor Colt
