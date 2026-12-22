@@ -46,7 +46,7 @@ def hold(
         or waits(task, rows, slug)
         or thin(task)
         or settled(task, rows)
-        or change_class.reason(task)
+        or change_class.reason(task, doc)
     )
 
 
@@ -63,7 +63,7 @@ def holds(
     return (
         bool(verification(task) or fresh_proof.reason(task) or phased(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownMemberType]
-        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows) or change_class.reason(task))
+        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows) or change_class.reason(task, doc))
     )
 
 

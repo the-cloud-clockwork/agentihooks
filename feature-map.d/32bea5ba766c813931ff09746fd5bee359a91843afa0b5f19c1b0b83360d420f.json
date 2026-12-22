@@ -1,7 +1,7 @@
 {
   "id": "swarm-feature-freeze-throughput",
   "origin": "inventory",
-  "behaviour": "Only a master, slave, planner, dispatcher or the operator sets a task's class (fix, feature or diagnostic) or its repaired cause, and a fix must name the proven cause or failing behaviour it repairs. An unclassed task whose territory or intended files reach the swarm, tick, hive, gates or ledger code counts as a feature. Until the latest week is complete with more than 300 merged pull requests, such features, and recorded features that name no files, are held from new claims and refused when handed to an agent; fixes, diagnostics, existing claims and completion are unaffected, and an unreadable verdict holds them. A fix with a pull request keeps its class and fresh check until a fresh session proves it, and only a planning seat names the fresh check.",
+  "behaviour": "Only a master, slave, planner, dispatcher or the operator sets a task's class (fix, feature or diagnostic) or its repaired cause, and a fix must name the proven cause or failing behaviour it repairs. An unclassed task whose territory or intended files reach the swarm, tick, hive, gates or ledger code counts as a feature. Until the latest week is complete with more than 300 merged pull requests, such features, and recorded features that name no files, are held from new claims and refused when handed to an agent; fixes, diagnostics, existing claims, completion and a feature the operator ordered, itself or by its open phase, are unaffected, and an unreadable verdict holds them. A fix with a pull request keeps its class and fresh check until a fresh session proves it, and only a planning seat names the fresh check.",
   "seam": "scripts.swarm.change_class.classify, held, recovered, write_refusal and assignment_refusal; scripts.swarm.claim_hold.hold and holds; scripts.swarm_ledger.ledger_tasks.class_refusal",
   "tests": [
     "tests/swarm/test_change_class.py::test_an_unclassed_task_in_any_of_the_five_areas_is_a_feature",
@@ -17,6 +17,8 @@
     "tests/swarm/test_change_class.py::test_the_ledger_refuses_handing_a_held_feature_to_an_agent",
     "tests/swarm/test_change_class.py::test_a_recorded_feature_naming_no_files_is_held_and_one_outside_the_areas_is_not",
     "tests/swarm/test_change_class.py::test_a_fix_with_a_pull_request_keeps_its_class_and_check",
-    "tests/swarm/test_change_class.py::test_only_a_planning_seat_names_the_fresh_check"
+    "tests/swarm/test_change_class.py::test_only_a_planning_seat_names_the_fresh_check",
+    "tests/swarm/test_change_class.py::test_a_feature_the_operator_ordered_itself_or_by_its_open_phase_is_not_held",
+    "tests/swarm_ledger/test_order_filing_route.py::test_a_feature_in_his_ordered_phase_is_claimed_through_the_route_while_features_are_held"
   ]
 }

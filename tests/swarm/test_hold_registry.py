@@ -41,8 +41,8 @@ PREDATES_RULE = frozenset(
         "watch",
     }
 )
-LAST = "        or change_class.reason(task)\n    )"
-PLANTED = "        or change_class.reason(task)\n        or planted(task)\n    )"
+LAST = "        or change_class.reason(task, doc)\n    )"
+PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
 
 
 def claim_holds(source: str) -> set[str]:

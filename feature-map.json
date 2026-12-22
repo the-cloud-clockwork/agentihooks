@@ -8515,7 +8515,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/comments/relay-6310d1adbf",
-      "behaviour": "Adding a phase or a task with the operator's quoted words files it and marks it as his order in one ledger call. Words he never said stop the command before anything is written. An order sent with an add marks the entry only when that call added it. When the server files the entry and refuses the order, the command still finishes the add, work folder included, and reports the entry as not ordered with the server's reason in its output and on standard error; a task the server refuses to add still reads as not added. Without his words the add is sent alone, and phase set, phase done, task group and task split take no quote.",
+      "behaviour": "Adding a phase or a task with the operator's quoted words files it and marks it as his order in one ledger call, which neither reads nor guards a revision of the entry it is about to file. Words he never said stop the command before anything is written. An order sent with an add marks the entry only when that call added it. When the server files the entry and refuses the order, the command still finishes the add, work folder included, and reports the entry as not ordered with the server's reason in its output and on standard error; a task the server refuses to add still reads as not added. Without his words the add is sent alone, and phase set, phase done, task group and task split take no quote.",
       "seam": "agentihooks api phase add --quote and agentihooks api task add --quote",
       "tests": [
         "tests/swarm_ledger/test_ledger_orders.py::test_phase_add_with_his_words_files_and_orders_the_phase_in_one_call",
@@ -8533,7 +8533,9 @@
         "tests/swarm_ledger/test_ledger_orders.py::test_a_filing_the_outbox_holds_prints_what_it_filed",
         "tests/swarm_ledger/test_ledger_orders.py::test_the_help_names_the_quote_that_files_an_order",
         "tests/swarm_ledger/test_ledger_orders.py::test_only_phase_add_takes_his_words",
-        "tests/swarm_ledger/test_ledger_orders.py::test_the_other_task_actions_still_take_no_quote"
+        "tests/swarm_ledger/test_ledger_orders.py::test_the_other_task_actions_still_take_no_quote",
+        "tests/swarm_ledger/test_order_filing_route.py::test_an_add_with_his_words_files_and_orders_its_entry_through_the_route",
+        "tests/swarm_ledger/test_order_filing_route.py::test_an_order_without_the_filing_mark_still_needs_the_revision_of_its_entry"
       ]
     },
     {
