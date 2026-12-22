@@ -7,8 +7,10 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from urllib.parse import urlencode
 
+from scripts import ci_jobs
 from scripts.doctor import ci_speed
 from scripts.swarm import github_reads
 from scripts.swarm.ledger_events import iso_ms
@@ -132,6 +134,8 @@ def _reread(api, pool, records, now_ms):
         except FAILURES:
             unverified += 1
             continue
+        if run["jobs"][n].get("protected"):
+            fresh = {**fresh, "name": run["jobs"][n]["name"], "protected": True}
         run["jobs"] = [*run["jobs"][:n], fresh, *run["jobs"][n + 1 :]]
     return unverified
 
@@ -177,7 +181,8 @@ def read(
                     jobs[pool.submit(api.pages, f"{root}/{identity}/jobs?filter=latest", "jobs", 0)] = workflow
             for future in as_completed(jobs):
                 try:
-                    records.append({**jobs[future], "jobs": future.result()})
+                    workflow = jobs[future]
+                    records.append({**workflow, "jobs": ci_jobs.logical(future.result(), partial(dict, workflow))})
                 except FAILURES as exc:
                     if failure is None or isinstance(failure, _BudgetExhausted):
                         failure = exc
@@ -206,4 +211,5 @@ def read(
 def attempt(identity: int, number: int, *, run: Callable = subprocess.run, budget: tuple[int, int] = (20, 60)) -> dict:
     api = _Api(run, *budget)
     root = f"repos/{REPO}/actions/runs/{identity}/attempts/{number}"
-    return {**api.get(root), "jobs": api.pages(f"{root}/jobs", "jobs", 0)}
+    workflow = api.get(root)
+    return {**workflow, "jobs": ci_jobs.logical(api.pages(f"{root}/jobs", "jobs", 0), lambda: workflow)}

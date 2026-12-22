@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+from scripts import ci_jobs
 from scripts.ci_storage import rows
 
 HOUR = timedelta(hours=1)
@@ -38,7 +39,7 @@ def tier(run: dict[str, Any]) -> str:
 
 
 def job_name(name: str) -> str:
-    return MATRIX.sub("", name)
+    return MATRIX.sub("", ci_jobs.caller(name))
 
 
 def seconds(job: dict[str, Any]) -> float:

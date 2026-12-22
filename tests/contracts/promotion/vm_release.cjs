@@ -134,6 +134,18 @@ test('a raise is never merged on a red or pending gate, by another author or wit
   }
 });
 
+test('a raise is merged on a gate behind the protected executor and never on a lookalike', async () => {
+  const called = { path: 'the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main', ref: 'refs/heads/main' };
+  for (const [referenced_workflows, merges] of [[[called], 1], [[], 0], [[{ ...called, ref: 'refs/heads/dev' }], 0]]) {
+    const f = fixture({ open: [raisePull(12, 'v2.17.1453')] });
+    f.github.rest.actions.listJobsForWorkflowRun = async () => ({ data: ['admission', 'execute', 'execute_job'].map(part => ({
+      name: `Gate — Required / ${part}`, status: 'completed', conclusion: part === 'execute' ? 'skipped' : 'success' })) });
+    f.github.rest.actions.getWorkflowRun = async () => ({ data: { referenced_workflows } });
+    await raise({ github: f.github, core: f.core, release: '2.17.1453' });
+    assert.equal(f.named('merge').length, merges);
+  }
+});
+
 test('a green raise that is not newer than the pin is never merged', async () => {
   const f = fixture({ pinned: 'v2.17.1460\n', open: [raisePull(12, 'v2.17.1453')] });
   await raise({ github: f.github, core: f.core, release: '2.17.1460' });
