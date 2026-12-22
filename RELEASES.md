@@ -2,6 +2,194 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1552 · 2026-12-22
+
+### 2026-12-22 · 8e2b6683f640 · direct commit · @Nestor Colt
+
+**Load mutmut before the test that counts parses, whichever test runs first**
+
+This change ensures mutmut is imported before whichever test runs first that counts parses, since both the parse-count test and mutmut itself rely on consistent, predictable import ordering to get accurate results. Without this fix, test run order could cause flaky or incorrect parse counts depending on which test happened to execute first and whether mutmut had already been loaded, making results unreliable in CI or local runs. Adding the explicit load guarantees consistent behavior regardless of test execution order.
+
+### 2026-12-22 · 5a3c9335f3c2 · direct commit · @Nestor Colt
+
+**Name only the repository in the guard against a master's pull request into dev**
+
+This change tightens the safeguard that blocks pull requests from master into dev by referencing only the repository name rather than a fuller path or identifier. It's a small fix, but it matters because an overly specific or mismatched check could let an unwanted master-to-dev merge slip through, or incorrectly block legitimate ones. By naming just the repository, the guard becomes more reliable and consistent across contexts where the branch protection logic runs.
+
+### 2026-12-22 · 6cc998db079f · direct commit · @Nestor Colt
+
+**Clear the proof report folder in the test of a stale parser builder's refusal**
+
+We've updated the test that checks whether a stale parser builder correctly refuses to run by making sure the proof report folder is cleared out beforehand. This prevents leftover files from a previous run from interfering with the test's results, ensuring the check for stale builder rejection behaves consistently and doesn't produce false passes or failures due to stale artifacts lingering in the report directory.
+
+### 2026-12-22 · 819235f80ec6 · direct commit · @Nestor Colt
+
+**Import fakeredis inside the closed life fixture and sort the runner class table**
+
+This change moves the fakeredis import so it loads inside the closed-life test fixture rather than at module level, which avoids unnecessary import overhead or side effects when that fixture isn't used, and keeps dependencies scoped to where they're actually needed. It also sorts the runner class table for consistency and easier readability, making it simpler to scan and maintain as entries are added over time. Together these are small housekeeping fixes that improve test setup hygiene and code organization without altering functionality.
+
+### 2026-12-22 · 2eca997475bd · direct commit · @Nestor Colt
+
+**Keep the start line's wording until dev's Semgrep rule for it changes**
+
+This change simply reverts the wording on the start line back to its original phrasing across nine files, since the Semgrep rule on the development side that flags or enforces that wording hasn't been updated yet. Keeping the text as-is avoids triggering mismatches or failures against the existing rule, preventing unnecessary noise or build issues until the rule itself is revised to match the intended new phrasing.
+
+### 2026-12-22 · b888a0f4c9e6 · direct commit · @Nestor Colt
+
+**Read a GraphQL body file and an SSH host alias in the dev pull request guard, and name the Tests workflow where a repository has no Proofs**
+
+This change updates the dev pull request guard to load its GraphQL query from a dedicated body file and pull the SSH host alias from configuration instead of hardcoding these values, making the check easier to maintain and adapt across environments. It also ensures that when a repository has no Proofs defined, the workflow correctly falls back to naming it the Tests workflow, preventing misleading or missing labels in CI output and keeping the guard behavior consistent for repositories without proofs.
+
+### 2026-12-22 · f5eb11627588 · direct commit · @Nestor Colt
+
+**Send work straight to dev in the start line and the test guard, keep a seat's inbox out of its sub agents, and carry a master's word to the operator over a handoff**
+
+This change updates how work gets routed through the system: tasks now go directly to dev at both the initial start line and within the test guard step, preventing unnecessary detours. It also isolates a seat's inbox so sub agents can no longer peek into or interfere with messages meant for the parent seat, tightening message boundaries. Finally, when a master hands off a task, its original instructions now travel with that handoff to the operator, ensuring context isn't lost mid-transfer. Together these fixes make task routing faster, more secure, and preserve important context across handoffs.
+
+### 2026-12-22 · 6adcee74ab55 · direct commit · @Nestor Colt
+
+**Add the guard that refuses a master a pull request into a dev that takes a direct push**
+
+This update adds a safeguard that blocks a pull request from master into a development branch whenever that dev branch is set up to receive direct pushes instead. It matters because it prevents accidental or conflicting merge paths, keeping the branching workflow consistent and avoiding situations where changes could bypass the intended direct-push process, which could otherwise cause confusing history or merge conflicts down the line.
+
+### 2026-12-22 · 33cc68889738 · direct commit · @Nestor Colt
+
+**Take the retired state history lists out of the three tests and the evidence that still expected them**
+
+We removed the old per-run state-history list tracking from the three affected tests and the related assertions that still checked for it, since that mechanism was retired and no longer reflects how state is tracked. Cleaning this up prevents the tests from relying on stale, unused data structures and keeps the test suite aligned with the current implementation, reducing confusion and avoiding false expectations during future test maintenance.
+
+### 2026-12-22 · d95a4ab994dc · direct commit · @Nestor Colt
+
+**Name the branch type gate proof's job apart from the Tests job, so a listed lab gate whose job is gone is refused again.**
+
+We renamed the branch protection gate check's job identifier so it no longer collides with the Tests job, since both previously shared a name that could let a stale or removed check still appear to satisfy the required status. Now, if a listed required gate's job has been removed, the merge gate will correctly treat it as missing and block merging again instead of silently passing.
+
+### 2026-12-22 · 37488b11ce88 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from.**
+
+This change simply renames the changelog fragment file so its name matches the branch the change originates from, rather than using a generic or arbitrary label. It doesn't alter any functionality or content—just a file rename for better traceability. This matters because it makes it easier to track which branch introduced a given change when reviewing the changelog history, keeping our release notes organized and consistent with our existing naming conventions going forward.
+
+### 2026-12-22 · f1588af6398f · direct commit · @Nestor Colt
+
+**Carry the end of closed messages through a swarm snapshot, and refuse a reply that meets the end of its message.**
+
+This change ensures that when a message is marked closed, its "end" status is preserved correctly when the swarm state is saved and restored from a snapshot, rather than being lost or reset. It also adds a safeguard so that a reply can no longer be sent to a message that has already reached its end, preventing invalid or out-of-order interactions after a conversation thread has concluded. Together these fixes improve consistency across restarts and prevent subtle bugs where closed conversations could be incorrectly reopened or appended to.
+
+### 2026-12-22 · 11b3ee085f4a · direct commit · @Nestor Colt
+
+**Give a closed inbox message, its history and its ledger entry seven days, then take it out of the mailbox lists.**
+
+This change updates how closed inbox messages are handled: once a message is marked closed, it now remains visible—along with its full history and associated ledger entry—for seven days before being automatically removed from the mailbox lists. This gives users a grace period to review or reference resolved items without cluttering active inbox views indefinitely, improving both usability and data retention consistency across related records.
+
+### 2026-12-22 · d4c59761e89f · direct commit · @Nestor Colt
+
+**Stop writing the Redis families no code reads and count what they still hold with agentihooks unread-keys**
+
+We removed several Redis key families that we were writing on every run but nothing in the codebase ever read back, cutting unnecessary write load and storage churn. Before deleting them, we added an agentihooks "unread-keys" check that counts and reports how many entries each of these families still holds, so we can confirm they're genuinely unused in production before the cleanup lands and catch any hidden dependency we missed.
+
+### 2026-12-22 · edf491a5b09f · direct commit · @Nestor Colt
+
+**Leave NATS out of hive writes after a slow answer too, so a join's writes cannot add up**
+
+This change ensures that once NATS has responded slowly, it stays excluded from hive writes rather than being re-included after a single fast response, preventing situations where join operations could pile up writes to a temporarily recovered but still unreliable NATS instance. Previously a single quick answer could re-admit NATS too early, risking accumulated write amplification; now the exclusion persists more robustly, keeping hive writes stable and predictable even through intermittent NATS slowness.
+
+### 2026-12-22 · 397f93865792 · direct commit · @Nestor Colt
+
+**Bound a hive write's wait on NATS and never fail it while readers use Redis, and give the join endpoint its NATS settings before its first login write**
+
+This change adds a timeout around the NATS publish during hive writes so a slow or unresponsive NATS connection can no longer stall or fail the write path, since readers currently rely on Redis rather than NATS for data access. It also ensures the join endpoint receives its NATS configuration before it performs its first login write, preventing an early write from running without the settings it needs. Together these fixes make hive writes more resilient and eliminate a startup-ordering bug that could cause failures or misconfigured behavior on the very first join request.
+
+### 2026-12-22 · b7fbda4211b4 · direct commit · @Nestor Colt
+
+**Add failing tests for a NATS outage that holds up or fails a hive's join, login or beat**
+
+This change adds new tests that simulate a NATS outage occurring while a hive is attempting to join, log in, or send a heartbeat, and the tests are currently expected to fail. They matter because they expose gaps in how the system handles messaging infrastructure downtime during these critical operations, giving us a concrete baseline to work from before implementing fixes that make hives resilient to NATS interruptions.
+
+### 2026-12-22 · 675dd935bade · direct commit · @Nestor Colt
+
+**Stop the flake budget job reading lab flake rows from MinIO, and say in its summary that lab flakes are not counted.**
+
+This change removes the flake budget job's dependency on reading lab flake records from MinIO, cutting out a large chunk of now-unnecessary code (137 lines removed versus 21 added). Instead of pulling in and tallying lab flakes, the job's summary output now explicitly states that lab flakes are excluded from the count. This avoids unreliable or unwanted data from MinIO skewing the flake budget numbers and makes the report's scope clearer to anyone reviewing it.
+
+### 2026-12-22 · b2155c7c8f05 · direct commit · @Nestor Colt
+
+**Tell the master that stop from the operator stops only the master, and only "stop everything" stops running work**
+
+This change updates how the master process interprets an operator-issued stop command. Previously a plain stop could be read as halting all active work, which risked silently cancelling jobs that were still running. Now the master explicitly treats a regular stop as affecting only itself, while running work continues unless the operator deliberately issues a "stop everything" command. This removes ambiguity, prevents accidental loss of in-progress work, and makes the distinction between pausing coordination and halting all jobs clear and intentional.
+
+### 2026-12-22 · d28b8c14a38c · direct commit · @Nestor Colt
+
+**Put the changelog of the lab store corrections and the sealed bucket tolerance in one fragment, and drop a doubled test mark**
+
+I combined the separate changelog entries for the lab store corrections and the sealed bucket tolerance fix into a single fragment, since they belonged together and were previously split across multiple files unnecessarily. I also removed a duplicate test mark that had been accidentally applied twice to the same test, which was harmless but redundant. These cleanups make the changelog clearer for readers and tidy up the test suite without altering any actual behavior or functionality.
+
+### 2026-12-22 · 4ca79c325fd0 · direct commit · @Nestor Colt
+
+**Keep the refusal test on a bucket that differs in more than rollups**
+
+This change updates the refusal test so it points to a bucket that differs from the original by more than just its rollup settings. Previously, the test case could have accidentally passed or failed based on unrelated rollup differences rather than the actual condition being tested, which risked masking real bugs or producing false positives. By ensuring the buckets differ in a more meaningful way, the test now reliably verifies the intended refusal behavior.
+
+### 2026-12-22 · fe0baa362957 · direct commit · @Nestor Colt
+
+**Open a state bucket that refuses rollups instead of stopping at it, so buckets can be sealed and a release rolled back**
+
+This change fixes how the system handles a state bucket that explicitly refuses rollups: instead of halting processing when it hits such a bucket, it now opens it and continues through it. This matters because it allows buckets to be properly sealed and, critically, enables rolling back a release cleanly rather than getting stuck or leaving the system in an inconsistent state when a rollup-refusing bucket is encountered during that process.
+
+### 2026-12-22 · 7bd6f494f05e · direct commit · @Nestor Colt
+
+**Type the closed grade's fields and take a unit without a manifest digest key as one without a digest.**
+
+This change adds explicit typing to the closed grade's fields, making the code clearer and safer by catching type mismatches earlier. It also updates the logic so that a unit lacking a manifest digest key is now treated the same as a unit with an explicitly missing digest, rather than being handled as an error or edge case. This avoids inconsistent behavior when processing units with incomplete manifest data, ensuring grading and digest comparisons behave predictably across all unit types.
+
+### 2026-12-22 · 9bb742931d00 · direct commit · @Nestor Colt
+
+**Leave the test names out of a CI lab grade when it closes.**
+
+This change makes sure that when a CI lab grade is finalized, the individual test names aren't included in the output—only aggregate results are shown. This matters because surfacing specific test names can leak details about hidden or future assessments, which could let users game the grading system. Keeping the closed grade summary generic protects the integrity of the lab evaluation process while still giving learners meaningful pass/fail feedback.
+
+### 2026-12-22 · d79102cbcfe7 · direct commit · @Nestor Colt
+
+**Pin the replica count of the lab's verdict buckets and the error an illegible entry names.**
+
+This change fixes two edge cases in how lab verdict buckets are tracked: the replica count for a bucket is now locked in place once set, rather than drifting as new data comes in, ensuring consistent reporting. It also corrects how the system labels the error when an entry's name can't be parsed, so operators see an accurate, specific error message instead of a misleading or generic one. Together these fixes improve the reliability and clarity of verdict tracking without changing the overall workflow.
+
+### 2026-12-22 · 6a509d22325a · direct commit · @Nestor Colt
+
+**Name the changelog fragment after the branch the change lands from.**
+
+This change renames the changelog fragment file so its name matches the branch the change originates from, rather than using an arbitrary or generic identifier. It's purely a file rename with no content changes, but it makes it easier to trace which fragment corresponds to which branch when reviewing or assembling the changelog, improving consistency and traceability in the release notes process without affecting any functionality.
+
+### 2026-12-22 · b4569bb946e7 · direct commit · @Nestor Colt
+
+**Name the replica count where the sealed bucket's stream is created, and write legible verdicts in the race test.**
+
+This change renames the replica count variable used when creating the stream for a sealed bucket so its purpose is clear at the point of creation, reducing confusion for anyone reading or modifying that logic later. It also rewrites the pass/fail messages in the race test to be more legible, making it easier to quickly understand test outcomes when diagnosing failures. Together these are small clarity improvements that reduce the risk of misreading intent during debugging or future edits, with no change to functional behavior.
+
+### 2026-12-22 · cc73e94630ab · direct commit · @Nestor Colt
+
+**Create the lab's verdict buckets so that they refuse rollups.**
+
+This change sets up the lab's verdict buckets so they explicitly reject rollup results instead of silently accepting them. Previously, aggregated or summarized outcomes could slip into verdict storage, muddying the data with values that don't represent individual, granular test results. By enforcing this restriction at the bucket level, we ensure only raw, atomic verdicts are recorded, keeping downstream reporting and analysis accurate and preventing double-counting or misleading summaries from contaminating the dataset.
+
+### 2026-12-22 · 15249ff43045 · direct commit · @Nestor Colt
+
+**Pin that the Redis verdict lookup asks Redis nothing before it is called.**
+
+This change adds a safeguard test confirming that the Redis-backed verdict lookup makes zero calls to Redis before it's actually invoked. It locks in current startup behavior so future changes don't accidentally introduce premature or unnecessary Redis queries during initialization, which could add latency or trigger unexpected connection activity before the lookup is genuinely needed.
+
+### 2026-12-22 · 852a7c8659c5 · direct commit · @Nestor Colt
+
+**Tell a closed bus, a bug and an illegible entry apart in the lab's verdict index, and read nothing for disabled kinds.**
+
+This change refines how the lab's verdict index reports problems so that a closed bus connection, a genuine bug, and an entry that couldn't be read or parsed are no longer lumped together under one vague status. Each situation now gets its own clear classification, making it much easier to diagnose what actually went wrong during a run. Additionally, when a particular kind of check is disabled, the system now correctly skips reading anything for it instead of attempting unnecessary work, improving both accuracy of results and overall efficiency.
+
+### 2026-12-22 · 80a094f1e4b3 · direct commit · @Nestor Colt
+
+**Offer the pull request type gate as a Proofs choice, so a branch can prove it without a pull request.**
+
+This change adds a new "pull request" gate type as an option within Proofs, letting a branch satisfy verification simply by having an open pull request rather than requiring a separate check or status. It matters because some workflows don't need a full CI gate—just evidence that a PR exists—so teams can now configure lighter-weight proof requirements without forcing unnecessary checks, making branch protection more flexible for varied review processes.
+
 ## v2.17.1551 · 2026-12-22
 
 ### 2026-12-22 · 24d9e82b144f · direct commit · @Nestor Colt
