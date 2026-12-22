@@ -23,6 +23,8 @@
     "tests/events/test_hive_both_stores.py::test_an_older_value_never_lands_over_a_newer_one_when_two_writers_settle_one_key",
     "tests/events/test_hive_both_stores.py::test_the_first_fill_brings_nats_to_redis_deletes_included_and_never_empties_it_after_an_empty_redis",
     "tests/events/test_hive_both_stores.py::test_a_nats_delete_at_an_old_revision_is_a_conflict_and_keeps_the_newer_value",
-    "tests/events/test_hive_both_stores.py::test_writing_both_is_off_until_listed_and_refuses_another_store"
+    "tests/events/test_hive_both_stores.py::test_writing_both_is_off_until_listed_and_refuses_another_store",
+    "tests/events/test_hive_way_back.py::test_a_hive_that_joined_on_nats_alone_stays_listed_when_a_process_that_writes_both_lists_another",
+    "tests/events/test_hive_way_back.py::test_every_login_and_record_nats_alone_took_is_back_on_redis_at_twice_the_production_size"
   ]
 }
