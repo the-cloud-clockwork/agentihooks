@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 from scripts.events.bus import StateConflict
 from scripts.events.record_names import HEADS, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
-from scripts.inbox.record_store import Answering, as_redis
+from scripts.inbox.record_store import as_redis
 from scripts.inbox.records import Records, Step
 
 UNNAMED_MS = 15 * 60_000
