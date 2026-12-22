@@ -114,6 +114,6 @@ def _fold(name: str, parts: dict[str, Job]) -> Job | None:
         return {**admission, **shared}
     if started and admission.get("conclusion") == "success":
         return {**started[0], **shared}
-    waiting = {"status": "queued", "conclusion": None, "completed_at": None, "steps": []}
+    waiting: Job = {"status": "queued", "conclusion": None, "completed_at": None, "steps": []}
     runner = dict.fromkeys(("runner_id", "runner_name", "runner_group_id", "runner_group_name"))
     return {**admission, **shared, **waiting, **runner}

@@ -33,9 +33,12 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-CALLED = [{"path": ci_jobs.EXECUTOR, "ref": ci_jobs.EXECUTOR_REF, "sha": "f" * 40}]
-LOCAL = [{"path": "the-cloud-clockwork/agentihooks/.github/workflows/semgrep.yml@dev", "ref": "refs/heads/dev"}]
-OUTSIDERS = {
+Job = dict[str, Any]
+CALLED: list[Job] = [{"path": ci_jobs.EXECUTOR, "ref": ci_jobs.EXECUTOR_REF, "sha": "f" * 40}]
+LOCAL: list[Job] = [
+    {"path": "the-cloud-clockwork/agentihooks/.github/workflows/semgrep.yml@dev", "ref": "refs/heads/dev"}
+]
+OUTSIDERS: dict[str, list[Job]] = {
     "no reusable workflow": [],
     "a local workflow": LOCAL,
     "another branch of the executor": [{**CALLED[0], "ref": "refs/heads/dev"}],
@@ -48,7 +51,6 @@ PARTS = [
     if job != ci_jobs.ADMISSION
 ]
 OLD, RENAMED, OUTSIDE = "old", "renamed", "outside"
-Job = dict[str, Any]
 
 
 def job(name: str, conclusion: str | None = "success", **fields: Any) -> Job:
@@ -173,7 +175,7 @@ def test_the_promotion_scripts_hold_the_same_rule() -> None:
         "Promise.all(runs.map(run => logicalJobs(jobs, async () => run)))"
         ".then(found => console.log(JSON.stringify(found)));"
     )
-    runs = [{"referenced_workflows": called} for called in [CALLED, *OUTSIDERS.values()]] + [{}]
+    runs: list[Job] = [{}, *({"referenced_workflows": called} for called in [CALLED, *OUTSIDERS.values()])]
     body = json.dumps({"jobs": entries, "runs": runs})
     done = subprocess.run(["node", "-e", script], input=body, capture_output=True, text=True, check=True)
     fields = ("name", "status", "conclusion", "protected", "id")
@@ -181,7 +183,7 @@ def test_the_promotion_scripts_hold_the_same_rule() -> None:
     assert [[[row.get(key) for key in fields] for row in found] for found in json.loads(done.stdout)] == [
         [[row.get(key) for key in fields] for row in found] for found in expected
     ]
-    assert expected[0] != entries
+    assert [found == entries for found in expected] == [run.get("referenced_workflows") != CALLED for run in runs]
 
 
 def _budget_api(monkeypatch: pytest.MonkeyPatch, jobs: list[Job], run: dict[str, Any]) -> list[str]:

@@ -6,7 +6,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts import ci_jobs, gh_audit
 from scripts.doctor import ci, ci_cache
@@ -180,7 +180,7 @@ def pull_requests(
     return [fresh[i] if i in fresh else saved[i]["record"] for i in range(len(pulls)) if i in fresh or saved[i]]
 
 
-def _repo_rows(repo_dir: str, endpoint: str, jq: str, run: Callable, *pages: str) -> list[dict]:
+def _repo_rows(repo_dir: str, endpoint: str, jq: str, run: Callable[..., Any], *pages: str) -> list[dict[str, Any]]:
     output = run(
         ["gh", "api", endpoint, *pages, "--jq", jq],
         cwd=repo_dir,

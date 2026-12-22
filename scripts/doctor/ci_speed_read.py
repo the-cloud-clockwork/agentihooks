@@ -4,10 +4,11 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
+from typing import Any
 from urllib.parse import urlencode
 
 from scripts import ci_jobs
@@ -41,7 +42,7 @@ class _Api:
         self.lock = threading.Lock()
         self.responses = responses
 
-    def get(self, endpoint: str) -> dict:
+    def get(self, endpoint: str) -> dict[str, Any]:
         with self.lock:
             if self.responses is not None and endpoint in self.responses:
                 return self.responses[endpoint]
@@ -50,7 +51,7 @@ class _Api:
             self.responses[endpoint] = body
         return body
 
-    def request(self, endpoint: str) -> dict:
+    def request(self, endpoint: str) -> dict[str, Any]:
         for attempt in range(2):
             with self.lock:
                 remaining = self.deadline - time.monotonic()
@@ -77,7 +78,7 @@ class _Api:
                 raise RuntimeError(f"Actions API request failed: HTTP {code}; endpoint={endpoint}") from None
             return json.loads(response.stdout)
 
-    def pages(self, endpoint: str, field: str, settles: int) -> list[dict]:
+    def pages(self, endpoint: str, field: str, settles: int) -> list[dict[str, Any]]:
         separator = "&" if "?" in endpoint else "?"
         for attempt in range(2 + settles):
             if attempt and self.responses is not None:
@@ -134,8 +135,6 @@ def _reread(api, pool, records, now_ms):
         except FAILURES:
             unverified += 1
             continue
-        if run["jobs"][n].get("protected"):
-            fresh = {**fresh, "name": run["jobs"][n]["name"], "protected": True}
         run["jobs"] = [*run["jobs"][:n], fresh, *run["jobs"][n + 1 :]]
     return unverified
 
@@ -172,7 +171,8 @@ def read(
             for future in as_completed(previous):
                 workflow = future.result()
                 discovered[workflow["id"]] = workflow
-            jobs, failure = {}, None
+            jobs: dict[Future[list[dict[str, Any]]], dict[str, Any]] = {}
+            failure = None
             for identity, workflow in discovered.items():
                 kept = (known or {}).get(str(identity))
                 if kept and _final(kept, workflow):

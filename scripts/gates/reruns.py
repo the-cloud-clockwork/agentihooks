@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -67,14 +68,14 @@ def _api(path, run):
     return json.loads(out.stdout)
 
 
-def gh_jobs(target, run=subprocess.run):
+def gh_jobs(target: Target, run: Callable[..., Any] = subprocess.run) -> list[dict[str, Any]]:
     repo = target.repo or "{owner}/{repo}"
     if target.job:
         return [_api(f"repos/{repo}/actions/jobs/{target.job}", run)]
     if target.run:
         path = f"repos/{repo}/actions/runs/{target.run}/jobs?per_page={JOB_PAGE}"
         listed = _api(path, run)["jobs"]
-        jobs = [*listed]
+        jobs: list[dict[str, Any]] = [*listed]
         while len(listed) == JOB_PAGE:
             listed = _api(f"{path}&page={len(jobs) // JOB_PAGE + 1}", run)["jobs"]
             jobs += listed
