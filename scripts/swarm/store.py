@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
-from scripts.swarm import default_models, effort_range, timing
+from scripts.swarm import default_models, effort_range, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
@@ -324,7 +324,7 @@ class RedisStore:
             return refused
         if self.redis.exists(self.key(config.slug, "config")):
             return f"swarm {config.slug} already exists"
-        return ""
+        return restore_parts.refusal(self, config.slug)
 
     def create(self, config: SwarmConfig) -> None:
         if refused := self.refusal(config):
@@ -926,7 +926,8 @@ class RedisStore:
     def remove(self, slug: str) -> None:
         if not slug or set(slug) & set("*?[]\\"):
             raise SwarmError(f"refusing to remove swarm {slug!r}: an empty or pattern name would match other swarms")
-        self.config(slug)
+        if not restore_parts.ended_part_way(self, slug):
+            self.config(slug)
         if self.agents(slug):
             raise SwarmError(f"swarm {slug} still has agents; stop it with stop --now first")
         from scripts.inbox import exits
@@ -950,6 +951,7 @@ class RedisStore:
         from scripts.swarm import fencing
 
         self.config(slug)
+        restore_parts.check(self, slug)
         scanned = self.redis.scan_iter(match=self.key(slug, "*"), count=SCAN_PAGE)
         transfers = self.key(slug, "transfers")
         own = [
@@ -985,10 +987,13 @@ class RedisStore:
             "endings": {mail.key(ENDING): mail.endings(addresses)},
         }
 
-    def restore(self, slug: str, state: dict[str, Any]) -> None:
-        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox."""
+    def restore(self, slug: str, state: dict[str, Any], source: str = "") -> None:
+        """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox.
+        source names the snapshot for a restore that ends part way."""
         from scripts.swarm import fencing
 
+        if restore_parts.needed(self, slug, state):
+            return restore_parts.run(self, slug, state, source)
         with self.redis.pipeline() as pipe:
             pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
             pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))

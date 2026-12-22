@@ -621,11 +621,35 @@ def watch(store: Any, slug: str, pipe: Any) -> None:
         pipe.watch(fence_key(slug, "revision"))
 
 
-def replace(store: Any, slug: str, saved: dict[str, Any] | None) -> None:
-    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys."""
+def _replace_in_pages(port: RedisRecords, slug: str, restored: dict[str, Any], between: Callable[[], None]) -> None:
+    """Writes what restored changes a page at a time: the new rows first, then the deletions, then the lease and the
+    other single values."""
+    from scripts.swarm.store import SwarmError
+
+    for attempt in range(ATTEMPTS):
+        loaded = port.sections(slug, (*LOADED, ARCHIVE))
+        writes = _changes(_assemble(slug, loaded), restored, loaded)
+        writes.sort(key=lambda write: (write.section == META, write.kind == "delete"))
+        try:
+            for page in batched(writes, NAMES_AT_ONCE):
+                between()
+                port.fenced_batch(slug, FencedBatch(page))
+        except RevisionConflict:
+            _retry(attempt)
+            continue
+        return
+    raise SwarmError(CONTENTION)
+
+
+def replace(store: Any, slug: str, saved: dict[str, Any] | None, between: Callable[[], None] | None = None) -> None:
+    """Puts back a saved document; a snapshot taken before the document existed is imported from its keys. A restore in
+    parts gives between, which runs before each page of a document kept as single records."""
     restored: dict[str, Any] = _legacy(store, slug) if saved is None else {**EMPTY, **saved}
     restored.pop(MOVED, None)
     restored.pop(RECORDS_SLUG, None)
+    port = _migrated(store, slug) if between is not None else None
+    if port is not None and between is not None:
+        return _replace_in_pages(port, slug, restored, between)
 
     def change(doc: dict[str, Any]) -> Any:
         records = RECORDS_SLUG in doc
