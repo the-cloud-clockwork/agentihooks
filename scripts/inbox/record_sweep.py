@@ -18,7 +18,7 @@ from scripts.events.bus import StateConflict
 from scripts.events.record_names import HEADS, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_store import Answering, as_redis
-from scripts.inbox.records import Step
+from scripts.inbox.records import Records, Step
 
 UNNAMED_MS = 15 * 60_000
 KEYS_AT_ONCE = 50
@@ -62,7 +62,7 @@ def _left_over(name: str, head: Head, written_at: int, now: int) -> bool:
 class Sweeper:
     """Sweeps one bucket, going on where the last call stopped. gate is the bucket that says where its keys are."""
 
-    def __init__(self, records: Answering, gate: Answering | None = None) -> None:
+    def __init__(self, records: Records, gate: Records | None = None) -> None:
         self.records, self.gate = records, gate or records
         self._after = ""
 
@@ -82,8 +82,9 @@ class Sweeper:
                 raise
 
     def _open(self, step: Step | None = None) -> bool:
-        inside = step is not None and self.gate is self.records
-        return side_of(step.get(GATE) if inside else self.gate.get(GATE).value) == ON_RECORDS
+        if step is not None and self.gate is self.records:
+            return side_of(step.get(GATE)) == ON_RECORDS
+        return side_of(self.gate.get(GATE).value) == ON_RECORDS
 
     def _sweep(self, may_go_on: Callable[[], bool]) -> Swept:
         stop = time.monotonic() + LONGEST_S
