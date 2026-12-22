@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 WORKERS = frozenset({"eng", "ci", "review"})
 TEMPLATE = (
-    "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, push it to dev. "
-    "If not, update the task and record progress through the swarm API."
+    "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, land it on "
+    "dev as your opening prompt says. If not, update the task and record progress through the swarm API."
 )
 PROGRESS = (
     "Pushed work has no recorded progress since the push. "
