@@ -238,7 +238,7 @@ def check_prepush(payload: dict) -> None:
     import shlex
 
     try:
-        pushes = []
+        pushes: list[tuple[Path, list[str]]] = []
         root = _unpassed(_pushes(payload), pushes)
         refused = None if root else _crowded(pushes, time.time()) or _ungraded(pushes)
     except BlockAction:

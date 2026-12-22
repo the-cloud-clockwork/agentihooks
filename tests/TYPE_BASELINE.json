@@ -63,7 +63,7 @@
   "hooks/context/plan_read_guard.py": 82,
   "hooks/context/planner_plan.py": 13,
   "hooks/context/preprocessor.py": 48,
-  "hooks/context/prepush_guard.py": 50,
+  "hooks/context/prepush_guard.py": 48,
   "hooks/context/prod_lockdown.py": 48,
   "hooks/context/profile_chain.py": 128,
   "hooks/context/project_bridge.py": 1,
