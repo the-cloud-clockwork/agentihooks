@@ -98,7 +98,7 @@
   "test.yml/mutation": "light",
   "test.yml/mutation-plan": "standard",
   "test.yml/mutation-probe": "batch",
-  "test.yml/mutation-refine": "light",
+  "test.yml/mutation-refine": "standard",
   "test.yml/mutation-replan": "light",
   "test.yml/mutation-shard": "batch",
   "test.yml/mutation-stats": "batch",

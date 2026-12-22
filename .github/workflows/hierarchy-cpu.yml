@@ -23,8 +23,37 @@ concurrency:
   queue: ${{ github.workflow == 'Hierarchy CPU proof' && 'max' || 'single' }}
 
 jobs:
+  lab-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.admit.outputs.light }}
+      standard: ${{ steps.admit.outputs.standard }}
+      batch: ${{ steps.admit.outputs.batch }}
+    steps:
+      - name: Read the protected admission policy
+        uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: dev
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/ci_lab_admission.py
+            /scripts/ci_runner_trust.py
+            /scripts/ci_tests_file.py
+            /.github/workflows/trusted-actors.json
+          sparse-checkout-cone-mode: false
+      - name: Decide the runners from the run's own context
+        id: admit
+        env:
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          LOADED: ${{ job.workflow_sha }}
+        run: python3 -m scripts.ci_lab_admission
+
   hierarchy:
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    needs: lab-admission
+    runs-on: ${{ needs.lab-admission.outputs.batch }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -130,7 +159,8 @@ jobs:
   load:
     env:
       CONDITIONS_TRUSTED_OWNERS: ${{ github.repository_owner }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    needs: lab-admission
+    runs-on: ${{ needs.lab-admission.outputs.batch }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -261,9 +291,9 @@ jobs:
           retention-days: 7
 
   grade:
-    needs: [load, hierarchy]
+    needs: [lab-admission, load, hierarchy]
     if: ${{ !cancelled() }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.lab-admission.outputs.light }}
     timeout-minutes: 5
     env:
       HIERARCHY_SAME_CODE_MARGIN: '1.3'

@@ -31,9 +31,38 @@ concurrency:
   queue: ${{ github.workflow == 'Ledger server load' && 'max' || 'single' }}
 
 jobs:
+  lab-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.admit.outputs.light }}
+      standard: ${{ steps.admit.outputs.standard }}
+      batch: ${{ steps.admit.outputs.batch }}
+    steps:
+      - name: Read the protected admission policy
+        uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: dev
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/ci_lab_admission.py
+            /scripts/ci_runner_trust.py
+            /scripts/ci_tests_file.py
+            /.github/workflows/trusted-actors.json
+          sparse-checkout-cone-mode: false
+      - name: Decide the runners from the run's own context
+        id: admit
+        env:
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          LOADED: ${{ job.workflow_sha }}
+        run: python3 -m scripts.ci_lab_admission
+
   load:
     if: ${{ !inputs.compare }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    needs: lab-admission
+    runs-on: ${{ needs.lab-admission.outputs.standard }}
     timeout-minutes: 15
     env:
       GIT_CONFIG_COUNT: "1"
@@ -158,7 +187,8 @@ jobs:
 
   compare:
     if: inputs.compare
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    needs: lab-admission
+    runs-on: ${{ needs.lab-admission.outputs.standard }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -251,9 +281,9 @@ jobs:
           retention-days: 7
 
   compare-grade:
-    needs: compare
+    needs: [lab-admission, compare]
     if: ${{ !cancelled() && inputs.compare }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.lab-admission.outputs.light }}
     timeout-minutes: 5
     env:
       SAME_CODE_MARGIN: '1.4'
