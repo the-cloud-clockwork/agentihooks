@@ -124,7 +124,9 @@ def test_root_binding_discovers_global_streams_only_for_unscoped_clients(monkeyp
     monkeypatch.setattr(nats, "NatsEventLog", logs)
     monkeypatch.setattr(nats, "auth_options", Mock(return_value={}))
     monkeypatch.setattr(nats, "root_stream", selector)
+    monkeypatch.setattr(nats.nkey, "api_name", {"member-creds": "JS.swarm.API"}.get)
     nats.NatsBus(config, "nats://example:4222")
+    client.jetstream.assert_called_once_with(prefix="JS.swarm.API")
     assert [entry.kwargs for entry in logs.call_args_list] == [{"credentials": "member-creds"}] * 3
     assert logs.call_args_list[2].args[2:] == (config.queue, nats.LAB_STREAM, False)
     assert selector.await_args_list == (
