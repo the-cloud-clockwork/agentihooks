@@ -18,6 +18,7 @@ from typing import Any
 
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, TRUSTED_S, StoreClient, open_records
 from scripts.inbox.record_layout import HASH, LIST, NONE, SET, STREAM, STRING, ZSET, View, head_of
+from scripts.inbox.record_store import Answering
 from scripts.inbox.records import DROPPED_LIFE_S, Records, Write
 from scripts.swarm.keyspace import ROOT
 
@@ -161,7 +162,7 @@ def _to_redis(redis: Any, page: Mapping[str, Kept | None]) -> None:
 class Side:
     """One of the two stores, read and written the same way."""
 
-    def __init__(self, base: Any, records: Records, name: str) -> None:
+    def __init__(self, base: Any, records: Answering, name: str) -> None:
         self.base, self.records, self.name = base, records, name
         self.redis: Any = base if name == ON_REDIS else _always_records(records)
 
@@ -179,7 +180,7 @@ class Side:
             _to_records(self.records, page)
 
 
-def _always_records(records: Records) -> StoreClient:
+def _always_records(records: Answering) -> StoreClient:
     class Here(StoreClient):
         def on_records(self) -> bool:
             return True
@@ -220,7 +221,7 @@ def _open(records: Records, side: str) -> None:
     records.run(lambda step: step.put(GATE, side.encode()))
 
 
-def move(redis: Any, records: Records, to: str, settle_s: float = SETTLE_S) -> dict[str, float]:
+def move(redis: Any, records: Answering, to: str, settle_s: float = SETTLE_S) -> dict[str, float]:
     """Move every key to one side; how many there are and how long the swarm was held."""
     source = Side(redis, records, ON_REDIS if to == ON_RECORDS else ON_RECORDS)
     target = Side(redis, records, to)
@@ -245,7 +246,7 @@ def move(redis: Any, records: Records, to: str, settle_s: float = SETTLE_S) -> d
     return {"keys moved": len(moved), "held seconds": round(time.monotonic() - begun, 1)}
 
 
-def counts(redis: Any, records: Records) -> dict[str, Any]:
+def counts(redis: Any, records: Answering) -> dict[str, Any]:
     raw = records.get(GATE).value
     return {
         "the keys are in": raw.decode() if raw else ON_REDIS,

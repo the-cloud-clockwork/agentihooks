@@ -186,7 +186,7 @@ class Records:
             return await self._from_leader(keys)
         pages = [[*page] for page in batched(keys, TOGETHER)]
         asked = [self._together([self._prefix + key for key in page]) for page in pages]
-        newest, *answers = await asyncio.gather(self._newest(), *asked)
+        newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*asked))
         found: list[Any] = []
         for page, (held, upto) in zip(pages, answers):
             if upto < newest:
