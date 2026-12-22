@@ -114,11 +114,35 @@ def test_a_malformed_class_is_refused() -> None:
 def test_the_ledger_refuses_handing_a_held_feature_to_an_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
     task = {"id": "t1", "territory": AREAS[4:], "claimed_by": ""}
-    refusal = ledger_tasks.class_refusal(task, {"claimed_by": "engineer@abcdef-0001"}, "engineer@abcdef-0001")
+    refusal = ledger_tasks.class_refusal(task, {"claimed_by": "engineer@abcdef-0001"}, "engineer@abcdef-0001", {})
     assert refusal.startswith("tasks/t1 cannot be claimed")
     claimed = {**task, "claimed_by": "engineer@abcdef-0001"}
-    assert ledger_tasks.class_refusal(claimed, {"state": "pr"}, "engineer@abcdef-0001") == ""
-    assert ledger_tasks.class_refusal({**task, "change": "fix"}, {"claimed_by": "e"}, "e") == ""
+    assert ledger_tasks.class_refusal(claimed, {"state": "pr"}, "engineer@abcdef-0001", {}) == ""
+    assert ledger_tasks.class_refusal({**task, "change": "fix"}, {"claimed_by": "e"}, "e", {}) == ""
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize(
+    ("task_mark", "phase_mark", "phase_done", "held"),
+    [
+        ({}, {}, False, True),
+        ({"ordered": {"at": 5}}, {}, False, False),
+        ({}, {"ordered": {"at": 5}}, False, False),
+        ({}, {"ordered": {"at": 5}}, True, True),
+    ],
+)
+def test_a_feature_the_operator_ordered_itself_or_by_its_open_phase_is_not_held(
+    monkeypatch: pytest.MonkeyPatch,
+    task_mark: dict[str, Any],
+    phase_mark: dict[str, Any],
+    phase_done: bool,
+    held: bool,
+) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
+    task = {"id": "t1", "phase": "p1", "territory": AREAS[:1], "claimed_by": "", **task_mark}
+    doc = {"phases": [{"id": "p1", "done": phase_done, **phase_mark}, {"id": "p2", "ordered": {"at": 5}}]}
+    assert bool(change_class.reason(task, doc)) is held
+    assert bool(ledger_tasks.class_refusal(task, {"claimed_by": "e"}, "e", doc)) is held
 
 
 @pytest.mark.feature("swarm-feature-freeze-throughput")

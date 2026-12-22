@@ -552,7 +552,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         or ("rank" in op and rank_refusal(op["by"]))
         or follow_up_refusal(op)
         or unsliced_refusal(doc, op, op["by"])
-        or class_refusal({}, {key: op[key] for key in CLASS_FIELDS if key in op}, op["by"])
+        or class_refusal({}, {key: op[key] for key in CLASS_FIELDS if key in op}, op["by"], doc)
     ):
         ctx.refused.append(refusal)
         return False
@@ -714,15 +714,19 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return park_refusal(op, task) or urgent_update_refusal(op, task, doc) or class_refusal(task, op["fields"], op["by"])
+    return (
+        park_refusal(op, task)
+        or urgent_update_refusal(op, task, doc)
+        or class_refusal(task, op["fields"], op["by"], doc)
+    )
 
 
-def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str) -> str:
+def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:
     """Why a write that classes a task, or hands an unclaimed feature in the restricted areas to an agent, is
     refused."""
     change_class = ports.swarm().change_class
     return change_class.write_refusal(task, fields, by, ports.swarm().naming.lane_of) or (
-        change_class.assignment_refusal(task, fields)
+        change_class.assignment_refusal(task, fields, doc)
     )
 
 
