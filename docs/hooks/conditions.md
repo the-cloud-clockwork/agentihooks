@@ -139,6 +139,13 @@ checkout on a branch other than `main`, `master`, `dev`, `WT_BASE_BRANCH` or
 origin's HEAD: a worktree file goes live once its commit is on the default branch
 and the primary checkout that is a live layer pulls it, with no `agentihooks init`.
 Every other conditions path is live.
+
+A `git push` that brings a file in a conditions folder to one of those branches
+needs your request too. When the gate cannot read what the push brings, it refuses
+only where the repository has a conditions folder and names `git fetch origin`; the
+same push passes after it. A command that commits and pushes such a file at once is
+told to run the push on its own. A push to any other branch, or of a tag, passes.
+
 A relative path counts as staged only when it resolves against the session's
 directory and each `cd` target; a path behind a shell variable counts as live.
 
