@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import yaml
 
-from scripts import ci_branch_lanes, ci_reuse, ci_runner_trust, ci_wiring
+from scripts import ci_branch_lanes, ci_reuse, ci_runner_trust, ci_tests_file, ci_wiring
 
 GATE = ci_wiring.GATE
 WORKFLOWS = ".github/workflows"
@@ -674,6 +674,11 @@ def load(root: Path, rev: str) -> tuple[dict[str, dict], dict]:
         if Path(path).parent == Path(WORKFLOWS) and path.endswith((".yml", ".yaml"))
     }
     config = json.loads(_git(root, "show", f"{rev}:{ci_wiring.CONFIG}")) if ci_wiring.CONFIG in tracked else {}
+    if ci_runner_trust.ACTORS in tracked:
+        if refused := ci_tests_file.problems(workflows):
+            raise ValueError("; ".join(refused))
+        policy = json.loads(_git(root, "show", f"{rev}:{ci_runner_trust.ACTORS}"))
+        workflows = ci_tests_file.view(workflows, policy)
     return workflows, config
 
 

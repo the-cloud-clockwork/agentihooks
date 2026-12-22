@@ -465,9 +465,11 @@ def _targeted(workflows: dict[str, dict[Any, Any]]) -> set[str]:
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
+    from scripts.ci_tests_file import inherit_problems
+
     if actors is not None:
         validate_actors(actors)
-    problems: list[str] = []
+    problems = inherit_problems(workflows)
     if "runner-trust.yml" in workflows:
         loader = dict(workflows["runner-trust.yml"])
         loader.pop("name", None)
@@ -727,7 +729,9 @@ def main(argv: list[str] | None = None) -> int:
         for path in (args.root / ".github/workflows").iterdir()
         if path.suffix in (".yml", ".yaml")
     }
-    problems = check(workflows, policy)
+    from scripts import ci_tests_file
+
+    problems = ci_tests_file.problems(workflows) + check(ci_tests_file.view(workflows, policy), policy)
     print(
         f"Runner trust: {len(workflows)} workflows, {sum(len(workflow.get('jobs', {})) for workflow in workflows.values())} jobs, {len(problems)} problems"
     )

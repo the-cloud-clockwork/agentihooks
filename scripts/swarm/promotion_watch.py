@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore, SwarmConfig
 
 JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
-CALLED_JQ = "{referenced_workflows} | @json"
+CALLED_JQ = "{path, referenced_workflows} | @json"
 ANNOTATIONS_JQ = ".[] | {annotation_level, message} | @json"
 FAILED = ("failure", "timed_out")
 SUPERSEDED_STEP = "Check dev still points at this commit"

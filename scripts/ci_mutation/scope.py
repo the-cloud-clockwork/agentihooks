@@ -15,7 +15,7 @@ INTEGRATION = "refs/remotes/origin/dev"
 HELD: dict[Path, tuple[dict[Path, str], dict[tuple[Path, bool], list[str]]]] = {}
 TESTS = "actions/workflows/test.yml/runs"
 SHARDS = (
-    '.jobs[] | if (.name | startswith("mutation (")) then .conclusion'
+    '.jobs[] | .name |= ltrimstr("tests / ") | if (.name | startswith("mutation (")) then .conclusion'
     ' elif (.name | startswith("mutation-stats")) then (.conclusion as $job | .steps[]?'
     ' | select(.name == "Mutate the only shard in the statistics job" and .conclusion != "skipped")'
     ' | if $job == "success" then .conclusion else $job end)'
