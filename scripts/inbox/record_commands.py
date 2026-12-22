@@ -136,6 +136,11 @@ def pttl(view: View, name: str) -> int:
     return entry.ends - view.now if entry.ends else -1
 
 
+def pexpiretime(view: View, name: str) -> int:
+    entry = view.entry(name)
+    return -2 if entry.kind == NONE else entry.ends or -1
+
+
 def ttl(view: View, name: str) -> int:
     left = pttl(view, name)
     return left if left < 0 else (left + 500) // 1000
@@ -617,8 +622,8 @@ def _trim_gone(held: Items, entry: Entry) -> None:
 COMMANDS: dict[str, Callable[..., Any]] = {
     command.__name__: command
     for command in (
-        ping, exists, delete, rename, renamenx, pexpireat, pexpire, expire, expireat, persist, pttl, ttl, get, mget,
-        strlen, setex, psetex, setnx, getdel, incrby, decrby, hset, hsetnx, hincrby, hincrbyfloat, hget, hgetall,
+        ping, exists, delete, rename, renamenx, pexpireat, pexpire, expire, expireat, persist, pttl, ttl, pexpiretime,
+        get, mget, strlen, setex, psetex, setnx, getdel, incrby, decrby, hset, hsetnx, hincrby, hincrbyfloat, hget, hgetall,
         hkeys, hvals, hlen, hstrlen, hmget, hexists, hdel, rpush, lpush, lrange, lindex, llen, lset, ltrim, lpop, rpop,
         lrem, sadd, srem, smembers, scard, sismember, smismember, zadd, zrem, zcard, zscore, zincrby, zrange,
         zrevrange, zrangebyscore, zrevrangebyscore, zcount, zremrangebyscore, zremrangebyrank, xadd, xlen, xrange,
@@ -628,7 +633,7 @@ COMMANDS: dict[str, Callable[..., Any]] = {
     "set": put, "type": kind_of, "incr": incrby, "decr": decrby, "unlink": delete, "touch": exists, "time": server_time,
 }  # fmt: skip
 READS = frozenset(
-    "ping time exists touch type pttl ttl get mget strlen hget hgetall hkeys hvals hlen hstrlen hmget hexists lrange "
+    "ping time exists touch type pttl ttl pexpiretime get mget strlen hget hgetall hkeys hvals hlen hstrlen hmget hexists lrange "
     "lindex llen smembers scard sismember smismember zcard zscore zrange zrevrange zrangebyscore zrevrangebyscore "
     "zcount xlen xrange xrevrange".split()
 )

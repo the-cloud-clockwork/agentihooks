@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,6 +17,7 @@ from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_layout, record_store
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
+from scripts.inbox.records import BOOT_CLOCK, boot_s
 from scripts.swarm import store
 from tests.events.nats_server import running
 
@@ -275,6 +277,43 @@ def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
     gate(records, ON_REDIS)
     assert moving.get("where") == "redis"
     opened.join()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_missing_bucket_is_refused_and_one_without_a_gate_means_redis(url: str, records: Answering) -> None:
+    redis = Plain(where="redis")
+    assert StoreClient(redis, lambda: records).get("where") == "redis"
+    bus = open_bus(BusConfig(backend="nats", url=url))
+    try:
+        lost = StoreClient(redis, lambda: Answering(bus, "swarm-never-made"))
+        with pytest.raises(RedisConnectionError, match="stream not found"):
+            lost.get("where")
+        with pytest.raises(RedisConnectionError, match="stream not found"):
+            lost.set("where", "written")
+    finally:
+        bus.close()
+    assert redis == {"where": "redis"}
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_host_that_slept_through_the_move_asks_where_the_keys_are(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis, slept = Plain(), 0.0
+    monkeypatch.setattr(record_client, "boot_s", lambda: time.monotonic() + slept)
+    monkeypatch.setattr(record_client, "MEMO_S", 20.0)
+    client = StoreClient(redis, lambda: records)
+    client.set("where", "redis")
+    gate(records, ON_RECORDS)
+    slept = 60.0
+    client.set("where", "records")
+    assert redis.get("where") == "redis" and client.get("where") == "records"
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_boot_clock_counts_the_time_a_host_slept() -> None:
+    assert BOOT_CLOCK == time.CLOCK_BOOTTIME
+    assert boot_s() == pytest.approx(time.clock_gettime(time.CLOCK_BOOTTIME), abs=1)
 
 
 @pytest.mark.feature("swarm-record-store")

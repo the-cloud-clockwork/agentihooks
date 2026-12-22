@@ -46,6 +46,8 @@ OPERATION = "KV-Operation"
 DELETE = "DEL"
 CHECKS = "_check"
 CHANGED = frozenset({10071, 10164})
+NO_MESSAGE = 10037
+BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 PLAIN = re.compile(r"[^A-Za-z0-9_-]")
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
@@ -127,6 +129,11 @@ def _record(found: Any) -> Record:
     return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
 
 
+def boot_s() -> float:
+    """Seconds since the host started, the ones it slept included, which time.monotonic leaves out."""
+    return time.clock_gettime(BOOT_CLOCK)
+
+
 def token(part: str) -> str:
     """part as one subject token: any other character than a letter, a digit, _ or - is written =XX, none as =."""
     if not part:
@@ -203,7 +210,9 @@ class Records:
             async with gate:
                 try:
                     return await self._bus._js.get_msg(self._stream, subject=self._prefix + key)
-                except NotFoundError:
+                except NotFoundError as error:
+                    if error.err_code != NO_MESSAGE:
+                        raise
                     return None
 
         return list(await asyncio.gather(*(last(key) for key in keys)))

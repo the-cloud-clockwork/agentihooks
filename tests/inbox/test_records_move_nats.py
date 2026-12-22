@@ -1,3 +1,6 @@
+import os
+import signal
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -94,4 +97,140 @@ def test_a_process_that_does_not_follow_the_gate_stops_the_move(
     monkeypatch.setattr(records_move, "copy", meanwhile)
     with pytest.raises(records_move.MoveError, match="does not follow it"):
         records_move.move(redis, records, ON_RECORDS, settle_s=0)
+    assert records.get(GATE).value == ON_REDIS.encode()
+
+
+@pytest.fixture
+def after_copy(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Run something right after the first copy, or after the one made while the gate is held."""
+    from scripts.inbox import records_move
+
+    copy: Callable[..., Any] = records_move.copy
+    made: list[int] = []
+
+    def then(act: Callable[[], Any], number: int) -> None:
+        def copied(*args: Any) -> Any:
+            found = copy(*args)
+            made.append(1)
+            if len(made) == number:
+                act()
+            return found
+
+        monkeypatch.setattr(records_move, "copy", copied)
+
+    return then
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_lease_renewed_between_the_copies_keeps_its_new_end(
+    redis: Any, records: Any, after_copy: Callable[..., None]
+) -> None:
+    from scripts.inbox.record_client import ON_RECORDS, StoreClient
+    from scripts.inbox.records_move import move
+
+    lease = f"{ROOT}:lease"
+    redis.set(lease, "holder", px=50_000)
+    after_copy(lambda: redis.pexpire(lease, 90_000), 1)
+    move(redis, records, ON_RECORDS, settle_s=0)
+    assert StoreClient(redis, lambda: records).pexpiretime(lease) == pytest.approx(redis.pexpiretime(lease), abs=1)
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("change", ["a new key", "a renewed key", "a key taken away"])
+def test_a_short_key_that_changes_while_the_gate_is_held_stops_the_move(
+    redis: Any, records: Any, after_copy: Callable[..., None], change: str
+) -> None:
+    from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
+    from scripts.inbox.records_move import MoveError, move
+
+    held = f"{ROOT}:short"
+    redis.set(held, "holder", px=20_000)
+    after_copy(
+        {
+            "a new key": lambda: redis.set(f"{ROOT}:other", "holder", px=20_000),
+            "a renewed key": lambda: redis.pexpire(held, 30_000),
+            "a key taken away": lambda: redis.delete(held),
+        }[change],
+        2,
+    )
+    with pytest.raises(MoveError, match="does not follow it"):
+        move(redis, records, ON_RECORDS, settle_s=0)
+    assert records.get(GATE).value == ON_REDIS.encode()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_key_that_ends_while_the_gate_is_held_does_not_stop_the_move(
+    redis: Any, records: Any, after_copy: Callable[..., None]
+) -> None:
+    from scripts.inbox.record_client import ON_RECORDS
+    from scripts.inbox.records_move import move
+
+    redis.set(f"{ROOT}:ending", "soon", px=3000)
+    after_copy(lambda: time.sleep(3), 2)
+    assert move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == 1
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_gate_a_killed_move_left_held_is_opened_by_its_owners_name(
+    redis: Any, records: Any, after_copy: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from scripts.inbox import records_move
+    from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
+
+    redis.set(f"{ROOT}:text", "kept")
+    turn: Callable[..., None] = records_move._turn
+
+    def cut_off(*_: Any) -> None:
+        raise RedisConnectionError("nats is unreachable")
+
+    after_copy(lambda: monkeypatch.setattr(records_move, "_turn", cut_off), 2)
+    with pytest.raises(RedisConnectionError):
+        records_move.move(redis, records, ON_RECORDS, settle_s=0)
+    monkeypatch.setattr(records_move, "_turn", turn)
+    side, source, owner = records.get(GATE).value.decode().split()
+    assert (side, source) == ("held", ON_REDIS)
+    with pytest.raises(records_move.MoveError, match=owner):
+        records_move.move(redis, records, ON_RECORDS, settle_s=0)
+    with pytest.raises(records_move.MoveError, match=owner):
+        records_move.release(records, "somebody-else")
+    records_move.release(records, owner)
+    assert records.get(GATE).value == ON_REDIS.encode()
+    assert records_move.move(redis, records, ON_RECORDS, settle_s=0)["keys moved"] == 1
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_move_whose_gate_was_released_does_not_open_it(
+    redis: Any, records: Any, after_copy: Callable[..., None]
+) -> None:
+    from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
+    from scripts.inbox.records_move import MoveError, move, release
+
+    redis.set(f"{ROOT}:text", "kept")
+    after_copy(lambda: release(records, records.get(GATE).value.decode().split()[2]), 2)
+    with pytest.raises(MoveError, match="no longer this move's"):
+        move(redis, records, ON_RECORDS, settle_s=0)
+    assert records.get(GATE).value == ON_REDIS.encode()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_terminated_move_opens_the_gate_where_the_keys_were(
+    redis: Any, records: Any, after_copy: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox import records_move
+    from scripts.inbox.record_client import GATE, ON_REDIS
+    from scripts.swarm import store
+
+    redis.set(f"{ROOT}:text", "kept")
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setattr(records_move, "open_records", lambda: records)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    after_copy(lambda: os.kill(os.getpid(), signal.SIGTERM), 2)
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        with pytest.raises(SystemExit):
+            records_move.main(["to-nats", "--apply"])
+    finally:
+        signal.signal(signal.SIGTERM, before)
     assert records.get(GATE).value == ON_REDIS.encode()

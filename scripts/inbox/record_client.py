@@ -20,6 +20,7 @@ from redis.exceptions import LockError, LockNotOwnedError, RedisError, ResponseE
 
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_store import STEP, Answering, Call, Commands, RecordStore
+from scripts.inbox.records import boot_s
 
 BUCKET = "swarm-records"
 GATE = "_gate"
@@ -56,6 +57,11 @@ def step[T](client: Any, body: Callable[[Commands], T], script: Script) -> T:
     return client.eval(script.text, len(script.keys), *script.keys, *script.args)
 
 
+def side_of(gate: bytes | None) -> str:
+    """The side a gate record names; a held one goes on with the side the keys were on and who holds it."""
+    return gate.decode().split()[0] if gate else ON_REDIS
+
+
 def open_records() -> Answering:
     """The store's bucket, over the one connection this process keeps to its root bus."""
     from scripts.events.config import BusConfig
@@ -79,17 +85,16 @@ class StoreClient:
 
     def _gate(self) -> str:
         """Where the keys live. An answer is used for MEMO_S; one that cannot be read again is trusted for TRUSTED_S,
-        and a move waits longer than that before it copies."""
-        asked = time.monotonic()
+        and a move waits longer than that before it copies. A host that slept counts its sleep in both."""
+        asked = boot_s()
         if self._side and asked - self._read_at <= MEMO_S:
             return self._side
         try:
-            raw = self.store.records.get(GATE).value
+            side = side_of(self.store.records.get(GATE).value)
         except RedisError:
-            if self._side and time.monotonic() - self._read_at <= TRUSTED_S:
+            if self._side and boot_s() - self._read_at <= TRUSTED_S:
                 return self._side
             raise
-        side = raw.decode() if raw else ON_REDIS
         self._side, self._read_at = ("" if side == HELD else side), asked
         return side
 
