@@ -23,6 +23,9 @@ request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
 unless the plan forwards its result; `mutation` must succeed unless the
 plan grades inline in `mutation-stats`.
 
+A full Tests dispatch starts only with `gate_plant=true`. It has two uses: the check of an exact head before it lands on
+dev, and a gate plant proof.
+
 The both-ways proof is two full Tests dispatches with `gate_plant=true` on the
 plant branches `diffcheck/ci-323133-2650-t9-green` and
 `diffcheck/ci-323133-2650-t9-red`. Both plant branches add `bright()` to
