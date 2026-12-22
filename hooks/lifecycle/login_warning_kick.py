@@ -5,7 +5,7 @@ from pathlib import Path
 
 from hooks import config
 from hooks._async import fork_and_call
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 
 STAMP = "login-warning.stamp"
 DAY_S = 24 * 3600
