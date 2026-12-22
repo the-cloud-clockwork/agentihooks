@@ -74,10 +74,18 @@ class HookClient(StoreClient):
 
 @lru_cache(maxsize=1)
 def _opened(url: str, _pid: int) -> Brief:
+    """The one connection. It starts TLS at once, because a server that also takes clients which wait for its greeting
+    holds that greeting back for a while."""
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
-    config = replace(BusConfig.from_environ(), provision=False, scoped=True, connect_s=CONNECT_S)
+    config = replace(
+        BusConfig.from_environ(),
+        provision=False,
+        scoped=True,
+        connect_s=CONNECT_S,
+        tls_first=url.startswith("tls://"),
+    )
     try:
         with as_redis():
             return Brief(open_bus(config), url)
