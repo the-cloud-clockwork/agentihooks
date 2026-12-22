@@ -3,8 +3,9 @@
 import hashlib
 import os
 from datetime import UTC, datetime
+from typing import Any
 
-from scripts.inbox.store import DuplicateItem, InboxError, InboxStore, replied
+from scripts.inbox.store import CLOSED_LIFE_S, DuplicateItem, InboxError, InboxStore, replied
 
 ADDRESS_ENV, DEFAULT_ADDRESS = "AGENTIHOOKS_WATCHDOG_ADDRESS", "master-watchdog"
 ACK_MINUTES_ENV, DEFAULT_ACK_MINUTES = "AGENTIHOOKS_WATCHDOG_ACK_MINUTES", 30
@@ -87,13 +88,16 @@ def _answer(inbox: InboxStore, item) -> str | None:
     return detail
 
 
-def _settle(inbox: InboxStore, ledger, slug: str, task: dict, at_ms: int) -> str:
-    record = task[FIELD]
+def _settle(inbox: InboxStore, ledger: Any, slug: str, task: dict[str, Any], at_ms: int) -> str:
+    record: dict[str, Any] = {**task[FIELD]}
     if record.get("acked_at"):
         return ""
     try:
         item = inbox.get(record["item"])
     except InboxError:
+        if at_ms - _ms(record["sent_at"]) >= CLOSED_LIFE_S * 1000:
+            record["sent_at"] = utc(at_ms)
+            ledger.update_task(slug, task["id"], {FIELD: record})
         _send(inbox, slug, task, record)
         return f"resent the doc item report of {task['id']} to {record['to']}"
     answer = _answer(inbox, item)

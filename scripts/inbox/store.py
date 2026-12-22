@@ -331,12 +331,12 @@ class InboxStore:
             pipe.expire(self.key(kind, item_id), CLOSED_LIFE_S)
         pipe.zadd(self.key(ENDING), {_ending(item_id, address): now_ms() + CLOSED_LIFE_S * 1000})
 
-    def stage_keep(self, pipe: Any, item: Item) -> None:
+    def stage_keep(self, pipe: Any, item_id: str, address: str) -> None:
         """pipe is in MULTI: an open item loses the end its closed copy under these keys was given; ten years stand for
         none, because the swarm Redis users may not send PERSIST."""
         for kind in ITEM_KEYS:
-            pipe.expire(self.key(kind, item.id), OPEN_LIFE_S, xx=True)
-        pipe.zrem(self.key(ENDING), _ending(item.id, item.address))
+            pipe.expire(self.key(kind, item_id), OPEN_LIFE_S, xx=True)
+        pipe.zrem(self.key(ENDING), _ending(item_id, address))
 
     def endings(self, addresses: list[str]) -> dict[str, float]:
         """The closed items of addresses in the ending index and when each ends."""
@@ -875,7 +875,7 @@ class InboxStore:
         pipe.rpush(dest.key("history", item.id), *entries, transition)
         if about:
             pipe.set(dest.key("entry", item.id), about)
-        dest.stage_keep(pipe, moved)
+        dest.stage_keep(pipe, moved.id, moved.address)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
         pipe.zadd(dest.key("open", moved.address), {item.id: item.created_at})
         pipe.srem(dest.key(SETTLED_EXITS), moved.address)
@@ -925,7 +925,7 @@ class InboxStore:
             pipe.rpush(target.key("history", item_id), *entries, _entry("pending", by, reason, moved.updated_at))
             if entry:
                 pipe.set(target.key("entry", item_id), entry)
-            target.stage_keep(pipe, moved)
+            target.stage_keep(pipe, moved.id, moved.address)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
             pipe.srem(target.key(SETTLED_EXITS), item.address)
@@ -1134,7 +1134,7 @@ class InboxStore:
             pipe.zadd(self.key("open", item.address), {item.id: item.created_at})
             pipe.srem(self.key(SETTLED_EXITS), item.address)
             pipe.rpush(self.key("history", item.id), _entry("read", by, reason, moved.updated_at))
-            self.stage_keep(pipe, moved)
+            self.stage_keep(pipe, moved.id, moved.address)
             pipe.publish(NOTIFY, item.address)
             pipe.execute()
             return moved
