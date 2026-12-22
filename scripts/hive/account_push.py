@@ -10,10 +10,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from scripts.hive import auth
+from scripts.events import nkey
+from scripts.hive import auth, nats_layout
 
 PING = "$SYS.REQ.SERVER.PING"
 CLAIMS_UPDATE = "$SYS.REQ.CLAIMS.UPDATE"
+CLAIMS_LOOKUP = "$SYS.REQ.ACCOUNT.{}.CLAIMS.LOOKUP"
 ROUND_S = 1.0
 
 Answer = dict[str, Any]
@@ -48,7 +50,14 @@ def _name(answer: Answer) -> str:
     return answer["server"]["name"]
 
 
-async def _ask(client: Any, subject: str, payload: bytes, done: Callable[[Answer], bool], until: float) -> None:
+async def _ask(
+    client: Any,
+    subject: str,
+    payload: bytes,
+    done: Callable[[Any], bool],
+    until: float,
+    read: Callable[[bytes], Any] = json.loads,
+) -> None:
     """Hand every answer to one request to done, until it says that all are in or the time is over."""
     from nats.errors import TimeoutError as NoMore
 
@@ -61,10 +70,42 @@ async def _ask(client: Any, subject: str, payload: bytes, done: Callable[[Answer
                 message = await answers.next_msg(timeout=left)
             except NoMore:
                 return
-            if message.data and done(json.loads(message.data)):
+            if message.data and done(read(message.data)):
                 return
     finally:
         await answers.unsubscribe()
+
+
+def _crossings(nats: Answer) -> set[tuple[str, str]]:
+    """What an account offers other accounts and takes from them, as pairs of a direction and a subject."""
+    return {(field, one["subject"]) for field in ("exports", "imports") for one in nats.get(field) or []}
+
+
+async def _keeps_all(client: Any, jwt: str) -> None:
+    """Refuse an update that lacks a subject the account shares with another one on any server now."""
+    wanted = nkey.claims(jwt)
+    servers, held = Servers(), list[Answer]()
+    await _ask(client, PING, b"", servers.hear, time.monotonic() + ROUND_S)
+
+    def hold(claims: Answer) -> bool:
+        held.append(claims["nats"])
+        return len(held) >= servers.count
+
+    lookup = CLAIMS_LOOKUP.format(wanted["sub"])
+    await _ask(client, lookup, b"", hold, time.monotonic() + ROUND_S, lambda data: nkey.claims(data.decode()))
+    kept = _crossings(wanted["nats"])
+    lost = {
+        (field, subject)
+        for claims in held
+        for field, subject in _crossings(claims)
+        if not any(field == other and nats_layout.covers(wide, subject) for other, wide in kept)
+    }
+    if lost:
+        named = ", ".join(f"{subject} in {field}" for field, subject in sorted(lost))
+        raise auth.HiveError(
+            f"refusing to push an update of the NATS account {wanted['name']} that would take away {named}; "
+            "the hub signer record or the users file it was signed from lists fewer accounts"
+        )
 
 
 async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> None:
@@ -102,6 +143,7 @@ async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> None:
             url, allow_reconnect=False, connect_timeout=timeout_s, **auth_options(credentials)
         )
     try:
+        await _keeps_all(client, jwt)
         await _confirmed_by_all(client, jwt, timeout_s)
     finally:
         await client.close()

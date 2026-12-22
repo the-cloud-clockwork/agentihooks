@@ -1,4 +1,4 @@
-"""agentihooks hive add|invite|scope|create|refresh|revoke|end-logins|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
+"""agentihooks hive add|invite|scope|move|create|refresh|revoke|end-logins|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
 
 import argparse
 import contextlib
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from redis import Redis
 
     from scripts.hive.nats_grant import Signer
+    from scripts.openbao_kv import OpenBao
 
 
 def redis_client() -> "Redis":
@@ -156,7 +157,7 @@ def _invite(args: argparse.Namespace) -> str:
     return invite.invite(redis, bao, request, redis_url(os.environ))
 
 
-def _scope(args: argparse.Namespace) -> str:
+def _signer_record() -> "tuple[OpenBao, str]":
     from scripts import openbao_kv
     from scripts.hive import member_swarms, nats_grant
 
@@ -167,6 +168,24 @@ def _scope(args: argparse.Namespace) -> str:
             f"{openbao_kv.URL_ENV}, {openbao_kv.TOKEN_ENV} and {nats_grant.SIGNER_ENV} naming an OpenBao record "
             f"under {nats_grant.HUB_PATH} must all be set to list member swarms"
         )
+    return bao, path
+
+
+def _move(args: argparse.Namespace) -> str:
+    from scripts.hive import member_swarms
+
+    bao, path = _signer_record()
+    where = "the swarm account" if args.back else "the members account"
+    if not member_swarms.move(bao, path, args.id, not args.back):
+        return f"hive member {args.id} is already signed into {where}"
+    lines = member_swarms.sync(member_swarms.sync_target(os.environ))
+    return "; ".join([f"hive member {args.id} is signed into {where} from its next refresh on", *lines])
+
+
+def _scope(args: argparse.Namespace) -> str:
+    from scripts.hive import member_swarms
+
+    bao, path = _signer_record()
     return member_swarms.backfill(redis_client(), bao, path, args.swarm, target=member_swarms.sync_target(os.environ))
 
 
@@ -314,7 +333,8 @@ def _nats_trust(args: argparse.Namespace) -> str:
             f"nats-trust writes OpenBao, so {openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must be set"
         )
     users, retired = nats_trust.load_users(args.users), nats_trust.load_retired(args.users)
-    values, lines = nats_trust.bootstrap(bao, redis_client(), users, args.url, retired)
+    layout = nats_trust.load_layout(args.users)
+    values, lines = nats_trust.bootstrap(bao, redis_client(), users, args.url, retired, layout)
     Path(args.values).write_text(yaml.safe_dump(values, sort_keys=False))
     return "\n".join([*lines, f"wrote the public operator trust to {args.values}"])
 
@@ -488,6 +508,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     scoped = sub.add_parser("scope", help="List member swarms in the hub NATS signer record for every unlisted member")
     scoped.add_argument("--swarm", action="append", default=[], help="swarm to list; every swarm if omitted")
+    moved = sub.add_parser("move", help="Sign a member into the members' NATS account from its next refresh on")
+    moved.add_argument("id")
+    moved.add_argument("--back", action="store_true", help="sign it into the swarm account again")
     created = sub.add_parser("create", help="Create a Kubernetes hive from nothing and add it to herdr")
     created.add_argument("--repo", help="GitOps repository of the hive; defaults to antoncore")
     created.add_argument("--base", help="branch the hive pull request merges into; defaults to dev")
@@ -831,8 +854,8 @@ def _run(args: argparse.Namespace) -> int:
             label = machine.name(redis, machine.host(args.target))
             grant = _add(args, redis, label)
             print(f"added {args.target} to herdr as {label}; its hive member is {grant['id']}")
-        elif args.command in ("invite", "create", "scope"):
-            print({"invite": _invite, "create": _create, "scope": _scope}[args.command](args))
+        elif args.command in ("invite", "create", "scope", "move"):
+            print({"invite": _invite, "create": _create, "scope": _scope, "move": _move}[args.command](args))
         elif args.command in ("join", "refresh"):
             from scripts.hive import join
 
