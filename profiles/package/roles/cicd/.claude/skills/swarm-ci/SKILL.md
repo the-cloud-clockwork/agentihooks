@@ -92,8 +92,8 @@ the task, because `swarm done` takes only a pull request for code and ci:
 `agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`,
 then `agentihooks swarm <slug> wait --on reply <id>`, and stop when it answers.
 
-Only where a GitHub rule demands a pull request into dev: queue it on green
-checks with `agentihooks swarm <slug> merge queue <url>`, which goes through the GitHub API and works with any gh; a base branch with a merge
+Only where a GitHub rule demands a pull request into dev: record it with
+`agentihooks swarm <slug> pr <url>` and queue it on green checks with `agentihooks swarm <slug> merge queue <url>`, which goes through the GitHub API and works with any gh; a base branch with a merge
 queue lands it when the queue run passes, and the prod lockdown guard refuses a
 direct merge there. Once it merges, remove the worktree, then
 `agentihooks api --slug <slug> --as <name> leave` and close:
