@@ -1,14 +1,20 @@
 """The record store while something else writes, sweeps, moves the keys, lags or drops the connection."""
 
+import asyncio
+import json
+import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from nats.errors import NoServersError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeout
 
+from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_store
@@ -52,7 +58,7 @@ class Quiet:
     def pubsub(self) -> "Quiet":
         return self
 
-    def get_message(self, timeout: float) -> None:
+    def get_message(self, ignore_subscribe_messages: bool, timeout: float) -> None:
         return None
 
 
@@ -95,19 +101,92 @@ def test_one_read_of_several_keys_shows_one_moment(
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     both(client, "1")
-    many: Callable[[list[str]], dict[str, Record]] = records.many
+    from_leader = records._from_leader
     torn: list[int] = []
 
-    def between(keys: list[str]) -> dict[str, Record]:
-        if len(keys) != 2 or torn:
-            return many(keys)
-        torn.append(1)
-        first = many(keys[:1])
-        both(client, "2")
-        return first | many(keys[1:])
+    async def lagging(subjects: list[str]) -> tuple[dict[str, Any], int]:
+        return {}, -1
 
-    monkeypatch.setattr(records, "many", between)
+    async def between(keys: list[str]) -> list[Any]:
+        if len(keys) != 2 or torn:
+            return await from_leader(keys)
+        torn.append(1)
+        first = await from_leader(keys[:1])
+        await asyncio.to_thread(both, client, "2")
+        return first + await from_leader(keys[1:])
+
+    monkeypatch.setattr(records, "_together", lagging)
+    monkeypatch.setattr(records, "_from_leader", between)
     assert client.mget("a", "b") == ["2", "2"] and torn
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_keys_that_came_in_one_answer_are_not_asked_for_again(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both(client, "1")
+    at_once = records.at_once
+    asked: list[int] = []
+
+    def noted(keys: list[str]) -> tuple[dict[str, Record], bool]:
+        found, one = at_once(keys)
+        if len(keys) > 1:
+            assert one
+            asked.append(len(keys))
+        return found, one
+
+    monkeypatch.setattr(records, "at_once", noted)
+    assert client.mget("a", "b") == ["1", "1"] and client.mget("c", "d", "e") == [None] * 3
+    assert asked == [2, 3]
+
+
+@pytest.fixture
+def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[Any], Awaitable[object]]], None]:
+    """Has a listing sent only a second after it was asked for, and runs something in that second."""
+    body, consumer = nats_batch._body, nats_batch._consumer
+
+    def paused(*args: Any) -> bytes:
+        asked = json.loads(body(*args))
+        asked["config"]["pause_until"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+        return json.dumps(asked).encode()
+
+    def meanwhile(act: Callable[[Any], Awaitable[object]]) -> None:
+        async def created(*args: Any) -> Any:
+            found = await consumer(*args)
+            await act(found[0])
+            return found
+
+        monkeypatch.setattr(nats_batch, "_body", paused)
+        monkeypatch.setattr(nats_batch, "_consumer", created)
+
+    return meanwhile
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
+    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+) -> None:
+    held = [f"k{number}" for number in range(6)]
+
+    def write(names: list[str]) -> None:
+        with client.pipeline() as pipe:
+            for name in names:
+                pipe.set(name, "x")
+            pipe.execute()
+
+    write(held)
+    listing(lambda _: asyncio.to_thread(write, ["new", *held]))
+    assert {*held} <= {*client.scan_iter()}
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listing_that_lost_a_message_fails(
+    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+) -> None:
+    both(client, "1")
+    listing(lambda subscription: subscription.next_msg(timeout=5))
+    with pytest.raises(RedisTimeout):
+        client.scan_iter()
 
 
 @pytest.mark.parametrize("moment", ["before the check", "after the check"])
@@ -172,6 +251,17 @@ def test_a_corrected_wall_clock_ends_no_lease(
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_lease_written_after_a_sleep_no_clock_of_the_host_counted_ends_in_the_future(
+    client: StoreClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.set("before", "read once")
+    boot = records_module.boot_s
+    monkeypatch.setattr(records_module, "boot_s", lambda: boot() - 3600)
+    client.set("lease", "holder", ex=60)
+    assert client.get("lease") == "holder" and time.time() + 30 < client.pexpiretime("lease") / 1000 < time.time() + 90
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_nats_down_at_the_start_is_a_redis_error() -> None:
     def down() -> Answering:
         raise NoServersError
@@ -217,3 +307,38 @@ def test_a_listener_fails_after_nats_dropped_the_connection(client: StoreClient)
     again.subscribe("bell")
     assert again.get_message(timeout=1)["type"] == "subscribe" and again.get_message(timeout=0) is None
     again.close()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_long_wait_ends_soon_after_the_connection_was_cut(client: StoreClient) -> None:
+    bus = client.store.records.bus
+    listener = client.pubsub()
+    listener.subscribe("bell")
+    assert listener.get_message(timeout=5)["type"] == "subscribe"
+
+    async def cut() -> None:
+        bus._nc._transport._io_writer.transport.abort()
+
+    cutter = threading.Timer(1.0, lambda: bus._loop.run(cut()))
+    cutter.start()
+    begun = time.monotonic()
+    with pytest.raises(RedisConnectionError, match="subscribe again"):
+        listener.get_message(timeout=45)
+    assert 1 <= time.monotonic() - begun < 20
+    cutter.join()
+    listener.close()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_long_wait_ends_soon_after_the_keys_moved(client: StoreClient, records: Answering) -> None:
+    listener = client.pubsub()
+    listener.subscribe("bell")
+    assert listener.get_message(timeout=5)["type"] == "subscribe"
+    mover = threading.Timer(1.0, lambda: gate(records, ON_REDIS))
+    mover.start()
+    begun = time.monotonic()
+    with pytest.raises(RedisConnectionError, match="moved"):
+        listener.get_message(timeout=45)
+    assert time.monotonic() - begun < 20
+    mover.join()
+    listener.close()

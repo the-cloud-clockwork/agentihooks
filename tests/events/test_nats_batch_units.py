@@ -22,22 +22,30 @@ def _msg(subject: str, data: bytes | None, headers: dict[str, str] | None, seq: 
 
 
 class _Sub:
-    def __init__(self, messages: list[SimpleNamespace]):
+    """Hands out its messages with their number in their consumer; a None among them is one that went lost."""
+
+    def __init__(self, messages: list[Any]):
         self.subject = "_INBOX.batch"
         self.messages = messages
+        self.number = 0
         self.timeouts: list[float | None] = []
         self.unsubscribed = False
 
     async def next_msg(self, timeout: float | None = 1.0) -> SimpleNamespace:
         self.timeouts.append(timeout)
-        return self.messages.pop(0)
+        while self.messages:
+            self.number += 1
+            if (found := self.messages.pop(0)) is not None:
+                found.metadata.sequence.consumer = self.number
+                return found
+        raise BusTimeout
 
     async def unsubscribe(self) -> None:
         self.unsubscribed = True
 
 
 class _Client:
-    def __init__(self, reply: dict[str, Any], messages: list[SimpleNamespace], max_payload: int = 1_000_000):
+    def __init__(self, reply: dict[str, Any], messages: list[Any], max_payload: int = 1_000_000):
         self.reply = reply
         self.sub = _Sub(messages)
         self.max_payload = max_payload
@@ -49,6 +57,7 @@ class _Client:
 
     async def subscribe(self, subject: str) -> _Sub:
         self.subscribed.append(subject)
+        self.sub.number = 0
         return self.sub
 
     async def request(self, subject: str, payload: bytes, timeout: float) -> SimpleNamespace:
@@ -104,56 +113,32 @@ def test_last_per_subject_raises_the_create_error_and_unsubscribes() -> None:
     assert client.sub.unsubscribed
 
 
-def _sent(subject: str, seq: int, pending: int) -> SimpleNamespace:
-    found = _msg(subject, None, None, seq)
-    found.metadata.num_pending = pending
-    return found
-
-
-class _Quiet(_Client):
-    """A client whose subscription is silent where its messages hold None, and that says how many are left."""
-
-    def __init__(self, messages: list[SimpleNamespace | None], left: int = 0) -> None:
-        super().__init__({"name": "c1", "num_pending": left}, [])
-        self.sent = messages
-        self.sub.next_msg = self.next_msg  # pyright: ignore[reportAttributeAccessIssue]
-
-    async def next_msg(self, timeout: float | None = 1.0) -> SimpleNamespace:
-        found = self.sent.pop(0) if self.sent else None
-        if found is None:
-            raise BusTimeout
-        return found
-
-    async def request(self, subject: str, payload: bytes = b"{}", timeout: float = 0) -> SimpleNamespace:
-        return await super().request(subject, payload, timeout)
-
-
 @pytest.mark.feature("bus-state-batch")
-@pytest.mark.parametrize(
-    "messages",
-    [
-        [_sent("s.b", 2, 1), _sent("mark", 3, 1), _sent("s.a", 4, 0)],
-        [_sent("s.a", 1, 0), None, _sent("s.b", 2, 0), _sent("mark", 3, 0)],
-        [_sent("s.a", 1, 2), _sent("s.b", 2, 1), _sent("mark", 3, 1), None],
-    ],
-    ids=["written again before it was sent", "a server that lags", "the last one ended before it was sent"],
-)
-def test_headers_up_to_a_mark_leave_out_nothing_held_all_along(messages: list[SimpleNamespace | None]) -> None:
-    client = _Quiet(messages)
+def test_headers_up_to_a_mark_are_the_last_ones_sent_before_it() -> None:
+    sent = [_msg("s.a", None, None, 1), _msg("s.b", None, None, 2), _msg("s.a", None, {"h": "new"}, 3)]
+    client = _Client({}, [*sent, _msg("mark", None, None, 4), _msg("s.c", None, None, 5)])
     found = asyncio.run(nats_batch.headers_up_to(_js(client), "S", ["s.*"], "mark"))
-    assert set(found) == {"s.a", "s.b", "mark"} and not client.sent
+    assert found == {"s.a": nats_batch.Last(b"", {"h": "new"}, 3), "s.b": nats_batch.Last(b"", {}, 2)}
     assert client.requests[0][1]["config"]["filter_subjects"] == ["s.*", "mark"]
     assert client.sub.unsubscribed
 
 
 @pytest.mark.feature("bus-state-batch")
-@pytest.mark.parametrize(("messages", "left"), [([_sent("s.a", 1, 0)], 0), ([_sent("mark", 3, 1)], 1)])
-def test_headers_up_to_a_mark_never_answer_with_less(
-    messages: list[SimpleNamespace | None], left: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(nats_batch, "TIMEOUT_S", 0.5)
+@pytest.mark.parametrize("end", [[], [None, _msg("mark", None, None, 3)]], ids=["no mark came", "one went lost"])
+def test_headers_up_to_a_mark_never_answer_with_less(end: list[Any]) -> None:
+    client = _Client({}, [_msg("s.a", None, None, 1), *end])
     with pytest.raises(BusTimeout):
-        asyncio.run(nats_batch.headers_up_to(_js(_Quiet(messages, left)), "S", ["s.*"], "mark"))
+        asyncio.run(nats_batch.headers_up_to(_js(client), "S", ["s.*"], "mark"))
+    assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_last_per_subject_fails_when_a_message_went_lost() -> None:
+    messages = [_msg("s.a", b"one", None, 1), None, _msg("s.a", b"two", None, 3)]
+    client = _Client({"num_pending": 2, "delivered": {"consumer_seq": 0}}, messages)
+    with pytest.raises(BusTimeout):
+        asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a", "s.b"]))
+    assert client.sub.unsubscribed
 
 
 @pytest.mark.feature("bus-state-batch")
