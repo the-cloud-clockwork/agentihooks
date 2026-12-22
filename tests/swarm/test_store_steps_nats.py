@@ -26,14 +26,7 @@ test_snapshot.py::test_a_delivery_closing_during_export_never_leaves_its_address
 test_snapshot.py::test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole
 test_snapshot.py::test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone
 """
-WAITS_FOR_THE_ATOMIC_STATE_STORE = """
-test_execution_retirement.py::test_tick_ends_a_working_orphan_only_when_its_process_is_gone
-test_execution_retirement.py::test_tick_ends_a_starting_master_orphan_only_past_its_startup_window
-"""
-LEFT_OUT = [
-    f"tests/swarm/{name}"
-    for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE + WAITS_FOR_THE_ATOMIC_STATE_STORE).split()
-]
+LEFT_OUT = [f"tests/swarm/{name}" for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE).split()]
 
 
 @pytest.fixture(scope="module")
