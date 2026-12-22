@@ -43,7 +43,13 @@ The `qa` and `reviewer` folders carry these three:
 | `pre-mcp__serena-no_serena_writes.py` | every Serena tool | the path of the seven Serena write tools; Serena reads pass |
 | `pre-bash-no_shell_writes.py` | `Bash`, and the Codex shell tools after normalization | the command text |
 
-Each shim runs `main(role)` from `profiles/package/roles/_guards/no_code_edits.py`,
+The `master` folder also carries a condition ending in `no_dev_pull_request.py`. It
+refuses a pull request into `dev` from a swarm master or slave and its sub agents, through
+`gh` or a GitHub create pull request tool, in agentihooks and agentihooks-bundle,
+whose `dev` takes a direct push. A pull request into `main`, one into any other
+repository and one from any other seat pass.
+
+Each shim of the table runs `main(role)` from `profiles/package/roles/_guards/no_code_edits.py`,
 with the role taken from the name of the folder the shim sits in.
 `deny_reason` sends a `Bash` payload to the shell reader,
 `hooks.context.read_only_shell.write_reason`, and judges every other tool by its

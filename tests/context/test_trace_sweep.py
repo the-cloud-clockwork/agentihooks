@@ -2,11 +2,12 @@
 
 import json
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from hooks.context import conditions, injection_trace, trace_sweep
+from hooks.context import injection_trace, trace_sweep
 from scripts.trace_cli import main as trace
 
 SID = "sess-sweep-1"
@@ -49,9 +50,11 @@ def _condition(directory):
 
 
 @pytest.fixture()
-def layers(tmp_path):
+def layers(tmp_path, monkeypatch):
     from hooks import config
 
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
     bundle = _git_repo(tmp_path / "bundle")
     bundle_store = _store(bundle / "enforcements.json", _entry("bad-1"), _entry("keep-1", "unrelated rule"))
     profile_store = _store(bundle / "profiles" / "anton" / "enforcements.json", _entry("p-bad"))
@@ -150,10 +153,20 @@ def test_a_planted_directive_is_found_in_every_layer(layers):
     }
 
 
+def test_a_note_or_a_folder_beside_the_conditions_is_no_hit(layers: dict[str, Path]) -> None:
+    folder = layers["loose_condition"].parent
+    (folder / "README.md").write_text(TEXT)
+    (folder / "pre-bash-old.sh").mkdir()
+
+    found = {location for layer, location, _ in _plan(layers) if layer == "condition"}
+
+    assert found == {str(layers["loose_condition"]), str(layers["runtime_condition"])}
+
+
 def _apply(layers, filed=None):
     filed = [] if filed is None else filed
     with patch.object(trace_sweep, "_file_followup", side_effect=lambda ledger, text: filed.append(text)):
-        return trace_sweep.sweep(root=layers["dev"], apply=True, session_id=SID, ledger="rig")
+        return trace_sweep.sweep(root=layers["dev"], apply=True, ledger="rig")
 
 
 def _ids(path):
@@ -161,7 +174,6 @@ def _ids(path):
 
 
 def test_apply_clears_the_runtime_layers_and_files_a_brain_followup(layers):
-    conditions.arm_gate(SID)
     _correct()
     filed = []
 
@@ -187,18 +199,18 @@ def test_apply_clears_the_runtime_layers_and_files_a_brain_followup(layers):
     ]
 
 
-def test_a_condition_stays_while_the_operator_has_not_armed_the_gate(layers):
+def test_a_condition_stays_when_the_sweep_runs_outside_a_master_session(layers, monkeypatch):
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
     _correct()
 
     report = _apply(layers)
 
-    assert layers["runtime_condition"].exists()
-    outcomes = [outcome for hit, outcome in report["applied"] if hit.location == str(layers["runtime_condition"])]
-    assert outcomes and "refused" in outcomes[0]
+    assert layers["runtime_condition"].exists() and layers["loose_condition"].exists()
+    outcomes = [outcome for hit, outcome in report["applied"] if hit.layer == "condition"]
+    assert len(outcomes) == 2 and all("only a master sets conditions" in outcome for outcome in outcomes)
 
 
 def test_git_layers_get_a_pull_request_plan_never_an_edit(layers):
-    conditions.arm_gate(SID)
     _correct()
     before = {key: layers[key].read_bytes() for key in ("bundle_store", "profile_store", "tracked_store")}
 
@@ -214,7 +226,6 @@ def test_git_layers_get_a_pull_request_plan_never_an_edit(layers):
 
 
 def test_a_correction_stays_open_while_a_sweep_still_finds_it(layers):
-    conditions.arm_gate(SID)
     _correct()
 
     report = _apply(layers)
@@ -224,10 +235,9 @@ def test_a_correction_stays_open_while_a_sweep_still_finds_it(layers):
 
 
 def test_a_clean_resweep_closes_the_correction(layers):
-    conditions.arm_gate(SID)
     _correct(source="r-bad", text="")
 
-    report = trace_sweep.sweep(root=layers["dev"], apply=True, session_id=SID)
+    report = trace_sweep.sweep(root=layers["dev"], apply=True)
 
     assert [row["source"] for row in report["closed"]] == ["r-bad"]
     assert _ids(layers["runtime"]) == {"r-keep"}

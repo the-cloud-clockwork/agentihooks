@@ -1,0 +1,219 @@
+"""The record store while something else writes, sweeps, moves the keys, lags or drops the connection."""
+
+import time
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from nats.errors import NoServersError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
+
+from scripts.events.config import BusConfig
+from scripts.events.factory import open_bus
+from scripts.inbox import record_client, record_store
+from scripts.inbox import records as records_module
+from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
+from scripts.inbox.record_store import Answering, Commands
+from scripts.inbox.records import Record
+from tests.events.nats_server import running
+
+pytestmark = pytest.mark.xdist_group("nats-inbox")
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    with running(tmp_path_factory.mktemp("races") / "nats") as found:
+        yield found
+
+
+@pytest.fixture
+def records(url: str, request: pytest.FixtureRequest) -> Iterator[Answering]:
+    bus = open_bus(BusConfig(backend="nats", url=url))
+    found = Answering(bus, f"swarm-{abs(hash(request.node.name))}")
+    found.provision()
+    yield found
+    bus.close()
+
+
+def gate(records: Answering, side: str) -> None:
+    records.run(lambda step: step.put(GATE, side.encode()))
+
+
+@pytest.fixture
+def client(records: Answering) -> StoreClient:
+    gate(records, ON_RECORDS)
+    return StoreClient(None, lambda: records)
+
+
+class Quiet:
+    """A Redis on which nothing rings."""
+
+    def pubsub(self) -> "Quiet":
+        return self
+
+    def get_message(self, timeout: float) -> None:
+        return None
+
+
+def both(client: StoreClient, value: str) -> None:
+    with client.pipeline() as pipe:
+        pipe.set("a", value)
+        pipe.set("b", value)
+        pipe.execute()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_step_that_failed_on_values_read_at_two_moments_runs_again(client: StoreClient) -> None:
+    both(client, "1")
+    written: list[str] = []
+
+    def body(redis: Commands) -> str:
+        one = redis.get("a")
+        if not written:
+            written.append("2")
+            both(client, "2")
+        if one != redis.get("b"):
+            raise RedisError("already claimed")
+        return one
+
+    assert step(client, body, Script("unused")) == "2"
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_step_that_failed_on_values_that_still_stand_raises(client: StoreClient) -> None:
+    def body(redis: Commands) -> None:
+        raise RedisError(f"already claimed by {redis.get('a')}")
+
+    both(client, "1")
+    with pytest.raises(RedisError, match="claimed by 1"):
+        step(client, body, Script("unused"))
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_one_read_of_several_keys_shows_one_moment(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both(client, "1")
+    many: Callable[[list[str]], dict[str, Record]] = records.many
+    torn: list[int] = []
+
+    def between(keys: list[str]) -> dict[str, Record]:
+        if len(keys) != 2 or torn:
+            return many(keys)
+        torn.append(1)
+        first = many(keys[:1])
+        both(client, "2")
+        return first | many(keys[1:])
+
+    monkeypatch.setattr(records, "many", between)
+    assert client.mget("a", "b") == ["2", "2"] and torn
+
+
+@pytest.mark.parametrize("moment", ["before the check", "after the check"])
+@pytest.mark.feature("swarm-record-store")
+def test_parts_swept_before_a_step_names_them_are_stored_again(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    monkeypatch.setattr(records_module, "BATCH_LIMIT", 50)
+    monkeypatch.setattr(record_store, "SWEPT_AT_ONCE", 20)
+    monkeypatch.setattr(record_store, "UNNAMED_MS", -1)
+    firsts: Callable[[Any], dict[str, Record]] = records._firsts
+    swept: list[int] = []
+
+    def slept(step: Any) -> dict[str, Record]:
+        found = firsts(step) if moment == "after the check" else None
+        if not swept:
+            swept.append(0)
+            swept[0] = record_store.sweep(records)
+        return firsts(step) if found is None else found
+
+    monkeypatch.setattr(records, "_firsts", slept)
+    value = {f"f{number}": f"{number}" for number in range(600)}
+    client.hset("big", mapping=value)
+    assert swept == [600] and client.hgetall("big") == value
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_lagging_server_is_not_believed(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = [f"k{number}" for number in range(20)]
+    for key in keys:
+        client.set(key, "old")
+    client.hset("big", mapping={f"f{number}": "old" for number in range(600)})
+    together = records._together
+    old: dict[str, Any] = {}
+
+    async def lagging(subjects: list[str]) -> Any:
+        name = " ".join(subjects)
+        if name not in old:
+            old[name] = await together(subjects)
+        return old[name]
+
+    monkeypatch.setattr(records, "_together", lagging)
+    assert set(client.mget(keys)) == {"old"} and set(client.hgetall("big").values()) == {"old"}
+    with client.pipeline() as pipe:
+        for key in keys:
+            pipe.set(key, "new")
+        pipe.execute()
+    client.hset("big", mapping={f"f{number}": "new" for number in range(600)})
+    assert set(client.mget(keys)) == {"new"} and set(client.hgetall("big").values()) == {"new"}
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_corrected_wall_clock_ends_no_lease(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.set("lease", "holder", ex=60)
+    before, wall = records.now_ms(), time.time
+    monkeypatch.setattr(time, "time", lambda: wall() + 3600)
+    assert records.now_ms() - before < 30_000 and client.get("lease") == "holder"
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_nats_down_at_the_start_is_a_redis_error() -> None:
+    def down() -> Answering:
+        raise NoServersError
+
+    with pytest.raises(RedisConnectionError):
+        StoreClient(None, down).get("a")
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listener_fails_once_the_keys_moved(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(record_client, "MEMO_S", 0.0)
+    client = StoreClient(Quiet(), lambda: records)
+    listener = client.pubsub()
+    assert listener.get_message(timeout=0) is None
+    gate(records, HELD)
+    assert listener.get_message(timeout=0) is None
+    gate(records, ON_RECORDS)
+    with pytest.raises(RedisConnectionError, match="subscribe again"):
+        listener.get_message(timeout=0)
+    again = client.pubsub()
+    again.subscribe("bell")
+    client.publish("bell", "eng-1@sw")
+    assert [again.get_message(timeout=5)["type"] for _ in range(2)] == ["subscribe", "message"]
+    gate(records, ON_REDIS)
+    with pytest.raises(RedisConnectionError, match="subscribe again"):
+        next(again.listen())
+    again.close()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listener_fails_after_nats_dropped_the_connection(client: StoreClient) -> None:
+    listener = client.pubsub()
+    listener.subscribe("bell")
+    client.publish("bell", "before the cut")
+    nc = client.store.records.bus._nc
+    client.store.records.bus._loop.run(nc.flush())
+    nc.stats["reconnects"] += 1
+    assert [listener.get_message(timeout=5)["data"] for _ in range(2)] == [1, "before the cut"]
+    with pytest.raises(RedisConnectionError, match="subscribe again"):
+        listener.get_message(timeout=0)
+    listener.close()
+    again = client.pubsub()
+    again.subscribe("bell")
+    assert again.get_message(timeout=1)["type"] == "subscribe" and again.get_message(timeout=0) is None
+    again.close()

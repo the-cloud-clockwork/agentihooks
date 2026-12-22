@@ -8,6 +8,11 @@ stateBusBuckets: ""
 # authority and stateBusBuckets still names the store readers use, so that list then moves readers only. Empty is off.
 hiveWriteBoth: ""
 
+# Which store the stores of hiveWriteBoth are written to first and read before a write: empty is Redis, nats is NATS
+# with Redis following. nats needs their readers on NATS. It is the step between writing both stores and writing NATS
+# alone, in either direction, so processes that roll one after the other never bring an older value back.
+hiveWriteLead: ""
+
 # A cutover adds buckets to that list. With enabled, an Argo CD PreSync hook first reads the live list of the
 # controller Deployment and, when this release adds a bucket to it, copies every store the live list lacks from Redis
 # into NATS with the controller's NATS login and verifies each added one; a failed copy stops the sync before any

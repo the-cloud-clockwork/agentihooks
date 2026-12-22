@@ -104,6 +104,25 @@ app.kubernetes.io/component: {{ .component }}
 {{- fail (printf "hiveWriteBoth cannot list %s; known: hives, hive-credentials" (trim $name)) -}}
 {{- end -}}
 {{- end -}}
+{{- $lead := .Values.hiveWriteLead | default "" -}}
+{{- if and $lead (ne $lead "nats") -}}
+{{- fail (printf "hiveWriteLead cannot be %s; it is empty for Redis, or nats" $lead) -}}
+{{- end -}}
+{{- if $lead -}}
+{{- if not (trim (.Values.hiveWriteBoth | default "")) -}}
+{{- fail "hiveWriteLead needs hiveWriteBoth: with one store written there is none to follow" -}}
+{{- end -}}
+{{- $read := list -}}
+{{- $added := ternary ($cutover.buckets | default "") "" (and (eq (toString $cutover.enabled) "true") (not .Values.hiveOnly)) -}}
+{{- range $name := splitList "," (printf "%s,%s" (.Values.stateBusBuckets | default "") $added) -}}
+{{- $read = append $read (trim $name) -}}
+{{- end -}}
+{{- range $name := splitList "," .Values.hiveWriteBoth -}}
+{{- if and (trim $name) (not (has (trim $name) $read)) -}}
+{{- fail (printf "hiveWriteLead nats needs the readers of %s on NATS: list it in stateBusBuckets or stateBusCutover.buckets first" (trim $name)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- range $name := splitList "," (printf "%s,%s" (.Values.stateBusBuckets | default "") ($cutover.buckets | default "")) -}}
 {{- if has (trim $name) (list "fencing" "counters") -}}
 {{- fail (printf "stateBusBuckets and stateBusCutover.buckets cannot list %s; it stays on Redis" (trim $name)) -}}
@@ -139,6 +158,10 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ include "swarm.stateBusBuckets" . | quote }}
 {{- with .Values.hiveWriteBoth }}
 - name: AGENTIHOOKS_HIVE_WRITE_BOTH
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.hiveWriteLead }}
+- name: AGENTIHOOKS_HIVE_WRITE_LEAD
   value: {{ . | quote }}
 {{- end }}
 {{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role) }}

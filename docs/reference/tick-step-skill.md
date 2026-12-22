@@ -252,7 +252,7 @@ agentihooks api --slug <slug> --as <name> task add <id> "Reap stale waits" --lan
 ## Changing the skill or the rule
 
 - Edit `profiles/package/skills/tick-step/SKILL.md` or
-  `profiles/package/rules/tick-pattern.md` through a pull request into `dev`.
+  `profiles/package/rules/tick-pattern.md` on a branch and push it straight to `dev`.
   Both paths, and `profiles/package/skills/tick-step/*`, are `TICK_INPUTS`, so
   the change runs the tick equivalence workflow.
 - Running sessions pick up a rule change after `agentihooks refresh-rules`;

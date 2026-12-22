@@ -135,7 +135,6 @@ def test_a_window_import_failure_denies_edits_through_the_condition_runner(maste
     ("name", "closed"),
     [
         ("hooks/x.py", False),
-        (".claude/conditions/pre-bash-x.py", True),
         (".env", True),
         ("stack.env", True),
         (".env.production", True),
@@ -150,6 +149,6 @@ def test_a_window_import_failure_denies_edits_through_the_condition_runner(maste
         (".env.dist", False),
     ],
 )
-def test_conditions_and_credentials_stay_closed_inside_the_window(tmp_path, name, closed):
+def test_credentials_stay_closed_inside_the_window(tmp_path, name, closed):
     assert master_coding.closed_in_window(name, tmp_path) is closed
     assert master_coding.closed_in_window(str(tmp_path / name), Path("/")) is closed

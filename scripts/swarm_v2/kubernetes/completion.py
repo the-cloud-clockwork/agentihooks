@@ -1,6 +1,7 @@
 import json
 from collections import Counter
 from collections.abc import Iterable
+from typing import Any
 
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2 import retention
@@ -20,28 +21,24 @@ class Completion:
 
     def __call__(self, pods: Iterable[dict]) -> dict[str, str]:
         pods = list(pods)
-        known = {
-            agent.execution_id: agent.generation
-            for agent in self.store.execution_registry.records(self.slug)
-            if agent.runtime_backend == BACKEND
-        }
         listed = Counter(pod["metadata"]["labels"].get(EXECUTION_LABEL) for pod in pods)
-        for pod in pods:
-            if self._completed(pod, known, listed):
-                self._finalize(pod)
+        done = {pod["metadata"]["labels"][EXECUTION_LABEL]: pod for pod in pods if self._completed(pod, listed)}
+        for execution_id, agent in self.store.execution_registry.found(self.slug, done.keys()).items():
+            generation = done[execution_id]["metadata"]["labels"].get(GENERATION_LABEL)
+            if agent.runtime_backend == BACKEND and generation == str(agent.generation):
+                self._finalize(done[execution_id])
         self._retire()
         finals = set(self.store.redis.hkeys(self.store.key(self.slug, "attempt-finals")))
         finals -= set(self.store.redis.hkeys(self.store.key(self.slug, "attempt-retained")))
         return {execution_id: self._clean(execution_id) for execution_id in sorted(finals)}
 
-    def _completed(self, pod: dict, known: dict[str, int], listed: Counter) -> bool:
+    def _completed(self, pod: dict[str, Any], listed: Counter[str | None]) -> bool:
         labels = pod["metadata"]["labels"]
         execution_id = labels.get(EXECUTION_LABEL)
         return (
             pod["status"].get("phase") == SUCCEEDED
-            and execution_id in known
+            and bool(execution_id)
             and listed[execution_id] == 1
-            and labels.get(GENERATION_LABEL) == str(known[execution_id])
             and not self.store.redis.hexists(self.store.key(self.slug, FENCES), execution_id)
             and retention.final(self.store, self.slug, execution_id) is None
         )

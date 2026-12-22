@@ -141,8 +141,7 @@ def test_an_agent_cannot_confirm_its_own_proposal(swarm, filed, capsys):
     assert quarantine.index() == []
 
 
-def test_the_operators_quoted_words_confirm_and_run_the_sweep(swarm, filed, monkeypatch):
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sid-x")
+def test_the_operators_quoted_words_confirm_and_run_the_sweep(swarm, filed):
     _received()
     _wrong()
     operator_words.record(AGENT, SAID)
@@ -151,7 +150,7 @@ def test_the_operators_quoted_words_confirm_and_run_the_sweep(swarm, filed, monk
     with patch.object(trace_sweep, "sweep", return_value=report) as sweep:
         assert trace(["confirm", "bad-1", "--quote", "confirm the correction"]) == 0
 
-    sweep.assert_called_once_with(str(Path.home() / "dev"), apply=True, session_id="sid-x", ledger="sw", only="bad-1")
+    sweep.assert_called_once_with(str(Path.home() / "dev"), apply=True, ledger="sw", only="bad-1")
     assert _held_sources() == ["bad-1"]
     (entry,) = injection_trace._read(injection_trace._home() / "injection_corrections_confirmed.jsonl")
     assert set(entry) == {"at", "correction", "by", "words"}
@@ -325,12 +324,12 @@ def test_sweep_goes_past_a_proposed_correction_to_close_a_confirmed_one(monkeypa
     assert [row["source"] for row in report["closed"]] == ["other-1"]
 
 
-def test_sweep_apply_without_a_session_clears_with_no_session():
+def test_sweep_apply_clears_a_confirmed_hit() -> None:
     _confirmed()
     hit = trace_sweep.Hit("bad-1", "enforcement", "/s", "bad-1", "clear")
     with patch.object(trace_sweep, "find", return_value=[hit]), patch.object(trace_sweep, "_clear") as clear:
         trace_sweep.sweep("/nowhere", apply=True)
-    clear.assert_called_once_with(hit, "")
+    clear.assert_called_once_with(hit)
 
 
 def test_passages_notes_a_corrected_quote_only_in_enforce_mode(monkeypatch, tmp_path):
@@ -345,16 +344,14 @@ def test_passages_notes_a_corrected_quote_only_in_enforce_mode(monkeypatch, tmp_
     assert quarantine.passages(persona) == persona
 
 
-def test_verb_parser_defaults_to_no_ledger_and_no_session(monkeypatch):
+def test_verb_parser_takes_its_ledger_from_the_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.trace_cli import build_verb_parser
 
-    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     args = build_verb_parser("confirm").parse_args(["bad-1"])
-    assert (args.ledger, args.session, args.quote) == ("", "", "")
+    assert (args.ledger, args.quote) == ("", "")
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-9")
     args = build_verb_parser("release").parse_args(["bad-1"])
-    assert (args.ledger, args.session) == ("sw", "sess-9")
+    assert args.ledger == "sw"
 
 
 def test_a_legacy_correction_without_text_refuses_by_its_received_text():
@@ -633,7 +630,7 @@ def test_a_pull_request_hit_files_a_plain_followup():
     texts = []
     hit = trace_sweep.Hit("x", "rule", "/r/bundle/rules/t.md", "x", "pr", "/r/bundle", "rules/t.md")
     with patch.object(trace_sweep, "_file_followup", side_effect=lambda ledger, text: texts.append((ledger, text))):
-        outcome = trace_sweep._apply_one(hit, {"repo": "/repos/qitp", "reason": "wrong"}, SID, "sw")
+        outcome = trace_sweep._apply_one(hit, {"repo": "/repos/qitp", "reason": "wrong"}, "sw")
     assert outcome.endswith("follow up filed on sw")
     assert texts == [
         (
@@ -689,7 +686,7 @@ def test_the_sweep_holds_a_priming_correction_while_its_note_lives():
     source = "learned:eng-2@sw#1"
     assert hit == trace_sweep.Hit(source, "learned", source, source, "held")
     assert store.asked == ["eng-2@sw"]
-    assert trace_sweep._apply_one(hit, row, SID, "") == "withheld from priming until its source is fixed"
+    assert trace_sweep._apply_one(hit, row, "") == "withheld from priming until its source is fixed"
     with patch("scripts.swarm.store.connect", return_value=_Store({"eng-2@sw": ["something else entirely"]})):
         assert trace_sweep._priming_hits(row) == []
 

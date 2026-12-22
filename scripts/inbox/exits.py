@@ -6,7 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from types import SimpleNamespace
 
     from scripts.inbox.store import InboxStore, Item
@@ -170,12 +170,15 @@ def notice_address(inbox: "InboxStore", item) -> str:
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
     """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
     Returns a line for each world skipped this pass because its Redis timed out or dropped."""
-    seats = store.seats.agent_seats(slug)
+    worlds = _WorldPass(inbox.worlds())
+    _take_reopened(worlds, slug, store)
+    unsettled = store.seats.unsettled_seats(slug)
+    seats = store.seats.agent_seats(slug) if unsettled is None else unsettled
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
+    store.seats.reopen_exits(slug, active - {name for name, _ in seats})
     tasks = {row.get("claimed_by"): row for row in live_rows().values()}
-    worlds = _WorldPass(inbox.worlds())
-    settled = _settled_everywhere(worlds)
+    settled = _settled_everywhere(worlds) if unsettled is None else set[str]()
     gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
     outcomes = store.seats.exits([name for name, _ in gone])
     pending = gone
@@ -190,11 +193,45 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
         for name, seat in due:
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
             settle(inbox, name, goes_to, exit_text, worlds)
-    _mark_settled(worlds, [name for name, _ in pending])
+    marked = _mark_settled(worlds, [name for name, _ in pending])
+    held = store.seats.swept_seats(slug, {seat for _, seat in seats})
+    if not worlds.skipped:
+        if unsettled is None:
+            store.seats.list_exits(slug, {name for name, _ in seats} - settled - marked)
+        store.seats.close_exits(slug, marked)
     _move_seat_mail(inbox, worlds, live)
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, seats, live, active))
+        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
     return worlds.skipped
+
+
+def _take_reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> None:
+    """Hand the swarm's agents that mail reached since the last sweep back to it, before their note is dropped."""
+    for world, names in _reopened(worlds, slug, store):
+        store.seats.reopen_exits(slug, names)
+        worlds.run(world, lambda w: w.take_reopened(names))
+
+
+def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator[tuple[InboxStore, list[str]]]":
+    """Each world that notes agents of the swarm mail reached, with their names."""
+    from scripts.swarm.naming import legacy_slug, parse
+
+    code = store.names.code_of(slug)
+    for world in list(worlds.up):
+        names = [
+            name
+            for name in worlds.run(world, lambda w: w.reopened_exits()) or ()
+            if (found.code == code if (found := parse(name)) else legacy_slug(name) == slug)
+        ]
+        if names:
+            yield world, names
+
+
+def forget_swarm(inbox: "InboxStore", slug: str, store: "RedisStore") -> None:
+    """Drop the notes of a removed swarm's agents that mail reached, while its code still names them."""
+    worlds = _WorldPass(inbox.worlds())
+    for world, names in _reopened(worlds, slug, store):
+        worlds.run(world, lambda w: w.take_reopened(names))
 
 
 def _settled_everywhere(worlds: "_WorldPass") -> set[str]:
@@ -203,10 +240,10 @@ def _settled_everywhere(worlds: "_WorldPass") -> set[str]:
     return set.intersection(*found) if found else set()
 
 
-def _mark_settled(worlds: "_WorldPass", names: list[str]) -> None:
-    """Mark the gone agents this pass found quiet with an exit, in every world still reachable."""
-    for world in list(worlds.up):
-        worlds.run(world, lambda w: w.mark_exits_settled(names))
+def _mark_settled(worlds: "_WorldPass", names: list[str]) -> set[str]:
+    """Mark the gone agents this pass found quiet with an exit, in every world still reachable; those marked in each."""
+    marked = [worlds.run(world, lambda w: w.mark_exits_settled(names)) or set() for world in list(worlds.up)]
+    return set(names).intersection(*marked)
 
 
 def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> None:
@@ -267,12 +304,12 @@ class _WorldPass:
 
 
 def _settle_world_seats(
-    inbox: "InboxStore", slug: str, store: "RedisStore", seats: list, live: list, active: set
+    inbox: "InboxStore", slug: str, store: "RedisStore", seats: set[str], live: list, active: set
 ) -> None:
-    _settle_seat_notices(inbox, {seat for _, seat in seats if seat}, active)
+    _settle_seat_notices(inbox, seats, active)
     _settle_peer_mail(inbox, slug, store, active)
     if slug in store.slugs():
-        empty = {seat for _, seat in seats} - {agent.seat for agent in live}
+        empty = seats - {agent.seat for agent in live}
         _settle_unfillable(inbox, store.config(slug), empty)
 
 

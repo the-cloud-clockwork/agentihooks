@@ -16,13 +16,15 @@ from typing import Any
 
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
-from scripts.swarm.naming import NameRegistry
+from scripts.swarm.naming import NameRegistry, legacy_slug, parse
 from scripts.ttl import DEFAULT_TTL_MS
 
 PREFIX = f"{ROOT}:inbox"
 NOTIFY = f"{PREFIX}:notify"
 MOVE_ATTEMPTS = 3
 SETTLED_EXITS = "exits-settled"
+REOPENED_EXITS = "exits-reopened"
+REOPENED_LIFE_S = 86_400
 # The swarm Redis over TLS closes connections mid pipeline on reads of a thousand item rows or more.
 ROW_BATCH = 500
 RAMP_ROWS = 50
@@ -48,6 +50,7 @@ ENDING = "ending"
 CLOSED_LIFE_S = DEFAULT_TTL_MS // 1000
 OPEN_LIFE_S = 10 * 365 * 86_400
 SWEEP_ROWS = 1000
+SWEEP_EVERY_MS = 600_000
 SWEEP_RETRY_MS = 3_600_000
 
 
@@ -285,7 +288,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(item))
             pipe.zadd(self.key("address", address), {item.id: at})
             pipe.zadd(self.key("open", address), {item.id: at})
-            pipe.srem(self.key(SETTLED_EXITS), address)
+            self._reopen_exit(pipe, address)
             pipe.incr(self.key("open-size", address))
             if masters:
                 self.pool.stage_add(pipe, item)
@@ -344,16 +347,19 @@ class InboxStore:
         rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
         return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
 
-    def _sweep_ended(self, due: list[str], now: int) -> None:
+    def _sweep_ended(self, now: int) -> None:
         """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
-        looked at again after SWEEP_RETRY_MS."""
+        looked at again after SWEEP_RETRY_MS. The next sweep waits SWEEP_EVERY_MS, unless this one took a full page."""
         index = self.key(ENDING)
+        due: list[str] = self.redis.zrangebyscore(index, "-inf", now, start=0, num=SWEEP_ROWS)
         owners = {item_id: address for item_id, _, address in (member.partition("\n") for member in due)}
         ended = {_ending(item_id, owners[item_id]) for item_id in self._drop_missing(owners)}
         if ended:
             self.redis.zrem(index, *ended)
         if kept := {member: now + SWEEP_RETRY_MS for member in due if member not in ended}:
             self.redis.zadd(index, kept, xx=True)
+        if len(due) < SWEEP_ROWS:
+            self.redis.set(self.key(ENDING, "after"), now + SWEEP_EVERY_MS)
 
     def get(self, item_id: str) -> Item:
         return _item(self.redis.hgetall(self.key("item", item_id)), item_id)
@@ -428,14 +434,31 @@ class InboxStore:
         """Gone agents whose exit this world settled, with no mail opened at any of them since."""
         return set(self.redis.smembers(self.key(SETTLED_EXITS)))
 
-    def mark_exits_settled(self, names: list[str]) -> None:
-        """Mark names settled, then clear the mark of any not quiet: mail that opens after the mark clears it too."""
+    def _reopen_exit(self, pipe: Any, address: str) -> None:
+        """Mail opens at address: an agent's exit there is unsettled again, and the exits sweep reads which. The notes
+        end together a day after the first, so those of a swarm no sweep reads go; a full listing finds a lost one."""
+        pipe.srem(self.key(SETTLED_EXITS), address)
+        if parse(address) or legacy_slug(address):
+            pipe.sadd(self.key(REOPENED_EXITS), address)
+            pipe.expire(self.key(REOPENED_EXITS), REOPENED_LIFE_S, nx=True)
+
+    def reopened_exits(self) -> set[str]:
+        """Agents mail opened at since a sweep last took them."""
+        return set(self.redis.smembers(self.key(REOPENED_EXITS)))
+
+    def take_reopened(self, names: list[str]) -> None:
+        self.redis.srem(self.key(REOPENED_EXITS), *names)
+
+    def mark_exits_settled(self, names: list[str]) -> set[str]:
+        """Mark names settled, then clear the mark of any not quiet: mail that opens after the mark clears it too.
+        Returns the names that stay marked."""
         if not names:
-            return
+            return set()
         self.redis.sadd(self.key(SETTLED_EXITS), *names)
         reached = set(names) - self.quiet(names)
         if reached:
             self.redis.srem(self.key(SETTLED_EXITS), *reached)
+        return set(names) - reached
 
     def _open_ids(self, address):
         from redis.exceptions import WatchError
@@ -676,7 +699,7 @@ class InboxStore:
 
     def keys_at(self, addresses: list[str]) -> tuple[list[str], dict[str, list[str]]]:
         """The keys of the given addresses, their items and their histories, their receipts journals, and those
-        addresses' memberships in the shared waiting, indexed and wake sets, read by name with no scan."""
+        addresses' memberships in the shared waiting, indexed, reopened exits and wake sets, read by name with no scan."""
         keys, wake_ids = [], []
         wake = self.key("wake-outbox")
         for address in addresses:
@@ -689,7 +712,7 @@ class InboxStore:
             keys += self.pool.keys_of(address) + self._journal_keys(address)
         members = {
             self.key(shared): [a for a in addresses if self.redis.sismember(self.key(shared), a)]
-            for shared in ("waiting", "indexed", "open-indexed")
+            for shared in ("waiting", "indexed", "open-indexed", REOPENED_EXITS)
         }
         members[wake] = wake_ids
         return keys, {key: found for key, found in members.items() if found}
@@ -878,7 +901,7 @@ class InboxStore:
         dest.stage_keep(pipe, moved.id, moved.address)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
         pipe.zadd(dest.key("open", moved.address), {item.id: item.created_at})
-        pipe.srem(dest.key(SETTLED_EXITS), moved.address)
+        dest._reopen_exit(pipe, moved.address)
         pipe.incr(dest.key("open-size", moved.address))
         pipe.zadd(dest.key("pending", moved.address), {item.id: item.created_at})
         pipe.sadd(dest.key("waiting"), moved.address)
@@ -928,7 +951,7 @@ class InboxStore:
             target.stage_keep(pipe, moved.id, moved.address)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
-            pipe.srem(target.key(SETTLED_EXITS), item.address)
+            target._reopen_exit(pipe, item.address)
             pipe.incr(target.key("open-size", item.address))
             pipe.zadd(target.key("pending", item.address), {item_id: item.created_at})
             pipe.sadd(target.key("waiting"), item.address)
@@ -943,7 +966,7 @@ class InboxStore:
         pipe.zrem(self.key("address", item.address), item.id)
         pipe.zadd(self.key("address", address), {item.id: item.created_at})
         pipe.zadd(self.key("open", address), {item.id: item.created_at})
-        pipe.srem(self.key(SETTLED_EXITS), address)
+        self._reopen_exit(pipe, address)
         if address != item.address:
             pipe.zrem(self.key("open", item.address), item.id)
             pipe.decr(self.key("open-size", item.address))
@@ -1132,7 +1155,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(moved))
             pipe.hdel(key, f"reply:{answer.sender}")
             pipe.zadd(self.key("open", item.address), {item.id: item.created_at})
-            pipe.srem(self.key(SETTLED_EXITS), item.address)
+            self._reopen_exit(pipe, item.address)
             pipe.rpush(self.key("history", item.id), _entry("read", by, reason, moved.updated_at))
             self.stage_keep(pipe, moved.id, moved.address)
             pipe.publish(NOTIFY, item.address)
@@ -1190,10 +1213,10 @@ class InboxStore:
         with self.redis.pipeline() as pipe:
             pipe.exists(self.key("delivered", "built"))
             pipe.zrangebyscore(self.key("delivered"), "-inf", cutoff)
-            pipe.zrangebyscore(self.key(ENDING), "-inf", now, start=0, num=SWEEP_ROWS)
-            built, stale, ended = pipe.execute()
-        if ended:
-            self._sweep_ended(ended, now)
+            pipe.get(self.key(ENDING, "after"))
+            built, stale, after = pipe.execute()
+        if now >= int(after or 0):
+            self._sweep_ended(now)
         if not built:
             self._build_delivered(cutoff)
         moved = [item for item_id in stale if (item := self.requeue(item_id, REDELIVERER, REDELIVERED, cutoff))]

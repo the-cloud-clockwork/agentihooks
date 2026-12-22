@@ -636,12 +636,6 @@ def on_session_end(payload: dict) -> None:
         clear_pr_signal(session_id)
     except Exception:
         pass
-    try:
-        from hooks.context.conditions import disarm_gate
-
-        disarm_gate(session_id)
-    except Exception:
-        pass
 
     try:
         from hooks.context.voice_output import clear_voice_enabled
@@ -883,10 +877,6 @@ def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
 
         prompt = payload.get("prompt", "")
         if prompt and typed:
-            from hooks.context.conditions import arm_gate, contains_condition_signal
-
-            if typed and contains_condition_signal(prompt):
-                arm_gate(session_id)
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_release_signal(prompt):
                 set_release_signal(session_id)
                 log(
@@ -2408,12 +2398,10 @@ def on_stop(payload: dict) -> None:
 
     try:
         from hooks.context.branch_guard import clear_branch_signal
-        from hooks.context.conditions import disarm_gate
         from hooks.context.prod_lockdown import clear_bypass
 
         clear_bypass(session_id)
         clear_branch_signal(session_id)
-        disarm_gate(session_id)
     except Exception as e:
         log("prod_lockdown.clear_bypass failed", {"error": str(e)})
 

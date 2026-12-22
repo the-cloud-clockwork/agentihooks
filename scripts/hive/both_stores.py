@@ -1,7 +1,8 @@
-"""Hive records and logins written to both state stores: Redis is the only write authority, NATS follows key by key.
+"""Hive records and logins written to both state stores: one store leads, the other follows key by key.
 
-AGENTIHOOKS_HIVE_WRITE_BOTH lists the buckets. Readers use the store the bucket switch names, so the switch moves
-readers only, in either direction, and a delete or a revocation reaches NATS with the write that made it.
+AGENTIHOOKS_HIVE_WRITE_BOTH lists the buckets. Redis leads, and readers use the store the bucket switch names, so that
+switch moves readers only. With AGENTIHOOKS_HIVE_WRITE_LEAD=nats NATS leads and is read, and Redis follows. A delete or
+a revocation reaches the follower with the write that made it.
 """
 
 import os
@@ -19,6 +20,7 @@ from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND
 from scripts.events.redis_state import RedisStateStore
 
 BOTH_ENV = "AGENTIHOOKS_HIVE_WRITE_BOTH"
+LEAD_ENV = "AGENTIHOOKS_HIVE_WRITE_LEAD"
 LOGINS = "hive-credentials"
 SERVICES = "services"
 MASTERS = "masters"
@@ -37,16 +39,23 @@ def buckets(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
     return listed
 
 
+def nats_leads(environ: Mapping[str, str] = os.environ) -> bool:
+    lead = (environ.get(LEAD_ENV) or "").strip()
+    if lead not in ("", "nats"):
+        raise ValueError(f"{LEAD_ENV} cannot be {lead}; it is empty for Redis, or nats")
+    return bool(lead)
+
+
 def open_copy(bucket: str) -> StateStore:
     if (os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND) == DEFAULT_BACKEND:
         raise ValueError(f"{BACKEND_ENV} names no bus this process shares with others")
     return state.open_state(bucket, {**os.environ, state.BUS_BUCKETS_ENV: bucket})
 
 
-def _within(call: Callable[[], None], seconds: float) -> None:
+def _within(call: Callable[[], object], seconds: float) -> None:
     """Run the call on a thread of its own and raise its error, or TimeoutError once the seconds are over; the call then
     ends by itself."""
-    ended: Future[None] = Future()
+    ended: Future[object] = Future()
 
     def run() -> None:
         try:
@@ -64,10 +73,10 @@ def failures() -> tuple[type[BaseException], ...]:
     return (Error, OSError, RuntimeError, ValueError, StateConflict, StateRefused)
 
 
-def settle(source: RedisStateStore, copy: Any, key: str) -> bool:
-    """Bring one NATS key to what Redis holds, a missing key included; True when it wrote.
+def settle(source: StateStore, copy: Any, key: str) -> bool:
+    """Bring one key of the following store to what the leading one holds, a missing key included; True when it wrote.
 
-    NATS is read before Redis and written at the revision read, so two writers cannot leave an older value behind."""
+    The follower is read first and written at the revision read, so two writers cannot leave an older value behind."""
     wrote = False
     for _ in range(TRIES):
         held, entry = copy.get(key), source.get(key)
@@ -83,18 +92,26 @@ def settle(source: RedisStateStore, copy: Any, key: str) -> bool:
         except StateConflict:
             continue
         wrote = True
-    raise StateConflict(f"a {key.partition('.')[0]} key kept changing while NATS followed Redis")
+    raise StateConflict(f"a {key.partition('.')[0]} key kept changing while one store followed the other")
 
 
 class BothStores:
-    def __init__(self, bucket: str, authority: RedisStateStore, copy: Callable[[], Any], reads_copy: bool) -> None:
+    def __init__(
+        self, bucket: str, redis: RedisStateStore, copy: Callable[[], Any], reads_copy: bool, nats_leads: bool = False
+    ) -> None:
         self.bucket = bucket
-        self.authority = authority
+        self._redis = redis
         self._copy = copy
-        self._reads_copy = reads_copy
+        self._reads_copy = reads_copy or nats_leads
+        self._nats_leads = nats_leads
+
+    @property
+    def authority(self) -> Any:
+        """The leading store, which a write reads before it writes."""
+        return self._copy() if self._nats_leads else self._redis
 
     def _reader(self) -> Any:
-        return self._copy() if self._reads_copy else self.authority
+        return self._copy() if self._reads_copy else self._redis
 
     def get(self, key: str) -> StateEntry | None:
         return self._reader().get(key)
@@ -121,11 +138,11 @@ class BothStores:
         return written
 
     def follow(self, key: str) -> None:
-        """The Redis write stands whatever happens here. While readers use Redis, a miss is printed and never raised, NATS
-        is waited for at most FOLLOW_S, and a miss or a wait of SLOW_S leaves NATS out for PAUSE_S. While they use NATS,
-        a new login it missed is raised; the service index and the master list never are, since both are only read from
-        Redis. A revocation calls finish instead."""
-        if self._reads_copy:
+        """The write to the leading store stands whatever happens here. While nobody reads the follower, a miss is printed
+        and never raised, the follower is waited for at most FOLLOW_S, and a miss or a wait of SLOW_S leaves it out for
+        PAUSE_S. While Redis leads and readers use NATS, a new login NATS missed is raised; the service index and the
+        master list never are, since both are only read from the leading store. A revocation calls finish instead."""
+        if self._reads_copy and not self._nats_leads:
             return self._follow_for_readers(key)
         if time.monotonic() < _PAUSED.get(self.bucket, 0.0):
             if self.bucket == LOGINS:
@@ -140,8 +157,10 @@ class BothStores:
             self._missed(key, type(error).__name__)
         _PAUSED[self.bucket] = time.monotonic() + PAUSE_S
 
-    def _settle(self, key: str) -> None:
-        settle(self.authority, self._copy(), key)
+    def _settle(self, key: str) -> bool:
+        if self._nats_leads:
+            return settle(self._copy(), self._redis, key)
+        return settle(self._redis, self._copy(), key)
 
     def _follow_for_readers(self, key: str) -> None:
         try:
@@ -150,18 +169,19 @@ class BothStores:
             self._missed(key, type(error).__name__)
             if self.bucket != LOGINS or key in (SERVICES, MASTERS):
                 return
-            entry = self.authority.get(key)
+            entry = self._redis.get(key)
             if entry is not None and entry.value:
                 raise
 
     def finish(self, *keys: str) -> bool:
-        """Settle these keys or raise, for a revocation that may not pass as done while NATS still holds the login;
-        True when NATS was behind on any of them."""
-        return any([settle(self.authority, self._copy(), key) for key in keys])
+        """Settle these keys or raise, for a revocation that may not pass as done while the follower still holds the
+        login; True when it was behind on any of them."""
+        return any([self._settle(key) for key in keys])
 
     def _missed(self, key: str, why: str) -> None:
         kind = key.partition(".")[0] if self.bucket == LOGINS else "record"
-        print(f"{self.bucket}: a {kind} write reached Redis but not NATS ({why})", file=sys.stderr)
+        reached, missed = ("NATS", "Redis") if self._nats_leads else ("Redis", "NATS")
+        print(f"{self.bucket}: a {kind} write reached {reached} but not {missed} ({why})", file=sys.stderr)
 
 
 def authority(store: StateStore) -> StateStore:
@@ -169,20 +189,23 @@ def authority(store: StateStore) -> StateStore:
     return store.authority if isinstance(store, BothStores) else store
 
 
-def fill(redis: Any, bucket: str, held: Mapping[str, bytes], copy: Any, apply: bool) -> str:
+def fill(redis: Any, bucket: str, held: Mapping[str, bytes], copy: Any, apply: bool, nats_leads: bool = False) -> str:
     """Settle every key either store holds; held is what NATS holds now. Counts only, unless apply."""
     from scripts.events import state_copy
 
-    source = state_copy.read_redis(redis, bucket).values
-    if held and not source:
-        raise ValueError(f"{bucket}: its Redis store is empty, so NATS is not emptied after it")
-    behind = sorted(key for key in {*source, *held} if source.get(key) != held.get(key))
+    kept = state_copy.read_redis(redis, bucket).values
+    lead, follower = (held, kept) if nats_leads else (kept, held)
+    if follower and not lead:
+        first, second = ("NATS", "Redis") if nats_leads else ("Redis", "NATS")
+        raise ValueError(f"{bucket}: its {first} store is empty, so {second} is not emptied after it")
+    behind = sorted(key for key in {*lead, *follower} if lead.get(key) != follower.get(key))
     if apply:
         for key in behind:
-            settle(_source(redis, bucket, key), copy, key)
-    gone = sum(key not in source for key in behind)
+            store = _source(redis, bucket, key)
+            settle(copy if nats_leads else store, store if nats_leads else copy, key)
+    gone = sum(key not in lead for key in behind)
     done = "settled" if apply else "to settle"
-    return f"{bucket}: redis keys {len(source)}, nats keys {len(held)}, {done} {len(behind)}, {gone} of them deletes"
+    return f"{bucket}: redis keys {len(kept)}, nats keys {len(held)}, {done} {len(behind)}, {gone} of them deletes"
 
 
 def settle_all(redis: Any, apply: bool) -> str:
@@ -192,10 +215,10 @@ def settle_all(redis: Any, apply: bool) -> str:
 
     if not (listed := sorted(buckets())):
         raise ValueError(f"{BOTH_ENV} lists no bucket, so no store follows Redis")
-    target = NatsTarget(BusConfig.from_environ(os.environ))
+    leads, target = nats_leads(), NatsTarget(BusConfig.from_environ(os.environ))
     try:
         return "\n".join(
-            fill(redis, bucket, target.entries(bucket) or {}, open_copy(bucket), apply) for bucket in listed
+            fill(redis, bucket, target.entries(bucket) or {}, open_copy(bucket), apply, leads) for bucket in listed
         )
     finally:
         target.close()

@@ -105,9 +105,9 @@ class TestCopilot:
 class TestConditionGateNames:
     @pytest.mark.parametrize("tool", ["mcp__agentihooks__condition_set", "mcp__hooks-utils__condition_clear"])
     def test_both_names_are_gated(self, tool):
-        from hooks.context.conditions import GATE_MESSAGE, write_guard
+        from hooks.context.conditions import MASTER_ONLY, write_guard
 
-        assert write_guard(tool, {}, "sid-rename") == GATE_MESSAGE
+        assert write_guard(tool, {}, "sid-rename") == MASTER_ONLY.format(slug="<slug>")
 
 
 class TestCredentialGuardKeepsHeredocs:

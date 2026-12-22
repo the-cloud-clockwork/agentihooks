@@ -9,7 +9,7 @@ import pytest
 
 from hooks.context import conditions, profile_chain
 from scripts import conditions_cli, install
-from tests.test_condition_tools import SID, _create, _state
+from tests.test_condition_tools import _create, _state
 
 pytestmark = pytest.mark.unit
 
@@ -77,7 +77,6 @@ class TestRuntimeFallbackWithoutAHive:
     @pytest.mark.feature("conditions-local-only-detected")
     def test_global_without_a_bundle_or_hive_lands_in_the_runtime_store(self, home: Path) -> None:
         _state(None)
-        conditions.arm_gate(SID)
         result = _create()
         assert result["layer"] == "runtime"
         assert Path(result["path"]).parent == conditions.runtime_dir()
@@ -87,10 +86,9 @@ class TestRuntimeFallbackWithoutAHive:
         self, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _state(None)
-        conditions.arm_gate(SID)
         created = _create()
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
-        removed = conditions.remove_condition(file=created["file"], session_id=SID, scope="global")
+        removed = conditions.remove_condition(file=created["file"], scope="global")
         assert removed == {"removed": created["path"], "layer": "runtime"}
 
 
@@ -100,7 +98,6 @@ class TestHiveRefusal:
         self, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _state(None)
-        conditions.arm_gate(SID)
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
         with pytest.raises(conditions.ConditionError, match="agentihooks init --bundle"):
             _create()
@@ -145,7 +142,6 @@ class TestHiveRefusal:
         shared = pushed_bundle.parent / "shared"
         (shared / ".claude" / "conditions").mkdir(parents=True)
         _share(pushed_bundle, shared)
-        conditions.arm_gate(SID)
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
         with pytest.raises(conditions.ConditionError, match="shared or user bundle"):
             _create(scope="shared")
@@ -164,7 +160,6 @@ class TestHiveRefusal:
     def test_a_global_write_with_a_hive_and_a_bundle_goes_to_the_bundle(
         self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        conditions.arm_gate(SID)
         monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example")
         result = _create()
         assert result["layer"] == "bundle"
@@ -258,6 +253,15 @@ class TestLocalOnlyListing:
         kept = _write(repo / ".agentihooks" / "conditions", "pre-bash-kept.sh")
         _commit(repo, "seed")
         assert conditions._git_reason(kept) == "no default branch on origin"
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_pushed_condition_is_listed_when_git_cannot_run(
+        self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        found = conditions.inventory(pushed_bundle.parent)
+        assert conditions.local_only(found) == []
+        monkeypatch.setenv("PATH", str(pushed_bundle / "profiles"))
+        assert [e["reason"] for e in conditions.local_only(found)] == ["not in a git checkout"]
 
     @pytest.mark.feature("conditions-local-only-detected")
     def test_a_pushed_shared_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
@@ -389,7 +393,6 @@ class TestGitReasonEdges:
     def test_a_profile_write_inside_the_root_bundle_is_allowed_with_a_hive(
         self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        conditions.arm_gate(SID)
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
         result = _create(scope="profile")
         assert result["layer"] == "profile:alpha"

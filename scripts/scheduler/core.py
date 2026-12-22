@@ -6,6 +6,7 @@ import socket
 import time
 import uuid
 from dataclasses import asdict, dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from hooks._redis import redis_key
@@ -13,7 +14,7 @@ from scripts.events.bus import StateConflict
 from scripts.events.state import WRITE_DEADLINE
 from scripts.scheduler.lease import Lease, check, dispatch_lock, verify_lease
 from scripts.scheduler.model import Schedule, next_due
-from scripts.scheduler.slots import CallableSlot, Slot, restore
+from scripts.scheduler.slots import CallableSlot, Slot, delivering, restore
 from scripts.scheduler.wake_reap import WakeReaper
 
 if TYPE_CHECKING:
@@ -345,7 +346,8 @@ class Scheduler:
             delivery_id = f"{pending['id']}:{connection_id}"
             try:
                 if delivery_id not in pending.get("started", []):
-                    restore(slot).deliver(event, delivery_id, self.state)
+                    with delivering(partial(self._start, entry_id, pending["id"], lease)):
+                        restore(slot).deliver(event, delivery_id, self.state)
             except Exception as exc:
                 failed.append(connection_id)
                 _log.warning("scheduler slot delivery failed: entry %s slot %s error %r", entry_id, slot, exc)
@@ -358,6 +360,20 @@ class Scheduler:
             self.update(entry_id, acknowledge, lease=lease)
         if not failed:
             self.update(entry_id, lambda current: self._finish(current, now), lease=lease)
+
+    def _start(self, entry_id: str, pending_id: str, lease: Lease, delivery_id: str) -> bool:
+        """Mark the delivery started in the entry's pending row; False when it is marked or the entry moved on."""
+
+        def mark(document: dict[str, Any]) -> bool:
+            entry: dict[str, Any] = document["entries"].get(entry_id, {})
+            pending: dict[str, Any] = entry.get("pending", {})
+            started: list[str] = pending.get("started", [])
+            if entry.get("state") != "pending" or pending["id"] != pending_id or delivery_id in started:
+                return False
+            pending["started"] = [*started, delivery_id]
+            return True
+
+        return self.change(mark, lease=lease)
 
     @staticmethod
     def _finish(entry: dict, now: float) -> None:

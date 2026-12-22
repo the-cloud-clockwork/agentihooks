@@ -1,6 +1,8 @@
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from importlib import import_module
 from pathlib import Path
@@ -184,10 +186,29 @@ def restore(record: dict[str, Any]) -> Slot:
     return KINDS[kind](**fields)
 
 
+DELIVERING: ContextVar[Callable[[str], bool] | None] = ContextVar("scheduler_delivering", default=None)
+
+
+@contextmanager
+def delivering(mark: Callable[[str], bool]) -> Iterator[None]:
+    """Lets first_delivery put its mark where the scheduler that runs the delivery keeps it."""
+    token = DELIVERING.set(mark)
+    try:
+        yield
+    finally:
+        DELIVERING.reset(token)
+
+
 def first_delivery(state: "StateStore", owner: str, delivery_id: str) -> bool:
+    """Whether the delivery has not run yet, marking it. The scheduler that delivers it keeps the mark in the
+    schedule's pending row; a mark an older release stored under a key of its own still counts."""
     from scripts.events.bus import StateConflict
 
     key = "delivered." + hashlib.sha256(json.dumps([owner, delivery_id]).encode()).hexdigest()
+    mark = DELIVERING.get()
+    if mark is not None:
+        held = state.get(key)
+        return mark(delivery_id) if held is None or held.value != delivery_id.encode() else False
     try:
         state.create(key, delivery_id.encode())
     except StateConflict:

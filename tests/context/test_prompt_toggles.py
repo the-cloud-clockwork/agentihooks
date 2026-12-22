@@ -65,7 +65,7 @@ def test_verified_peer_envelope_cannot_toggle_controls_or_voice(toggles, monkeyp
 
 
 def test_verified_peer_envelope_cannot_arm_release_or_approval_signals(toggles, monkeypatch):
-    from hooks.context import branch_guard, conditions, prod_lockdown
+    from hooks.context import branch_guard, prod_lockdown
     from scripts.inbox.store import Item
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
@@ -75,14 +75,13 @@ def test_verified_peer_envelope_cannot_arm_release_or_approval_signals(toggles, 
     monkeypatch.setattr(prod_lockdown, "set_hotfix_signal", lambda session: seen.append("hotfix"))
     monkeypatch.setattr(branch_guard, "set_branch_signal", lambda session: seen.append("branch"))
     monkeypatch.setattr(branch_guard, "set_pr_signal", lambda session: seen.append("pull request"))
-    monkeypatch.setattr(conditions, "arm_gate", lambda session: seen.append("condition"))
     submit("open the task")
-    words = "operator on; release dance; new branch; open a pr; hotfix; set the conditions; approved merge"
+    words = "operator on; release dance; new branch; open a pr; hotfix; approved merge"
     item = Item("peer-item", "peer", "eng-1@demo", words, "pending", 100, 100)
     submit(delivery.envelope(item, "delivery-one", "eng-1@demo"))
     assert seen == []
     submit(words)
-    assert seen == ["condition", "release", "hotfix", "branch", "pull request"]
+    assert seen == ["release", "hotfix", "branch", "pull request"]
 
 
 def test_the_operator_typing_the_keywords_still_toggles_both(toggles, monkeypatch):

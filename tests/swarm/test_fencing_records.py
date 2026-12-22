@@ -426,7 +426,7 @@ def test_a_records_write_aborts_a_watched_transaction(store: Any) -> None:
 
     _migrated(store)
     with store.redis.pipeline() as pipe:
-        fencing.watch(store, pipe)
+        fencing.watch(store, "sw", pipe)
         fencing.write(store, "sw", lambda doc: doc.update(epoch=3))
         pipe.multi()
         pipe.set("probe", "1")
@@ -444,7 +444,7 @@ def test_a_document_write_aborts_a_watched_transaction(store: Any) -> None:
     from scripts.swarm import fencing
 
     with store.redis.pipeline() as pipe:
-        fencing.watch(store, pipe)
+        fencing.watch(store, "sw", pipe)
         fencing.write(store, "sw", lambda doc: doc.update(epoch=3))
         pipe.multi()
         pipe.set("probe", "1")

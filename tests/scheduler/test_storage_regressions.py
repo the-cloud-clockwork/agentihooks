@@ -1,7 +1,9 @@
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -10,6 +12,7 @@ from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.scheduler import service, slots
 from scripts.scheduler.core import Scheduler
+from scripts.scheduler.lease import dispatch_lock
 
 pytestmark = pytest.mark.unit
 STARTED: list[str] = []
@@ -84,6 +87,71 @@ def test_a_mark_in_the_pending_row_keeps_a_delivery_from_running_again(state):
 
     scheduler.run_due(now=180)
     assert STARTED == ["sweep"]
+
+
+def start_once(event: dict[str, Any], delivery_id: str, state: Any) -> None:
+    if slots.first_delivery(state, event["owner"], delivery_id):
+        STARTED.append(delivery_id)
+        raise RuntimeError("ended before its delivery was acknowledged")
+
+
+def own_key(delivery_id: str) -> str:
+    return "delivered." + hashlib.sha256(json.dumps(["owner", delivery_id]).encode()).hexdigest()
+
+
+@pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
+def test_a_scheduled_delivery_keeps_its_mark_in_the_pending_row_alone(state: Any) -> None:
+    STARTED.clear()
+    scheduler = Scheduler(state, machine="proof")
+    entry = scheduler.interval(owner="owner", payload="sweep", every=60, now=0)
+    entry.timeout.connect(start_once)
+    entry.start(now=0)
+
+    scheduler.run_due(now=60)
+    [delivery_id] = STARTED
+    assert entry.record["pending"]["started"] == [delivery_id]
+    assert state.get(own_key(delivery_id)) is None
+
+    scheduler.run_due(now=61)
+    assert STARTED == [delivery_id]
+    assert entry.state == "active" and "pending" not in entry.record
+
+    scheduler.run_due(now=180)
+    assert len(set(STARTED)) == 2
+
+
+@pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
+def test_a_mark_an_older_release_left_under_its_own_key_still_counts(state: Any) -> None:
+    STARTED.clear()
+    scheduler = Scheduler(state, machine="proof")
+    entry = scheduler.interval(owner="owner", payload="sweep", every=60, now=0)
+    entry.timeout.connect(start_once)
+    entry.start(now=0)
+    scheduler.change(lambda document: Scheduler._claim(document, 60))
+    pending = entry.record["pending"]
+    delivery_id = f"{pending['id']}:{pending['slots'][0]['id']}"
+    state.create(own_key(delivery_id), delivery_id.encode())
+
+    scheduler.run_due(now=61)
+    assert STARTED == []
+    assert entry.state == "active" and "pending" not in entry.record
+
+
+@pytest.mark.feature("delivery-mark-in-the-pending-row-counts")
+def test_a_delivery_whose_schedule_moved_on_is_not_started(state: Any) -> None:
+    scheduler = Scheduler(state, machine="proof")
+    entry = scheduler.interval(owner="owner", payload="sweep", every=60, now=0)
+    entry.timeout.connect(start_once)
+    entry.start(now=0)
+    scheduler.change(lambda document: Scheduler._claim(document, 60))
+    pending_id = entry.record["pending"]["id"]
+    with dispatch_lock(state, scheduler.name("entries")) as lease:
+        assert scheduler._start(entry.id, "another", lease, "d") is False
+        assert scheduler._start("gone", pending_id, lease, "d") is False
+        assert scheduler._start(entry.id, pending_id, lease, "d") is True
+        assert scheduler._start(entry.id, pending_id, lease, "d") is False
+        entry.cancel()
+        assert scheduler._start(entry.id, pending_id, lease, "e") is False
 
 
 def test_legacy_schedules_preserve_pending_delivery_and_retirement(state, monkeypatch):

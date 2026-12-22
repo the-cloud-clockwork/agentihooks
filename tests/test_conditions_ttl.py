@@ -19,9 +19,8 @@ def _old(path: Path, days: int) -> None:
 @pytest.mark.feature("instruction-ttl-conditions")
 def test_a_runtime_condition_records_an_end_seven_days_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(conditions, "hive_configured", lambda: False)
-    conditions.arm_gate("s1")
     before = int(time.time() * 1000)
-    made = conditions.create_condition(step="pre", matcher="Bash", name="probe", script="exit 0", session_id="s1")
+    made = conditions.create_condition(step="pre", matcher="Bash", name="probe", script="exit 0")
     assert made["layer"] == "runtime"
     end = json.loads((conditions.runtime_dir() / conditions.TTL_FILE).read_text())[made["file"]]
     assert before + ttl.DEFAULT_TTL_MS <= end <= int(time.time() * 1000) + ttl.DEFAULT_TTL_MS

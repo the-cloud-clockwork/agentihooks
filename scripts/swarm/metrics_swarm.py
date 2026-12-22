@@ -10,6 +10,7 @@ from typing import Any
 from hooks.classifier import decision_log
 from scripts import agent_choice
 from scripts.gates import log as gate_log
+from scripts.handoff import transfers
 from scripts.hive import placement, placement_waits, registry
 from scripts.swarm import capacity, host_budget, metrics_outbox, review_rounds
 from scripts.swarm.store import RedisStore
@@ -505,7 +506,7 @@ def record_pass(
 ) -> None:
     agents = [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1)]
     agents += [asdict(agent) for agent in store.agents(slug)]
-    handoffs = [json.loads(row) for row in store.redis.hgetall(store.key(slug, "transfers")).values()]
+    handoffs = transfers.since(store, slug, now_ms - metrics_outbox.DAY_MS)
     gates, reruns = gate_rows(slug, doc, agents, gate_log.since(slug, now_ms - metrics_outbox.DAY_MS))
     quota = capacity.read(store, slug)
     hold = store.redis.get(store.key(slug, SPAWN_HOLD)) or ""

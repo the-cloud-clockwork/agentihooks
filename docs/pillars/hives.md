@@ -97,7 +97,16 @@ agentihooks hive install          # user service that runs agentihooks hive run
   service records, and ledger mappings held only in legacy keys. `--apply` deletes them and writes those mappings,
   keeping any record that changed since the scan and every legacy key, and adds the live service records to the
   store's `services` index. It prints counts only. Issuing a hub or controller service credential deletes the expired
-  records that index lists.
+  records that index lists, on Redis and on NATS alike.
+- `AGENTIHOOKS_HIVE_WRITE_BOTH` (chart value `hiveWriteBoth`) writes hive records and logins to both Redis and NATS, and
+  `AGENTIHOOKS_HIVE_WRITE_LEAD` (`hiveWriteLead`) says which one leads: empty for Redis, or `nats`. The steps to NATS are
+  write both, move the readers with `stateBusBuckets`, let NATS lead, then empty both values; the way back is the same
+  steps in reverse. Finish each step on every process before the next one starts. NATS leads in between because a
+  process that writes both with Redis leading overwrites what another one wrote to NATS alone.
+  `agentihooks hive settle-stores` counts, and with `--apply` repairs, what the following store lacks. Run it in the
+  setting the swarm runs in, and before each step until it counts 0.
+  A workstation keeps both values with `agentihooks state-bus write-both set hives,hive-credentials` and
+  `agentihooks state-bus write-lead set nats`; restart its services afterwards. A joined hive takes them at its start.
 - `agentihooks hive remove <name>` reverses `hive create` in one run; the name may also be the member id. It runs
   its steps in order and prints each one: drain sets `draining=yes`, so placement puts no new agent or master there,
   sends every live agent on the hive one inbox order to hand off and reports the agents that did; member revokes the

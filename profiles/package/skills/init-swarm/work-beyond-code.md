@@ -84,8 +84,8 @@ agentihooks api --slug <slug> task add <id> "Sweep the corrected directive <sour
   --check "agentihooks trace sweep" --judge master
 ```
 
-`--apply` clears runtime enforcements, conditions (only while the operator's
-condition prompt has armed the gate) and broadcasts, files a follow-up on the
+`--apply` clears runtime enforcements, conditions (only in a
+master session) and broadcasts, files a follow-up on the
 ledger for each brain entry, and prints a change plan for every file
 tracked by git; it never edits those files. Each planned change is its
 own code task when it needs review on its own.

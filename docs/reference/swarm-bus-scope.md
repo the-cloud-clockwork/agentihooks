@@ -127,9 +127,21 @@ For each listed swarm the credential allows publishing to:
   `$JS.API.CONSUMER.INFO.<stream>.*`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.*` and `$JS.ACK.<stream>.>`, except the
   stop stream
 - on the stop stream, its stream info and its own hive's stop consumer only
+- for each of those streams under its old name, `AGENTIHOOKS_<hex>_<resource>`, only the stream info, which a member
+  asks before it binds the new one. Move retained work out of an old stream first, as
+  [Migrating retained work](#migrating-retained-work) describes
 
 and subscribing to `swarm.<swarm>.>`, except `swarm.*.stop.>`, and its own `_INBOX.<user>.>`.
 [Execution stops](#execution-stops) lists the stop grants and every deny.
+
+Once per credential, whatever its swarms, a member may also read the whole `swarm-records` bucket, which will hold
+the swarm's Redis keys as records, and write there exactly the keys its Redis user may write. A key such as
+`agentihooks:hive:m1:quota` is the record `$KV.swarm-records.k.agentihooks.hive.m1.quota`, with the parts of a large
+value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`. `scripts.hive.auth.writable_keys` lists the key
+patterns for both. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
+on NATS. A member also publishes to and hears `agentihooks.bell.*`.
+The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which only a state admin and
+the hive join endpoint may read or write, because a login that may read a bucket reads all of it.
 
 Account slot accounting spans every swarm on a hive, so its two buckets, `account-slots` and
 `hive-slot-accounts`, belong to the hub and no member credential reaches them. A member takes, renews and

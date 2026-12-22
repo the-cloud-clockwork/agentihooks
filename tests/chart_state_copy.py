@@ -190,6 +190,24 @@ def test_a_misspelt_write_both_store_and_a_store_that_stays_on_redis_are_refused
         assert "it stays on Redis" in refusal("--set", given)
 
 
+def test_nats_leads_only_stores_written_to_both_whose_readers_are_on_nats() -> None:
+    lead = ["--set", "hiveWriteLead=nats"]
+    both = ["--set", "hiveWriteBoth=hives\\, hive-credentials"]
+    objects = render(*lead, *both, "--set", "stateBusBuckets=hives\\,hive-credentials")
+    led = {
+        item["metadata"]["name"]: entry["value"]
+        for item in objects
+        for container in containers(item)
+        for entry in container.get("env", [])
+        if entry["name"] == "AGENTIHOOKS_HIVE_WRITE_LEAD"
+    }
+    assert {CONTROLLER, "proof-agentihooks-swarm-hive-join"} <= set(led)
+    assert set(led.values()) == {"nats"}
+    assert "hiveWriteLead cannot be redis" in refusal("--set", "hiveWriteLead=redis")
+    assert "hiveWriteLead needs hiveWriteBoth" in refusal(*lead)
+    assert "needs the readers of hive-credentials on NATS" in refusal(*lead, *both)
+
+
 if __name__ == "__main__":
     test_a_cutover_left_off_renders_no_hook_and_the_plain_switch_list()
     test_a_cutover_adds_its_buckets_once_to_every_workload_and_the_hook()
@@ -199,4 +217,5 @@ if __name__ == "__main__":
     test_the_hook_job_is_the_only_new_resource_allowed_the_administrator_redis_secret()
     test_a_cutover_without_buckets_an_admin_redis_or_the_controller_login_is_refused()
     test_a_misspelt_write_both_store_and_a_store_that_stays_on_redis_are_refused_at_render()
+    test_nats_leads_only_stores_written_to_both_whose_readers_are_on_nats()
     print("The state cutover hook renders only when enabled, before the sync, with the controller login: passed")

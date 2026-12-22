@@ -43,8 +43,8 @@ finally:
             clock.write(f'{{started}} {{time.monotonic()}}')
 """
 TEMPLATE = (
-    "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, open the pull request. "
-    "If not, update the issue and the pull request and record progress through the swarm API."
+    "You cannot leave uncommitted or unpushed changes. Commit them now. If the task is done, land it on "
+    "dev as your opening prompt says. If not, update the task and record progress through the swarm API."
 )
 IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.com")
 
