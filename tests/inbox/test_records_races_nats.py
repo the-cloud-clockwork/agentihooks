@@ -183,8 +183,13 @@ def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
 def test_a_listing_that_lost_a_message_fails(
     client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
 ) -> None:
+    async def lose_one(subscription: Any) -> None:
+        heartbeat = True
+        while heartbeat:
+            heartbeat = "Status" in ((await subscription.next_msg(timeout=5)).headers or {})
+
     both(client, "1")
-    listing(lambda subscription: subscription.next_msg(timeout=5))
+    listing(lose_one)
     with pytest.raises(RedisTimeout):
         client.scan_iter()
 
