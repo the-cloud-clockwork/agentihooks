@@ -13,6 +13,7 @@ from scripts.swarm.store import MASTER, SLAVE, AgentRecord
 from tests.swarm import test_master_wake as wakes
 from tests.swarm.test_master_wake import setup  # noqa: F401
 from tests.swarm.test_seat_crons import (  # noqa: F401
+    COMPLETION,
     LOOP,
     NUDGE,
     SEAT,
@@ -39,7 +40,7 @@ def test_start_aims_the_standing_crons_at_the_slave_and_keeps_the_safety_nudge_w
     created()
     assert run(SLUG, "start") == 0
     assert schedules(SEAT) == [NUDGE]
-    assert schedules(SLAVE_SEAT) == [LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
 
 
 @pytest.mark.feature("slave-takes-seat-crons")
@@ -49,7 +50,7 @@ def test_a_master_loop_cron_left_on_the_master_seat_moves_to_the_slave(env: Any,
     by_hand(LOOP, SEAT, owner)
     assert run(SLUG, "start") == 0
     assert schedules(SEAT) == [NUDGE]
-    assert schedules(SLAVE_SEAT) == [LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
 
 
 @pytest.mark.feature("slave-takes-seat-crons")
@@ -221,5 +222,5 @@ def test_a_retiring_slave_keeps_the_standing_crons_on_its_seat(env: Any) -> None
     run(SLUG, "start")
     by_hand(NUDGE, SLAVE_SEAT, SLAVE_NAME)
     seat_crons.on_slave_retired(SLUG, SLAVE_SEAT)
-    assert schedules(SLAVE_SEAT) == [LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
     assert schedules(SEAT) == [NUDGE]
