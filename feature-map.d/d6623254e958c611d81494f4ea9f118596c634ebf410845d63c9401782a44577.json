@@ -19,6 +19,7 @@
     "tests/hive/test_rollout_turns.py::test_only_a_turn_that_replaced_a_worker_makes_the_waiting_hive_cool_off",
     "tests/hive/test_rollout_turns.py::test_an_empty_turn_still_leaves_the_cool_off_of_the_last_replacement",
     "tests/hive/test_rollout_turns.py::test_a_turn_whose_first_workers_are_unknown_starts_the_cool_off",
+    "tests/hive/test_rollout_turns.py::test_a_turn_that_replaced_only_the_second_worker_starts_the_cool_off",
     "tests/hive/test_rollout_turns.py::test_a_replacement_in_a_failed_turn_is_cooled_off_by_the_next_turn_that_keeps_it"
   ],
   "semgrep_rule": "feature-hive-rollout-lease-owner-only"
