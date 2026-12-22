@@ -1,10 +1,12 @@
 from copy import copy, deepcopy
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import capacity, dispatcher, preempt, quota_notice, timing
 from scripts.tick import cpu_worker, quota_compute
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
+
+ACCOUNT_ROWS = {"observations": "name", "seats": "account"}
 
 
 def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
@@ -48,6 +50,40 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def children(field: str, value: Any) -> dict[Any, Any] | None:
+    """The parts of a snapshot value by key: account rows by harness and account name while those are unique, any other
+    list by index, None for a plain value."""
+    if isinstance(value, dict):
+        return cast(dict[Any, Any], value)
+    if not isinstance(value, list):
+        return None
+    rows = cast(list[Any], value)
+    if field in ACCOUNT_ROWS:
+        named: dict[Any, Any] = {f"{row['harness']} {row[ACCOUNT_ROWS[field]]}": row for row in rows}
+        if len(named) == len(rows):
+            return named
+    return dict(enumerate(rows))
+
+
+def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[str]:
+    """The path of every value that differs between two snapshots, with both values only when both are numbers or
+    unknown, since a text value can carry a task or a reason."""
+    if before == after:
+        return []
+    old, new = children(field, before), children(field, after)
+    if old is None or new is None:
+        numbers = all(value is None or isinstance(value, (int, float)) for value in (before, after))
+        return [f"{path} {before} to {after}" if numbers else path]
+    found: list[str] = []
+    for key in sorted({*old, *new}, key=str):
+        name = f"{path}.{key}" if path else str(key)
+        if key in old and key in new:
+            found += differing(old[key], new[key], name, str(key))
+        else:
+            found.append(f"{name} {'removed' if key in old else 'added'}")
+    return found or [f"{path} order"]
+
+
 def read_at(decision: dict[str, Any], numeric: dict[str, Any]) -> dict[str, Any]:
     if "accounts" not in decision:
         return decision
@@ -85,8 +121,9 @@ def refresh(
         if store.config(slug) != config or tick.panic.state(store, slug) != authority:
             raise RevisionConflict("quota placement authority changed")
         fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        if snapshot_authority(fresh) != snapshot_authority(found):
-            raise RevisionConflict("quota inputs changed while computing")
+        changed = differing(snapshot_authority(found), snapshot_authority(fresh))
+        if changed:
+            raise RevisionConflict(f"quota inputs changed while computing: {'; '.join(changed)}")
         deadline.live()
         timing.keep()
         prepared = fresh["prepared"]
