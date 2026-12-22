@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1570 · 2026-12-22
+
+### 2026-12-22 · 70e58aff65f0 · direct commit · @Nestor Colt
+
+**Let the operator's orders pass the feature hold and file with his words**
+
+This change ensures that when you personally place an order, it bypasses the feature hold logic entirely and gets filed using your own original wording rather than being rewritten or blocked by the automated checks. It matters because operator-initiated orders should always be trusted and processed exactly as entered, without risking delay or alteration from rules meant to catch untrusted or automated input, keeping your direct actions reliable and predictable across the system.
+
 ## v2.17.1569 · 2026-12-22
 
 ### 2026-12-22 · 26726a50bc92 · direct commit · @Nestor Colt
