@@ -161,8 +161,10 @@ signs in again and the other stored logins.
 The daily check also makes one small call on each login that no master holds.
 The call refreshes the login, and the refreshed copy goes to OpenBao where that
 is configured. A login the provider refuses gives the same warning and is tried
-last by later launches. A launch on the slot being called waits for the call to
-end, 60 seconds at most.
+last by later launches. A launch on the slot being called shares its home and
+does not wait. A login of which OpenBao holds a later copy is in use on another
+computer: it is neither called nor announced here. With a record that cannot be
+read, only the end date is checked.
 
 Each login and end date is announced once per computer. A message or mail that
 could not be sent is tried again at the next check. The record is

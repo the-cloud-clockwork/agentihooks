@@ -68,12 +68,12 @@ def _record(path: Path, key: str) -> dict[str, object]:
     return found if found.get("key") == key else {"key": key, "item": False, "mail": False}
 
 
-def _reason(number: int, expires: int | None, refresh: bool, environ: Mapping[str, str]) -> str:
+def _reason(number: int, expires: int | None, ask: bool, environ: Mapping[str, str]) -> str:
     now = time.time() * 1000
     if expires is not None and expires - now <= WARN_MS:
         at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires / 1000))
         return f"expires at {at}" if expires > now else f"expired at {at}"
-    if (refresh or login.failed(number)) and login.refused(number, environ):
+    if ask and login.refused(number, environ):
         return "no longer refreshes"
     return ""
 
@@ -116,7 +116,11 @@ def _warn(number: int, account: str, refresh: bool, environ: Mapping[str, str]) 
     record = _record(path, key)
     if record["item"] and record["mail"]:
         return
-    reason = _reason(number, expires, refresh, environ)
+    superseded = login.superseded(number, environ)
+    if superseded:
+        return
+    ask = superseded is False and (refresh or login.failed(number))
+    reason = _reason(number, expires, ask, environ)
     if not reason:
         return
     others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
