@@ -53,6 +53,15 @@ def test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves(
 
 
 @pytest.mark.feature("fence-watch-per-swarm")
+def test_a_write_of_one_swarm_leaves_the_hash_all_swarms_share_alone(store: RedisStore) -> None:
+    shared = RedisStateStore(store.redis, fencing.BUCKET).watch_key
+    before = store.redis.hgetall(shared)
+    fencing.write(store, "sw", lambda doc: doc.update(epoch=3))
+    assert fencing.read(store, "sw")["epoch"] == 3
+    assert store.redis.hgetall(shared) == before
+
+
+@pytest.mark.feature("fence-watch-per-swarm")
 @pytest.mark.parametrize("slug, claimed", [("sw", False), ("other", True)])
 def test_a_claim_is_refused_when_its_swarms_fence_moves_meanwhile(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, slug: str, claimed: bool
