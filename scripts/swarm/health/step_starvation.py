@@ -71,20 +71,14 @@ def _position(entry: str) -> tuple[int, int]:
 
 
 def _read_with_rows(store: Any, slug: str, at: int) -> tuple[dict[str, Any], str, list[tuple[str, dict[str, Any]]]]:
-    """Return the saved state, its cursor and the newest pass record rows after the cursor, oldest first, in one round
-    trip; the first read's cursor is ``at``."""
-    pipe = store.redis.pipeline()
-    pipe.get(store.key(slug, KEY))
-    pipe.xrevrange(store.key(slug, RECORDS), count=READ_LIMIT)
-    raw, newest = pipe.execute()
-    state = dict[str, Any](json.loads(raw)) if raw else {}
+    """Return the saved state, its cursor and the newest pass record rows after the cursor, oldest first; the first
+    read's cursor is ``at``. A pass adds far fewer rows than ``READ_LIMIT``, so the cursor is read first and the rest of
+    the journal stays unread."""
+    state = read(store, slug)
     cursor = str(state.get("cursor") or f"{at}-0")
-    after = _position(cursor)
-    rows = [
-        (str(entry), dict[str, Any](json.loads(fields["record"])))
-        for entry, fields in reversed(newest)
-        if _position(str(entry)) > after
-    ]
+    _position(cursor)
+    newest = store.redis.xrevrange(store.key(slug, RECORDS), min=f"({cursor}", count=READ_LIMIT)
+    rows = [(str(entry), dict[str, Any](json.loads(fields["record"]))) for entry, fields in reversed(newest)]
     return state, cursor, rows
 
 

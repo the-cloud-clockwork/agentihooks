@@ -116,6 +116,10 @@ class ExecutionRegistry:
         loaded = fencing.records(self.store, slug).sections(slug, ("executions", "archive"))
         return records_of({section: {key: row.value for key, row in rows.items()} for section, rows in loaded.items()})
 
+    def newest(self, slug: str, names: Iterable[str]) -> list[AgentRecord]:
+        """The newest execution of each of names, live or archived."""
+        return [_record(row) for row in fencing.newest_rows(self.store, slug, names)]
+
     def occupants(self, slug: str) -> dict[str, AgentRecord]:
         rows = fencing.records(self.store, slug).sections(slug, ("executions",))["executions"]
         return occupants_of({"executions": {key: row.value for key, row in rows.items()}})

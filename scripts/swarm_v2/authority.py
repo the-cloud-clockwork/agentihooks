@@ -48,7 +48,7 @@ class TaskAuthority:
         self.slug = controller.slug
 
     def current(self, task: str) -> TaskClaim | None:
-        return _claim(fencing.read(self.store, self.slug), task)
+        return _claim(fencing.read_live(self.store, self.slug), task)
 
     def journal(self, task: str) -> list[dict]:
         found = fencing.records(self.store, self.slug).record(self.slug, "journals", task)
@@ -89,7 +89,7 @@ class TaskAuthority:
         return AgentRecord(**row)
 
     def scoped(self, token: str) -> Registration:
-        return self._scope(token, fencing.read(self.store, self.slug))
+        return self._scope(token, fencing.read_live(self.store, self.slug))
 
     def _scope(self, token: str, doc: dict) -> Registration:
         try:
