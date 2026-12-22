@@ -4114,7 +4114,8 @@ The operator can lift the limit of one master session by typing in its pane.
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
-inside quotation marks is a mention, and a denied one ("don't keep going") or a handoff meant for another agent ("tell
+inside quotation marks or after an article ("the keep going") is a mention, and one inside a question ("why did you keep
+going?"), a denied one ("don't keep going") or a handoff meant for another agent ("tell
 inbox6 to do the handoff now") changes nothing.
 
 The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a compaction and a restart, needs no
