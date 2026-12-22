@@ -63,8 +63,6 @@ class Hooks(Protocol):
     classifier: Any
     profile_chain: Any
 
-    def redis(self) -> Any: ...
-
 
 BOUND: dict[str, object] = {}
 

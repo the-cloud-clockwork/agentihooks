@@ -17,10 +17,11 @@ from typing import Any
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 
-from scripts.inbox.record_client import BUCKET, HELD, ON_RECORDS, StoreClient
+from scripts.inbox.record_client import BUCKET, GATE, HELD, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
+from scripts.inbox.records import Record
 
-CONNECT_S = 0.25
+CONNECT_S = 0.5
 ANSWER_S = 1.0
 SILENT_S = 15.0
 
@@ -49,12 +50,18 @@ class Brief(Answering):
         super().__init__(bus, BUCKET)
         self._url = url
 
-    def _run(self, call: Coroutine[Any, Any, Any]) -> Any:
+    def get(self, key: str) -> Record:
+        """Only a gate that does not come counts as a silent NATS. A hook asks for it first, and a larger request can be
+        slow on a NATS that answers."""
         try:
-            return super()._run(asyncio.wait_for(call, ANSWER_S))
-        except TimeoutError:
-            _remember(self._url)
+            return super().get(key)
+        except RedisError:
+            if key == GATE:
+                _remember(self._url)
             raise
+
+    def _run(self, call: Coroutine[Any, Any, Any]) -> Any:
+        return super()._run(asyncio.wait_for(call, ANSWER_S))
 
 
 class HookClient(StoreClient):

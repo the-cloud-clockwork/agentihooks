@@ -275,9 +275,9 @@ def _unless_held(value):
 def registry():
     if state.backend(bucket=NAMES_BUCKET) != "redis":
         return NameRegistry(None)
-    from hooks._redis import get_redis
+    from scripts.swarm.store import shared_client
 
-    redis = get_redis()
+    redis = shared_client()
     return NameRegistry(redis) if redis is not None else None
 
 

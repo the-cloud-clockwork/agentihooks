@@ -15,6 +15,7 @@ import pytest
 from hooks.context import claim_watch
 from scripts.inbox import hook_records
 from scripts.swarm import hook_redis
+from scripts.swarm.hook_redis import client as hook_client
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import running
 
@@ -36,6 +37,13 @@ def settings(url: str) -> dict[str, str]:
         "AGENTIHOOKS_BUS_URL": url,
         "AGENTIHOOKS_SWARM_REDIS_URL": "redis://127.0.0.1:1/0",
     }
+
+
+@pytest.fixture(autouse=True)
+def the_hooks_own_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every other test gets the store's client in its place."""
+    monkeypatch.setattr(hook_redis, "client", hook_client)
+    monkeypatch.setattr(hook_redis, "_clients", {})
 
 
 @pytest.fixture(scope="module")
@@ -124,6 +132,39 @@ def test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only(monkeypatch: p
         with pytest.raises(RedisError):
             hook_redis.client()
         assert time.monotonic() - begun < 2
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("hook", [True, False])
+def test_a_reader_that_goes_on_without_the_keys_finds_them_on_nats(
+    switched_on: Any, monkeypatch: pytest.MonkeyPatch, hook: bool
+) -> None:
+    from scripts.swarm import hook_process, store
+
+    monkeypatch.setattr(hook_process, "active", hook)
+    store._pooled_client.cache_clear()
+    switched_on.set("probe", "seen")
+    assert store.shared_client().get("probe") == "seen"
+    store._pooled_client.cache_clear()
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://127.0.0.1:1")
+    assert store.shared_client() is None
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_the_private_store_opens_when_redis_is_gone(switched_on: Any) -> None:
+    import redis
+
+    from scripts.swarm_v2.herdr import publications
+
+    def gone(url: str, **options: Any) -> Any:
+        return redis.Redis(host="127.0.0.1", port=1, decode_responses=True)
+
+    def lookup(host: str, port: int, type: int) -> list[Any]:
+        return [(socket.AF_INET, type, 6, "", ("10.10.30.207", port))]
+
+    switched_on.set("probe", "seen")
+    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "rediss://swarm.homeofanton.com/0"}
+    assert publications.connect(environ, lookup, gone).redis.get("probe") == "seen"
 
 
 @pytest.mark.feature("hooks-follow-the-records")
