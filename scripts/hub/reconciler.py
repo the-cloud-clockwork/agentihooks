@@ -270,17 +270,8 @@ class Reconciler:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, self._store)
         snapshots = reports.Reports(self._store.redis).live()
         for slug in event_slugs(self._store):
-            retry_stops(self._store, slug, self._bus, guard)
-            for agent in self._store.execution_registry.records(slug):
-                if not guard():
-                    return
-                event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
-                if event is None:
-                    continue
-                hive = agent.hive or agent.runtime_target.get("host_id")
-                if hive == event.data.get("hive"):
-                    self._settle(self._lifecycle, snapshots, hive, event, agent, now)
-            exit_holds.release_dropped(self._store, slug, now)
+            if not self._reconcile(self._store, self._lifecycle, slug, snapshots, now, guard):
+                return
         if not guard():
             return
         value = str(now).encode()
@@ -288,6 +279,33 @@ class Reconciler:
             self._state.create(COMPLETED, value)
         else:
             self._state.update(COMPLETED, value, entry.revision)
+
+    def _reconcile(
+        self,
+        store: RedisStore,
+        lifecycle: Lifecycle,
+        slug: str,
+        snapshots: dict[str, dict[str, Any]],
+        now: int,
+        guard: Callable[[], bool],
+    ) -> bool:
+        """One swarm of the pass, left alone as soon as it is being restored; False once the guard ends the pass."""
+        if restore_parts.refusal(store, slug):
+            return True
+        retry_stops(store, slug, self._bus, guard)
+        for agent in store.execution_registry.records(slug):
+            if not guard():
+                return False
+            if restore_parts.refusal(store, slug):
+                return True
+            event = _start(self._bus, slug, agent) or self._restore(slug, agent, now)
+            if event is None:
+                continue
+            hive = agent.hive or agent.runtime_target.get("host_id")
+            if hive == event.data.get("hive"):
+                self._settle(lifecycle, snapshots, hive, event, agent, now)
+        exit_holds.release_dropped(store, slug, now)
+        return True
 
     def _settle(
         self,

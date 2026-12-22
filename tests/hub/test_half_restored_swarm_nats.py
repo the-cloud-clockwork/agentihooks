@@ -10,7 +10,8 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence
-from scripts.hub import hive_loss, reconciler
+from scripts.hub import exit_holds, hive_loss, reconciler
+from scripts.swarm import restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.swarm.test_restore_parts_nats import end_part_way, exported
 from tests.swarm.test_restore_parts_nats import records as records
@@ -53,6 +54,50 @@ def test_the_reconciler_sends_no_stop_of_a_half_restored_swarm(
     clock.return_value += reconciler.INTERVAL_MS
     react.poll()
     assert sent == ["other", "sw"]
+
+
+@pytest.mark.feature("swarm-restore-lease")
+def test_the_reconciler_asks_for_a_restore_again_before_each_swarm(
+    records: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = exported(1)
+    for slug in ("other", "sw"):
+        records.create(SwarmConfig(slug, "/repo", 1, 1))
+    park_stop(records, "other")
+    sent: list[str] = []
+
+    def stop(_bus: object, slug: str, _agent: AgentRecord, _reason: str) -> str:
+        if not sent:
+            end_part_way(records, state)
+            park_stop(records, "sw")
+        sent.append(slug)
+        return "sent"
+
+    monkeypatch.setattr(execution_stop, "stop", stop)
+    reconciler.Reconciler(open_bus(BusConfig(backend="memory")), records, Mock(), Mock(return_value=T0)).poll()
+    assert sent == ["other"]
+
+
+@pytest.mark.feature("swarm-restore-lease")
+def test_the_reconciler_asks_for_a_restore_again_before_each_execution(
+    records: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records.create(SwarmConfig("sw", "/repo", 1, 1))
+    for number in (1, 2):
+        agent = AgentRecord(f"engineer-{number}", "eng", f"t{number}", execution_id=f"execution-{number}", generation=1)
+        records.redis.hset(records.key("sw", "executions"), agent.execution_id, json.dumps(asdict(agent)))
+    seen: list[str] = []
+
+    def start(_bus: object, slug: str, agent: AgentRecord) -> None:
+        seen.append(agent.name)
+        records.redis.set(records.key(slug, restore_parts.UNFINISHED), "")
+
+    monkeypatch.setattr(reconciler, "_start", start)
+    release = Mock()
+    monkeypatch.setattr(exit_holds, "release_dropped", release)
+    reconciler.Reconciler(open_bus(BusConfig(backend="memory")), records, Mock(), Mock(return_value=T0)).poll()
+    assert len(seen) == 1
+    release.assert_not_called()
 
 
 @pytest.mark.feature("swarm-restore-lease")

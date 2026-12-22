@@ -9,7 +9,7 @@ from threading import Event, Lock, Thread
 from typing import Any
 
 from scripts.inbox.store import DuplicateItem, InboxStore
-from scripts.swarm import blockers, panic, scheduled_tick, sd_notify, tick_heartbeat, timing
+from scripts.swarm import blockers, panic, restore_parts, scheduled_tick, sd_notify, tick_heartbeat, timing
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2 import front_door
 
@@ -19,6 +19,7 @@ STALE_TICK = "stale tick"
 PASS_S = 60
 SLUG_PASS_S = 120
 BEAT_S = 30
+DAY_MS = 86_400_000
 BLOCKED_LIMIT = 5
 REPAIR_S = SLUG_PASS_S - 20
 RESTART_S = scheduled_tick.STOP_S + 5
@@ -58,6 +59,8 @@ def watch_pass(
     repair: Callable[[str, int], list[str]] | None = None,
     guard: Guard | None = None,
 ) -> list[str]:
+    if refused := restore_parts.refusal(store, slug):
+        return _tell_half(store, slug, now, refused)
     guard = guard or Guard()
     judged = store.config(slug).state in tick_heartbeat.JUDGED
     beat = tick_heartbeat.read(store, slug)
@@ -130,6 +133,19 @@ def bounded(call: Callable[[], list[str]], limit_s: float, step: str) -> list[st
     if failed:
         raise failed[0]
     return done[0] if done else [f"left {step} running after {limit_s:.1f} seconds"]
+
+
+def _tell_half(store: RedisStore, slug: str, now: int, refused: str) -> list[str]:
+    """No tick runs on a swarm that is restored or half restored, so it is not judged. The master hears of a restore
+    that ended part way once a day, and nothing of one that runs."""
+    if refused == restore_parts.RUNNING.format(slug=slug):
+        return []
+    address = front_door.seat(slug)
+    try:
+        InboxStore(store.redis).send(SENDER, address, refused, item_id=_item_id(slug, now // DAY_MS, address, "half"))
+    except DuplicateItem:
+        return []
+    return [f"told {address} that a restore ended part way"]
 
 
 def _alert(store: RedisStore, slug: str, now: int, episode: dict[str, Any] | None, evidence: list[str]) -> list[str]:
