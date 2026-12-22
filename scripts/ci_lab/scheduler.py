@@ -64,6 +64,7 @@ from scripts.ci_lab import (
     shadow_report,
     stale_heads,
     static_exclusions,
+    verdict_bus,
 )
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
@@ -81,6 +82,7 @@ from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
+from scripts.ci_lab.verdict_bus import VerdictsUnreachable
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, HEAD_SUBJECT, PLANT, HeadEvent
 from scripts.ci_lab.worktrees import Lab, Mirror, lab
 from scripts.ci_mutation import scope
@@ -935,10 +937,12 @@ class Scheduler:
 
     _swept = False
 
-    def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
+    def __init__(
+        self, client: Any, objects: Objects, ports: Ports, settings: Settings, store: Store | None = None
+    ) -> None:
         self.client = client
         self.objects = objects
-        self.store = Store(client, objects)
+        self.store = store or Store(client, objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
@@ -1411,6 +1415,10 @@ class Scheduler:
                 except (FetchPending, merges.MergePending) as error:
                     self.client.hset(WAITING, name, raw)
                     actions.append(f"holding {request.head}: {error}")
+                except VerdictsUnreachable as error:
+                    self.client.hset(WAITING, name, raw)
+                    actions.append(f"holding {request.head}: {error}")
+                    break
                 except FetchUnanswered as error:
                     fetches = held.get("unanswered", 0) + 1
                     if fetches < UNANSWERED_FETCHES:
@@ -1651,7 +1659,7 @@ class Scheduler:
         across passes and restarts."""
         try:
             return [self._start(request, state.lane, state.ref, now_ms, name="", tries=state.unmerged)]
-        except (FetchPending, FetchUnanswered, merges.MergePending) as error:
+        except (FetchPending, FetchUnanswered, merges.MergePending, VerdictsUnreachable) as error:
             return [f"holding the required-frame regrade of {state.head}: {error}"]
         except (Unmerged, merges.MergeRefused) as error:
             state.unmerged += 1
@@ -1675,6 +1683,8 @@ class Scheduler:
             return self._retire(request, now_ms)
         request, fallback = self._merge_resolution(request, tries)
         plan = self.ports.expander.expand(request)
+        placed = [unit for units in plan.gates.values() for unit in units]
+        verdicts = self.store.reader(placed, bypass_negative=request.bypass_negative)
         self.client.hdel(WAITING, name)
         inputs = GradeInputs(
             request.repo, request.head, request.base, CLASSES[request.tier], plan.grader, request.graded_commit
@@ -1721,7 +1731,7 @@ class Scheduler:
                 state.gates[gate] = list(source.gates[gate])
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
-            state.gates[gate] = [self._place(state, unit, request.bypass_negative, carried, misses) for unit in units]
+            state.gates[gate] = [self._place(state, unit, verdicts, carried, misses) for unit in units]
         keep_manifests(self.objects, misses)
         self.save(state)
         self.client.hset(ORIGINS, run, _origin(state.tier, state.repo, state.head, state.ref))
@@ -1806,14 +1816,16 @@ class Scheduler:
         self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
         merged_retirement.register(self, run, lane)
 
-    def _place(self, state: State, unit: Unit, bypass: bool, carried: Mapping[str, str], misses: list[Unit]) -> str:
+    def _place(
+        self, state: State, unit: Unit, verdicts: Verdicts, carried: Mapping[str, str], misses: list[Unit]
+    ) -> str:
         """Answer a unit from the store, a carried job or a new job held for the budget, counting the store lookup, and
         return its ref."""
         ref = f"{unit.kind}:{unit.key}"
         if ref in state.units:
             return ref
         slot = Slot(unit.kind, unit.key, list(unit.members), manifest_digest=unit.manifest_digest)
-        verdict = self.store.get(unit.kind, unit.key, bypass_negative=bypass)
+        verdict = verdicts(unit.kind, unit.key)
         lookup = contract.CACHE_MISSES_TOTAL if verdict is None else contract.CACHE_HITS_TOTAL
         self.registry.inc(lookup, 1.0, {"cache": caches.VERDICT})
         if verdict is not None:
@@ -2308,7 +2320,9 @@ class MirrorExpander:
         verdicts: Verdicts,
         lab: Lab | None = None,
         auth: Callable[[str], Token] | None = None,
+        reader: Callable[[Sequence[Unit]], Verdicts] | None = None,
     ) -> None:
+        self.reader = reader
         self.auth = auth
         self.node = node
         self.root = root
@@ -2614,7 +2628,8 @@ class MirrorExpander:
         if request.tier != Priority.QUEUE:
             return suite
         group = self._group(mirror, request)
-        cached = {test for unit in suite if self.verdicts(unit.kind, unit.key) is not None for test in unit.members}
+        verdicts = self.verdicts if self.reader is None else self.reader(suite)
+        cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
         limit = interaction.entry_limit(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)
@@ -2802,8 +2817,9 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
             credentials[repo] = GitHubAppAuth(f"github.com/{_slug(repo)}", permissions={"contents": "read"})
         return credentials[repo]
 
+    store = verdict_bus.opened(environ, client, objects)
     expander = MirrorExpander(
-        node, root, toolchain, StoredManifests(objects), Store(client, objects).get, lab(environ), auth=auth
+        node, root, toolchain, StoredManifests(objects), store.get, lab(environ), auth=auth, reader=store.reader
     )
     checks: dict[str, Poster] = {}
 
@@ -2832,7 +2848,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
-    scheduler = Scheduler(client, objects, ports, settings)
+    scheduler = Scheduler(client, objects, ports, settings, store)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
@@ -2849,8 +2865,8 @@ def serve(
     sleep: Callable[[float], None],
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
-    action of both; a Redis error ends only its pass, which prints one line naming the pass and the error, and the next
-    pass runs on schedule; return 0."""
+    action of both; a Redis error or an unreachable verdict index ends only its pass, which prints one line naming the
+    pass and the error, and the next pass runs on schedule; return 0."""
     from redis import RedisError
 
     done = 0
@@ -2860,7 +2876,7 @@ def serve(
                 print(action, flush=True)
             for action in relaying.tick():
                 print(action, flush=True)
-        except RedisError as error:
+        except (RedisError, VerdictsUnreachable) as error:
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         done += 1
         sleep(interval_s)

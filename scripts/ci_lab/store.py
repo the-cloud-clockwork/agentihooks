@@ -1,11 +1,13 @@
 """The lab verdict store: a write once Redis index over the content addressed report and log objects."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from functools import partial
 from typing import Any
 
 from scripts.ci_lab.objects import ROOT, Objects, is_report, unit_path
+from scripts.ci_lab.units import Unit
 
 __all__ = ["DISABLED", "EXPIRING", "EXPIRY_S", "INDEX", "PREFIX", "UNFILED", "Store", "Verdict"]
 
@@ -49,13 +51,14 @@ class Store:
 
     def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
         """Return the stored verdict, or None for an unknown key, a disabled kind or a bypassed negative verdict."""
-        if self.client.sismember(DISABLED, kind):
+        if self._disabled(kind):
             return None
-        raw = self.client.get(f"{INDEX}{kind}:{key}")
-        if raw is None:
-            return None
-        verdict = Verdict(**json.loads(raw))
-        return None if bypass_negative and not verdict.passed else verdict
+        raw = self._read(kind, key)
+        return None if raw is None else self._usable(raw, bypass_negative)
+
+    def reader(self, units: Sequence[Unit], *, bypass_negative: bool = False) -> Callable[[str, str], Verdict | None]:
+        """Return the lookup a caller asks for each of these units, here one `get` per call."""
+        return partial(self.get, bypass_negative=bypass_negative)
 
     def put(self, verdict: Verdict, report: Mapping[str, object], log: bytes) -> bool:
         """Store a verdict once; return False when its report exists, indexing that report only where unindexed."""
@@ -95,6 +98,19 @@ class Store:
         return sum(self._index(_stored(self.objects.read(path)), replace=False) for path in reports)
 
     def _index(self, verdict: Verdict, *, replace: bool) -> bool:
-        key = f"{INDEX}{verdict.kind}:{verdict.key}"
-        expiry = EXPIRY_S if verdict.kind in EXPIRING else None
-        return bool(self.client.set(key, _json(asdict(verdict)), nx=not replace, ex=expiry))
+        return self._write(verdict.kind, verdict.key, _json(asdict(verdict)), replace=replace)
+
+    def _disabled(self, kind: str) -> bool:
+        return bool(self.client.sismember(DISABLED, kind))
+
+    @staticmethod
+    def _usable(raw: str, bypass_negative: bool) -> Verdict | None:
+        verdict = Verdict(**json.loads(raw))
+        return None if bypass_negative and not verdict.passed else verdict
+
+    def _read(self, kind: str, key: str) -> str | None:
+        return self.client.get(f"{INDEX}{kind}:{key}")
+
+    def _write(self, kind: str, key: str, value: str, *, replace: bool) -> bool:
+        expiry = EXPIRY_S if kind in EXPIRING else None
+        return bool(self.client.set(f"{INDEX}{kind}:{key}", value, nx=not replace, ex=expiry))
