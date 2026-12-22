@@ -1185,7 +1185,9 @@ def _hive_recovered(redis, environ, refused):
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    from scripts.inbox import record_client
+
+    return record_client.opened(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10))
 
 
 def _pinged(redis, url):

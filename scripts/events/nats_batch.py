@@ -23,7 +23,7 @@ class Last:
     seq: int
 
 
-def _body(stream: str, subjects: list[str], deliver: str) -> bytes:
+def _body(stream: str, subjects: list[str], deliver: str, headers_only: bool = False) -> bytes:
     config = {
         "deliver_policy": "last_per_subject",
         "ack_policy": "none",
@@ -32,6 +32,7 @@ def _body(stream: str, subjects: list[str], deliver: str) -> bytes:
         "inactive_threshold": INACTIVE_NS,
         "mem_storage": True,
         "num_replicas": 1,
+        **({"headers_only": True} if headers_only else {}),
     }
     return json.dumps({"stream_name": stream, "config": config}).encode()
 
@@ -63,8 +64,10 @@ def _shared(subjects: list[str]) -> str:
     return ".".join(split[0][:common])
 
 
-async def last_per_subject(js: JetStreamContext, stream: str, subjects: list[str]) -> dict[str, Last]:
-    """Maps each subject that holds a message to its last one.
+async def last_per_subject(
+    js: JetStreamContext, stream: str, subjects: list[str], headers_only: bool = False
+) -> dict[str, Last]:
+    """Maps each subject that holds a message to its last one, without its data for headers_only.
 
     More than WIDE subjects under one shared prefix are read through one wildcard consumer, since a create naming
     tens of thousands of filters outlasts its timeout; fewer go in runs of named filters whose create fits the limit.
@@ -74,19 +77,19 @@ async def last_per_subject(js: JetStreamContext, stream: str, subjects: list[str
         return {}
     if len(wanted) > WIDE and (shared := _shared(wanted)):
         held = set(wanted)
-        every = await _last(js, stream, [f"{shared}.>"])
+        every = await _last(js, stream, [f"{shared}.>"], headers_only)
         return {subject: last for subject, last in every.items() if subject in held}
-    return await _last(js, stream, wanted)
+    return await _last(js, stream, wanted, headers_only)
 
 
-async def _last(js: JetStreamContext, stream: str, wanted: list[str]) -> dict[str, Last]:
+async def _last(js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool) -> dict[str, Last]:
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     create = f"{js._prefix}.CONSUMER.CREATE.{stream}"  # pyright: ignore[reportPrivateUsage]
     found: dict[str, Last] = {}
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub = await nc.subscribe(nc.new_inbox())  # pyright: ignore[reportUnknownMemberType]
         try:
-            body = _body(stream, group, sub.subject)
+            body = _body(stream, group, sub.subject, headers_only)
             nats_payload.validate(nc, create, body)
             reply = await nc.request(create, body, timeout=TIMEOUT_S)
             info = json.loads(reply.data)
