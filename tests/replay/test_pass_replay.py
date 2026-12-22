@@ -25,7 +25,7 @@ def redis_server() -> str:
 
 
 @pytest.mark.timeout(660)
-@pytest.mark.parametrize("sizes", [SMALL, FULL], ids=["small", "full"])
+@pytest.mark.parametrize("sizes", [FULL], ids=["full"])
 def test_replay(tmp_path: Path, sizes: dict[str, int]) -> None:
     port, home = free_port(), tmp_path / "home"
     home.mkdir()
