@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict, replace
+from pkgutil import resolve_name
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -836,13 +837,16 @@ def test_archived_executions_that_hold_no_task_are_not_looked_at(
 
 
 @pytest.mark.feature("hub-reconciler-archived-holders")
+@pytest.mark.parametrize(
+    "error", ["builtins:OSError", "scripts.swarm.store:SwarmError", "scripts.swarm_ledger.ledger:Unauthenticated"]
+)
 def test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
     from scripts.hub import reconciler
 
     began, answers = rig.clock(), rig.ledger.tasks_where
-    monkeypatch.setattr(rig.ledger, "tasks_where", Mock(side_effect=OSError("no route")))
+    monkeypatch.setattr(rig.ledger, "tasks_where", Mock(side_effect=resolve_name(error)("no route")))
 
     def record() -> Any:
         entry = rig.bus.state(reconciler.BUCKET).get(reconciler.SKIPPED)
@@ -851,7 +855,8 @@ def test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass(
     for minutes in (0, 5, 10):
         rig.clock.return_value = began + minutes * 60_000
         rig.react.poll()
-        said = f"swarm rig: archived executions not looked at for {minutes} minutes (OSError: no route)"
+        why = f"({error.rpartition(':')[2]}: no route)"
+        said = f"swarm rig: archived executions not looked at for {minutes} minutes {why}"
         assert said in capsys.readouterr().err and record() == {"rig": began}
     assert rig.row["state"] == "open" and len(rig.returned) == 1
     completed = rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED)
