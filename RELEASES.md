@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1535 · 2026-12-22
+
+### 2026-12-22 · 9a624fe8a7da · direct commit · @Nestor Colt
+
+**Install the protected executor candidate with the job carriers, generate the installed file with the same writer as its fixture and proof, and run the Semgrep feature tests on the standard pool, since the light pool's 1.5 GiB limit killed all six runners that hosted them this evening.**
+
+This change moves the Semgrep feature test suite from the lightweight CI pool to the standard pool, since the light pool's 1.5 GiB memory cap was causing all six runners hosting these tests to be killed this evening. It also installs the protected executor candidate alongside the existing job carriers and ensures the installed file is generated using the same writer logic as its fixture and proof, keeping test setup consistent and preventing the resource exhaustion that disrupted CI runs.
+
+### 2026-12-22 · a279ef50c137 · direct commit · @Nestor Colt
+
+**Add a general job carrier to the protected executor: six job recipes, one per named secret set, run a caller's job composite from the admitted commit through the protected-job dispatcher. A carried job runs with its caller's own permissions, admission bounds its minutes, and an outsider's job runs on a hosted runner without secrets.**
+
+This change introduces a general job carrier within the protected executor, offering six job recipes—one for each named secret set—that run a caller's job composite from the admitted commit through the protected-job dispatcher. Each carried job executes with the caller's own permissions, with admission controls limiting its runtime in minutes, while jobs from outsiders are safely confined to a hosted runner without access to secrets. This matters because it standardizes how trusted and untrusted contributions are handled, preserving security boundaries while allowing flexible, permission-aware job execution across different secret contexts.
+
 ## v2.17.1533 · 2026-12-22
 
 ### 2026-12-22 · e9ba5424dd7c · direct commit · @Nestor Colt
