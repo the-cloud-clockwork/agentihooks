@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1564 · 2026-12-22
+
+### 2026-12-22 · 3c919ddbe644 · direct commit · @Nestor Colt
+
+**Fold the three changelog fragments of the landing into one**
+
+Fold the three changelog fragments of the landing into one
+
+### 2026-12-22 · 1dca54587a62 · direct commit · @Nestor Colt
+
+**Record a refused launch in one step on Redis and on NATS records**
+
+Record a refused launch in one step on Redis and on NATS records
+
+### 2026-12-22 · 1498e6fc4294 · direct commit · @Nestor Colt
+
+**Take and drop held keys in one step on Redis and on NATS records**
+
+Take and drop held keys in one step on Redis and on NATS records
+
+### 2026-12-22 · ec4d6acb4c37 · direct commit · @Nestor Colt
+
+**Keep the atomic script out of the module the hive stores reach**
+
+Keep the atomic script out of the module the hive stores reach
+
+### 2026-12-22 · 9c13600f7541 · direct commit · @Nestor Colt
+
+**Write a state document in one step on Redis and on NATS records**
+
+Write a state document in one step on Redis and on NATS records
+
 ## v2.17.1563 · 2026-12-22
 
 ### 2026-12-22 · 793e61446c23 · direct commit · @Nestor Colt
