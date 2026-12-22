@@ -2,7 +2,7 @@
 
 Only a planning seat sets the class. A fix names the proven cause or failing behaviour it repairs. A task in the
 swarm, tick, hive, gates or ledger areas that carries no class counts as a feature, and features there wait while the
-weekly merge count has not recovered above its floor.
+weekly merge count has not recovered above its floor, unless the operator ordered the task or its phase.
 """
 
 import time
@@ -102,19 +102,32 @@ def _read() -> bool:
     return delivery_week.recovered(store.redis)
 
 
-def reason(task: dict[str, Any]) -> str:
-    """The claim hold text for a task the restriction holds, empty otherwise; the verdict is read only for a
-    candidate."""
+def ordered(task: dict[str, Any], doc: dict[str, Any]) -> bool:
+    """Whether the task or its open phase carries the operator's order mark."""
+    from scripts.swarm import orders
+
+    if orders.marked(task) is not None:
+        return True
+    phases: list[dict[str, Any]] = doc.get("phases") or []
+    return any(
+        phase.get("id") == task.get("phase") and orders.marked(phase) is not None and not orders.closed(phase)
+        for phase in phases
+    )
+
+
+def reason(task: dict[str, Any], doc: dict[str, Any]) -> str:
+    """The claim hold text for a task the restriction holds, empty otherwise and for work the operator ordered; the
+    verdict is read only for a candidate."""
     from scripts.swarm import delivery_week
 
-    if not held(task, False) or not held(task, recovered()):
+    if not held(task, False) or ordered(task, doc) or not held(task, recovered()):
         return ""
     return RESTRICTED.format(floor=delivery_week.FLOOR)
 
 
-def assignment_refusal(task: dict[str, Any], fields: dict[str, Any]) -> str:
+def assignment_refusal(task: dict[str, Any], fields: dict[str, Any], doc: dict[str, Any]) -> str:
     """Why handing an unclaimed feature in the areas to an agent is refused while the restriction holds."""
     if not fields.get("claimed_by") or task.get("claimed_by"):
         return ""
-    held_reason = reason({**task, **{k: v for k, v in fields.items() if k != "claimed_by"}})
+    held_reason = reason({**task, **{k: v for k, v in fields.items() if k != "claimed_by"}}, doc)
     return f"tasks/{task.get('id')} cannot be claimed: {held_reason}" if held_reason else ""

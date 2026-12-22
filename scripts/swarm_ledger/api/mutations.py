@@ -43,7 +43,10 @@ class GuardedOperations:
         targets = {
             schemas.target(op)
             for op in pending
-            if op["op"] not in schemas.UNGUARDED and not self.changes_for(op) and "worker_claim" not in op
+            if op["op"] not in schemas.UNGUARDED
+            and not schemas.filed_here(op)
+            and not self.changes_for(op)
+            and "worker_claim" not in op
         }
         for op in pending:
             targets.update(change["path"].rsplit("/", 1)[0] for change in self.changes_for(op))

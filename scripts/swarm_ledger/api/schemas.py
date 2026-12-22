@@ -1,3 +1,5 @@
+from typing import Any
+
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
@@ -285,6 +287,11 @@ def check_operations(payload: dict, core: ModuleType, task_ids: tuple) -> list:
 
 
 UNGUARDED = ("ack", "join", "task_add")
+
+
+def filed_here(op: dict[str, Any]) -> bool:
+    """Whether the op orders the entry an add of the same call files, which has no revision to read or guard yet."""
+    return op["op"] == "order_set" and op.get("filing") is True
 
 
 def target(op: dict) -> str:
