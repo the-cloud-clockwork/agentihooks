@@ -69,8 +69,13 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   `agentihooks quick send master "<text>"`, and any pair with a Codex seat uses `agentihooks quick send <seat>
   "<text>"`; `agentihooks quick room` reads what was sent.
 - At the compaction limit a quick seat writes its Handoff v2 to its seat folder (Read first takes `seat:<seat>`)
-  and runs `agentihooks quick handoff`. At its next stop the session ends with its pane kept and the successor
-  opens in the same pane with the seed and the handoff as its opening prompt.
+  and runs `agentihooks quick handoff`. It checks with a dry run of the real launch that the successor can start; a
+  start that cannot work is refused with its reason and the session stays open. At its next stop the session ends
+  with its pane kept and the successor opens in the same pane with the seed and the handoff as its opening prompt.
+- A successor takes the place of one seat, so its start checks no agent cap and asks no Redis, also where one
+  answers. Only a quick swarm started inside a ledger swarm holds that swarm's caps.
+- When the start fails after the session ended, the pane shows the reason, the command that starts the seat again and
+  the way back to its last session. The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly round.
 - `agentihooks quick send` tells the receiving seat at once when its pane sits idle with nothing typed; a busy
   seat sees the waiting count in its `QUICK SWARM` block at its next tool call, because the block changes with it.
 - The quick tick runs inside the hourly safety nudge round (`agentihooks safety-nudge round`, installed by
@@ -81,7 +86,7 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   notice (`Not logged in · Run /login` or `Login reached its time limit`) below its input box, with its seat ready
   or pending, is ended with its pane
   kept and its seat held launching, then started again; `agentihooks quick relaunch --force <seat> --folder
-  <folder>` does the same for one seat, never the master. It
+  <folder>` does the same for one seat, the master included, from any shell and from the seat's own pane. It
   never types into a pane at a bare shell, where herdr
   can still report the exited agent idle and the shell would run the text as a command, nor into a busy pane or
   one holding typed text. It never nudges the master and retries a prompt herdr did not take on the next round.

@@ -42,10 +42,10 @@ def test_the_master_seed_never_trusts_a_pane_message_delivered(tmp_path):
 
 
 @pytest.mark.feature("quick-swarm")
-def test_the_master_seed_and_block_load_the_quick_swarm_master_skill_first(tmp_path):
+def test_the_master_seed_and_block_load_the_quick_swarm_master_skill_after_the_brief(tmp_path):
     found = _member(tmp_path, "master")
-    assert "Load the quick-swarm-master skill before any other action" in seeds.opening(found)
-    assert "Load the quick-swarm-master skill before any other action" in seeds.block(found)
+    assert "Load the quick-swarm-master skill right after your seat brief" in seeds.opening(found)
+    assert "Load the quick-swarm-master skill right after your seat brief" in seeds.block(found)
     assert "quick-swarm-master" not in seeds.opening(_member(tmp_path, "eng-1"))
 
 

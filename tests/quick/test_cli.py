@@ -283,8 +283,9 @@ def test_up_twice_is_refused(quick_env, tmp_path, capsys):
 
 @pytest.mark.feature("quick-pane-lookup-prefers-the-newest-swarm")
 def test_a_new_quick_swarm_in_a_stale_swarms_master_pane_owns_the_pane_and_its_handoff(
-    quick_env: dict[str, str], tmp_path: Path
+    quick_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(cli.recovery, "refusal", lambda found, base, bare: "")
     stale = {**quick_env, "CLAUDE_CODE_SESSION_ID": "6837ebe9-0000-4000-8000-000000000000"}
     assert cli.main(["up", "--dir", str(tmp_path)], stale) == 0
     assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
