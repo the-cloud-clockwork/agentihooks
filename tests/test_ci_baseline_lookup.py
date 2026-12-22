@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import ci_jobs
+
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,10 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
         "if '/compare/' in path:\n"
         "    body = {'status': data['queue_ancestry'] if path.endswith('...head') else data['ancestry']}\n"
         "elif '/commits/' in path: body = {'sha': 'base', 'commit': {'tree': {'sha': 'tree'}}, 'parents': [{'sha': 'base'}]}\n"
+        "elif path.endswith('/runs/222'): body = data['run']\n"
+        "elif path.endswith('/jobs') and '--paginate' not in args:\n"
+        "    size, page = int(query['per_page'][0]), int(query['page'][0])\n"
+        "    body = {'jobs': data['jobs'][(page - 1) * size:page * size]}\n"
         "elif path.endswith('/jobs'): body = {'jobs': data['jobs']}\n"
         "elif path.endswith('/artifacts'):\n"
         "    names = [name for name in data['artifacts'] if 'name' not in query or name == query['name'][0]]\n"
@@ -64,6 +70,7 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
         queue_ancestry: str = "diverged",
         crowd: int = 0,
         conclusion: str = "failure",
+        called: str | None = None,
     ) -> _LookupResult:
         publisher, measure, publish = (
             ("coverage-baseline", "Compute the coverage baseline", "Publish the passed dev coverage baseline")
@@ -138,6 +145,16 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
                         }
                     ],
                 },
+            ]
+        if called:
+            source["run"]["referenced_workflows"] = [{"path": called, "ref": ci_jobs.EXECUTOR_REF}]
+            source["jobs"] = [
+                {"steps": [], **row}
+                for job in jobs
+                for row in (
+                    {"name": f"{job['name']} / admission", "conclusion": "success"},
+                    {"name": f"{job['name']} / execute_job", "conclusion": job["conclusion"]},
+                )
             ]
         output = tmp_path / "output"
         output.write_text("")
@@ -253,3 +270,22 @@ def test_lookup_rejects_sources_without_valid_dev_measurements(lookup, selector,
     result, output, _ = lookup(selector, fault=fault)
     assert result.returncode != 0, result.stdout + result.stderr
     assert output == ""
+
+
+@pytest.mark.parametrize("selector", _SELECTORS)
+@pytest.mark.parametrize(
+    ("called", "fault", "found"),
+    [
+        (ci_jobs.EXECUTOR, None, True),
+        (ci_jobs.EXECUTOR, "unit", False),
+        (ci_jobs.EXECUTOR, "publisher-job", False),
+        (ci_jobs.EXECUTOR.replace("the-cloud-clockwork", "outsider"), None, False),
+    ],
+    ids=["measured", "failed unit", "failed publisher", "lookalike"],
+)
+def test_lookup_reads_a_run_behind_the_protected_executor_by_its_jobs_results(
+    lookup: Callable[..., _LookupResult], selector: tuple[str, str], called: str, fault: str | None, found: bool
+) -> None:
+    result, output, _ = lookup(selector, fault=fault, called=called)
+    assert (result.returncode == 0) is found, result.stdout + result.stderr
+    assert ("id=222\n" in output) is found

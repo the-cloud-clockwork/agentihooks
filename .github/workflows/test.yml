@@ -790,6 +790,9 @@ jobs:
               ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...dev" --jq .status)
               [[ "$ancestry" == ahead || "$ancestry" == identical ]] || continue
               jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --paginate --jq '.jobs[]')
+              if [[ "$jobs" == *' / admission"'* ]]; then
+                jobs=$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --page-size 100)
+              fi
               if ! jq -s -e '
                 [.[] | select(.name | startswith("unit ("))] as $units |
                 ($units | length > 0 and all(.[]; .conclusion == "success") and
@@ -797,8 +800,9 @@ jobs:
                     group_by(.v) | all(.[]; map(.s) | sort == [range(1; length + 1)])))) and
                 any(.[];
                   .name == "coverage-baseline" and .conclusion == "success" and
-                  any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
-                  any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))' <<< "$jobs" > /dev/null; then
+                  (.protected == true or
+                   any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
+                   any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success")))' <<< "$jobs" > /dev/null; then
                 continue
               fi
               echo "Restoring dev durations and the coverage baseline for base $BASE from measured dev push run $run on $head"
@@ -1539,6 +1543,10 @@ jobs:
           while :; do
             state="$(python -m scripts.ci_budget.rate_limit --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
               --jq ".jobs[] | select(.name == \"$COLLECTION_JOB\") | \"\(.status) \(.conclusion) \([.steps[]? | select(.name == \"$COLLECTION_STEP\") | .conclusion][0])\"")" || state=""
+            if [[ -z "$state" ]]; then
+              state="$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --page-size 100 |
+                jq -r --arg name "$COLLECTION_JOB" 'select(.name == $name and .protected == true) | "\(.status) \(.conclusion)"')" || state=""
+            fi
             case "$state" in
               "completed success"*) exit 0 ;;
               completed*) echo '::error::The early collection did not succeed.'; exit 1 ;;
@@ -4121,13 +4129,23 @@ jobs:
                   any(.steps[]?; .name == "Decide from protected code and record the tested tree" and .conclusion == "success")))) and
               any(.[]; if $event == "push" then
                 .name == "coverage-baseline" and .conclusion == "success" and
-                any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
-                any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success")
+                (.protected == true or
+                 any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
+                 any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))
               else
                 .name == "queue-baseline" and
                 any(.steps[]?; .name == "Record this run\u0027s coverage baseline" and .conclusion == "success") and
                 any(.steps[]?; .name == "Publish this run\u0027s coverage baseline" and .conclusion == "success")
               end)' > /dev/null
+          }
+          run_jobs() {
+            local listed
+            listed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=100" --paginate --jq '.jobs[]') || return
+            if [[ "$listed" == *' / admission"'* ]]; then
+              python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 100
+            else
+              printf '%s\n' "$listed"
+            fi
           }
           ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...${TIP:-dev}" --jq .status)
           [[ "$ancestry" == ahead || "$ancestry" == identical ]] || { echo "::error::Base $BASE is outside dev history."; exit 1; }
@@ -4136,7 +4154,7 @@ jobs:
             [[ -n "$run" ]] || continue
             kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=coverage-baseline" --jq '[.artifacts[] | select(.expired | not)] | length')
             [[ "$kept" -gt 0 ]] || continue
-            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --paginate --jq '.jobs[]')
+            jobs=$(run_jobs "$run")
             measured "$event" <<< "$jobs" || continue
             echo "Restoring the coverage baseline of base $BASE from measured run $run"
             echo "id=$run" >> "$GITHUB_OUTPUT"
@@ -4146,7 +4164,7 @@ jobs:
           candidates=$(git rev-list --first-parent --skip=1 --max-count=1000 "$BASE" -- | jq -R -r --argjson published "$published" '. as $commit | $published[] | select(.[0] == $commit) | "\(.[0]) \(.[1])"')
           while read -r commit run; do
             [[ -n "$run" ]] || continue
-            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --paginate --jq '.jobs[]')
+            jobs=$(run_jobs "$run")
             measured push <<< "$jobs" || continue
             echo "Restoring the coverage baseline of base $BASE from measured run $run of its nearest measured first parent ancestor $commit, because no run of the base kept one"
             echo "id=$run" >> "$GITHUB_OUTPUT"

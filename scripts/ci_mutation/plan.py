@@ -51,6 +51,7 @@ TEST_WORKFLOW = ".github/workflows/test.yml"
 COLLECTING_JOBS = {
     TEST_WORKFLOW: ("unit", "unit-selected", "mutation-stats"),
 }
+CARRIED_TEST_JOBS = ".github/jobs/test/"
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
 
@@ -174,7 +175,11 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
             if reached is None:
                 return None
             tests.update(reached)
-        elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
+        elif (
+            path in GLOBAL_FILES
+            or path.startswith(CARRIED_TEST_JOBS)
+            or (path.endswith(".py") and not path.startswith(MEASURED))
+        ):
             return None
         elif path.endswith(".py"):
             units.update(affected_units(manifest["units"], [(path, old, new)]))

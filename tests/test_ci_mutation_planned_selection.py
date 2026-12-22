@@ -1075,6 +1075,18 @@ def test_record_drift_treats_a_test_requirements_lock_change_as_global(
     assert plan.record_drift(tmp_path, manifest) is None
 
 
+@pytest.mark.parametrize(("carried", "narrowed"), [("test/unit", False), ("semgrep/scan", True)])
+def test_record_drift_treats_a_carried_tests_job_as_global(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, carried: str, narrowed: bool
+) -> None:
+    manifest = _recorded_project(tmp_path, monkeypatch)
+    action = tmp_path / ".github/jobs" / carried / "action.yml"
+    action.parent.mkdir(parents=True)
+    action.write_text("runs: {}\n")
+    _commit(tmp_path, "carried job")
+    assert (plan.record_drift(tmp_path, manifest) is not None) is narrowed
+
+
 def test_a_changed_tests_data_file_adds_only_the_tests_that_read_it(tmp_path, monkeypatch):
     manifest = _recorded_project(tmp_path, monkeypatch)
     manifest["tests"]["tests/test_core.py::test_other"]["files"] = ["tests/data/rules.json"]

@@ -720,6 +720,34 @@ def test_live_check_requires_the_deployed_feature_job_and_step(tmp_path, jobs, s
 
 
 @pytest.mark.parametrize(
+    ("owner", "conclusion", "success"),
+    [
+        ("the-cloud-clockwork", "success", True),
+        ("the-cloud-clockwork", "failure", False),
+        ("outsider", "success", False),
+    ],
+)
+def test_live_check_reads_the_feature_job_behind_the_protected_executor(
+    tmp_path: Path, owner: str, conclusion: str, success: bool
+) -> None:
+    name = "semgrep / feature-tests"
+    jobs = [
+        {"name": f"{name} / admission", "conclusion": "success"},
+        {"name": f"{name} / execute_job", "conclusion": conclusion},
+    ]
+    workflow = f"{owner}/agentihooks/.github/workflows/protected-execution.yml@main"
+    run = {"id": 123, "referenced_workflows": [{"path": workflow, "ref": "refs/heads/main"}]}
+    _gh(
+        tmp_path,
+        f"body = {json.dumps(json.dumps({'jobs': jobs}))} if '/jobs?' in sys.argv[2] else {json.dumps(json.dumps(run))}\n"
+        "print(body)\n",
+    )
+    (tmp_path / "python3").symlink_to(sys.executable)
+    result = _live(tmp_path, "123")
+    assert (result.returncode == 0) is success, result.stderr
+
+
+@pytest.mark.parametrize(
     "source",
     [
         '@pytest.mark.feature("login")\n@pytest.mark.skip(reason="later")\ndef test_shared():\n    assert True\n',
