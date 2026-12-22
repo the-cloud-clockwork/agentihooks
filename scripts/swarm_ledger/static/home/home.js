@@ -190,7 +190,7 @@ async function perform(b) {
   const actions = action === "delete" ? [[view === "home" ? "Undo" : "Restore to HOME", () => perform(act("restore", "restore", slug, "Undo"))]] : [];
   if (!loaded) actions.push(["Retry", () => refresh()]);
   const text = { delete: "Ledger moved to the bin. It can be restored for 30 days.",
-    restore: `Ledger restored to HOME. Its swarm remains stopped.${unchecked && tips ? ` Check Active there within ${tips.home_hours} hours to keep it.` : ""}`,
+    restore: `Ledger restored to HOME. Its swarm remains stopped.${unchecked && tips?.home_hours ? ` Check Active there within ${tips.home_hours} hours to keep it.` : ""}`,
     reopen: "Ledger reopened." }[action];
   notice(text + (loaded ? "" : " The list could not be refreshed."), actions);
 }
