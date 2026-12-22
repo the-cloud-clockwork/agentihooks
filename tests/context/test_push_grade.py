@@ -150,9 +150,10 @@ def test_an_ungraded_repository_an_empty_push_and_the_switch_need_no_grade(
     assert _refused(repo) == ""
     _commit(repo, "b.txt", "new\n")
     assert _refused(repo) != ""
-    monkeypatch.setenv(push_grade.SWITCH, "false")
-    assert _refused(repo) == ""
-    monkeypatch.delenv(push_grade.SWITCH)
+    monkeypatch.setenv(push_grade.SWITCH, "off")
+    monkeypatch.setattr(push_grade, "refusal", None)
+    assert push_grade.held(repo, "origin", "HEAD") is None
+    monkeypatch.undo()
     (repo / ".github" / "workflows" / "test.yml").unlink()
     assert _refused(repo) == ""
 
@@ -167,7 +168,10 @@ def test_an_ungraded_repository_an_empty_push_and_the_switch_need_no_grade(
         ("git push origin HEAD:other", False),
     ],
 )
-def test_only_a_push_of_a_change_to_dev_asks_for_the_grade(repo: Path, hub: Hub, command: str, blocked: bool) -> None:
+def test_enforce_stops_only_a_push_of_a_change_to_dev(
+    repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch, command: str, blocked: bool
+) -> None:
+    monkeypatch.setenv(push_grade.SWITCH, "enforce")
     head = _commit(repo, "b.txt", "new\n")
     ci_prepush.stamp_path(repo).write_text(head + "\n")
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo)}
@@ -176,6 +180,30 @@ def test_only_a_push_of_a_change_to_dev_asks_for_the_grade(repo: Path, hub: Hub,
         return
     with pytest.raises(BlockAction, match="has no green full Tests run"):
         prepush_guard.check_prepush(payload)
+
+
+@pytest.mark.feature("dev-push-needs-full-tests-grade")
+def test_by_default_the_push_goes_and_the_log_names_the_one_it_would_have_stopped(
+    repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written: list[tuple[str, dict[str, str]]] = []
+
+    def note(message: str, entry: dict[str, str]) -> None:
+        written.append((message, entry))
+
+    monkeypatch.delenv(push_grade.SWITCH, raising=False)
+    monkeypatch.setattr(push_grade, "log", note)
+    head = _commit(repo, "b.txt", "new\n", "Add b")
+    ci_prepush.stamp_path(repo).write_text(head + "\n")
+    payload = {"tool_name": "Bash", "tool_input": {"command": "git push origin HEAD:dev"}, "cwd": str(repo)}
+    prepush_guard.check_prepush(payload)
+    [(message, entry)] = written
+    assert message == "push_grade log only: this push would have been stopped"
+    assert (entry["head"], entry["subject"], entry["to"]) == (head, "Add b", "origin/dev")
+    assert "no full Tests run on this change was found" in entry["reason"]
+    hub.grade(7, head, GREEN)
+    prepush_guard.check_prepush(payload)
+    assert len(written) == 1
 
 
 def test_github_is_asked_through_gh_in_the_repository(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -228,7 +228,7 @@ def _ungraded(pushes: list[tuple[Path, list[str]]]) -> str | None:
     for root, args in pushes:
         remote, branches = _branches(root, args)
         if push_grade.BRANCH in branches:
-            found = push_grade.refusal(root, remote, _source(args, push_grade.BRANCH))
+            found = push_grade.held(root, remote, _source(args, push_grade.BRANCH))
             if found:
                 return found
     return None
