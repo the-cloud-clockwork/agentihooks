@@ -8,10 +8,13 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from scripts.inbox.record_step import Script, step
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
     from redis import Redis
+
+    from scripts.inbox.record_store import Commands
 
 CPU, RAM, QUOTA, PLACEMENT, NODE_CAP, MISSING = "cpu", "ram", "quota", "placement", "node cap", "missing telemetry"
 MAX_AGENTS, DISK = "max agents", "disk"
@@ -274,16 +277,36 @@ def key(machine: str) -> str:
 
 
 def reserve(redis: "Redis", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
-    admitted, held = redis.eval(_RESERVE, 1, key(machine), member, limit, ttl_ms)
+    name = key(machine)
+
+    def body(commands: "Commands") -> list[int]:
+        now = commands.now_ms()
+        commands.zremrangebyscore(name, "-inf", now)
+        held = commands.zcard(name)
+        if commands.zscore(name, member) is not None:
+            return [1, held]
+        if held >= limit:
+            return [0, held]
+        commands.zadd(name, {member: now + ttl_ms})
+        commands.pexpire(name, ttl_ms)
+        return [1, held]
+
+    admitted, held = step(redis, body, Script(_RESERVE, (name,), (member, limit, ttl_ms)))
     return bool(admitted), int(held)
 
 
 def record(redis: "Redis", machine: str, member: str, totals: str = "") -> None:
     """Hold a pending workstation launch; with a totals hash, count it admitted in the same call."""
-    if totals:
-        redis.eval(_RECORD + _ADMITTED, 2, key(machine), totals, member, PENDING_MS)
-    else:
-        redis.eval(_RECORD, 1, key(machine), member, PENDING_MS)
+    name = key(machine)
+
+    def body(commands: "Commands") -> None:
+        commands.zadd(name, {member: commands.now_ms() + PENDING_MS})
+        commands.pexpire(name, PENDING_MS)
+        if totals:
+            commands.hincrby(totals, "admitted", 1)
+
+    text, keys = (_RECORD + _ADMITTED, (name, totals)) if totals else (_RECORD, (name,))
+    step(redis, body, Script(text, keys, (member, PENDING_MS)))
 
 
 def pending(redis: "Redis", machine: str) -> int:
