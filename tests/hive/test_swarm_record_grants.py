@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import replace
 from fnmatch import fnmatchcase
 from typing import Any
@@ -280,6 +281,51 @@ def test_a_login_reads_more_than_the_server_sends_ahead_on_a_real_server(signer:
 
     assert _violations(signer, credentials, act) == []
     assert read == [(50, True)] * len(held)
+
+
+@pytest.mark.feature("swarm-record-grants")
+@pytest.mark.parametrize("bucket", [record_names.BUCKET, record_names.LOGIN_BUCKET, "ci-lab-records"])
+def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it_is_missing(
+    signer: nats_grant.Signer, bucket: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import NoPermissionError
+
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_store import Answering
+    from scripts.inbox.records import Write, key_of
+
+    def login(name: str, *allowed: str) -> Any:
+        claims = nats_grant.user_claims()
+        if allowed:
+            claims |= {"pub": {"allow": ["$JS.API.>", *allowed]}}
+        credentials = _signed(signer, name, claims)
+        return nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=not allowed))
+
+    names = [key_of("row", str(number)) for number in range(12_000)]
+    owner = login("owner")
+    reader, refused = login("reader", f"$JS.FC.KV_{bucket}.>"), login("refused", "$JS.FC.KV_other.>")
+    try:
+        records = Answering(owner, bucket)
+        records.provision()
+        records.load(dict.fromkeys(names, Write(b"." * 1000)))
+        publish, confirmed = reader._nc.publish, list[str]()
+
+        async def noted(subject: str, *args: Any, **kwargs: Any) -> None:
+            confirmed.append(subject)
+            await publish(subject, *args, **kwargs)
+
+        monkeypatch.setattr(reader._nc, "publish", noted)
+        assert Answering(reader, bucket).under("row").keys() == {*names}
+        confirms = [subject for subject in confirmed if subject.startswith("$JS.FC.")]
+        assert confirms and all(
+            re.fullmatch(rf"\$JS\.FC\.KV_{bucket}\.[A-Za-z0-9]+\.[A-Za-z0-9]+", subject) for subject in confirms
+        ), confirms
+        with pytest.raises(NoPermissionError, match=re.escape(f'publish to "$js.fc.kv_{bucket}.')):
+            Answering(refused, bucket).under("row")
+    finally:
+        for bus in (refused, reader, owner):
+            bus.close()
 
 
 @pytest.mark.feature("swarm-record-grants")

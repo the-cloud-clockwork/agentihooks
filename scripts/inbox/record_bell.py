@@ -9,17 +9,16 @@ from typing import Any
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 
+from scripts.events.record_names import BELL
 from scripts.inbox.record_store import as_redis
 from scripts.inbox.records import key_of, parts_of
-
-SUBJECT = "agentihooks.bell."
 
 
 def publish(bus: Any, channel: str, message: str | bytes) -> None:
     data = message if isinstance(message, bytes) else message.encode()
 
     async def ring() -> None:
-        await bus._nc.publish(SUBJECT + key_of(channel), data)
+        await bus._nc.publish(BELL + key_of(channel), data)
 
     with as_redis():
         bus._loop.run(ring())
@@ -45,11 +44,11 @@ class Bell:
 
     def subscribe(self, *channels: str) -> None:
         async def heard(message: Any) -> None:
-            channel = parts_of(message.subject.removeprefix(SUBJECT))[0]
+            channel = parts_of(message.subject.removeprefix(BELL))[0]
             self._heard.put({"type": "message", "pattern": None, "channel": channel, "data": message.data.decode()})
 
         async def listen(channel: str) -> Any:
-            held = await self._bus._nc.subscribe(SUBJECT + key_of(channel), cb=heard)
+            held = await self._bus._nc.subscribe(BELL + key_of(channel), cb=heard)
             await self._bus._nc.flush()
             return held
 

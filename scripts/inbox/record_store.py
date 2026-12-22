@@ -1,27 +1,24 @@
 """Runs Redis commands on the records of one bucket: each step sees its own changes and stores all of them or none."""
 
 import fnmatch
-import json
 import random
 import re
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from functools import partial
-from itertools import batched
 from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError, WatchError
+from redis.exceptions import NoPermissionError, ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeout
 
-from scripts.events.bus import StateConflict
+from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, HEADS, KIND, PARTS, Parts, Table, View, head_of
-from scripts.inbox.records import WRITTEN, Record, Records, Step, TooLarge, key_of, parts_of
+from scripts.inbox.record_layout import ENDS, KIND, Parts, Table, View, head_of
+from scripts.inbox.records import Record, Records, Step, TooLarge, key_of, parts_of
 
-SWEPT_AT_ONCE = 500
-UNNAMED_MS = 15 * 60_000
 TRIES = 64
 PAUSE_S = 0.002
 LONGEST_PAUSE_S = 0.1
@@ -39,6 +36,8 @@ def as_redis() -> Generator[None, None, None]:
 
     try:
         yield
+    except StateRefused as error:
+        raise NoPermissionError(str(error)) from error
     except BusTimeout as error:
         raise RedisTimeout(f"nats did not answer: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
@@ -46,7 +45,20 @@ def as_redis() -> Generator[None, None, None]:
 
 
 class Answering(Records):
-    """Records whose bus failures are Redis errors."""
+    """Records whose bus failures are Redis errors. logins names the bucket of the login keys, when there is one beside."""
+
+    def __init__(self, bus: Any, bucket: str, logins: str = "") -> None:
+        super().__init__(bus, bucket)
+        self.logins: Answering = Answering(bus, logins) if logins else self
+
+    def of(self, key: str) -> "Answering":
+        """The records that hold a key, these or the login ones beside them."""
+        return self.logins if bucket_of(key) == LOGIN_BUCKET else self
+
+    def provision(self, replicas: int = 1) -> None:
+        super().provision(replicas)
+        if self.logins is not self:
+            self.logins.provision(replicas)
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():
@@ -89,7 +101,7 @@ def _pause(attempt: int) -> None:
     time.sleep(random.uniform(0, min(PAUSE_S * 2**attempt, LONGEST_PAUSE_S)))
 
 
-def _keys(calls: Iterable[Call]) -> list[str]:
+def keys_of(calls: Iterable[Call]) -> list[str]:
     """The keys calls name; a step names the ones it wants read together."""
     return [
         key
@@ -106,8 +118,10 @@ def _apply(view: View, calls: list[Call]) -> list[Any]:
 
 
 class RecordStore:
-    def __init__(self, records: Records) -> None:
-        self.records = records
+    """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
+
+    def __init__(self, records: Records, bucket: str = "") -> None:
+        self.records, self.bucket = records, bucket
 
     def step(self) -> Step:
         return Step(self.records)
@@ -117,8 +131,8 @@ class RecordStore:
 
     def _view(self, step: Step, calls: list[Call]) -> View:
         """What a step sees, with the heads of the keys and the members its calls name already read together."""
-        self.watch(step, _keys(calls))
-        view = View(step, self.records.now_ms())
+        self.watch(step, keys_of(calls))
+        view = View(step, self.records.now_ms(), bucket=self.bucket)
         wanted: list[tuple[Parts, dict[str, str]]] = []
         for name, args, kwargs in calls:
             if members := record_commands.members_in(name, args, kwargs):
@@ -139,7 +153,7 @@ class RecordStore:
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
-                names = map(head_of, _keys(calls))
+                names = map(head_of, keys_of(calls))
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
                 step.moments = watched.moments
             try:
@@ -210,38 +224,6 @@ class RecordStore:
             if matches(key) and _lives(notes, now) and kind in (None, notes.get(KIND)):
                 found_keys.append(key)
         return found_keys
-
-
-def _left_over(name: str, head: dict[str, Any] | None, written_at: int, now: int) -> bool:
-    """Whether no reader can reach the part called name: its key has no value of that generation, or its element left
-    the list. A generation no head names is left alone for a while, because its step may not be stored yet."""
-    _, generation, element = name.rsplit(".", 2)
-    if head is None or head.get("g") != generation:
-        return now - written_at > UNNAMED_MS
-    return "a" in head and not head["a"] <= int(element) < head["z"]
-
-
-def sweep(records: Records) -> int:
-    """Drop the parts no head names any more; how many went. Each key goes in steps of its own that check its head, the
-    first part of a generation before its others, because a step that is about to name them checks that one."""
-    keys: dict[str, dict[str, int]] = {}
-    for name, notes in records.notes(PARTS).items():
-        owner = name.removeprefix(f"{PARTS}.").rsplit(".", 2)[0]
-        keys.setdefault(owner, {})[name] = int(notes.get(WRITTEN) or 0)
-    gone = 0
-    for owner, parts in keys.items():
-        for some in batched(sorted(parts.items()), SWEPT_AT_ONCE):
-            gone += records.run(partial(_sweep_some, owner, some))
-    return gone
-
-
-def _sweep_some(owner: str, parts: tuple[tuple[str, int], ...], step: Step) -> int:
-    raw, now = step.get(f"{HEADS}.{owner}"), step.records.now_ms()
-    head: dict[str, Any] | None = json.loads(raw) if raw is not None else None
-    stale = [name for name, written_at in parts if _left_over(name, head, written_at, now)]
-    for name in stale:
-        step.put_part(name, None, False)
-    return len(stale)
 
 
 def _lives(notes: Mapping[str, str], now: int) -> bool:

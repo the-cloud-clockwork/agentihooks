@@ -84,8 +84,9 @@ def records_client() -> Iterator[None]:
 
     class Client(StoreClient):
         def flushall(self) -> bool:
-            for key in self.store.records.notes(HEADS):
-                self.store.records.run(lambda step, key=key: step.drop(key))
+            for held in (self.store.records, self.store.records.logins):
+                for key in held.notes(HEADS):
+                    held.run(lambda step, key=key: step.drop(key))
             return True
 
         flushdb = flushall
@@ -94,7 +95,7 @@ def records_client() -> Iterator[None]:
         server = server or fakeredis.FakeServer()
         if server not in stores:
             buckets.append(f"swarm-{os.getpid()}-{next(_numbers)}")
-            stores[server] = Answering(_bus(URL), buckets[-1])
+            stores[server] = Answering(_bus(URL), buckets[-1], f"{buckets[-1]}-logins")
             stores[server].provision()
             stores[server].run(lambda step: step.put(GATE, ON_RECORDS.encode()))
             plain.append(opened(server=server, decode_responses=True))
@@ -113,8 +114,10 @@ def records_client() -> Iterator[None]:
         yield
     stored = 0
     for bucket in buckets:
-        stored += _buses[0]._loop.run(_buses[0]._js.stream_info(f"KV_{bucket}")).state.last_seq - 1
-        _buses[0]._loop.run(_buses[0]._js.delete_stream(f"KV_{bucket}"))
+        stored -= 1
+        for stream in (f"KV_{bucket}", f"KV_{bucket}-logins"):
+            stored += _buses[0]._loop.run(_buses[0]._js.stream_info(stream)).state.last_seq
+            _buses[0]._loop.run(_buses[0]._js.delete_stream(stream))
     with Path(STORED).open("a") as log:
         log.write(f"{stored}\n")
     left = [key for client in plain for key in client.keys("*")]
