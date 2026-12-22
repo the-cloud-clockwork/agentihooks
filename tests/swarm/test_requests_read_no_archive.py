@@ -2,12 +2,13 @@
 
 import json
 from dataclasses import asdict
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts.swarm import fencing
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.tick.adapters.records_redis import RedisRecords
 from tests.swarm.test_managed_index import archive_reads, history
 from tests.swarm.test_managed_index import store as store
 
@@ -30,7 +31,12 @@ def test_a_workers_requests_and_the_controllers_figures_read_no_archive(
         fencing.migrate_records(store, "fixture", writers_upgraded=True)
     whole: list[str] = []
     hydrate = fencing.hydrate_archive
-    monkeypatch.setattr(fencing, "hydrate_archive", lambda *args: (whole.append("document"), hydrate(*args)))
+
+    def noted(store: Any, doc: dict[str, Any]) -> None:
+        whole.append("document")
+        hydrate(store, doc)
+
+    monkeypatch.setattr(fencing, "hydrate_archive", noted)
     reads = archive_reads(monkeypatch)
 
     claim = authority.admit(token, 100)
@@ -62,10 +68,10 @@ def test_a_launch_grant_is_checked_without_the_archive(store: RedisStore, monkey
 
 def retired_again(store: RedisStore, agent: AgentRecord, **changes: Any) -> dict[str, Any]:
     """The history row of an agent that is retired once more, after its execution went to the archive."""
-    row = {**asdict(agent), **changes}
-    store.redis.hset(store.key("fixture", "agents"), agent.name, json.dumps(row))
+    row, redis = {**asdict(agent), **changes}, cast(Any, store.redis)
+    redis.hset(store.key("fixture", "agents"), agent.name, json.dumps(row))
     assert store.drop_agent("fixture", agent.name)
-    return json.loads(store.redis.lrange(store.key("fixture", "history"), -1, -1)[0])
+    return json.loads(redis.lrange(store.key("fixture", "history"), -1, -1)[0])
 
 
 @pytest.mark.feature("requests-read-no-archive")
@@ -94,7 +100,7 @@ def test_an_older_life_of_a_name_and_a_swarm_without_the_index_still_find_their_
         first.execution_id
     ]
     fencing.migrate_records(store, "fixture", writers_upgraded=True)
-    port = fencing.records(store, "fixture")
+    port = RedisRecords(store.redis)
     reads = archive_reads(monkeypatch)
     assert fencing.archived_lives(store, "fixture", first.name, first.started_at + 1) == [] and len(reads) == 1
     store.redis.delete(port.key("fixture", fencing.ARCHIVED_NAMES))
