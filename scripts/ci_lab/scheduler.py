@@ -190,6 +190,7 @@ QUIET_MS = 30_000
 STARTS_PER_PASS = 8
 LOOKED_AT_PER_PASS = 24
 DRAINED_PER_PASS = 500
+REWRITTEN = 900
 UNANSWERED_FETCHES = 10
 UNMERGED_TRIES = 4
 YIELDING_TIERS = frozenset({Priority.HOTFIX, Priority.PULL_REQUEST})
@@ -574,14 +575,18 @@ def stored_grade(client: Any, key: str) -> StoredGrade | None:
 
 def stage_fields(pipe: Any, key: str, stored: StoredGrade | None, fields: Mapping[str, str]) -> None:
     """Queue the writes that leave key holding exactly fields: the fields whose value differs from the stored one and
-    the removal of stored fields no longer held, or, for a grade stored as one JSON string, its deletion and every
-    field."""
+    the removal of stored fields no longer held, or, for a grade stored as one JSON string and for one with more than
+    REWRITTEN such fields, its deletion and every field. A transaction on NATS may change 1,000 records and may write
+    a new value of any size."""
     held = stored if isinstance(stored, Mapping) else dict[str, str]()
-    if isinstance(stored, str | bytes):
+    changed = {name: value for name, value in fields.items() if held.get(name) != value}
+    gone = [name for name in held if name not in fields]
+    if isinstance(stored, str | bytes) or held and len(changed) + len(gone) > REWRITTEN:
         pipe.delete(key)
-    if changed := {name: value for name, value in fields.items() if held.get(name) != value}:
+        changed, gone = dict(fields), []
+    if changed:
         pipe.hset(key, mapping=changed)
-    if gone := [name for name in held if name not in fields]:
+    if gone:
         pipe.hdel(key, *gone)
 
 

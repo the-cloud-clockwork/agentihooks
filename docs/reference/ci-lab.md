@@ -2785,7 +2785,9 @@ document is a field holding that key's JSON value, the `units` field holds the u
 and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
 order the hash returns its fields in. A save reads the fields inside its transaction and writes
 only the fields whose value changed, removing those the state no longer holds: a pass that finishes
-one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A save that
+changes more than 900 fields, as the pass that admits a large grade and the save that closes it do, deletes the
+hash and writes every field in the same transaction, because a transaction on NATS may change 1,000 records. A grade
 stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
 its next save replaces the string with the fields.
 
