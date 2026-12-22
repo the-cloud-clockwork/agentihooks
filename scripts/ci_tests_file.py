@@ -281,7 +281,7 @@ def load(root: Path, file: str = TRIGGER) -> Workflow:
     policy = folder / "trusted-actors.json"
     paths = [folder / file, *([folder / JOBS] if file == TRIGGER and (folder / JOBS).is_file() else [])]
     workflows: dict[str, Workflow] = {path.name: yaml.safe_load(path.read_text()) for path in paths}
-    if len(paths) == 1 and ADMISSION not in _jobs(workflows[file]):
+    if len(paths) == 1 and ADMISSION not in jobs_of(workflows[file]):
         return workflows[file]
     return view(workflows, json.loads(policy.read_text()))[file]
 

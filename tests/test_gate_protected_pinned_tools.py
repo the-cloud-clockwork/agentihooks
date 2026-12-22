@@ -2,10 +2,10 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-import yaml
 
 from scripts import ci_reuse, gate_protected
-from tests.test_gate_protected import _ROOT, _SPARSE, _full_preflight, _shallow_preflight, _workflow
+from tests.carried_jobs import viewed
+from tests.test_gate_protected import _SPARSE, _full_preflight, _shallow_preflight, _workflow
 
 pytestmark = pytest.mark.unit
 DOUBLE = 'pip install "pyyaml>=6.0"'
@@ -28,7 +28,7 @@ def _install(step: dict[str, Any], template: str, install: str) -> dict[str, Any
 
 
 def _preflight(form: Form, install: str, sparse: str | None) -> dict[Any, Any]:
-    preflight = form(yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text()))
+    preflight = form(viewed("branch-lanes.yml"))
     steps = preflight["jobs"]["grade"]["steps"]
     [parser] = [step for step in steps if step.get("name") == "Install workflow parser"]
     parser["run"] = f"python -m {install}"

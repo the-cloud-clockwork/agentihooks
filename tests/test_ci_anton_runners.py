@@ -3,11 +3,10 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts.ci_executor import CARRIERS, is_candidate
 from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_CALL, EXECUTOR_FILE
-from tests.carried_jobs import context
+from tests.carried_jobs import context, views
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
@@ -202,7 +201,7 @@ CONSOLIDATED = {
 
 
 def workflows():
-    return {path.name: yaml.safe_load(path.read_text()) for path in sorted(WORKFLOWS.glob("*.yml"))}
+    return views()
 
 
 if "install-smoke" in workflows()["test.yml"]["jobs"]:

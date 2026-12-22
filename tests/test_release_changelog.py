@@ -7,9 +7,9 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
-import yaml
 
 from scripts import release_changelog as rc
+from tests.carried_jobs import viewed
 
 pytestmark = pytest.mark.unit
 
@@ -654,7 +654,7 @@ def test_main_explain_covers_the_whole_history_for_the_first_release(repo, monke
 
 @pytest.mark.feature("changelog-explain-handoff")
 def test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets() -> None:
-    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    workflow = viewed("changelog.yml")
     jobs = workflow["jobs"]
     explain = jobs["explain"]
     changelog = jobs["changelog"]
@@ -675,7 +675,7 @@ def test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets() ->
 
 @pytest.mark.feature("changelog-explain-handoff")
 def test_explained_section_download_uses_retry_with_the_artifact_read_app() -> None:
-    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    workflow = viewed("changelog.yml")
     download = next(
         step
         for step in workflow["jobs"]["changelog"]["steps"]
@@ -693,7 +693,7 @@ def test_explained_section_download_uses_retry_with_the_artifact_read_app() -> N
 def test_explained_section_download_verifies_nonempty_content(
     tmp_path: Path, content: str | None, expected: int
 ) -> None:
-    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    workflow = viewed("changelog.yml")
     download = next(
         step
         for step in workflow["jobs"]["changelog"]["steps"]

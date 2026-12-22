@@ -1,13 +1,12 @@
 import json
 import subprocess
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from scripts import ci_storage
+from tests.carried_jobs import viewed
 
 pytestmark = pytest.mark.unit
 
@@ -456,7 +455,7 @@ def test_main_defaults_to_a_dry_run_that_reports_in_the_working_folder(monkeypat
 
 
 def test_the_workflow_prunes_hourly_with_its_own_app_token():
-    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/actions-storage.yml").read_text())
+    workflow = viewed("actions-storage.yml")
     assert workflow[True]["schedule"] == [{"cron": "41 * * * *"}]
     steps = workflow["jobs"]["prune"]["steps"]
     token = next(step for step in steps if step.get("id") == "app-token")

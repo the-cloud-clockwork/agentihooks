@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,11 @@ import yaml
 
 from scripts import ci_frozen, ci_wiring, gate_protected
 from scripts.ci_lab import expressions
+from tests.carried_jobs import viewed
 from tests.ci.lab_wiring import edited_lab_condition
 
 _ROOT = Path(__file__).resolve().parents[1]
+_equivalence = partial(viewed, "equivalence.yml")
 pytestmark = pytest.mark.unit
 
 
@@ -342,7 +345,7 @@ def test_the_required_grader_preserves_existing_dev_concurrency(repo):
 def test_the_required_grader_refuses_a_disabled_branch_lane_preflight(repo, fault, capsys):
     from copy import deepcopy
 
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     _commit(repo, {"test.yml": _workflow(), "branch-lanes.yml": preflight}, {}, "trusted preflight")
     _git(repo, "checkout", "-q", "-b", "pr")
     altered = deepcopy(preflight)
@@ -391,7 +394,7 @@ def _grade_preflight(repo: Path, base: dict[Any, Any], head: dict[Any, Any]) -> 
 def test_the_branch_lane_preflight_may_run_only_for_workflow_changes(
     repo: Path, capsys: pytest.CaptureFixture[str], dev_filtered: bool, paths: list[str] | None, verdict: int
 ) -> None:
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     base = _push_paths(preflight, [".github/workflows/**"] if dev_filtered else None)
     assert _grade_preflight(repo, base, _push_paths(preflight, paths)) == verdict
     refused = "::error::The head changes or removes the trusted branch lane preflight." in capsys.readouterr().out
@@ -402,7 +405,7 @@ def test_the_branch_lane_preflight_may_run_only_for_workflow_changes(
 def test_a_preflight_that_ignored_proofs_may_gain_the_workflow_filter_with_or_without_covering_them(
     repo: Path, cover_proofs: bool
 ) -> None:
-    preflight = _push_paths(yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text()), None)
+    preflight = _push_paths(viewed("branch-lanes.yml"), None)
     ignored = [branch for branch in preflight[True]["push"]["branches-ignore"] if branch != "diffcheck/**"]
     preflight[True]["push"]["branches-ignore"] = [*ignored, "diffcheck/**"]
     head = _push_paths(preflight, [".github/workflows/**"])
@@ -415,7 +418,7 @@ def test_a_preflight_that_ignored_proofs_may_gain_the_workflow_filter_with_or_wi
 def test_the_branch_lane_preflight_refuses_any_other_trigger_filter(
     repo: Path, capsys: pytest.CaptureFixture[str], fault: str
 ) -> None:
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     push = preflight[True]["push"]
     head = copy.deepcopy(preflight)
     head[True] = {
@@ -458,7 +461,7 @@ def _full_preflight(preflight):
     "fault", [None, "wider", "cone", "history", "fetch", "proofs", "fetch_full", "no_sparse", "no_depth"]
 )
 def test_the_required_grader_accepts_only_the_exact_shallow_sparse_preflight(repo, fault, capsys):
-    preflight = _full_preflight(yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text()))
+    preflight = _full_preflight(viewed("branch-lanes.yml"))
     _commit(repo, {"test.yml": _workflow(), "branch-lanes.yml": preflight}, {}, "trusted preflight")
     _git(repo, "checkout", "-q", "-b", "pr")
     shallow = _shallow_preflight(preflight)
@@ -489,7 +492,7 @@ def test_the_required_grader_accepts_only_the_exact_shallow_sparse_preflight(rep
 
 @pytest.mark.parametrize("fault", [None, "history", "sparse", "fetch"])
 def test_a_branch_still_carrying_the_full_preflight_passes_a_shallow_base(repo, fault):
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     _commit(repo, {"test.yml": _workflow(), "branch-lanes.yml": _shallow_preflight(preflight)}, {}, "shallow base")
     _git(repo, "checkout", "-q", "-b", "pr")
     full = _full_preflight(preflight)
@@ -509,7 +512,7 @@ def test_a_branch_still_carrying_the_full_preflight_passes_a_shallow_base(repo, 
     ("form", "cover_proofs"), [(_full_preflight, True), (_shallow_preflight, True), (_shallow_preflight, False)]
 )
 def test_either_checkout_form_covers_proof_branches_from_a_preflight_that_ignored_them(repo, form, cover_proofs):
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     old = _full_preflight(preflight)
     if "diffcheck/**" not in old[True]["push"]["branches-ignore"]:
         old[True]["push"]["branches-ignore"].append("diffcheck/**")
@@ -528,7 +531,7 @@ def test_either_checkout_form_covers_proof_branches_from_a_preflight_that_ignore
 def test_the_required_grader_preserves_preflight_and_allows_proof_coverage(repo, cover_proofs, quoted):
     from copy import deepcopy
 
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     event_key = "on" if quoted else True
     if quoted:
         preflight["on"] = preflight.pop(True)
@@ -2237,7 +2240,7 @@ def test_the_required_grader_skips_lane_grading_of_an_unchanged_workflow(repo, c
 
 @pytest.mark.parametrize("trusted", [False, True])
 def test_only_the_trusted_preflight_skips_lane_grading(repo, capsys, trusted):
-    preflight = yaml.safe_load((_ROOT / ".github/workflows/branch-lanes.yml").read_text())
+    preflight = viewed("branch-lanes.yml")
     _commit(repo, {"test.yml": _workflow()}, {}, "no preflight")
     _git(repo, "checkout", "-q", "-b", "pr")
     added = _commit(repo, {"test.yml": _workflow(), "branch-lanes.yml": preflight}, {}, "add preflight")
@@ -2246,10 +2249,6 @@ def test_only_the_trusted_preflight_skips_lane_grading(repo, capsys, trusted):
         _commit(repo, {"test.yml": _workflow(), "branch-lanes.yml": preflight}, {}, "trust preflight")
     assert gate_protected.main(["--root", str(repo), "--head", added]) == (0 if trusted else 1)
     assert ("shared hosted lane concurrency group" in capsys.readouterr().out) is not trusted
-
-
-def _equivalence():
-    return yaml.safe_load((_ROOT / ".github/workflows/equivalence.yml").read_text())
 
 
 def _equivalence_steps(workflow):

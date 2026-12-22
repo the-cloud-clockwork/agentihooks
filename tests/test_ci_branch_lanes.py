@@ -14,7 +14,7 @@ import yaml
 
 from scripts import ci_branch_lanes as lanes
 from scripts import ci_runner_trust
-from tests.carried_jobs import carried, is_carried
+from tests.carried_jobs import carried, is_carried, viewed
 
 pytestmark = pytest.mark.unit
 
@@ -531,7 +531,7 @@ def test_invalid_called_workflows_are_reported_without_hiding_later_calls(tmp_pa
 
 
 def test_proof_branch_pushes_are_graded():
-    workflow = yaml.safe_load((ROOT / lanes.WORKFLOWS / "branch-lanes.yml").read_text())
+    workflow = viewed("branch-lanes.yml")
     assert "diffcheck/**" not in workflow[True]["push"]["branches-ignore"]
 
 
@@ -719,7 +719,7 @@ def test_api_and_git_read_their_commands(monkeypatch):
 
 
 def test_the_workflow_grades_every_branch_push_that_changes_a_workflow_with_the_dev_grader() -> None:
-    workflow = yaml.safe_load((ROOT / lanes.WORKFLOWS / "branch-lanes.yml").read_text())
+    workflow = viewed("branch-lanes.yml")
     assert workflow[True] in (
         {
             "push": {

@@ -765,7 +765,7 @@ def _equivalence_problems(
     base_steps, head_steps = base_job.get("steps") or [], head_job.get("steps") or []
     graded = [index for index, step in enumerate(base_steps) if "$GRADER" in str(step.get("run"))]
     if not graded:
-        return []
+        return ["The protected branch holds no ledger equivalence grading to hold a head to."] if base else []
     end = graded[-1] + 1
     forms = [
         base_steps[:end],
