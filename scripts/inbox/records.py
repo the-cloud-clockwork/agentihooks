@@ -203,9 +203,14 @@ class Records:
         try:
             return self._bus._loop.run(call)
         except BusTimeout as error:
-            if refusal := self._bus._refusals.naming(self.bucket, since):
-                raise StateRefused(refusal) from error
+            self._name_refusal(since, error)
             raise
+
+    def _name_refusal(self, since: float, error: Exception) -> None:
+        """Raise the right this login was refused since then, if it was, in place of error, which only shows that a
+        message had no answer or that a batch lacks one."""
+        if refusal := self._bus._refusals.naming(self.bucket, since):
+            raise StateRefused(refusal) from error
 
     def get(self, key: str) -> Record:
         """The record as the stream's leader holds it."""
@@ -457,7 +462,13 @@ class Records:
     def _send(self, messages: list[Message], name: str) -> None:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
-        self._run(self._publish(messages, name))
+        since = time.monotonic()
+        try:
+            self._run(self._publish(messages, name))
+        except APIError as error:
+            if error.err_code not in CHANGED:
+                self._name_refusal(since, error)
+            raise
 
     def load(self, writes: Mapping[str, Write]) -> None:
         """Store records whatever is held under their names, for a bucket no step uses yet."""
