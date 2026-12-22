@@ -1,6 +1,8 @@
 import json
 import time
 from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -750,6 +752,26 @@ def test_forget_drops_only_that_swarms_shared_words(shared, tmp_path, monkeypatc
     _hosted(tmp_path, monkeypatch)
     assert operator_words.matching("master@a1-1", "merge the demo work", within=None) == ""
     assert operator_words.matching("master@a1-1", "merge the other work", within=None) == "merge the other work"
+
+
+@pytest.mark.feature("ledger-life-deletion")
+def test_forget_of_many_swarms_rewrites_only_the_names_that_hold_their_words(
+    shared: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    operator_words.record("master@a1-1", "merge the demo work", now=100, swarm="demo")
+    operator_words.record("master@a1-1", "merge the kept work", now=110, swarm="kept")
+    operator_words.record("master@b2-1", "merge the other work", now=120, swarm="other")
+    operator_words.record("master@c3-1", "merge the third work", now=130, swarm="kept")
+    written: list[str] = []
+    amend = operator_words._amend
+    monkeypatch.setattr(
+        operator_words, "_amend", lambda state, key, change: written.append(key) or amend(state, key, change)
+    )
+    operator_words.forget("demo", "other")
+    assert sorted(written) == sorted(operator_words._rows_key(name) for name in ("master@a1-1", "master@b2-1"))
+    assert [row["words"] for row in operator_words._shared_rows("master@a1-1")] == ["merge the kept work"]
+    assert operator_words._shared_rows("master@b2-1") == []
+    assert [row["words"] for row in operator_words._shared_rows("master@c3-1")] == ["merge the third work"]
 
 
 def test_older_shared_rows_match_and_forget_drops_every_copy(shared, tmp_path, monkeypatch):

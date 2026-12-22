@@ -4,7 +4,7 @@ All routes retain the host check. Ledger resources authenticate the stored opera
 
 | Current operation | Versioned resource | Schema and reply |
 | --- | --- | --- |
-| Home summaries and bin summaries | GET `/api/v1/ledgers`, GET `/api/v1/bin` | Unique limit and cursor query; paginated summaries |
+| Home, archive and bin summaries | GET `/api/v1/ledgers`, GET `/api/v1/archive`, GET `/api/v1/bin` | Unique limit and cursor query; paginated summaries |
 | Ledger metadata and summary item | GET `/api/v1/ledgers/{slug}`, GET `/metadata` | Bounded metadata; histories, members and seeds excluded |
 | Tasks, phases, questions, followups, notes | GET `/{collection}`, GET `/{collection}/{item}` | Paginated collection; item excludes thread contents |
 | Comments and question answers | GET `/{collection}/{item}/{thread}`, GET `/threads` | Paginated thread or flat entries for composite consumers |
@@ -14,7 +14,7 @@ All routes retain the host check. Ledger resources authenticate the stored opera
 | Swarm controls and agents, history, findings, transfers, handoffs, gates | GET `/swarm`, GET `/swarm/{key}` | Bounded control metadata with `collections` and non list `parts` names; each named key reads only its own published value and live derivation; lists retain cursor pagination and objects return data with revision |
 | Summary sections | GET `/sections/{name}` | Priorities, questions, notes, chat, artifacts, artifact_trash, sources and plans use offset and limit pages with data, revision, total and next_offset; marks, phase_status and meta return data with revision. Each uses its own stored dependencies and cache. Unknown names return 404; a failed source returns 503 section_unavailable naming only its part. Meta retains scalar fields, section counts and bounded metadata. The aggregate summary remains compatible |
 | Layout | GET/PUT `/api/v1/layout` | Schema checked row sizes; bounded saved resource |
-| Bin delete and restore | POST `/api/v1/bin/actions` | Schema checked action and slug; acknowledgment |
+| Bin delete and restore, archive, active check | POST `/api/v1/bin/actions` | Schema checked action and slug; acknowledgment |
 | Start, pause, stop, stop now, close, reopen, set, terminate, verdict, restore decision, lift, quota refresh, Doctor start and stop | POST `/swarm/actions` | Central control schema plus existing domain validation; acknowledgment |
 | Media and artifact upload | POST `/uploads/media`, POST `/uploads/artifacts` | Schema checked length, content type and artifact name; existing binary validation; file descriptor |
 | Media and artifact files | GET `/files/media/{id}`, GET `/files/artifacts/{id}` | The stored file under its content hash name with its media type and sandbox policy; no credential, so an image tag can load it |

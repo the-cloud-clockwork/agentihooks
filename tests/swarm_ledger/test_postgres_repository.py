@@ -80,6 +80,46 @@ def test_an_imported_postgres_ledger_exports_reads_and_snapshots_as_stored(impor
         assert snapshot.hierarchy(slug) == stored.hierarchy(slug)
 
 
+def test_a_ledger_lives_through_archive_and_trash_on_postgres_and_leaves_no_row(imported, monkeypatch) -> None:
+    from scripts.swarm_ledger import ledger_clock, storage
+    from scripts.swarm_ledger.repository import artifact_files, bin_storage, outbox
+
+    class Taken:
+        def publish(self, subject: str, event: object) -> object:
+            return True
+
+    shared, _, slug = imported
+    monkeypatch.setattr(storage, "default", lambda: shared)
+    day = 24 * 60 * 60 * 1000
+
+    def turn(now: int) -> list[tuple[str, str]]:
+        moves = ledger_clock.turn(lambda slugs: dict.fromkeys(slugs), lambda slug: "", now)
+        return [(move.source, move.target) for move in moves if move.slug == slug]
+
+    with shared.connect() as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        shared.save_registry(connection, bin_storage.CLOCK, {})
+    start = shared.domain.now_ms()
+    assert turn(start) == []
+    shared.hold_revision("relay", slug, 1)
+    artifact_files.save(slug, "a.md", b"artifact")
+    bin_storage.set_active(slug, True, "operator", now=start)
+    bin_storage.set_active(slug, False, "operator")
+    assert turn(start + day) == [("home", "archive")]
+    assert turn(start + 8 * day) == [("archive", "trash")]
+    assert turn(start + 38 * day + 1) == [("trash", "deleted")]
+    outbox.relay(shared, Taken(), batch=1000, clock=lambda: start)
+    outbox.prune(shared, 0, clock=lambda: start + 1)
+    with shared.connect() as connection:
+        tables = [name for (name,) in connection.execute(sqlite.TABLES_SQL).fetchall()]
+        found = {
+            table
+            for table in tables
+            if any(slug in str(cell) for row in connection.execute(f"SELECT * FROM {table}").fetchall() for cell in row)
+        }
+    assert found == set()
+
+
 def test_a_postgres_ledger_write_advances_its_revision_and_records_its_events():
     slug = fresh("writes")
     shared = postgres.PostgresLedgerRepository(URL)

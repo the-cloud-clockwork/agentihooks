@@ -168,13 +168,13 @@ def test_a_stopped_swarm_that_sleeps_finishes_the_pass(monkeypatch: pytest.Monke
     monkeypatch.setattr(automated_gc, "run", _fake(seen, "cleanup", ["cleaned"]))
     monkeypatch.setattr(tick_module, "_woken", lambda slug, config, store, ledger: False)
     monkeypatch.setattr(tick_module, "_close_space", _fake(seen, "close", ["closed"]))
-    monkeypatch.setattr(tick_module, "_bin_closed", _fake(seen, "bin", ["binned"]))
+    monkeypatch.setattr(tick_module, "_close_inbox", _fake(seen, "bin", ["binned"]))
     assert actions(engine.run_group("start", _ctx(state))) == ["cleaned", "closed", "binned"]
     assert box["finished"] is True
     assert [name for name, _ in seen] == ["cleanup", "close", "bin"]
     assert seen[0][1][:5] == ("sw", store, state["ledger"], "runtime", 7)
     assert seen[0][1][5].args == ("sw", store, state["ledger"], {"t1": {"id": "t1"}})
-    assert seen[2][1] == ("sw", store, state["ledger"], {"tasks": [{"id": "t1"}], "slug": "sw"})
+    assert seen[2][1] == ("sw", store, {"tasks": [{"id": "t1"}], "slug": "sw"})
     assert store.updates == []
 
 
@@ -187,7 +187,7 @@ def test_a_stopped_swarm_clears_its_shared_outages(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(automated_gc, "run", lambda *args: [])
     monkeypatch.setattr(tick_module, "_woken", lambda slug, config, store, ledger: False)
     monkeypatch.setattr(tick_module, "_close_space", lambda *args: [])
-    monkeypatch.setattr(tick_module, "_bin_closed", lambda *args: [])
+    monkeypatch.setattr(tick_module, "_close_inbox", lambda *args: [])
     engine.run_group("start", _ctx(state))
     assert box["finished"] is True
     assert f"sw:{outage.SHARED}" not in store.redis.keys
@@ -200,7 +200,7 @@ def test_a_stopped_swarm_with_retired_tasks_awake_keeps_finishing(monkeypatch: p
     monkeypatch.setattr(tick_module, "_woken", lambda slug, config, store, ledger: False)
     monkeypatch.setattr(tick_module.lifetime, "sleeping", lambda slug, store, rows: True)
     monkeypatch.setattr(tick_module, "_close_space", lambda *args: [])
-    monkeypatch.setattr(tick_module, "_bin_closed", lambda *args: ["binned"])
+    monkeypatch.setattr(tick_module, "_close_inbox", lambda *args: ["binned"])
     assert actions(engine.run_group("start", _ctx(state))) == ["binned"]
     assert box["finished"] is True
 

@@ -34,8 +34,9 @@ def test_the_controller_runs_no_steps_for_a_closed_or_binned_swarm_holding_a_gho
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store, _, _ = env
-    for slug in ("proof", "binned", "live", "gone"):
-        store.create(SwarmConfig(slug, "/repo", 1, 0, state="stopping" if slug == "proof" else "running"))
+    states = {"proof": "stopping", "binned": "stopped", "live": "running", "gone": "running"}
+    for slug, state in states.items():
+        store.create(SwarmConfig(slug, "/repo", 1, 0, state=state))
     store.put_agent("proof", AgentRecord("engineer@dead-0001", "eng", "t1", state="suspect", seat="eng-1@proof"))
     ticks: list[str] = []
     monkeypatch.delenv("AGENTIHOOKS_CONTROL_HOST_SWARMS", raising=False)
@@ -46,6 +47,22 @@ def test_the_controller_runs_no_steps_for_a_closed_or_binned_swarm_holding_a_gho
     assert controller.run_once(store, ledger) == {"gone": ["gone"], "live": ["live"]}
     assert ticks == ["gone", "live"]
     assert store.redis.get(store.key("proof", "controller-host")) is None
+
+
+@pytest.mark.feature("ledger-off-home-stops-swarm")
+def test_the_controller_ticks_a_swarm_whose_ledger_left_home_until_it_stopped(
+    env: tuple[RedisStore, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, _, _ = env
+    store.create(SwarmConfig("binned", "/repo", 1, 0, state="running"))
+    monkeypatch.delenv("AGENTIHOOKS_CONTROL_HOST_SWARMS", raising=False)
+    monkeypatch.setattr(cli, "run_tick", lambda saved, slug, *args, **kwargs: [slug])
+    ledger = _Ledger(set(), {"binned"}, set())
+
+    assert controller.run_once(store, ledger) == {"binned": ["binned"]}
+    store.update("binned", state="stopped")
+    assert controller.run_once(store, ledger) == {}
 
 
 @pytest.mark.feature("controller-skips-closed-swarms")

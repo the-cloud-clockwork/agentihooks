@@ -21,7 +21,7 @@ session, telemetry and install state files).
 | ledger.credentials, call | token, existence | repository.token, exists; reads go to the v1 export route |
 | ledger.cmd_show | whole ledger, read only | v1 export through ResourceClient.snapshot |
 | new_ledger.create, main | new ledger | repository.create, exists, apply_ops, list_summaries |
-| ledger_bin.delete, restore, entries, restored, auto_bin, purge_expired, bin_closed | bin and restore marks | repository.delete, restore; bin_storage over the registry table |
+| ledger_bin.delete, restore, entries, restored, marks, purge_expired; ledger_clock.turn | bin, archive, active, paused and restore marks | repository.delete, restore; bin_storage over the registry table |
 | ledger_hook.main | gate reads for a bound session | read_ledger(LEDGER_DIR, slug, GATE_READS), read only connection |
 | ledger_hook.serve_ledgers | whether any ledger exists | database file or a legacy JSON waiting for import |
 | watch_ledger.main | existence, event stream | repository.exists, then the v1 event stream |
