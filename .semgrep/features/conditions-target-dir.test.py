@@ -49,7 +49,7 @@ def _record_ttl(directory, records):
     os.replace(tmp, directory / TTL_FILE)
 
 
-def _write_json(path: Path, record: object) -> None:
+def _write_json(path: Path, record: Any) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(record))
     # ok: feature-conditions-target-dir
