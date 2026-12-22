@@ -302,9 +302,25 @@ case "${cmd}" in
           REMOTE_BRANCH="$(git -C "${REPO}" ls-remote --heads origin "refs/heads/${HEAD_BR}")" \
             || die "cannot read remote branch '${HEAD_BR}' — worktree kept"
           if [[ -n "${REMOTE_BRANCH}" ]]; then
-            [[ "${PR_STATE}" == MERGED ]] \
-              || die "published branch '${HEAD_BR}' has no confirmed merged pull request — worktree kept"
-            git -C "${REPO}" push origin --delete "${HEAD_BR}" \
+            DROP_REMOTE=1
+            if [[ "${PR_STATE}" != MERGED ]]; then
+              git -C "${REPO}" fetch --quiet origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}" \
+                || die "cannot fetch origin/${BASE} — worktree kept"
+              [[ -z "$(git -C "${TARGET}" status -s)" ]] \
+                && git -C "${TARGET}" merge-base --is-ancestor HEAD "refs/remotes/origin/${BASE}" \
+                || die "published branch '${HEAD_BR}' is not on origin/${BASE} and has no confirmed merged pull request — worktree kept"
+              git -C "${REPO}" merge-base --is-ancestor "${REMOTE_BRANCH%%[[:space:]]*}" "refs/remotes/origin/${BASE}" 2>/dev/null \
+                || { DROP_REMOTE=0; echo "wt: remote branch '${HEAD_BR}' holds commits that are not on origin/${BASE} — kept" >&2; }
+            fi
+            DEFAULT_BR="$(git -C "${REPO}" ls-remote --symref origin HEAD)" \
+              || die "cannot read the default branch of origin — worktree kept"
+            DEFAULT_BR="${DEFAULT_BR#ref: refs/heads/}"
+            case "${HEAD_BR}" in
+              main|master|dev|v1|"${BASE}"|"${DEFAULT_BR%%[[:space:]]*}")
+                DROP_REMOTE=0
+                echo "wt: remote branch '${HEAD_BR}' is protected — never deleted" >&2 ;;
+            esac
+            [[ "${DROP_REMOTE}" -eq 0 ]] || git -C "${REPO}" push origin --delete "${HEAD_BR}" \
               || die "cannot delete remote branch '${HEAD_BR}' — worktree kept"
           fi
         fi

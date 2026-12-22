@@ -30,7 +30,9 @@ DIRECT = (
     "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
     "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
 )
-TEARDOWN = tuple(path for path in DIRECT if "DEVELOPMENT" not in path and "DELIVERY" not in path)
+TEARDOWN = tuple(
+    path for path in DIRECT if not any(word in path for word in ("DEVELOPMENT", "DELIVERY", "skills/worktree"))
+)
 
 
 def _flat(path: Path) -> str:
