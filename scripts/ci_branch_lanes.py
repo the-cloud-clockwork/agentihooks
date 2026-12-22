@@ -193,7 +193,7 @@ def focused_proof_group(name: str, block: object, job: dict[str, Any], trusted: 
     }
 
 
-def mapping(value: object) -> dict[Any, Any]:
+def mapping(value: Any) -> dict[Any, Any]:
     return cast(dict[Any, Any], value) if isinstance(value, dict) else {}  # pragma: no mutate
 
 
