@@ -228,11 +228,10 @@ def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator
 
 
 def forget_swarm(inbox: "InboxStore", slug: str, store: "RedisStore") -> None:
-    """Drop what the sweep keeps of a swarm that is removed, while its code still names its agents."""
+    """Drop the notes of a removed swarm's agents that mail reached, while its code still names them."""
     worlds = _WorldPass(inbox.worlds())
     for world, names in _reopened(worlds, slug, store):
         worlds.run(world, lambda w: w.take_reopened(names))
-    store.seats.forget_sweep(slug)
 
 
 def _settled_everywhere(worlds: "_WorldPass") -> set[str]:

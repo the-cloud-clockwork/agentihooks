@@ -934,7 +934,7 @@ class RedisStore:
             for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
             for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
         ]
-        for page in batched(keys, SCAN_PAGE):
+        for page in batched([*keys, *self.seats.sweep_keys(slug)], SCAN_PAGE):
             self.redis.delete(*page)
         exits.forget_swarm(InboxStore(self.redis), slug, self)
         self.redis.srem(f"{PREFIX}:index", slug)
