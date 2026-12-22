@@ -1,0 +1,13 @@
+{
+  "id": "lab-queue-on-records",
+  "origin": "inventory",
+  "behaviour": "The lab queue enqueues, drops, retires, claims, extends, finishes, reaps, retries, demotes, tallies and prunes, and the merged retirement registers a proof and clears a lane, with the same answers and stored state whether the lab's keys are in Redis or in NATS records. A grade is enqueued 400 units a pipeline with one answer a unit. The queue imports no NATS client on plain Redis.",
+  "seam": "scripts.ci_lab.queue_steps, scripts.ci_lab.queue.Queue and scripts.ci_lab.merged_retirement.register and replay, over a real nats-server",
+  "tests": [
+    "tests/ci_lab/test_queue_steps_nats.py::test_a_large_grade_is_enqueued_in_order_and_again_once_its_jobs_crashed",
+    "tests/ci_lab/test_queue_steps_nats.py::test_one_job_goes_through_every_change_of_the_queue",
+    "tests/ci_lab/test_queue_steps_nats.py::test_a_proof_is_registered_once_and_only_its_own_lane_is_cleared",
+    "tests/ci_lab/test_queue_steps_nats.py::test_the_queue_works_on_plain_redis_where_nats_is_not_installed",
+    "tests/ci_lab/test_queue_steps_nats.py::test_the_queue_tests_hold_on_records"
+  ]
+}

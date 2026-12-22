@@ -1,0 +1,217 @@
+"""The lab queue's scripts once more, as steps on NATS records.
+
+Each body does what the script of its name in scripts.ci_lab.queue does, with the same keys, arguments and answer. It
+may run more than once, so it changes nothing but the records."""
+
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
+from scripts.inbox.record_step import Script, step
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
+
+__all__ = [
+    "BAND",
+    "LAG",
+    "QUEUE",
+    "RANKS",
+    "Change",
+    "claim",
+    "demote",
+    "drop",
+    "enqueue",
+    "extend",
+    "finish",
+    "prune",
+    "reap",
+    "retire",
+    "retry",
+    "tally",
+]
+
+RANKS = len(CLASSES)
+BAND = 2**40
+LAG = BAND // 2
+QUEUE = CLASSES.index("queue")
+
+
+@dataclass(frozen=True)
+class Change:
+    """One atomic change of the queue: its script on Redis, its body on records. client may be a pipeline."""
+
+    client: Any
+    text: str
+    body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
+
+    def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None) -> Any:
+        def body(redis: "Commands") -> int | str:
+            return self.body(redis, keys, args)
+
+        return step(self.client if client is None else client, body, Script(self.text, tuple(keys), tuple(args)))
+
+
+def _score(counter: int, rank: int) -> int:
+    return counter - (RANKS - rank) * BAND
+
+
+def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
+    if redis.srem(source, job):
+        redis.sadd(target, job)
+
+
+def _again(redis: "Commands", key: str, pending: str, seq: str, job: str) -> None:
+    rank, lag = redis.hmget(key, ["rank", "lag"])
+    placed = _score(redis.incr(seq), RANKS if rank is None else int(rank))
+    redis.zadd(pending, {job: placed + int(lag or 0)})
+
+
+def _ended(redis: "Commands", key: str, done: str, retention_ms: int) -> None:
+    redis.pexpire(key, retention_ms)
+    redis.pexpire(done, retention_ms)
+
+
+def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending, seq, waiting, done = keys
+    job, head, rank, lag, *fields = args
+    held = redis.hgetall(key)
+    if held:
+        ended = held.get("outcome")
+        if ended not in UNSTORED or (ended == UNSERVED and held.get("retired") == "1"):
+            placed, before = redis.zscore(pending, job), int(held.get("rank", RANKS))
+            if placed is not None and rank < before:
+                redis.hset(key, "rank", rank)
+                counter = int(placed) - int(held.get("lag", 0))
+                redis.zadd(pending, {job: _score(counter, rank) - _score(0, before) + lag})
+                if lag:
+                    redis.hset(key, "lag", lag)
+                else:
+                    redis.hdel(key, "lag")
+            return 0
+        redis.delete(key)
+        redis.srem(done, job)
+    redis.hset(key, mapping={"head": head, **dict(zip(fields[::2], fields[1::2]))})
+    redis.zadd(pending, {job: _score(redis.incr(seq), rank) + lag})
+    redis.sadd(waiting, job)
+    return 1
+
+
+def drop(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending, waiting = keys
+    if not redis.zrem(pending, args[0]):
+        return 0
+    redis.delete(key)
+    redis.srem(waiting, args[0])
+    return 1
+
+
+def retire(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key = keys[0]
+    if not redis.exists(key):
+        return 0
+    redis.hset(key, "retired", "1")
+    return drop(redis, keys, args) if redis.hget(key, "state") == "pending" else 0
+
+
+def claim(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending, leased, waiting, running = keys
+    job, worker, token, expires_ms, leased_ms, allowed, needed, jobs, most = args
+    used = 0
+    for other in redis.zrange(leased, 0, -1):
+        owner, memory = redis.hmget(f"{jobs}{other}", ["worker", "memory_bytes"])
+        used += int(memory or most) if owner == worker else 0
+    if used + needed > allowed or not redis.zrem(pending, job):
+        return 0
+    lease = {"memory_bytes": needed, "state": "leased", "worker": worker, "token": token}
+    redis.hset(key, mapping={**lease, "leased_ms": leased_ms, "heartbeat_ms": 0, "expires_ms": expires_ms})
+    redis.zadd(leased, {job: expires_ms})
+    _moved(redis, waiting, running, job)
+    return 1
+
+
+def tally(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    return redis.hsetnx(keys[0], f"tallied:{args[0]}", 1) if redis.exists(keys[0]) else 0
+
+
+def extend(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, leased = keys
+    job, token, expires_ms, heartbeat_ms = args
+    if not token or redis.hget(key, "token") != token or redis.zscore(leased, job) is None:
+        return 0
+    redis.zadd(leased, {job: expires_ms})
+    redis.hset(key, mapping={"heartbeat_ms": heartbeat_ms, "expires_ms": expires_ms})
+    return 1
+
+
+def finish(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, leased, running, done = keys
+    job, token, outcome, retention_ms = args
+    if not token or redis.hget(key, "token") != token or not redis.zrem(leased, job):
+        return 0
+    redis.hset(key, mapping={"state": "done", "outcome": outcome, "token": ""})
+    _moved(redis, running, done, job)
+    _ended(redis, key, done, retention_ms)
+    return 1
+
+
+def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
+    key, leased, pending, seq, running, waiting, done = keys
+    job, now_ms, requeues, lost, retention_ms = args
+    expires = redis.zscore(leased, job)
+    if expires is None or expires > now_ms:
+        return ""
+    held = redis.hgetall(key)
+    history = json.loads(held.get("lease_history", "[]"))
+    times = {name: int(held.get(name, 0)) for name in ("leased_ms", "heartbeat_ms")}
+    history.append({**times, "expires_ms": int(expires), "reaped_ms": now_ms, "worker": held.get("worker", "")})
+    redis.hset(key, mapping={"lease_history": json.dumps(history), "expires_ms": int(expires)})
+    redis.zrem(leased, job)
+    if int(held.get("attempts", 0)) < requeues and held.get("retired") != "1":
+        redis.hincrby(key, "attempts", 1)
+        redis.hset(key, mapping={"state": "pending", "worker": "", "token": ""})
+        _again(redis, key, pending, seq, job)
+        _moved(redis, running, waiting, job)
+        redis.persist(key)
+        return "pending"
+    redis.hset(key, mapping={"state": "lost", "outcome": lost, "token": ""})
+    _moved(redis, running, done, job)
+    _ended(redis, key, done, retention_ms)
+    return "lost"
+
+
+def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending, seq, done, waiting = keys
+    held = redis.hgetall(key)
+    if held.get("state") != "done" or held.get("retired") == "1":
+        return 0
+    history = json.loads(held.get("lease_history", "[]"))
+    times = {name: int(held.get(name, 0)) for name in ("leased_ms", "heartbeat_ms", "expires_ms")}
+    history.append({**times, "outcome": held.get("outcome", ""), "worker": held.get("worker", "")})
+    redis.hset(key, "lease_history", json.dumps(history))
+    redis.hincrby(key, "attempts", 1)
+    redis.hset(key, mapping={"state": "pending", "worker": "", "outcome": ""})
+    _again(redis, key, pending, seq, args[0])
+    _moved(redis, done, waiting, args[0])
+    redis.persist(key)
+    return 1
+
+
+def demote(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending = keys
+    rank, lag = redis.hmget(key, ["rank", "lag"])
+    if rank is None or int(rank) != QUEUE or lag is not None:
+        return 0
+    redis.hset(key, "lag", LAG)
+    if (placed := redis.zscore(pending, args[0])) is not None:
+        redis.zadd(pending, {args[0]: placed + LAG})
+    return 1
+
+
+def prune(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    offers = redis.hgetall(keys[0])
+    old = [worker for worker, offer in offers.items() if int(offer.split()[-1]) < args[0]]
+    return redis.hdel(keys[0], *old) if old else 0

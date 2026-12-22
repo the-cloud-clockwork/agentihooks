@@ -7,12 +7,14 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.ci_lab import rerun_rows
+from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Priority
 from scripts.github_app import GitAuthRefused
 
 if TYPE_CHECKING:
     from scripts.ci_lab.scheduler import Scheduler
+    from scripts.inbox.record_store import Commands
 
 REPLACEMENTS = f"{PREFIX}merged:replacements"
 RETIRING = f"{PREFIX}merged:retiring"
@@ -33,6 +35,20 @@ UNLANE = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
 """
+
+
+def _register(redis: Commands, keys: Sequence[str], args: Sequence[Any]) -> int:
+    replaced, index, sequence, registered = keys
+    field, proof, repo, run = args
+    added = redis.hset(replaced, field, proof)
+    if added:
+        redis.zadd(index, {field: -redis.incr(sequence)})
+    redis.hset(registered, repo, run)
+    return added
+
+
+def _unlane(redis: Commands, keys: Sequence[str], args: Sequence[Any]) -> int:
+    return redis.delete(keys[0]) if redis.get(keys[0]) == args[0] else 0
 
 
 class Demand(Protocol):
@@ -79,7 +95,7 @@ def register(engine: Scheduler, run: str, lane: str) -> None:
     if engine.client.get(f"{s.LANES}{state.repo}|{lane}|{state.tier}") != run:
         return
     proof = Replacement(run, state.repo, state.head)
-    engine.client.register_script(REGISTER)(
+    Change(engine.client, REGISTER, _register)(
         keys=[REPLACEMENTS, INDEX + state.repo, SEQUENCE + state.repo, REGISTERED],
         args=[f"{state.repo}|{state.head}", json.dumps(asdict(proof)), state.repo, run],
     )
@@ -180,7 +196,7 @@ def replay(ports: Ports) -> list[str]:
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
         ports.forget(run)
         lane = f"{s.LANES}{item.repo}|{item.lane}|{int(Priority.QUEUE)}"
-        engine.client.register_script(UNLANE)(keys=[lane], args=[run])
+        Change(engine.client, UNLANE, _unlane)(keys=[lane], args=[run])
         engine.client.hdel(RETIRING, run)
         actions.append(
             f"retired {run}: replaced by {item.replacement}, dropped {len(dropped)} pending units, kept {len(shared)} shared jobs"
