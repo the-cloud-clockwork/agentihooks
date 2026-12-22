@@ -1,4 +1,4 @@
-"""A hook opens one connection to NATS at most and none it does not need, and after an outage the next hooks skip NATS."""
+"""A hook opens one connection to NATS at most, and after an outage the next hooks skip NATS."""
 
 import json
 import os
@@ -15,6 +15,7 @@ import pytest
 
 from scripts.inbox import hook_records
 from scripts.swarm import hook_redis
+from scripts.swarm.hook_redis import client as hook_client
 from scripts.swarm.keyspace import ROOT
 from tests.events.nats_server import running
 
@@ -89,9 +90,13 @@ def settings(url: str, home: Path) -> dict[str, str]:
 
 
 @pytest.mark.feature("hooks-follow-the-records")
-@pytest.mark.parametrize(("event", "connections"), [("PreToolUse", 1), ("PostToolUse", 0)])
-def test_a_tool_call_opens_one_connection(door: Counted, tmp_path: Path, event: str, connections: int) -> None:
+@pytest.mark.parametrize("event", ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"])
+def test_a_hook_of_a_worker_opens_one_connection(door: Counted, tmp_path: Path, event: str) -> None:
     payload = {**CALL, "hook_event_name": event, "session_id": "s1", "cwd": str(tmp_path), "tool_response": {}}
+    payload["prompt"] = "go on"
+    brief_read = tmp_path / ".agentihooks" / "first-read" / "s1"
+    brief_read.parent.mkdir(parents=True)
+    brief_read.touch()
     kept = {name: os.environ[name] for name in ("PATH", "LANG", "LD_LIBRARY_PATH") if name in os.environ}
     before = door.came
     done = subprocess.run(
@@ -104,7 +109,7 @@ def test_a_tool_call_opens_one_connection(door: Counted, tmp_path: Path, event: 
         timeout=50,
     )
     assert done.returncode == 0, done.stderr[-2000:]
-    assert door.came - before == connections
+    assert door.came - before == 1
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -115,6 +120,7 @@ def test_every_way_to_the_store_shares_the_one_connection_of_a_hook(
 
     for name, value in settings(door.url, tmp_path).items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(hook_redis, "client", hook_client)
     monkeypatch.setattr(hook_redis, "_clients", {})
     monkeypatch.setattr(hook_process, "active", True)
     hook_records._opened.cache_clear()
@@ -152,8 +158,14 @@ def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
 
 
 @pytest.mark.feature("hooks-follow-the-records")
-def test_a_request_that_gets_no_answer_is_remembered_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import asyncio
+
+    from redis.exceptions import RedisError
+
+    from scripts.inbox.record_client import GATE
 
     class Stuck:
         class _loop:
@@ -161,12 +173,14 @@ def test_a_request_that_gets_no_answer_is_remembered_too(tmp_path: Path, monkeyp
             def run(call: Any) -> Any:
                 return asyncio.run(call)
 
-    async def never() -> None:
+    async def never(records: Any, keys: list[str]) -> None:
         await asyncio.sleep(60)
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setattr(hook_records, "ANSWER_S", 0.01)
+    monkeypatch.setattr(hook_records.Brief, "_last_all", never)
     brief = hook_records.Brief(Stuck(), "nats://stuck:4222")
-    with pytest.raises(TimeoutError):
-        brief._run(never())
-    assert hook_records._silent("nats://stuck:4222")
+    for key, silent in (("a large item", False), (GATE, True)):
+        with pytest.raises(RedisError):
+            brief.get(key)
+        assert hook_records._silent("nats://stuck:4222") is silent

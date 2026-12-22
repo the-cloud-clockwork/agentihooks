@@ -37,11 +37,10 @@ def watched_masters(by: str) -> list[str]:
 
     from scripts.doctor.priming import TEMPLATE
 
-    get_redis = ports.hooks().redis
     operator_words = ports.hooks().operator_words
     RedisStore, SwarmError = ports.swarm().store.RedisStore, ports.swarm().store.SwarmError
 
-    redis = get_redis()
+    redis = ports.swarm().store.shared_client()
     if redis is None:
         return []
     store = RedisStore(redis)
