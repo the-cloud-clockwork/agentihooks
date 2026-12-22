@@ -13,7 +13,6 @@ FIELD, ITEMS = "watchdog", "doc_items"
 SENDER = "swarm"
 ANSWERED = ("done", "cancelled")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
-ENDED = "answered; the message ended before the answer was recorded here"
 ASK = "The watchdog has not acknowledged the doc item report for this task. Ask it to read its inbox and reply."
 
 
@@ -90,15 +89,15 @@ def _answer(inbox: InboxStore, item) -> str | None:
 
 
 def _settle(inbox: InboxStore, ledger: Any, slug: str, task: dict[str, Any], at_ms: int) -> str:
-    record: dict[str, Any] = task[FIELD]
+    record: dict[str, Any] = {**task[FIELD]}
     if record.get("acked_at"):
         return ""
     try:
         item = inbox.get(record["item"])
     except InboxError:
         if at_ms - _ms(record["sent_at"]) >= CLOSED_LIFE_S * 1000:
-            ledger.update_task(slug, task["id"], {FIELD: {**record, "acked_at": utc(at_ms), "ack": ENDED}})
-            return f"the answer to the doc item report of {task['id']} was no longer kept"
+            record["sent_at"] = utc(at_ms)
+            ledger.update_task(slug, task["id"], {FIELD: record})
         _send(inbox, slug, task, record)
         return f"resent the doc item report of {task['id']} to {record['to']}"
     answer = _answer(inbox, item)

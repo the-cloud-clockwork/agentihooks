@@ -195,14 +195,14 @@ def test_a_recorded_report_missing_from_the_inbox_is_sent_again(world):
 
 
 @pytest.mark.feature("inbox-closed-life")
-def test_a_report_answered_before_a_long_pause_is_not_sent_again_nor_raised_to_the_operator(world):
+def test_a_report_whose_message_ended_in_a_long_pause_gets_a_new_window_before_a_priority(world):
     inbox, ledger = world
     record = {"item": doc_report.report_id(SLUG, "t1", PR), "to": WATCHDOG, "pr": PR, "sent_at": doc_report.utc(AT)}
     ledger.update_task(SLUG, "t1", {"watchdog": record})
     late = AT + CLOSED_LIFE_S * 1000
-    assert sweep(world, late) == ["the answer to the doc item report of t1 was no longer kept"]
-    assert sweep(world, late + doc_report.ack_ms()) == []
-    assert inbox.inbox(WATCHDOG) == [] and not state(SLUG)["priorities"]
+    assert sweep(world, late) == [f"resent the doc item report of t1 to {WATCHDOG}"]
+    assert sweep(world, late + doc_report.ack_ms() - 1) == [] and not state(SLUG)["priorities"]
+    assert [i.id for i in inbox.inbox(WATCHDOG)] == [record["item"]]
 
 
 def test_an_unacknowledged_report_raises_one_priority_after_the_window(world):

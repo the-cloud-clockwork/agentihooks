@@ -39,7 +39,7 @@ def _read(inbox: InboxStore, ids: list[str], now: int, wanted: str) -> tuple[col
             pipe.pttl(inbox.key("item", item_id))
         rows: list[Any] = pipe.execute()
     cases = {
-        item_id: (_case(state, int(updated_at), life, now), address)
+        item_id: (_case(state, updated_at, life, now), address)
         for item_id, (state, updated_at, address), life in zip(ids, rows[::2], rows[1::2])
         if state is not None
     }
@@ -47,12 +47,12 @@ def _read(inbox: InboxStore, ids: list[str], now: int, wanted: str) -> tuple[col
     return counts, {item_id: address for item_id, (case, address) in cases.items() if case == wanted}
 
 
-def _case(state: str, updated_at: int, life_ms: int, now: int) -> str:
+def _case(state: str, updated_at: str, life_ms: int, now: int) -> str:
     if state not in CLOSED:
         return OPEN
     if 0 <= life_ms <= CLOSED_LIFE_S * 1000:
         return ENDS
-    return RECENT if updated_at > now - CLOSED_LIFE_S * 1000 else OLD
+    return RECENT if int(updated_at) > now - CLOSED_LIFE_S * 1000 else OLD
 
 
 def _write(inbox: InboxStore, ids: list[str], now: int, wanted: str) -> int:
