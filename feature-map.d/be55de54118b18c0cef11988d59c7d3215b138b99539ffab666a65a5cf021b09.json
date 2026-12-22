@@ -1,0 +1,10 @@
+{
+  "id": "launch-slots-on-records",
+  "origin": "inventory",
+  "behaviour": "A launch slot is reserved, acknowledged and released with the same answer, session count and stored rows whether the swarm's keys are in Redis or in NATS records.",
+  "seam": "scripts.routing.reservation.LaunchSlots, over a real nats-server",
+  "tests": [
+    "tests/routing/test_launch_slots_step_nats.py::test_random_launches_answer_and_store_the_same",
+    "tests/routing/test_launch_slots_step_nats.py::test_the_launch_slot_tests_hold_on_records"
+  ]
+}
