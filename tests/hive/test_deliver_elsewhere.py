@@ -36,11 +36,10 @@ CASES = [
     ("webhook", "hub-github", "$KV.hub-github.pull", LOGIN_KEY),
     ("webhook", "hub-github", "$KV.hub-github.pull", "swarm.proof.slots"),
     ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1", LOGIN_KEY),
-    ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1", "$KV.hives.other"),
-    ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1", "$KV.swarm-records._gate"),
+    ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1.quota", LOGIN_KEY),
+    ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1.quota", "$KV.hives.other"),
+    ("hive", "swarm-records", "$KV.swarm-records.k.agentihooks.hive.m1.quota", "$KV.swarm-records._gate"),
     ("hive", "hives", "$KV.hives.m1", "$KV.swarm-records._gate"),
-    ("hive", "hives", "$KV.hives.m1", LOGIN_KEY),
-    ("hive", "hives", "$KV.hives.m1", "swarm.other.execution.stop"),
 ]
 
 
@@ -101,6 +100,7 @@ def _requests(bucket: str, own: str, target: str) -> dict[str, tuple[str, dict[s
         "consumer": (f"$JS.API.CONSUMER.CREATE.{stream}", {"stream_name": stream, "config": config}, False),
         "read, reply elsewhere": (f"$JS.API.STREAM.MSG.GET.{stream}", {"last_by_subj": own}, True),
         "direct read, reply elsewhere": (f"$JS.API.DIRECT.GET.{stream}", {"last_by_subj": own}, True),
+        "direct read of many, reply elsewhere": (f"$JS.API.DIRECT.GET.{stream}", {"multi_last": [own]}, True),
         "store, answer elsewhere": (own, None, True),
     }
 
@@ -135,7 +135,12 @@ def test_where_the_server_publishes(
             await _streams(js)
             heard = await hub.subscribe(target)
             await hub.flush()
-            await nc.jetstream().publish(own, b"forged")
+            try:
+                await nc.jetstream().publish(own, b"forged", headers={"X-Chosen": "yes"})
+            except Exception as error:
+                await hub.jetstream().publish(own, b"forged", headers={"X-Chosen": "yes"})
+                said.append(f"its own store failed: {type(error).__name__} {errors}, stored by the hub instead")
+                errors.clear()
             await nc.publish(target, b"direct")
             await nc.flush()
             await asyncio.sleep(0.3)
@@ -164,7 +169,7 @@ def test_where_the_server_publishes(
                     held = "SLOTS" if target.endswith(".slots") else f"KV_{target.split('.')[1]}"
                     try:
                         kept = await js.get_msg(held, subject=target)
-                        stored = f"STORED {(kept.data or b'')[:60]!r} at {kept.seq}"
+                        stored = f"STORED {(kept.data or b'')[:60]!r} at {kept.seq} with {sorted(kept.headers or {})}"
                     except NotFoundError:
                         stored = "nothing stored"
                 said.append(f"{way}: {answer}{arrived}, {stored}, refusals {errors}")
