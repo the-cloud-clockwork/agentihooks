@@ -928,9 +928,13 @@ def _feature_branch(path: Path) -> bool:
     """Whether *path* sits in a git checkout on a branch other than main, master, dev or origin's HEAD."""
     directory = next(p for p in (path, *path.parents) if p.is_dir())
     branch = _git_out(directory, "symbolic-ref", "--short", "HEAD")
+    return bool(branch) and branch not in _default_branches(directory)
+
+
+def _default_branches(directory: Path) -> frozenset[str]:
     origin_head = _git_out(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    defaults = _DEFAULT_BRANCHES | {os.environ.get("WT_BASE_BRANCH"), origin_head.removeprefix("origin/")}
-    return bool(branch) and branch not in defaults
+    named = {os.environ.get("WT_BASE_BRANCH") or "", origin_head.removeprefix("origin/")}
+    return _DEFAULT_BRANCHES | (named - {""})
 
 
 def _live_dirs() -> list[Path]:
@@ -1104,6 +1108,25 @@ def _requested_on_task(session_id: str) -> bool:
     return bool(opened)
 
 
+def _shell(tool_input: dict[str, Any]) -> str:
+    return _CAT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), str(tool_input.get("command")))
+
+
+def _names_conditions(command: str) -> bool:
+    plain = _UNQUOTE.sub(lambda m: m.group(1) or "", command)
+    return any(_NEAR_CONDITIONS.search(text) or _touches_conditions(text) for text in (command, plain))
+
+
+def _push_refusal(name: str, tool_input: dict[str, Any], cwd: str | None) -> str:
+    """Why a push that lands on a default branch needs the operator's words, empty when it needs none."""
+    command = _shell(tool_input) if name == "Bash" else ""
+    if "push" not in command:
+        return ""
+    from hooks.context import condition_push
+
+    return condition_push.refusal(command, cwd, _default_branches, _names_conditions(command))
+
+
 def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
     """Whether a tool call reaches the condition tools or writes a condition folder hooks read now."""
     if _CONDITION_TOOL.search(name):
@@ -1117,9 +1140,8 @@ def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
         resolved = [_expand(path, cwd) for path in paths]
         return None in resolved or not _staged(resolved)
     if name == "Bash":
-        command = _CAT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), str(tool_input.get("command")))
-        plain = _UNQUOTE.sub(lambda m: m.group(1) or "", command)
-        if not any(_NEAR_CONDITIONS.search(text) or _touches_conditions(text) for text in (command, plain)):
+        command = _shell(tool_input)
+        if not _names_conditions(command):
             return False
         return not _read_only_shell(command, cwd) and not _staged_command(command, cwd)
     return False
@@ -1127,9 +1149,11 @@ def _touches_live(name: str, tool_input: dict, cwd: str | None) -> bool:
 
 def write_guard(tool_name: str, tool_input: dict | None, session_id: str, cwd: str | None = None) -> str | None:
     """Block an agent touching live condition files or the condition tools unless the operator asked."""
-    if _touches_live(tool_name, tool_input or {}, cwd or None) and not is_armed(session_id):
+    call = (tool_name, tool_input or {}, cwd or None)
+    held = GATE_MESSAGE if _touches_live(*call) else _push_refusal(*call)
+    if held and not is_armed(session_id):
         if not _requested_on_task(session_id):
-            return GATE_MESSAGE
+            return held
     return None
 
 
