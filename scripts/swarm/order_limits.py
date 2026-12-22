@@ -1,6 +1,7 @@
 """Read the time limit out of what the operator typed: a duration counted from now or a clock time, in English or
 Spanish, with his typos. Pasted blocks are not his words and are left out. A reminder of a limit he gave ("I gave an
-hour") is read as that duration from now, which is a guess; a false catch is dropped by hand."""
+hour") is read as that duration from now, which is a guess; a false catch is dropped by hand. A time that only describes how
+a thing behaves ("it goes to the archive in 8 hours") sets no limit."""
 
 import unicodedata
 from dataclasses import dataclass
@@ -45,6 +46,18 @@ FRONT = frozenset({"for", "by", "before", "until", "para"})
 TOMORROW = frozenset({"tmrw", "tmr", "manana"})
 TOMORROW_STEMS = ("tomor", "tomm")
 MERIDIEMS = {"am": 0, "pm": 12}
+QUOTES = "\"'“”‘’"
+HURRY = ("hurr", "hury")
+YOURS = frozenset({"tienes", "teneis"})
+ADDRESSED = frozenset({"you", "u", "we", "i", "ya", "your", "my"})
+DENIED = frozenset({"no", "not"})
+DESCRIBES = frozenset(
+    {"will", "goes", "go", "gets", "is", "are", "was", "were", "has", "why", "if", "when", "resets", "se"}
+)
+ORDERS = frozenset({"you", "u", "want", "need", "needs", "must", "make", "lets", "let's", "quiero", "necesito"})
+OWED = frozenset({"has", "have", "is", "are"})
+OBJECTS = frozenset({"it", "this", "that", "them", "all", "everything"})
+NEAR = 12
 
 
 @dataclass(frozen=True)
@@ -140,11 +153,11 @@ def reach(token: str) -> tuple[int, frozenset[str] | None] | None:
         return 0, ARTICLES
     if token in WITHIN:
         return 3, ARTICLES
-    return (2, None) if token in HAVE or gave(token) else None
+    return (2, None) if token in HAVE or gave(token) or token.startswith(HURRY) else None
 
 
 def led(tokens: list[str], at: int) -> tuple[float, int] | None:
-    """The duration the lead word at this index opens: in, within, next, you have, I gave and their Spanish forms."""
+    """The duration the lead word at this index opens: in, within, next, hurry, you have, I gave, also in Spanish."""
     found = reach(tokens[at])
     if found is None:
         return None
@@ -228,12 +241,69 @@ def by_duration(tokens: list[str], at: int, now: datetime) -> tuple[datetime, in
     return (now + timedelta(minutes=found[0]), at, found[1]) if found else None
 
 
+def sentences(text: str) -> list[list[str]]:
+    """His words as he typed them, sentence by sentence; a line break ends one too."""
+    found: list[list[str]] = []
+    for line in text.splitlines():
+        found.append([])
+        for word in line.split():
+            found[-1].append(word)
+            if word.endswith((".", "!", "?", ";")) and plain(word).replace(".", "") not in MERIDIEMS:
+                found.append([])
+    return [sentence for sentence in found if sentence]
+
+
+def quoted(typed: list[str], start: int, end: int) -> bool:
+    """Whether a time stands alone in quotation marks, its number included: then he speaks of the words. An order he
+    quotes for others, as in tell them "finish it in 2 hours", is not one."""
+    numbered = start > 0 and number(plain(typed[start - 1])) is not None and typed[start - 1][0] in QUOTES
+    return (numbered or typed[start][0] in QUOTES) and typed[end - 1].rstrip(".,;:!?")[-1:] in tuple(QUOTES)
+
+
+def paused(typed: list[str], start: int) -> int:
+    """The index after the last comma, colon or lone dash before start: what he says there is a thought of its own."""
+    pauses = [at + 1 for at in range(start) if typed[at].endswith((",", ":")) or typed[at] in ("-", "--")]
+    return max(pauses, default=0)
+
+
+def meant(tokens: list[str], start: int, end: int, pause: int) -> bool:
+    """Whether a duration sets a limit: next and time he gave always do, hurry unless he denies it, have when he, you,
+    we or his agents have the time, and every other one unless the words around it describe."""
+    leads = tokens[start:end]
+    if any(token in NEXT or gave(token) for token in leads):
+        return True
+    if tokens[start].startswith(HURRY):
+        return not start or tokens[start - 1] not in DENIED
+    if tokens[start] in HAVE:
+        owners = ADDRESSED.intersection(tokens[max(start - 3, 0) : start])
+        return not WITHIN.intersection(leads) and (tokens[start] in YOURS or bool(owners))
+    return not described(tokens, start, end, pause)
+
+
+def described(tokens: list[str], start: int, end: int, pause: int) -> bool:
+    """Whether the words between the last pause and a duration say how a thing behaves, as in it goes to the archive in
+    8 hours, and none near it orders work: want, need, must, has to, or the thing to do right before the time, as in
+    fix it. In doubt a duration is a limit, because one command drops a wrong one and a lost one starts no timer."""
+    before = tokens[max(start - NEAR, 0) : start]
+    if not DESCRIBES.intersection(tokens[max(start - NEAR, pause) : start]):
+        return False
+    around = [*before, *tokens[end : end + NEAR]]
+    owed = any(first in OWED and then == "to" for first, then in zip(around, around[1:]))
+    return not (owed or ORDERS.intersection(around) or (before[-1] in OBJECTS and "will" not in before))
+
+
 def caught(words: str, now: datetime) -> Limit | None:
-    """The first time limit in his typed words: a duration counted from now, or a clock time read in now's zone."""
-    typed = typed_only(words).split()
-    tokens = [plain(token) for token in typed] + [""] * PAD
-    for at in range(len(typed)):
-        found = by_clock(tokens, at, now) or by_duration(tokens, at, now)
-        if found:
+    """The first time limit in his typed words: a duration counted from now, or a clock time read in now's zone. A
+    duration that only says how a thing behaves sets none."""
+    for typed in sentences(typed_only(words)):
+        tokens = [plain(token) for token in typed] + [""] * PAD
+        for at in range(len(typed)):
+            found = by_clock(tokens, at, now)
+            if found is None:
+                found = by_duration(tokens, at, now)
+                if found is None or quoted(typed, found[1], found[2]):
+                    continue
+                if not meant(tokens, found[1], found[2], paused(typed, found[1])):
+                    continue
             return Limit(found[0].astimezone(UTC), " ".join(typed[found[1] : found[2]]).strip(EDGES))
     return None
