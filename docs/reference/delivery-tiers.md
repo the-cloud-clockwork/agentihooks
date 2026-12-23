@@ -17,7 +17,7 @@ The control catalog, levels, thresholds and `delivery.yaml` declaration the tier
 | Tier | Trigger | What runs | What it gates |
 |---|---|---|---|
 | **Integration** | the local prepush check, then `push` to the integration branch, usually `dev` | the minimum: lint, format and size before the push, the type gate and the tests the change touches after it | nothing; a red is fixed forward at once |
-| **Pull request** | `pull_request`, only where the integration branch takes nothing else | the same minimum | that merge |
+| **Pull request** | `pull_request`, only where the integration branch takes only pull requests | the same minimum | that merge |
 | **Queue** | `merge_group`, where a repository has a merge queue | the same minimum on the combined head | that merge |
 | **Promotion** | the newest integration head; a running run finishes and a newer head replaces only the pending run | everything else, once, skipping what already passed for the same tree: the full unit suite, the lab, static analysis, coverage and mutation, image builds and smoke tests, cluster and load tests, stage and shard time budget reports, then promotion | the release branch, usually `main`, and the release tag and images built from it |
 

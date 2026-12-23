@@ -126,7 +126,7 @@ A task outside code ends on a proof contract instead of a commit on `dev`. The c
 
 | Kind | Done when | Evidence |
 |---|---|---|
-| `code`, `ci` | the commit is on `dev` with its checks green (§4.2) | run id, SHA |
+| `code`, `ci` | the commit is on `dev` and the type gate and the tests of what changed are green there (§4.2) | run id, SHA |
 | `ops` | the system is in the verified target state | the command and its output on the task (CI §12.1) |
 | `tune` | the measured number moved, measured the same way before and after | the measuring command and its output, before and after |
 | `troubleshoot` | the root cause is shown by evidence, and fixed or filed | the root cause, the evidence, and the fix or the filed task |

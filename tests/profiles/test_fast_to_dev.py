@@ -23,6 +23,7 @@ HELD = re.compile(
     r"|(?:once|when) (?:its|the|that branch's) (?:branch )?checks are green, (?:with no|rebase)"
     r"|(?:once|when) (?:its|the|that branch's) branch(?:'s)? checks are green|with no pull request once its checks are green"
     r"|green branch checks|branch checks green|checks green, rebase|read its checks green|its checks pass there"
+    r"|with its checks green|gates green on what|way in on green checks|straight to dev on green"
     r"|branch runs the promotion tier|before you land|the green head pushed|push the green head",
     re.IGNORECASE,
 )
