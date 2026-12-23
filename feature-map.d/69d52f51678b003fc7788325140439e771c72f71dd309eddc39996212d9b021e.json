@@ -19,7 +19,8 @@
     "tests/hive/test_rollout.py::test_a_release_without_a_start_probe_reads_no_pod",
     "tests/hive/test_rollout.py::test_the_start_probe_checks_every_worker_deployment",
     "tests/hive/test_rollout.py::test_the_start_probe_holds_its_last_second",
-    "tests/hive/test_rollout.py::test_restarts_count_every_container_and_a_missing_count_as_none"
+    "tests/hive/test_rollout.py::test_restarts_count_every_container_and_a_missing_count_as_none",
+    "tests/swarm/test_fresh_proof.py::test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good"
   ],
   "semgrep_rule": "feature-hive-rollout-healthy-only-from-release"
 }

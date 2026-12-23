@@ -55,6 +55,22 @@ def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
 
 
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import rollout
+
+    check = fresh_proof.CHECKS["hive-rollout-start-probe"]
+    assert check() is True
+
+    def lasting(*args: Any) -> None:
+        raise rollout.ProbeFailed(rollout.PROBE_FAILED)
+
+    monkeypatch.setattr(rollout, "start_probe", lasting)
+    assert check() is False
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> None:
     store = redis()
