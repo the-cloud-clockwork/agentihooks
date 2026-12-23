@@ -12,12 +12,12 @@ Every Python module of `scripts/swarm`, `scripts/swarm_v2`, `scripts/swarm_ledge
 group carries one mark. A failing group is deleted, not repaired. Hooks and
 conditions are not part of this page.
 
-Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 groups.
+Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 867 modules, 166336 lines and 69 groups.
 
 | Mark | Meaning | Groups | Modules |
 |---|---|---|---|
-| works | Live evidence dated 16 to 23 December 2026 | 40 | 674 |
-| fails | A failure that stops the feature, or proof that nothing calls it | 6 | 16 |
+| works | Live evidence dated 16 to 23 December 2026 | 40 | 677 |
+| fails | A failure that stops the feature, or proof that nothing calls it | 0 | 0 |
 | unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 190 |
 
 ## How to read the marks
@@ -38,7 +38,7 @@ Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 gr
   13:33 UTC. Its run counts cover the last 100 passes. The logs of the
   cluster pods were not readable from where this page was written, so pod counts
   and stream counts come from Prometheus.
-- Module and line counts are of the commit above. The member lists are kept
+- Module and line counts are of the commit above, less what was deleted. The member lists are kept
   current by a test.
 
 ## Adding or removing a module
@@ -48,23 +48,29 @@ two, when a listed module is gone, when a member line cannot be read, and when t
 failing list differs from the marks. Add the module's name to its group under [Members](#members). A module
 that serves a new feature gets a new group there, with a row in the table.
 
+The same test fails when a group marked fails names no operator order that keeps it,
+when a deleted group names no commit or one of its modules is back, and when an
+unknown group has no line under
+[What would prove an unknown group](#what-would-prove-an-unknown-group).
+
 ## Failing groups
 
-For the deletion task, by name:
-
+None. The groups that failed are under [Deleted groups](#deleted-groups).
 
 ## Deleted groups
 
 Nothing called these modules. Each group left with its tests, records and pages.
+Three modules that first stood here as unused measuring code stay, each in the group it serves: `github_sampler`,
+`quota_pace` and `corpus`. Their rows say why.
 
 | Group | Modules | Commit |
 |---|---|---|
-| Unused event states | `scripts/events/states.py` | pending |
-| Unused measuring code | `scripts/tick/cpu_measure.py` | pending |
-| Unused inbox and archive moves | `scripts/inbox/migration.py`, `scripts/swarm/archive_migration.py` | pending |
-| Pod command endpoint | `scripts/swarm_v2/kubernetes/commands.py`, `scripts/swarm_v2/worker/control.py` | pending |
-| Unused worker storage and outcome code | `scripts/swarm_v2/cache.py`, `scripts/swarm_v2/garbage_collection.py`, `scripts/swarm_v2/outcomes.py`, `scripts/swarm_v2/worker_storage.py`, `scripts/swarm_v2/worker/supervisor.py` | pending |
-| Unused session import and case results | `scripts/swarm_v2/case_results.py`, `scripts/swarm_v2/import_sessions.py` | pending |
+| Unused event states | `scripts/events/states.py` | [`db50b551c`](https://github.com/the-cloud-clockwork/agentihooks/commit/db50b551c3b3277600505bb51b8cb634b517fcef) |
+| Unused measuring code | `scripts/tick/cpu_measure.py` | [`aa23eeaec`](https://github.com/the-cloud-clockwork/agentihooks/commit/aa23eeaec66b8a183c09497a96c68590529a93f1) |
+| Unused inbox and archive moves | `scripts/inbox/migration.py`, `scripts/swarm/archive_migration.py` | [`1d575abd4`](https://github.com/the-cloud-clockwork/agentihooks/commit/1d575abd4a8a4361a07a761ebd60d7383e593461) |
+| Pod command endpoint | `scripts/swarm_v2/kubernetes/commands.py`, `scripts/swarm_v2/worker/control.py` | [`79847c3df`](https://github.com/the-cloud-clockwork/agentihooks/commit/79847c3df41f4abfc60ff7a2bb5efcfd0e839125) |
+| Unused worker storage and outcome code | `scripts/swarm_v2/cache.py`, `scripts/swarm_v2/garbage_collection.py`, `scripts/swarm_v2/outcomes.py`, `scripts/swarm_v2/worker_storage.py`, `scripts/swarm_v2/worker/supervisor.py` | [`10821080c`](https://github.com/the-cloud-clockwork/agentihooks/commit/10821080c3208a4965cf30c6b5759e4f1e0d4b0b) |
+| Unused session import and case results | `scripts/swarm_v2/case_results.py`, `scripts/swarm_v2/import_sessions.py` | [`ba589badd`](https://github.com/the-cloud-clockwork/agentihooks/commit/ba589badd0086709d3f10d7002eba2bd9a62a035) |
 
 ## Groups
 
@@ -139,6 +145,42 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Worker sizing and startup measures | Measures worker resources and startup time in CI jobs | 5 | 1385 | `.github/jobs/startup-stages/measure/action.yml`, `.github/jobs/worker-resources/measure/action.yml`, `.github/workflows/startup-stages.yml` | The worker resources and startup stages workflows both passed their measure job on 22 December 02:25 UTC | works |
 | Swarm v2 commands run by hand | Validators, baselines, retention and catalog commands a docs page tells a person to run | 11 | 2048 | `pyproject.toml` | None seen: no code calls them, and a run by hand leaves no trace that was read | unknown |
 | Backup and restore drill | Builds a coordinated backup set of the swarm's durable state | 2 | 663 | `.github/workflows/chaos.yml`, `tests/chaos/restore.py` | The Chaos workflow's restore job captured, wiped and restored a stream with it and passed on 22 December 00:47 UTC. The backup jobs of the live cluster are separate code | works |
+
+## What would prove an unknown group
+
+An unknown group stays. The proof named here turns its mark to works.
+
+| Group | Proof |
+|---|---|
+| Tick timer and stale tick watcher | On a single machine with no controller, one tick started by the scheduler, and one alert after its ticks stop |
+| Snapshot, restore and reboot recovery | One written snapshot, and one swarm put back from it |
+| Dispatcher | One order or task group in the ledger that names the dispatcher as its writer |
+| Operator limits, grace and mail | One limit or grace set by the operator that the next pass applied, and one mail it sent |
+| Merge queue upkeep | One merge group that it queued, repaired or removed in a repository that still merges through a queue |
+| Weekly delivery report | One weekly report written by the `delivery week` step |
+| Swarm chat and ledger events to the inbox | One inbox item made from a chat line or a ledger event |
+| Stage timing and bottleneck remedies | One remedy started for a standing bottleneck, or one time left estimate that changed with new timings |
+| CI lab capacity and control | One capacity reading from the lab, and one order the lab confirmed |
+| Expert lineages | One expert lineage that hands its mission to a second session |
+| Operator doc items | One item of the operator's doc reported by `doc_report.report_pass` |
+| Troubleshooting crew | One crew started by its skill and closed with a finding |
+| Workflow tasks | One workflow task claimed, run and closed by the `workflow runner` step |
+| Redis command and key audits | One audit report of the running system. The group loses its purpose when Redis is switched off |
+| Record moves called from live code | One old record met and moved by a pass, with its new form read back |
+| Move commands run by hand | One run of each command on a copy of the live records, with equal counts before and after |
+| Master inbox pool | Two live master seats, and one item dealt to each |
+| Hive create and remove | One hive created with the command, joined, and removed again |
+| Masters on hives | One master started on a hive, or one drain notice that reached a master there |
+| Scheduled workflow runs on hives | One run order that a hive took and answered with a result |
+| Ledger export and import | One ledger exported and read back from the file with the same items |
+| Ledger page and watch events | One open page that shows a write made elsewhere without a reload |
+| Ledger creation, life and closing | One ledger created, closed and gone from the home list when its time ends |
+| Ledger backfills | One backfill run on a ledger that lacks the field, with the filled items counted |
+| Workers in Kubernetes pods | One task worked to its end by an agent in a worker pod |
+| Worker checkpoints and artifacts | One pod worker that stops and continues from its checkpoint |
+| Operator terminal attach | One terminal attached to a running agent on a hive |
+| Fleet broadcasts to workers | One broadcast that a pod worker claimed and showed |
+| Swarm v2 commands run by hand | One dated run of each command with its output |
 
 ## Members
 

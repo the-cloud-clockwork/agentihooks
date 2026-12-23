@@ -51,6 +51,6 @@
     "replay": "a second run over the same sources records already_imported for every session and changes no catalog event; a completed run replays as a no op; a source committed before its mark replays through the catalog batch"
   },
   "status": "fixture_verified",
-  "tested_commit": "80f42964aeae3390624e69aa13fb59e13858db37",
+  "tested_commit": "6f4edd0d58ae7a3c55fb9e035f8e257afa39ab5a",
   "timing_and_cleanup": "the backfill reads no clock and holds no lease, so no fake clock applies; each case writes only under its own temporary folder, and no fixture source file is changed"
 }
