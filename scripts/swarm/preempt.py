@@ -219,8 +219,7 @@ def step(
                 doc,
                 graph,
                 back,
-                partial(placement.eligible, lane, task),
-                partial(_spared, task, rows, placement, now_ms),
+                partial(_askable, placement, lane, task, rows, now_ms),
                 task.get("rank") == URGENT,
             )
             if victim is not None and not placement.probe(lane, task):
@@ -284,15 +283,17 @@ def _recent_victim(slug: str, store: RedisStore, task: str, now_ms: int) -> bool
     return at is not None and now_ms - int(at) < VICTIM_MS
 
 
-def _spared(
-    waiting: dict[str, Any], rows: dict[str, Any], placement: Placement, now_ms: int, holder: AgentRecord
+def _askable(
+    placement: Placement, lane: str, waiting: dict[str, Any], rows: dict[str, Any], now_ms: int, holder: AgentRecord
 ) -> bool:
+    if not placement.eligible(lane, waiting, holder):
+        return False
     raw = os.environ.get(PUSHED_MINUTES, "")
     limit = (int(raw) if raw.isdigit() else DEFAULT_PUSHED_MINUTES) * 60_000
     if not limit or waiting.get("critical"):
-        return False
+        return True
     pushed_at = placement.pushed(rows[holder.task], holder)
-    return pushed_at is not None and now_ms - pushed_at < limit
+    return pushed_at is None or now_ms - pushed_at >= limit
 
 
 def _victim(
@@ -301,14 +302,11 @@ def _victim(
     doc: dict[str, Any],
     graph: dict[str, Any],
     back: set[str],
-    fits: Callable[[AgentRecord], bool],
-    spared: Callable[[AgentRecord], bool],
+    askable: Callable[[AgentRecord], bool],
     urgent: bool,
 ) -> AgentRecord | None:
     candidates = [
-        a
-        for a in holders
-        if rows.get(a.task, {}).get("id") and (a.task in back or rows[a.task].get("rank") != URGENT) and fits(a)
+        a for a in holders if rows.get(a.task, {}).get("id") and (a.task in back or rows[a.task].get("rank") != URGENT)
     ]
     lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back)]
 
@@ -316,7 +314,7 @@ def _victim(
         ranked = sorted(
             pool, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), reverse=True
         )
-        return next((a for a in ranked if not spared(a)), None)
+        return next((a for a in ranked if askable(a)), None)
 
     victim = lowest(lower)
     return lowest(candidates) if victim is None and urgent else victim
