@@ -6,6 +6,7 @@
   "seam": "final Claude launch arguments",
   "tests": [
     "tests/test_fable_launch_routes.py::test_exhausted_model_falls_back_at_every_launch_boundary",
-    "tests/test_fable_launch_routes.py::test_other_models_do_not_read_fable"
+    "tests/test_fable_launch_routes.py::test_other_models_do_not_read_fable",
+    "tests/test_fable_launch_routes.py::test_model_eligibility_readings"
   ]
 }
