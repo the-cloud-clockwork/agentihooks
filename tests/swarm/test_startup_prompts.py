@@ -516,7 +516,7 @@ def test_a_stacked_claim_on_two_dependencies_reads_exactly():
         "Merge each other open dependency into it: git merge origin/eng-two.",
         "3. Build what you can on top of the dependency: red test, least code to green. Leave what needs the "
         "dependency finished and name it in your handoff.",
-        "4. Gates green on what you built, commit with the issue in the message (Refs #<n>) so the branch points "
+        "4. Pass the prepush check on what you built, commit with the issue in the message (Refs #<n>) so the branch points "
         "at the issue, push the branch (git push -u origin HEAD) and record it: agentihooks swarm sw branch.",
         "5. Write a Handoff v2 document with the handoff skill whose Stopped at names the open dependency and what "
         "waits on it. Leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0003 leave, then park: "

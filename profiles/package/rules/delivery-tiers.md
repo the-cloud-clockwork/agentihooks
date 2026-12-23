@@ -5,12 +5,12 @@ description: Fast to dev, gate at main; the minimum runs on the way to the integ
 
 # Delivery Tiers
 
-**Fast to dev, gate at main:** finished work goes to the integration branch at once after the minimum, the user's own system runs that branch, and only the release waits for the full suite. Every check belongs to exactly one tier and runs where its answer is needed, never earlier.
+**Fast to dev, gate at main** (CI manifesto §3) decides what holds a landing and what holds a release. Every check belongs to exactly one tier and runs where its answer is needed, never earlier.
 
 | Tier | Runs on | Checks | Blocks |
 |---|---|---|---|
 | **Integration** | the local prepush check before the push (lint, format, size), the integration push after it (the type gate, the tests the change touches) | the minimum | nothing: a red is fixed forward at once |
-| **Pull request** | the pull request head, only where the integration branch takes nothing else | the same minimum | that merge |
+| **Pull request** | the pull request head, only where the integration branch takes only pull requests | the same minimum | that merge |
 | **Queue**, where one exists | the merge queue's merge group | the same minimum on the combined head | that merge |
 | **Promotion** | the newest integration head; a running run finishes and a newer head replaces only the pending run | everything else, once, skipping what already passed for the same tree: the full unit suite, the lab, static analysis, coverage and mutation, images and their smoke tests, cluster and load tests, time budget reports | the release |
 

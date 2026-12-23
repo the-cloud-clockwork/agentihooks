@@ -172,8 +172,7 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 ## Close with the proof
 
-Fast to dev, gate at main: finished work lands at once after the minimum, and
-the full suite holds only the release. In agentihooks and agentihooks-bundle land
+Fast to dev, gate at main (CI manifesto §3). In agentihooks and agentihooks-bundle land
 on dev with no pull request and no merge queue; any other repository keeps its
 own way in. When the local prepush check passes, rebase on `origin/dev` and
 `git push origin HEAD:dev`; never a merge commit, never a force push, never

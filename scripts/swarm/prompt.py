@@ -675,7 +675,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
         f"Start the review with {me} review.",
         "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
-        "agentihooks-bundle as soon as the prepush gate passes: rebase on origin/dev and git push origin HEAD:dev. "
+        "agentihooks-bundle as soon as the prepush check passes: rebase on origin/dev and git push origin HEAD:dev. "
         "No review, full suite or coverage grade holds it; the type gate and the tests of what changed run on dev, "
         "and a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
         "repository keeps its own way in.",
@@ -705,7 +705,7 @@ def stacked_steps(me, led, name, task):
         _stacked_cut(name, task, [dep for dep in deps if not dep.get("repo")]),
         "3. Build what you can on top of the dependency: red test, least code to green. Leave what needs the "
         "dependency finished and name it in your handoff.",
-        "4. Gates green on what you built, commit with the issue in the message (Refs #<n>) so the branch points at "
+        "4. Pass the prepush check on what you built, commit with the issue in the message (Refs #<n>) so the branch points at "
         f"the issue, push the branch (git push -u origin HEAD) and record it: {me} branch.",
         "5. Write a Handoff v2 document with the handoff skill whose Stopped at names the open dependency and what "
         f"waits on it. Leave the crew with {led} leave, then park: {me} park <doc>. Park comments the branch on the "
