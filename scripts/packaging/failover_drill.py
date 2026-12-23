@@ -254,7 +254,7 @@ def start_services(name: str, image: str) -> None:
         "no",
     )
     docker(*common, "--network-alias", "nats", "mirror.gcr.io/library/nats:2.15.1-alpine", "--jetstream")
-    docker(
+    cluster = docker(
         *common,
         "--network-alias",
         "cluster",
@@ -303,8 +303,21 @@ def start_services(name: str, image: str) -> None:
             "ping",
             check=False,
         )
+        status = docker("inspect", "--format", "{{.State.Status}}", cluster.stdout.strip()).stdout.strip()
+        if status == "exited":
+            logs = docker("logs", cluster.stdout.strip(), check=False)
+            raise RuntimeError(f"cluster service exited: {logs.stdout}\n{logs.stderr}")
         if ready.stdout.strip() == "PONG":
-            return
+            health = docker(
+                "exec",
+                cluster.stdout.strip(),
+                "python",
+                "-c",
+                "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=1).read()",
+                check=False,
+            )
+            if health.returncode == 0:
+                return
         if time.monotonic() >= deadline:
             raise RuntimeError("isolated Redis did not become ready")
         time.sleep(0.2)
