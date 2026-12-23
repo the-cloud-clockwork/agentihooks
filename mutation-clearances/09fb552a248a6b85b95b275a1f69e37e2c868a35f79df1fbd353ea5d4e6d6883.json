@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/controller.py:scripts.swarm.controller.xǁFencedRuntimeǁ_listed:946289056b6a733e3573fb35949b47f6bea898390ec2b0a7bd7aca3cfcdc7e9d": {
+    "reader": "standards_reader",
+    "reason": "timing.step reads report once, in the error branch guarding the ON_FAILURE callback (outcome == \"error\" and report and ...). None is falsy like False, so the condition short-circuits the same way and the callback, emitted records, step stream, metrics, failed_steps and re-raised exception are unchanged."
+  }
+}
