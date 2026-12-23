@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import ci_dev_reuse, ci_test_plan
+from scripts import ci_test_plan
 from tests import coverage_stability, refresh_durations
 
 pytestmark = pytest.mark.unit
@@ -250,7 +250,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_changelog_fragments.py",
         "scripts/ci_cpu_quota.py",
         "scripts/ci_dependency_audit.py",
-        "scripts/ci_dev_reuse.py",
         "scripts/ci_for_substitution.py",
         "scripts/ci_gate_summary.py",
         "scripts/ci_hive_nats_grants.py",
@@ -276,7 +275,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_semgrep_floors.py",
         "scripts/ci_stats_seed.py",
         "scripts/ci_thread_patches.py",
-        "scripts/ci_unit_copy.py",
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
         "scripts/events/lab_names.py",
@@ -798,7 +796,6 @@ def test_every_reader_of_the_unit_shard_count_matches_the_matrix() -> None:
     assert [entry["shard"] for entry in floor] == shards[12:]
     assert ci_test_plan.UNIT_JOBS == {f"unit (3.12, {shard})" for shard in shards}
     assert ci_test_plan.COVERAGE == {f"coverage-3.12-{shard}" for shard in shards}
-    assert {f"coverage-3.12-{shard}" for shard in shards} <= ci_dev_reuse.artifact_names()
     assert coverage_stability.SHARDS == refresh_durations.SHARDS == count
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
     assert workflow.count(f"--shards {count} \\") == 1
