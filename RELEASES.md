@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1575 · 2026-12-23
+
+### 2026-12-23 · c1affc71bbf9 · direct commit · @Nestor Colt
+
+**Type the block note reader; refs #16073**
+
+Type the block note reader; refs #16073
+
+### 2026-12-23 · 63b94038277d · direct commit · @Nestor Colt
+
+**Give each blocked task its reason in the progress data; refs #16073**
+
+Give each blocked task its reason in the progress data; refs #16073
+
 ## v2.17.1574 · 2026-12-23
 
 ### 2026-12-23 · f4b7887b880c · direct commit · @Nestor Colt
