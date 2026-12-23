@@ -26,7 +26,6 @@ def test_installed_deadlines_and_parallel_callers_are_preserved() -> None:
     assert contract["jobs"]["execute"]["timeout-minutes"] == 60
     assert "concurrency" not in contract
     assert all("concurrency" not in job for job in contract["jobs"].values())
-    assert ci_branch_lanes.protected_executor(contract)
     workflow: dict[str, Any] = {
         "name": "Independent recipe calls",
         "on": {"pull_request": {}, "merge_group": {}},

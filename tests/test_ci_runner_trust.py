@@ -200,90 +200,6 @@ TRUSTED: dict[str, tuple[int, object]] = {
     "users/agenticore-app%5Bbot%5D": (200, {"id": 265009420, "type": "Bot"}),
     "users/tcc-main-ci%5Bbot%5D": (200, {"id": 339839781, "type": "Bot"}),
 }
-EXECUTOR_YAML = """\
-name: Protected execution
-
-on:
-  workflow_call:
-    inputs:
-      pool:
-        type: string
-        required: true
-      command:
-        type: string
-        required: true
-    secrets:
-      "TCC_CI_CLIENT_ID":
-        required: false
-      "TCC_CI_APP_PRIVATE_KEY":
-        required: false
-
-permissions:
-  contents: read
-
-jobs:
-  admission:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      runner: ${{ steps.admit.outputs.runner }}
-      repository: ${{ steps.admit.outputs.repository }}
-      commit: ${{ steps.admit.outputs.commit }}
-    steps:
-      - name: Read the protected admission policy
-        uses: actions/checkout@v4
-        with:
-          repository: the-cloud-clockwork/agentihooks
-          ref: ${{ job.workflow_sha }}
-          path: policy
-          sparse-checkout: |
-            /scripts/__init__.py
-            /scripts/gh_config.py
-            /scripts/ci_runner_trust.py
-            /.github/workflows/trusted-actors.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Mint the organization App token
-        id: token
-        continue-on-error: true
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-          permission-members: read
-          permission-pull-requests: read
-      - name: Decide admission from event and API provenance
-        id: admit
-        working-directory: policy
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
-          POOL: ${{ inputs.pool }}
-        run: python3 -m scripts.ci_runner_trust --admit
-
-  execute:
-    needs: admission
-    runs-on: ${{ needs.admission.outputs.runner }}
-    timeout-minutes: 60
-    steps:
-      - name: Check out the admitted commit
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ needs.admission.outputs.repository }}
-          ref: ${{ needs.admission.outputs.commit }}
-          persist-credentials: false
-      - name: Refuse any commit but the admitted one
-        env:
-          ADMITTED: ${{ needs.admission.outputs.commit }}
-        run: test "$(git rev-parse HEAD)" = "$ADMITTED"
-      - name: Run the admitted command
-        env:
-          COMMAND: ${{ inputs.command }}
-        run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
-"""
 
 
 def github(
@@ -372,7 +288,8 @@ def queue_push(authors: list[str], **identity: Any) -> tuple[ci_runner_trust.Sou
 
 
 def executor() -> dict[Any, Any]:
-    return cast(dict[Any, Any], yaml.safe_load(EXECUTOR_YAML))
+    contract = {"name": "Protected execution", **ci_executor.candidate_contract()}
+    return cast(dict[Any, Any], yaml.safe_load(fixture.text(contract)))
 
 
 CALL = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
@@ -851,7 +768,10 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
 def test_the_protected_executor_contract_passes() -> None:
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor()}, ACTORS) == []
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: {**executor(), "name": "Renamed"}}, ACTORS) == []
-    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}, ACTORS) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_executor.candidate_contract()}, ACTORS) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}, ACTORS) == [
+        f"{ci_runner_trust.EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
+    ]
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -959,7 +879,7 @@ def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
         (("jobs", "admission", "runs-on"), "anton-oss-light"),
         (("jobs", "admission", "steps", 0, "with", "repository"), None),
         (("jobs", "admission", "steps", 0, "with", "ref"), "${{ github.sha }}"),
-        (("jobs", "admission", "steps", 2, "env", "JOB_WORKFLOW_REF"), "${{ github.workflow_ref }}"),
+        (("jobs", "admission", "steps", 3, "env", "JOB_WORKFLOW_REF"), "${{ github.workflow_ref }}"),
         (("jobs", "shortcut"), {"runs-on": "anton-oss", "steps": [{"run": "make"}]}),
         ((True, "workflow_call", "inputs", "trusted"), {"type": "boolean", "default": False}),
     ],
@@ -1584,7 +1504,7 @@ def test_an_isolated_path_run_imports_the_executor_from_its_own_checkout(tmp_pat
     (caller_root / "scripts").mkdir(parents=True)
     (caller_root / "scripts" / "__init__.py").write_text('raise RuntimeError("decoy scripts imported")\n')
     root = protect(tmp_path / "root")
-    (root / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).write_text(EXECUTOR_YAML)
+    (root / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).write_text(yaml.safe_dump(executor()))
     (root / ".github/workflows/tests.yml").write_text(yaml.safe_dump(caller()))
     result = subprocess.run(
         [sys.executable, "-I", str(checkout / "ci_runner_trust.py"), "--root", str(root)],
