@@ -329,6 +329,16 @@ def test_an_open_or_recently_closed_message_never_ends_sooner(store: InboxStore)
 
 
 @pytest.mark.feature("inbox-closed-life")
+def test_a_message_its_sender_renewed_before_it_was_seven_days_old_never_ends_sooner(store: InboxStore) -> None:
+    item_id, hour = close(store), 3_600_000
+    given = now_ms() - 2 * hour
+    store.redis.hset(store.key("item", item_id), "updated_at", given - CLOSED_LIFE_S * 1000 + hour)
+    store.redis.pexpireat(store.key("item", item_id), given + CLOSED_LIFE_S * 1000)
+    counted = closed_life.run(store.redis, True, now_ms(), sooner=_given(given - hour, given + hour))
+    assert (counted[closed_life.MARKED], counted[closed_life.SOONER]) == (0, 0)
+
+
+@pytest.mark.feature("inbox-closed-life")
 @pytest.mark.parametrize(
     ("argv", "words"),
     [

@@ -5,7 +5,8 @@ rerun after a lost connection goes on where the first one stopped. Keys of two f
 made from them is missing: the scheduler hashes of a machine that never imported them, and the old execution rows of a
 swarm with no fencing document.
 
---given FROM TO --end-in SECONDS --apply ends the keys this command gave their 7 days in that time sooner, and no other.
+--given FROM TO --end-in SECONDS --apply ends sooner the keys this command gave their 7 days in that time and nothing
+read or wrote since, and no other.
 """
 
 import argparse
@@ -29,6 +30,7 @@ from scripts.swarm.store import (
 )
 
 PAGE = 5000
+USED_SLACK_S = 10
 IMPORTS, HASHES = "fencing-imports", "scheduler-hashes"
 SCHEDULER = rf"((?:{ROOT}(?::hive:([^:]+))?|[^:]+:inst-[^:]+):scheduler:[^:]+)"
 FAMILIES = {
@@ -73,16 +75,35 @@ def _give(redis: Any, keys: Sequence[str]) -> int:
         return sum(map(bool, pipe.execute()))
 
 
+def _used_s(redis: Any, keys: Sequence[str]) -> list[float]:
+    """The server's time in seconds when each key was last read or written; a missing key counts as used now."""
+    with redis.pipeline(transaction=False) as pipe:
+        for key in keys:
+            pipe.object("idletime", key)
+        pipe.time()
+        *idle, (now, _) = pipe.execute()
+    return [now - (quiet or 0) for quiet in idle]
+
+
 def _marked(redis: Any, keys: Sequence[str], sooner: Sooner) -> list[str]:
+    """The keys given their 7 days in the named time and neither read nor written since."""
     with redis.pipeline(transaction=False) as pipe:
         for key in keys:
             pipe.pexpiretime(key)
-        return [key for key, ends in zip(keys, pipe.execute(), strict=True) if sooner.holds(ends)]
+        given = [
+            (key, ends / 1000 - LIFE_S) for key, ends in zip(keys, pipe.execute(), strict=True) if sooner.holds(ends)
+        ]
+    used = _used_s(redis, [key for key, _ in given])
+    return [key for (key, at), last in zip(given, used, strict=True) if last <= at + USED_SLACK_S]
 
 
 def _end(redis: Any, keys: Sequence[str], sooner: Sooner) -> int:
-    with redis.pipeline(transaction=False) as pipe:
-        for key in keys:
+    """End the marked keys in one transaction, which a key that changes meanwhile stops with a WatchError."""
+    with redis.pipeline() as pipe:
+        pipe.watch(*keys)
+        picked = _marked(redis, keys, sooner)
+        pipe.multi()
+        for key in picked:
             pipe.expire(key, sooner.end_in_s, xx=True)
         return sum(map(bool, pipe.execute()))
 
@@ -131,7 +152,7 @@ def run(redis: Any, names: Sequence[str], apply: bool, sooner: Sooner | None = N
                 counts[name].expiring += sum(life >= 0 for life in lives)
                 if not apply:
                     counts[name].given += len(picked)
-                else:
+                elif picked:
                     counts[name].given += _end(redis, picked, sooner) if sooner else _give(redis, picked)
     return counts
 

@@ -49,7 +49,7 @@ def _read(
     cases = {
         item_id: (
             MARKED
-            if sooner and sooner.holds(ends) and _old(state, updated_at, now)
+            if sooner and sooner.holds(ends) and _old(state, updated_at, ends - CLOSED_LIFE_S * 1000)
             else _case(state, updated_at, life, now),
             address,
         )
