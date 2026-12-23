@@ -289,7 +289,7 @@ def _askable(
     if not placement.eligible(lane, waiting, holder):
         return False
     raw = os.environ.get(PUSHED_MINUTES, "")
-    limit = (int(raw) if raw.isdigit() else DEFAULT_PUSHED_MINUTES) * 60_000
+    limit = (int(raw) if raw.isdecimal() else DEFAULT_PUSHED_MINUTES) * 60_000
     if not limit or waiting.get("critical"):
         return True
     pushed_at = placement.pushed(rows[holder.task], holder)

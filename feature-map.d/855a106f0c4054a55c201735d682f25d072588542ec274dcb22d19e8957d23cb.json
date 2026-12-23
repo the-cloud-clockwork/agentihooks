@@ -8,7 +8,7 @@
     "tests/swarm/test_preempt.py::test_a_holder_with_pushed_work_is_spared_for_45_minutes_even_as_the_only_lower_one",
     "tests/swarm/test_preempt.py::test_the_next_lower_holder_is_asked_in_place_of_the_one_with_pushed_work",
     "tests/swarm/test_preempt.py::test_a_deferred_follow_up_with_pushed_work_is_spared",
-    "tests/swarm/test_preempt.py::test_a_focused_holder_is_asked_when_every_unfocused_one_has_pushed_work",
+    "tests/swarm/test_preempt.py::test_urgent_work_asks_a_focused_holder_when_every_unfocused_one_has_pushed_work",
     "tests/swarm/test_preempt.py::test_a_focused_holder_with_pushed_work_is_spared",
     "tests/swarm/test_preempt.py::test_an_outage_task_still_moves_a_holder_with_pushed_work",
     "tests/swarm/test_preempt.py::test_the_setting_moves_the_time_and_a_bad_value_keeps_the_default",

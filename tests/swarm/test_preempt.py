@@ -701,7 +701,7 @@ def test_a_deferred_follow_up_with_pushed_work_is_spared(store: RedisStore) -> N
 
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")
-def test_a_focused_holder_is_asked_when_every_unfocused_one_has_pushed_work(store: RedisStore) -> None:
+def test_urgent_work_asks_a_focused_holder_when_every_unfocused_one_has_pushed_work(store: RedisStore) -> None:
     focused = doc({"verb": "focus", "target": "tasks/t1"})
     assert asked(store, pushed_by("e2"), PUSHED_AT + 2, document=focused) == ["e1"]
     assert asks(store, "e2") == []
@@ -721,7 +721,7 @@ def test_an_outage_task_still_moves_a_holder_with_pushed_work(store: RedisStore)
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")
 @pytest.mark.parametrize(
-    ("setting", "minutes"), [("10", 10), ("0", 0), ("", 45), ("soon", 45), ("-5", 45), ("2.5", 45)]
+    ("setting", "minutes"), [("10", 10), ("0", 0), ("", 45), ("soon", 45), ("-5", 45), ("2.5", 45), ("²", 45)]
 )
 def test_the_setting_moves_the_time_and_a_bad_value_keeps_the_default(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, setting: str, minutes: int

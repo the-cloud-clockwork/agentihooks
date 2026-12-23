@@ -63,8 +63,7 @@ def ahead(origin: str, branch: str, window: int) -> bool:
 
 @lru_cache(maxsize=256)
 def commits_ahead(origin: str, branch: str, window: int) -> tuple[int, ...] | None:
-    """When each commit of the branch that dev lacks was written, in milliseconds: the author time, which a rebase
-    keeps. Empty with no origin or a branch not on it, None when GitHub gave no answer."""
+    """Author times in milliseconds, which a rebase keeps; None when GitHub gave no answer."""
     if not origin:
         return ()
     try:
