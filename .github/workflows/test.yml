@@ -2020,12 +2020,20 @@ jobs:
       # NOT `-m unit`: only 439 of 999 tests carry that marker, so 560 —
       # including every ownership-scope test guarding what uninstall and prune
       # are allowed to delete — never ran in CI at all.
+      - name: List the tests this change adds or edits
+        if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha || github.event.before || inputs.base }}
+          CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
+        run: python -m scripts.ci_changed_tests --base "$BASE" --out "$CI_CHANGED_TESTS"
+
       - name: Run tests
         id: tests
         if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
         timeout-minutes: 16
         env:
           CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+          CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs', github.workspace) || '-p no:pytest_cov' }}
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
@@ -2347,7 +2355,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 2
 
       - name: Start the pinned nats server download
         id: nats-download
@@ -2517,10 +2525,17 @@ jobs:
             echo "reused=$GITHUB_WORKSPACE/reused.json" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: List the tests this change adds or edits
+        env:
+          BASE: HEAD^1
+          CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
+        run: python -m scripts.ci_changed_tests --base "$BASE" --out "$CI_CHANGED_TESTS"
+
       - name: Run the selected tests
         id: tests
         timeout-minutes: 16
         env:
+          CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini -p tests.browser_coverage', github.workspace) || '-p no:pytest_cov' }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ matrix.python-version == '3.12' && format('{0}/.playwright', github.workspace) || '' }}

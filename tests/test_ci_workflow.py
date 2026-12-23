@@ -1841,7 +1841,7 @@ def test_selected_legs_size_workers_by_the_container_cpu_quota():
 def test_selected_legs_check_out_only_the_graded_commit_and_fetch_dev_on_every_leg() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
     checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout")]
-    assert [checkout["with"] for checkout in checkouts] == [{"ref": "${{ github.sha }}", "fetch-depth": 1}]
+    assert [checkout["with"] for checkout in checkouts] == [{"ref": "${{ github.sha }}", "fetch-depth": 2}]
     fetch = _selected_step("Fetch the protected grader's dev head")
     assert "if" not in fetch
     names = [step.get("name") for step in steps]

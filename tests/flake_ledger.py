@@ -123,14 +123,14 @@ class FlakeLedger:
         self.workers_down += bool(error)
 
     @pytest.hookimpl(trylast=True)
-    def pytest_handlecrashitem(self, crashitem, report, sched):
+    def pytest_handlecrashitem(self, crashitem: str, report: pytest.TestReport, sched: LoadScopeScheduling) -> None:
         # A scope scheduler puts the crashed test back in its queue but refuses
         # pytest-rerunfailures' mark_test_pending, so the report stays failed.
         # Past xdist's restart limit the shard stops, so the crash must stay failed.
         self.crashes[crashitem] = self.crashes.get(crashitem, 0) + 1
         self.crashing.add(crashitem)
         restarts = get_default_max_worker_restart(sched.config)
-        retry = self.crashes[crashitem] == 1 and sched.config.getoption("reruns", 0)
+        retry = self.crashes[crashitem] == 1 and sched.config.failures_db.get_test_reruns(crashitem)
         stopping = restarts is not None and self.workers_down > restarts
         if report.failed and retry and not stopping and isinstance(sched, LoadScopeScheduling):
             report.outcome = "rerun"
@@ -198,3 +198,14 @@ def pytest_configure(config):
     path = os.environ.get("CI_FLAKES")
     if path and not hasattr(config, "workerinput"):
         config.pluginmanager.register(FlakeLedger(Path(path)), "flake-ledger")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    path = os.environ.get("CI_CHANGED_TESTS")
+    if not path:
+        return
+    changed = set(json.loads(Path(path).read_text()))
+    for item in items:
+        if item.nodeid.split("[", 1)[0].split("@", 1)[0] in changed:
+            item.add_marker(pytest.mark.flaky(reruns=0), append=False)

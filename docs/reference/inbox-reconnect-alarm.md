@@ -47,8 +47,9 @@ In attempt 2 the same reconnect case took 3.6 seconds and every test passed.
 
 CI runs the unit suite with `--dist loadgroup` and `--reruns 2`. Under
 `loadgroup`, every module that carries `pytest.mark.xdist_group("mcp-sdk")` runs
-on the same pytest worker, and `--reruns 2` retries a failed test up to twice on
-that worker:
+on the same pytest worker, and `--reruns 2` retries an untouched failed test up
+to twice on that worker. Tests added or edited by the change run once, as
+listed by the workflow in `CI_CHANGED_TESTS`:
 
 | Module | Why it is in the group |
 |---|---|

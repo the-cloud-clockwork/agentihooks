@@ -330,12 +330,15 @@ class _Recorder:
         self.events.append(("recorded", crashitem))
 
 
-def test_a_crashed_test_reaches_another_worker_only_after_its_crash_is_recorded(tmp_path):
+def test_a_crashed_test_reaches_another_worker_only_after_its_crash_is_recorded(tmp_path: Path) -> None:
     crashing, sibling = "test_probes.py::test_crashes_always", "test_probes.py::test_sibling"
     events = []
     crashed, alive = _Worker(events), _Worker(events)
     sched = RefillingLoadGroupScheduling.__new__(RefillingLoadGroupScheduling)
-    sched.config = SimpleNamespace(option=SimpleNamespace(maxworkerrestart="2"), getoption={"reruns": 2}.get)
+    sched.config = SimpleNamespace(
+        option=SimpleNamespace(maxworkerrestart="2"),
+        failures_db=SimpleNamespace(get_test_reruns=lambda test: 2),
+    )
     sched.log = lambda *args: None
     sched.workqueue = OrderedDict()
     sched.registered_collections = {crashed: [crashing, sibling], alive: [crashing, sibling]}
@@ -352,12 +355,15 @@ def test_a_crashed_test_reaches_another_worker_only_after_its_crash_is_recorded(
     assert report.outcome == "rerun"
 
 
-def test_a_crashed_test_skips_a_replacement_worker_that_has_not_collected(tmp_path):
+def test_a_crashed_test_skips_a_replacement_worker_that_has_not_collected(tmp_path: Path) -> None:
     crashing, sibling = "test_probes.py::test_crashes_always", "test_probes.py::test_sibling"
     events = []
     crashed, alive, joining = _Worker(events), _Worker(events), _Worker(events)
     sched = RefillingLoadGroupScheduling.__new__(RefillingLoadGroupScheduling)
-    sched.config = SimpleNamespace(option=SimpleNamespace(maxworkerrestart="2"), getoption={"reruns": 2}.get)
+    sched.config = SimpleNamespace(
+        option=SimpleNamespace(maxworkerrestart="2"),
+        failures_db=SimpleNamespace(get_test_reruns=lambda test: 2),
+    )
     sched.log = lambda *args: None
     sched.workqueue = OrderedDict()
     sched.registered_collections = {crashed: [crashing, sibling], alive: [crashing, sibling]}
