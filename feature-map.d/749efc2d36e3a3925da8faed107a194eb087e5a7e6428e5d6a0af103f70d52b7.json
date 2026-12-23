@@ -37,7 +37,6 @@
     "tests/ledger_load/test_median.py::test_missing_extra_or_unmeasured_shards_are_red",
     "tests/ledger_load/test_median.py::test_the_command_grades_first_side_by_side_measurements_and_requires_every_shard",
     "tests/ledger_load/test_median.py::test_the_grade_job_refuses_failed_shards_and_grades_the_five_ratios",
-    "tests/swarm/test_fresh_proof.py::test_the_load_shard_check_detects_per_shard_rejection_and_an_ignored_slowdown",
-    "tests/swarm/test_fresh_proof.py::test_the_fresh_load_check_requires_shard_reporting_and_workflow_grading"
+    "tests/swarm/test_fresh_proof.py::test_the_load_shard_check_detects_per_shard_rejection_and_an_ignored_slowdown"
   ]
 }

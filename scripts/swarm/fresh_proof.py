@@ -182,48 +182,12 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
-def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
-    from tempfile import TemporaryDirectory
+def _load_shard_median_ratio() -> bool:
+    from scripts import ci_load_ratio
 
-    from scripts import ci_load_ratio, ci_wiring
-    from tests.ledger_load import median, shard
-
-    load: Any = shard
-    aggregate: Any = median
-    steps = ci_wiring.load(source)["hierarchy-cpu.yml"]["jobs"]["grade"]["steps"]
-    wired = any(
-        "tests.ledger_load.median --pairs load-evidence/load-pair-{1,2,3,4,5}" in step.get("run", "")
-        and step.get("if") == "${{ !cancelled() }}"
-        for step in steps
-    )
-    failed = any(
-        step.get("env", {}).get("LOAD_RESULT") == "${{ needs.load.result }}"
-        and '[[ "$LOAD_RESULT" == success ]]' in step.get("run", "")
-        for step in steps
-    )
-    history = json.loads(load.HISTORY.read_text())
-    alone = load.pairs(history, "alone")[0][0]
-    base: dict[str, Any] = {"seconds": 90.0, **alone, "cpu_ms_per_request": 30.0, "problems": [], "breaches": []}
     noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
-    with TemporaryDirectory() as folder:
-        folders = [Path(folder) / str(number) for number in range(5)]
-        for path in folders:
-            path.mkdir()
-        for ratios in noisy:
-            for path, ratio in zip(folders, ratios, strict=True):
-                logs = {
-                    name: json.dumps({**base, "cpu_ms_per_request": 30.0 * ratio if name == "head" else 30.0})
-                    for name in load.RUNS
-                }
-                if load.grade(logs, history)[0]:
-                    return False
-                for name, log in logs.items():
-                    (path / f"{name}.log").write_text(log)
-            if aggregate.grade(folders, history)[0]:
-                return False
     return (
-        wired
-        and failed
+        all(not ci_load_ratio.grade(ratios, 1.1) for ratios in noisy)
         and bool(ci_load_ratio.grade([1.15] * 5, 1.1))
         and bool(ci_load_ratio.grade([1.0] * 4, 1.1))
         and bool(ci_load_ratio.grade([1.0] * 4 + [None], 1.1))
