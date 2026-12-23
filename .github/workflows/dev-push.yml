@@ -141,7 +141,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -e 'all(to_entries[]; .value.result == "success" or (.key == "tests" and .value.result == "skipped"))
-            and (.tests.result == "success" or .select.outputs.scope != "selected")' <<< "$NEEDS"
+            and (.tests.result == "success" or .select.outputs.scope == "none")' <<< "$NEEDS"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}

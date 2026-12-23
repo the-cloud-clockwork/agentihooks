@@ -48,15 +48,10 @@ runs:
           if [[ -f "$file" ]]; then durations+=("$file"); fi
         done
         set -o pipefail
-        python -m scripts.ci_select --base "$BASE" --head "$GITHUB_SHA" --event pull_request --legs 20 --durations "${durations[@]}" | tee "$RUNNER_TEMP/selection.txt"
+        python -m scripts.ci_select --base "$BASE" --head "$GITHUB_SHA" --event pull_request --short --legs 20 --durations "${durations[@]}" | tee "$RUNNER_TEMP/selection.txt"
     - name: Hand each leg its test paths
       id: matrix
-      env:
-        SCOPE: ${{ steps.select.outputs.scope }}
       shell: bash -e {0}
       run: |
-        if [[ "$SCOPE" == full ]]; then
-          echo "::notice title=Whole suite left to the gate::This change reaches every test, so the gate run grades it and this run selects none."
-        fi
         matrix="$(sed -n 's/^files_\([0-9]*\)=\(.*\)$/\1 \2/p' "$RUNNER_TEMP/selection.txt" | jq -Rcn '{include: [inputs | capture("^(?<leg>[0-9]+) (?<paths>.*)$") | .leg |= tonumber]}')"
         echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
