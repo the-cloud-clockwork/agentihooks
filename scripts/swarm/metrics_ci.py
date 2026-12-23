@@ -49,7 +49,7 @@ def metered(runs: list[dict]) -> list[dict]:
     queue_and_promotion = [
         r
         for r in runs
-        if (r["event"] == "merge_group" or (r["event"] == "push" and r["head_branch"] == "dev"))
+        if (r["event"] == "merge_group" or (r["event"] in ("push", "workflow_dispatch") and r["head_branch"] == "dev"))
         and r["status"] == "completed"
         and r["conclusion"] in ci_speed.FINISHED
     ]

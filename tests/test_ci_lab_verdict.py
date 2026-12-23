@@ -91,9 +91,16 @@ def test_only_true_switches_the_lab_off(tmp_path: Path, value: str) -> None:
     }
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "pull_request_target", ""])
-def test_authority_is_published_only_on_pull_requests_and_merge_groups(tmp_path: Path, event: str) -> None:
+@pytest.mark.parametrize("event", ["push", "pull_request_target", ""])
+def test_authority_is_published_only_on_pull_requests_merge_groups_and_the_gate(tmp_path: Path, event: str) -> None:
     assert verdict.authority(tree(tmp_path, ["lint"], queue=["unit"]), event, {}) == {}
+
+
+@pytest.mark.feature("lab-verdict-joins-the-gate")
+def test_the_gate_run_of_dev_reads_the_pull_request_gates_and_none_while_the_lab_is_off(tmp_path: Path) -> None:
+    grader = tree(tmp_path, ["lint"], queue=["unit"])
+    assert verdict.authority(grader, "workflow_dispatch", {}) == {"authoritative": '{"lint": true}'}
+    assert verdict.authority(grader, "workflow_dispatch", {"AGENTIHOOKS_LAB_OFF": "true"}) == {"authoritative": "{}"}
 
 
 def test_merge_group_authority_publishes_the_base_queue_gates(tmp_path: Path) -> None:
@@ -443,11 +450,16 @@ def jobs() -> dict[str, Any]:
 
 def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     job = jobs()["lab-verdict"]
-    assert job["if"] == "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+    assert job["if"] == (
+        "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+        " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+    )
     assert "needs" not in job
     assert job["permissions"] == {"contents": "read"}
     [checkout, *_] = job["steps"]
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
+    assert checkout["with"]["ref"] == (
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}"
+    )
     assert checkout["with"]["persist-credentials"] is False
     graded = [step for step in job["steps"] if step.get("id") in ("authority", "verdict")]
     assert [step["id"] for step in graded] == ["authority", "verdict"]
@@ -458,7 +470,9 @@ def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     }
     assert 'ci_lab_verdict authority . "$EVENT"\n' in graded[0]["run"]
     assert graded[1]["run"].endswith('verdict . "$AUTHORITATIVE" "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"')
-    assert graded[1]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+    assert graded[1]["env"]["HEAD"] == (
+        "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}"
+    )
     token = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert {key for key in token["with"] if key.startswith("permission-")} == {"permission-checks"}
     assert token["with"]["permission-checks"] == "read"
@@ -477,4 +491,4 @@ def test_the_job_publishes_a_result_for_every_declared_lab_gate() -> None:
 def test_gate_required_grades_the_lab_verdict() -> None:
     gate = jobs()["gate-required"]
     assert "lab-verdict" in gate["needs"]
-    assert ci_reuse.QUEUE_LAB_VERDICT in gate["steps"][0]["run"]
+    assert ci_reuse.GATE_LAB_VERDICT in gate["steps"][0]["run"]

@@ -199,9 +199,9 @@ def refresh(
         redis.set(seen, now_ms, ex=SEEN_TTL_S)
     if metrics_outbox.settings(environ) is not None:
         try:
-            listed = listed + ci_speed.read_runs(config.repo, since_s, event="push")
+            listed = listed + ci_speed.read_runs(config.repo, since_s, event="workflow_dispatch")
         except READ_ERRORS as exc:
-            _skipped("reading dev push Tests runs", exc)
+            _skipped("reading dev gate Tests runs", exc)
         try:
             listed = listed + ci_speed.read_runs(config.repo, since_s, event="merge_group")
         except READ_ERRORS as exc:

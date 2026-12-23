@@ -336,7 +336,7 @@ def test_the_manifest_job_builds_and_uploads_it_beside_sonar_and_nothing_caches_
     job = _job("dep-manifest")
     assert set(job["needs"]) == {"unit", "select", "admission"}
     assert "sonar" not in job["needs"]
-    assert "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')" in job["if"]
+    assert "github.event_name == 'workflow_dispatch'" in job["if"]
     steps = [step.get("name") for step in job["steps"]]
     assert (
         steps.index("Install coverage")

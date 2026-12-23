@@ -52,7 +52,7 @@ def _github(
     fillers: Mapping[int, int] | None = None,
     copied: Mapping[int, str] | None = None,
 ) -> None:
-    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=10"
+    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&status=completed&per_page=10"
 
     def api(endpoint: str) -> bytes:
         if endpoint.startswith(listing):
@@ -364,6 +364,13 @@ def test_every_interpreter_leg_ignores_dev_runs_that_finished_after_its_run_star
 def test_runs_that_are_not_dev_pushes_of_the_tests_workflow_are_no_record(monkeypatch, field, value):
     _github(monkeypatch, [_run(1, **{field: value})], manifests={1: _manifest(1)})
     assert ci_test_plan.find_record(REPOSITORY, LATER) is None
+
+
+def test_a_gate_run_on_dev_is_a_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    _github(monkeypatch, [_run(1, event="workflow_dispatch")], manifests={1: _manifest(1)})
+    found = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert found is not None
+    assert found[0]["id"] == 1
 
 
 def test_a_manifest_for_another_commit_is_skipped_for_an_older_record(monkeypatch, capsys):

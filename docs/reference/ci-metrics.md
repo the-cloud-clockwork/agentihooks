@@ -233,7 +233,7 @@ The definitions are those of the 4 November CI at agent scale report.
 |---------|------------|
 | Runner minutes | Summed run time of every job that was not skipped, each job counted once by its id, re-run attempts included |
 | Estimated minutes | A workflow's runs whose jobs were not read count at the minutes per run of its read runs |
-| Tier | `pull request` (pull request and pull request target events), `queue` (merge group), `promotion` (push to dev), `branch push` (push to any other branch), or the event name |
+| Tier | `pull request` (pull request and pull request target events), `queue` (merge group), `promotion` (`workflow_dispatch` on `dev`, the gate), `dev push` (push to `dev`), `branch push` (push to any other branch), or the event name |
 | Per merged pull request | Estimated minutes over the pull requests merged into dev in the window |
 | Cancelled share | Cancelled runs over all runs; cancelled minutes are the runner minutes of cancelled runs. Rows store the counts and minutes, and the share is their ratio |
 | Lead time | From the first CI run on the pull request's branch to its merge, over the branch's whole run history. The report read only its 48 hour pull and dropped a branch whose first run was the pull's first |

@@ -1010,9 +1010,9 @@ def test_tests_workflow_scans_pull_requests_into_dev_and_admitted_dispatches_onl
     for clause in (
         "(github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')",
         "github.event_name != 'merge_group'",
-        "github.event_name != 'push'",
     ):
         assert clause in job["if"]
+    assert "push" not in tests[True]
 
 
 def test_proofs_workflow_scans_only_on_the_semgrep_proof_against_its_base():

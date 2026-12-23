@@ -31,10 +31,14 @@ def named(workflow, name):
     return step
 
 
-def test_dispatch_and_dev_pushes_trigger_it(workflow):
+def test_dispatch_and_releases_trigger_it_and_the_short_run_publishes_dev(workflow: dict[Any, Any]) -> None:
     triggers = workflow[True]
 
-    assert triggers["push"]["branches"] == ["dev"]
+    assert "push" not in triggers
+    assert triggers["release"] == {"types": ["published"]}
+    push = yaml.safe_load((ROOT / ".github/workflows/dev-push.yml").read_text())
+    assert push[True] == {"push": {"branches": ["dev"]}}
+    assert '"swarm-node-image/image"' in push["jobs"]["worker-image"]["with"]["command"]
     assert triggers["workflow_dispatch"]["inputs"]["publish"]["type"] == "boolean"
     assert "pull_request" not in triggers
 

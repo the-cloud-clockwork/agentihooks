@@ -1348,7 +1348,7 @@ def _wide_results(index, count):
     durations = dict.fromkeys(tests, 0.25)
     return [
         {
-            "dependencies": dict.fromkeys(tests, paths),
+            "reads": dict.fromkeys(tests, paths),
             "status": 0,
             "cpu": 0.5,
             "tests": {"f": tests},

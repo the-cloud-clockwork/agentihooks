@@ -94,10 +94,10 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
     assert admission["if"] == "github.event_name == 'workflow_dispatch'"
     step = admission["steps"][0]
     assert step["name"] == "Require explicit gate plant intent for a full Tests dispatch"
-    assert step["env"] == {"GATE_PLANT": "${{ inputs.gate_plant }}"}
+    assert step["env"] == {"GATE_PLANT": "${{ inputs.gate_plant }}", "GATE_BASE": "${{ inputs.base }}"}
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env=dict(os.environ, GATE_PLANT=gate_plant),
+        env=dict(os.environ, GATE_PLANT=gate_plant, GATE_BASE="origin/dev", GITHUB_REF="refs/heads/topic"),
         capture_output=True,
         text=True,
     )
@@ -940,13 +940,13 @@ def test_the_base_grader_and_the_hold_grade_the_commit_the_lookup_restored() -> 
         assert _step("coverage-ratchet", name)["env"]["BASE"] == graded
 
 
-def test_coverage_ratchet_grades_a_batched_dev_push_against_the_previous_tip(tmp_path):
+def test_coverage_ratchet_grades_the_gate_against_its_dispatched_base(tmp_path: Path) -> None:
     base = next(
         step
         for step in _workflow()["jobs"]["coverage-ratchet"]["steps"]
         if step.get("name") == "Resolve the measured base tree"
     )
-    assert base["env"]["PUSH_BEFORE"] == "${{ github.event_name == 'push' && github.event.before || '' }}"
+    assert base["env"]["DISPATCHED_BASE"] == "${{ needs.select.outputs.base }}"
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "init", "-q"], check=True)
     tips = []
@@ -954,7 +954,7 @@ def test_coverage_ratchet_grades_a_batched_dev_push_against_the_previous_tip(tmp
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "c"], check=True)
         tips.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
     output = tmp_path / "output"
-    env = dict(os.environ, PUSH_BEFORE=tips[0], QUEUE_BASE="", DISPATCHED_BASE="", GITHUB_OUTPUT=str(output))
+    env = dict(os.environ, QUEUE_BASE="", DISPATCHED_BASE=tips[0], GITHUB_OUTPUT=str(output))
     subprocess.run(["bash", "-e", "-c", base["run"]], cwd=tmp_path, env=env, check=True)
     assert f"commit={tips[0]}" in output.read_text().splitlines()
 

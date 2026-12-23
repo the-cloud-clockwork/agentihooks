@@ -1,0 +1,12 @@
+{
+  "id": "dev-push-runs-the-short-set",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "A push to dev runs lint, the tree type gate, the tick pattern tree, docs and the tests its change selects, never the full suite, and no push waits for the run of another.",
+  "seam": ".github/workflows/dev-push.yml and the events of test.yml",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_no_push_waits_for_or_cancels_the_run_of_another",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor"
+  ]
+}

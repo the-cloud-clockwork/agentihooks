@@ -149,7 +149,9 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
     job = workflow["jobs"]["flake-budget"]
     assert job["needs"] == ["unit"]
-    assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
+    assert (
+        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    )
     assert job["permissions"] == {"contents": "read"}
     assert "flake-budget" not in workflow["jobs"]["gate-required"]["needs"]
     assert ci_budget.BUDGETS["flake-budget"] == 120

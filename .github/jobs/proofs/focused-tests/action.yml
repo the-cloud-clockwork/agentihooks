@@ -132,7 +132,7 @@ runs:
         exit "$status"
     - name: Retain nested proof reports
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/retry-upload
       with:
         name: ${{ fromJSON(inputs.context).leg && format('proof-reports-leg-{0}-attempt-{1}', fromJSON(inputs.context).leg, github.run_attempt) || 'proof-reports' }}
         path: ${{ runner.temp }}/proof-reports
@@ -140,7 +140,7 @@ runs:
         retention-days: 7
     - name: Retain focused browser screenshots
       if: always() && fromJSON(inputs.context).browser
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/retry-upload
       with:
         name: ${{ fromJSON(inputs.context).leg && format('focused-browser-screenshots-leg-{0}', fromJSON(inputs.context).leg) || 'focused-browser-screenshots' }}
         path: test-results/*.png

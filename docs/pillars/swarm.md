@@ -2923,7 +2923,7 @@ read JSON quoted keys and added the checked worktree to readiness refusals.
 
 ## Promotion fixer intake
 
-The tick runs the promotion watch for every swarm, each pass. The watch reads the newest finished push run of Tests on
+The tick runs the promotion watch for every swarm, each pass. The watch reads the newest finished gate run of Tests on
 `dev`. For a red run it files one urgent `ci` task per failed job with a new cause. When it files, or no promotion
 alert is live, it raises a promotion alert on the ledger, and it sends the master an inbox item for the new tasks. The
 tasks are named `promo-<run id>-<n>`. For a later green run whose `promote` job concluded success it closes
@@ -2998,9 +2998,9 @@ Every promotion task the watch files maps its id to its cause in the swarm's pro
 in every former owner's ledger. A cause counts as held while its record entry survives and its task is not done in that
 ledger. A failed job whose cause is held files no task, so a fixer already at work is not filed twice.
 
-A green dev push run clears that hold. For the owner and for each former owner, the watch:
+A green dev gate run clears that hold. For the owner and for each former owner, the watch:
 
-1. Closes every promotion task that is `open` or `blocked`, with the comment `A later dev push run of Tests passed, so
+1. Closes every promotion task that is `open` or `blocked`, with the comment `A later dev gate run of Tests passed, so
    the swarm closed this promotion task.`, and clears the live promotion alerts.
 2. Removes from the promotion jobs record every task id that is not `claimed` or `pr` in the ledger as the watch read
    it at the start of the pass.
@@ -3033,7 +3033,7 @@ hand.
 
 #### Checking a silent red run
 
-When a red dev push run files no fixer while its alert is open, compare the held causes with the task states:
+When a red dev gate run files no fixer while its alert is open, compare the held causes with the task states:
 
 ```bash
 SLUG="<swarm id>"
@@ -3048,9 +3048,9 @@ Run both for the owner and for every swarm in the owner record's `swarm:<id>` fi
 | Symptom | Cause | Action |
 |---|---|---|
 | A red run filed nothing, and its job's cause is held by a `claimed` or `pr` task | Expected. The fixer is at work | Let its holder finish it; the next red pass after it is done files again |
-| A red run filed nothing, and its job's cause is held by an `open` or `blocked` task | No green dev push run has been handled since the task was filed or left `claimed` or `pr` | Expected. Work the task, or wait for a green run, which releases the hold |
+| A red run filed nothing, and its job's cause is held by an `open` or `blocked` task | No green dev gate run has been handled since the task was filed or left `claimed` or `pr` | Expected. Work the task, or wait for a green run, which releases the hold |
 | A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or it was reported superseded | Read `seen` in the owner record and the tick journal line for the run |
-| A held entry belongs to a `blocked` task after a green run | The task was `claimed` or in `pr` when that green run read the ledger, and was blocked later | The next green dev push run releases it |
+| A held entry belongs to a `blocked` task after a green run | The task was `claimed` or in `pr` when that green run read the ledger, and was blocked later | The next green dev gate run releases it |
 
 #### Delivery evidence
 
@@ -3120,7 +3120,7 @@ its own cause. The watch then files as for any red run:
 For a run whose two unit jobs both failed on download resolution and cancellation, the alert reads:
 
 ```text
-Dev promotion is red: push run 900 at commit <sha> failed in infrastructure outage: the jobs unit (3.11, 1),
+Dev promotion is red: gate run 900 at commit <sha> failed in infrastructure outage: the jobs unit (3.11, 1),
 unit (3.11, 2) failed on CI infrastructure, so no code change is due (Failed to resolve action download info; The
 operation was canceled). https://github.com/<owner>/<repo>/actions/runs/900
 ```
@@ -3211,7 +3211,7 @@ Changes to consumer names or failure wording require a matching code change and 
 
 An outage holds no cause in `promotion:jobs`, because it files no task. While a promotion alert is live, a later red
 run with only an outage stays quiet; a later red run with a new code cause files its fixer and replaces the alert,
-naming both. The next green dev push run whose promote job succeeded clears the alert. An outage task filed before
+naming both. The next green dev gate run whose promote job succeeded clears the alert. An outage task filed before
 this change stays open until that green run closes it like any other promotion task.
 
 #### Checking a run
@@ -3239,7 +3239,7 @@ agentihooks ledger --slug "<id>" show | jq -r --arg run "promo-$RUN-" \
 |---|---|---|
 | An outage run filed one fixer per job | No failed job carried a sign above, for example a new runner or server error text | Read the job annotations. A new infrastructure error needs a code change to `OUTAGE_SIGNS` with a test |
 | A real failure was folded into the outage | Its annotations contain a sign, for example a test that prints `The operation was canceled` | Read the cause in the alert. Fix the test output, or file the fixer by hand |
-| A red run with an outage filed no task | Infrastructure outages file no task | Expected. The alert names the outage and a green dev push run clears it |
+| A red run with an outage filed no task | Infrastructure outages file no task | Expected. The alert names the outage and a green dev gate run clears it |
 | A skipped `Run tests` step still got a fixer | Another step of the job failed first | Expected. The failed step is the cause |
 | `sonar`, `shard-check` or another consumer got a fixer beside a lost unit shard | Its annotations carry no missing shard sign, or the lost job's name is not exactly `unit` before ` (` | Read its annotations. A real error stays a fixer; a reworded missing input message needs a matching change to `MISSING_SHARD_SIGNS` with a test |
 | `refresh-durations` got a fixer in an outage run | Its line has no `kept no samples from durations-`, so it failed on its own cause | Read its annotation and fix that cause |
@@ -3293,7 +3293,7 @@ redis-cli TTL "$P:swarm:promotion-owner:$ID:lock"   # -2 when no pass holds the 
 | `owner` | The swarm that files and closes promotion fixer tasks for the repository |
 | `previous` | The owner before the last election; empty after the first one |
 | `swarm:<id>` | One field per swarm that has ever owned intake; former owners' ledgers are read for held causes and closed on green |
-| `seen` | The newest dev push run any owner has handled |
+| `seen` | The newest dev gate run any owner has handled |
 
 An owner that is a Doctor while its watched swarm also runs took intake while the watched swarm was not running, and
 keeps it until it leaves the running state. Its ledger holds the repository's promotion fixer tasks meanwhile.

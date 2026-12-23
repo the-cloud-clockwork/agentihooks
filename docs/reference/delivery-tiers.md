@@ -39,8 +39,8 @@ A long lab wait is back pressure, never a red. Each tick pass reads the lab's ca
 
 ## Hierarchy CPU proof at promotion
 
-The Tests workflow calls `Hierarchy CPU proof` as `hierarchy-cpu` on a push to
-`dev`. It compares hierarchy request CPU and response identity and runs paired
+The Tests workflow calls `Hierarchy CPU proof` as `hierarchy-cpu` on the gate's
+dispatched run on `dev`. It compares hierarchy request CPU and response identity and runs paired
 ledger load measurements. A hierarchy cost regression therefore receives a
 grade before that head can reach `main`. The
 [hierarchy grading reference](ledger-load-gate.md#hierarchy-cpu-grading) explains
@@ -50,9 +50,8 @@ separate load comparison.
 
 | Event | Hierarchy proof | Effect |
 |---|---|---|
-| Push to `dev` admitted by promotion concurrency | Called by Tests | `promote` requires `hierarchy-cpu` to succeed |
+| Gate run (`workflow_dispatch` admitted on `dev`) | Called by Tests | `promote` requires `hierarchy-cpu` to succeed |
 | Pull request or merge group | Skipped | Never holds entry to the queue or merging into `dev` |
-| Manual dispatch of Tests | Skipped | Dispatch `Hierarchy CPU proof` itself for an investigation |
 | Manual dispatch of `Hierarchy CPU proof` | Runs on the selected ref | Evidence only; this workflow does not promote |
 
 `hierarchy-cpu` is a direct need of `promote`, with an explicit
@@ -63,8 +62,8 @@ its last promoted tree while ordinary pull requests keep merging into `dev`.
 
 ## Tick scale gate at promotion
 
-The Tests workflow runs the `tick-scale` job on a push to `dev`, and
-`promotion-ready` and `promote` require it to succeed. The job runs the
+The Tests workflow runs the `tick-scale` job on the gate's dispatched run on
+`dev`, and `promotion-ready` and `promote` require it to succeed. The job runs the
 `.github/actions/tick-scale` composite action. The action seeds a real Redis
 store at production size: 20 thousand archived executions, 2 thousand freeze
 records, a ledger view of 6 thousand tasks and 30 live Kubernetes executions
@@ -78,11 +77,11 @@ few rows, so they cannot catch a step whose cost grows with stored data.
 
 ### Scheduling and runner isolation
 
-Tests puts every dev push in one of three promotion lanes,
-`promotion-dev-a`, `-b` or `-c`, picked by the last digit of the run id, with
+Tests puts every gate run in the single `promotion-dev` concurrency group, with
 `queue: single` and `cancel-in-progress: false`. A running run always finishes;
-a newer push replaces only the pending run of its lane. At most three dev push
-runs compete for runners, and a red run holds only its own lane. The
+a newer gate run replaces only the pending one, always keeping the newest
+head. At most one gate run waits behind the running one, and a red run holds
+only that pending slot. The
 promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
 older run cannot overwrite a newer `main`. A running proof is not cancelled
@@ -109,7 +108,7 @@ The promotion call has no operator setting to enable. Its workflow wiring is:
 {% raw %}
 ```yaml
 hierarchy-cpu:
-  if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+  if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
   uses: ./.github/workflows/hierarchy-cpu.yml
 ```
 {% endraw %}
@@ -120,11 +119,11 @@ The reusable proof accepts one optional string input, `base`, for both
 | Input | Hierarchy comparison base | Paired load comparison base |
 |---|---|---|
 | Explicit `base` revision | That revision | That revision |
-| Empty on a dev push | `github.event.before`, the previous dev head | Pinned revision `726353637ab44da81bdbd374ec393db275856e22` |
 | Empty on a standalone dispatch | Merge base of HEAD and `origin/dev` | The same pinned revision |
 
-The hierarchy base on a push is the previous pushed head, which can differ
-from the last head promotion actually graded when an earlier push run failed.
+The gate always dispatches Tests with an explicit `base`, the `Graded dev
+revision` named in `main`'s newest commit message, which can differ from the
+last head promotion actually graded when an earlier gate run failed.
 To compare a branch normally, or to measure identical code on both sides:
 
 ```bash
@@ -136,16 +135,16 @@ gh workflow run hierarchy-cpu.yml -R "$R" --ref "$BRANCH" -f base="$HEAD_SHA"
 ```
 
 Run the workload in CI. A standalone green result supplies investigation
-evidence; the dev push's own successful proof remains the promotion requirement.
+evidence; the gate run's own successful proof remains the promotion requirement.
 Changing runner labels, the promotion condition or grading margins requires a
 reviewed workflow change. Current margins and same code records are documented
 under [hierarchy grading](ledger-load-gate.md#current-behavior).
 
-Inspect the latest completed dev push, including jobs beyond the first page:
+Inspect the latest completed gate run, including jobs beyond the first page:
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=push&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
+RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
 gh api --paginate "$R/actions/runs/$RUN/jobs?per_page=100" \
   --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or startswith("promote /")) | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
 ```
@@ -184,51 +183,50 @@ completed before and after timing comparison or a ten minute runtime guarantee.
 | `Gate — Required` is green but `promote` is skipped | Read `hierarchy-cpu / grade` and all other promotion dependencies. The hierarchy proof must succeed independently of the gate |
 | A hierarchy pair or load pair fails before grading | Read the failing job's Redis readiness, dependency installation and probe logs; setup failure is not a measured CPU regression |
 | `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and push the fix straight to `dev` |
-| A dev push has no proof jobs | Check whether it was replaced while pending in its `promotion-dev-<lane>` group; inspect the newest run in that lane. A pull request, merge group or Tests dispatch skips the proof by design |
+| A gate run has no proof jobs | Check whether it was replaced while pending in the `promotion-dev` group; inspect the newest run there. A pull request, merge group or a Tests dispatch off `dev` skips the proof by design |
 | Proof jobs queue while merge queue jobs run | Compare the returned labels and runner times. Batch jobs do not request queue runners; investigate the named pool's capacity before attributing the wait |
 
 A red promotion receives a fixer task under the [delivery tiers rule](#rules).
 It holds release promotion only; repeatedly rerunning a measured regression
 until it passes does not repair it.
 
-## Checks a dev push skips
+## Checks each event runs
 
-`lint`, `lint-actions` and `semgrep` pass on the pull request head, and `test-count` and `collect` pass on the pull request head and again on the merged tree in the merge group. Written when every change reached `dev` through a pull request, their job `if` in `.github/workflows/test.yml` carries `github.event_name != 'push'`, so the push run skips them; a direct push meets lint, format and size in the prepush check instead. `Gate — Required` checks each event's set:
+`lint`, `lint-actions` and `semgrep` pass on the pull request head, and `test-count` and `collect` pass on the pull request head and again on the merged tree in the merge group. Their job `if` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. A push to `dev` no longer dispatches the Tests workflow at all; the gate's dispatched run on `dev` grades the same jobs a pull request does, lint, lint-actions and semgrep included, once `admission` succeeds. `Gate — Required` checks each event's set:
 
 - **Pull request:** `lint`, `lint-actions`, `semgrep`, `test-count` and `collect` must succeed.
 - **Merge group:** `test-count` and `collect` must succeed; `lint`, `lint-actions` and `semgrep` must be skipped, like every job outside the queue set.
-- **Dispatched run:** all five must succeed; a skip fails with `Every required gate must succeed.`
-- **Push:** a skipped `lint`, `lint-actions`, `semgrep`, `test-count` or `collect` passes.
+- **Dispatched run (the gate, or any other admitted `workflow_dispatch`):** all five must succeed; a skip fails with `Every required gate must succeed.`
 
-| Job | `pull_request` | `merge_group` | `push` to `dev` |
+| Job | `pull_request` | `merge_group` | gate run (`workflow_dispatch`) |
 |---|---|---|---|
-| `lint` | runs | skipped | skipped |
-| `lint-actions` | runs | skipped | skipped |
-| `semgrep` | runs | skipped | skipped |
-| `test-count` (3.12) | runs | runs | skipped |
-| `collect` (3.12) | runs | runs | skipped |
+| `lint` | runs | skipped | runs |
+| `lint-actions` | runs | skipped | runs |
+| `semgrep` | runs | skipped | runs |
+| `test-count` (3.12) | runs | runs | runs |
+| `collect` (3.12) | runs | runs | runs |
 | `unit` and `shard-check` (3.12) | runs | runs | runs |
 
 The size and complexity limits `lint` holds on the pull request head are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
 | `sonar` | runs | skipped | runs |
 
-Every job runs Python 3.12 only. `sonar` stays on the push: the promotion tier runs the integration scan. The skip removed about 284 runner seconds from each dev push: `lint` 64 s, `semgrep` 42 s and `test-count` 88 s and 90 s for its two Python legs, as measured over the ten dev pushes before the change and recorded in pull request 3517. Delivered by pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517), after [3486](https://github.com/the-cloud-clockwork/agentihooks/pull/3486) taught the protected gate check (`gate-protected.yml`, `scripts.gate_protected`) to accept the `promotion` form of the gate step. The check runs the base branch's own `scripts.gate_protected`, whose `_aggregator_problems` accepts a head's `Gate — Required` steps only when they equal one of twelve renderings of `scripts.ci_reuse.gate_steps`: the keyword sets none, `selected`, `queue_tier`, `queue_tier` with `promotion`, `queue_tier` with `consolidated`, and all three of `queue_tier`, `promotion` and `consolidated`, each with `summary` false and true. `dev` now carries the form rendered with `queue_tier=True, promotion=True, consolidated=True, summary=True`. `tests/contracts/ci_tiers/test_workflow.py` pins the push job set.
+Every job runs Python 3.12 only. `sonar` stays on the gate run: the promotion tier runs the integration scan. The skip removed about 284 runner seconds from each dev push: `lint` 64 s, `semgrep` 42 s and `test-count` 88 s and 90 s for its two Python legs, as measured over the ten dev pushes before the change and recorded in pull request 3517. Delivered by pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517), after [3486](https://github.com/the-cloud-clockwork/agentihooks/pull/3486) taught the protected gate check (`gate-protected.yml`, `scripts.gate_protected`) to accept the `promotion` form of the gate step. The check runs the base branch's own `scripts.gate_protected`, whose `_aggregator_problems` accepts a head's `Gate — Required` steps only when they equal one of twelve renderings of `scripts.ci_reuse.gate_steps`: the keyword sets none, `selected`, `queue_tier`, `queue_tier` with `promotion`, `queue_tier` with `consolidated`, and all three of `queue_tier`, `promotion` and `consolidated`, each with `summary` false and true. `dev` now carries the form rendered with `queue_tier=True, promotion=True, consolidated=True, summary=True`. `tests/contracts/ci_tiers/test_workflow.py` pins the gate's job set.
 
-Check which of these jobs the newest dev push run ran:
+Check which of these jobs the newest gate run ran:
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=push&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
+RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
 gh api "$R/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
   | grep -E '^(lint|semgrep|test-count|sonar|Gate)'
 ```
 
-Dev push run [39064628062](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064628062) printed `lint`, `semgrep` and `test-count` as `skipped`, and `sonar` and `Gate — Required` as `success`.
+Dev push run [39064628062](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064628062), from before this change, printed `lint`, `semgrep` and `test-count` as `skipped`, and `sonar` and `Gate — Required` as `success`.
 
 | Symptom | Cause | Action |
 |---|---|---|
 | `Gate — Required` fails with `Every gate required for this event must succeed and other gates must be skipped.` on a pull request while `lint`, `lint-actions`, `semgrep`, `test-count` or `collect` reads `skipped` | A workflow change dropped the job's pull request condition. | Restore the job `if` shown above. |
-| `lint`, `lint-actions`, `semgrep`, `test-count` or `collect` runs on a dev push | The `github.event_name != 'push'` clause was removed from its `if`. | Restore it; `tests/contracts/ci_tiers/test_workflow.py` fails on the change. |
+| `lint`, `lint-actions`, `semgrep`, `test-count` or `collect` is skipped on the gate run | Its `workflow_dispatch` admission condition was dropped from its `if`. | Restore it; `tests/contracts/ci_tiers/test_workflow.py` fails on the change. |
 | `gate-protected.yml` fails with `The head's Gate — Required changes its steps; the protected branch grades with its own.` | The head's gate step matches none of the twelve accepted renderings of `scripts.ci_reuse.gate_steps`. | Render the step from `scripts.ci_reuse.gate_steps` instead of editing it by hand; a new form lands first in its own pull request that teaches `scripts.gate_protected` to accept it. |
 
 ## Suite speed checks on pull requests
@@ -728,7 +726,7 @@ python -m tests.shard_budget $REPORT shard-durations/*/durations.json
 
 | Event | `REPORT` | A shard over its limit |
 |---|---|---|
-| `push` to `dev` | `--report` | `::warning::`, the step stays green |
+| Gate run (`workflow_dispatch` on `dev`) | `--report` | `::warning::`, the step stays green |
 | Full scope pull request, dispatch | empty | `::error::`, `shard-check` fails |
 | `merge_group` | step skipped | Not graded; shard budgets never hold the queue |
 
@@ -802,7 +800,7 @@ The same planner serves every sharded unit run:
 
 Inside each worker, `slowest_first` orders the collected tests slowest first, with tests under 0.1 s after them in collection order. Every test of a group takes the group's slowest duration, and the sort is stable, so the group keeps collection order at the place of its slowest test. xdist appends `@<group>` to a grouped test id; the planner strips it before reading stored durations, including ids whose parameters hold an `@`.
 
-Tests with no stored duration follow their file. A test id the plan does not name goes to a shard that already holds measured tests of its file, chosen by a CRC32 of the test id; a grouped file kept whole has exactly one such shard, so its new tests join it. A test file with no measured test at all is collected by every shard and each of its tests is hashed across all shards, so a new grouped file can split until the next dev push records its durations. Since the split job prices every collected test before planning (see [stored duration coverage](#stored-duration-coverage)), this fallback only catches a test id missing from the split job's `.test_durations`.
+Tests with no stored duration follow their file. A test id the plan does not name goes to a shard that already holds measured tests of its file, chosen by a CRC32 of the test id; a grouped file kept whole has exactly one such shard, so its new tests join it. A test file with no measured test at all is collected by every shard and each of its tests is hashed across all shards, so a new grouped file can split until the next gate run records its durations. Since the split job prices every collected test before planning (see [stored duration coverage](#stored-duration-coverage)), this fallback only catches a test id missing from the split job's `.test_durations`.
 
 ### Grouped file example
 
@@ -876,7 +874,7 @@ To see what a CI shard ran, read the `unit (3.12, <shard>)` job log: the Run tes
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Tests of one group appear in two unit shard logs | The file's summed duration is over the even shard share, or none of its tests has a stored duration yet | Compare the file's stored total with the share using the command above; a new file settles after the next dev push stores its durations |
+| Tests of one group appear in two unit shard logs | The file's summed duration is over the even shard share, or none of its tests has a stored duration yet | Compare the file's stored total with the share using the command above; a new file settles after the next gate run stores its durations |
 | A group's later test fails because what its first test builds is missing | The tests sit in different files, or the group was split over the share | Move the tests into one file with one group, and keep the file under the share by moving unrelated tests out |
 | One shard runs long while carrying a grouped file | The group runs on one worker, so its summed time is that shard's floor | Split the file's work so that it reuses less, or move tests that need no shared state out of the file |
 | `shard-check` reports a test run more than once or not at all | A change to the planner's placement or fallback rules broke the exactly once rule | Read `tests/test_shards.py` and the shard check log; the planner returns every planned test exactly once |
@@ -893,7 +891,7 @@ Every test the unit shard planner sees has a stored duration. Two writers fill t
 
 | Writer | Runs in | Fills |
 |---|---|---|
-| `tests.refresh_durations` | The `Refresh measured durations` step of the dev push refresh job: `python -m tests.refresh_durations --samples ~/durations-samples --ci-run "$GITHUB_RUN_ID" --ci 5` | Each map it writes (`.test_durations` and `.test_durations-<version>`) gets every collected test it lacks, priced at that map's own median. The maps go out as the `durations-merged` artifact and the `durations-merged-<sha>` cache |
+| `tests.refresh_durations` | The `Refresh measured durations` step of the gate run's refresh job: `python -m tests.refresh_durations --samples ~/durations-samples --ci-run "$GITHUB_RUN_ID" --ci 5` | Each map it writes (`.test_durations` and `.test_durations-<version>`) gets every collected test it lacks, priced at that map's own median. The maps go out as the `durations-merged` artifact and the `durations-merged-<sha>` cache |
 | `tests.dev_durations` | The split job's `Adopt latest dev durations` step, and the `Size queue shards from median durations` step on merge groups | After choosing which durations to use, every collected test still missing from `.test_durations` gets the median of that file. The completed file goes out as the `split-<version>` artifact, and the unit shards plan from it |
 
 ### How a push picks and completes its durations
@@ -903,7 +901,7 @@ Every test the unit shard planner sees has a stored duration. Two writers fill t
 3. `main` fills each collected test that the chosen map lacks with the median of that map, rewrites `.test_durations`, and writes its sha256 to `durations.sha256`.
 4. Each `unit (3.12, <shard>)` job downloads `split-3.12`, and `_shard_files` in `tests/conftest.py` passes every collected test to `assign_nodes` with its stored or median price.
 
-On the dev push refresh the same one in ten check runs first, and the step fails with `::error::refresh durations: <n> of <m> tests have no stored duration` when a written map would lack more than that. When the run's own shard samples are incomplete, the line ends `; run <id> kept no samples from durations-3.12-<shard>`. Within that limit the fill gives a new test the median until a later dev push times it; `ci_medians` then replaces the estimate with a measured value.
+On the gate run's refresh the same one in ten check runs first, and the step fails with `::error::refresh durations: <n> of <m> tests have no stored duration` when a written map would lack more than that. When the run's own shard samples are incomplete, the line ends `; run <id> kept no samples from durations-3.12-<shard>`. Within that limit the fill gives a new test the median until a later gate run times it; `ci_medians` then replaces the estimate with a measured value.
 
 The median is small. On the dev push Tests run [39992377126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39992377126) at `94dcb486bf`, each `durations-merged` map held 43558 tests; the median was 0.0529 s in `.test_durations` and `.test_durations-3.12`.
 
@@ -925,7 +923,7 @@ Read the spread with the shard count beside it. Pull request [5342](https://gith
 
 ### Measuring a window
 
-This reads the two numbers for any dev push Tests run whose artifacts are still kept: `split-<version>` for 7 days, `collected-<version>` and the shard `durations-*` artifacts for 14. It downloads through `gh api`, so it also works with a `gh` that has no `run download --pattern`:
+This reads the two numbers for any gate run whose artifacts are still kept: `split-<version>` for 7 days, `collected-<version>` and the shard `durations-*` artifacts for 14. It downloads through `gh api`, so it also works with a `gh` that has no `run download --pattern`:
 
 ```bash
 cat > coverage_spread.py <<'EOF'
@@ -951,7 +949,7 @@ for run in sys.argv[1:]:
     print(run, f"missing {missing}/{len(collected)}", f"shards {len(elapsed)}",
           f"slowest {max(elapsed)}", f"median {median}", f"spread {max(elapsed) - median}")
 EOF
-runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=30' \
+runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=30' \
   --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][:10][].id')
 python coverage_spread.py $runs
 ```
@@ -970,9 +968,9 @@ Take the median of the `spread` column over the ten runs, and divide the total `
 | Symptom | Cause | Fix |
 |---|---|---|
 | The refresh job fails with `::error::refresh durations: <n> of <m> tests have no stored duration` | A written map lacks more than one collected test in ten | Read the rest of the line: `kept no samples from` names the shards whose `durations-3.12-<shard>` artifacts the run lost, which leaves their tests unmeasured |
-| The split step prints `Refusing the restored dev durations` | The dev cache predates more than a tenth of the suite, for example after a large test move | The committed durations are used instead; the next green dev push refresh restores the cache |
-| `Splitting tests without a committed duration evenly` | Neither the cache nor a committed file covers nine tests in ten | Tests without a committed duration are planned at the committed median for this run; the next green dev push refresh restores the cache |
-| A new slow test makes one shard run long | It was planned at the median until a dev push timed it | Wait for the next dev push refresh, or check that the test's file appears in that run's `durations-3.12-*` artifacts |
+| The split step prints `Refusing the restored dev durations` | The dev cache predates more than a tenth of the suite, for example after a large test move | The committed durations are used instead; the next green gate run's refresh restores the cache |
+| `Splitting tests without a committed duration evenly` | Neither the cache nor a committed file covers nine tests in ten | Tests without a committed duration are planned at the committed median for this run; the next green gate run's refresh restores the cache |
+| A new slow test makes one shard run long | It was planned at the median until a gate run timed it | Wait for the next gate run's refresh, or check that the test's file appears in that run's `durations-3.12-*` artifacts |
 | The measuring script reports missing tests after the fix | The split job did not run `tests.dev_durations` for this run, or read another collection | Read the `Adopt latest dev durations` step log of the split job and compare its `collected.json` with the shards' |
 
 ### Delivery evidence
@@ -1733,26 +1731,26 @@ On 19 October the earlier counter, which read only the red job names, reported f
 
 ## Coverage grading
 
-The coverage ratchet fails a run when a line the base tree ran is no longer run by any test. It runs in every merge group on the full unit suite's results, so a change that stops testing a line is refused in the queue before it merges, and on dev pushes and dispatched Tests runs. A merge group grades against the baseline of its base commit, or of that commit's nearest measured first parent ancestor when the base's own run has not published one yet, so a queue entry never waits on the run of the entry ahead of it.
+The coverage ratchet fails a run when a line the base tree ran is no longer run by any test. It runs in every merge group on the full unit suite's results, so a change that stops testing a line is refused in the queue before it merges, and on dispatched Tests runs, the gate's included. A merge group grades against the baseline of its base commit, or of that commit's nearest measured first parent ancestor when the base's own run has not published one yet, so a queue entry never waits on the run of the entry ahead of it.
 
 | Tests workflow event | `coverage-ratchet` | `coverage-baseline` |
 |---|---|---|
 | `pull_request` | skipped | skipped |
 | `merge_group` | runs when every unit shard passed | skipped |
-| `push` to `dev` | runs when every unit shard passed; takes the queue verdict when the push copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
-| `workflow_dispatch` | runs against the dispatched base | skipped |
+| `workflow_dispatch` on `dev` (the gate) | runs when every unit shard passed; takes the queue verdict when the gate copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
+| `workflow_dispatch` elsewhere | runs against the dispatched base | skipped |
 
-In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses the entry when it fails. A dev push copies a queue run's unit results only when that run's `coverage-ratchet` passed, and then takes that verdict for the same tree instead of grading again. A dev push that copied nothing grades as before, and a red ratchet there fails the promotion run.
+In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses the entry when it fails. The gate run copies a queue run's unit results only when that run's `coverage-ratchet` passed, and then takes that verdict for the same tree instead of grading again. A gate run that copied nothing grades as before, and a red ratchet there fails the promotion run.
 
 ### Where the baseline comes from
 
-- **Publishing.** Every dev push whose unit shards and `coverage-ratchet` pass runs `coverage-baseline`, even when another gate of that run is red. It restores the history of the previous dev tree from the Actions cache, falling back to the newest saved `coverage-baseline-` entry when the exact tree has none, and computes `baseline.json` with `python -m tests.coverage_baseline --previous`. It saves the result under `coverage-baseline-<tree>` and uploads it as the `coverage-baseline` artifact, kept 90 days.
-- **Grading on a dev push.** The ratchet takes the push's `before` commit as its base and resolves its baseline in this order:
+- **Publishing.** Every gate run whose unit shards and `coverage-ratchet` pass runs `coverage-baseline`, even when another gate of that run is red. It restores the history of the previous dev tree from the Actions cache, falling back to the newest saved `coverage-baseline-` entry when the exact tree has none, and computes `baseline.json` with `python -m tests.coverage_baseline --previous`. It saves the result under `coverage-baseline-<tree>` and uploads it as the `coverage-baseline` artifact, kept 90 days.
+- **Grading on the gate run.** The ratchet takes the gate's dispatched `base` input, the `Graded dev revision`, as its base and resolves its baseline in this order:
   1. the cache entry for the base tree, `coverage-baseline-<tree>`;
-  2. the newest `coverage-baseline-` cache entry, used only when the commit recorded in its `baseline.json` is an ancestor of the pushed head. This covers a base whose own push run was cancelled by a newer push before it published. The log line reads `Grading from the newest dev baseline at <commit>`, and the ratchet checks out that commit as its base;
-  3. the live `coverage-baseline` artifact of a dev push run on the base commit whose unit shards and baseline publishing steps passed, even if another gate of that run was red, found through the API with the `tcc main ci` App token, when the cache has no usable entry;
-  4. the live `coverage-baseline` artifact of the base's nearest first parent ancestor whose dev push run passed the same checks, read from one page of the repository's newest `coverage-baseline` artifacts, when no run of the base kept one. This covers a base whose own push run was replaced before it published while the cache holds no usable entry. The log line reads `Restoring the coverage baseline of base <sha> from measured run <id> of its nearest measured first parent ancestor <commit>`, and the ratchet checks out that ancestor as its base. The hold then covers the lines that ancestor ran, so a line first run by the unmeasured commits after it is not held for this push. A base older than the newest hundred published baselines, such as a rerun of an old dev push, finds no ancestor this way.
-- **Grading on a dispatch.** The `durations` job finds the measured dev push run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that.
+  2. the newest `coverage-baseline-` cache entry, used only when the commit recorded in its `baseline.json` is an ancestor of the graded head. This covers a base whose own gate run was replaced by a newer gate run before it published. The log line reads `Grading from the newest dev baseline at <commit>`, and the ratchet checks out that commit as its base;
+  3. the live `coverage-baseline` artifact of a gate run on the base commit whose unit shards and baseline publishing steps passed, even if another gate of that run was red, found through the API with the `tcc main ci` App token, when the cache has no usable entry;
+  4. the live `coverage-baseline` artifact of the base's nearest first parent ancestor whose gate run passed the same checks, read from one page of the repository's newest `coverage-baseline` artifacts, when no run of the base kept one. This covers a base whose own gate run was replaced before it published while the cache holds no usable entry. The log line reads `Restoring the coverage baseline of base <sha> from measured run <id> of its nearest measured first parent ancestor <commit>`, and the ratchet checks out that ancestor as its base. The hold then covers the lines that ancestor ran, so a line first run by the unmeasured commits after it is not held for this gate run. A base older than the newest hundred published baselines, such as a rerun of an old gate run, finds no ancestor this way.
+- **Grading on a dispatch.** The `durations` job finds the measured gate run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that.
 
 The ratchet always runs `tests/coverage_ratchet.py` from the base checkout, never from the head under test, and uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
 
@@ -1762,7 +1760,7 @@ The disabled `queue-baseline` job is gone: pull request [3517](https://github.co
 
 | Message in the `coverage-ratchet` log | Cause | Action |
 |---|---|---|
-| `No measured Tests run on base <sha> kept a live coverage-baseline artifact with successful measuring and publishing jobs.` | No cache entry fit, no dev push run of the base kept a live artifact with passed unit shards and publishing steps, and no first parent ancestor on the newest page of live `coverage-baseline` artifacts had such a run. | Rerun the failed jobs once the next dev push publishes a baseline, or dispatch the Tests workflow against a measured base. |
+| `No measured Tests run on base <sha> kept a live coverage-baseline artifact with successful measuring and publishing jobs.` | No cache entry fit, no gate run of the base kept a live artifact with passed unit shards and publishing steps, and no first parent ancestor on the newest page of live `coverage-baseline` artifacts had such a run. | Rerun the failed jobs once the next gate run publishes a baseline, or dispatch the Tests workflow against a measured base. |
 | `Base <sha> is outside dev history.` | The base commit is not on `dev`. | Dispatch the Tests workflow with a `base` on `dev`. |
 | `The base carries no tests/coverage_ratchet.py, so nothing trusted can grade.` | The base predates the ratchet. | Dispatch the Tests workflow with a newer `base` input. |
 | `<n> lines the base ran are no longer run by any head test; see the coverage-ratchet report.` | A merged change removed or rerouted the only test reaching those lines, listed by file and line in `report.txt`, so promotion is red while the queue keeps merging. | Follow [Clearing a lost line](#clearing-a-lost-line); never lower the ratchet or exclude the line. |
@@ -1791,7 +1789,7 @@ Then decide per line:
 | Code still reached in production, which the base's tests only reached indirectly | Add a unit test that calls it directly and asserts what it does. |
 | Code the change's own tests stopped reaching | Restore or add the test that reaches it. |
 
-Every fix is pushed straight to `dev`, with no pull request. The promotion fixer task is closed by the next green dev push run, which passes `coverage-ratchet`.
+Every fix is pushed straight to `dev`, with no pull request. The promotion fixer task is closed by the next green gate run, which passes `coverage-ratchet`.
 
 #### The 18 October ledger probe loss
 

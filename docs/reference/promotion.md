@@ -6,30 +6,36 @@ nav_order: 10
 
 # Promotion and releases
 
-A green push run of the Tests workflow on `dev` promotes the tree it graded into `main` as a squash commit and creates a patch release from it. No agent and no operator opens or merges the `dev` to `main` pull request: CI does it with the TCC Main CI GitHub App. This is the promotion tier described in [Delivery tiers](delivery-tiers.md).
+A green gate run of the Tests workflow on `dev` promotes the tree it graded into `main` as a squash commit and creates a patch release from it. No agent and no operator opens or merges the `dev` to `main` pull request: CI does it with the TCC Main CI GitHub App. This is the promotion tier described in [Delivery tiers](delivery-tiers.md).
+
+## Short set and gate start
+
+A push to `dev` no longer dispatches the Tests workflow. It runs `.github/workflows/dev-push.yml` instead: `base`, `lint`, `tick-pattern-tree`, `type-gate-tree`, `docs` and `select` find the last green short run and pick the tests the push's changed files reach, then `tests` runs only that matrix. `short-set` (`Short set`) needs all of them, requires each to succeed, or `tests` to be skipped only when `select` chose no tests; a change that reaches every test selects none and leaves the proof to the gate, with a notice. A green `short-set` then publishes the swarm, worker and hive worker dev images, and `scripts.ci_gate_dispatch publish` refuses to publish once a newer push's short set has already turned green, so an older push never moves an image tag back.
+
+The `gate` job (`Start the gate`), needing only `short-set`, dispatches the Tests workflow with `workflow_dispatch` on `dev`: `gate_plant=true` and `base` set to the `Graded dev revision` commit named in `main`'s newest commit message, read by `scripts.ci_gate_dispatch start`. `test.yml`'s `admission` job refuses a `workflow_dispatch` on `dev` whose `base` is not a full 40 character commit or equals the run's own head. That gate run holds the full suite: writer-lock, brain-smoke, ledger-load and helm-kind besides, and everything the short set ran, plus `lint`, `lint-actions`, Semgrep, test count, mutation and, when the lab is on, the lab verdict. `type-gate-tree`, `tick-scale`, `feature-suite`, `writer-lock`, `brain-smoke`, `ledger-load` and `helm-kind` each skip through an input key when they already passed for the same declared inputs.
 
 ## When promotion runs
 
-The `promote` job in `.github/workflows/test.yml` is the last job of a `dev` push run. It calls the reusable `.github/workflows/promote.yml` only when all of these hold:
+The `promote` job in `.github/workflows/test.yml` is the last job of a gate run: the Tests workflow, dispatched on `dev` by the `gate` job of `dev-push.yml` above. It calls the reusable `.github/workflows/promote.yml` only when all of these hold:
 
 | Condition | Source |
 |---|---|
-| The event is `push` and the ref is `refs/heads/dev` | job `if` in `test.yml`, repeated in `promote.yml` and `promote.cjs` |
+| The event is `workflow_dispatch` and the ref is `refs/heads/dev` | job `if` in `test.yml`, repeated in `promote.yml` and `promote.cjs` |
 | `Gate — Required` succeeded | `needs.gate-required.result == 'success'` |
 | Hierarchy CPU proof succeeded | `needs.hierarchy-cpu.result == 'success'`; see [Hierarchy CPU proof at promotion](delivery-tiers.md#hierarchy-cpu-proof-at-promotion) |
 | Whole tree tick pattern matches its allowlist | `needs.tick-pattern-tree.result == 'success'`; `python -m scripts.tick_pattern --tree` fails on any file whose measurement differs from `tests/TICK_PATTERN_ALLOWLIST.json`, drift that pull requests grading only their changed files cannot see |
-| Whole tree strict typing holds its own baseline | `needs.type-gate-tree.result == 'success'`; `python -m scripts.type_gate --tree` fails on any graded file whose error count rises past its entry in `tests/TYPE_BASELINE.json`, growth two or more imports away from a pull request's changed files that the `type-gate` job's direct-importers scope cannot see. `type-gate-tree` also runs on a `workflow_dispatch` whose `admission` job succeeded, so a planted fault can prove the job red before it merges, but `promotion-ready` and `promote` still gate on it only on a `push` to `dev` |
+| Whole tree strict typing holds its own baseline | `needs.type-gate-tree.result == 'success'`; `python -m scripts.type_gate --tree` fails on any graded file whose error count rises past its entry in `tests/TYPE_BASELINE.json`, growth two or more imports away from a pull request's changed files that the `type-gate` job's direct-importers scope cannot see. `type-gate-tree` also runs on a `workflow_dispatch` whose `admission` job succeeded, so a planted fault can prove the job red before it merges, but `promotion-ready` and `promote` still gate on it only on the gate's `workflow_dispatch` run on `dev` |
 | Sonar produced an analysis | `needs.sonar.outputs.analysis != ''` |
 | No dependency failed or was cancelled | `gate-required`, `refresh-durations`, `coverage-baseline`, `flake-budget`, `sonar`, `hierarchy-cpu`, `tick-pattern-tree` and `type-gate-tree`; `!contains(needs.*.result, 'failure')` and `'cancelled'` |
 | The run was not cancelled | `!cancelled()` |
 
-Pull request and merge queue runs never promote. A dispatched Tests run never promotes.
+Pull request and merge queue runs never promote; only the gate's dispatched run on `dev` does.
 
 ### Launch hotfix route
 
-A pull request labelled `launch hotfix` takes a second route. On its `dev` push run the `launch-hotfix` job (`Launch hotfix grade`) runs `python -m scripts.ci_launch_hotfix`, which prints `promote=true` only when the commit's merged pull request carried the label when it last entered the merge queue (read from its timeline), its own `Gate — Required` check run passed on its head commit, and the unit suite passed on the push run: `select`, `split`, `unit`, `shard-check` and `test-count` succeeded with no shard rerun. Its `Confirm the launch hotfix route` step then runs, `promote` runs even when other promotion checks are red, and `promote.cjs` reads that step's success from the run's jobs and grades the snapshot on `Launch hotfix grade` instead of `Gate — Required` and waits only for every other job to finish. The `main` ruleset requires only the `Gate — Required` status that `promote.cjs` itself posts on the snapshot, so no red promotion check blocks the snapshot merge. The red checks keep their result, so the run concludes red and the promotion watch still files one fixer task per failed check. A label read that fails prints `promote=false` and leaves only the normal route.
+A pull request labelled `launch hotfix` takes a second route. On the gate run that grades its merge the `launch-hotfix` job (`Launch hotfix grade`) runs `python -m scripts.ci_launch_hotfix`, which prints `promote=true` only when the commit's merged pull request carried the label when it last entered the merge queue (read from its timeline), its own `Gate — Required` check run passed on its head commit, and the unit suite passed on the gate run: `select`, `split`, `unit`, `shard-check` and `test-count` succeeded with no shard rerun. Its `Confirm the launch hotfix route` step then runs, `promote` runs even when other promotion checks are red, and `promote.cjs` reads that step's success from the run's jobs and grades the snapshot on `Launch hotfix grade` instead of `Gate — Required` and waits only for every other job to finish. The `main` ruleset requires only the `Gate — Required` status that `promote.cjs` itself posts on the snapshot, so no red promotion check blocks the snapshot merge. The red checks keep their result, so the run concludes red and the promotion watch still files one fixer task per failed check. A label read that fails prints `promote=false` and leaves only the normal route.
 
-Every `dev` push run joins one of three concurrency groups, `promotion-dev-a`, `-b` or `-c`, picked by the last digit of its run id, with `cancel-in-progress` off and a single pending slot. A running run always finishes; a newer push replaces only the pending run of its lane, so at most three dev push runs compete for runners and a red run holds only its own lane. A green run promotes the revision it graded even after `dev` has moved on. The promotion job's `release-version` group serializes the writes, and a graded revision that is not ahead of the last promoted one is refused, so an older run never overwrites a newer `main`.
+Every gate run joins the single `promotion-dev` concurrency group, with `cancel-in-progress` off and one pending slot. A running run always finishes; a newer gate run replaces only the pending run, so at most one gate run waits behind the running one and it is always the newest head. A green run promotes the revision it graded even after `dev` has moved on. The promotion job's `release-version` group serializes the writes, and a graded revision that is not ahead of the last promoted one is refused, so an older run never overwrites a newer `main`.
 
 ## What a promotion does
 
@@ -74,8 +80,8 @@ Measure the step on a promotion run:
 
 ```bash
 R=The-Cloud-Clockwork/agentihooks
-gh run list -R "$R" -w Tests -e push -b dev -L 5                                   # pick a run id
-RUN=<Tests push run id on dev>
+gh run list -R "$R" -w Tests -e workflow_dispatch -b dev -L 5                      # pick a run id
+RUN=<gate run id on dev>
 gh api --paginate "repos/$R/actions/runs/$RUN/jobs?per_page=100" --jq '
   .jobs[] | select(.name == "promote / promote") | .steps[]
   | select((.name | startswith("Squash the graded")) or (.name | test("Tag and verify|Create the release")))
@@ -109,14 +115,14 @@ A rerun after another promotion moved `main` ends superseded before any snapshot
 | Situation | Outcome |
 |---|---|
 | `Gate — Required` or any promotion dependency is red or cancelled | The `promote` job is skipped. `main` stays on the last promoted head; `dev` keeps merging. |
-| A newer push to `dev` arrived while a run was pending | The pending run is replaced and never runs; the running run still finishes and promotes its own revision when green. |
+| A newer gate run was dispatched while one was pending | The pending run is replaced and never runs; the running run still finishes and promotes its own revision when green. |
 | The snapshot commit has another tree or parents other than exactly the current `main`, or the pull request conflicts or its head differs from the snapshot commit, or it is not mergeable and `clean` or `unstable` within 30 minutes | The job fails and nothing is merged or tagged. |
 | The graded revision does not descend from the revision `main` names, at the start or after the mergeability wait | The run ends superseded with a green job; nothing is merged or tagged. |
 | `main` moved during the wait to a commit naming no graded revision or one the graded revision descends from | The job fails before merging and nothing is tagged. |
 | GitHub refuses the merge | The job fails before tagging. |
 | The promoted tree differs | The job fails before tagging; `main` has already advanced to the merged commit and the snapshot branch is kept for inspection. A rerun of that revision is refused, because `main` already names it. |
 
-A red promotion produces one fixer task per failing check under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green push run promotes it. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
+A red promotion produces one fixer task per failing check under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green gate run promotes it. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
 
 ## Controller intake without git
 
@@ -191,15 +197,15 @@ A real run must start from `dev`; a dry run tags and builds only inside the CI c
 
 ```bash
 R=The-Cloud-Clockwork/agentihooks
-GRADED=<head sha of the green dev push run>
-gh run list -R "$R" -w Tests -e push -b dev -L 5                                   # dev push runs
+GRADED=<head sha of the green gate run>
+gh run list -R "$R" -w Tests -e workflow_dispatch -b dev -L 5                       # gate runs
 git fetch origin main dev                                                           # refresh both heads
 git rev-parse 'origin/main^{tree}' "$GRADED^{tree}"                                 # equal after promoting the graded commit $GRADED
 gh release list -R "$R" -L 3                                                        # newest release
 gh pr list -R "$R" --base main --state all -S 'Promote green dev to main' -L 3     # promotion pull requests
 ```
 
-Immediately after a green push run promotes, `main` carries the graded `dev` tree, a patch tag points at that tree (a new one on the promoted `main` commit, or the existing tag reused) and a GitHub release with generated notes exists for it. A later promotion moves `main` past it.
+Immediately after a green gate run promotes, `main` carries the graded `dev` tree, a patch tag points at that tree (a new one on the promoted `main` commit, or the existing tag reused) and a GitHub release with generated notes exists for it. A later promotion moves `main` past it.
 
 ## Configuration
 

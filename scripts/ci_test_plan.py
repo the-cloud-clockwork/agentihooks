@@ -113,7 +113,7 @@ def _manifest(data: bytes) -> dict[str, Any]:
 
 def _recorded(run: dict[str, Any], repository: str) -> bool:
     return (
-        run["event"] == "push"
+        run["event"] in ("push", "workflow_dispatch")
         and run["head_branch"] == "dev"
         and run["status"] == "completed"
         and run["path"] == ".github/workflows/test.yml"
@@ -180,10 +180,7 @@ def find_record(repository: str, before: str) -> tuple[dict[str, Any], dict[str,
             if tally["requests"] + PAGE_REQUESTS > REQUESTS:
                 break
             listed = json.loads(
-                _api(
-                    f"{actions}/workflows/test.yml/runs?branch=dev&event=push&status=completed"
-                    f"&per_page={CANDIDATES}&page={page}"
-                )
+                _api(f"{actions}/workflows/test.yml/runs?branch=dev&status=completed&per_page={CANDIDATES}&page={page}")
             )["workflow_runs"]
             tally["requests"] += 1
             runs = [

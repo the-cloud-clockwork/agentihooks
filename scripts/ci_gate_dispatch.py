@@ -1,0 +1,127 @@
+"""Pick the revisions a push to dev is graded against: the short run selects tests from the last green short run, and
+the gate, the full Tests run on dev that alone promotes, grades everything since the last promoted revision.
+
+A push whose short set failed or still runs leaves its commits ungraded, so neither side starts from the push's own
+before commit when an older graded revision is known."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+BRANCH = "dev"
+SHORT_RUN = "dev-push.yml"
+SHORT_SET = "Short set"
+GATE = "test.yml"
+PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
+CANDIDATES = 20
+TIMEOUT_S = 60
+
+
+def _run(*command: str) -> str:
+    return subprocess.run(command, capture_output=True, text=True, check=True, timeout=TIMEOUT_S).stdout.strip()
+
+
+def _api(path: str) -> Any:
+    return json.loads(_run("gh", "api", path))
+
+
+def contains(head: str, commit: str) -> bool:
+    """Whether the head's history holds the commit; an unknown commit is not held."""
+    found = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head], capture_output=True)
+    return found.returncode == 0
+
+
+def short_runs(repository: str) -> list[dict[str, Any]]:
+    """The newest runs of the short set, newest first."""
+    query = f"branch={BRANCH}&event=push&per_page={CANDIDATES}"
+    return _api(f"repos/{repository}/actions/workflows/{SHORT_RUN}/runs?{query}")["workflow_runs"]
+
+
+def graded(repository: str, commit: str) -> bool:
+    """Whether the commit's short set passed, whatever became of its images."""
+    checks = _api(f"repos/{repository}/commits/{commit}/check-runs?check_name={quote(SHORT_SET)}")["check_runs"]
+    return any(check["conclusion"] == "success" for check in checks)
+
+
+def selection_base(repository: str, before: str, head: str) -> str:
+    """The newest commit in the head's history whose short set was green, else the commit before the push."""
+    for run in short_runs(repository):
+        commit = str(run["head_sha"])
+        if commit != head and contains(head, commit) and graded(repository, commit):
+            return commit
+    return before if contains(head, before) else f"{head}^"
+
+
+def publishes(repository: str, head: str) -> bool:
+    """Whether no newer push passed its short set first, so an older push never moves an image tag back."""
+    runs = short_runs(repository)
+    own = max((run["run_number"] for run in runs if run["head_sha"] == head), default=0)
+    return not any(run["run_number"] > own and graded(repository, run["head_sha"]) for run in runs)
+
+
+def gate_base(repository: str, head: str) -> str:
+    """The dev revision main carries, which must be in the head's history."""
+    message = str(_api(f"repos/{repository}/commits/main")["commit"]["message"])
+    found = PROMOTED.search(message)
+    if not found:
+        raise SystemExit("main names no graded dev revision, so the gate has no base to compare with")
+    if not contains(head, found[1]):
+        raise SystemExit(f"the promoted revision {found[1]} is not in the history of {head}")
+    return found[1]
+
+
+def start(repository: str, head: str) -> str:
+    """Start the gate on dev, or say why there is nothing to grade."""
+    base = gate_base(repository, head)
+    if base == head:
+        return f"{head} is already promoted; no gate run is due"
+    tip = str(_api(f"repos/{repository}/commits/{BRANCH}")["sha"])
+    query = f"branch={BRANCH}&event=workflow_dispatch&head_sha={tip}"
+    runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
+    if any(run["status"] != "completed" or run["conclusion"] == "success" for run in runs):
+        return f"The gate already has a run for {tip}"
+    _run(
+        "gh",
+        "workflow",
+        "run",
+        GATE,
+        "--repo",
+        repository,
+        "--ref",
+        BRANCH,
+        "-f",
+        "gate_plant=true",
+        "-f",
+        f"base={base}",
+    )
+    return f"Started the gate on {BRANCH} for everything since {base}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("selection-base", "publish", "start"))
+    parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
+    parser.add_argument("--head", required=True)
+    parser.add_argument("--before", default="")
+    args = parser.parse_args(argv)
+    if args.action == "start":
+        print(start(args.repository, args.head))
+        return 0
+    if args.action == "publish":
+        name, value = "publish", str(publishes(args.repository, args.head)).lower()
+    else:
+        name, value = "base", selection_base(args.repository, args.before, args.head)
+    print(f"{name}={value}")
+    if destination := os.environ.get("GITHUB_OUTPUT"):
+        with Path(destination).open("a") as output:
+            output.write(f"{name}={value}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

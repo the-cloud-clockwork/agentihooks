@@ -1,0 +1,57 @@
+name: Carried job dev-push/select
+description: The steps of dev-push.yml/select that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+outputs:
+  matrix:
+    value: ${{ steps.matrix.outputs.matrix }}
+  scope:
+    value: ${{ steps.select.outputs.scope }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install the selector's parser
+      shell: bash -e {0}
+      run: python -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+    - name: Restore latest dev durations
+      uses: actions/cache/restore@v4
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+      with:
+        path: ~/dev-durations
+        key: durations-merged-${{ github.sha }}
+        restore-keys: durations-merged-
+    - name: Select the tests the change reaches
+      id: select
+      env:
+        BASE: ${{ fromJSON(inputs.context).base }}
+        CI_SELECT_REPOSITORY: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+      shell: bash -e {0}
+      run: |
+        durations=(.test_durations)
+        for file in ~/dev-durations/.test_durations ~/dev-durations/.test_durations-3.12; do
+          if [[ -f "$file" ]]; then durations+=("$file"); fi
+        done
+        set -o pipefail
+        python -m scripts.ci_select --base "$BASE" --head "$GITHUB_SHA" --event pull_request --legs 20 --durations "${durations[@]}" | tee "$RUNNER_TEMP/selection.txt"
+    - name: Hand each leg its test paths
+      id: matrix
+      env:
+        SCOPE: ${{ steps.select.outputs.scope }}
+      shell: bash -e {0}
+      run: |
+        if [[ "$SCOPE" == full ]]; then
+          echo "::notice title=Whole suite left to the gate::This change reaches every test, so the gate run grades it and this run selects none."
+        fi
+        matrix="$(sed -n 's/^files_\([0-9]*\)=\(.*\)$/\1 \2/p' "$RUNNER_TEMP/selection.txt" | jq -Rcn '{include: [inputs | capture("^(?<leg>[0-9]+) (?<paths>.*)$") | .leg |= tonumber]}')"
+        echo "matrix=$matrix" >> "$GITHUB_OUTPUT"

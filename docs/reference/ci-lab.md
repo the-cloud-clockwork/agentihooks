@@ -244,7 +244,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `AGENTIHOOKS_BUS*` | yes | yes | Event bus connection settings |
 | `CI_LAB_MINIO_*` | yes | yes | Object store endpoint, bucket and credentials, passed by reference |
 | `CI_LAB_SECRET_*` | no | yes | A secret a static unit's step reads by name: `CI_LAB_SECRET_<NAME>` is `${{ secrets.<NAME> }}`, passed by reference and given only to a step whose env reads it (see [What a gate's steps read](#what-a-gates-steps-read)) |
-| `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read dev push manifest artifacts; the App needs checks write, contents write and actions read |
+| `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read gate run manifest artifacts; the App needs checks write, contents write and actions read |
 | `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
@@ -3071,7 +3071,7 @@ On dev, `python -m scripts.ci_lab.static_gates --root .` lists 31 gate steps:
 The `type-gate` gate step carries `TYPE_GATE_DIRECT_IMPORTERS: "1"` in its own step env, so this
 gate and the lab unit `discover` builds from it grade only a pull request's changed files and
 their direct importers. A separate `type-gate-tree` job grades the whole tree against its own
-committed baseline at promotion; it runs on a push to `dev`, and on a `workflow_dispatch` whose
+committed baseline at promotion; it runs on the gate's dispatched run on `dev`, and on any other `workflow_dispatch` whose
 `admission` job succeeded (a plant proof), outside `STATIC_JOBS`, so the lab never discovers or
 runs it, and its verdict stays with Actions.
 
@@ -3413,7 +3413,7 @@ The manifest comes from `scheduler.StoredManifests`: the packed manifest at
 `lab/manifests/<owner>--<name>/<commit>.json` (`objects.manifest_folder`) of the first commit on
 the first parent chain of the head's base that has one. Runners cannot reach the lab store, so the
 lab pulls each manifest itself: a commit among the newest `MANIFEST_DEPTH` (10) of that chain with
-none stored goes through `manifests.fetch`, which finds the commit's dev push run of the Tests
+none stored goes through `manifests.fetch`, which finds the commit's gate run of the Tests
 workflow, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
@@ -3436,7 +3436,7 @@ head's expansion up to the manifest, its git reads included; the mirror's `git f
 sha still runs on the pass. A failed fetch answers once; one that found a manifest answers every
 call for `FRESH_S` (300 seconds) after the fetch started, and one that found none answers for
 `ABSENT_S` (3600 seconds), so a search that passes one commit per pass keeps its first answers until
-it has passed the last commit of its depth. The dev push artifact is kept 7 days, so a commit older
+it has passed the last commit of its depth. The gate run's artifact is kept 7 days, so a commit older
 than that is answered only from the store. A head that needs test units and finds none fails with
 `no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
 never folds green on an empty unit job.
@@ -3617,7 +3617,7 @@ of `feature-map.json`.
 
 | Symptom | Cause | Check |
 |---|---|---|
-| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none of its newest 10 commits has a fetchable `dep-manifest-packed` artifact from a dev push run of the Tests workflow | `gh run list --workflow test.yml --branch dev --event push --limit 10` lists those runs; an artifact older than 7 days has expired |
+| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none of its newest 10 commits has a fetchable `dep-manifest-packed` artifact from a gate run of the Tests workflow | `gh run list --workflow test.yml --branch dev --event workflow_dispatch --limit 10` lists those runs; an artifact older than 7 days has expired |
 | `cannot expand <head>: 0 is less than the minimum of 1`, or another `jsonschema` message | The grader revision's `delivery.yaml` breaks its schema | [Configure the entry limit](#configure-the-entry-limit); run `delivery.lab` in a checkout of `<base>` |
 | A merge group runs every batch | A clause of `interaction.full_reason` holds, or the entries' changes invalidate every test | Run the [clause check](#check-which-clause-a-merge-group-took). When it prints `None`, either the `cache` clause held, which the script does not evaluate, or an entry changes a global input `dep_manifest.global_input` names, such as `pyproject.toml`, `.github/test-requirements.lock`, `.test_durations` or a `.py` file outside `hooks/`, `scripts/` and `tests/`, or a `tests/` module whose name does not start with `test_`; `git diff --name-only <base> <head>` names the files. The `cache` clause holds when more than half the manifest's tests sit in batches whose key has no stored verdict, as on a new or emptied store |
 | A merge group's `unit` job holds no test units and passes | No entry changes a file a manifest test reads, as in a group of documentation changes, and no entry adds a test module the manifest does not list | `git diff --name-only <base> <head>`; the result is expected |
@@ -5142,7 +5142,7 @@ agentihooks ci lab flakes \
 | `--objects ROOT` | the lab object store | A local objects folder to read instead of the object store |
 | `CI_LAB_MINIO_ENDPOINT`, `CI_LAB_MINIO_BUCKET`, `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY` | none | The object store it lists and reads without `--objects`; a read only key is enough |
 
-No CI job runs this export; the dev push `flake-budget` job counts GitHub Actions flakes only.
+No CI job runs this export; the gate run's `flake-budget` job counts GitHub Actions flakes only.
 
 The rows land in path order, unchanged. On success the command prints the file path and exits 0;
 an empty store writes an empty file, which the budget still reads. A missing setting, an object
@@ -5150,7 +5150,7 @@ store error, a listing longer than the store backend's page cap or an `--objects
 folder prints one `ci lab flakes: <reason>` line on standard error, writes no file and exits 1.
 
 The budget counts a test once per run, and a lab row's run is its unit key, so a cached flaky unit
-that every dev push rereads counts once however many exports carry it. The command refuses `--hours`
+that every gate run rereads counts once however many exports carry it. The command refuses `--hours`
 outside 1 to 168 and exits 2, so a row leaves the export before its history line expires.
 
 ### What reaches the policy
@@ -5979,8 +5979,8 @@ bubblewrap run there too.
 | A pull request whose diff names a path in `LAB_SANDBOX_INPUTS` | Runs, called from the Tests workflow's `writer-lock` job |
 | A pull request that changes none of those paths | Skipped |
 | A direct dispatch of the `Writer lock` workflow, on any branch | Runs, whatever the branch changed |
-| The Tests workflow on a push to `dev`, or on its own manual dispatch | Skipped |
-| A merge group | Not reached: the Tests `writer-lock` job runs only on `push`, `pull_request` and `workflow_dispatch` |
+| The Tests workflow on the gate's dispatched run on `dev`, or on its own manual dispatch elsewhere | Skipped |
+| A merge group | Not reached: the Tests `writer-lock` job runs only on `pull_request` and `workflow_dispatch` |
 
 The job's condition:
 
@@ -6161,8 +6161,7 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
   `scripts.ci_mutation.runner`, which `Sandbox` runs units through, or `scripts.ci_lab.static_gates`.
-- The job never runs in the merge queue or on a push to `dev`, so a merge group is not retested
-  under real bubblewrap.
+- The job never runs in the merge queue, so a merge group is not retested under real bubblewrap.
 
 #### Delivery evidence
 

@@ -28,7 +28,8 @@ def _publish(job, result):
     condition = job["if"].removeprefix("${{").removesuffix("}}")
     for expression, value in {
         "!cancelled()": "1 == 1",
-        "github.event_name": "'push'",
+        "github.event_name": "'workflow_dispatch'",
+        "github.ref": "'refs/heads/dev'",
         "needs.unit.result": "'success'",
         "needs.coverage-ratchet.result": repr(result),
     }.items():
