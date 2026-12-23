@@ -156,12 +156,15 @@ def test_a_new_week_reset_computes_once_more_and_applies(
 
 
 def refresh_with_changed_login(
-    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: tuple[str, int], after: tuple[str, int]
+    parent: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    before: tuple[str, int, int],
+    after: tuple[str, int, int],
 ) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
-    def observe(state: str, reset: int) -> None:
-        rows = reset_rows(reset, reset)
+    def observe(state: str, week: int, five: int) -> None:
+        rows = reset_rows(week, five)
         rows["observations"][0]["state"] = state
         parent.snapshot["numeric"].update(rows)
 
@@ -177,11 +180,17 @@ def refresh_with_changed_login(
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize(
+    "week,five",
+    [(7 * 24 * 3600, 7 * 24 * 3600), (7 * 24 * 3600, 0), (0, 5 * 3600)],
+    ids=["both windows move", "only the week moves", "only the five hours move"],
+)
 def test_a_closed_login_that_opens_with_a_moved_reset_time_computes_once_more_and_applies(
-    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, week: int, five: int
 ) -> None:
+    reset = 1798329613
     calls = refresh_with_changed_login(
-        retry_parent, monkeypatch, ("CLOSED", 1798329613), ("OPEN", 1798329613 + 7 * 24 * 3600)
+        retry_parent, monkeypatch, ("CLOSED", reset, reset), ("OPEN", reset + week, reset + five)
     )
     assert len(calls) == 2
     assert calls[1] == retry_parent.snapshot["numeric"]
@@ -198,8 +207,11 @@ def test_a_closed_login_that_opens_with_a_moved_reset_time_computes_once_more_an
 def test_a_login_that_closes_or_opens_without_a_moved_reset_time_stops_quota_apply(
     retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: str, after: str, moved: int
 ) -> None:
+    reset = 1798329613
     with pytest.raises(RevisionConflict, match="codex pool.state"):
-        refresh_with_changed_login(retry_parent, monkeypatch, (before, 1798329613), (after, 1798329613 + moved))
+        refresh_with_changed_login(
+            retry_parent, monkeypatch, (before, reset, reset), (after, reset + moved, reset + moved)
+        )
     retry_parent.applied.assert_not_called()
 
 
