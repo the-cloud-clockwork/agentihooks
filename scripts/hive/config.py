@@ -71,7 +71,8 @@ def required_names(member: bool = True) -> tuple[str, ...]:
     from scripts.hive import join
 
     openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-    return (*openbao, *join.REQUIRED, REDIS_URL_ENV) if member else openbao
+    url = () if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" else (REDIS_URL_ENV,)
+    return (*openbao, *join.REQUIRED, *url) if member else openbao
 
 
 def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:

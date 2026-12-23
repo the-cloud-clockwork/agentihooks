@@ -44,7 +44,7 @@ def command(join: dict) -> list[str]:
         "serve",
         "--host=0.0.0.0",
         f"--port={join['port']}",
-        f"--redis-url={join['memberRedisUrl']}",
+        *([f"--redis-url={join['memberRedisUrl']}"] if join["memberRedisUrl"] else []),
         "--tls-cert=/tls/tls.crt",
         "--tls-key=/tls/tls.key",
     ]
@@ -71,6 +71,8 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
     if container["command"] != command(join):
         problems.append(f"the hive join command is {json.dumps(container['command'])}")
     both, lead = values.get("hiveWriteBoth"), values.get("hiveWriteLead")
+    store = (values["controller"].get("env") or {}).get("AGENTIHOOKS_SWARM_STORE")
+    redis = redis_env(values, fullname)
     expected_env = [
         {"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]},
         {"name": "AGENTIHOOKS_HIVE_MASTER_MEMBERS", "value": ",".join(join["masterMembers"] or [])},
@@ -78,7 +80,8 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
         {"name": "AGENTIHOOKS_STATE_BUS_BUCKETS", "value": values.get("stateBusBuckets") or ""},
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_BOTH", "value": both}] if both else []),
         *([{"name": "AGENTIHOOKS_HIVE_WRITE_LEAD", "value": lead}] if lead else []),
-        redis_env(values, fullname),
+        *([{"name": "AGENTIHOOKS_SWARM_STORE", "value": store}] if store else []),
+        *([redis] if redis else []),
     ]
     if (ledger_tls := values["ledger"]["tls"]["secretName"]) and join["serveLedgerCa"]:
         expected_env.append(
