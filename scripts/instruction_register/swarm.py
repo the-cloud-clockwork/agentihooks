@@ -8,7 +8,7 @@ from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, Gat
 from scripts.instruction_register.model import Instruction, Outcome
 from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
-from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries
+from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries, note_namespace
 
 if TYPE_CHECKING:
     from scripts.inbox.seats import SeatMemory, SwarmCulture
@@ -95,8 +95,8 @@ def register_note(
     return tuple(int(ref) for ref in outcome.removed)
 
 
-def unindex_notes(memory: SeatMemory, client: Any, address: str, numbers: Iterable[int]) -> None:
-    namespace = NoteSource(memory, address).namespace
+def unindex_notes(client: Any, address: str, numbers: Iterable[int]) -> None:
+    namespace = note_namespace(address)
     store = RedisVectorStore(client)
     for number in numbers:
         store.delete(namespace, str(number))
