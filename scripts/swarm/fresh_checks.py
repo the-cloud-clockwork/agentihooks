@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def how_we_work_open() -> bool:
@@ -113,3 +113,37 @@ def master_fallback_slow_start() -> bool:
             master_fallback.forced("probe", 0, {})
     printed = [json.loads(line)["printed"] for line in logged.getvalue().splitlines() if line]
     return ended == [(0, "bound"), (-1, "TimeoutExpired")] and printed == ["waiting for the bind"]
+
+
+def launch_check_store_error() -> bool:
+    from scripts.hive import join_checks, join_report
+    from scripts.hub.launch_checks import failed_checks
+    from scripts.swarm.store import RedisStore
+
+    redis = Mock()
+    redis.get.side_effect = TimeoutError("Timeout reading from socket")
+    redis.hget.return_value = "join"
+    with (
+        patch.object(RedisStore, "claim", return_value=True),
+        patch.object(RedisStore, "release", return_value=True),
+    ):
+        found = join_checks.redis_checks(redis, "probe", "probe")
+    errors = found.get("errors", {})
+    reason = errors.get("redis_status", {})
+    duration = reason.get("duration_ms")
+    if not (
+        found.get("redis_status") is False
+        and all(found.get(name) is True for name in ("redis_claim", "redis_release", "redis_verdict"))
+        and set(errors) == {"redis_status"}
+        and reason.get("error") == "TimeoutError"
+        and reason.get("message") == "Timeout reading from socket"
+        and type(duration) is int
+        and duration >= 0
+    ):
+        return False
+    miss = join_report.graded({"checks": found})["misses"]["redis_status"]
+    label = f"TimeoutError Timeout reading from socket after {duration} ms"
+    return (
+        join_report.reason_label(miss["reason"]) == label
+        and failed_checks({"hive_redis_status": miss}) == f"hive_redis_status ({label})"
+    )

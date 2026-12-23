@@ -384,6 +384,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "how-we-work-open": fresh_checks.how_we_work_open,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
+    "launch-check-store-error": fresh_checks.launch_check_store_error,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
