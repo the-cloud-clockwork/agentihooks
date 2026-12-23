@@ -1047,18 +1047,39 @@ def format_selection(decision: RouteDecision, include_fable: bool = False) -> st
     return "[agenti] " + " ".join(parts)
 
 
-def requested_model(extra_args: list[str], settings_path: Path | None = None) -> str:
-    for index, value in enumerate(extra_args):
-        if value == "--model" and index + 1 < len(extra_args):
-            return extra_args[index + 1]
-        if value.startswith("--model="):
-            return value.split("=", 1)[1]
-    path = settings_path or claude_home() / "settings.json"
+def _settings_model(source: str) -> str:
+    if not source:
+        return ""
     try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings = json.loads(source if source.lstrip().startswith("{") else Path(source).read_text(encoding="utf-8"))
         return str(cast("dict[str, Any]", settings).get("model") or "") if isinstance(settings, dict) else ""
     except (OSError, json.JSONDecodeError):
         return ""
+
+
+def requested_model(
+    extra_args: list[str], settings_path: Path | None = None, environ: Mapping[str, str] | None = None
+) -> str:
+    selected, settings = "", ""
+    flags = iter(extra_args)
+    for value in flags:
+        if value == "--model":
+            selected = next(flags, "")
+        elif value.startswith("--model="):
+            selected = value.split("=", 1)[1]
+        elif value == "--settings":
+            settings = next(flags, "")
+        elif value.startswith("--settings="):
+            settings = value.split("=", 1)[1]
+    active = os.environ if environ is None else environ
+    return (
+        selected
+        or active.get("ANTHROPIC_MODEL")
+        or _settings_model(settings)
+        or _settings_model(str(settings_path or claude_home(active) / "settings.json"))
+        or active.get("ANTHROPIC_DEFAULT_MODEL")
+        or ""
+    )
 
 
 def route_requires_fable(extra_args: list[str], settings_path: Path | None = None) -> bool:
@@ -1096,7 +1117,7 @@ def model_eligibility(
 
 
 def model_launch_args(args: list[str], account: str, environ: Mapping[str, str]) -> list[str]:
-    selected = requested_model(args, claude_home(environ) / "settings.json")
+    selected = requested_model(args, claude_home(environ) / "settings.json", environ)
     allowed, reason = model_eligibility(account, selected, environ)
     if allowed:
         return args
@@ -1110,7 +1131,7 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     fallback = default_models.model(config, HARNESS)
     if not fallback or "fable" in fallback.lower():
         fallback = default_models.DEFAULTS[HARNESS]
-    kept = []
+    kept = list[str]()
     flags = iter(args)
     for flag in flags:
         if flag == "--model":
@@ -1131,9 +1152,9 @@ def record_model_refusal(
         if account_key(result.account) == account_key(account)
     ]
     previous = max(readings, key=lambda reading: reading[0])[1] if readings else None
-    windows = []
+    windows = list[QuotaWindow]()
     for name in ("five_hour", "seven_day"):
-        window = limits.get(name) or {}
+        window = cast("dict[str, Any]", limits.get(name) or {})
         fallback = getattr(previous, name, QuotaWindow())
         windows.append(
             QuotaWindow(window.get("used_percentage", fallback.used), window.get("resets_at", fallback.resets_at))

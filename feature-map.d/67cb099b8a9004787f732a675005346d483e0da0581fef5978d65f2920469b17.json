@@ -8,6 +8,8 @@
     "tests/test_fable_launch_routes.py::test_exhausted_model_falls_back_at_every_launch_boundary",
     "tests/test_fable_launch_routes.py::test_other_models_do_not_read_fable",
     "tests/test_fable_launch_routes.py::test_model_eligibility_readings",
-    "tests/test_fable_launch_routes.py::test_api_model_does_not_read_subscription_fable"
+    "tests/test_fable_launch_routes.py::test_api_model_does_not_read_subscription_fable",
+    "tests/test_fable_launch_routes.py::test_model_overrides_use_the_effective_model_at_each_boundary",
+    "tests/test_fable_launch_routes.py::test_unnamed_subagents_keep_parent_model_inheritance"
   ]
 }

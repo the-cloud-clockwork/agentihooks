@@ -690,7 +690,7 @@ def _prompt_broadcasts(session_id: str) -> None:
         log("broadcast user_prompt failed", {"error": str(e)})
 
 
-def on_user_prompt_submit(payload: dict) -> None:
+def on_user_prompt_submit(payload: dict[str, Any]) -> None:
     guard_model_limit(payload)
     session_id = payload.get("session_id", "")
     log("User prompt submitted", {"session_id": session_id})

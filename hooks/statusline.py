@@ -174,9 +174,12 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
     with contextlib.suppress(OSError, ValueError):
         if json.loads(marker.read_text()) == reported and time.time() - marker.stat().st_mtime < _REPORT_EVERY_S:
             return
-    from hooks.context.swarm_heartbeat import report
+    saved = True
+    if slug and name:
+        from hooks.context.swarm_heartbeat import report
 
-    if not (slug and name) or report(model, level):
+        saved = report(model, level)
+    if saved:
         marker.parent.mkdir(exist_ok=True)
         marker.write_text(json.dumps(reported))
 

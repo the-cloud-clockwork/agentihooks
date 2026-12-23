@@ -4,7 +4,7 @@ import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC, QUOTA_USAGE_TOOL_CALLS
 from hooks.context.account_sessions import UNROUTED, environment_account
@@ -17,10 +17,10 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "quota_usage" / f"{safe_id}.json"
 
 
-def record_rate_limits(session_id: str, rate_limits: dict, environ: Mapping[str, str] = os.environ) -> None:
+def record_rate_limits(session_id: str, rate_limits: dict[str, Any], environ: Mapping[str, str] = os.environ) -> None:
     if not session_id or not isinstance(rate_limits, dict):
         return
-    windows = {}
+    windows = dict[str, Any]()
     for name in ("five_hour", "seven_day", "seven_day_overage_included"):
         window = rate_limits.get(name)
         if not isinstance(window, dict) or not isinstance(window.get("used_percentage"), (int, float)):
@@ -31,7 +31,7 @@ def record_rate_limits(session_id: str, rate_limits: dict, environ: Mapping[str,
         }
     if not windows:
         return
-    snapshot = {"updated_at": time.time(), "rate_limits": windows}
+    snapshot = dict[str, Any](updated_at=time.time(), rate_limits=windows)
     account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
     if account != UNROUTED:
         snapshot["account"] = account
@@ -160,15 +160,17 @@ def _transcript_limit(path: Path) -> dict[str, Any] | None:
             lines = stream.read().decode("utf-8", errors="replace").splitlines()
     except OSError:
         return None
-    latest = {}
+    latest = dict[str, Any]()
     for line in lines:
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "assistant":
-            latest = event
-    params = latest.get("apiErrorParams") or {}
+        if isinstance(event, dict):
+            current = cast("dict[str, Any]", event)
+            if current.get("type") == "assistant":
+                latest = current
+    params = cast("dict[str, Any]", latest.get("apiErrorParams") or {})
     if (
         latest.get("isApiErrorMessage")
         and latest.get("apiErrorStatus") == 429
@@ -191,8 +193,8 @@ def _model_limit_report(
     identity = f"{account}:{reset}"
     if marker.exists() and marker.read_text() == identity:
         return
-    snapshot = latest_snapshot(account)
-    record_model_refusal(account, reset, snapshot[1] if snapshot else {}, environ)
+    snapshot = cast("tuple[float, dict[str, Any]] | None", latest_snapshot(account))
+    record_model_refusal(account, reset, cast("dict[str, Any]", snapshot[1]) if snapshot else {}, environ)
     slug, name = environ.get("AGENTIHOOKS_SWARM"), environ.get("AGENTIHOOKS_AGENT_NAME")
     if slug and name:
         try:
@@ -211,7 +213,7 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
     event = _transcript_limit(Path(transcript))
     if event is None:
         return None
-    reset = (event.get("quotaLimits") or {}).get("resetsAt")
+    reset = cast("dict[str, Any]", event.get("quotaLimits") or {}).get("resetsAt")
     reset = int(reset) if isinstance(reset, (int, float)) else None
     if reset is not None and reset <= time.time():
         return None
@@ -222,7 +224,8 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
     marker = AGENTIHOOKS_HOME / "context_usage" / f"{_snapshot_path(session_id).stem}.model"
     try:
         reported = json.loads(marker.read_text())
-        if isinstance(reported, list) and len(reported) > 2 and "fable" not in str(reported[2]).lower():
+        models = cast("list[object]", reported) if isinstance(reported, list) else list[object]()
+        if len(models) > 2 and "fable" not in str(models[2]).lower():
             return None
     except (OSError, ValueError):
         pass
@@ -239,11 +242,11 @@ def guard_model_limit(payload: dict[str, Any]) -> None:
 def model_tool_rewrite(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> dict[str, Any] | None:
     from scripts.claude_quota_balancer import model_launch_args, requested_model
 
-    if payload.get("tool_name") not in ("Task", "Agent"):
+    selected = str((payload.get("tool_input") or {}).get("model") or "")
+    if payload.get("tool_name") not in ("Task", "Agent") or not selected:
         return None
     active = os.environ if environ is None else environ
-    selected = (payload.get("tool_input") or {}).get("model")
-    args = ["--model", selected] if selected else []
+    args = ["--model", selected]
     account = active.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(active)
     changed = model_launch_args(args, account, active)
     return {"model": requested_model(changed)} if changed != args else None

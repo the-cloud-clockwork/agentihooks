@@ -1,5 +1,7 @@
 """Room left on each stored claude ai master login, from its own sessions' quota snapshots and the router cache."""
 
+from typing import Any, cast
+
 
 def _used(value: object, reset: object, now: float) -> float:
     if not isinstance(value, (int, float)):
@@ -64,10 +66,10 @@ def fable_usage(account: str, now: float) -> str:
         for observed, result in cached_observations(include_fable=True)
         if result.account == account
     ]
-    snapshot = quota_usage.latest_snapshot(account)
+    snapshot = cast("tuple[float, dict[str, Any]] | None", quota_usage.latest_snapshot(account))
     if snapshot:
         observed, limits = snapshot
-        window = limits.get("seven_day_overage_included") or {}
+        window = cast("dict[str, Any]", limits.get("seven_day_overage_included") or {})
         if isinstance(window.get("used_percentage"), (int, float)):
             found.append((observed, window["used_percentage"], window.get("resets_at")))
     if not found:

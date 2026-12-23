@@ -28,8 +28,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
         "NORMAL",
         80,
         quota.QuotaWindow(),
-        quota.QuotaWindow(20, time.time() + 3600),
-        quota.QuotaWindow(100, time.time() + 3600),
+        quota.QuotaWindow(20, int(time.time() + 3600)),
+        quota.QuotaWindow(100, int(time.time() + 3600)),
     )
     monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
     monkeypatch.setattr(RedisStore, "config", lambda self, slug: SimpleNamespace(claude_model="sonnet"))
@@ -61,12 +61,13 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(os, "execvpe", lambda binary, argv, env: commands.append(argv))
 
     def run(route: str, args: list[str]) -> list[str]:
+        environment.update(os.environ)
         found = {"native": "default", "bare": "unrouted"}.get(route, account)
         if not args or quota.route_requires_fable(args):
             monkeypatch.setattr(
                 quota, "cached_observations", lambda **kwargs: [(time.time(), replace(result, account=found))]
             )
-        if not any(flag.startswith("--model") for flag in args):
+        if not any(flag.startswith("--model") for flag in args) and not (tmp_path / "settings.json").exists():
             (tmp_path / "settings.json").write_text('{"model":"fable"}')
         if route in ("pool", "named", "bare"):
             if route == "bare":
@@ -210,3 +211,68 @@ def test_api_model_does_not_read_subscription_fable(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(quota, "cached_observations", unread)
     assert quota.model_eligibility(quota.API_ACCOUNT, "fable", {}) == (True, "")
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+@pytest.mark.parametrize(
+    "route",
+    [
+        "pool",
+        "named",
+        "bare",
+        "claude-ai",
+        "slot",
+        "front",
+        "interactive",
+        "native",
+        "master",
+        "token",
+        "subagent",
+        "agent",
+    ],
+)
+@pytest.mark.parametrize("source", ["environment", "inline", "file"])
+@pytest.mark.parametrize("model", ["fable", "opus"])
+def test_model_overrides_use_the_effective_model_at_each_boundary(
+    launch: Callable[[str, list[str]], list[str]],
+    route: str,
+    source: str,
+    model: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "settings.json").write_text('{"model":"' + ("opus" if model == "fable" else "fable") + '"}')
+    if source == "environment":
+        monkeypatch.setenv("ANTHROPIC_MODEL", model)
+        args = []
+    elif source == "inline":
+        args = ["--settings", '{"model":"' + model + '"}']
+    else:
+        settings = tmp_path / "override.json"
+        settings.write_text('{"model":"' + model + '"}')
+        args = ["--settings", str(settings)]
+    command = launch(route, args)
+    assert quota.requested_model(command) == ("sonnet" if model == "fable" else "opus")
+    text = capsys.readouterr()
+    reasons = [line for line in (text.out + text.err).splitlines() if "Fable" in line]
+    assert len(reasons) == (1 if model == "fable" else 0)
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+@pytest.mark.parametrize("tool", ["Task", "Agent"])
+def test_unnamed_subagents_keep_parent_model_inheritance(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    tool: str,
+) -> None:
+    from hooks.context.quota_usage import model_tool_rewrite
+
+    (tmp_path / "settings.json").write_text('{"model":"fable"}')
+    env = {"CLAUDE_CONFIG_DIR": str(tmp_path), "ANTHROPIC_MODEL": "opus"}
+
+    def unread(**kwargs: Any) -> Any:
+        raise AssertionError("inheriting subagent read Fable quota")
+
+    monkeypatch.setattr(quota, "cached_observations", unread)
+    assert model_tool_rewrite({"tool_name": tool, "tool_input": {"prompt": "work"}}, env) is None
