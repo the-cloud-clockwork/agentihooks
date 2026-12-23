@@ -4,9 +4,10 @@ import pytest
 
 from scripts.swarm import cli, idle, operator_grace
 from scripts.swarm.store import AgentRecord
-from tests.swarm.test_cli import _handoff_doc, env, run  # noqa: F401
+from tests.swarm.test_cli import _handoff_doc, env, run
 
 pytestmark = pytest.mark.unit
+_fixture = env, run, _handoff_doc
 
 
 @pytest.mark.feature("master-operator-grace-window")
