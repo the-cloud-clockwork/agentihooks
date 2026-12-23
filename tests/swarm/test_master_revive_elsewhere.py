@@ -287,14 +287,37 @@ def test_a_request_older_than_the_revive_window_is_dropped(swarm: RedisStore, re
     assert revive_requests.take(swarm, SLUG, START_MS) == []
 
 
-@pytest.mark.feature("master-revive-handed-to-controller")
-def test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed(swarm: RedisStore) -> None:
-    assert lease.led_elsewhere(swarm, SLUG, HERE) == ""
+def test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert lease.led_elsewhere(swarm, SLUG) == ""
     held = led_elsewhere(swarm)
     client: Any = swarm.redis
     client.delete(swarm.key(SLUG, "controller-host"))
-    assert lease.led_elsewhere(swarm, SLUG, HERE) == LEADER
-    assert lease.led_elsewhere(swarm, SLUG, LEADER) == ""
+    assert lease.led_elsewhere(swarm, SLUG) == LEADER
+    monkeypatch.setattr(commands, "hive_id", lambda: LEADER)
+    assert lease.led_elsewhere(swarm, SLUG) == ""
+    monkeypatch.setattr(commands, "hive_id", lambda: HERE)
     assert lease.release(swarm, SLUG, held)
     assert lease.acquire(swarm, SLUG, socket.gethostname()) is not None
-    assert lease.led_elsewhere(swarm, SLUG, HERE) == ""
+    assert lease.led_elsewhere(swarm, SLUG) == ""
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_new_request_replaces_an_old_one_nobody_served(swarm: RedisStore, respawns: list[str]) -> None:
+    led_elsewhere(swarm)
+    ask(swarm)
+    later = START_MS + revive_requests.KEPT_MS
+    ask(swarm, later)
+    leader_pass(swarm, Runtime(), later + 1)
+    assert respawns == ["master"]
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_only_the_waiting_requests_are_remembered(swarm: RedisStore) -> None:
+    led_elsewhere(swarm)
+    seen: set[tuple[str, str, str]] = set()
+    ask(swarm)
+    assert revive_requests.fresh(swarm, [SLUG], seen) and not revive_requests.fresh(swarm, [SLUG], seen)
+    revive_requests.take(swarm, SLUG, START_MS)
+    assert not revive_requests.fresh(swarm, [SLUG], seen) and seen == set()

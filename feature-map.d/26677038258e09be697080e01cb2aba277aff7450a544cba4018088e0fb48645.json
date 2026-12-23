@@ -17,6 +17,8 @@
     "tests/swarm/test_master_revive_elsewhere.py::test_a_store_that_cannot_answer_leaves_the_wait_running",
     "tests/swarm/test_master_revive_elsewhere.py::test_the_pass_loop_starts_the_next_pass_on_a_request",
     "tests/swarm/test_master_revive_elsewhere.py::test_a_request_older_than_the_revive_window_is_dropped",
-    "tests/swarm/test_master_revive_elsewhere.py::test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed"
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_new_request_replaces_an_old_one_nobody_served",
+    "tests/swarm/test_master_revive_elsewhere.py::test_only_the_waiting_requests_are_remembered"
   ]
 }
