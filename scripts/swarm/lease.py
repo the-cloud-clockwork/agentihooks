@@ -98,14 +98,16 @@ def acquire(store: RedisStore, slug: str, owner: str) -> Lease | None:
     return document.write(store, slug, take)
 
 
-def led_elsewhere(store: RedisStore, slug: str, owner: str) -> str:
-    """The other host that keeps owner from the controller lease, '' when owner may take it. Reads only."""
+def led_elsewhere(store: RedisStore, slug: str) -> str:
+    """The other host that keeps this one from the controller lease, '' when this one may take it. Reads only."""
+    from scripts.swarm.commands import hive_id
+
     client: Any = store.redis
     host: str | None = client.get(store.key(slug, "controller-host"))
     if host:
-        return host if host != owner else ""
+        return host if host != hive_id() else ""
     held = current(store, slug)
-    return held.owner if held and held.owner not in (owner, socket.gethostname()) else ""
+    return held.owner if held and held.owner not in (hive_id(), socket.gethostname()) else ""
 
 
 def _stale(live: Lease | None, held: Lease | int) -> bool:

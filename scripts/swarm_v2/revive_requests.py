@@ -26,9 +26,10 @@ def take(store: RedisStore, slug: str, now_ms: int) -> list[str]:
 
 
 def fresh(store: RedisStore, slugs: Iterable[str], seen: set[tuple[str, str, str]]) -> bool:
-    """Whether a request that is not in ``seen`` waits in one of the swarms; every request found joins ``seen``."""
+    """Whether a request that is not in ``seen`` waits in one of the swarms; ``seen`` then holds those waiting now."""
     client: Any = store.redis
     found = {(slug, *request) for slug in slugs for request in client.hgetall(store.key(slug, KEY)).items()}
     new = bool(found - seen)
-    seen |= found
+    seen.clear()
+    seen.update(found)
     return new

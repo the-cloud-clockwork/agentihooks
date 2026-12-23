@@ -16,7 +16,7 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import commands, default_models, effort_range, lease, naming, operator_grace, reaper, seat_spawn
+from scripts.swarm import default_models, effort_range, lease, naming, operator_grace, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -708,7 +708,7 @@ def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, 
     from scripts.tick.steps import masters as master_steps
 
     target = revive_target(store, slug, caller, seat)
-    if host := lease.led_elsewhere(store, slug, commands.hive_id()):
+    if host := lease.led_elsewhere(store, slug):
         return [_hand_over(store, slug, target, host, now_ms)]
     return master_steps.revive_master(slug, store, runtime, now_ms, target) or [
         REVIVE_NOT_RUN.format(master=seat_address(slug, target))
