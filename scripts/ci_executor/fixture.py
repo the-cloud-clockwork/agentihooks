@@ -4,8 +4,9 @@ The fixture is the candidate with only its admission decision replaced by a host
 the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
 sequence as a producer, a failing producer, a two leg matrix with one failing leg, a skipped caller, a carried job
 that moves an artifact and a cache, a stray job no composite carries, an overdue job, a job that reaches its three
-service containers, a job that moves bytes through every transfer action and a job with secrets, which stays closed on
-the hosted runner, then compares every returned output and result with the expected ones. Regenerate the executor, the fixture and the proof with --write .github/workflows.
+service containers, a job that reads one file back through artifacts and a cache and a job with secrets, whose body
+does not run on the hosted runner, then compares every returned output and result with the expected ones. Regenerate
+the executor, the fixture and the proof with --write .github/workflows.
 """
 
 import json

@@ -733,6 +733,9 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         fixture.variable("failed", "state_cleanup"): "",
         fixture.variable("matrix", "legs"): "fail",
         fixture.variable("state", "queue_312"): "y" * 100,
+        fixture.variable("services", "scope"): "",
+        fixture.variable("transfers", "restored"): "",
+        fixture.variable("credentials", "legs"): "leaked",
     }
     del wrong[fixture.variable("state", "state_notes")]
     assert fixture.verify(wrong) == [
@@ -741,6 +744,9 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         "state state_notes: expected 'first line\\nsecond line', observed ''",
         "failed state_cleanup: expected 'env', observed ''",
         "matrix legs: expected 'pass', observed 'fail'",
+        "services scope: expected '+PONG', observed ''",
+        "transfers restored: expected 'executor transfer', observed ''",
+        "credentials legs: expected '', observed 'leaked'",
     ]
     assert fixture.verify(observed | {fixture.variable("state", "state_env"): "x" * 80}) == [
         "state state_env: expected 'env', observed '" + "x" * 80 + "'"
