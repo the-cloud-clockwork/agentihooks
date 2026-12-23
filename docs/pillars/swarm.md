@@ -4479,8 +4479,9 @@ task; selecting only the lane leaves the default code kind and is refused. See
 example. The review kind names no proof fields, so `done` closes a review task with no verdict, proof or pull
 request; one that records a pull request closes only after it merges, unless `--filed` names a follow up.
 
-For `code` and `ci`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view`
-and refuses unless it is merged, or when GitHub cannot be read. The tick backs this up: a `code` or `ci` task
+For `code` and `ci`, `done --commit` refuses unless `dev` contains the commit and its message names the task or its
+issue. Without `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view`
+and refuses unless it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task
 an `eng` or `ci` agent marked done in the last day whose pull request is not merged is reopened, with a task
 comment naming the pull request's state. A done from the master or the operator stands, and a pull request
 seen merged is not read again.

@@ -736,7 +736,11 @@ def test_the_workflow_grades_every_branch_push_that_changes_a_workflow_with_the_
         "ref": "dev",
         "fetch-depth": 1,
         "sparse-checkout": (
-            "/.github/workflows/\n/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_branch_lanes.py\n/.github/ci-tools/\n"
+            "/.github/workflows/\n/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_branch_lanes.py\n"
+            "/scripts/ci_runner_trust.py\n/scripts/ci_executor/__init__.py\n/scripts/ci_executor/authority.py\n"
+            "/scripts/ci_executor/budgets.py\n/scripts/ci_executor/carriers.py\n/scripts/ci_executor/digests.py\n"
+            "/scripts/ci_executor/fixture.py\n/scripts/ci_executor/services.py\n/scripts/ci_executor/state.py\n"
+            "/scripts/ci_executor/steps.py\n/scripts/ci_executor/transfer.py\n/.github/ci-tools/\n"
         ),
         "sparse-checkout-cone-mode": False,
         "persist-credentials": False,

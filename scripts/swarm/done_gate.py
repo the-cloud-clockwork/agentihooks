@@ -1,8 +1,9 @@
-"""Done on a code or ci task needs its pull request merged; on any other kind, its recorded pull request merged
-unless the proof files the fix instead.
+"""Done on a code or ci task needs its commit on dev or its pull request merged; on any other kind, its recorded pull
+request merged unless the proof files the fix instead.
 
-`swarm done` refuses until GitHub reads the pull request as merged. The tick re-reads the tasks a lane agent marked
-done in the last day and reopens one whose pull request is not merged; a done from the master or operator stands.
+`swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
+the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
+master or operator stands.
 """
 
 import re
@@ -26,7 +27,7 @@ RECHECK_MS = 24 * 60 * 60_000
 SEEN_TTL_S = 2 * 24 * 3600
 REOPENED = (
     "Reopened by the swarm: its pull request {url} is {state}, not merged. "
-    "A code task is done only when its pull request merges."
+    "A code task that records a pull request stays done only once that pull request merges."
 )
 
 

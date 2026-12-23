@@ -182,22 +182,23 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
+def _branch_lanes_checkout() -> bool:
+    from scripts import ci_checkout_imports
+
+    return not ci_checkout_imports.absent(SOURCE)
+
+
 def _ledger_life_leftovers() -> bool:
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
 
     from hooks.context import keep_going
-    from scripts.swarm_ledger.repository import sqlite
+    from scripts.swarm_ledger import storage
 
-    stores: Any = sqlite
     hook: Any = keep_going
-    summary = {key: None for key in stores.SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
     boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
     with TemporaryDirectory() as folder:
-        ledgers = stores.SQLiteLedgerRepository(Path(folder) / stores.DATABASE)
-        with ledgers.connect() as connection, connection:
-            connection.execute(stores.INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
-        rows = ledgers.list_summaries()
+        rows = storage.ledger_life_probe(Path(folder))
         transcript = Path(folder) / "session.jsonl"
         transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
         with patch.object(hook.common, "log") as logged:
@@ -253,7 +254,48 @@ def _slave_reply_route() -> bool:
     return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
 
 
+def _slave_placement_refusal() -> bool:
+    from unittest.mock import Mock, patch
+
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_v2 import slave_seats
+
+    values: dict[str, str] = {}
+
+    def keep(key: str, seat: str, value: str) -> None:
+        values[seat] = value
+
+    master = AgentRecord("probe-master", "master", "master", harness="claude", model="model", effort="high")
+    store = cast(Any, Mock())
+    store.agents.return_value = [master]
+    store.key.return_value = "slave-respawn"
+    store.redis.hgetall.return_value = values
+    store.redis.hset.side_effect = keep
+    runtime = Mock()
+    refusal = "no live hive takes slave"
+    room = "no hive for slave has room: full"
+    runtime.placement_refusal.return_value = refusal
+    config = SwarmConfig("probe", "/repo", 1, 1)
+    payload = {"master": master.name}
+    with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
+        refused = slave_seats.launch("probe", config, store, runtime, "slave", payload, 1)
+        before = dict(values)
+        runtime.placement_refusal.return_value = room
+        waited = slave_seats.launch("probe", config, store, runtime, "slave", payload, 2)
+    record = slave_seats.respawn_records(store, "probe").get("slave@probe", {})
+    return (
+        refused == refusal
+        and waited == room
+        and record.get("failures") == 1
+        and record.get("since_ms") == 1
+        and record.get("next_ms") == 60_001
+        and record.get("error") == refusal
+        and values == before
+    )
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
+    "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
     "feature-restriction": _feature_restriction,
@@ -264,6 +306,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
+    "slave-placement-refusal": _slave_placement_refusal,
 }
 
 

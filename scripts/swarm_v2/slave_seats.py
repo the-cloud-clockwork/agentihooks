@@ -268,7 +268,7 @@ def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool 
         agent = sender == "operator" or _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE)
         if agent:
             return address
-        if naming.parse(address):
+        if naming.NAME_RE.fullmatch(address):
             held = SeatRegistry(redis).known_seat(address)
             if not held or _live(redis, held.partition("@")[2], address):
                 return address

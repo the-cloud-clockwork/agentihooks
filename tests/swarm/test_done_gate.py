@@ -285,7 +285,7 @@ def test_the_tick_reopens_a_task_an_agent_marked_done_before_its_pull_request_me
         (
             "t1",
             f"Reopened by the swarm: its pull request {URL} is {word}, not merged. "
-            "A code task is done only when its pull request merges.",
+            "A code task that records a pull request stays done only once that pull request merges.",
             "swarm",
         )
     ]

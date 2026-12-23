@@ -29,6 +29,17 @@ jobs:
             /scripts/__init__.py
             /scripts/gh_config.py
             /scripts/ci_branch_lanes.py
+            /scripts/ci_runner_trust.py
+            /scripts/ci_executor/__init__.py
+            /scripts/ci_executor/authority.py
+            /scripts/ci_executor/budgets.py
+            /scripts/ci_executor/carriers.py
+            /scripts/ci_executor/digests.py
+            /scripts/ci_executor/fixture.py
+            /scripts/ci_executor/services.py
+            /scripts/ci_executor/state.py
+            /scripts/ci_executor/steps.py
+            /scripts/ci_executor/transfer.py
             /.github/ci-tools/
           sparse-checkout-cone-mode: false
           persist-credentials: false
