@@ -598,7 +598,7 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
     if host_budget.deployed(environ):
         from scripts.swarm_v2 import deployed
 
-        host = deployed.worker_host(environ, slug)
+        host = deployed.worker_host(environ, slug, store)
     return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved)
 
 

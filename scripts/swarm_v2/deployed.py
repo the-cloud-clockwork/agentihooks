@@ -4,11 +4,13 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
+from scripts.hive import placement
 from scripts.routing import aggregate
 from scripts.routing.slots import account_key
 from scripts.swarm.host_budget import UNKNOWN, Room
 from scripts.swarm.runtime import HerdrRuntime
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.status import readable_hives
+from scripts.swarm.store import RedisStore, SwarmError, store_errors
 from scripts.swarm_v2 import image_tag, masters, proof_swarm
 from scripts.swarm_v2.accounts import AccountCapacity, fleet_held
 from scripts.swarm_v2.auth_context import Registration
@@ -72,6 +74,39 @@ from scripts.swarm_v2.checkpoints import runtime as checkpoint_runtime
 
 class WorkerSettingsRefused(SwarmError):
     pass
+
+
+SCALED_LANES = (("eng", ("engineer",)), ("ci", ("cicd",)), ("plan", ("planner",)))
+NO_HIVE_TAKES_SCALED_LANES = "hive admission room: no live hive takes eng, ci or plan"
+
+
+def _hive_pool_room(store: RedisStore) -> Room:
+    hives, _ = readable_hives(store)
+    taking = [hive for hive in hives if any(placement.hosts(role, hive, aliases) for role, aliases in SCALED_LANES)]
+    if not taking:
+        return Room(0, NO_HIVE_TAKES_SCALED_LANES, "hive admission")
+    names = ", ".join(hive["id"] for hive in taking)
+    return Room(sum(hive["room"] for hive in taking), f"hive admission room across {names}", "hive admission")
+
+
+class HivePoolRoom:
+    """A hive-placed swarm's host room: the admission room of its live hives taking eng, ci or plan, the worker
+    pool reading when the swarm is not hive-placed or the hive reading fails."""
+
+    def __init__(self, store: RedisStore, slug: str, pool: Callable[[], Room]) -> None:
+        self.store, self.slug, self.pool = store, slug, pool
+
+    def __call__(self) -> Room:
+        try:
+            placed = self.store.config(self.slug).hive_placement
+        except (SwarmError, *store_errors()):
+            return self.pool()
+        if not placed:
+            return self.pool()
+        try:
+            return _hive_pool_room(self.store)
+        except (SwarmError, *store_errors()):
+            return self.pool()
 
 
 def pod_api(environ: Mapping[str, str], namespace: str) -> PodApi:
@@ -250,7 +285,8 @@ def tick_runtime(service: "ControlService", workers: Workers, environ: Mapping[s
 
     runtime.router.placement = replace(runtime.router.placement, master_seats=seats)
     runtime.herdr_runtime.quota_accounts = FleetAccounts(route, workers.terms.cap)
-    runtime.herdr_runtime.host = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
+    pool = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
+    runtime.herdr_runtime.host = HivePoolRoom(controller.store, slug, pool)
     launcher.planned = runtime.herdr_runtime.planned_account
     launcher.planned_harness = partial(_planned_harness, runtime.herdr_runtime)
     launcher.router = runtime.router
@@ -258,15 +294,17 @@ def tick_runtime(service: "ControlService", workers: Workers, environ: Mapping[s
     return runtime
 
 
-def worker_host(environ: Mapping[str, str], slug: str) -> Callable[[], Room]:
+def worker_host(environ: Mapping[str, str], slug: str, store: RedisStore | None = None) -> Callable[[], Room]:
     try:
         workers = Workers.from_environ(environ, slug)
         if workers is not None:
             api = pod_api(environ, workers.policy["namespace"])
-            return WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
+            pool: Callable[[], Room] = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
+        else:
+            pool = partial(Room, None, WORKERS_OFF, UNKNOWN)
     except WorkerSettingsRefused as refused:
-        return partial(Room, None, f"{WORKERS_OFF}: {refused}", UNKNOWN)
-    return partial(Room, None, WORKERS_OFF, UNKNOWN)
+        pool = partial(Room, None, f"{WORKERS_OFF}: {refused}", UNKNOWN)
+    return pool if store is None else HivePoolRoom(store, slug, pool)
 
 
 def worker_pools(environ: Mapping[str, str], slug: str) -> Callable[[], list[dict] | None] | None:
