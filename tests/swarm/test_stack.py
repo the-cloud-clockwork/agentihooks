@@ -1413,6 +1413,49 @@ def test_restack_reports_a_pull_request_branch_it_cannot_keep(
     assert ledger.rows["t1"]["parked_on"] == ["a"]
 
 
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize("advanced", [True, False])
+def test_restack_after_a_conflict_keeps_only_the_pull_request_branch_it_started_from(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], advanced: bool
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    _git(repo, "switch", "dev")
+    (repo / "shared.txt").write_text("integration work\n")
+    _git(repo, "commit", "-am", "Integration work")
+    _git(repo, "push", "origin", "dev")
+    _git(repo, "switch", "finisher")
+    assert restack() == 1
+    if advanced:
+        other = repo.parent / "other"
+        _git(repo.parent, "clone", "--branch", "parked", str(repo.parent / "origin.git"), str(other))
+        (other / "late.txt").write_text("late work\n")
+        _git(other, "add", "late.txt")
+        _git(other, "-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-m", "Late work")
+        _git(other, "push", "origin", "parked")
+    (repo / "shared.txt").write_text("resolved task work\n")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "-c", "core.editor=true", "rebase", "--continue")
+    before = _git(repo, "rev-parse", "HEAD")
+    capsys.readouterr()
+
+    assert restack() == int(advanced)
+
+    assert (repo / "shared.txt").read_text() == "resolved task work\n"
+    if advanced:
+        assert capsys.readouterr().err == (
+            "swarm: the pull request branch parked changed during the restack; use a worktree cut from it again\n"
+        )
+        assert _git(repo, "rev-parse", "HEAD") == before
+        assert ledger.updates == []
+        assert ledger.rows["t1"]["parked_on"] == ["a"]
+    else:
+        assert _descends(repo, "origin/parked")
+        assert ledger.rows["t1"]["branch"] == "parked"
+        assert ledger.rows["t1"]["parked_on"] == []
+
+
 def test_restack_finds_a_parked_branch_kept_only_in_the_local_checkout(stacked_repo):
     _, ledger, repo, _ = stacked_repo
     _git(repo, "push", "origin", "--delete", "parked")
