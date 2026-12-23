@@ -1,8 +1,10 @@
 """Answers quota refresh requests queued from the ledger page, probed on the hive as they land."""
 
 import json
+import os
 import time
 from collections.abc import Callable
+from typing import Any
 
 from scripts.swarm import commands
 from scripts.swarm.store import PREFIX, RedisStore, SwarmError
@@ -24,15 +26,33 @@ def page_key(store: RedisStore, slug: str) -> str:
     return store.key(slug, "quota-page")
 
 
-def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) -> list[str]:
-    from scripts import agents_quota
+def store_page(store: RedisStore, slug: str, now: float) -> None:
+    """Store the page's answer to a quota refresh: every account of the last capacity decision, each with its newer
+    reading where this process has one. Before the first decision there is nothing to answer with."""
+    from scripts.swarm import capacity, quota_view
 
+    decision = capacity.read(store, slug)
+    if not decision:
+        return
+    read = {
+        (row.harness, row.name): capacity.record(row)
+        for row in capacity.accounts(dict(os.environ), now, refresh=False)
+        if row.observed_at is not None
+    }
+    accounts = [_newer(row, read.get((row["harness"], row["name"]))) for row in decision["accounts"]]
+    page = quota_view.legacy_page({**decision, "accounts": accounts})
+    client: Any = store.redis
+    client.set(page_key(store, slug), json.dumps(page), ex=PAGE_TTL_S)
+
+
+def _newer(decided: dict[str, Any], read: dict[str, Any] | None) -> dict[str, Any]:
+    return read if read is not None and read["observed_at"] > (decided.get("observed_at") or 0) else decided
+
+
+def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) -> list[str]:
     if not any(row["command"] == COMMAND and row["state"] == "pending" for row in commands.rows(store, slug)):
         return []
-    actions = commands.consume(store, slug, commands.hive_id(), lambda row: execute(slug, row), only=COMMAND)
-    if f"control {COMMAND} acknowledged" in actions:
-        store.redis.set(page_key(store, slug), json.dumps(agents_quota.page_quota()), ex=PAGE_TTL_S)
-    return actions
+    return commands.consume(store, slug, commands.hive_id(), lambda row: execute(slug, row), only=COMMAND)
 
 
 def fresher(published: dict | None, probed: dict | None) -> dict | None:

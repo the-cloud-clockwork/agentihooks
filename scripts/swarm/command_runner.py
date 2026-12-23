@@ -1,10 +1,11 @@
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from typing import Any
 
-from scripts.swarm import commands, lifecycle
+from scripts.swarm import commands, lifecycle, quota_refresh
 from scripts.swarm.status import status_report
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_workspace
@@ -33,7 +34,10 @@ def execute(store: RedisStore, slug: str, row: dict) -> str:
     if command == "quota":
         from scripts import agents_quota
 
-        return agents_quota.refresh_page_quota(lambda: run(["quota", "--refresh", "--json"], env))
+        error = agents_quota.refresh_page_quota(lambda: run(["quota", "--refresh", "--json"], env))
+        if not error:
+            quota_refresh.store_page(store, slug, time.time())
+        return error
     if command == "swarm" and argv[0] == "terminate":
         if not any(agent.name == argv[1] for agent in store.agents(slug)):
             return "agent is not in this swarm"
