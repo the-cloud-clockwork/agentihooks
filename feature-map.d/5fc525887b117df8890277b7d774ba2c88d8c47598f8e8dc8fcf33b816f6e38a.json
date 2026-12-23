@@ -8,7 +8,8 @@
   "live_check": [
     "python",
     "-m",
-    "scripts.herdr_setup",
+    "scripts.install",
+    "herdr",
     "check"
   ],
   "behaviour": "One git owned herdr version and configuration, the workstation theme and key preferences included, is shared by native setup and hive images; a read only check fails when installed version or shared settings drift.",

@@ -6,7 +6,10 @@
     "version_output": "herdr 0.9.1"
   },
   "config": {
-    "ui": {"copy_on_select": false},
+    "onboarding": false,
+    "theme": {"name": "one-dark", "auto_switch": false},
+    "ui": {"copy_on_select": false, "status_indicators": "symbols", "sound": {"enabled": false}},
+    "keys": {"goto": ["ctrl+alt+s"]},
     "update": {"version_check": false, "manifest_check": false}
   }
 }
