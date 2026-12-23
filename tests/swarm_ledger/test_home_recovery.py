@@ -6,14 +6,16 @@ from playwright.sync_api import expect
 pytest_plugins = ["tests.swarm_ledger.test_ledger_server_home_rows"]
 
 
-@pytest.mark.parametrize("view,columns", [("home", 8), ("bin", 6)])
-def test_columns_and_navigation_are_accessible(context, view, columns):
+@pytest.mark.parametrize("view,columns,links", [("home", 9, 2), ("archive", 6, 3), ("bin", 6, 3)])
+def test_columns_and_navigation_are_accessible(context, view, columns, links):
     page = context.new_page()
-    page.goto("/" if view == "home" else "/?view=bin")
+    archived = [{"slug": "h", "title": "Ledger h", "overview": "", "size": "small", "archived_at": 0, "active": True}]
+    page.route("**/api/v1/archive?*", lambda r: r.fulfill(json={"data": archived, "next_cursor": None}))
+    page.goto("/" if view == "home" else f"/?view={view}")
     table = page.get_by_role("table")
     expect(table.get_by_role("columnheader")).to_have_count(columns)
     expect(table.get_by_role("row").nth(1).get_by_role("cell")).to_have_count(columns)
-    expect(page.get_by_role("navigation").get_by_role("link")).to_have_count(1)
+    expect(page.get_by_role("navigation").get_by_role("link")).to_have_count(links)
     if view == "home":
         expect(table.get_by_role("columnheader", name="Activity")).to_have_attribute("aria-sort", "descending")
         page.get_by_role("button", name="Kind", exact=True).click()

@@ -87,6 +87,7 @@ from scripts.swarm import (
     instruction_cli,
     launch_check,
     ledger_events,
+    ledger_layers,
     linked_issues,
     master_launch,
     master_move,
@@ -241,7 +242,7 @@ ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
-ON_OFF = {"on": True, "off": False}
+OTHER_KEYS = ("autonomy", ledger_layers.ACTIVE)
 PLACEMENT_NODES = "placement-nodes"
 TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
@@ -346,12 +347,10 @@ def _planning_after_phase(inbox: Any, store: Any, slug: str, ledger: Any, box: d
     return skip_refused(phase_planning.planning_pass, inbox, store, slug, doc, ledger, store.config(slug))
 
 
-def _bin_stop(store, slug, ledger, runtime):
+def _bin_stop(store: RedisStore, slug: str, ledger: Any, runtime: Any) -> list[str]:
     store.redis.set(store.key(slug, "ledger-binned"), 1)
     _, left = stop_now(store, slug, runtime, ledger)
-    return [
-        f"the ledger is in the bin, still retiring {', '.join(left)}" if left else "the ledger is in the bin, stopped"
-    ]
+    return [f"the ledger is off HOME, still retiring {', '.join(left)}" if left else "the ledger is off HOME, stopped"]
 
 
 def _hold_view(beating: ExitStack, slug: str, ledger: LedgerClient) -> None:
@@ -773,9 +772,9 @@ def cmd_list(store: Any, args: Any) -> None:
 
 
 @ledger_route.tick
-def _tick_one(store, slug):
+def _tick_one(store: RedisStore, slug: str) -> None:
     try:
-        if not _tickable(slug):
+        if not _tickable(slug) and not ledger_layers.running_off_home(store, LedgerClient(), slug):
             return
         for action in run_tick(store, slug, scheduled=True):
             timing.emit(sys.stdout, f"{slug}: {action}")
@@ -1050,6 +1049,7 @@ def cmd_create(store: RedisStore, args: argparse.Namespace) -> None:
         )
     )
     print(ledger_link.page_line(args.slug))
+    ledger_layers.set_active(store, ledger, args.slug, [True] if args.active else [])
 
 
 def _state(store, args, state):
@@ -1285,11 +1285,13 @@ def gate_mode(key, value):
     return {GATE_KEYS[key]: value}
 
 
-def setting(config, key):
+def setting(config: SwarmConfig, key: str) -> Any:
     if key in GATE_KEYS:
         return modes.label(catalog.current(config.gates)[GATE_KEYS[key]])
     if key in run_window.KEYS:
         return run_window.reading(config.window, key)
+    if key == ledger_layers.ACTIVE:
+        return ledger_layers.reading(LedgerClient(), config.slug)
     if key in LANE_KEYS:
         lane, field = LANE_KEYS[key]
         return config.lanes.get(lane, {}).get(field) or "unset"
@@ -1302,14 +1304,14 @@ def lifecycle_control(args):
     return "stop now" if vars(args).get("now") else args.command
 
 
-def control_readings(store, args):
+def control_readings(store: RedisStore, args: argparse.Namespace) -> dict[str, Any]:
     config = store.config(args.slug)
     if args.command == "set":
         keys = (pair.partition("=")[0] for pair in args.pairs)
         return {
             key: setting(config, key)
             for key in keys
-            if key in (*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *CONFIG_KEYS, *GATE_KEYS, *run_window.KEYS, "autonomy")
+            if key in (*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *CONFIG_KEYS, *GATE_KEYS, *run_window.KEYS, *OTHER_KEYS)
         }
     if args.command == "lift":
         agent = _lifted_agent(store, args)
@@ -1362,7 +1364,7 @@ def config_value(key: str, value: str) -> str | bool | int | float:
     if key in default_models.KEYS or key in TRANSPORT_KEYS or key in TEXT_KEYS:
         return value
     if key == HIVE_PLACEMENT:
-        return on_off(value)
+        return ledger_layers.on_off(key, value)
     if key in slave_seats.SETTINGS:
         return slave_seats.setting(key, value)
     if key == PLACEMENT_NODES:
@@ -1383,12 +1385,6 @@ def _engine_origin(config, changes):
     if not identity:
         raise SwarmError("events engine requires a checkout with a Git origin or a stored repository origin")
     return {**changes, "repo_origin": identity}
-
-
-def on_off(value):
-    if value not in ON_OFF:
-        raise SwarmError("hive-placement takes on or off")
-    return ON_OFF[value]
 
 
 def _split_master_pairs(pairs, key, parse):
@@ -1431,6 +1427,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     counts, pairs = _split_master_pairs(args.pairs, "masters", masters.count_of)
     changes.update(_manual_count_step(counts))
     rules, pairs = _split_master_pairs(pairs, "master-per", master_scale.rule_of)
+    checks, pairs = _split_master_pairs(pairs, ledger_layers.ACTIVE, ledger_layers.active_of)
     hives, pairs = masters.hive_pairs(args.slug, pairs)
     masters.MasterSeats(store.redis).check_hives(args.slug, counts, hives)
     for pair in pairs:
@@ -1474,6 +1471,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
+    ledger_layers.set_active(store, LedgerClient(), args.slug, checks)
     config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)

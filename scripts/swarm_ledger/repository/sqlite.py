@@ -65,13 +65,24 @@ TASK_REVISION = "SELECT path, value FROM fields WHERE slug=? AND path IN (?, ?)"
 TASK_REVISION_PATHS = (encode(["_meta", "task_revision"]), encode(["_meta", "rev"]))
 TASKS_PATH = encode(["tasks"])
 TASKS_PREFIX = TASKS_PATH[:-1] + ","
-SUMMARIES = "SELECT summary FROM ledgers ORDER BY touched_at DESC, slug"
+SUMMARIES = "SELECT summary, generation FROM ledgers ORDER BY touched_at DESC, slug"
 SLUGS = "SELECT slug FROM ledgers ORDER BY slug"
 ROOT = refresh.ROOT
 REGISTRY_TABLE = "registry"
 UPDATE = "UPDATE ledgers SET revision=?, generation=?, summary=?, touched_at=? WHERE slug=?"
 INSERT = "INSERT INTO ledgers VALUES (?, ?, ?, ?, ?, ?)"
-SUMMARY_KEYS = ("slug", "title", "overview", "closed_at", "size", "open", "done", "updated_at")
+SUMMARY_KEYS = (
+    "slug",
+    "title",
+    "overview",
+    "closed_at",
+    "size",
+    "open",
+    "done",
+    "updated_at",
+    "created_at",
+    "arrived_at",
+)
 HELD = "SELECT kind, slug, revision FROM relay_journal ORDER BY kind, slug, revision"
 HOLD = "INSERT OR IGNORE INTO relay_journal VALUES (?, ?, ?)"
 RELEASE = "DELETE FROM relay_journal WHERE kind=? AND slug=? AND revision BETWEEN ? AND ?"
@@ -967,13 +978,20 @@ class SQLiteLedgerRepository:
             connection.execute(BEGIN)
             return hierarchy.read(connection, slug, read, node)
 
-    def summaries(self, connection=None) -> list:
+    def summaries(self, connection: Any = None) -> list[dict[str, Any]]:
         """Every stored ledger's summary with its bin facts, newest write first."""
         if connection is None:
             self._adopt()
             with self.connect() as connection:
                 return self.summaries(connection)
-        return [json.loads(summary) for (summary,) in connection.execute(SUMMARIES)]
+        return [
+            {**json.loads(summary), "arrived_at": generation >> GENERATION_SHIFT}
+            for summary, generation in connection.execute(SUMMARIES)
+        ]
+
+    def now(self, connection: Any) -> int:
+        """The time of the store in epoch milliseconds."""
+        return self.domain.now_ms()
 
     def list_summaries(self) -> list:
         return [{key: summary[key] for key in SUMMARY_KEYS} for summary in self.summaries()]
@@ -982,7 +1000,7 @@ class SQLiteLedgerRepository:
         if connection.execute(STORED, (slug,)).fetchone():
             before = self._entry(connection, slug).state
             outbox.write(connection, slug, before["_meta"]["rev"], before, {})
-        for table in (*PER_LEDGER, artifact_files.TABLE, media_files.TABLE):
+        for table in (*PER_LEDGER, artifact_files.TABLE, media_files.TABLE, "relay_journal"):
             connection.execute(f"DELETE FROM {table} WHERE slug=?", (slug,))
         self._cache.pop(self._key(slug), None)
         self._drop(connection, slug)

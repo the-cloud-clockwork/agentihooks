@@ -120,9 +120,11 @@
     [".scope", "Mark this item out of scope. It stays on the ledger but no longer counts as open work."],
     [".act.del", "Move this ledger to the bin. Its swarm stops; the bin keeps it {bin_days} days."],
     [".act.reopen", "Reopen this closed ledger so a fresh master picks it up."],
+    [".archive .act.restore", "Restore this ledger from the archive to HOME."],
     [".act.restore", "Restore this ledger from the bin to HOME."],
     ["#fold-all", "Open or fold every ledger row at once."],
     ["button.sort", "Sort the ledgers by this column. Click again to reverse the order."],
+    ["#archive-fab", "Open the archive: ledgers that left HOME without the Active check or after a long pause."],
     ["#bin-fab", "Open the bin: deleted ledgers, kept {bin_days} days."],
     ["#home-fab", "Back to HOME, the list of every ledger."],
   ];

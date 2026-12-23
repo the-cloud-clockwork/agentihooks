@@ -104,7 +104,6 @@ def test_a_later_tick_settles_a_closed_swarms_mail_after_retirement_finishes(set
     ledger = FakeLedger([])
     original_state = ledger.state
     ledger.state = lambda slug: {**original_state(slug), "closed_at": 1}
-    ledger.bin_closed = lambda *args: False
     tick("proof", store, ledger, FakeRuntime(), item.created_at + 1)
     assert inbox.get(item.id).state == "cancelled"
     assert "swarm closed" in inbox.get(item.id).reason

@@ -29,7 +29,7 @@ def test_the_host_tick_excludes_retired_ledgers_before_any_tick_pass(monkeypatch
     ledger = SimpleNamespace(binned=binned, closed=closed)
     store = SimpleNamespace(
         slugs=lambda: ["retired", "active"],
-        config=lambda slug: SimpleNamespace(api_url=""),
+        config=lambda slug: SimpleNamespace(api_url="", state="stopped"),
         redis=SimpleNamespace(hget=lambda *_: None),
         key=lambda slug, tail: f"{slug}:{tail}",
     )
@@ -60,6 +60,28 @@ def test_the_host_tick_excludes_retired_ledgers_before_any_tick_pass(monkeypatch
         if excluded == "binned"
         else [("binned", "retired"), ("closed", "retired"), ("binned", "active"), ("closed", "active")]
     )
+
+
+@pytest.mark.feature("ledger-off-home-stops-swarm")
+@pytest.mark.parametrize(
+    ("state", "binned", "ticked"),
+    [("running", True, ["left"]), ("paused", True, ["left"]), ("stopped", True, []), ("running", False, [])],
+)
+def test_the_host_ticks_a_swarm_whose_ledger_left_home_until_it_stopped(
+    monkeypatch: pytest.MonkeyPatch, state: str, binned: bool, ticked: list[str]
+) -> None:
+    seen: list[str] = []
+
+    def run_tick(store: object, slug: str, scheduled: bool) -> list[str]:
+        seen.append(slug)
+        return []
+
+    ledger = SimpleNamespace(binned=lambda slug: binned, closed=lambda slug: True)
+    store = SimpleNamespace(config=lambda slug: SimpleNamespace(api_url="", state=state))
+    monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
+    monkeypatch.setattr(cli, "run_tick", run_tick)
+    cli._tick_one(store, "left")
+    assert seen == ticked
 
 
 @pytest.mark.parametrize("missing_at", ["binned", "closed"])

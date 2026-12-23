@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -54,6 +55,11 @@ class FileLedger(LedgerClient):
                     return rows
                 query["cursor"] = reply["next_cursor"]
         return value(self._call(slug), path)
+
+    def active(self, slug: str) -> bool:
+        from scripts.swarm_ledger.repository import bin_storage
+
+        return slug in bin_storage.marks().active
 
 
 @pytest.fixture
@@ -280,6 +286,38 @@ def test_the_watched_master_reopens_its_closed_doctor_as_itself(env, monkeypatch
     assert doctor.main([WATCHED, "start", *QUOTED]) == 0, capsys.readouterr().err
     assert not state(DOCTOR)["closed_at"]
     assert state(DOCTOR)["_meta"]["stamps"]["closed_at"]["by"] == MASTER
+
+
+@pytest.mark.feature("ledger-life-restore")
+def test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home(
+    env: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    store, rt, _ = env
+    detached = []
+    monkeypatch.setattr(doctor.scheduled_tick, "fire", lambda *args: detached.append(args))
+    assert doctor.main([WATCHED, "start"]) == 0
+    assert bin_storage.archive(DOCTOR) is True
+    config, left = swarm_cli.stop_now(store, DOCTOR, rt, FileLedger())
+    assert (config.state, left) == ("stopped", [])
+    assert doctor.main([WATCHED, "start"]) == 0, capsys.readouterr().err
+    assert bin_storage.marks().where(DOCTOR) == "home"
+    assert store.config(DOCTOR).state == "running"
+    assert detached == [({}, "", store.redis), ({}, "", store.redis)]
+
+
+@pytest.mark.feature("ledger-life-doctor-notice")
+def test_starting_a_doctor_says_when_it_goes_and_sets_no_check(env: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.swarm_ledger.repository import bin_storage
+
+    notice = "The Doctor goes to the archive after 8 hours unless somebody checks Active.\n"
+    assert doctor.main([WATCHED, "start"]) == 0
+    assert notice in capsys.readouterr().out
+    assert DOCTOR not in bin_storage.marks().active
+    bin_storage.set_active(DOCTOR, True, "operator")
+    assert doctor.main([WATCHED, "start"]) == 0
+    assert notice not in capsys.readouterr().out
 
 
 def test_the_watched_master_stops_its_doctor_as_itself(env, pinned_master, capsys):

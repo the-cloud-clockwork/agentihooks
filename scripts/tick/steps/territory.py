@@ -105,11 +105,9 @@ def _close_space(slug: Any, config: Any, store: Any, runtime: Any) -> Any:
     return []
 
 
-def _bin_closed(slug: Any, store: Any, ledger: Any, doc: Any) -> Any:
+def _close_inbox(slug: str, store: Any, doc: dict[str, Any]) -> list[str]:
     if doc.get("closed_at") and not store.agents(slug):
         tick.exits.close_swarm(tick.InboxStore(store.redis), slug)
-        if ledger.bin_closed(slug, doc["closed_at"]):
-            return ["the closed ledger moved to the bin"]
     return []
 
 

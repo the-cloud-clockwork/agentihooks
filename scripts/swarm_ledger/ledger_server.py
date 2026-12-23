@@ -66,6 +66,7 @@ from scripts.auth import switch  # noqa: E402
 from scripts.swarm_ledger import (  # noqa: E402
     composition,
     ledger_closed,
+    ledger_life,
     page_policy,
     ports,
     request_body,
@@ -183,20 +184,40 @@ def all_summaries():
     return repository.list_summaries()
 
 
-def ledger_summaries():
-    binned = ledger_bin.entries()
-    return [s for s in all_summaries() if s["slug"] not in binned]
+def ledger_summaries() -> list[dict[str, Any]]:
+    marks = ledger_bin.marks()
+    return [s for s in all_summaries() if marks.where(s["slug"]) == ledger_life.HOME]
 
 
-def bin_summaries(now=None):
+def bin_summaries(now: int | None = None) -> list[dict[str, Any]]:
     now = core.now_ms() if now is None else now
-    binned = ledger_bin.entries()
+    marks = ledger_bin.marks()
     found = [
-        {**s, "deleted_at": binned[s["slug"]], "days_left": ledger_bin.days_left(binned[s["slug"]], now)}
+        {
+            **s,
+            "active": s["slug"] in marks.active,
+            "deleted_at": marks.trash[s["slug"]],
+            "days_left": ledger_bin.days_left(marks.trash[s["slug"]], now),
+        }
         for s in all_summaries()
-        if s["slug"] in binned
+        if s["slug"] in marks.trash
     ]
     return sorted(found, key=lambda s: s["deleted_at"], reverse=True)
+
+
+def archive_summaries() -> list[dict[str, Any]]:
+    marks = ledger_bin.marks()
+    found = [
+        {**s, **ledger_life.in_archive(s, marks)}
+        for s in all_summaries()
+        if marks.where(s["slug"]) == ledger_life.ARCHIVE
+    ]
+    return sorted(found, key=lambda s: s["archived_at"], reverse=True)
+
+
+def life_of(slug: str) -> dict[str, Any]:
+    row = next(s for s in all_summaries() if s["slug"] == slug)
+    return ledger_life.of(row, ledger_bin.marks(), swarm_state(slug))
 
 
 PAGE_POLICY = page_policy.policy(os.environ, core.LEDGER_DIR, PORT)
@@ -206,8 +227,10 @@ ASSET_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable", "X-Cont
 PAGE_HEADERS = {"Content-Security-Policy": PAGE_POLICY, "X-Content-Type-Options": "nosniff"}
 
 
-def home_summaries():
-    return [{**s, "swarm": swarm_state(s["slug"])} for s in ledger_summaries()]
+def home_summaries() -> list[dict[str, Any]]:
+    marks = ledger_bin.marks()
+    rows = [{**s, "swarm": swarm_state(s["slug"])} for s in ledger_summaries()]
+    return [{**row, **ledger_life.on_home(row, marks, row["swarm"])} for row in rows]
 
 
 def index_page():
@@ -544,6 +567,8 @@ def api_services(hooks: WriteHooks | None = None) -> "Services":
         layout_lists=ledger_layout.LISTS,
         home_summaries=home_summaries,
         bin_summaries=bin_summaries,
+        archive_summaries=archive_summaries,
+        life=life_of,
         bin_entries=ledger_bin.entries,
         bin_ledger=writes.bin_ledger,
         workspace_tails=workspace_tails,

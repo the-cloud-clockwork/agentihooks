@@ -20,7 +20,17 @@ from scripts.events.factory import open_bus
 from scripts.events.state import unavailable
 from scripts.gates import intent
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, restore_parts, tick_stop, timing
+from scripts.swarm import (
+    holder_pod,
+    lease,
+    ledger_layers,
+    local_slots,
+    redis_grace,
+    replica,
+    restore_parts,
+    tick_stop,
+    timing,
+)
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
 from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
@@ -581,7 +591,7 @@ def run_once(
     actions: dict[str, list[str]] = {}
     reader: Any = ledger or LedgerClient()
     for slug in ticked(store.slugs(), os.environ.get(HOST_SWARMS_ENV, "")):
-        if not tickable(reader, slug):
+        if not tickable(reader, slug) and not ledger_layers.running_off_home(store, reader, slug):
             continue
         store.redis.set(store.key(slug, "controller-host"), host, px=lease.ttl_ms())
         actions[slug] = run_tick(store, slug, ledger, runtimes.get(slug, runtime), messenger, scheduled=True)

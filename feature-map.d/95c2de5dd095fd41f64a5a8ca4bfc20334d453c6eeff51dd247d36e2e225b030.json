@@ -1,0 +1,12 @@
+{
+  "id": "ledger-life-deletion",
+  "origin": "inventory",
+  "behaviour": "Final deletion leaves no row of a ledger in any table once its last events are relayed, goes in short transactions, and the operator's words go after each of them, never before.",
+  "seam": "scripts.swarm_ledger.repository.bin_storage.purge",
+  "tests": [
+    "tests/context/test_operator_words.py::test_forget_of_many_swarms_rewrites_only_the_names_that_hold_their_words",
+    "tests/swarm_ledger/test_ledger_life.py::test_final_deletion_leaves_no_row_of_the_ledger_in_any_table",
+    "tests/swarm_ledger/test_ledger_life.py::test_many_expired_ledgers_go_in_short_transactions_and_the_operators_words_go_after_them",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_deletion_that_fails_keeps_the_operators_words"
+  ]
+}

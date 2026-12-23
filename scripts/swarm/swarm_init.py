@@ -65,6 +65,7 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", help="the repository the swarm works; default the current directory")
     parser.add_argument("--template", help="the swarm template for caps, models and lanes")
     parser.add_argument("--operator-asked", help="the operator's words asking for a swarm with fewer than three tasks")
+    parser.add_argument("--active", action="store_true", help="set the active check, without it the swarm leaves in 8h")
     parser.add_argument("--timeout", default="300", help="seconds to wait for every service to be healthy")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -143,7 +144,7 @@ def create(
     if refusal:
         return Refusal(refusal)
     repo = os.path.abspath(os.path.expanduser(args.repo or "."))
-    flags = ["--template", args.template] if args.template else []
+    flags = [*(["--template", args.template] if args.template else []), *(["--active"] if args.active else [])]
     stacked = {key: value for key, value in content.items() if key != "sources"}
     done = in_stack(run, environ, CREATE, {"name": args.name, "content": stacked, "repo": repo, "flags": flags})
     lines = done.stdout.strip().splitlines()

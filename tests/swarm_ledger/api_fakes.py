@@ -10,6 +10,8 @@ LEDGER = {
     "layout_lists": "ledger_layout.LISTS",
     "home_summaries": "home_summaries",
     "bin_summaries": "bin_summaries",
+    "archive_summaries": "archive_summaries",
+    "life": "life_of",
     "bin_entries": "ledger_bin.entries",
     "bin_ledger": "ledger_bin.delete",
     "workspace_tails": "workspace_tails",

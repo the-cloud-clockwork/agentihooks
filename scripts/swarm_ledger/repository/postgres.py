@@ -30,6 +30,7 @@ KEPT = 8
 EXPORT_SHARE = 0.5
 ABANDONED = "the export's caller hung up"
 LIVENESS = "SELECT 1 AS alive"
+DATABASE_TIME = "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint"
 STREAM_ROWS = 2000
 STREAMS = itertools.count()
 LOCK_WAIT = 10
@@ -569,6 +570,9 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
 
     def _reader(self):
         return self.connect()
+
+    def now(self, connection: Any) -> int:
+        return connection.execute(DATABASE_TIME).fetchone()[0]
 
     def token(self, slug: str) -> str | None:
         with Database(self.address).read_only() as connection:

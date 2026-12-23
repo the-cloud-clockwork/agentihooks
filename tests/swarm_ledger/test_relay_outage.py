@@ -299,10 +299,9 @@ def watch_passes(monkeypatch, held, replay, count=6):
         if len(passes) == count:
             raise Stop
 
-    for name in ("bin_closed_without_swarm", "expire_alerts"):
+    for name in ("turn_ledger_clock", "expire_alerts"):
         monkeypatch.setattr(api_service, name, lambda: None)
     monkeypatch.setattr(ledger_server, "sample_streams", lambda: None)
-    monkeypatch.setattr(ledger_server.ledger_bin, "tidy", lambda: None)
     monkeypatch.setattr(ledger_server, "reloading", lambda *args: False)
     monkeypatch.setattr(api_service, "unrelayed", lambda: held)
     monkeypatch.setattr(api_service, "replay_unrelayed", lambda: replay(len(passes)))
@@ -349,10 +348,9 @@ def test_the_watch_loop_survives_a_failed_journal_read(monkeypatch, capsys):
     monkeypatch.setattr(api_service, "unrelayed", unreadable)
     passes = []
     monkeypatch.setattr(ledger_server, "scheduled_wait", lambda _: passes.append(1) or len(passes) == 6 and stop())
-    for name in ("bin_closed_without_swarm", "expire_alerts"):
+    for name in ("turn_ledger_clock", "expire_alerts"):
         monkeypatch.setattr(api_service, name, lambda: None)
     monkeypatch.setattr(ledger_server, "sample_streams", lambda: None)
-    monkeypatch.setattr(ledger_server.ledger_bin, "tidy", lambda: None)
     monkeypatch.setattr(ledger_server, "reloading", lambda *args: False)
     monkeypatch.setattr(api_service, "replay_unrelayed", lambda: replayed.append(1))
     with pytest.raises(Stop):

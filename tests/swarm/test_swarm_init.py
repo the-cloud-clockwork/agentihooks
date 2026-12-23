@@ -7,6 +7,7 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -434,6 +435,16 @@ def test_a_template_reaches_the_swarm_create_in_the_stack(scratch, plan, monkeyp
     monkeypatch.setattr(cli.templates, "load", lambda name, environ: templates.parse({"name": name}))
     assert init("demo-swarm", "--plan", str(plan), "--template", "codex-ci")[0] == 0
     assert scratch.config("demo-swarm").template == "codex-ci"
+
+
+@pytest.mark.feature("ledger-active-check-authority")
+@pytest.mark.parametrize("flags", [[], ["--active"]])
+def test_active_reaches_the_swarm_create_in_the_stack(env: Any, scratch: Any, plan: Path, flags: list[str]) -> None:
+    found: dict[str, bool] = {}
+    env[1].set_active = found.__setitem__
+    assert init("demo-swarm", "--plan", str(plan), *flags)[0] == 0
+    assert scratch.slugs() == ["demo-swarm"]
+    assert found == ({"demo-swarm": True} if flags else {})
 
 
 def test_a_taken_refusal_suggests_around_every_swarm_the_stack_holds(scratch, plan, tmp_path):

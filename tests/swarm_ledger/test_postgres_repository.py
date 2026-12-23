@@ -1,6 +1,7 @@
 import os
 import subprocess
 import uuid
+from typing import Any
 
 import pytest
 
@@ -63,7 +64,7 @@ def test_every_hierarchy_read_on_postgres_matches_the_sqlite_repository(imported
     assert shared.rebuild(slug) == local.rebuild(slug)
 
 
-def test_an_imported_postgres_ledger_exports_reads_and_snapshots_as_stored(imported):
+def test_an_imported_postgres_ledger_reads_as_stored_and_its_deletion_leaves_no_row(imported, monkeypatch):
     shared, local, slug = imported
     assert shared.exists(slug)
     assert shared.export_document(slug) == local.export_document(slug)
@@ -78,6 +79,50 @@ def test_an_imported_postgres_ledger_exports_reads_and_snapshots_as_stored(impor
         assert slug in snapshot.slugs()
         assert snapshot.document(slug) == shared.get_document(slug)
         assert snapshot.hierarchy(slug) == stored.hierarchy(slug)
+    _lives_out(shared, slug, monkeypatch)
+
+
+def _lives_out(shared: Any, slug: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import ledger_clock, storage
+    from scripts.swarm_ledger.repository import artifact_files, bin_storage, outbox
+
+    class Taken:
+        def publish(self, subject: str, event: object) -> object:
+            return True
+
+    monkeypatch.setattr(storage, "default", lambda: shared)
+    day = 24 * 60 * 60 * 1000
+
+    def turn(now: int) -> list[tuple[str, str]]:
+        moves = ledger_clock.turn(lambda slugs: dict.fromkeys(slugs), lambda slug: "", now)
+        return [(move.source, move.target) for move in moves if move.slug == slug]
+
+    with shared.connect() as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        shared.save_registry(connection, bin_storage.CLOCK, {})
+    start = shared.domain.now_ms()
+    monkeypatch.setattr(shared.domain, "now_ms", lambda: 0)
+    assert abs(bin_storage.clock() - start) < 60_000
+    monkeypatch.setattr(shared.domain, "now_ms", lambda: start)
+    assert turn(start) == []
+    shared.hold_revision("relay", slug, 1)
+    artifact_files.save(slug, "a.md", b"artifact")
+    bin_storage.set_active(slug, True, "operator", now=start)
+    bin_storage.set_active(slug, False, "operator")
+    assert turn(start + day) == [("home", "archive")]
+    assert turn(start + 8 * day) == [("archive", "trash")]
+    assert turn(start + 38 * day + 1) == [("trash", "deleted")]
+    with shared.connect() as connection:
+        outbox.relay_ledger(connection, slug, Taken(), 1000, lambda: start)
+    outbox.prune(shared, 0, clock=lambda: start + 1)
+    with shared.connect() as connection:
+        tables = [name for (name,) in connection.execute(sqlite.TABLES_SQL).fetchall()]
+        found = {
+            table
+            for table in tables
+            if any(slug in str(cell) for row in connection.execute(f"SELECT * FROM {table}").fetchall() for cell in row)
+        }
+    assert found == set()
 
 
 def test_a_postgres_ledger_write_advances_its_revision_and_records_its_events():
