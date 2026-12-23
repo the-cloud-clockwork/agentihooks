@@ -132,12 +132,25 @@ def _copy(page: Path, destination: Path) -> None:
             os.fsync(outgoing.fileno())
 
 
+def _snapshot_stamp(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(_files(directory)):
+        name = path.relative_to(directory).as_posix().encode()
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(path.stat().st_size.to_bytes(8, "big"))
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(65536), b""):
+                digest.update(block)
+    return digest.hexdigest()
+
+
 def _save(page: Path, repository: Path, title: str, seat: str, imported: bool) -> Page:
     if page.is_symlink() or page.suffix.lower() not in {".html", ".htm"} or not page.is_file():
         raise ValueError("a page must be an existing HTML file, never a symlink")
     page = page.resolve()
     identity, primary = repository_identity(repository)
-    stamp = f"{page.stat().st_mtime_ns}:{page.stat().st_size}"
+    stamp = _snapshot_stamp(page.parent)
     previous = [
         entry for entry in list_pages(repository) if entry["source"] == str(page) and entry["source_stamp"] == stamp
     ]

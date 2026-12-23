@@ -72,3 +72,12 @@ def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path, monkeypatch
 def test_renderer_preserves_invalid_data_refusal(panel: dict[str, Any], match: str) -> None:
     with pytest.raises(ValueError, match=match):
         renderer().validate({"title": "Report", "conclusion": "Kept", "panels": [panel]})
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_skill_reference_uses_the_permanent_service_contract() -> None:
+    reference = (SKILL / "reference/specification.md").read_text()
+    assert "http://127.0.0.1:8767" in reference
+    assert "agentihooks-html-pages.service" in reference
+    assert "Default port zero" not in reference
+    assert "saved identity matches" not in reference

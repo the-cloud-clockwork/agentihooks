@@ -146,6 +146,23 @@ def test_import_is_idempotent_and_preserves_unmarked_pages(repository: Path, tmp
 
 
 @pytest.mark.feature("durable-html-pages")
+def test_asset_only_change_preserves_both_imported_versions(repository: Path, tmp_path: Path) -> None:
+    legacy = tmp_path / "legacy-assets"
+    legacy.mkdir()
+    (legacy / "index.html").write_text('<title>Report</title><link rel="stylesheet" href="style.css">')
+    style = legacy / "style.css"
+    style.write_text("body { color: blue; }")
+    before = html_pages.import_pages(legacy, repository)[0]
+    style.write_text("body { color: pink; }")
+    after = html_pages.import_pages(legacy, repository)[0]
+    assert before["url"] != after["url"]
+    assert (Path(before["file"]).parent / "style.css").read_text() == "body { color: blue; }"
+    assert (Path(after["file"]).parent / "style.css").read_text() == "body { color: pink; }"
+    assert html_pages.import_pages(legacy, repository) == [after]
+    assert len(html_pages.list_pages(repository)) == 2
+
+
+@pytest.mark.feature("durable-html-pages")
 def test_server_refuses_traversal_and_escaping_symlinks(repository: Path, tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()

@@ -68,6 +68,8 @@ Each chart has `title`, `type`, optional `description`, `xLabel`, `yLabel`, and 
 
 ## Output lifecycle
 
-`serve.py --directory OUTPUT` returns a localhost URL after an identity-checked health response. Default port zero asks the operating system for an available port. It serves only `index.html` and its health endpoint, never raw evidence, cache files or directory listings.
+`render.py --spec SPEC --repository REPOSITORY` saves an immutable page in the permanent repository catalog. An optional `--output FILE` also leaves a local copy. `serve.py --directory OUTPUT --repository REPOSITORY` imports existing HTML files and their relative assets. An unchanged complete asset set reuses its saved address; changed HTML or assets get a new version while earlier addresses keep their original content.
 
-`serve.py --directory OUTPUT --stop` stops only the server whose saved identity matches the health response and process command. Files remain. A repeated start reuses a healthy server. Deletion is a separate operator action; use `agentihooks scratch rm` for managed output directories.
+The start page is http://127.0.0.1:8767. The server uses fixed port 8767 and verifies its health identity before reporting a working address. It serves the catalog, health endpoint and retained page assets. `agentihooks init` enables the Linux user service `agentihooks-html-pages.service`, which starts after login following a reboot and restarts after failure.
+
+`serve.py --stop` stops that named service and keeps every page and catalog record. Deletion is a separate explicit operator action. Source scratch and worktree cleanup leaves the permanent copy available. Every page's title, UTC date and address are recorded in repository and seat learnings; `serve.py --list --repository REPOSITORY` finds it from a later session. A hive address opens only on that machine and must be labeled accordingly.
