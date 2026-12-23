@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
+import fakeredis
 import pytest
 
 from scripts.events.bus import Bus
@@ -431,8 +432,9 @@ def test_the_reap_step_judges_an_admitted_agent_by_its_pane_and_whether_its_work
         "stop_admitted",
         lambda slug, stopped, reason, *, store: stops.append((slug, stopped.name, reason)) or execution_stop.SENT,
     )
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     judging = SimpleNamespace(
-        slug=SLUG, store=None, ledger=None, runtime=None, rows={}, live={"a1"} if live else set(), now_ms=NOW
+        slug=SLUG, store=store, ledger=None, runtime=None, rows={}, live={"a1"} if live else set(), now_ms=NOW
     )
 
     actions = agent_steps._reap_admitted(cast(Any, judging), agent)
