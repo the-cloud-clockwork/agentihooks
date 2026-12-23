@@ -1174,12 +1174,7 @@ def test_a_head_dropping_the_lab_verdict_job_is_red() -> None:
         ("lint", lambda condition: gate_protected.lab_clause(condition, "lint")),
         ("lint", lambda condition: condition.replace(f" && {gate_protected.LAB_CLAUSE_PREFIX}['lint'] != true", "")),
         ("lint", lambda condition: condition.replace("['lint'] != true", "['docs'] != true")),
-        (
-            "lint",
-            lambda condition: condition.replace(
-                "github.event_name != 'merge_group'", "github.event_name != 'schedule'", 1
-            ),
-        ),
+        ("lint", lambda condition: condition.replace("!= 'merge_group'", "!= 'schedule'", 1)),
         ("lint", lambda _: gate_protected.lab_clause("${{ github.event_name != 'pull_request' || false }}", "lint")),
         ("select", lambda condition: gate_protected.lab_clause(condition, "select").replace("!= true", "!= false")),
         (
