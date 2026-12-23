@@ -1,5 +1,6 @@
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,71 @@ def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo
     assert entries[1].release == "v1.0.0 (2026-12-02)"
     assert entries[2].title == "Do the first thing"
     assert entries[2].release == "v1.0.0 (2026-12-02)"
+
+
+def _entry(when: str, title: str, fragment: dc.Fragment | None = None, release: str | None = None) -> dc.Entry:
+    return dc.Entry("0123456789abcdef", datetime.fromisoformat(when), title, fragment, release)
+
+
+@pytest.mark.feature("dev-log-page")
+def test_an_entry_shows_its_time_title_link_note_and_release() -> None:
+    link = "[`0123456789ab`](https://github.com/o/r/commit/0123456789abcdef)"
+    released = _entry("2026-12-02T00:30:00+01:00", "Plain", release="v1.0.0 (2026-12-02)")
+    assert dc.render_entry(released, "o/r") == f"- **23:30 UTC** — Plain — {link} — v1.0.0 (2026-12-02)"
+    noted = _entry("2026-12-02T10:05:00+00:00", "Noted", dc.Fragment("Fixed", "- One - two.\n\n- Three."))
+    assert dc.render_entry(noted, "o/r") == (
+        f"- **10:05 UTC** — Noted — {link} — **Unreleased**<br>\n  **Fixed:** One - two.<br>\n<br>\n  Three."
+    )
+    unlabelled = _entry("2026-12-02T10:05:00+00:00", "Bare", dc.Fragment("", "Only text."))
+    assert dc.render_entry(unlabelled, "o/r").endswith("**Unreleased**<br>\n  Only text.")
+
+
+@pytest.mark.feature("dev-log-page")
+def test_the_page_lists_unreleased_entries_first_then_every_day_once() -> None:
+    entries = [
+        _entry("2026-12-03T00:30:00+01:00", "Newest"),
+        _entry("2026-12-02T09:00:00+00:00", "Same day", release="v1.0.0 (2026-12-02)"),
+        _entry("2026-12-01T09:00:00+00:00", "Older", release="v1.0.0 (2026-12-02)"),
+    ]
+    newest, same_day, older = (dc.render_entry(entry, "o/r") for entry in entries)
+    head = (
+        "---\ntitle: Dev Log\nnav_order: 2\npermalink: /devlog/\n---\n\n# Dev Log\n\n"
+        "Every commit on `dev`, newest first, for the last 7 days. Updated by CI after every push to `dev`.\n\n"
+    )
+    assert dc.render_page(entries, "o/r", 7) == (
+        f"{head}## Unreleased\n\n{newest}\n\n## History\n\n"
+        f"### 2026-12-02\n\n{newest}\n{same_day}\n### 2026-12-01\n\n{older}\n"
+    )
+    assert dc.render_page(entries[2:], "o/r", 7) == f"{head}## History\n\n### 2026-12-01\n\n{older}\n"
+    assert dc.render_page([], "o/r", 7) == f"{head}## History\n\nNo commits in this window.\n"
+
+
+@pytest.mark.feature("dev-log-page")
+def test_the_command_writes_the_page_of_the_named_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[Path, str, int]] = []
+    entries = [_entry("2026-12-02T09:00:00+00:00", "Only")]
+
+    def build(root: Path, dev_ref: str, days: int) -> list[dc.Entry]:
+        asked.append((root, dev_ref, days))
+        return entries
+
+    monkeypatch.setattr(dc, "build_entries", build)
+    out = tmp_path / "docs" / "new" / "devlog.md"
+    named = ["--git-root", str(tmp_path), "--dev-ref", "dev", "--days", "7"]
+    assert dc.main(["--repository", "o/r", "--out", str(out), *named]) == 0
+    assert out.read_text() == dc.render_page(entries, "o/r", 7)
+    assert dc.main(["--repository", "o/r", "--out", str(out)]) == 0
+    assert out.read_text() == dc.render_page(entries, "o/r", 31)
+    assert asked == [(tmp_path, "dev", 7), (Path("."), "origin/dev", 31)]
+
+
+@pytest.mark.feature("dev-log-page")
+@pytest.mark.parametrize("arguments", [["--repository", "o/r"], ["--out", "devlog.md"]])
+def test_the_command_needs_a_repository_and_a_destination(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arguments: list[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dc, "build_entries", lambda root, dev_ref, days: [])
+    with pytest.raises(SystemExit) as refused:
+        dc.main(arguments)
+    assert refused.value.code == 2
