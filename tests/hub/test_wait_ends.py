@@ -330,7 +330,7 @@ def test_an_event_reads_the_waits_and_hosts_of_every_agent_in_one_call_each(
     for number in range(3, 9):
         name = f"engineer@a1b2c3-000{number}"
         seat = f"eng-{number}@sw"
-        rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", seat=seat, hive="m1"))
+        rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", seat=seat))
     rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
     client = rig.store.redis
     send = client.execute_command
