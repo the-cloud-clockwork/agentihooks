@@ -1,0 +1,15 @@
+{
+  "id": "swarm-unmarked-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3045",
+  "behaviour": "A landed runtime change requires a registered fresh session check even without a fix label; documentation and tests alone remain exempt.",
+  "seam": "fresh_proof.require and ledger_tasks.fresh_refusal at task completion",
+  "tests": [
+    "tests/swarm/test_unmarked_fresh_proof.py::test_unmarked_runtime_landing_requires_a_named_fresh_check",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_documentation_and_tests_only_landings_remain_exempt",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_runtime_text_and_removed_or_renamed_code_require_proof",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_runtime_change_after_the_first_file_page_is_checked",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_unreadable_landed_evidence_refuses_completion",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_inferred_requirement_uses_the_existing_pending_and_receipt_contract"
+  ]
+}
