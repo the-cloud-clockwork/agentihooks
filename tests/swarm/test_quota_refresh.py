@@ -93,6 +93,18 @@ def test_the_newer_probe_wins_and_a_missing_side_yields_the_other():
     assert quota_refresh.fresher({"probed_at": 1}, unread) == {"probed_at": 1}
 
 
+@pytest.mark.feature("quota-refresh-never-empties-the-page")
+def test_an_empty_probe_never_drops_a_published_pages_accounts_on_a_timestamp_tie():
+    """A broken probe that observed nothing still reports ``probed_at: None``, the same as a published page no
+    account has an observed_at reading for; the tie must not let it empty what the page already shows."""
+    published = {"probed_at": None, "rows": [{"account": "a"}, {"account": "b"}, {"account": "c"}]}
+    broken = {"probed_at": None, "rows": []}
+    assert quota_refresh.fresher(published, broken) is published
+    assert quota_refresh.fresher(published, {"probed_at": None, "rows": [{"account": "d"}]}) is published
+    fuller = {"probed_at": None, "rows": [{"account": "d"}] * 4}
+    assert quota_refresh.fresher(published, fuller) is fuller
+
+
 def test_the_status_view_carries_the_newer_of_the_published_and_the_probed_quota(store):
     commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": {"probed_at": 10, "rows": ["tick"]}}, {})
     assert commands.view(store, "sw")["quota"]["rows"] == ["tick"]

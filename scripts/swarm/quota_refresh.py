@@ -36,11 +36,16 @@ def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) ->
 
 
 def fresher(published: dict | None, probed: dict | None) -> dict | None:
+    """The newer of the two pages; a probed_at tie favours whichever carries more account rows, so a probe that
+    observed nothing can never drop a published page's accounts for an equally timestamped, emptier one."""
     if probed is None:
         return published
-    if published is None or (probed.get("probed_at") or 0) >= (published.get("probed_at") or 0):
+    if published is None:
         return probed
-    return published
+    probed_at, published_at = probed.get("probed_at") or 0, published.get("probed_at") or 0
+    if probed_at != published_at:
+        return probed if probed_at > published_at else published
+    return probed if len(probed.get("rows") or []) >= len(published.get("rows") or []) else published
 
 
 def latest(store: RedisStore, slug: str, published: dict | None) -> dict | None:

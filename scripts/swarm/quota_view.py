@@ -116,7 +116,7 @@ def _legacy_cap(cap: int | None) -> int | None:
     return None if cap is None or cap >= API_UNBOUNDED else cap
 
 
-def _legacy_row(row: dict) -> dict:
+def _legacy_row(row: dict[str, Any]) -> dict[str, Any]:
     """One capacity account row as the ledger quota panel's older shape, balance's account spelling included."""
     return {
         "account": row["name"].replace("-", "_"),
@@ -134,9 +134,9 @@ def _legacy_row(row: dict) -> dict:
     }
 
 
-def legacy_page(decision: dict) -> dict:
+def legacy_page(decision: dict[str, Any]) -> dict[str, Any]:
     """The quota panel's account rows from the live capacity decision, with no workstation reading involved: every
     account the decision holds, under balance's own account spelling."""
-    rows = decision["accounts"] if decision else []
+    rows: list[dict[str, Any]] = decision["accounts"] if decision else []
     observed = [row["observed_at"] for row in rows if row.get("observed_at") is not None]
     return {"probed_at": max(observed, default=None), "rows": [_legacy_row(row) for row in rows]}
