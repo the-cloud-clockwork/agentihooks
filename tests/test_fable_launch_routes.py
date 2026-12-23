@@ -200,3 +200,12 @@ def test_model_eligibility_readings(
     decision, why = quota.model_eligibility("fixture", "fable", {}, now=now)
     assert decision is allowed
     assert reason in why
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+def test_api_model_does_not_read_subscription_fable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unread(**kwargs: Any) -> Any:
+        raise AssertionError("API route read subscription Fable quota")
+
+    monkeypatch.setattr(quota, "cached_observations", unread)
+    assert quota.model_eligibility(quota.API_ACCOUNT, "fable", {}) == (True, "")
