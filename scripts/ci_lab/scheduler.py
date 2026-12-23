@@ -2936,16 +2936,12 @@ def storage(environ: Mapping[str, str], limits: Mapping[str, Any] | None = None)
 
 
 def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> int:
-    from typing import cast
-
-    import redis
-
-    from scripts.ci_lab import relay
+    from scripts.ci_lab import lab_records, relay
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
     _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
-    client: Any = cast(Any, redis.Redis).from_url(environ[contract.REDIS_URL], decode_responses=True)
+    client = lab_records.opened(environ)
     objects = storage(environ)
     heads = open_bus(replace(BusConfig.from_environ(environ), provision=False)).lab_heads
     scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))

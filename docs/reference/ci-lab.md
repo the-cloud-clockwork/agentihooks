@@ -245,7 +245,8 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_MINIO_*` | yes | yes | Object store endpoint, bucket and credentials, passed by reference |
 | `CI_LAB_SECRET_*` | no | yes | A secret a static unit's step reads by name: `CI_LAB_SECRET_<NAME>` is `${{ secrets.<NAME> }}`, passed by reference and given only to a step whose env reads it (see [What a gate's steps read](#what-a-gates-steps-read)) |
 | `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read gate run manifest artifacts; the App needs checks write, contents write and actions read |
-| `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store |
+| `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store; not read while `CI_LAB_RECORDS` is `true` |
+| `CI_LAB_RECORDS` | yes | no | Only the literal string `true` keeps the queue, leases and grades in the NATS bucket `ci-lab-records` instead of Redis; see [Keep the queue on the bus](#keep-the-queue-on-the-bus) |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets instead of Redis; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
@@ -4381,6 +4382,15 @@ put that follows replaces it.
 
 `reindex` fills whichever index is on from every stored report, so expired `static` and `test` verdicts come back for
 seven more days.
+
+### Keep the queue on the bus
+
+With `CI_LAB_RECORDS=true` the scheduler and the `audit`, `shadow report` and `load_measure` commands keep and read the
+queue, leases, grades, disabled kinds and shadow rows in the NATS bucket `ci-lab-records`, and read no
+`CI_LAB_REDIS_URL`. Set `CI_LAB_VERDICTS_ON_BUS=true` with it. Nothing is copied from Redis: the lab starts with an empty
+queue. The hub creates the bucket when it starts and drops unused parts of large values from it every ten minutes. The
+scheduler's login needs `STREAM.INFO`, `STREAM.MSG.GET` and `DIRECT.GET` on `KV_ci-lab-records` and may publish
+`$KV.ci-lab-records.>`.
 
 ### Disable and enable a kind
 

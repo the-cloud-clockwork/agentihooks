@@ -1,6 +1,6 @@
-"""Measure the processor and wall time of the lab scheduler's load builds against its Redis, reading only.
+"""Measure the processor and wall time of the lab scheduler's load builds against the store of its keys, reading only.
 
-`python -m scripts.ci_lab.load_measure [--builds N]` connects to the Redis that `CI_LAB_REDIS_URL` names, runs
+`python -m scripts.ci_lab.load_measure [--builds N]` opens the store that `lab_records.opened` finds, runs
 `Scheduler.load` once per build and prints one JSON object: the build count, the live grade count, each build's
 processor and wall seconds, the grade parses the builds ran, and each build's grade documents fetched and demand record
 bytes read. A load prunes stale worker offers through the queue's
@@ -17,9 +17,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-import redis
-
-from scripts.ci_lab import contract, scheduler
+from scripts.ci_lab import lab_records, scheduler
 
 BUILDS = 3
 LEAVES_OUT = "the offer prune round trip of each build"
@@ -124,11 +122,11 @@ def measure(engine: scheduler.Scheduler, builds: int, now_ms: int, process: Cloc
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Measure the scheduler Redis that CI_LAB_REDIS_URL names and print the figures as JSON."""
+    """Measure the scheduler over the store the environment names and print the figures as JSON."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--builds", type=int, default=BUILDS)
     args = parser.parse_args(argv)
-    client: Any = redis.Redis.from_url(environ[contract.REDIS_URL], decode_responses=True)  # pyright: ignore[reportUnknownMemberType]
+    client = lab_records.opened(environ)
     now_ms = scheduler._now_ms()  # pyright: ignore[reportPrivateUsage]
     print(json.dumps(measure(measured_scheduler(client), args.builds, now_ms, time.process_time, time.perf_counter)))
     return 0

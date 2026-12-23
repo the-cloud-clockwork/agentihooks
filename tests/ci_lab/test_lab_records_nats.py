@@ -1,0 +1,138 @@
+"""The lab opens its queue and grades in Redis or, once switched, in the NATS bucket the hub creates."""
+
+import socket
+from collections.abc import Iterator
+from functools import partial
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from scripts.ci_lab import contract, lab_records, scheduler
+from scripts.ci_lab.queue import Queue
+from scripts.events import memory, nats
+from scripts.events.bus import Bus
+from scripts.events.config import BusConfig
+from scripts.events.record_names import LAB_BUCKET
+from scripts.hive import nats_grant
+from scripts.hub import registry, runner
+from scripts.inbox.record_client import GATE, ON_RECORDS
+from tests.ci_lab.test_queue import unit
+from tests.events.nats_server import running
+
+GRADE = {"run": "one", "tier": 3, "conclusion": "", "units": {"test:a": {"kind": "test", "key": "a", "held": True}}}
+
+
+@pytest.fixture
+def url(tmp_path: Path) -> Iterator[str]:
+    with running(tmp_path / "nats") as found:
+        yield found
+
+
+def _environ(url: str) -> dict[str, str]:
+    return {contract.RECORDS: "true", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": url}
+
+
+def _hub_start(url: str) -> None:
+    hub = nats.open_bus(BusConfig(backend="nats", url=url, scoped=True))
+    try:
+        lab_records.provision(cast(Bus, hub), 1)
+    finally:
+        hub.close()
+
+
+@pytest.mark.feature("lab-records-store")
+def test_the_queue_and_a_grade_outlive_a_scheduler_and_a_hub_start(
+    url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _hub_start(url)
+    first = lab_records.opened(_environ(url))
+    names = Queue(first).enqueue([unit("a"), unit("b")], "head", {})
+    key = f"{scheduler.GRADES}one"
+    first.transaction(partial(scheduler.stage_grade, document=GRADE), key)
+    _hub_start(url)
+
+    second = lab_records.opened(_environ(url))
+
+    assert names == ["head:test:a", "head:test:b"] and Queue(second).pending() == names
+    assert scheduler.stored_grade(second, key) == scheduler.stored_grade(first, key) is not None
+    records = second.store.records
+    assert (records.bucket, records.get(GATE).value) == (LAB_BUCKET, ON_RECORDS.encode())
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("lab-records-store")
+def test_the_lab_does_not_start_without_the_bucket(url: str) -> None:
+    from redis.exceptions import RedisError
+
+    with pytest.raises(RedisError):
+        lab_records.opened(_environ(url))
+
+
+@pytest.mark.feature("lab-records-store")
+@pytest.mark.parametrize("switch", [None, "", "1", "True"])
+def test_any_other_switch_opens_the_labs_redis(monkeypatch: pytest.MonkeyPatch, switch: str | None) -> None:
+    import redis
+
+    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: (url, options))
+    environ = {contract.REDIS_URL: "redis://lab"} | ({} if switch is None else {contract.RECORDS: switch})
+    assert lab_records.opened(environ) == ("redis://lab", {"decode_responses": True})
+
+
+@pytest.mark.feature("lab-records-store")
+def test_a_lab_on_records_starts_without_asking_for_a_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(*_: Any) -> None:
+        raise AssertionError("a lab on records looked for a Redis")
+
+    monkeypatch.setattr(socket, "create_connection", refused)
+    monkeypatch.setattr(scheduler, "main", lambda argv, environ: 7)
+    monkeypatch.delenv(contract.REDIS_URL, raising=False)
+    monkeypatch.setenv(contract.RECORDS, "true")
+    assert contract.scheduler([]) == 7
+
+
+@pytest.mark.feature("lab-records-store")
+def test_a_hub_that_cannot_create_the_bucket_names_it(capsys: pytest.CaptureFixture[str]) -> None:
+    lab_records.provision(memory.open_bus(BusConfig()), 1)
+    assert capsys.readouterr().err.startswith(f"hub: the lab bucket {LAB_BUCKET} is not there (")
+
+
+@pytest.mark.feature("lab-records-store")
+@pytest.mark.parametrize(("backend", "asked"), [("nats", [3]), ("memory", [])])
+def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
+    monkeypatch: pytest.MonkeyPatch, backend: str, asked: list[int]
+) -> None:
+    class Admission:
+        def __init__(self, source: object) -> None:
+            pass
+
+        def copy(self) -> None:
+            pass
+
+    provisioned: list[int] = []
+    opened = memory.open_bus(BusConfig())
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setattr(runner, "Admission", Admission)
+    monkeypatch.setattr(runner.readiness, "Source", object)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: None)
+    monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry([]))
+    monkeypatch.setattr(runner.HubRunner, "run_once", lambda hub: {})
+    monkeypatch.setattr(lab_records, "provision", lambda bus, replicas: provisioned.append(replicas))
+    monkeypatch.setenv("AGENTIHOOKS_BUS", backend)
+    monkeypatch.setenv("AGENTIHOOKS_BUS_REPLICAS", "3")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+
+    assert runner.main(["run", "--once"]) == 0
+    assert provisioned == asked
+
+
+@pytest.mark.feature("lab-records-store")
+def test_the_hub_may_sweep_the_labs_parts_and_write_none_of_its_keys() -> None:
+    named = {subject for subject in nats_grant.CONTROLLER_PUBLISH if LAB_BUCKET in subject}
+    assert named == {
+        f"$JS.API.DIRECT.GET.KV_{LAB_BUCKET}",
+        f"$JS.FC.KV_{LAB_BUCKET}.>",
+        f"$KV.{LAB_BUCKET}.p.>",
+        f"$KV.{LAB_BUCKET}._check.*",
+    }

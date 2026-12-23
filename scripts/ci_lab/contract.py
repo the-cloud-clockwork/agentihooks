@@ -29,6 +29,7 @@ MINIO_PREFIX = "CI_LAB_MINIO_"
 SECRET_PREFIX = "CI_LAB_SECRET_"
 GITHUB_APP_PREFIX = "GITHUB_APP_"
 REDIS_URL = "CI_LAB_REDIS_URL"
+RECORDS = "CI_LAB_RECORDS"
 RUNTIME_CONFIG = "CI_LAB_RUNTIME_CONFIG"
 LAB_URL = "CI_LAB_URL"
 SCHEDULER_URL = "CI_LAB_SCHEDULER_URL"
@@ -112,7 +113,7 @@ SCHEDULER = Service(
     name="scheduler",
     ports=(SCHEDULER_PORT, CONTROL_PORT, METRICS_PORT),
     prefixes=(BUS_PREFIX, MINIO_PREFIX, GITHUB_APP_PREFIX),
-    names=(REDIS_URL, RUNTIME_CONFIG, LAB_URL),
+    names=(REDIS_URL, RECORDS, RUNTIME_CONFIG, LAB_URL),
     metrics=METRICS,
 )
 WORKER = Service(
@@ -192,6 +193,11 @@ def run(service: Service, argv: Sequence[str], environ: Mapping[str, str]) -> in
     return 0
 
 
+def on_records(environ: Mapping[str, str]) -> bool:
+    """Whether the lab's queue and grades are in NATS records instead of its Redis."""
+    return environ.get(RECORDS) == "true"
+
+
 def store_missing(environ: Mapping[str, str]) -> bool:
     """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer."""
     url = urlsplit(environ.get(REDIS_URL) or "")
@@ -210,7 +216,7 @@ def scheduler(argv: list[str]) -> int:
     """Run the scheduler service against the process environment, or its offline self test with --self-test."""
     if SELF_TEST in argv:
         return run(SCHEDULER, argv, os.environ)
-    if store_missing(os.environ):
+    if not on_records(os.environ) and store_missing(os.environ):
         return 1
     from scripts.ci_lab import scheduler as service
 

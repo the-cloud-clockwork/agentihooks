@@ -105,6 +105,12 @@ CONTROLLER_LOGINS = (
     f"{auth.PREFIX}:controller:*",
     f"{auth.PREFIX}:state:credentials:*",
 )
+LAB_SWEEP = (
+    f"$JS.API.DIRECT.GET.KV_{record_names.LAB_BUCKET}",
+    record_names.confirms(record_names.LAB_BUCKET),
+    f"$KV.{record_names.LAB_BUCKET}.{record_names.PARTS}.>",
+    f"$KV.{record_names.LAB_BUCKET}.{record_names.CHECKS}.*",
+)
 # Queue stream names hash the swarm and lane into one token, so stream level API grants take any stream name.
 CONTROLLER_PUBLISH = (
     f"{subjects.PREFIX}.>",
@@ -126,6 +132,7 @@ CONTROLLER_PUBLISH = (
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
     *record_names.service_publish(CONTROLLER_LOGINS),
+    *LAB_SWEEP,
     "_INBOX.>",
     "_R_.>",
 )

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import ci_wiring
-from scripts.ci_lab import contract, metrics, static_gates
+from scripts.ci_lab import contract, lab_records, metrics, static_gates
 from scripts.ci_lab.objects import ROOT, Objects
 from scripts.ci_lab.store import PREFIX as STORE_PREFIX
 from scripts.ci_lab.webhooks import CHECK_PREFIX
@@ -246,14 +246,12 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     report_parser.add_argument("--repo", default=".")
     report_parser.add_argument("--redis", default=environ.get(contract.REDIS_URL))
     arguments = parser.parse_args(argv)
-    if not arguments.redis:
+    if not arguments.redis and not contract.on_records(environ):
         report_parser.error(f"--redis or {contract.REDIS_URL} names the lab Redis")
     descends = functools.cache(functools.partial(ancestor, Path(arguments.repo)))
     if not descends(arguments.since, arguments.since):
         report_parser.error(f"--since {arguments.since} names no commit in {arguments.repo}")
-    import redis
-
-    factory: Any = redis.Redis
-    client = factory.from_url(arguments.redis, decode_responses=True)
+    named = {contract.REDIS_URL: arguments.redis} if arguments.redis else environ
+    client = lab_records.opened(named)
     sys.stdout.write(report(rows(client), client.smembers(UNMAPPED_KEY), arguments.since, descends))
     return 0
