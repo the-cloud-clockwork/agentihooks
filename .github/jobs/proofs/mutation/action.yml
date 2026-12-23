@@ -1,0 +1,66 @@
+name: Carried job proofs/mutation
+description: The steps of proofs.yml/mutation that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install dependencies
+      shell: bash -e {0}
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        BAKED_VENV: /opt/agentihooks-venv
+        WHEELHOUSE: /opt/wheelhouse
+      run: |
+        editable="$RUNNER_TEMP/editable"
+        mkdir -p "$editable"
+        if [[ -x "$BAKED_VENV/bin/python" ]] \
+          && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
+          && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
+          && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
+          echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
+        else
+          uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+        fi
+    - name: Install the pinned nats server for the bus backend tests
+      uses: ./.github/actions/nats-server
+    - name: Install the browser that page tests drive
+      if: fromJSON(inputs.context).browser && runner.environment != 'self-hosted'
+      uses: ./.github/actions/browser-cache
+    - name: Verify the baked browser without downloading
+      if: fromJSON(inputs.context).browser && runner.environment == 'self-hosted'
+      shell: bash -e {0}
+      run: timeout --kill-after=5s 1m bash .github/actions/browser-cache/use-image.sh
+    - name: Mutate the named paths or the changed lines
+      shell: bash -e {0}
+      env:
+        MUTATION_BASE: ${{ fromJSON(inputs.context).base }}
+        MUTATION_PATHS: ${{ fromJSON(inputs.context).paths }}
+      run: |
+        read -r -a paths <<< "$MUTATION_PATHS"
+        named=()
+        [[ ${#paths[@]} -eq 0 ]] || named=(--paths "${paths[@]}")
+        python -m scripts.ci_mutation --base "$MUTATION_BASE" --budget 1080 "${named[@]}"
+    - name: Upload the survivor report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mutation-survivors
+        path: |
+          .mutation-gate/report.json
+          .mutation-gate/*/run.log
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 14

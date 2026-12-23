@@ -238,6 +238,23 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
     return changes
 
 
+def named_files(root: Path, names: list[str]) -> dict[str, set[int]]:
+    """Select every line of each tracked Python file a file, directory or dotted module name covers."""
+    command = ["git", "ls-files", "-z", "--", "hooks/", "scripts/", ".github/coverage/", *ci_helpers(root)]
+    tracked = subprocess.check_output(command, cwd=root).decode().split("\0")
+    covered = [path for path in tracked if path.endswith(".py")]
+    found: dict[str, set[int]] = {}
+    for name in names:
+        dotted = name.replace(".", "/")
+        folders = tuple(f"{folder.rstrip('/')}/" for folder in (name, dotted))
+        matched = [path for path in covered if path in {name, f"{dotted}.py"} or path.startswith(folders)]
+        if not matched:
+            raise ValueError(f"{name} names no Python file the mutation gate covers")
+        for path in matched:
+            found[path] = set(range(1, len((root / path).read_text().splitlines()) + 1))
+    return found
+
+
 def bare_tree(source: bytes | None) -> str:
     tree = ast.parse(source or b"")
     for node in ast.walk(tree):
