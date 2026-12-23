@@ -1,0 +1,6 @@
+{
+  "scripts/ci_frozen.py:scripts.ci_frozen.x_announce:02a6befcae92d1557b7f4eaa1d12fa583dc06f43c109d78132bea4243f766571": {
+    "reader": "standards-reader",
+    "reason": "The registry is written as compact one line JSON instead of indented JSON. Every reader parses it to the same gate file to accepted blob mapping, no gate compares its bytes, and the returned blob and stored candidate bytes are unchanged."
+  }
+}
