@@ -1,0 +1,10 @@
+{
+  "id": "dev-images-follow-the-short-set",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The dev images of the swarm, the worker and the hive worker are published by the push to dev after its short set is green, and by no other push.",
+  "seam": ".github/workflows/dev-push.yml",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_only_a_green_short_set_publishes_the_dev_images"
+  ]
+}
