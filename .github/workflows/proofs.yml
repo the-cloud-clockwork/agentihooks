@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       proof:
-        description: Focused proof to run; gate plant proofs must use the full Tests dispatch
+        description: Focused proof to run; gate plant proofs must use the full Tests dispatch, except lab-plants, which grades the static plants on the CI lab
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes]
+        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants]
       base:
-        description: Base revision for mutation or Semgrep scope
+        description: Base revision for mutation or Semgrep scope, or the dev commit the lab plants are cut from
         required: true
         default: origin/dev
       tests:
@@ -80,6 +80,46 @@ jobs:
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  lab-plants:
+    if: inputs.proof == 'lab-plants'
+    strategy:
+      fail-fast: false
+      matrix:
+        plant: [lint, gate-script]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 58
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the grade command dependencies
+        run: python -m pip install --quiet --constraint .github/test-requirements.lock jsonschema==4.26.0 PyYAML==6.0.3 orjson==3.13.0
+      - name: Mint a token that pushes plant branches and reads lab checks
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-checks: read
+      - name: Grade the clean twin, then the plant, on the deployed lab
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLANT: ${{ matrix.plant }}
+          LAB_BASE: ${{ inputs.base }}
+          LAB_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          printf '| Plant | Gate | Named reason | Green | Red |\n|---|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY" --timeout 1500
 
   queue-evidence:
     if: inputs.proof == 'queue-evidence'
