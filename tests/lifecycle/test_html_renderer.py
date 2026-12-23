@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,36 @@ def test_table_rendering_preserves_escaping_and_grid(tmp_path: Path, monkeypatch
     assert json.loads(payload) == spec
     assert "</script>" not in payload
     assert "grid-template-columns:repeat(2,minmax(0,1fr))" in page
+
+
+TABLE = {"type": "table", "title": "Rows", "columns": [{"key": "name", "label": "Name"}], "rows": []}
+LINE = {"type": "line", "title": "Trend", "labels": ["A"], "series": [{"name": "Trend", "values": [1]}]}
+CANDLES = {
+    "type": "candlestick",
+    "title": "Price",
+    "series": [{"name": "Price", "values": [{"x": 1, "o": 2, "h": 4, "l": 1, "c": 3}]}],
+}
+CHART_FILE = "chart.js@4.4.8/dist/chart.umd.js"
+FINANCIAL_FILE = "chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"
+
+
+@pytest.mark.parametrize("panel,files", [(TABLE, []), (LINE, [CHART_FILE]), (CANDLES, [CHART_FILE, FINANCIAL_FILE])])
+@pytest.mark.feature("durable-html-pages")
+def test_a_page_applies_its_palette_and_loads_only_the_pinned_scripts_it_needs(
+    panel: dict[str, Any], files: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HTML_HOME", str(tmp_path / "permanent"))
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    spec = {"title": "Report", "conclusion": "Kept", "panels": [panel]}
+    page = renderer().render(spec, tmp_path / "index.html", repository=tmp_path).read_text()
+    style = re.sub(r"/\*.*?\*/", "", page.split("<style>")[1].split("</style>")[0], flags=re.S)
+    assert (SKILL / "assets/palette.css").read_text() in style
+    assert "__PALETTE__" not in page
+    tags = re.findall(r'<script src="https://cdn\.jsdelivr\.net/npm/([^"]+)"([^>]*)>', page)
+    assert [file for file, _ in tags] == files
+    assert all(re.fullmatch(r' integrity="sha384-[\w+/]{64}" crossorigin="anonymous"', rest) for _, rest in tags)
+    assert page.count("cdn.jsdelivr.net") == len(files)
 
 
 @pytest.mark.parametrize(

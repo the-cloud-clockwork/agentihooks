@@ -14,6 +14,7 @@
     "tests/lifecycle/test_html_pages.py::test_server_refuses_traversal_and_escaping_symlinks",
     "tests/lifecycle/test_html_pages.py::test_plain_install_registers_a_fixed_port_boot_service",
     "tests/lifecycle/test_html_pages.py::test_service_refuses_another_listener_on_its_fixed_port",
+    "tests/lifecycle/test_html_renderer.py::test_a_page_applies_its_palette_and_loads_only_the_pinned_scripts_it_needs",
     "tests/lifecycle/test_html_renderer.py::test_skill_reference_uses_the_permanent_service_contract",
     "tests/lifecycle/test_html_renderer.py::test_table_rendering_preserves_escaping_and_grid",
     "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal",

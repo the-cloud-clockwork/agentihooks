@@ -13,6 +13,17 @@ from scripts.lifecycle.html_spec import TYPES as TYPES
 from scripts.lifecycle.html_spec import number as number
 from scripts.lifecycle.html_spec import validate as validate
 
+CHART_SCRIPT = (
+    '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.js"'
+    ' integrity="sha384-sitkSLEO56SJYRloHWybrHos3JVvByQSlOZYJ1HiExytjxUlVOernDbpQcOgwtW8"'
+    ' crossorigin="anonymous"></script>'
+)
+FINANCIAL_SCRIPT = (
+    '<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"'
+    ' integrity="sha384-OSSr3vjWsgL3ackkKviJxtoGYpsPeXSwIL4w5W3Ou3TXdA5pdIotbHwQEpFv7x/D"'
+    ' crossorigin="anonymous"></script>'
+)
+
 
 def render(spec: dict[str, Any], output: str | Path, repository: Path | None = None) -> Path:
     validate(spec)
@@ -25,22 +36,12 @@ def render(spec: dict[str, Any], output: str | Path, repository: Path | None = N
     )
     page = assets.joinpath("page.html").read_text()
     page = page.replace("__TITLE__", html.escape(spec["title"]))
-    page = page.replace("__PALETTE__", assets.joinpath("palette.css").read_text())
+    page = page.replace("/*__PALETTE__*/", assets.joinpath("palette.css").read_text())
     page = page.replace("__SPEC__", payload)
     if all(panel["type"] in {"table", "stat", "heatmap"} for panel in spec["panels"]):
-        page = page.replace(
-            '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>',
-            "",
-        )
-        page = page.replace(
-            '<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>',
-            "",
-        )
+        page = page.replace(CHART_SCRIPT, "").replace(FINANCIAL_SCRIPT, "")
     elif not any(panel["type"] == "candlestick" for panel in spec["panels"]):
-        page = page.replace(
-            '<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>',
-            "",
-        )
+        page = page.replace(FINANCIAL_SCRIPT, "")
     if len(page.encode("utf-8")) > 16 * 1024 * 1024:
         raise ValueError("Rendered HTML exceeds the 16 MiB artifact limit; reduce the dataset")
     output = Path(output).expanduser().resolve()
