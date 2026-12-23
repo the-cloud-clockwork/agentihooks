@@ -1113,10 +1113,10 @@ def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.feature("delivery-queue-admission")
 def test_delivery_context_and_installed_planner_agree() -> None:
-    context = delivery_requirements.render(20, 10)
+    context = delivery_requirements.render(20)
     planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
+    assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT" in context
     for term in ("AGENTIHOOKS_DELIVERY_MIN_FILES", "AGENTIHOOKS_CODEREVIEW_FILELIMIT", "sibling", "outage", "padding"):
-        assert term in context
         assert term in planner
     for text in (context, planner):
         assert text.lower().count("split") == text.lower().count("never split")

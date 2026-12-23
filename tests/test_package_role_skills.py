@@ -325,22 +325,6 @@ def test_rendered_swarm_engineer_skill_reads_red_and_green_in_ci(world):
     assert [text.index(step) for step in steps] == sorted(text.index(step) for step in steps)
 
 
-@pytest.mark.feature("engineer-grades-coverage-before-ready")
-def test_swarm_engineer_skill_grades_coverage_and_types_on_the_head_before_ready() -> None:
-    text = " ".join(_skill("engineer").read_text().split())
-    steps = (
-        "Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`",
-        "Before `agentihooks swarm <slug> ready <doc>`, and before any manual merge or queue",
-        "gh workflow run test.yml --ref <branch> -f gate_plant=true -f base=origin/dev",
-        "--event workflow_dispatch --commit <head sha>",
-        "Land only when `coverage-ratchet` and `type-gate-tree (3.12)` are both success",
-        "A new commit or an update from dev voids the grade",
-    )
-    assert [step for step in steps if step not in text] == []
-    assert [text.index(step) for step in steps] == sorted(text.index(step) for step in steps)
-    assert text.index(steps[0]) < text.index("## Waits")
-
-
 MASTER_POOL = (
     "masters-step",
     "`master@<slug>`",

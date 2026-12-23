@@ -13,7 +13,7 @@
   },
   {
     "query": "You are an engineer in swarm docs-sweep, your task is d4",
-    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue with swarm issue, lands the branch on dev with no pull request once its checks are green, and asks the master to close the task with the commit and run ids."
+    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue with swarm issue, lands the branch on dev with no pull request as soon as the prepush check passes, and asks the master to close the task with the commit and run ids."
   },
   {
     "query": "an inbox item from the master asks whether the parser change is merged",
@@ -33,6 +33,6 @@
   },
   {
     "query": "the pull request checks are green and both reviews are closed; mark the task ready",
-    "expected_behavior": "Brings the branch up to current origin/dev, pushes it, dispatches the full Tests run with gate_plant=true on that head, finds the run by its commit, and runs swarm ready only when coverage-ratchet and type-gate-tree (3.12) are both success there."
+    "expected_behavior": "Writes the short Handoff v2 document, leaves the crew and runs swarm ready with it, with no full Tests dispatch and no coverage grade first."
   }
 ]

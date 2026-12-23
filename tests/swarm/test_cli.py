@@ -1798,7 +1798,7 @@ def test_agent_prompt_ends_at_swarm_ready():
     merge = next(line for line in text.splitlines() if line.startswith("6. "))
     assert merge == (
         "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the "
-        "front door master with the msg send command above: landed on dev as <commit>, green runs <ids>, close this "
+        "front door master with the msg send command above: landed on dev as <commit>, dev run <id>, close this "
         "task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew with agentihooks api --slug sw --as "
         "engineer@a1b2c3-0001 leave and stop once the master answers. In another repository that takes pull requests: "
         "open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
@@ -1848,7 +1848,7 @@ def test_agent_prompt_runs_gates_and_review_before_the_merge_and_ends_with_leave
 
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "phase": "p1"})
     steps = [line for line in text.splitlines() if line[:1].isdigit() and line[1:3] == ". "]
-    review = next(i for i, s in enumerate(steps) if "Gates green" in s and "review per the dev-cycle skill" in s)
+    review = next(i for i, s in enumerate(steps) if "prepush gate" in s and "review per the dev-cycle skill" in s)
     merge = next(i for i, s in enumerate(steps) if "ready <handoff doc>" in s)
     assert review < merge
     assert "reads the diff once" in steps[review] and "with no second round" in steps[review]
