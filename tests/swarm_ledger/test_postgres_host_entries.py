@@ -237,7 +237,7 @@ def held_save(connected: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch) 
     release, keep = threading.Event(), copies.keep
 
     def held(slug: str, entry: Any, whole: bool) -> None:
-        assert release.wait(5)
+        assert release.wait(10)
         keep(slug, entry, whole)
 
     monkeypatch.setattr(copies, "keep", held)

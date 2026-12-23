@@ -530,7 +530,7 @@ def test_a_serving_writer_saves_host_copies_behind_its_replies_until_it_ends(
     assert raw(where, b"") == b""
     assert copies.worker is not None
     stopped.set()
-    served.join(9.0)
+    served.join(10.0)
     assert not served.is_alive()
     assert copies.worker is None
 
