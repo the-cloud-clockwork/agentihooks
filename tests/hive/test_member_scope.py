@@ -487,6 +487,7 @@ def test_a_member_reads_the_waits_of_its_agents_below_its_own_key(
     monkeypatch.setattr(scope, "members", lambda client: pytest.fail("a member read the member records"))
     idle.declare_wait(redis, "fixture", mine, 100, "checks", 7)
     assert idle.waits(redis, "fixture", [mine]) == {mine: {"until": 100, "reason": "checks", "at": 7}}
+    assert idle.waits(redis, "fixture", [mine]) == {mine: idle.wait(redis, "fixture", mine)}
 
 
 @pytest.mark.feature("hub-wait-ends-read-waits-once")
@@ -499,6 +500,9 @@ def test_the_batched_waits_follow_a_renamed_agent(redis: Any, swarm: Any) -> Non
     idle.declare_wait(redis, "fixture", current, 100, "checks", 7)
     assert idle.waits(redis, "fixture", ["engineer@old"]) == {
         "engineer@old": {"until": 100, "reason": "checks", "at": 7}
+    }
+    assert idle.waits(redis, "fixture", ["engineer@old"]) == {
+        "engineer@old": idle.wait(redis, "fixture", "engineer@old")
     }
 
 

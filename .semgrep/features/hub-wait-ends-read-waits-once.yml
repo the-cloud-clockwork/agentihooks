@@ -6,5 +6,5 @@ rules:
     pattern: idle.wait(...)
     paths:
       include:
-        - /scripts/hub/wait_ends.py
+        - /scripts/hub/
         - '*.test.py'
