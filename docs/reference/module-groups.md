@@ -55,7 +55,6 @@ For the deletion task, by name:
 - Pod command endpoint
 - Unused worker storage and outcome code
 - Unused session import and case results
-- Unused inbox and archive moves
 
 ## Deleted groups
 
@@ -65,6 +64,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 |---|---|---|
 | Unused event states | `scripts/events/states.py` | pending |
 | Unused measuring code | `scripts/tick/cpu_measure.py` | pending |
+| Unused inbox and archive moves | `scripts/inbox/migration.py`, `scripts/swarm/archive_migration.py` | pending |
 
 ## Groups
 
@@ -142,7 +142,6 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Unused worker storage and outcome code | A package cache, storage proof, drain supervisor, outcome records and garbage collection for pod workers | 5 | 1057 | none | Nothing calls it: only its own tests and finished evidence generators import it. The worker image readme says `swarm_v2/cache` reads the shipped cache policy, but nothing in the image imports it | fails |
 | Backup and restore drill | Builds a coordinated backup set of the swarm's durable state | 2 | 663 | `.github/workflows/chaos.yml`, `tests/chaos/restore.py` | The Chaos workflow's restore job captured, wiped and restored a stream with it and passed on 22 December 00:47 UTC. The backup jobs of the live cluster are separate code | works |
 | Unused session import and case results | Backfills old sessions and writes acceptance case results | 2 | 123 | none | Nothing calls it: only its own tests and finished evidence generators under `evidence/` import it, and no workflow runs those | fails |
-| Unused inbox and archive moves | Two finished one time moves | 2 | 203 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
 
 ## Members
 
@@ -485,8 +484,3 @@ Nothing called these modules. Each group left with its tests, records and pages.
 ### Unused session import and case results
 
 - `scripts/swarm_v2`: `case_results`, `import_sessions`
-
-### Unused inbox and archive moves
-
-- `scripts/inbox`: `migration`
-- `scripts/swarm`: `archive_migration`
