@@ -283,6 +283,7 @@ class _ViewStore:
         return "config"
 
 
+@pytest.mark.feature("swarm-tick-claim-order")
 def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
