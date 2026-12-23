@@ -21,7 +21,7 @@ def test_the_branch_lane_checkout_holds_every_file_the_grader_imports() -> None:
 def test_the_protected_grader_admits_the_checkout_list_the_job_carries() -> None:
     workflow = yaml.safe_load((ROOT / ci_checkout_imports.WORKFLOW).read_text())
     listed = workflow["jobs"]["grade"]["steps"][0]["with"]["sparse-checkout"]
-    assert listed == gate_protected.IMPORTS_PREFLIGHT_CHECKOUT["sparse-checkout"] + "/.github/ci-tools/\n"
+    assert listed == f"{gate_protected.IMPORTS_PREFLIGHT_CHECKOUT['sparse-checkout']}/.github/ci-tools/\n"
 
 
 @pytest.mark.feature("branch-lanes-checkout-imports")
