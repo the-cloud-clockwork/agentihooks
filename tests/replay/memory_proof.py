@@ -141,6 +141,15 @@ def _fill(pipe, prefix: str, count: int, value_bytes: int, flush_every: int = 20
     pipe.execute()
 
 
+def _fill_hash(pipe, key: str, count: int, value_bytes: int, flush_every: int = 2000) -> None:
+    value = "a" * value_bytes
+    for number in range(count):
+        pipe.hset(key, f"{number:032x}", value)
+        if number % flush_every == flush_every - 1:
+            pipe.execute()
+    pipe.execute()
+
+
 def seed(store):
     from scripts.swarm import fencing
     from scripts.swarm.store import AgentRecord, SwarmConfig
@@ -156,7 +165,10 @@ def seed(store):
         store.seats.occupy(agent.seat, agent.name, 1)
         store.claim(SLUG, agent.task, agent.name, 86_400_000)
     fencing.migrate_records(store, SLUG, writers_upgraded=True)
+    fence = next(key for key in store.redis.scan_iter(match="*:fence:executions"))
     pipe = store.redis.pipeline(transaction=False)
+    _fill_hash(pipe, fence.replace(":executions", ":archive"), 88_947, 1202)
+    _fill_hash(pipe, fence.replace(":executions", ":archived-names"), 52_151, 121)
     for prefix, count, value_bytes in (
         ("agentihooks:seat-of:synthetic-", SIZES["seat_of"], 145),
         ("agentihooks:inbox:open-size:synthetic-", SIZES["open_size"], 94),
@@ -243,6 +255,7 @@ def main():
             begun = time.monotonic()
             moved = records_move.move(plain, records, ON_RECORDS, settle_s=SETTLE_S)
             say("moved", seconds=round(time.monotonic() - begun, 1), **moved)
+            say("records", total=len(records.names()) + len(records.logins.names()))
             client = StoreClient(plain, lambda: records)
             assert client.on_records()
             tick_for("records", RedisStore(client), agents, WINDOW_S)
