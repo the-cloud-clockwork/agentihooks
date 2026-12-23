@@ -1,0 +1,6 @@
+{
+  "scripts/hive/admission.py:scripts.hive.admission.x__pod:584585e157f728f0460b61505423b777879a80417394b0ccbb6cbb247851839c": {
+    "reader": "standards-reader",
+    "reason": "Replacing floor division with true division inside int preserves the nonnegative whole-agent count for supported positive cgroup CPU limits and positive integer per-agent centi-CPU values."
+  }
+}

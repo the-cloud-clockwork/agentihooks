@@ -793,8 +793,8 @@ def test_the_agent_cpu_setting_overrides_the_measured_figure(monkeypatch: pytest
     measured = reading(cpus=16, load5=0.0, pod_cpus=16.0, pod_load=6.7, agents={"claude": 9})
     assert admission.agent_cpu(measured) == admission.AgentCpu(100, "set by AGENTIHOOKS_HIVE_AGENT_CPU")
     assert admission.room(measured).detail == (
-        "pod load 6.70 on a 16 CPU limit, 1 CPU per agent set by AGENTIHOOKS_HIVE_AGENT_CPU, "
-        "fits 6 more under the 80 percent line"
+        "pod agents 9 on a 16 CPU limit, 1 CPU per agent set by AGENTIHOOKS_HIVE_AGENT_CPU, "
+        "fits 3 more under the 80 percent line"
     )
     monkeypatch.setenv("AGENTIHOOKS_HIVE_AGENT_CPU", "0.7")
     assert admission.room(reading(cpus=16, load5=0.0, pod_cpus=16.0, pod_load=5.8)).room == 10
