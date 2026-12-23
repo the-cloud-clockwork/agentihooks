@@ -384,20 +384,15 @@ def test_reconcile_leaves_a_home_without_both_links_unscheduled(tmp_path, schedu
 def test_scheduling_the_guard_opens_no_redis_of_its_own(
     tmp_path: Path, scheduler: Any, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis import connection
+    from redis import Redis
     from redis.exceptions import ConnectionError
 
-    asked: list[str] = []
-
-    def refuse(self: Any, *_: Any, **__: Any) -> None:
-        asked.append(type(self).__name__)
-        raise ConnectionError("there is no Redis")
-
-    monkeypatch.setattr(connection.AbstractConnection, "connect", refuse)
+    opened = Mock(side_effect=ConnectionError("there is no Redis"))
+    monkeypatch.setattr(Redis, "from_url", opened)
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://gone:6379/0")
     assert sync.install(tmp_path, enable=True) == _installed(tmp_path)
     assert len(_records(scheduler)) == 1
-    assert asked == []
+    opened.assert_not_called()
 
 
 def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, scheduler, capsys, calls):
