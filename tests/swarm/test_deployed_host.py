@@ -311,6 +311,7 @@ def test_capacity_autoscaled_counts_hive_room_not_the_zero_worker_pool_for_a_dep
     assert config.hive_placement is False
     inputs = capacity.live_inputs("sw", store, FakeLedger([]), environ, 0)
     _, decision = capacity.autoscaled(config, inputs)
+    assert decision is not None
     assert decision["host"]["room"] == 7
     assert decision["pending_raise"]["target"] == 7
     assert "ceiling 0 of 7" in decision["reason"]
