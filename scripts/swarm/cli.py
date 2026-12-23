@@ -96,7 +96,6 @@ from scripts.swarm import (
     merge_queue,
     model_pick,
     naming,
-    operator_grace,
     outage,
     overlays,
     panic,
@@ -2506,21 +2505,15 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     found = handoff_contracts.problems(text, Resolver(args.slug, store.redis, ledger.item), store, args.slug, agent)
     if found:
         raise SwarmError(handoff_check.refusal(found))
-    envelope, transfer, held = _hand_off(store, args.slug, agent, text, args.reason, ledger)
-    next_step = (
-        f"operator grace: continue as master until the operator has been quiet {operator_grace.GRACE_S} seconds; "
-        "the handoff completes itself then, with no second handoff command"
-        if held
-        else "stop now; a successor continues from your document"
-    )
+    envelope, transfer = _hand_off(store, args.slug, agent, text, args.reason, ledger)
     print(
         json.dumps(
             {
                 "task": agent.task,
-                "state": "handoff-held" if held else "handoff",
+                "state": "handoff",
                 "envelope": envelope,
                 "transfer": transfer,
-                "next": next_step,
+                "next": "stop now; a successor continues from your document",
             }
         )
     )
@@ -2528,7 +2521,7 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
 
 def _hand_off(
     store: RedisStore, slug: str, agent: AgentRecord, text: str, reason: str, ledger: Any
-) -> tuple[dict, dict, bool]:
+) -> tuple[dict, dict]:
     recap = "\n\n".join(
         f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
@@ -2541,13 +2534,9 @@ def _hand_off(
     if hive_release.release(ledger, slug, (rows or [{}])[0], agent.name):
         store.release(slug, agent.task, agent.name)
     transfer = transfers.record(store, slug, agent, reason, text, now_ms())
-    at = now_ms()
-    if agent.lane == MASTER and operator_grace.held(store.redis, slug, agent.name, at):
-        operator_grace.hold_handoff(store, slug, agent.name, at)
-        return envelope, transfer, True
     store.put_agent(slug, replace(agent, state="finished"))
     exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")
-    return envelope, transfer, False
+    return envelope, transfer
 
 
 def cmd_park(store, args):
