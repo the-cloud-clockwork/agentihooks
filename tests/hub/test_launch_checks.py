@@ -91,6 +91,34 @@ def test_a_skewed_slow_spawn_is_timed_on_the_hub_clock_from_its_started_record(r
     assert launch_check.pending(rig.store, SLUG)[admitted["name"]][STOPPING] == 860_000
 
 
+@pytest.mark.feature("launch-check-store-error")
+def test_the_stop_line_names_the_error_and_duration_of_a_failed_store_check(rig: SimpleNamespace, bus: Any) -> None:
+    admitted = rig.admitter.admit(SLUG, ask())
+    spawned(bus, admitted)
+    [agent] = rig.store.agents(SLUG)
+    reason = {
+        "error": "TimeoutError",
+        "status": None,
+        "message": "Timeout reading from socket",
+        "duration_ms": 5003,
+    }
+    passed = dict.fromkeys((*join_report.REQUIRED, *join_report.OPTIONAL), True)
+    report = {**passed, "redis_status": False, "pane": False, "errors": {"redis_status": reason}}
+    join_report.start(rig.store.redis, SLUG, agent, "session", report, {}, SKEWED)
+    checks = checker(rig, bus)
+    assert checks.check(SLUG, 800_000) == []
+
+    [action] = checks.check(SLUG, 860_000)
+
+    line = (
+        "its launch check failed on hive_redis_status (TimeoutError Timeout reading from socket after 5003 ms), "
+        "hive_pane"
+    )
+    assert action == f"stop sent for {admitted['name']} because {line}; held until its exit"
+    [stop] = stops(bus)
+    assert stop.data["reason"] == line
+
+
 @pytest.mark.feature("events-launch-check-timing")
 def test_a_started_agent_that_joined_passes_although_its_launch_time_is_unset(rig: SimpleNamespace, bus: Any) -> None:
     admitted = rig.admitter.admit(SLUG, ask())

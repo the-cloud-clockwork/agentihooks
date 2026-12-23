@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -629,3 +630,67 @@ def test_ledger_retry_keeps_the_latest_reason_and_drops_it_on_recovery(monkeypat
     recovered = join_report.read(redis, agent)
     assert "errors" not in recovered["checks"]
     assert recovered["grade"] == "complete"
+
+
+STORE_TIMEOUT = {"error": "TimeoutError", "status": None, "message": "Timeout reading from socket", "duration_ms": 5003}
+LEDGER_REFUSED = {"error": "LedgerRefused", "status": 403, "message": "refused"}
+
+
+def report_with_errors(checks: dict[str, Any], errors: dict[str, Any]) -> tuple[Any, Any]:
+    from fakeredis import FakeRedis
+
+    from scripts.hive import join_report
+    from scripts.swarm.store import AgentRecord
+
+    redis = FakeRedis(decode_responses=True)
+    agent = AgentRecord("engineer", "eng", "task", execution_id="execution", generation=3, hive="worker")
+    stored = {**passing(), **checks, "errors": errors}
+    join_report.start(redis, "swarm", agent, "session", stored, {"home": "/render"}, 1000)
+    return redis, agent
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_a_ledger_retry_keeps_the_store_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import join_checks, join_report
+
+    redis, agent = report_with_errors(
+        {"redis_status": False, "ledger_write": False}, {"redis_status": STORE_TIMEOUT, "ledger_write": LEDGER_REFUSED}
+    )
+    monkeypatch.setattr(join_checks, "ledger_checks", lambda report: {"ledger_join": True, "ledger_write": True})
+    join_report.retry_ledger(redis, agent, "session", 31_000)
+
+    report = join_report.read(redis, agent)
+    assert report["checks"]["errors"] == {"redis_status": STORE_TIMEOUT}
+    assert report["misses"] == {"redis_status": {"required": True, "reason": STORE_TIMEOUT}}
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_a_heartbeat_keeps_the_ledger_error_and_drops_the_error_of_a_recovered_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import join_report
+
+    redis, agent = report_with_errors(
+        {"redis_status": False, "redis_verdict": False, "ledger_write": False},
+        {"redis_status": STORE_TIMEOUT, "redis_verdict": STORE_TIMEOUT, "ledger_write": LEDGER_REFUSED},
+    )
+    later = {**STORE_TIMEOUT, "duration_ms": 7001}
+    fresh = {
+        "redis_claim": False,
+        "redis_status": True,
+        "redis_verdict": False,
+        "errors": {"redis_claim": later, "redis_verdict": later},
+    }
+    monkeypatch.setattr(join_report, "cheap_checks", lambda *_: fresh)
+    join_report.heartbeat(redis, "worker", 181_000)
+
+    report = join_report.read(redis, agent)
+    assert report["checks"]["errors"] == {"redis_verdict": later, "ledger_write": LEDGER_REFUSED}
+    assert report["checks"]["redis_claim"] is True
+    assert report["misses"] == {
+        "ledger_write": {"required": True, "reason": LEDGER_REFUSED},
+        "redis_verdict": {"required": True, "reason": later},
+    }
+    assert "redis_verdict (required: TimeoutError Timeout reading from socket after 7001 ms)" in join_report.summary(
+        report
+    )

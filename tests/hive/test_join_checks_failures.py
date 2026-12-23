@@ -1,4 +1,7 @@
+import time
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -197,3 +200,63 @@ def test_a_falsy_probe_is_a_miss_without_an_exception():
 
     assert join_checks.failure(lambda: False) == {"error": "falsy result", "status": None, "message": ""}
     assert join_checks.failure(lambda: 1) is None
+
+
+def slow_store(message: str) -> Any:
+    from fakeredis import FakeRedis
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    class SlowAgentsRead(FakeRedis):
+        def hgetall(self, name: str) -> Any:
+            time.sleep(0.02)
+            raise RedisTimeout(message)
+
+    return SlowAgentsRead(decode_responses=True)
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_a_store_read_that_times_out_names_the_timeout_and_its_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import join_checks
+
+    planted = "-".join(("store", "probe", "value"))
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", planted)
+    checks = join_checks.redis_checks(slow_store(f"Timeout reading from socket {planted}"), "sw", "execution")
+
+    assert {name: passed for name, passed in checks.items() if name != "errors"} == {
+        "redis_claim": True,
+        "redis_release": True,
+        "redis_status": False,
+        "redis_verdict": True,
+    }
+    assert set(checks["errors"]) == {"redis_status"}
+    reason = checks["errors"]["redis_status"]
+    assert reason["duration_ms"] >= 20
+    assert {**reason, "duration_ms": 0} == {
+        "error": "TimeoutError",
+        "status": None,
+        "message": "Timeout reading from socket [REDACTED:AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL]",
+        "duration_ms": 0,
+    }
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_startup_keeps_store_and_ledger_errors_together(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.hive import join_checks
+
+    refused = {"error": "LedgerRefused", "status": 403, "message": "refused"}
+    ledger = {"ledger_join": True, "ledger_write": False, "errors": {"ledger_write": refused}}
+    monkeypatch.setattr(join_checks, "ledger_checks", lambda report: ledger)
+    monkeypatch.setattr(join_checks, "github_ready", lambda: True)
+    context = {
+        "home": str(tmp_path / "missing"),
+        "profile": "engineer",
+        "harness": "claude",
+        "pane": "",
+        "transcript_dir": "",
+    }
+    report = {"agent": "engineer", "slug": "sw", "execution_id": "execution", "started_at": 1000, "context": context}
+    checks = join_checks.startup(slow_store("Timeout reading from socket"), report)
+
+    assert set(checks["errors"]) == {"redis_status", "ledger_write"}
+    assert checks["errors"]["redis_status"]["error"] == "TimeoutError"
+    assert checks["errors"]["ledger_write"] == refused
