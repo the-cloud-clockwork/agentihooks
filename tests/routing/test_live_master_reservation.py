@@ -9,8 +9,6 @@ from scripts.routing import master_account, reservation
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, Unreachable
 
-pytestmark = pytest.mark.feature("worker-live-master-reservation")
-
 
 @pytest.fixture
 def fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict[str, list[AgentRecord]]]:
@@ -27,6 +25,7 @@ def fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict[str, list[AgentRe
     return store, records
 
 
+@pytest.mark.feature("worker-live-master-reservation")
 def test_only_the_live_master_account_closes_and_the_line_moves(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]],
 ) -> None:
@@ -44,6 +43,7 @@ def test_only_the_live_master_account_closes_and_the_line_moves(
     assert moved.closes("third", 70.0)
 
 
+@pytest.mark.feature("worker-live-master-reservation")
 def test_live_accounts_across_swarms_and_harnesses_need_no_declared_slot(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]],
 ) -> None:
@@ -59,6 +59,7 @@ def test_live_accounts_across_swarms_and_harnesses_need_no_declared_slot(
 
 
 @pytest.mark.parametrize("state,kind", [("finished", "subscription"), ("working", "api")])
+@pytest.mark.feature("worker-live-master-reservation")
 def test_finished_and_api_masters_do_not_reserve_worker_subscriptions(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]], state: str, kind: str
 ) -> None:
@@ -78,6 +79,7 @@ def test_finished_and_api_masters_do_not_reserve_worker_subscriptions(
     assert reservation.slot_gate("claude", {}).accounts == frozenset()
 
 
+@pytest.mark.feature("worker-live-master-reservation")
 def test_an_empty_live_census_reserves_no_declared_logins(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]],
 ) -> None:
@@ -85,6 +87,7 @@ def test_an_empty_live_census_reserves_no_declared_logins(
 
 
 @pytest.mark.parametrize("error", [OSError, ConnectionError, Unreachable])
+@pytest.mark.feature("worker-live-master-reservation")
 def test_an_unreadable_live_census_keeps_every_declared_login_held(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]], error: type[Exception]
 ) -> None:
@@ -93,6 +96,7 @@ def test_an_unreadable_live_census_keeps_every_declared_login_held(
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
 
 
+@pytest.mark.feature("worker-live-master-reservation")
 def test_a_live_master_without_an_account_keeps_the_wider_hold(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]],
 ) -> None:
