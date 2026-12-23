@@ -274,6 +274,9 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     snapshots: list[tuple[Any, ...]] = []
     monkeypatch.setattr(tick.hierarchy, "project", lambda doc: ("graph", "rest"))
     monkeypatch.setattr(tick.freeze, "fix_phase", lambda config: f"fix {config}")
+    monkeypatch.setattr(tick.claim_order, "priority", lambda doc: "classes")
+    monkeypatch.setattr(tick.readiness, "admitted_queue", lambda doc, graph, rows, classes: "queue")
+    monkeypatch.setattr(tick.readiness, "ready", lambda t, *a, **k: t.get("state") == "open")
     built: list[tuple[Any, ...]] = []
 
     def released(config: str) -> Any:
