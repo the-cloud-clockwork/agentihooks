@@ -73,6 +73,44 @@ def test_a_page_applies_its_palette_and_loads_only_the_pinned_scripts_it_needs(
     assert page.count("cdn.jsdelivr.net") == len(files)
 
 
+LABELLED = {"labels": ["A", "B"], "series": [{"name": "Example", "values": [1, 2]}]}
+TEN_PRIMITIVES: list[dict[str, Any]] = [
+    TABLE,
+    LINE,
+    CANDLES,
+    *({"type": kind, "title": kind, **LABELLED} for kind in ("bar", "area", "pie", "doughnut")),
+    {"type": "scatter", "title": "Points", "series": [{"name": "Example", "values": [{"x": 1, "y": 2}]}]},
+    {"type": "heatmap", "title": "Heat", "x": ["A"], "y": ["B"], "values": [[1]]},
+    {"type": "stat", "title": "Total", "value": 2},
+]
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_one_page_renders_all_ten_primitives_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HTML_HOME", str(tmp_path / "permanent"))
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    module = renderer()
+    assert len(TEN_PRIMITIVES) == 10
+    assert {panel["type"] for panel in TEN_PRIMITIVES} == module.TYPES
+    spec = {"title": "Primitives", "conclusion": "Kept", "panels": TEN_PRIMITIVES}
+    page = module.render(spec, tmp_path / "index.html", repository=tmp_path).read_text()
+    payload = page.split('<script id="spec" type="application/json">')[1].split("</script>")[0]
+    assert json.loads(payload) == spec
+    assert re.findall(r'<script src="https://cdn\.jsdelivr\.net/npm/([^"]+)"', page) == [CHART_FILE, FINANCIAL_FILE]
+
+
+@pytest.mark.feature("durable-html-pages")
+def test_a_javascript_source_address_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HTML_HOME", str(tmp_path / "permanent"))
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    sources = [{"label": "Bad", "url": "javascript:alert(1)"}]
+    spec = {"title": "Report", "conclusion": "Kept", "panels": [TABLE], "sources": sources}
+    with pytest.raises(ValueError, match="https"):
+        renderer().render(spec, tmp_path / "index.html", repository=tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize(
     "panel,match",
     [
