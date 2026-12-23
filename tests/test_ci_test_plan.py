@@ -197,7 +197,7 @@ def test_the_newest_dev_run_whose_unit_shards_passed_and_kept_a_manifest_is_the_
     assert manifest["commit"] == f"{1:040d}"
 
 
-@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
+@pytest.mark.feature("measured-dev-run-may-have-copied-its-units")
 @pytest.mark.parametrize(("conclusion", "record"), [("success", 2), ("failure", 1)])
 def test_a_dev_run_that_copied_its_queue_units_in_one_job_is_a_record_only_when_the_copy_passed(
     monkeypatch, conclusion, record

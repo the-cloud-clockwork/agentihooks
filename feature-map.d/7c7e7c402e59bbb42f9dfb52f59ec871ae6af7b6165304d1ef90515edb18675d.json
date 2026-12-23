@@ -1,5 +1,5 @@
 {
-  "id": "dev-push-copies-reused-unit-results-in-one-job",
+  "id": "measured-dev-run-may-have-copied-its-units",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-push-reuse-one-job",
   "behaviour": "A dev run from before the gate that copied its queue run's units in one job still counts as a measured run for the duration lookups and the test plan, and only when that copy passed.",
