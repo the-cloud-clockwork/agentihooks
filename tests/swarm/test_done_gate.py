@@ -1,8 +1,8 @@
 import pytest
 
-from scripts.swarm import done_gate
+from scripts.swarm import done_gate, ledger_events
 from scripts.swarm.ledger_events import PullRequest
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmError
 
 URL = "https://github.com/o/r/pull/9"
 DAY_MS = 24 * 60 * 60_000
@@ -35,6 +35,55 @@ def test_a_code_or_ci_task_closes_only_on_a_merged_pull_request(kind):
     assert done_gate.refusal(task, URL, github("CLOSED")) == (
         f"pull request {URL} is closed, not merged; merge it, then run swarm done again"
     )
+
+
+LANDED = f"https://github.com/o/r/commit/{'a' * 40}"
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+def test_a_direct_landing_is_proven_only_by_a_commit_dev_contains() -> None:
+    assert done_gate.off_dev(LANDED, lambda url: True) == ""
+    assert done_gate.off_dev(LANDED, lambda url: False).startswith(f"commit {LANDED} is not on dev; ")
+    assert done_gate.off_dev(LANDED, lambda url: None) == (
+        f"could not read commit {LANDED} from GitHub; run swarm done again when it answers"
+    )
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(
+    ("status", "contained"), [("ahead", True), ("identical", True), ("diverged", False), ("behind", False)]
+)
+def test_dev_contains_a_commit_it_is_ahead_of_or_identical_to(
+    monkeypatch: pytest.MonkeyPatch, status: str, contained: bool
+) -> None:
+    paths: list[str] = []
+
+    def rest(path: str, run: object) -> dict[str, str]:
+        paths.append(path)
+        return {"status": status}
+
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
+    assert ledger_events.on_dev(LANDED) is contained
+    assert paths == [f"repos/o/r/compare/{'a' * 40}...dev?per_page=1"]
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(("error", "found"), [("gh: Not Found (HTTP 404)", False), ("gh: timed out", None)])
+def test_an_unknown_commit_is_not_on_dev_and_a_silent_github_is_no_answer(
+    monkeypatch: pytest.MonkeyPatch, error: str, found: bool | None
+) -> None:
+    def rest(path: str, run: object) -> dict[str, str]:
+        raise SwarmError(error)
+
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
+    assert ledger_events.on_dev(LANDED) is found
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize("link", ["a" * 40, LANDED[:-1], URL, LANDED.replace("github.com", "example.com")])
+def test_only_a_full_github_commit_link_is_read(monkeypatch: pytest.MonkeyPatch, link: str) -> None:
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", None)
+    assert ledger_events.on_dev(link) is False
 
 
 def test_distributed_outcomes_cannot_use_the_legacy_final_mutation_path(monkeypatch):
@@ -147,7 +196,8 @@ def test_merge_target_reads_no_branch_for_another_tasks_pull_or_without_a_claima
 
 def test_a_task_without_a_kind_is_gated_as_code():
     assert done_gate.refusal({"id": "t1"}, "", github("MERGED")) == (
-        "a code task is done only with its merged pull request: give --pr <url>"
+        "a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+        "--commit <GitHub commit link> for a direct landing"
     )
 
 

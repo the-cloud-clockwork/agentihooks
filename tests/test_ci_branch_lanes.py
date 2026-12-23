@@ -991,7 +991,8 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
     baseline[trigger]["push"] = {"branches": ["dev"]}
     updated = copy.deepcopy(baseline)
     del updated[trigger]["push"]
-    block = updated["concurrency"] = dict(lanes.GATE_CONCURRENCY)
+    block: dict[str, Any] = {**lanes.GATE_CONCURRENCY}
+    updated["concurrency"] = block
     if change == "group":
         block["group"] = block["group"].replace("'promotion-dev'", "github.run_id")
     elif change == "queue":
@@ -1320,7 +1321,7 @@ JOB_BOUND_GROUPS = sorted(set(DEDICATED_GROUPS) - {"focused_proof_group"})
 LANE_RULE_EXCEPTIONS = {
     "job unchanged since the merge base": (frozenset(), False),
     "dev push group": (frozenset({"dev_push_group"}), True),
-    "Tests workflow group": (frozenset({"TESTS_GROUPS"}), True),
+    "Tests workflow group": (frozenset({"TESTS_GROUPS", "GATE_CONCURRENCY"}), True),
     "trusted block kept": (frozenset(), True),
 }
 JOB_KEYS = (

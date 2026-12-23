@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -47,6 +48,31 @@ def test_done_on_a_fully_read_pull_request_prints_no_fallback(env, monkeypatch, 
         "state": "done",
         "next": "stop now; the swarm closes this session",
     }
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+def test_done_closes_a_direct_landing_on_its_commit_and_reads_no_pull_request(
+    env: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    seat_agent(store, ledger, SLUG, "t1")
+    seat_agent(store, ledger, SLUG, "t2")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
+    monkeypatch.setattr(cli.ledger_events, "view", None)
+    monkeypatch.setattr(cli.ledger_events, "on_dev", lambda url: False)
+    capsys.readouterr()
+    assert run("sw", "done", "--commit", commit) == 1
+    assert f"commit {commit} is not on dev" in capsys.readouterr().err
+    assert ledger.rows["t1"]["state"] == "claimed"
+    monkeypatch.setattr(cli.ledger_events, "on_dev", lambda url: url == commit)
+    assert run("sw", "done", "--commit", commit) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["state"] == "done"
+    assert ledger.rows["t1"]["state"] == "done"
+    assert ledger.rows["t1"]["proof"]["evidence"] == commit
 
 
 def test_done_closes_a_task_whose_merged_pull_request_has_empty_check_entries(env, monkeypatch, capsys):  # noqa: F811
