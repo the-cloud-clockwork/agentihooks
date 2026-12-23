@@ -23,6 +23,7 @@
   "helm-kind.yml/kind": "standard",
   "hierarchy-cpu.yml/grade": "light",
   "hierarchy-cpu.yml/hierarchy": "batch",
+  "hierarchy-cpu.yml/input-key": "light",
   "hierarchy-cpu.yml/load": "batch",
   "hive-join.yml/smoke": "standard",
   "lab-check.yml/post": "light",
