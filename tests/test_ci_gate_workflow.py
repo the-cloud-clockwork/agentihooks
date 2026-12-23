@@ -58,7 +58,10 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
     assert "github.event_name != 'merge_group'" not in admission["if"]
     assert admission["outputs"]["key"] == "${{ steps.stored.outputs.cache-matched-key }}"
     assert admission["outputs"]["queued"] == "${{ steps.republished.outputs.queued }}"
-    assert "source" not in admission["outputs"]
+    assert admission["outputs"]["source"] == "${{ steps.unit-source.outputs.source }}"
+    [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
+    assert "GITHUB_OUTPUT" not in unset["run"]
+    assert "select.outputs.source" not in str(jobs)
     assert "select" in jobs["split"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
     assert "UNIT_SOURCE" not in jobs["split"]["env"]

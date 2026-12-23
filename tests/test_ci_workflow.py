@@ -2676,12 +2676,15 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
     install = plan["steps"][names.index("Install dependencies")]
     assert "if" not in install
     skipped = "needs.mutation-plan.outputs.forwarded != 'true'"
+    gate = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+    measured = f"(github.event_name == 'pull_request' || {gate})"
     unguarded = (
         "needs.mutation-plan.outputs.browser == 'true'",
         "failure() && steps.browser.outcome == 'failure'",
         "failure()",
         f"github.event_name == 'pull_request' && {skipped}",
-        f"github.event_name == 'pull_request' && {skipped} && needs.mutation-plan.outputs.durations != ''",
+        f"{measured} && {skipped}",
+        f"{measured} && {skipped} && needs.mutation-plan.outputs.durations != ''",
         f"github.event_name == 'workflow_dispatch' && {skipped}",
         f"always() && {skipped}",
         f"{skipped} && needs.mutation-plan.outputs.selection == 'true'",
