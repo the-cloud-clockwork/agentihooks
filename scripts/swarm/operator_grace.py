@@ -58,7 +58,7 @@ def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> di
     """The master seats, with their master, whose handed off master stays while the operator talks to it."""
     return {
         agent.seat: agent.name
-        for agent in store.agents(slug)
+        for agent in store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
         if agent.state == "finished" and keeps(store, slug, agent, agent.name in live, now_ms)
     }
 
@@ -99,8 +99,8 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: in
 
 def _finish(store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:
     done = replace(agent, state="finished")
-    store.put_agent(slug, done)
+    store.put_agent(slug, done)  # pyright: ignore[reportUnknownMemberType]
     if agent.lane == MASTER:
         store.redis.delete(_key(store, slug, agent.name))
-    exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")
+    exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")  # pyright: ignore[reportUnknownMemberType]
     return done

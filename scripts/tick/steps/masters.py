@@ -210,13 +210,12 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
     """Operator lines waiting at a master seat nobody holds: tell the chat once per line, and return any line a dead
     master took but never closed to pending so the next master receives it."""
     live = runtime.live_names()
-    recorded = [a for a in store.agents(slug) if a.lane == tick.MASTER]
-    masters = [a for a in recorded if a.state != "finished"]
-    if operator_grace.staying(store, slug, recorded, live, now_ms):
-        return []
+    masters = [a for a in store.agents(slug) if a.lane == tick.MASTER and a.state != "finished"]
     if config.state == "stopping" or any(
         m.name in live or now_ms - max(m.started_at, m.launched_at) <= tick.STARTUP_GRACE_MS for m in masters
     ):
+        return []
+    if operator_grace.seats(store, slug, live, now_ms):
         return []
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
     waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
