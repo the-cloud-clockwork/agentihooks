@@ -27,7 +27,7 @@ CODEX_ACCOUNTS = {
     "AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true",
 }
 
-LOADER = 'command -v agentihooks >/dev/null && eval "$(agentihooks accounts env)"'
+LOADER = '[[ $- == *i* ]] && command -v agentihooks >/dev/null && eval "$(agentihooks accounts env)"'
 
 ACCOUNTS = {
     "AH_CC_TOKEN_ops_2026attcc_dev": "tok b'quoted",
@@ -268,6 +268,7 @@ def _bashrc(tmp_path, monkeypatch):
     return bashrc
 
 
+@pytest.mark.feature("bashrc-loader-interactive-only")
 def test_init_writes_one_loader_line_however_often_it_runs(tmp_path, monkeypatch):
     bashrc = _bashrc(tmp_path, monkeypatch)
     bashrc.write_text("export KEEP=1\n")
@@ -282,7 +283,28 @@ def test_init_writes_one_loader_line_however_often_it_runs(tmp_path, monkeypatch
     assert text.startswith("export KEEP=1\n")
 
 
+@pytest.mark.feature("bashrc-loader-interactive-only")
 def test_every_new_shell_loads_the_accounts_the_command_prints(tmp_path, monkeypatch):
+    bashrc = _bashrc(tmp_path, monkeypatch)
+    install._update_bashrc_block()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "agentihooks"
+    fake.write_text('#!/usr/bin/env bash\n[[ "$*" == "accounts env" ]] && echo "export AH_CC_TOKEN_one=tok-1"\n')
+    fake.chmod(0o755)
+
+    shell = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-i", "-c", f'. "{bashrc}" >/dev/null 2>&1; printf %s "$AH_CC_TOKEN_one"'],
+        env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        check=True,
+    )
+
+    assert shell.stdout == b"tok-1"
+
+
+@pytest.mark.feature("bashrc-loader-interactive-only")
+def test_a_bridge_or_probe_shell_does_not_fetch_accounts(tmp_path, monkeypatch):
     bashrc = _bashrc(tmp_path, monkeypatch)
     install._update_bashrc_block()
     bin_dir = tmp_path / "bin"
@@ -298,7 +320,7 @@ def test_every_new_shell_loads_the_accounts_the_command_prints(tmp_path, monkeyp
         check=True,
     )
 
-    assert shell.stdout == b"tok-1"
+    assert shell.stdout == b""
 
 
 def test_a_shell_without_the_cli_still_starts(tmp_path, monkeypatch):

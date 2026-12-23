@@ -1,0 +1,13 @@
+{
+  "id": "bashrc-loader-interactive-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-third-hive-workload-nodes",
+  "behaviour": "The managed ~/.bashrc block's accounts and access token loader runs only in an interactive shell; a bash sshd starts non-interactively to run a herdr bridge or probe command skips both OpenBao fetches, while an interactive login, a herdr pane and every agent launch still load them.",
+  "seam": "scripts.install._update_bashrc_block's written ~/.bashrc managed block loader line",
+  "tests": [
+    "tests/test_account_env.py::test_init_writes_one_loader_line_however_often_it_runs",
+    "tests/test_account_env.py::test_every_new_shell_loads_the_accounts_the_command_prints",
+    "tests/test_account_env.py::test_a_bridge_or_probe_shell_does_not_fetch_accounts",
+    "tests/test_access_env.py::test_the_shell_block_loads_the_access_token_after_the_accounts"
+  ]
+}
