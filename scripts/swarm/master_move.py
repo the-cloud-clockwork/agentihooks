@@ -189,24 +189,25 @@ def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int)
     withdraw the order when the drain lifts first. The order of a master that left ends, so its successor never
     reads it."""
     key, inbox, actions = store.key(slug, DRAIN_ORDERS), InboxStore(store.redis), list[str]()
-    found: Any = store.redis.hgetall(key)
+    held: dict[str, str] = json.loads(store.redis.get(key) or "{}")
+    kept = dict(held)
     working = {agent.name: agent for agent in store.agents(slug) if agent.lane == MASTER and agent.state == "working"}
-    for name in sorted(found.keys() - working.keys()):
-        inbox.settle(found[name], handoff_order.SENDER, "done", f"{name} left its hive")
-        store.redis.hdel(key, name)
+    for name in sorted(held.keys() - working.keys()):
+        inbox.settle(kept.pop(name), handoff_order.SENDER, "done", f"{name} left its hive")
     for name, master in working.items():
         record = registry.show(store.redis, master.hive) if master.hive else None
         draining = (record or {}).get("draining") == placement.YES
-        if name in found and not draining:
-            inbox.settle(found[name], handoff_order.SENDER, "cancel", LIFTED.format(hive=master.hive))
-            store.redis.hdel(key, name)
+        if name in held and not draining:
+            inbox.settle(kept.pop(name), handoff_order.SENDER, "cancel", LIFTED.format(hive=master.hive))
             actions.append(f"withdrew the drain order of master {name}: {LIFTED.format(hive=master.hive)}")
-        if name in found or not draining or _leaving(store, slug, inbox, name):
+        if name in held or not draining or _leaving(store, slug, inbox, name):
             continue
         if refuge(store, config, master, now_ms):
             text = handoff_order.LEAVE.format(hive=master.hive, slug=slug)
-            store.redis.hset(key, name, inbox.send(handoff_order.SENDER, name, text).id)
+            kept[name] = inbox.send(handoff_order.SENDER, name, text).id
             actions.append(f"ordered master {name} off draining hive {master.hive}")
+    if kept != held:
+        store.redis.set(key, json.dumps(kept))
     return actions
 
 
