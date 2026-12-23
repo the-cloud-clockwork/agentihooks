@@ -1185,7 +1185,7 @@ The job log shows the install and the plan it fed:
 ```bash
 JOB_ID=$(gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/RUN_ID/attempts/1/jobs?per_page=100" --paginate \
   --jq '.jobs[] | select(.name == "mutation-plan") | .id')
-gh api "repos/the-cloud-clockwork/agentihooks/actions/jobs/$JOB_ID/logs" \
+gh api --allow-escape-sequences "repos/the-cloud-clockwork/agentihooks/actions/jobs/$JOB_ID/logs" \
   | grep -E "Resolved|Installed|Mutation shards|Stats parts"
 ```
 
@@ -1939,7 +1939,7 @@ while read -r run; do
   gh api "$REPO/actions/runs/$run/jobs?per_page=100" --paginate \
     --jq '.jobs[] | select(.conclusion == "failure") | select((.name | test("unit|stats")) or .name == "plan") | .id' |
   while read -r job; do
-    hits=$(gh api "$REPO/actions/jobs/$job/logs" |
+    hits=$(gh api --allow-escape-sequences "$REPO/actions/jobs/$job/logs" |
       grep -E 'FAILED|failing tests:|TypeError:|StopIteration|AssertionError' |
       grep -cE 'mutation_(plan|preflight|scope)' || true)
     [[ "$hits" -gt 0 ]] && echo "$run $job $hits"

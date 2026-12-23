@@ -5021,7 +5021,7 @@ gh pr merge --squash
 gh pr merge engineer-example-2 --squash --repo the-cloud-clockwork/agentihooks
 ```
 
-On a base with a merge queue the prod lockdown guard then refuses both, since the installed gh merges past the queue; `agentihooks swarm <id> merge queue <url>` is graded the same way and queues.
+On a base with a merge queue the prod lockdown guard then refuses both, since a gh that predates merge queues, or a current one with `--admin`, merges past the queue; `agentihooks swarm <id> merge queue <url>` is graded the same way and queues.
 
 The lookup runs only for a task whose intent record carries a split; a merge of an unsplit task reads nothing from GitHub at this step. Name the pull request URL in the merge to skip the lookup. `swarm done --pr <url>` and `ready` are not matched to a half: they read the task's latest verdict, and `done` verifies separately that every recorded half merged.
 

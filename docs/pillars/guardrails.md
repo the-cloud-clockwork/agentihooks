@@ -193,7 +193,7 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 | `git push --force-with-lease` | Force push variant — same risk |
 | `git tag` | Tagging is a release operation; must go through CI |
 
-The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: the installed gh predates merge queues and lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
+The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: a gh that predates merge queues, or a current one with `--admin`, lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
 All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agents push green work straight to `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
 

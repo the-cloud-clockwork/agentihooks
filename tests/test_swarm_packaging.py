@@ -154,10 +154,10 @@ def test_the_swarm_image_carries_the_locked_git_the_lab_mirror_expander_runs():
     assert '--entrypoint git "$image" --version' in smoke
 
 
-def test_the_swarm_image_carries_gh_behind_the_app_token_wrapper_for_hub_pull_polls():
+@pytest.mark.feature("image-gh-reads-job-logs")
+def test_the_swarm_image_carries_gh_behind_the_app_token_wrapper_for_hub_pull_polls() -> None:
     root = Path(__file__).parents[1]
     dockerfile = (root / "Dockerfile").read_text()
-    assert "apt-get install -y --no-install-recommends gh\n" in dockerfile.split("AS gh")[1]
     assert "COPY --link=true --from=gh /usr/bin/gh /usr/bin/gh" in dockerfile
     assert "COPY --link=true --chmod=0755 deploy/worker/gh /usr/local/bin/gh" in dockerfile
     assert "!deploy/worker/gh" in (root / ".dockerignore").read_text().splitlines()

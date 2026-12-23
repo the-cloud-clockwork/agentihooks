@@ -95,7 +95,7 @@ def _failure_logs(repo: str, jobs: list[dict[str, Any]], run: Callable[..., Any]
             return None
         result = github_reads.rest(
             github_reads.CALLER.get(),
-            ["api", f"repos/{repo}/actions/jobs/{job['id']}/logs"],
+            ["api", f"repos/{repo}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences"],
             run=run,
             capture_output=True,
             text=True,
