@@ -1855,7 +1855,11 @@ after a lost connection. Name one or more families to count or write only those.
 ```bash
 agentihooks unread-keys                      # count every family
 agentihooks unread-keys order-acks --apply   # give one family its 7 day life
+agentihooks unread-keys --given 2026-12-22T14:28Z 2026-12-22T14:30Z --end-in 600   # count what to end sooner
 ```
+
+`--given FROM TO --end-in SECONDS` counts only the keys whose 7 days began in that time, and with `--apply` ends them
+that many seconds from now, 60 at least. No option takes this back.
 
 | Family | Keys |
 |---|---|
