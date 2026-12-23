@@ -5,19 +5,22 @@ import socket
 import time
 import urllib.request
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts import herdr_host
 
 
 async def bus() -> dict[str, str]:
     import nats
+    from nats.aio.client import Client
+    from nats.aio.subscription import Subscription
 
-    client = await nats.connect("nats://nats:4222", connect_timeout=3)
+    client = await cast(Callable[..., Awaitable[Client]], nats.connect)("nats://nats:4222", connect_timeout=3)
     subject = f"failover.{uuid.uuid4().hex}"
     try:
-        subscription = await client.subscribe(subject)
+        subscription = await cast(Callable[[str], Awaitable[Subscription]], client.subscribe)(subject)
         await client.flush()
         await client.publish(subject, subject.encode())
         await client.flush()
@@ -42,7 +45,7 @@ def services() -> dict[str, Any]:
             time.sleep(0.2)
     home = Path("/tmp/herdr")
     home.mkdir(exist_ok=True)
-    environ = {**os.environ, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
+    environ: dict[str, str] = {**os.environ, "HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
     herdr_host.ensure_server(environ)
     if not herdr_host.server_running(environ):
         raise RuntimeError("independent herdr server did not answer")

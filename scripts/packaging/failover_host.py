@@ -5,9 +5,10 @@ import signal
 import socket
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import redis
 
@@ -23,16 +24,44 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
 
 
-class AbsentRuntime:
-    def live_names(self) -> set[str]:
-        return set()
+def live_names() -> set[str]:
+    return set()
 
 
-def context() -> tuple[Any, RedisStore, Scheduler, SwarmConfig]:
-    client = redis.Redis.from_url(os.environ["FAILOVER_REDIS"], decode_responses=True)
+class ObservedScheduler(Scheduler):
+    def dispatch(self) -> dict[str, Any]:
+        records = cast(Callable[[], list[dict[str, Any]]], self.records)
+        change = cast(Callable[..., int], self.change)
+        claim = cast(Callable[[dict[str, Any], float], int], self._claim)
+        document = cast(Callable[[], dict[str, Any]], self.document)
+        with lease.held(self.state, self.name("entries"), lease.LEASE_SECONDS + 5) as held:
+            next_due = min(float(entry["due"]) for entry in records())
+            if next_due > time.time():
+                time.sleep(next_due - time.time() + 0.1)
+            lease.verify_lease(self.state, held)
+
+            def claim_due(entry: dict[str, Any]) -> int:
+                return claim(entry, time.time())
+
+            fired = change(claim_due, lease=held)
+            occurrences: dict[str, str] = {}
+            for entry_id, entry in document()["entries"].items():
+                if entry["state"] == "pending":
+                    occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
+                    self._deliver(entry_id, time.time(), held)
+            lease.verify_lease(self.state, held)
+            current = self.state.get(held.name)
+            if current is None:
+                raise RuntimeError("dispatch lease disappeared")
+            token = json.loads(current.value)["lease"]["token"]
+        return {"fired": fired, "occurrences": occurrences, "dispatch_token": held.token, "current_token": token}
+
+
+def context() -> tuple[Any, RedisStore, ObservedScheduler, SwarmConfig]:
+    client = cast(Callable[..., Any], redis.Redis.from_url)(os.environ["FAILOVER_REDIS"], decode_responses=True)
     config = SwarmConfig("proof-failover", "/repo", 0, 0, max_plan=0, scratch=True, master_move_grace=1)
     state = RedisStateStore(client, "failover")
-    return client, RedisStore(client), Scheduler(state, namespace="proof:failover"), config
+    return client, RedisStore(client), ObservedScheduler(state, namespace="proof:failover"), config
 
 
 def beat(client: Any) -> None:
@@ -51,10 +80,10 @@ def beat(client: Any) -> None:
 
 
 def occupants(store: RedisStore, config: SwarmConfig) -> list[dict[str, Any]]:
-    rows = []
+    rows: list[dict[str, Any]] = []
     for seat in ("master", "master-2"):
         address = f"{seat}@{config.slug}"
-        name = store.next_name(config.slug, "master")
+        name = cast(Callable[[str, str], str], store.next_name)(config.slug, "master")
         record = AgentRecord(
             name,
             "master",
@@ -73,7 +102,7 @@ def occupants(store: RedisStore, config: SwarmConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def seed(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
+def seed(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
     store.create(config)
     MasterSeats(client).set_count(config.slug, 2)
     masters = occupants(store, config)
@@ -86,20 +115,21 @@ def seed(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConf
         entry = scheduler.cron(
             owner="failover-observer", payload=payload, expression="* * * * *", now=time.time() - 120
         )
-        entry.timeout.connect(InboxSlot(f"master@{config.slug}"))
+        cast(Callable[[InboxSlot], str], entry.timeout.connect)(InboxSlot(f"master@{config.slug}"))
         entry.start(now=time.time() - 120)
     return {"masters": masters, "lease_seconds": lease.LEASE_SECONDS}
 
 
-def hold(client: Any, scheduler: Scheduler) -> None:
+def hold(client: Any, scheduler: ObservedScheduler) -> None:
     def terminate(signum: int, frame: Any) -> None:
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, terminate)
     held = lease.acquire(scheduler.state, scheduler.name("entries"))
     client.set("proof:old-lease", json.dumps({"name": held.name, "token": held.token, "pid": os.getpid()}))
+    deadline = time.monotonic() + 600
     try:
-        while True:
+        while time.monotonic() < deadline:
             time.sleep(1)
             lease.renew(scheduler.state, held)
     finally:
@@ -107,37 +137,17 @@ def hold(client: Any, scheduler: Scheduler) -> None:
 
 
 def dispatch(
-    client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig, masters: list[dict[str, Any]]
+    client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig, masters: list[dict[str, Any]]
 ) -> dict[str, Any]:
     inbox = InboxStore(client)
     for master in masters:
         master["probe"] = inbox.send(
             "failover-observer", f"{master['seat']}@{config.slug}", json.dumps({"probe": master["seat"]})
         ).id
-    old = json.loads(client.get("proof:old-lease"))
-    with lease.held(scheduler.state, scheduler.name("entries"), lease.LEASE_SECONDS + 5) as held:
-        if os.environ.get("FAILOVER_FAULT") == "stale-lease":
-            lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
-        next_due = min(entry["due"] for entry in scheduler.records())
-        if next_due > time.time():
-            time.sleep(next_due - time.time() + 0.1)
-        lease.verify_lease(scheduler.state, held)
-        fired = scheduler.change(lambda document: scheduler._claim(document, time.time()), lease=held)
-        occurrences = {}
-        for entry_id, entry in scheduler.document()["entries"].items():
-            if entry["state"] == "pending":
-                occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
-                scheduler._deliver(entry_id, time.time(), held)
-        lease.verify_lease(scheduler.state, held)
-        token = json.loads(scheduler.state.get(held.name).value)["lease"]["token"]
-    return {
-        "masters": masters,
-        "fired": fired,
-        "occurrences": occurrences,
-        "holder": socket.gethostname(),
-        "dispatch_token": held.token,
-        "current_token": token,
-    }
+    if os.environ.get("FAILOVER_FAULT") == "stale-lease":
+        old = json.loads(client.get("proof:old-lease"))
+        lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
+    return {"masters": masters, "holder": socket.gethostname(), **scheduler.dispatch()}
 
 
 def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
@@ -145,17 +155,19 @@ def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, A
     from scripts.hive import handoff_order
 
     inbox = InboxStore(client)
-    receipts = []
-    for agent in store.agents(config.slug):
+    receipts: list[dict[str, Any]] = []
+    for agent in cast(Callable[[str], list[AgentRecord]], store.agents)(config.slug):
         if agent.state != "working":
             continue
         orders = [item for item in inbox.inbox(agent.seat) if handoff_order.is_drain_order(item)]
         if len(orders) != 1:
             raise RuntimeError(f"missing drain receipt for {agent.seat}")
         text = f"Drill handoff from {agent.name} on reachable workstation"
-        store.put_handoff(config.slug, agent.task, text, seat=agent.seat)
-        transfer = transfers.record(store, config.slug, agent, "recycle", text, int(time.time() * 1000))
-        store.put_agent(config.slug, replace(agent, state="finished"))
+        cast(Callable[..., None], store.put_handoff)(config.slug, agent.task, text, seat=agent.seat)
+        transfer = cast(Callable[..., dict[str, Any]], transfers.record)(
+            store, config.slug, agent, "recycle", text, int(time.time() * 1000)
+        )
+        cast(Callable[[str, AgentRecord], None], store.put_agent)(config.slug, replace(agent, state="finished"))
         inbox.settle(orders[0].id, handoff_order.SENDER, "done", "fixture completed orderly drain")
         receipts.append({"seat": agent.task, "receipt": transfer["id"], "order": orders[0].id})
     if len(receipts) != 2:
@@ -163,8 +175,8 @@ def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, A
     return {"receipts": receipts, "host_reachable": True}
 
 
-def recover(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
-    moved = master_move.fail_over(config.slug, config, store, AbsentRuntime(), int(time.time() * 1000))
+def recover(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
+    moved = master_move.fail_over(config.slug, config, store, sys.modules[__name__], int(time.time() * 1000))
     if len(moved) != 2:
         raise RuntimeError(f"expected both seats to move, got {moved}")
     return {"moved": moved, **dispatch(client, store, scheduler, config, occupants(store, config))}
@@ -172,7 +184,7 @@ def recover(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmC
 
 def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
     inbox = InboxStore(client)
-    receipts = []
+    receipts: list[dict[str, Any]] = []
     items = [item for seat in ("master", "master-2") for item in inbox.inbox(f"{seat}@{config.slug}")]
     for item in items:
         address = item.address
@@ -184,7 +196,7 @@ def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
         content = Path(payload["path"]).read_bytes()
         if os.environ.get("FAILOVER_FAULT") == "missing-receipt" and payload["duty"] == "progress-email":
             continue
-        inbox.read(item.id, address)
+        cast(Callable[[str, str], object], inbox.read)(item.id, address)
         answer = inbox.reply(item.id, address, f"payload received by {socket.gethostname()}", fyi=True)
         receipts.append(
             {
@@ -201,7 +213,7 @@ def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
 
 
 def seat_replies(client: Any, config: SwarmConfig) -> list[dict[str, str]]:
-    replies = []
+    replies: list[dict[str, str]] = []
     inbox = InboxStore(client)
     for seat in ("master", "master-2"):
         address = f"{seat}@{config.slug}"
@@ -212,7 +224,7 @@ def seat_replies(client: Any, config: SwarmConfig) -> list[dict[str, str]]:
     return replies
 
 
-def returning(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
+def returning(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
     predecessors = json.loads(client.get("proof:predecessors"))
     if not all(master_move.superseded(store, config.slug, row["name"]) for row in predecessors):
         raise RuntimeError("returning predecessor was not fenced")
@@ -245,7 +257,7 @@ def main() -> None:
     action = sys.argv[1]
     client, store, scheduler, config = context()
     beat(client)
-    commands = {
+    commands: dict[str, Callable[[], dict[str, Any]]] = {
         "seed": lambda: seed(client, store, scheduler, config),
         "recover": lambda: recover(client, store, scheduler, config),
         "resume": lambda: dispatch(client, store, scheduler, config, occupants(store, config)),
@@ -258,7 +270,8 @@ def main() -> None:
         "ready": lambda: {"holder": json.loads(client.get("proof:old-lease") or "null")},
     }
     if action == "heartbeat":
-        while True:
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
             beat(client)
             time.sleep(0.2)
     if action == "hold":

@@ -82,7 +82,7 @@ class Drill:
         self.start("fallback")
         seeded = self.call("workstation", "seed")
         holder, lease_receipt = self.holder()
-        drain = {}
+        drain: dict[str, Any] = {}
         start = time.monotonic()
         if scenario == "drain":
             drain = {**self.call("vm", "drain"), **self.call("workstation", "graceful")}
@@ -125,7 +125,7 @@ class Drill:
     def evidence(self, scenario: str, observed: dict[str, Any]) -> dict[str, Any]:
         recovered, received = observed["recovered"], observed["received"]
         host = recovered["host"]
-        rows = {
+        rows: dict[str, dict[str, Any]] = {
             duty: {
                 "duty": duty,
                 "host": host,
@@ -254,7 +254,7 @@ def start_services(name: str, image: str) -> None:
         "no",
     )
     docker(*common, "--network-alias", "nats", "mirror.gcr.io/library/nats:2.15.1-alpine", "--jetstream")
-    docker(
+    cluster = docker(
         *common,
         "--network-alias",
         "cluster",
@@ -303,10 +303,29 @@ def start_services(name: str, image: str) -> None:
             "ping",
             check=False,
         )
-        if ready.stdout.strip() == "PONG":
+        running = docker("inspect", "--format", "{{.State.Running}}", cluster.stdout.strip()).stdout.strip()
+        if running != "true":
+            logs = docker("logs", cluster.stdout.strip(), check=False)
+            raise RuntimeError(f"isolated cluster exited: {logs.stdout[-3000:]} {logs.stderr[-3000:]}")
+        probe = docker(
+            "run",
+            "--rm",
+            "--network",
+            name,
+            "--label",
+            f"agentihooks.failover={name}",
+            "--entrypoint",
+            "python",
+            image,
+            "-c",
+            "import urllib.request; urllib.request.urlopen('http://cluster:8765/healthz', timeout=2).read()",
+            check=False,
+        )
+        if ready.stdout.strip() == "PONG" and probe.returncode == 0:
             return
         if time.monotonic() >= deadline:
-            raise RuntimeError("isolated Redis did not become ready")
+            logs = docker("logs", cluster.stdout.strip(), check=False)
+            raise RuntimeError(f"isolated services did not become ready: {logs.stdout[-3000:]} {logs.stderr[-3000:]}")
         time.sleep(0.2)
 
 
@@ -318,10 +337,10 @@ def suite(name: str, image: str, output: Path) -> None:
             for index, scenario in enumerate(SCENARIOS, 1)
         }
         planted = {fault: pool.submit(fault_run, name, image, index, fault) for index, fault in enumerate(faults, 6)}
-        errors = []
+        errors: list[str] = []
         for scenario, future in {**clean, **planted}.items():
             try:
-                result = future.result()
+                result: dict[str, Any] = future.result()
             except Exception as error:
                 result = {"error": str(error)}
                 errors.append(f"{scenario}: {error}")

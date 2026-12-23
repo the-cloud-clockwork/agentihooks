@@ -2,7 +2,7 @@ import argparse
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 CRONS = (
     "priorities",
@@ -80,7 +80,7 @@ def validate_row(row: dict[str, Any], *, live: bool) -> None:
         raise EvidenceError(f"{duty}: workstation dependency")
     if (duty in LIVE or live) and row["source"] != "live":
         raise EvidenceError(f"{duty}: fixture cannot prove live behavior")
-    validate_details(duty, details, row["host"])
+    validate_details(duty, cast(dict[str, Any], details), row["host"])
 
 
 def validate_isolation(record: dict[str, Any]) -> None:
@@ -122,9 +122,10 @@ def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
     budget = number(record.get("lease_seconds"), "lease budget") + number(record.get("launch_seconds"), "launch budget")
     if number(record.get("elapsed"), "elapsed budget") > budget:
         raise EvidenceError("recovery exceeded budget")
-    rows = record.get("rows")
+    rows = cast(list[dict[str, Any]], record.get("rows"))
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
         raise EvidenceError("invalid inventory")
+    rows = cast(list[dict[str, Any]], rows)
     duties = [row.get("duty") for row in rows]
     if len(duties) != len(inventory()) or set(duties) != set(inventory()):
         raise EvidenceError("missing, duplicate or unknown inventory row")

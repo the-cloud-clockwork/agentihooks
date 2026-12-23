@@ -54,6 +54,20 @@ def test_incomplete_or_ambiguous_checklist_fails(change: str) -> None:
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("fault", ["rows", "row", "details"])
+def test_malformed_evidence_is_refused(fault: str) -> None:
+    record = transcript()
+    if fault == "rows":
+        record["rows"] = None
+    elif fault == "row":
+        record["rows"][0] = None
+    else:
+        record["rows"][0]["details"] = "invalid"
+    with pytest.raises(EvidenceError, match="inventory|details"):
+        grade(record)
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 @pytest.mark.parametrize("service", ["brain", "serena"])
 def test_fixture_offered_as_live_service_is_refused(service: str) -> None:
     record = transcript()
