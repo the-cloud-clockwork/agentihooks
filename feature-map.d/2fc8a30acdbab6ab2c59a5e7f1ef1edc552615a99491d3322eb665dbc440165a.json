@@ -1,0 +1,12 @@
+{
+  "id": "lab-plant-manifest-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plant-proofs-deployed",
+  "behaviour": "A plant head whose changes touch no test module and no function mutants come from expands at once with its static gates and no unit or mutation unit, whether the dependency manifest is absent, still fetching or unanswered, so a static plant and its clean twin never wait behind the search through the base's commits. A plant that changes or adds a test module or changes such a function still waits for the manifest its units are keyed on. The lint and gate-script plants and their twins need none.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.expand_mutation.needs_manifest over the prepared static plants",
+  "tests": [
+    "tests/ci_lab/test_plant_manifest_wait.py::test_a_plant_that_keys_no_unit_on_the_manifest_expands_without_waiting_for_one",
+    "tests/ci_lab/test_plant_manifest_wait.py::test_a_plant_that_changes_a_test_module_or_a_mutated_function_still_waits",
+    "tests/ci_lab/test_plant_manifest_wait.py::test_a_static_plant_and_its_twin_need_no_manifest"
+  ]
+}
