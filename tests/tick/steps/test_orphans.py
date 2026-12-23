@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
     ],
 )
 @pytest.mark.feature("swarm-tick-events-orphans")
-def test_each_pull_request_orphan_decision_is_logged_without_changing_recovery(
+def test_orphans(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     known: bool,
