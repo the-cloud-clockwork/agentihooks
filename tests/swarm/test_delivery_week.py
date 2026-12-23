@@ -335,6 +335,7 @@ def test_the_start_spawns_the_computation_once_per_window_when_due() -> None:
     assert spawned == [1]
 
 
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_render_names_the_three_numbers_and_completeness() -> None:
     line = delivery_week.render(delivery_week.compute([pull(1)], [run(1, "s1")], WEEK))
     assert "1 merged pull requests" in line and "median 2.0 hours open" in line and "median 1 Tests runs" in line
