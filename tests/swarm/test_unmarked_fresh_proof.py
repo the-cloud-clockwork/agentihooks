@@ -7,7 +7,6 @@ import pytest
 from scripts.swarm import fresh_proof, merge_queue, store
 from scripts.swarm_ledger import ledger_tasks
 
-FEATURE = "swarm-unmarked-fresh-session-proof"
 PULL = "https://github.com/example/project/pull/42"
 COMMIT = "https://github.com/example/project/commit/" + "a" * 40
 
@@ -26,7 +25,7 @@ def files(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, str]]) -> None:
     monkeypatch.setattr(merge_queue, "rest", read)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize("url", [PULL, COMMIT])
 @pytest.mark.parametrize("ledger", [False, True])
 def test_unmarked_runtime_landing_requires_a_named_fresh_check(
@@ -40,7 +39,7 @@ def test_unmarked_runtime_landing_requires_a_named_fresh_check(
     assert "fresh-receipt-rule" in refusal
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize("url", [PULL, COMMIT])
 def test_documentation_and_tests_only_landings_remain_exempt(
     monkeypatch: pytest.MonkeyPatch, redis: fakeredis.FakeRedis, url: str
@@ -60,7 +59,7 @@ def test_documentation_and_tests_only_landings_remain_exempt(
     assert redis.hlen(fresh_proof.PENDING) == 0
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize(
     "row",
     [
@@ -77,7 +76,7 @@ def test_runtime_text_and_removed_or_renamed_code_require_proof(
     assert "registered fresh session check" in fresh_proof.require(redis, "s", {"id": "t1", "pr_url": COMMIT})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize("url", [PULL, COMMIT])
 def test_runtime_change_after_the_first_file_page_is_checked(
     monkeypatch: pytest.MonkeyPatch, redis: fakeredis.FakeRedis, url: str
@@ -96,7 +95,7 @@ def test_runtime_change_after_the_first_file_page_is_checked(
     assert len(reads) == 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize("ledger", [False, True])
 def test_unreadable_landed_evidence_refuses_completion(
     monkeypatch: pytest.MonkeyPatch, redis: fakeredis.FakeRedis, ledger: bool
@@ -111,7 +110,7 @@ def test_unreadable_landed_evidence_refuses_completion(
     assert "GitHub unavailable" in refusal
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 def test_inferred_requirement_uses_the_existing_pending_and_receipt_contract(
     monkeypatch: pytest.MonkeyPatch, redis: fakeredis.FakeRedis
 ) -> None:
