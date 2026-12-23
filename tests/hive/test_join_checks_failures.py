@@ -206,14 +206,17 @@ def slow_store(message: str) -> Any:
     from fakeredis import FakeRedis
     from redis.exceptions import TimeoutError as RedisTimeout
 
-    class SlowAgentsRead(FakeRedis):
-        def hgetall(self, name: str) -> Any:
-            if not name.endswith(":agents"):
-                return super().hgetall(name)
-            time.sleep(0.02)
-            raise RedisTimeout(message)
+    store: Any = FakeRedis(decode_responses=True)
+    read = store.hgetall
 
-    return SlowAgentsRead(decode_responses=True)
+    def hgetall(name: str) -> Any:
+        if not name.endswith(":agents"):
+            return read(name)
+        time.sleep(0.02)
+        raise RedisTimeout(message)
+
+    store.hgetall = hgetall
+    return store
 
 
 @pytest.mark.feature("launch-check-store-error")
