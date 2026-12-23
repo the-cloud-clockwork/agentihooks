@@ -290,7 +290,7 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     snapshots: list[tuple[Any, ...]] = []
     priority_calls: list[Any] = []
     admitted_queue_calls: list[tuple[Any, ...]] = []
-    ready_calls: list[tuple[Any, Any, Any]] = []
+    ready_calls: list[tuple[Any, Any, Any, Any]] = []
     monkeypatch.setattr(tick.hierarchy, "project", lambda doc: ("graph", "rest"))
     monkeypatch.setattr(tick.freeze, "fix_phase", lambda config: f"fix {config}")
 
@@ -302,8 +302,10 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
         admitted_queue_calls.append((doc, graph, rows, classes))
         return "queue"
 
-    def ready(t: dict[str, Any], *a: Any, admitted_queue: Any = None, slug: str = "", **k: Any) -> bool:
-        ready_calls.append((t["id"], admitted_queue, slug))
+    def ready(
+        t: dict[str, Any], rows: Any, doc: Any, graph: Any, fix: Any, admitted_queue: Any = None, slug: str = ""
+    ) -> bool:
+        ready_calls.append((t["id"], fix, admitted_queue, slug))
         return t.get("state") == "open"
 
     monkeypatch.setattr(tick.claim_order, "priority", priority)
@@ -355,7 +357,7 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     assert [passes({"id": t}) for t in ("ok", "r", "a", "f", "l")] == [True, False, False, False, False]
     assert priority_calls == [{"doc": 1}]
     assert admitted_queue_calls == [({"doc": 1}, "graph", rows, "classes")]
-    assert ready_calls == [("open1", "queue", "sw"), ("held", "queue", "sw")]
+    assert ready_calls == [("open1", "fix config", "queue", "sw"), ("held", "fix config", "queue", "sw")]
     assert built == [
         ("released", "config"),
         ("applied", "config", rows),
