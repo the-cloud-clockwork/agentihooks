@@ -1121,12 +1121,11 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     allowed, reason = model_eligibility(account, selected, environ)
     if allowed:
         return args
-    from hooks._redis import get_redis
     from scripts.swarm import default_models
-    from scripts.swarm.store import RedisStore
+    from scripts.swarm.store import RedisStore, shared_client
 
     slug = environ.get("AGENTIHOOKS_SWARM", "")
-    redis = get_redis() if slug else None
+    redis = shared_client() if slug else None
     config = RedisStore(redis).config(slug) if redis is not None else None
     fallback = default_models.model(config, HARNESS)
     if not fallback or "fable" in fallback.lower():
