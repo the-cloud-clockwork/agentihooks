@@ -12,12 +12,13 @@ import os
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.inbox.store import Contended, DuplicateItem, InboxError, new_item_id
+from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, new_item_id
 
 NAME = "inbox-outbox.jsonl"
 SKIPPED = "inbox-outbox.skipped.jsonl"
@@ -208,7 +209,9 @@ def away() -> tuple[type[BaseException], ...]:
     return (*found, ConnectionClosedError, NoRespondersError, NoServersError, ServiceUnavailableError, BusClosed)
 
 
-def submit(store, entry: dict, apply) -> dict:
+def submit(
+    store: InboxStore | None, entry: dict, apply: Callable[[InboxStore, dict[str, Any]], dict[str, Any]]
+) -> dict:
     if store is not None and not waiting("redis"):
         try:
             return apply(store, entry)
@@ -232,7 +235,7 @@ def flush(store) -> Report:
     return report
 
 
-def _replay(store, report: Report) -> None:
+def _replay(store: Any, report: Report) -> None:
     from scripts.inbox.cli import apply
 
     kept, down, held = [], {"redis"} if store is None else set(), set()
