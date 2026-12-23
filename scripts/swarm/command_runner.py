@@ -35,9 +35,13 @@ def execute(store: RedisStore, slug: str, row: dict) -> str:
         from scripts import agents_quota
 
         error = agents_quota.refresh_page_quota(lambda: run(["quota", "--refresh", "--json"], env))
-        if not error:
+        if error:
+            return error
+        try:
             quota_refresh.store_page(store, slug, time.time())
-        return error
+        except Exception as exc:
+            return f"the quota answer was not stored: {exc}"
+        return ""
     if command == "swarm" and argv[0] == "terminate":
         if not any(agent.name == argv[1] for agent in store.agents(slug)):
             return "agent is not in this swarm"

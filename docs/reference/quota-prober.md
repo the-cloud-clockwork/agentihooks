@@ -82,7 +82,8 @@ until a newer reading is published.
 
 The answer starts from the stored capacity decision, the source of the published table, and replaces an account's
 row only when this process has a newer reading of it. A process that reads no account still answers with every
-account of the decision. A failed refresh stores nothing, and neither does a refresh before the first decision.
+account of the decision. A failed refresh stores nothing, and neither does a refresh before the first decision. When
+the answer cannot be built, the request is marked failed with the reason and the commands behind it still run.
 
 A `distributed` deployment runs no prober, so the tick answers there.
 
