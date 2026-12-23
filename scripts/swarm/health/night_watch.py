@@ -16,7 +16,16 @@ from scripts.gates.enforcement import NIGHT_WATCH
 from scripts.hive import placement_waits
 from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
 from scripts.inbox.record_step import Script, step
-from scripts.swarm import capacity, lease, master_start, operator_email, redis_budget, tick_master, timing
+from scripts.swarm import (
+    capacity,
+    lease,
+    master_start,
+    operator_email,
+    operator_grace,
+    redis_budget,
+    tick_master,
+    timing,
+)
 from scripts.swarm.health import merge_stall, spawn_stall
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER
@@ -335,9 +344,10 @@ def _close(watch, source, outcome):
     return closed
 
 
-def _seat_held(watch):
+def _seat_held(watch: Any) -> bool:
     live = watch.runtime.live_names()
-    return any(
+    talking = operator_grace.seats(watch.store, watch.slug, live, watch.now_ms)
+    return any(front_door.holds(watch.slug, seat) for seat in talking) or any(
         a.lane == MASTER and master_start.seated(a, live, watch.doc) and front_door.holds(watch.slug, a.seat)
         for a in watch.store.agents(watch.slug)
     )
