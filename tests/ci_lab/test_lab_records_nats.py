@@ -74,7 +74,10 @@ def test_the_lab_does_not_start_without_the_bucket(url: str) -> None:
 def test_any_other_switch_opens_the_labs_redis(monkeypatch: pytest.MonkeyPatch, switch: str | None) -> None:
     import redis
 
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: (url, options))
+    def from_url(url: str, **options: Any) -> tuple[str, dict[str, Any]]:
+        return url, options
+
+    monkeypatch.setattr(redis.Redis, "from_url", from_url)
     environ = {contract.REDIS_URL: "redis://lab"} | ({} if switch is None else {contract.RECORDS: switch})
     assert lab_records.opened(environ) == ("redis://lab", {"decode_responses": True})
 
@@ -110,14 +113,21 @@ def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
             pass
 
     provisioned: list[int] = []
+
+    def provision(bus: Bus, replicas: int) -> None:
+        provisioned.append(replicas)
+
+    def run_once(hub: runner.HubRunner) -> dict[str, list[str]]:
+        return {}
+
     opened = memory.open_bus(BusConfig())
     monkeypatch.setattr(runner, "open_bus", lambda config: opened)
     monkeypatch.setattr(runner, "Admission", Admission)
     monkeypatch.setattr(runner.readiness, "Source", object)
     monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: None)
     monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry([]))
-    monkeypatch.setattr(runner.HubRunner, "run_once", lambda hub: {})
-    monkeypatch.setattr(lab_records, "provision", lambda bus, replicas: provisioned.append(replicas))
+    monkeypatch.setattr(runner.HubRunner, "run_once", run_once)
+    monkeypatch.setattr(lab_records, "provision", provision)
     monkeypatch.setenv("AGENTIHOOKS_BUS", backend)
     monkeypatch.setenv("AGENTIHOOKS_BUS_REPLICAS", "3")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
