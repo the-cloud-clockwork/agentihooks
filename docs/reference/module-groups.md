@@ -56,7 +56,6 @@ For the deletion task, by name:
 - Unused worker storage and outcome code
 - Unused session import and case results
 - Unused inbox and archive moves
-- Unused measuring code
 
 ## Deleted groups
 
@@ -65,6 +64,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Group | Modules | Commit |
 |---|---|---|
 | Unused event states | `scripts/events/states.py` | pending |
+| Unused measuring code | `scripts/tick/cpu_measure.py` | pending |
 
 ## Groups
 
@@ -86,7 +86,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Operator limits, grace and mail | Reads the operator's typed limits, keeps a pane he talks to and carries his writes to agents | 6 | 941 | `scripts/swarm/health/night_watch.py`, `scripts/swarm_v2/slave_seats.py`, `hooks/context/master_checkpoints.py` and 20 more | The pane check ran 512 times and `instruction expiry` 20, but no limit, grace or mail was seen | unknown |
 | Phases, planning and plan trace | Derives phase state, queues planners and traces a task's plan before the first edit | 9 | 1310 | `scripts/swarm/cli.py`, `hooks/classifier/code_rules.py`, `scripts/swarm/enhance_review.py` and 9 more | `swarm trace-plan` answered pass for this page's task on 23 December; `phase_planning.planning_pass` 84 runs | works |
 | Thin task check and enhancement | Finds tasks whose text is too thin and queues a planner to complete them | 4 | 845 | `scripts/swarm/claim_hold.py`, `scripts/swarm/cli.py`, `scripts/swarm/cli_parser.py` and 4 more | Ledger row: the planning task it queued for the thin deletion task of this page is done on 23 December | works |
-| Publishing and landing of agent work | Commits, checks and pushes an agent's work and hands a reviewed pull request to the tick | 14 | 3485 | `scripts/swarm/cli.py`, `scripts/swarm/ledger_events.py`, `scripts/gates/intent.py` and 48 more | `swarm publish` committed, checked and pushed this page on 23 December 14:00 UTC, and it landed on dev | works |
+| Publishing and landing of agent work | Commits, checks and pushes an agent's work and hands a reviewed pull request to the tick | 15 | 3590 | `scripts/swarm/cli.py`, `scripts/swarm/ledger_events.py`, `scripts/gates/intent.py` and 48 more | `swarm publish` committed, checked and pushed this page on 23 December 14:00 UTC, and it landed on dev. `github_sampler` is a command a person runs, given in `docs/pillars/swarm.md` | works |
 | Merge queue upkeep | Queues, orders and removes pull requests in a GitHub merge queue | 8 | 1617 | `scripts/swarm/cli.py`, `scripts/swarm/ready.py`, `scripts/ci_requeue.py` and 17 more | None in 7 days: the newest merge group run is of 14 December, since work now lands on dev directly | unknown |
 | Dev and promotion watch | Watches dev runs, holds tasks on a red dev and files a task per failed job | 6 | 1146 | `scripts/tick/steps/tasks.py`, `.github/workflows/writer-lock.yml`, `scripts/swarm/tick.py` and 13 more | Ledger rows: 866 tasks filed from failed promotion jobs, the newest from a run of 23 December | works |
 | Weekly delivery report | Computes the week's delivery numbers from GitHub | 2 | 367 | `scripts/swarm/change_class.py`, `scripts/swarm/fresh_proof.py`, `scripts/swarm/hold_expiry.py` and 2 more | The `delivery week` step ran 16 times, but no written report was seen | unknown |
@@ -94,9 +94,9 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Master seat, launch and fallback | Keeps one live master: launch, wake, stall, move and take over | 26 | 5041 | `scripts/swarm/cli.py`, `scripts/swarm/tick.py`, `scripts/swarm/status.py` and 44 more | `swarm launches`, 23 December: a master seat live since 12:18 UTC; `tick_master.run` 83 runs | works |
 | Extra master seats and slave seats | Scales master seats two and up and keeps a slave seat beside each master | 7 | 1884 | `scripts/tick/steps/masters.py`, `scripts/swarm/cli.py`, `scripts/inbox/store.py` and 33 more | `hive list`, 23 December: a slave seat joined complete; `slave_seats.run` 83 runs, `master_scale.run` 83 | works |
 | Night watch and panic mode | Guards the front door, the spawn path and the error rate | 8 | 1918 | `scripts/swarm/cli.py`, `scripts/swarm/health/spawn_stall.py`, `hooks/context/blocker_window.py` and 30 more | `swarm panic status`, 23 December: off, 2 errors in the last hour of 60 allowed; `masters._night_watch` 67 runs | works |
-| Swarm health findings | Finds stalls, starved steps, quiet hives and unclaimed focus work | 28 | 3302 | `scripts/swarm/status.py`, `scripts/swarm/cli.py`, `scripts/swarm/health/panic_call.py` and 65 more | `swarm blockers` lists its finding of 23 December 01:22 UTC: no agent has launched for ten minutes | works |
+| Swarm health findings | Finds stalls, starved steps, quiet hives and unclaimed focus work | 29 | 3388 | `scripts/swarm/status.py`, `scripts/swarm/cli.py`, `scripts/swarm/health/panic_call.py` and 65 more | `swarm blockers` lists its finding of 23 December 01:22 UTC: no agent has launched for ten minutes. Only its tests use `corpus`, `tests/swarm/test_health_corpus.py` and `tests/swarm/test_status_talk_wiring.py`: it replays recorded histories through the findings | works |
 | Stage timing and bottleneck remedies | Times every task stage and runs a remedy for a standing bottleneck | 8 | 1741 | `scripts/swarm/cli.py`, `scripts/swarm/metrics.py`, `scripts/swarm/status.py` and 38 more | The `bottleneck remedy` step ran 83 times and `time left` 67, but no remedy or changed estimate was seen | unknown |
-| Quota readings, capacity and autoscale | Reads each account's quota, sets seat caps and warns agents to hand off | 18 | 4160 | `scripts/swarm/cli.py`, `scripts/swarm/runtime.py`, `scripts/swarm_v2/deployed.py` and 64 more | `agentihooks balance` read live accounts on 23 December; `quota_notice.refresh` 84 runs. Seen failures of that call: 23 revision conflicts, 3 expired | works |
+| Quota readings, capacity and autoscale | Reads each account's quota, sets seat caps and warns agents to hand off | 19 | 4224 | `scripts/swarm/cli.py`, `scripts/swarm/runtime.py`, `scripts/swarm_v2/deployed.py` and 64 more | `agentihooks balance` read live accounts on 23 December; `quota_notice.refresh` 84 runs. Seen failures of that call: 23 revision conflicts, 3 expired. Nothing calls `quota_pace` yet: it stays by the operator order of 6 December that the swarm paces its scaling in quota mode | works |
 | Swarm metrics and traces | Samples the swarm each pass and ships rows to the metrics store | 11 | 2144 | `hooks/classifier/evaluation.py`, `scripts/ci_budget/defects.py`, `scripts/swarm/dispatcher.py` and 24 more | Tick report: `metrics.record_pass` 15 runs, `metrics_outbox.sink_request` 998 | works |
 | CI lab capacity and control | Reads the CI lab's capacity, sends it priority orders and watches node autoscaling | 3 | 300 | `scripts/doctor/lab.py`, `scripts/swarm/claim_hold.py`, `scripts/swarm/panic.py` and 6 more | The `lab capacity` and `autoscaler alert` steps ran 70 times each, but no reading or order was seen | unknown |
 | Expert lineages | Runs one saved mission across a line of expert sessions | 6 | 934 | `scripts/feature_checks/expert_seats.py`, `scripts/gates/expert_stop.py`, `scripts/handoff/contracts.py` and 19 more | `swarm expert status`, 23 December: no running expert lineage; the step runs with nothing to do | unknown |
@@ -143,7 +143,6 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Backup and restore drill | Builds a coordinated backup set of the swarm's durable state | 2 | 663 | `.github/workflows/chaos.yml`, `tests/chaos/restore.py` | The Chaos workflow's restore job captured, wiped and restored a stream with it and passed on 22 December 00:47 UTC. The backup jobs of the live cluster are separate code | works |
 | Unused session import and case results | Backfills old sessions and writes acceptance case results | 2 | 123 | none | Nothing calls it: only its own tests and finished evidence generators under `evidence/` import it, and no workflow runs those | fails |
 | Unused inbox and archive moves | Two finished one time moves | 2 | 203 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
-| Unused measuring code | A quota pace, a GitHub call sampler, a health corpus and a tick CPU measure | 4 | 477 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
 
 ## Members
 
@@ -228,7 +227,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 
 ### Publishing and landing of agent work
 
-- `scripts/swarm`: `automated_gc`, `git_https`, `github_reads`, `gitlab_pull`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
+- `scripts/swarm`: `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
 - `scripts/tick/steps`: `review`
 
 ### Merge queue upkeep
@@ -267,7 +266,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 ### Swarm health findings
 
 - `scripts/swarm`: `stall_watch`
-- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
+- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
 
 ### Stage timing and bottleneck remedies
 
@@ -275,7 +274,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 
 ### Quota readings, capacity and autoscale
 
-- `scripts/swarm`: `autoscale`, `capacity`, `host_budget`, `local_slots`, `offer_quota`, `provider_probe`, `quota_handoff`, `quota_notice`, `quota_refresh`, `quota_samples`, `quota_view`
+- `scripts/swarm`: `autoscale`, `capacity`, `host_budget`, `local_slots`, `offer_quota`, `provider_probe`, `quota_handoff`, `quota_notice`, `quota_pace`, `quota_refresh`, `quota_samples`, `quota_view`
 - `scripts/swarm_v2`: `accounts`, `quota`, `registry`
 - `scripts/swarm_v2/reconciliation`: `__init__`, `accounts`
 - `scripts/tick`: `quota_compute`, `quota_path`
@@ -491,9 +490,3 @@ Nothing called these modules. Each group left with its tests, records and pages.
 
 - `scripts/inbox`: `migration`
 - `scripts/swarm`: `archive_migration`
-
-### Unused measuring code
-
-- `scripts/swarm`: `github_sampler`, `quota_pace`
-- `scripts/swarm/health`: `corpus`
-- `scripts/tick`: `cpu_measure`
