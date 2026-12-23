@@ -279,22 +279,25 @@ def _slave_placement_refusal() -> bool:
         values[seat] = value
 
     master = AgentRecord("probe-master", "master", "master", harness="claude", model="model", effort="high")
-    store = cast(Any, Mock())
-    store.agents.return_value = [master]
-    store.key.return_value = "slave-respawn"
-    store.redis.hgetall.return_value = values
-    store.redis.hset.side_effect = keep
-    runtime = Mock()
+    replies: dict[str, Any] = {
+        "agents.return_value": [master],
+        "key.return_value": "slave-respawn",
+        "redis.hgetall.return_value": values,
+        "redis.hset.side_effect": keep,
+    }
+    store = cast(Any, Mock(**replies))
     refusal = "no live hive takes slave"
     room = "no hive for slave has room: full"
-    runtime.placement_refusal.return_value = refusal
+
+    def answering(text: str) -> Mock:
+        return Mock(placement_refusal=Mock(return_value=text))
+
     config = SwarmConfig("probe", "/repo", 1, 1)
     payload = {"master": master.name}
     with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
-        refused = slave_seats.launch("probe", config, store, runtime, "slave", payload, 1)
+        refused = slave_seats.launch("probe", config, store, answering(refusal), "slave", payload, 1)
         before = dict(values)
-        runtime.placement_refusal.return_value = room
-        waited = slave_seats.launch("probe", config, store, runtime, "slave", payload, 2)
+        waited = slave_seats.launch("probe", config, store, answering(room), "slave", payload, 2)
     record = slave_seats.respawn_records(store, "probe").get("slave@probe", {})
     return (
         refused == refusal
