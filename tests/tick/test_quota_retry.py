@@ -233,6 +233,33 @@ def test_changed_protected_authority_stops_quota_apply_even_on_retry(
     parent.notices.assert_not_called()
 
 
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("moved", [1, 7 * 24 * 3600])
+@pytest.mark.parametrize("changed", ["state", "config", "panic"])
+def test_changed_protected_authority_stops_quota_apply_beside_a_moved_reset_time(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, moved: int
+) -> None:
+    parent = retry_parent
+    parent.snapshot["numeric"].update(reset_rows(1798329613, 1798329613))
+    calls = 0
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        nonlocal calls
+        calls += 1
+        parent.snapshot["numeric"].update(reset_rows(1798329613 + moved, 1798329613 + moved))
+        if changed == "state":
+            parent.snapshot["numeric"]["observations"][0]["state"] = "CLOSED"
+        else:
+            parent.state[changed] = "changed"
+        return SimpleNamespace(value={}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    with pytest.raises(RevisionConflict):
+        quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
+    assert calls == 1
+    parent.applied.assert_not_called()
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("expired_at", [1, 2])
 def test_quota_retry_keeps_original_deadline_before_any_parent_effect(

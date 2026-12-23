@@ -115,7 +115,7 @@ def same_reset(field: str, before: Any, after: Any) -> bool:
 
 def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[str]:
     """The path of every value that differs between two snapshots, with both values only when both are numbers or
-    unknown, since a text value can carry a task or a reason. Reset times within the jitter do not differ."""
+    unknown, since a text value can carry a task or a reason."""
     if before == after or same_reset(field, before, after):
         return []
     old, new = children(field, before), children(field, after)
