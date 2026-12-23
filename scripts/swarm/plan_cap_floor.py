@@ -42,6 +42,25 @@ def _stored(config: SwarmConfig, lane: str, demand: dict[str, int]) -> int:
     return getattr(manual(config, demand) if lane == "plan" else config, f"max_{lane}")
 
 
+def within(config: SwarmConfig, demand: autoscale.Demand, live: dict[str, int]) -> autoscale.Demand:
+    """The ready work with each held lane counted only up to the seats its cap leaves, so autoscale gives the seats
+    past a cap to the other lanes instead of losing them."""
+    ready = {
+        lane: min(count, max(0, _stored(config, lane, demand) - live.get(lane, 0)))
+        if lane_held(config, lane)
+        else count
+        for lane, count in demand.items()
+    }
+    urgent = {lane: min(count, ready[lane]) for lane, count in demand.urgent.items()}
+    return autoscale.Demand(ready, urgent, demand.reserved, demand.max_agents)
+
+
+def bounded(config: SwarmConfig, demand: dict[str, int], ready: dict[str, int]) -> str:
+    """The reason text naming each lane whose ready work ``within`` cut to its cap, empty when it cut none."""
+    cut = [f"{lane} at {_stored(config, lane, demand)}" for lane, count in demand.items() if ready[lane] < count]
+    return f" Set caps hold {', '.join(cut)}." if cut else ""
+
+
 def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
     """A stored zero plan cap counts as one while plan work is ready, and none while a lane holds a reservation."""
     if config.max_plan or not demand.get("plan") or autoscale.reserved_of(demand):

@@ -546,15 +546,18 @@ def autoscaled(
         config.max_agents,
     )
     free = _placeable(_open(inputs.observations, inputs.warned))
+    live = _busy(inputs.agents)
+    ready = plan_cap_floor.within(config, demand, live)
     decision = autoscale.calculate(
-        _busy(inputs.agents),
+        live,
         free,
         unspent(host, inputs.spent),
-        demand,
+        ready,
         previous,
         now_ms=inputs.now_ms,
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
     )
+    decision["reason"] += plan_cap_floor.bounded(config, demand, ready)
     caps = decision["ceilings"] = plan_cap_floor.held(
         config, plan_cap_floor.ceilings(decision["ceilings"], demand), demand
     )

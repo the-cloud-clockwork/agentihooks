@@ -134,6 +134,27 @@ def test_a_plan_or_review_cap_set_alone_leaves_the_other_lanes_free(auto: RedisS
 
 @pytest.mark.feature("swarm-lane-cap-held-by-store")
 @pytest.mark.parametrize(
+    ("cap", "ceilings", "held"),
+    [(1, {"eng": 7, "ci": 0, "plan": 1}, True), (9, {"eng": 0, "ci": 0, "plan": 8}, False)],
+    ids=["cap below the ready work", "cap over the seats"],
+)
+def test_autoscale_gives_the_seats_past_a_held_cap_to_the_other_lanes(
+    cap: int, ceilings: dict[str, int], held: bool
+) -> None:
+    config = SwarmConfig(SLUG, "/repo", 2, 1, max_plan=cap, plan_cap_held=True)
+    demand = autoscale.Demand({"eng": 9, "ci": 0, "plan": 9}, {"plan": 9})
+    previous: dict[str, Any] = {"autoscale": {"ceilings": {"eng": 4, "ci": 0, "plan": 4}}}
+    for step in range(3):
+        inputs = capacity.ScaleInputs([account(cap=8)], [], demand, lambda: None, previous, now_ms=NOW + step * MINUTE)
+        _, decision = capacity.autoscaled(config, inputs)
+        assert decision is not None
+        assert decision["ceilings"] == ceilings
+        assert decision["reason"].endswith(" Set caps hold plan at 1.") is held
+        previous = {"autoscale": decision}
+
+
+@pytest.mark.feature("swarm-lane-cap-held-by-store")
+@pytest.mark.parametrize(
     ("field", "held"),
     [
         ("max_eng", (True, False, False)),
