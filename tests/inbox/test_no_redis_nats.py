@@ -10,6 +10,7 @@ import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -19,15 +20,10 @@ from redis.exceptions import ConnectionError as Unreachable
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.hive import auth, cli, config, nats_grant, registry, scope, server
+from scripts.hive import nats_grant
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering
-from scripts.inbox.store import connect as open_inbox
-from scripts.scheduler import service as scheduler_service
-from scripts.swarm import controller, store
-from scripts.swarm_v2 import control_service
 from scripts.swarm_v2.api import health
-from scripts.swarm_v2.herdr import publications
 from scripts.swarm_v2.standby import Standby
 from tests.events.nats_server import free_port
 from tests.hive.test_nats_grant import (
@@ -37,6 +33,17 @@ from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = [pytest.mark.wall_clock, pytest.mark.xdist_group("nats-inbox")]
 
+auth: Any = import_module("scripts.hive.auth")
+cli: Any = import_module("scripts.hive.cli")
+config: Any = import_module("scripts.hive.config")
+control_service: Any = import_module("scripts.swarm_v2.control_service")
+controller: Any = import_module("scripts.swarm.controller")
+inbox_store: Any = import_module("scripts.inbox.store")
+publications: Any = import_module("scripts.swarm_v2.herdr.publications")
+registry: Any = import_module("scripts.hive.registry")
+scheduler_service: Any = import_module("scripts.scheduler.service")
+scope: Any = import_module("scripts.hive.scope")
+store: Any = import_module("scripts.swarm.store")
 CHECKOUT = Path(__file__).resolve().parents[2]
 SLUG = "rig"
 SEAT = f"engineer@{SLUG}"
@@ -142,9 +149,14 @@ def test_the_controller_serves_readiness_and_health_and_the_standby_does_too(
         monkeypatch.setenv(name, value)
     hosted: list[Any] = []
     host: Any = control_service.host
-    monkeypatch.setattr(control_service, "host", lambda *args: hosted.append(host(*args)) or hosted[0])
-    monkeypatch.setattr("scripts.operator_env.fill", lambda env: None)
-    monkeypatch.setattr("scripts.operator_env.classifier", lambda env: [])
+
+    def keep_host(*args: Any) -> Any:
+        hosted.append(host(*args))
+        return hosted[0]
+
+    monkeypatch.setattr(control_service, "host", keep_host)
+    for name in ("fill", "classifier"):
+        monkeypatch.setattr(f"scripts.operator_env.{name}", Mock(return_value=[]))
     seen: dict[str, Any] = {}
 
     def tick(*_: Any, **__: Any) -> dict[str, list[str]]:
@@ -185,7 +197,7 @@ def endpoint(
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
     made: list[ThreadingHTTPServer] = []
     begun = threading.Event()
-    make = server.make_server
+    make = cli.server.make_server
 
     def keep(*args: Any, **kwargs: Any) -> ThreadingHTTPServer:
         made.append(make(*args, **kwargs))
@@ -249,7 +261,7 @@ def test_an_item_is_sent_and_a_real_hook_delivers_it(swarm: StoreClient, asked: 
     held.create(store.SwarmConfig(SLUG, "agentihooks", 2, 0))
     name = held.next_name(SLUG, "eng")
     held.put_agent(SLUG, store.AgentRecord(name, "eng", "t1", seat=SEAT, state="working"))
-    inbox = open_inbox()
+    inbox = inbox_store.connect()
     item = inbox.send(f"master@{SLUG}", name, "carry on without Redis")
     assert [found.id for found in inbox.open_items(name)] == [item.id]
     assert asked == []
@@ -284,11 +296,12 @@ def test_the_ways_into_the_store_take_no_url(
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
     assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == ""
     assert config.REDIS_URL_ENV not in config.required_names()
-    started: list[Any] = []
-    monkeypatch.setattr(scheduler_service.subprocess, "Popen", lambda *args, **kwargs: started.append(args))
-    monkeypatch.setattr(scheduler_service, "_unit_owns", lambda *_: False)
+    started = Mock()
+    monkeypatch.setattr(scheduler_service.subprocess, "Popen", started)
+    monkeypatch.setattr(scheduler_service, "_unit_owns", Mock(return_value=False))
     assert scheduler_service.ensure_running({"AGENTIHOOKS_SWARM_STORE": "records", "HOME": str(tmp_path)})
-    assert len(started) == 1 and asked == []
+    started.assert_called_once()
+    assert asked == []
 
 
 @pytest.mark.feature("swarm-without-redis")

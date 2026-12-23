@@ -28,7 +28,8 @@ def member(environ: Mapping[str, str] | None = None) -> str:
     if env.get("AGENTIHOOKS_SWARM_STORE") == "records" and not (
         env.get("AGENTIHOOKS_HIVE_REDIS_URL") or env.get("AGENTIHOOKS_SWARM_REDIS_URL")
     ):
-        return own if env.get("AGENTIHOOKS_HIVE_URL") and not ledger_link.local_mode(env) else ""
+        local = ledger_link.local_mode(env)  # pyright: ignore[reportArgumentType]
+        return own if env.get("AGENTIHOOKS_HIVE_URL") and not local else ""
     return own if redis_url(env) == env.get("AGENTIHOOKS_HIVE_REDIS_URL") else ""
 
 

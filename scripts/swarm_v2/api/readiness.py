@@ -11,9 +11,10 @@ def available(client: Any) -> bool:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
-    if records := getattr(type(client), "answers", None):
+    asks: Any = getattr(cast(object, client).__class__, "answers", None)
+    if asks is not None:
         try:
-            if records(client):
+            if asks(client):
                 return True
         except RedisError:
             return False
