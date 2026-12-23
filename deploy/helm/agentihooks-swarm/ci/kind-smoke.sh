@@ -243,6 +243,18 @@ hive_values=("$chart/values.yaml" "$chart/ci/kind-hive-join.yaml")
 helm template "$release" "$chart" | python3 tests/chart_hive_join.py "$release" "$chart/values.yaml"
 helm template "$release" "$chart" "${hive_join[@]}" | python3 tests/chart_hive_join.py "$release" "${hive_values[@]}"
 helm template "$release" "$chart" "${hive_join[@]}" | python3 tests/chart_hive_join.py --self-test "$release" "${hive_values[@]}"
+no_redis=("${hive_join[@]}" -f "$chart/ci/kind-no-redis.yaml")
+rendered="$(helm template "$release" "$chart" "${no_redis[@]}")"
+python3 tests/chart_hive_join.py "$release" "${hive_values[@]}" "$chart/ci/kind-no-redis.yaml" <<<"$rendered"
+if [[ $rendered == *REDIS_URL* || $(grep -c 'name: AGENTIHOOKS_SWARM_STORE' <<<"$rendered") -lt 3 ]]; then
+  printf 'the chart without Redis names a Redis URL or leaves a container without its store\n' >&2
+  exit 1
+fi
+refusal="$(helm template "$release" "$chart" --set redis.enabled=false 2>&1 >/dev/null || true)"
+if [[ $refusal != *"set redis.enabled, redis.url or redis.existingSecret"* ]]; then
+  printf 'the chart did not refuse to render without Redis or records: %s\n' "$refusal" >&2
+  exit 1
+fi
 plant_hive_join() {
   local expected=$1 planted
   shift

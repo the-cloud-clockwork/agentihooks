@@ -1,0 +1,9 @@
+redis:
+  enabled: false
+controller:
+  env:
+    AGENTIHOOKS_SWARM_STORE: records
+    AGENTIHOOKS_BUS: nats
+hive:
+  join:
+    memberRedisUrl: ""
