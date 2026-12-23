@@ -1,0 +1,10 @@
+name: Planted lane
+on:
+  push:
+    branches: [nothing-runs-here]
+jobs:
+  planted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo planted
