@@ -1,0 +1,16 @@
+{
+  "id": "master-revive-handed-to-controller",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-foreign-lease",
+  "behaviour": "A master revive asked on a host that does not lead the swarm is handed to the controller that does: one request per master seat, answered with the name of that host, or with the time the spent respawn budget allows the next one. The slave seats step of that controller's next pass serves it through the shared budget with no grace, leaves a seat a live master holds alone, and drops a request older than the revive window. A new request ends the controller's wait between passes, once. The controller lease and the tick lock keep their holder.",
+  "seam": "scripts.swarm_v2.slave_seats.revive_command, scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.revive_requests.take, scripts.swarm.lease.led_elsewhere, scripts.swarm.controller._cadence_wait",
+  "tests": [
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_on_another_host_leads_to_one_respawn_by_the_leading_controller",
+    "tests/swarm/test_master_revive_elsewhere.py::test_two_requests_give_one_master",
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_operator_hands_over_a_numbered_seat_with_no_live_slave",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_spent_budget_is_named_and_hands_nothing_over",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_stopping_swarm_hands_nothing_over",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_caller_that_may_not_revive_hands_nothing_over",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_for_a_seat_a_live_master_holds_spends_no_respawn"
+  ]
+}

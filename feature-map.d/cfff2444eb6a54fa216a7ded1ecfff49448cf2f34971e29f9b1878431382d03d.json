@@ -21,6 +21,7 @@
     "tests/tick/steps/test_master_revive.py::test_the_slave_prompt_puts_the_revive_command_first_when_its_master_is_down",
     "tests/tick/steps/test_master_revive.py::test_a_refused_alert_is_raised_on_the_next_pass_and_a_refused_close_is_retried",
     "tests/tick/steps/test_master_revive.py::test_a_pass_with_no_ledger_client_keeps_the_raise_and_the_close_pending",
-    "tests/tick/steps/test_master_revive.py::test_a_revive_outside_the_tick_pass_keeps_every_saved_phase_owner"
+    "tests/tick/steps/test_master_revive.py::test_a_revive_outside_the_tick_pass_keeps_every_saved_phase_owner",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_on_the_leading_host_respawns_at_once_and_blames_the_lock_only_when_it_is_held"
   ]
 }
