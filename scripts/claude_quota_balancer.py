@@ -1068,7 +1068,7 @@ def route_requires_fable(extra_args: list[str], settings_path: Path | None = Non
 def model_eligibility(
     account: str, model: str, environ: Mapping[str, str], *, now: float | None = None
 ) -> tuple[bool, str]:
-    if "fable" not in model.lower():
+    if account == API_ACCOUNT or "fable" not in model.lower():
         return True, ""
     timestamp = time.time() if now is None else now
     readings = [

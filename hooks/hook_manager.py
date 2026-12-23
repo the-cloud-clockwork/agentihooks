@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
 from hooks.context import master_checkpoints, seat_notes, tool_end
-from hooks.context.quota_usage import guard_model_limit
+from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 
 
@@ -1383,16 +1383,13 @@ def _credential_guard(payload: dict, tool_name: str) -> tuple[dict, str] | None:
 
 
 def _input_rewrite(payload: dict[str, Any], tool_name: str) -> tuple[dict[str, Any], str, str | None] | None:
-    """The credential guard's rewrite with its allow, else the calling agent's own Serena root with no decision.
-
-    Claude applies a rewrite that carries no decision and still runs its own permission rules on the changed input, so
-    the root leaves every prompt as it was. Auto mode carries none: its classifier reviewed the input Claude wrote.
-    """
     from hooks.config import SERENA_EDIT_GUARD_ENABLED
 
     rewrite: tuple[dict[str, Any], str] | None = _credential_guard(payload, tool_name)
     if rewrite is not None:
         return *rewrite, "allow"
+    if model_patch := model_tool_rewrite(payload):
+        return model_patch, "", None
     if not SERENA_EDIT_GUARD_ENABLED or not tool_name.startswith("mcp__serena__"):
         return None
     from hooks.context.serena_binding import rewrite as serena_rewrite
