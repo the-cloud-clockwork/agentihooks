@@ -140,6 +140,24 @@ def test_a_finished_master_still_alive_blocks_its_replacement(store):
     assert [a.name for a in masters(store)] == ["master@a1b2c3-0002"] and runtime.live == {"master@a1b2c3-0002"}
 
 
+def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes(store, tmp_path, monkeypatch):
+    from scripts.swarm import idle
+
+    runtime = AffinityRuntime()
+    boss = _start(store, runtime, "claude")
+    idle.prompted(store.redis, "sw", boss.name, 0)
+    monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
+    doc = test_cli._handoff_doc(tmp_path, intent="Continue as master.")
+    assert run("sw", "--as", boss.name, "handoff", str(doc)) == 0
+    actions = tick("sw", store, tasks(), runtime, 299_000)
+    assert not any("spawned master" in action for action in actions)
+    assert [a.name for a in masters(store)] == [boss.name]
+    tick("sw", store, tasks(), runtime, 301_000)
+    tick("sw", store, tasks(), runtime, 301_001)
+    assert len(masters(store)) == 1
+    assert masters(store)[0].name != boss.name
+
+
 def test_status_reports_desired_and_live_harness_and_the_order(store):
     runtime = AffinityRuntime()
     _start(store, runtime, "claude")

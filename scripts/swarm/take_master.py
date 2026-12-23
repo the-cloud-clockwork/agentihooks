@@ -12,7 +12,7 @@ from hooks.observability import agent_trace
 from hooks.proc import processes
 from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
-from scripts.swarm import launch_check, launch_model, naming
+from scripts.swarm import launch_check, launch_model, naming, operator_grace
 from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2 import masters as master_seats
@@ -130,6 +130,10 @@ def take(store, slug, name, runtime, now_ms, replace_live=False, admit=lambda na
     running = [a.name for a in others if a.state != "finished" and a.name in live]
     if running and not replace_live:
         raise SwarmError(f"{running[0]} is the live master of {slug}; run take-master --replace to retire it first")
+    if held := [a.name for a in others if a.name in running and operator_grace.held(store.redis, slug, a.name, now_ms)]:
+        raise SwarmError(
+            f"{held[0]} was messaged by the operator inside the last {operator_grace.GRACE_S}s; wait for it to pass"
+        )
     pid = agent_pid()
     if not seated:
         name = store.next_name(slug, MASTER, now_ms)
