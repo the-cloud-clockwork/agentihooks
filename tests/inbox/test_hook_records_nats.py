@@ -219,6 +219,29 @@ def test_a_hook_without_nats_settings_says_so(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("backend", ["", "memory"])
+def test_a_process_without_nats_settings_opens_the_store_alone_with_the_saved_root_login(
+    url: str, switched_on: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str
+) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.hive import root_bus
+    from scripts.inbox import bus, record_client
+
+    switched_on.set("probe", "seen")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_BUS", backend)
+    monkeypatch.delenv("AGENTIHOOKS_BUS_URL")
+    saved = tmp_path / root_bus.FOLDER / root_bus.ENV_FILE
+    saved.parent.mkdir()
+    saved.write_text(f"AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={url}\nAGENTIHOOKS_BUS_BIND=1\n")
+    assert hook_records.follow(None).get("probe") == "seen"
+    assert record_client.StoreClient(None, record_client.open_records).get("probe") == "seen"
+    assert BusConfig.from_environ().backend == "memory"
+    assert bus.feed_for(None, "engineer@a1b2c3-0004") is None
+    assert "AGENTIHOOKS_BUS_URL" not in os.environ
+
+
+@pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("switched", [True, False])
 def test_the_hives_clients_follow_the_keys_when_switched_on(monkeypatch: pytest.MonkeyPatch, switched: bool) -> None:
     import redis
