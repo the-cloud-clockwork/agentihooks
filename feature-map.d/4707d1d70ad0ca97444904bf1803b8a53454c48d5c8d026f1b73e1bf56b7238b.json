@@ -10,6 +10,8 @@
     "tests/profiles/test_dev_takes_a_direct_push.py::test_a_landed_branch_is_torn_down_with_the_option_that_needs_no_pull_request",
     "tests/profiles/test_dev_takes_a_direct_push.py::test_a_worker_is_told_to_push_to_dev_and_close_its_task_from_the_commit",
     "tests/profiles/test_dev_takes_a_direct_push.py::test_the_role_texts_close_a_landed_task_from_its_commit",
+    "tests/profiles/test_dev_takes_a_direct_push.py::test_no_package_text_leaves_the_close_of_a_landed_task_to_the_master",
+    "tests/profiles/test_dev_takes_a_direct_push.py::test_the_development_manifesto_closes_a_landed_task_from_its_commit",
     "tests/profiles/test_dev_takes_a_direct_push.py::test_the_release_branch_stays_closed_to_agents"
   ]
 }

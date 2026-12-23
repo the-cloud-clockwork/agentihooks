@@ -23,7 +23,8 @@ OLD_PATH = re.compile(
 )
 MASTER_CLOSES = re.compile(
     r"closed by the master|the master closes them|have the master close|asks? the master to close|: close task <id>"
-    r"|, close this task|takes? only a (?:merged )?pull request for code",
+    r"|, close this task|takes? only a (?:merged )?pull request for code"
+    r"|closes a code task only on a merged pull request|the master closes a task landed",
     re.IGNORECASE,
 )
 DIRECT = (
@@ -44,9 +45,13 @@ def _flat(path: Path) -> str:
     return " ".join(path.read_text().split())
 
 
+def _texts() -> list[Path]:
+    return [ROOT / "CLAUDE.md", *(file for file in PACKAGE.rglob("*.md") if file != GOLDEN)]
+
+
 @pytest.mark.feature("dev-takes-a-direct-push")
 def test_no_package_text_sends_a_dev_change_through_a_pull_request() -> None:
-    files = [ROOT / "CLAUDE.md", *(file for file in PACKAGE.rglob("*.md") if file != GOLDEN)]
+    files = _texts()
     found = {str(file.relative_to(ROOT)): hits for file in files if (hits := OLD_PATH.findall(_flat(file)))}
 
     assert len(files) > 50
@@ -93,6 +98,22 @@ def test_the_role_texts_close_a_landed_task_from_its_commit(role: str) -> None:
     assert {file.name: hits for file in files if (hits := MASTER_CLOSES.findall(_flat(file)))} == {}
     assert "swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>" in skill
     assert "registered fresh session check" in skill
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_no_package_text_leaves_the_close_of_a_landed_task_to_the_master() -> None:
+    found = {str(file.relative_to(ROOT)): hits for file in _texts() if (hits := MASTER_CLOSES.findall(_flat(file)))}
+
+    assert found == {}
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_the_development_manifesto_closes_a_landed_task_from_its_commit() -> None:
+    text = _flat(PACKAGE / "manifestos" / "DEVELOPMENT-MANIFESTO.md")
+
+    assert "the worker closes landed work itself with `agentihooks swarm <slug> done --commit <commit-url>`" in text
+    assert "A repository whose dev takes only pull requests closes on the merged pull request" in text
+    assert "a task marked as a fix also needs its registered fresh session check after the release" in text
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")
