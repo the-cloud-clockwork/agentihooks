@@ -130,7 +130,7 @@ spends the budget without counting. A draft pull request stays allowed.
 
 Every sub-agent you launch or continue in this task, whatever its name,
 counts against the task's sub-agent budget. When the `subagents` gate
-refuses, go on with the ruled findings, file the open Spec finding as a
+refuses, go on without more sub-agents, file each open finding as a
 follow-up through the api, or block the task.
 
 ## CI proofs

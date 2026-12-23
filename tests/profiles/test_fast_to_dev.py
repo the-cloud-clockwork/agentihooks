@@ -41,7 +41,7 @@ OLD = (
 )
 SLOWED = re.compile(
     r"both (?:reviews|reviewers|readers)|counts both names|spec-reader too|standards-reader and spec-reader"
-    r"|ruling from the other reader|DELIVERY_MIN_FILES|small delivery (?:floor|needs)",
+    r"|ruling from the other reader|ruled findings|DELIVERY_MIN_FILES|small delivery (?:floor|needs)",
     re.IGNORECASE,
 )
 SLOW = (
@@ -51,6 +51,7 @@ SLOW = (
     "write a short Handoff v2 document once both reviews closed",
     "**Both reviewers ran for the task.**",
     "any finding still open gets one ruling from the other reader",
+    "Merge with the ruled findings, file the spec finding as a follow-up",
     "`AGENTIHOOKS_DELIVERY_MIN_FILES`",
     "small delivery needs checked sibling evidence or an evidenced outage",
 )
