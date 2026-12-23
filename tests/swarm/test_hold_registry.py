@@ -182,7 +182,7 @@ def discovered(source: str) -> set[str]:
 
 def unregistered(found: set[str]) -> set[str]:
     """The holds that name no number in ``hold_expiry.HOLDS``."""
-    return found - set(hold_expiry.HOLDS)
+    return found - {name for name, spec in hold_expiry.HOLDS.items() if numbered(spec)}
 
 
 def claim_source() -> str:
@@ -223,14 +223,14 @@ def test_a_planted_hold_with_no_number_turns_the_check_red() -> None:
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_a_planted_hold_registered_with_its_number_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     planted = planted_source()
-    spec = hold_expiry.HoldSpec("planted", "merged", hold_expiry.UP)
+    spec = hold_expiry.HoldSpec("planted", "merged", hold_expiry.UP, hold_expiry.GITHUB)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
     assert unregistered(discovered(planted)) == PREDATES_RULE
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_registering_a_listed_hold_turns_the_check_red_until_the_list_shrinks(monkeypatch: pytest.MonkeyPatch) -> None:
-    spec = hold_expiry.HoldSpec("thin", "median_hours_open", hold_expiry.DOWN)
+    spec = hold_expiry.HoldSpec("thin", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "thin": spec})
     assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"thin"}
 

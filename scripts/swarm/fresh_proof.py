@@ -89,7 +89,7 @@ def _receipt_rule() -> bool:
 def _hold_expiry() -> bool:
     from scripts.swarm import hold_expiry
 
-    spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN)
+    spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
     return hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED and hold_expiry.judged(spec, 10.0, 4.0) == (
         hold_expiry.KEPT
     )

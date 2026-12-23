@@ -9,7 +9,7 @@ from scripts.swarm.store import RedisStore
 
 FEATURE = "swarm-fix-hold-metric-expiry"
 HOUR = 3600_000
-PROBE = {"probe": hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN)}
+PROBE = {"probe": hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)}
 
 
 def measuring(before: float | None, after: float | None) -> Any:
@@ -159,7 +159,7 @@ def test_a_hold_left_unmeasured_by_the_old_rule_is_retired_at_its_next_retry() -
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
 def test_retiring_one_hold_leaves_the_others_alone() -> None:
     store = redis()
-    holds = {**PROBE, "other": hold_expiry.HoldSpec("other", "merged", hold_expiry.UP)}
+    holds = {**PROBE, "other": hold_expiry.HoldSpec("other", "merged", hold_expiry.UP, hold_expiry.GITHUB)}
     hold_expiry.evaluate(store, 0, measuring(10.0, 10.0), holds)
     hold_expiry.evaluate(store, 48 * HOUR, measuring(10.0, 20.0), holds)
     assert hold_expiry.live(store, "probe") is False
