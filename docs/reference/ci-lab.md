@@ -3405,7 +3405,7 @@ batch. A test that `.test_durations` does not list counts 0 seconds, and a head 
 | Head | Unit job |
 |---|---|
 | Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
-| Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module |
+| Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
 
@@ -6265,6 +6265,11 @@ the plant's required check must fail with `lint` as its only failing static gate
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
+
+Dispatch both plants with
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. Each plant runs in its own
+job, which mints an App token that writes contents and reads checks. The base must be a dev commit whose own
+static gates pass, since its twin carries that commit's tree.
 
 Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row
 with green and red GitHub check links, which remain usable outside the cluster.

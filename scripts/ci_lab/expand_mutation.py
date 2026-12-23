@@ -12,6 +12,7 @@ import math
 import re
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence, Set
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from scripts.ci_lab import digests
 from scripts.ci_lab.expand_tests import is_test_module
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.plan import MUTANT_SECONDS
-from scripts.ci_mutation.scope import module_name
+from scripts.ci_mutation.scope import changes_since, module_name
 from scripts.ci_mutation.selection import created_mutations
 from scripts.ci_mutation.stats_cache import (
     CONFIGURATION,
@@ -38,7 +39,7 @@ from scripts.ci_mutation.stats_cache import (
 )
 from scripts.ci_mutation.stats_dependencies import StoredStats, digest  # pyright: ignore[reportUnknownVariableType]
 
-__all__ = ["covering", "mutant_units", "stats_units"]
+__all__ = ["covering", "mutant_units", "needs_manifest", "stats_units"]
 
 RUNNER = "scripts/ci_mutation/"
 PIN = re.compile(r"""["']mutmut\s*==\s*([^"'\s]+)\s*["']""")
@@ -143,6 +144,19 @@ def changed_tests(root: Path, base: str, head: str) -> list[str]:
         ["git", "diff", "--name-only", "-z", "--diff-filter=d", f"{base}...{head}", "--", "tests/"], cwd=root
     )
     return sorted(path for path in names.decode().split("\0") if is_test_module(path))
+
+
+def needs_manifest(checkout: AbstractContextManager[Path], base: str, head: str) -> bool:
+    """Return whether head changes a test module or a function mutants come from against base, the only changes whose
+    units are keyed on the dependency manifest. A change that cannot be checked out or parsed counts as one."""
+    try:
+        with checkout as root:
+            return bool(changed_tests(root, base, head)) or any(
+                changed_functions(path, (root / path).read_text(), lines)[1]
+                for path, lines in changes_since(root, base, head).items()
+            )
+    except (subprocess.CalledProcessError, SyntaxError):
+        return True
 
 
 def function_units(

@@ -9,8 +9,8 @@
     },
     {
       "path": "scripts/no_comments.py",
-      "before": "    return int(bool(errors))\n",
-      "after": "    return int(bool(errors))  # lab-plant\n"
+      "before": "    raise SystemExit(main())\n",
+      "after": "    raise SystemExit(main())  # lab-plant\n"
     }
   ]
 }

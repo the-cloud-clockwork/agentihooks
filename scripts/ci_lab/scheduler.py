@@ -2507,7 +2507,7 @@ class MirrorExpander:
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
-        if request.tier >= Priority.QUEUE or request.tier == Priority.PULL_REQUEST and request.plant:
+        if request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, merge_base or request.base):
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             suite = expand_tests.units(manifest, contents, head, json.loads(contents.get(DURATIONS, b"{}")), toolchain)
@@ -2648,12 +2648,7 @@ class MirrorExpander:
         return manifest
 
     def _mutation(
-        self,
-        mirror: Mirror,
-        request: GradeRequest,
-        manifest: dict[str, Any],
-        contents: Mapping[str, bytes],
-        since: str,
+        self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str
     ) -> dict[str, list[Unit]]:
         """Return one mutant unit per function the graded commit, the resolved test merge or else the head, changes
         against since and one stats unit per test file its mutant units trace, built in a temporary checkout of that
@@ -2698,13 +2693,15 @@ class MirrorExpander:
         except MUTATION_BUILD_ERRORS:
             return {}
 
+    def _keyed_plant(self, mirror: Mirror, request: GradeRequest, since: str) -> bool:
+        """Whether the request is a plant pull request head with a unit keyed on the dependency manifest."""
+        from scripts.ci_lab.expand_mutation import needs_manifest
+
+        plant = request.plant and request.tier == Priority.PULL_REQUEST
+        return plant and needs_manifest(self._checkout(mirror, request.head), since, request.head)
+
     def _plant_mutation(
-        self,
-        mirror: Mirror,
-        request: GradeRequest,
-        manifest: dict[str, Any],
-        contents: Mapping[str, bytes],
-        since: str,
+        self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str
     ) -> dict[str, list[Unit]]:
         """Return the mutation units of a plant pull request head from the manifest and file contents its test units
         read, or none when building them raises an error that would leave any other head unexpanded, so the plant
