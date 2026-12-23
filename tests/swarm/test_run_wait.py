@@ -607,6 +607,52 @@ def test_one_wait_is_declared_over_several_runs_naming_each_once(
     assert stored["on"] == {"kind": "checks", "target": RUN, "next": [SECOND]}
 
 
+def _declare_two(number: str) -> int:
+    """Declare one wait over the first run and the run ``number`` with the swarm command."""
+    second = f"https://github.com/org/repo/actions/runs/{number}"
+    return run("sw", "--as", ME, "wait", "--on", "checks", RUN, "--on", "checks", second)
+
+
+@pytest.mark.feature("run-wait-declared-past-finished-runs")
+def test_a_wait_declared_after_its_first_run_finished_carries_the_suite_of_the_run_still_going(
+    started: Any,  # noqa: F811
+    several: dict[str, Any],
+) -> None:
+    store, _ = started
+    several["green"] = {"123"}
+    assert _declare_two("456") == 0
+    stored: Any = held(store)
+    done = [f"checks on {RUN}, now green"]
+    assert stored["on"] == {"kind": "checks", "target": SECOND, "next": [], "suite": "457", "finished": done}
+    assert several["asked"] == ["123", "456"]
+
+
+@pytest.mark.feature("run-wait-declared-past-finished-runs")
+def test_a_wait_declared_after_every_run_finished_ends_at_the_next_pass_with_each_outcome(
+    tick: Any,  # noqa: F811
+    several: dict[str, Any],
+) -> None:
+    several["green"] = {"123", "456"}
+    on = waits.on_all([["checks", RUN], ["checks", SECOND]], "t1")
+    run_wait.learn_suite(on)
+    idle.declare_wait(tick.store.redis, "sw", ME, 10_000_000, "", 1, on=on)
+    assert tick.end() == [f"ended the wait of {ME}: checks on {RUN}, now green; checks on {SECOND}, now green"]
+
+
+@pytest.mark.feature("run-wait-declared-past-finished-runs")
+def test_a_declaration_asks_github_past_the_cached_running_read(
+    started: Any,  # noqa: F811
+    actions: dict[str, Any],
+) -> None:
+    store, _ = started
+    assert run_wait.run_resolution(RUN) == ""
+    actions["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    assert _declare_two("456") == 0
+    stored: Any = held(store)
+    assert stored["on"]["finished"] == [f"checks on {RUN}, now green"]
+    assert stored["on"]["target"] == SECOND
+
+
 @pytest.mark.feature("run-wait-several-runs")
 @pytest.mark.parametrize(
     "other",

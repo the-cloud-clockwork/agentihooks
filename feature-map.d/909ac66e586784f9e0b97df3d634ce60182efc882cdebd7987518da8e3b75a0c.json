@@ -1,0 +1,13 @@
+{
+  "id": "run-wait-declared-past-finished-runs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "A checks wait declared over several Actions runs moves past every run that has already finished as it is declared, keeping each outcome, so the check suite id it stores is that of a run still going and the event of that run's completed suite ends the wait. The declaration asks GitHub past the cached running read of each run. When every run has finished, the next timed pass ends the wait with each outcome.",
+  "seam": "scripts.swarm.run_wait.learn_suite",
+  "semgrep_rule": "run-wait-declaration-walks-finished-runs",
+  "tests": [
+    "tests/swarm/test_run_wait.py::test_a_wait_declared_after_its_first_run_finished_carries_the_suite_of_the_run_still_going",
+    "tests/swarm/test_run_wait.py::test_a_wait_declared_after_every_run_finished_ends_at_the_next_pass_with_each_outcome",
+    "tests/swarm/test_run_wait.py::test_a_declaration_asks_github_past_the_cached_running_read"
+  ]
+}
