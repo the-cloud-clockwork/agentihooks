@@ -1,9 +1,7 @@
 from dataclasses import replace
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
-from redis.exceptions import ConnectionError
 
 from scripts.routing import master_account, reservation
 from scripts.swarm import store as swarm_store
@@ -12,6 +10,8 @@ from scripts.swarm.store import AgentRecord, Unreachable
 
 @pytest.fixture
 def fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict[str, list[AgentRecord]]]:
+    import fakeredis
+
     records = {"crew": [], "other": []}
     store = Mock(redis=fakeredis.FakeRedis(decode_responses=True))
     store.slugs.return_value = list(records)
@@ -92,13 +92,16 @@ def test_an_empty_live_census_keeps_every_declared_login_held(
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
 
 
-@pytest.mark.parametrize("error", [OSError, ConnectionError, Unreachable])
+@pytest.mark.parametrize("error", ["os", "connection", "unreachable"])
 @pytest.mark.feature("worker-live-master-reservation")
 def test_an_unreadable_live_census_keeps_every_declared_login_held(
-    fleet: tuple[Mock, dict[str, list[AgentRecord]]], error: type[Exception]
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]], error: str
 ) -> None:
+    from redis.exceptions import ConnectionError
+
+    errors = {"os": OSError, "connection": ConnectionError, "unreachable": Unreachable}
     store, _ = fleet
-    store.agents.side_effect = error("unavailable")
+    store.agents.side_effect = errors[error]("unavailable")
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
 
 
