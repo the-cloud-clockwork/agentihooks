@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from scripts.inbox import exits
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import master_retire, outage, reaper
+from scripts.swarm import master_retire, operator_grace, outage, reaper
 from scripts.swarm.store import MASTER, RedisStore
 
 if TYPE_CHECKING:
@@ -40,6 +40,8 @@ def retire_idle_master(
         ):
             continue
         live = agent.name in runtime.live_names()
+        if operator_grace.keeps(store, slug, agent, live, now_ms):
+            continue
         if held := master_retire.hold(store, slug, agent, IDLE_LIMIT, live, now_ms):
             store.redis.set(store.key(slug, "master-retired-tasks"), json.dumps(list(rows)))
             actions.append(held)

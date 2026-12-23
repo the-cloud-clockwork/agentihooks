@@ -16,7 +16,7 @@ from typing import Any
 
 from hooks.context import broadcast
 from scripts.master_login_chain import BUDGET
-from scripts.swarm import lifetime, master_start, runtime
+from scripts.swarm import lifetime, master_start, operator_grace, runtime
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER, SwarmError
 from scripts.swarm_v2 import front_door
@@ -113,17 +113,19 @@ def watch(
     threshold and force master up, and clear once a master binds or the swarm stops running or sleeps with no work.
     Only the record's read and write hold the swarm's lock: the ledger is read before the lock is taken and the seat
     alert written after it is released, so a slow ledger never outlasts the lock."""
-    why = _cleared_by(store, ledger, slug, live)
+    why = _cleared_by(store, ledger, slug, live, now_ms)
     with locked(store, slug):
         change = _pass(store, slug, why, now_ms, live, environ, force)
     return [*change.lines, *_seat(ledger, slug, change)]
 
 
-def _cleared_by(store: Any, ledger: Any, slug: str, live: set[str]) -> str:
+def _cleared_by(store: Any, ledger: Any, slug: str, live: set[str], now_ms: int) -> str:
     """Why the swarm is out of critical mode now: a bound front door master, or a swarm that is not running or sleeps
     with no work; empty while it runs with no bound master."""
     if master := bound(store, slug, live):
         return f"master {master} bound the front door seat"
+    if any(front_door.holds(slug, seat) for seat in operator_grace.seats(store, slug, live, now_ms)):
+        return "the front door master stays while the operator talks to it"
     if store.config(slug).state != "running" or _sleeping(store, ledger, slug):
         return "the swarm is not running or sleeps with no work"
     return ""

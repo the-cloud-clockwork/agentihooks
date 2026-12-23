@@ -49,9 +49,9 @@ def side_of(gate: bytes | None) -> str:
 
 def open_records() -> Answering:
     """The store's two buckets, over the one connection this process keeps to its root bus."""
-    from scripts.events.config import BusConfig
+    from scripts.events.config import BusConfig, store_environ
 
-    config = BusConfig.from_environ()
+    config = BusConfig.from_environ(store_environ())
     if config.backend != "nats":
         raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
     state: Any = import_module("scripts.events.state")
@@ -220,6 +220,12 @@ class Listener:
 
     def __init__(self, client: StoreClient, side: str, held: Any) -> None:
         self._client, self._side, self._held = client, side, held
+
+    def __enter__(self) -> "Listener":
+        return self
+
+    def __exit__(self, *raised: object) -> None:
+        self._held.close()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._held, name)

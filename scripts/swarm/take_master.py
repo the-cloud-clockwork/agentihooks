@@ -2,8 +2,10 @@
 
 import json
 import os
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from hooks.context.account_sessions import agent_pid, pid_route
 from hooks.context.broadcast import live_session_ids, name_session, pin_session
@@ -12,8 +14,8 @@ from hooks.observability import agent_trace
 from hooks.proc import processes
 from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
-from scripts.swarm import launch_check, launch_model, naming
-from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+from scripts.swarm import launch_check, launch_model, naming, operator_grace
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2 import masters as master_seats
 from scripts.swarm_v2.runtime import process
@@ -119,7 +121,15 @@ def master_record(slug: str, name: str, pid: int, now_ms: int) -> AgentRecord:
     )
 
 
-def take(store, slug, name, runtime, now_ms, replace_live=False, admit=lambda name: None):
+def take(
+    store: RedisStore,
+    slug: str,
+    name: str,
+    runtime: Any,
+    now_ms: int,
+    replace_live: bool = False,
+    admit: Callable[[str], Any] = lambda name: None,
+) -> tuple[AgentRecord, dict[str, Any] | None]:
     hive = hive_of()
     live = runtime.live_names()
     carried, name = name, store.names.resolve(name)
@@ -130,6 +140,7 @@ def take(store, slug, name, runtime, now_ms, replace_live=False, admit=lambda na
     running = [a.name for a in others if a.state != "finished" and a.name in live]
     if running and not replace_live:
         raise SwarmError(f"{running[0]} is the live master of {slug}; run take-master --replace to retire it first")
+    operator_grace.refuse(store, slug, others, live, now_ms)
     pid = agent_pid()
     if not seated:
         name = store.next_name(slug, MASTER, now_ms)

@@ -19,6 +19,7 @@ from scripts.swarm import (
     master_refusals,
     master_stall,
     master_wake,
+    operator_grace,
     tick_master,
 )
 from scripts.swarm.ledger_client import LedgerOffline
@@ -213,6 +214,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
     if config.state == "stopping" or any(
         m.name in live or now_ms - max(m.started_at, m.launched_at) <= tick.STARTUP_GRACE_MS for m in masters
     ):
+        return []
+    if operator_grace.seats(store, slug, live, now_ms):
         return []
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
     waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
