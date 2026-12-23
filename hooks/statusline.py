@@ -164,7 +164,7 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
     named another swarm, agent, model or effort, failed, or is _REPORT_EVERY_S old, so a steady refresh loads neither
     the swarm store nor its Redis client."""
     slug, name = os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_AGENT_NAME")
-    if not (slug and name and model):
+    if not (session_id and model):
         return
     from hooks.config import AGENTIHOOKS_HOME
 
@@ -176,7 +176,7 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
             return
     from hooks.context.swarm_heartbeat import report
 
-    if report(model, level):
+    if not (slug and name) or report(model, level):
         marker.parent.mkdir(exist_ok=True)
         marker.write_text(json.dumps(reported))
 

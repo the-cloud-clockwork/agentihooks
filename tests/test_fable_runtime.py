@@ -72,6 +72,30 @@ def test_a_changed_model_or_elapsed_reset_allows_work(
 
 
 @pytest.mark.feature("fable-runtime-observations")
+def test_standalone_model_switch_releases_the_refusal_without_swarm_reports(
+    refusal: tuple[dict[str, Any], dict[str, str], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from hooks import config, statusline
+
+    payload, env, messages = refusal
+    env = {key: value for key, value in env.items() if key not in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME")}
+    for key in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
+    reports: list[str] = []
+    monkeypatch.setattr("hooks.context.swarm_heartbeat.report", lambda *args: reports.append("unexpected"))
+    statusline._report_session_model("session", "claude-opus-4-6", "high")
+    assert quota_usage.model_limit_block(payload, env) is None
+    marker = tmp_path / "context_usage" / "session.model"
+    changed = marker.stat().st_mtime_ns
+    statusline._report_session_model("session", "claude-opus-4-6", "high")
+    assert marker.stat().st_mtime_ns == changed
+    assert reports == messages == []
+
+
+@pytest.mark.feature("fable-runtime-observations")
 @pytest.mark.parametrize(
     "event",
     [
