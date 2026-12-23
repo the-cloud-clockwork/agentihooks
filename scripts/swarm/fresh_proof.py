@@ -6,6 +6,7 @@ agentihooks source moved to the running revision, whose revision contains the fi
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
+import copy
 import json
 import math
 import re
@@ -130,10 +131,54 @@ def _root_slot_count() -> bool:
     return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
 
 
+def _hive_start_probe() -> bool:
+    """Whether a first start probe reading with a pod not ready leaves the scratch lease for a passing retry to free."""
+    from types import SimpleNamespace
+
+    from scripts.hive import rollout
+
+    labels = {"matchLabels": {"app": "probe"}}
+    owner = [{"uid": "set"}]
+    leases: list[dict[str, Any]] = [{"metadata": {}, "spec": {"holderIdentity": "probe"}}]
+    readings = ["False"]
+
+    def request(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if "/leases/" in path:
+            if body is not None:
+                leases.append(body)
+            return copy.deepcopy(leases[-1])
+        if "/replicasets" in path:
+            revision = {rollout.REVISION_ANNOTATION: "1"}
+            return {
+                "items": [{"metadata": {"uid": "set", "ownerReferences": [{"uid": "hive"}], "annotations": revision}}]
+            }
+        if "/pods" in path:
+            ready = readings.pop() if readings else "True"
+            status = {
+                "phase": "Running",
+                "conditions": [{"type": "Ready", "status": ready}],
+                "containerStatuses": [{"ready": True}],
+            }
+            return {"items": [{"metadata": {"name": "worker", "ownerReferences": owner}, "status": status}]}
+        counts = dict.fromkeys(("observedGeneration", "updatedReplicas", "readyReplicas", "availableReplicas"), 1)
+        metadata = {"uid": "hive", "generation": 1, "annotations": {rollout.REVISION_ANNOTATION: "1"}}
+        return {"metadata": metadata, "spec": {"replicas": 1, "selector": labels}, "status": counts}
+
+    def released() -> bool:
+        try:
+            rollout.release(cast(Any, SimpleNamespace(request=request)), "n", "l", "probe", "n", "w", 0.01)
+        except RuntimeError:
+            return False
+        return not leases[-1]["spec"]["holderIdentity"]
+
+    return not released() and released()
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
+    "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
     "root-slot-count-one-gate-read": _root_slot_count,
 }
