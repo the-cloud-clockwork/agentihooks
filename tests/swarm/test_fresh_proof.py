@@ -87,6 +87,24 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     assert fresh_proof._fast_to_dev(tmp_path) is False
 
 
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("broken", ["rounding", "retry", "state"])
+def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.tick import quota_path
+
+    check = fresh_proof.CHECKS["quota-pass-recovery"]
+    assert check()
+    if broken == "rounding":
+        monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
+    elif broken == "retry":
+        monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
+    else:
+        monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
+    assert not check()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) -> None:
     code = "from scripts.swarm import fresh_proof; print(fresh_proof.CHECKS['ledger-life-leftovers']())"

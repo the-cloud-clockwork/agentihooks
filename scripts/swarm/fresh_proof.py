@@ -205,6 +205,32 @@ def _ledger_life_leftovers() -> bool:
         return [row["created_at"] for row in rows] == [None] and closes and logged.called
 
 
+def _quota_pass_recovery() -> bool:
+    from scripts.tick import quota_path
+
+    def snapshot(week: float, state: str, demand: int) -> dict[str, Any]:
+        return {
+            "numeric": {
+                "observations": [{"harness": "codex", "name": "probe", "state": state, "week_left": week}],
+                "demand": {"eng": demand},
+            },
+            "details": {},
+            "heads": None,
+            "reservations": [],
+        }
+
+    first = snapshot(43.00000000000001, "OPEN", 1)
+    rounded = snapshot(43.0, "OPEN", 1)
+    moved = snapshot(42.0, "OPEN", 2)
+    closed = snapshot(42.0, "CLOSED", 2)
+    return (
+        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
+        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
+        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
+        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
+    )
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
@@ -214,6 +240,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hold-expiry-verdict": _hold_expiry,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
+    "quota-pass-recovery": _quota_pass_recovery,
 }
 
 
