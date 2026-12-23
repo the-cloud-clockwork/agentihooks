@@ -274,7 +274,7 @@ def _slave_placement_refusal() -> bool:
     refusal = "no live hive takes slave"
     room = "no hive for slave has room: full"
     runtime.placement_refusal.return_value = refusal
-    config = SwarmConfig("probe", "/repo")
+    config = SwarmConfig("probe", "/repo", 1, 1)
     payload = {"master": master.name}
     with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
         refused = slave_seats.launch("probe", config, store, runtime, "slave", payload, 1)
