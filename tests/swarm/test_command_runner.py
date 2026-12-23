@@ -176,6 +176,20 @@ def test_a_failed_quota_refresh_stores_no_answer(store: RedisStore, monkeypatch:
     reader.assert_not_called()
 
 
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_an_answer_that_cannot_be_built_fails_its_row_and_the_next_command_still_runs(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import quota_refresh
+
+    fake_quota(monkeypatch).side_effect = ValueError("unreadable reading")
+    decide(store, six_accounts(100.0, 60.0))
+    quota_refresh.request(store, "sw")
+    commands.submit(store, "sw", "swarm", ["pause"])
+    assert command_runner.consume(store, "sw") == ["control quota failed", "control swarm acknowledged"]
+    assert commands.rows(store, "sw")[0]["error"] == "the quota answer was not stored: unreadable reading"
+
+
 def test_tool_failure_is_acknowledged_without_retrying(store, monkeypatch):
     monkeypatch.setenv("SWARM_HIVE_ID", "home")
     monkeypatch.setattr(command_runner.shutil, "which", lambda name: "/missing/agentihooks")

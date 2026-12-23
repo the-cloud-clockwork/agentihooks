@@ -2,11 +2,12 @@
   "id": "quota-refresh-answer-stored-by-its-runner",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-quota-refresh-arrow",
-  "behaviour": "Whichever process runs a quota refresh queued from the ledger page, the swarm tick or the quota prober, stores the answer the page shows. The answer lists every account of the stored capacity decision with any newer reading on top, so a service that reads no account never shrinks the Quota panel, and a failed refresh stores nothing.",
+  "behaviour": "Whichever process runs a quota refresh queued from the ledger page, the swarm tick or the quota prober, stores the answer the page shows. The answer lists every account of the stored capacity decision with any newer reading on top, so a service that reads no account never shrinks the Quota panel, a failed refresh stores nothing, and an answer that cannot be built fails its own request while the commands behind it still run.",
   "seam": "scripts.swarm.command_runner.execute and scripts.swarm.quota_refresh.store_page",
   "tests": [
     "tests/swarm/test_command_runner.py::test_the_tick_stores_the_answer_of_the_quota_request_it_takes",
     "tests/swarm/test_command_runner.py::test_a_failed_quota_refresh_stores_no_answer",
+    "tests/swarm/test_command_runner.py::test_an_answer_that_cannot_be_built_fails_its_row_and_the_next_command_still_runs",
     "tests/swarm/test_quota_refresh.py::test_the_prober_stores_the_answer_of_the_quota_request_it_takes",
     "tests/swarm/test_quota_refresh.py::test_an_answer_lists_every_decided_account_and_takes_only_newer_readings",
     "tests/swarm/test_quota_refresh.py::test_a_decided_account_with_no_reading_time_takes_the_first_one"
