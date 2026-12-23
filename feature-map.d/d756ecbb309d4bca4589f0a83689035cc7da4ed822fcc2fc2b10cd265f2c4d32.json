@@ -1,7 +1,7 @@
 {
   "id": "quota-step-claim-order-once-per-document",
   "origin": "inventory",
-  "behaviour": "claim_key and the queue it calls compute the same banded, guarded and deferred claim-order sets from one ledger document exactly once between them, instead of recomputing each up to four times, and the task order claim_key returns is unchanged.",
+  "behaviour": "claim_key and the queue it calls compute the same banded, guarded and deferred claim-order sets from one ledger document exactly once between them, instead of recomputing banded and guarded twice and deferred up to six times, and the task order claim_key returns is unchanged.",
   "seam": "scripts.swarm.dispatcher.claim_key, scripts.swarm.dispatcher.queue, scripts.swarm.dispatcher._banded, scripts.swarm.dispatcher.guarded, scripts.swarm.dispatcher._deferred",
   "tests": [
     "tests/swarm/test_dispatcher.py::test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged"

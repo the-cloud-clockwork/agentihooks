@@ -383,7 +383,7 @@ def _plan(found: Gathered) -> dict[str, Any]:
         ]
         return {"landed": None, "steps": raises}
     before, banded = timing.timed(_saved_heads, found.head), _banded(doc, back)
-    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight, banded, None, back)
+    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight, fixed=banded, back=back)
     leading = [t for t in lined_queue if t in claimable and (scores[t] or t in banded)]
     heads = timing.timed(_heads, found.capacity, config, leading, known, before)
     landed = {
