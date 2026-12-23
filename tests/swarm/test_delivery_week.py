@@ -204,7 +204,9 @@ def test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete(monk
         report = delivery_week.collect(".", week, now=now)
         assert (report["landings"], report["complete"]) == (None, False)
         assert error in report["error"]
-        assert "no counted landings on dev" in delivery_week.render(report)
+        line = delivery_week.render(report)
+        assert "no counted landings on dev" in line
+        assert line.endswith("; incomplete")
     assert compared == []
 
 
@@ -333,11 +335,10 @@ def test_the_start_spawns_the_computation_once_per_window_when_due() -> None:
     assert spawned == [1]
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_render_names_the_three_numbers_and_completeness() -> None:
     line = delivery_week.render(delivery_week.compute([pull(1)], [run(1, "s1")], WEEK))
     assert "1 merged pull requests" in line and "median 2.0 hours open" in line and "median 1 Tests runs" in line
-    assert line.endswith("complete")
+    assert line.endswith("; complete")
 
 
 def test_adds_note_reads_the_exact_compare_api_call_and_requires_more_than_zero(
@@ -468,3 +469,58 @@ def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatc
 def test_render_names_no_weeks_counted_when_none_landed() -> None:
     line = delivery_week.render(delivery_week.compute([], [], WEEK))
     assert "last weeks: none counted;" in line
+
+
+def test_render_names_no_report_exactly() -> None:
+    assert delivery_week.render(None) == "no weekly delivery report is kept yet"
+
+
+def test_collect_reads_the_window_through_the_next_monday(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, datetime, datetime, Any]] = []
+
+    def fake_read_window(repo_dir: str, since: datetime, until: datetime, run: Any) -> tuple[str, list[Any], list[Any]]:
+        calls.append((repo_dir, since, until, run))
+        return "o/r", [], []
+
+    monkeypatch.setattr(delivery_week, "read_window", fake_read_window)
+    monkeypatch.setattr(delivery_week, "count_landings", lambda *_: {})
+    runner = object()
+    delivery_week.collect(".", WEEK, runner, now=datetime(2026, 12, 15, tzinfo=UTC))
+    assert calls == [(".", WEEK, WEEK + delivery_week.WEEK, runner)]
+
+
+def test_collect_marks_the_week_ended_using_utc_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([], [], ()))
+    monkeypatch.setattr(delivery_week, "count_landings", lambda *_: {})
+    seen: list[Any] = []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            seen.append(tz)
+            return datetime(2026, 12, 20, tzinfo=UTC)
+
+    monkeypatch.setattr(delivery_week, "datetime", Clock)
+    report = delivery_week.collect(".", WEEK)
+    assert seen == [UTC]
+    assert report["complete"] is True
+
+
+def test_finalize_holds_an_exclusive_lock_that_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    now = datetime(2026, 12, 16, 12, tzinfo=UTC)
+    redis.set(delivery_week.LOCK, "held")
+    assert delivery_week.finalize(redis, ".", now) is None
+
+    redis.delete(delivery_week.LOCK)
+    ttls: list[int | None] = []
+
+    def fake_collect(repo_dir: str, week: datetime, run: Any, now: datetime, known: dict[str, int]) -> dict[str, Any]:
+        ttls.append(redis.ttl(delivery_week.LOCK))
+        return {"week": "2026-12-07", "merged": 0, "landings": 0, "complete": True, "landing_weeks": {}}
+
+    monkeypatch.setattr(delivery_week, "collect", fake_collect)
+    assert delivery_week.finalize(redis, ".", now) is not None
+    assert ttls and ttls[0] is not None and ttls[0] > 0
