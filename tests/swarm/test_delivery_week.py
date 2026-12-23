@@ -2,7 +2,7 @@
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -352,7 +352,7 @@ def test_adds_note_reads_the_exact_compare_api_call_and_requires_more_than_zero(
         return "0" if "zero" in args[1] else "1"
 
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
-    runner = object()
+    runner = cast(Any, object())
     assert delivery_week._adds_note("repo-dir", runner, {"before": "b1", "after": "zero1"}) is False
     assert delivery_week._adds_note("repo-dir", runner, {"before": "b2", "after": "one2"}) is True
     assert calls[0] == (
@@ -379,7 +379,7 @@ def test_pushes_in_reads_the_exact_activity_api_call_and_filters_by_window(
 
     monkeypatch.setattr(delivery_week, "datetime", Clock)
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
-    runner = object()
+    runner = cast(Any, object())
     since = datetime(2026, 12, 7, tzinfo=UTC)
     until = datetime(2026, 12, 14, tzinfo=UTC)
     found = delivery_week._pushes_in("repo-dir", since, until, runner)
@@ -423,7 +423,7 @@ def test_a_push_window_older_than_a_year_names_dev_and_github_exactly(monkeypatc
 def test_collect_passes_its_own_repo_dir_and_runner_into_the_landing_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    runner = object()
+    runner = cast(Any, object())
     calls: list[tuple[str, Any]] = []
 
     def answer(args: list[str], repo_dir: str, run: Any) -> str:
@@ -461,7 +461,7 @@ def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatc
         return {"week": "2026-12-07", "merged": 0, "landings": 0, "complete": True, "landing_weeks": {}}
 
     monkeypatch.setattr(delivery_week, "collect", fake_collect)
-    runner = object()
+    runner = cast(Any, object())
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
     delivery_week.finalize(redis, "repo-dir-xyz", now, runner)
     assert captured == {"repo_dir": "repo-dir-xyz", "run": runner, "now": now}
@@ -485,7 +485,7 @@ def test_collect_reads_the_window_through_the_next_monday(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(delivery_week, "read_window", fake_read_window)
     monkeypatch.setattr(delivery_week, "count_landings", lambda *_: {})
-    runner = object()
+    runner = cast(Any, object())
     delivery_week.collect(".", WEEK, runner, now=datetime(2026, 12, 15, tzinfo=UTC))
     assert calls == [(".", WEEK, WEEK + delivery_week.WEEK, runner)]
 
