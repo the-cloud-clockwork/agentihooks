@@ -52,10 +52,10 @@ def test_author_close_records_the_unread_commit_before_releasing_its_claim(
     monkeypatch.delenv("AGENTIHOOKS_REVIEW_AUTHOR_MODE", raising=False)
     finding(store)
     assert run("sw", "done", "--commit", COMMIT) == 0
-    rows = [row for row in gate_log.recent(SLUG) if row.gate == "author-read"]
+    rows = [row for row in gate_log.recent(SLUG) if row["gate"] == "author-read"]
     assert len(rows) == 1
-    assert (rows[0].kind, rows[0].agent, rows[0].task) == ("observe", agent.name, "t1")
-    assert COMMIT in rows[0].reason and "f1" in rows[0].reason
+    assert (rows[0]["kind"], rows[0]["agent"], rows[0]["task"]) == ("observe", agent.name, "t1")
+    assert COMMIT in rows[0]["reason"] and "f1" in rows[0]["reason"]
     assert ledger.rows["t1"]["state"] == "done"
 
 
@@ -92,7 +92,7 @@ def test_author_close_allows_no_independent_finding_on_its_commit(
         finding(store, by=agent.name)
     assert run("sw", "done", "--commit", COMMIT) == 0
     assert ledger.rows["t1"]["state"] == "done"
-    assert not [row for row in gate_log.recent(SLUG) if row.gate == "author-read"]
+    assert not [row for row in gate_log.recent(SLUG) if row["gate"] == "author-read"]
 
 
 @pytest.mark.feature("author-read-landed-findings")

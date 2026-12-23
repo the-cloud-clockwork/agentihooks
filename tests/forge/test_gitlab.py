@@ -89,6 +89,21 @@ def test_gitlab_posts_a_review_comment_as_a_merge_request_note() -> None:
     assert sent.calls == [("POST", f"{API}/12/notes", HEADERS, b'{"body": "Finding one"}')]
 
 
+@pytest.mark.feature("author-read-landed-findings")
+def test_gitlab_reads_a_commit_and_posts_its_finding_through_the_commit_api() -> None:
+    head = "a" * 40
+    url = f"https://gitlab.example.com/group/sub/repo/-/commit/{head}"
+    sent = Sent({"web_url": url}, {"id": 3301})
+    target = forge(sent)
+    assert target.commit(head) == url
+    assert target.post_commit(head, "Finding one") == f"{url}#note_3301"
+    api = f"{API.removesuffix('/merge_requests')}/repository/commits/{head}"
+    assert sent.calls == [
+        ("GET", api, HEADERS, None),
+        ("POST", f"{api}/comments", HEADERS, b'{"note": "Finding one"}'),
+    ]
+
+
 @pytest.mark.feature("forge-change-request-seam")
 def test_gitlab_refuses_a_release_lookup_without_a_promotion_flow() -> None:
     sent = Sent()

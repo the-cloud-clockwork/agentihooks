@@ -42,6 +42,23 @@ def test_github_posts_a_review_comment_with_the_body_on_standard_input() -> None
     ]
 
 
+@pytest.mark.feature("author-read-landed-findings")
+def test_github_reads_a_commit_and_posts_its_finding_through_the_commit_api() -> None:
+    head = "a" * 40
+    url = f"https://github.com/o/r/commit/{head}"
+    ran = Ran((0, json.dumps({"html_url": url})), (0, json.dumps({"html_url": f"{url}#commitcomment-1"})))
+    forge = github.GitHubForge(REPO, ran)
+    assert forge.commit(head) == url
+    assert forge.post_commit(head, "Finding one") == f"{url}#commitcomment-1"
+    assert ran.calls == [
+        (["gh", "api", "--hostname", "github.com", f"repos/o/r/commits/{head}"], {"input": None, **CALLED}),
+        (
+            ["gh", "api", "--hostname", "github.com", f"repos/o/r/commits/{head}/comments", "--input", "-"],
+            {"input": json.dumps({"body": "Finding one"}), **CALLED},
+        ),
+    ]
+
+
 @pytest.mark.feature("forge-change-request-seam")
 def test_a_failed_gh_call_raises_with_its_error_text() -> None:
     with pytest.raises(ForgeError, match="^gh failed: boom$"):

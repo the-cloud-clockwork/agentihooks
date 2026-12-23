@@ -18998,7 +18998,9 @@
         "tests/review/test_author_close.py::test_author_close_records_the_unread_commit_before_releasing_its_claim",
         "tests/review/test_author_close.py::test_author_close_requires_its_own_read_on_the_exact_landed_commit_when_enforced",
         "tests/review/test_author_close.py::test_author_close_allows_no_independent_finding_on_its_commit",
-        "tests/review/test_author_close.py::test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group"
+        "tests/review/test_author_close.py::test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group",
+        "tests/forge/test_github.py::test_github_reads_a_commit_and_posts_its_finding_through_the_commit_api",
+        "tests/forge/test_gitlab.py::test_gitlab_reads_a_commit_and_posts_its_finding_through_the_commit_api"
       ]
     }
   ],
