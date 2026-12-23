@@ -8,6 +8,7 @@ on:
       - .github/workflows/runner-reachability.yml
       - .github/jobs/runner-reachability/**
       - scripts/ci_runner_reachability.py
+      - scripts/ci_runner_reachability.json
 
 permissions:
   contents: read

@@ -1,5 +1,8 @@
+import json
 import socket
 import ssl
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -211,3 +214,17 @@ def test_the_docker_pools_repeat_the_probe_inside_a_container_and_the_others_do_
     assert nested["if"] == 'contains(fromJSON(\'["anton-oss", "anton-oss-queue"]\'), fromJSON(inputs.context).pool)'
     assert "--network host" not in nested["run"]
     assert nested["run"].rstrip().endswith('python - --pool "$POOL" < scripts/ci_runner_reachability.py')
+    assert 'REACHABILITY_ADDRESSES="$(cat scripts/ci_runner_reachability.json)"' in nested["run"]
+    assert "-e REACHABILITY_ADDRESSES " in nested["run"]
+
+
+@pytest.mark.feature("public-runner-reachability-probe")
+def test_the_addresses_live_in_the_data_file_and_reach_a_probe_read_from_stdin() -> None:
+    script = (ROOT / "scripts/ci_runner_reachability.py").read_text()
+    data = (ROOT / "scripts/ci_runner_reachability.json").read_text()
+    assert not [address for address in json.loads(data).values() if address in script]
+    command = [sys.executable, "-", "--pool", "anton-oss"]
+    env = {"REACHABILITY_ADDRESSES": data, "RUNNER_ENVIRONMENT": "github-hosted"}
+    result = subprocess.run(command, input=script, env=env, capture_output=True, text=True, timeout=60)
+    assert (result.returncode, result.stderr) == (1, "")
+    assert "nothing is proven" in result.stdout

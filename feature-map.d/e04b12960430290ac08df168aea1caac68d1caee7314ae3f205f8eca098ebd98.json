@@ -12,6 +12,7 @@
     "tests/test_ci_runner_reachability.py::test_the_run_fails_on_one_reachable_or_one_dead_required_endpoint_and_prints_no_body",
     "tests/test_ci_runner_reachability.py::test_swarm_redis_minio_and_every_hive_must_refuse_every_pool",
     "tests/test_ci_runner_reachability.py::test_every_pool_must_reach_github_and_the_image_registries",
-    "tests/test_ci_runner_reachability.py::test_the_docker_pools_repeat_the_probe_inside_a_container_and_the_others_do_not"
+    "tests/test_ci_runner_reachability.py::test_the_docker_pools_repeat_the_probe_inside_a_container_and_the_others_do_not",
+    "tests/test_ci_runner_reachability.py::test_the_addresses_live_in_the_data_file_and_reach_a_probe_read_from_stdin"
   ]
 }

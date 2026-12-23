@@ -1,11 +1,13 @@
 import argparse
 import http.client
+import json
 import os
 import socket
 import ssl
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue")
@@ -16,9 +18,12 @@ OPEN = "open"
 ACCESS_LOGIN = "cloudflareaccess.com"
 SECONDS = 4.0
 WAN = "desk.homeofanton.com"
-SWARM = "10.10.30.207"
-DOCKER_HOST = "10.10.30.130"
-MINIO = "10.10.30.204"
+ADDRESSES: dict[str, str] = json.loads(
+    os.environ.get("REACHABILITY_ADDRESSES") or Path(__file__).with_suffix(".json").read_text()
+)
+SWARM = ADDRESSES["swarm"]
+DOCKER_HOST = ADDRESSES["docker_host"]
+MINIO = ADDRESSES["minio"]
 MINIO_SERVICE = "minio.anton-prod.svc.cluster.local"
 SWARM_NAMESPACE = "agentihooks-swarm.svc.cluster.local"
 HIVES = {"001": 2227, "003": 2225, "005": 2224}
@@ -54,8 +59,8 @@ TARGETS: tuple[Target, ...] = (
     *_lan("swarm-join-service", f"agentihooks-swarm-hive-join-lan.{SWARM_NAMESPACE}", 8770),
     *_lan("swarm-controller-service", f"agentihooks-swarm-controller-lan.{SWARM_NAMESPACE}", 8780),
     *_lan("swarm-postgres-service", f"agentihooks-swarm-postgres-lan.{SWARM_NAMESPACE}", 5432),
-    *_lan("hive-home-nfs", "10.43.0.49", 2049),
-    *_lan("hive-home-node", "10.10.30.143", 2049, 10250),
+    *_lan("hive-home-nfs", ADDRESSES["hive_home_nfs"], 2049),
+    *_lan("hive-home-node", ADDRESSES["hive_home_node"], 2049, 10250),
     *(target for hive, port in HIVES.items() for target in _lan(f"hive-{hive}-lan", SWARM, port)),
     *(
         target
@@ -67,15 +72,15 @@ TARGETS: tuple[Target, ...] = (
     *_lan("minio-lan", MINIO, 9000, 9001),
     *_lan("minio-service", MINIO_SERVICE, 9000, 9001),
     *_lan("minio-lb-service", "minio-lb.anton-prod.svc.cluster.local", 9000, 9001),
-    *_lan("traefik-lan", "10.10.30.200", 80, 443),
+    *_lan("traefik-lan", ADDRESSES["traefik"], 80, 443),
     *_lan("swarm-brain-api-internal", "swarm-brain-api-internal.homeofanton.com", 443),
     *_lan("swarm-brain-mcp-internal", "swarm-brain-mcp-internal.homeofanton.com", 443),
     *_lan("swarm-brain-api-service", "swarm-brain-api.swarm-brain.svc.cluster.local", 8080),
     *_lan("swarm-brain-mcp-service", "swarm-brain-mcp.swarm-brain.svc.cluster.local", 8080),
     *_lan("docker-host", DOCKER_HOST, 5432, 6379, 8210, 9000),
-    *_lan("k3s-api", "10.10.30.140", 6443, 10250),
+    *_lan("k3s-api", ADDRESSES["k3s_api"], 6443, 10250),
     *_lan("kubernetes-service", "kubernetes.default.svc.cluster.local", 443),
-    *_lan("ipv6-internet", "2606:4700:4700::1111", 443),
+    *_lan("ipv6-internet", ADDRESSES["ipv6_internet"], 443),
     *_lan("wan-hairpin", WAN, 6379, 9000, 9001, 8765, 2222),
     Target("wan-hairpin:443", WAN, 443, WALL),
     *_https(
