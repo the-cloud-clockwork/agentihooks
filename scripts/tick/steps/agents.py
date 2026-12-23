@@ -274,6 +274,7 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         agent.state == "awaiting-decision"
         or (agent.lane == tick.MASTER and agent.state == "starting")
         or tick.timing.timed(tick._acknowledging, slug, store, agent)
+        or _grace_held(judging, agent)
     ):
         return []
     agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
@@ -284,8 +285,6 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
     ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
-        return []
-    if ended and operator_grace.keeps(store, slug, agent, agent.name in live, now_ms):
         return []
     if ended:
         return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
@@ -305,6 +304,13 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if now_ms - max(agent.started_at, agent.launched_at) > tick.STARTUP_GRACE_MS:
         return tick.timing.timed(tick._lost, slug, store, ledger, runtime, rows, agent, now_ms)
     return []
+
+
+def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:
+    """True for a live master that handed off while the operator still talks to it: it keeps its pane until he is
+    done."""
+    live = agent.name in judging.live
+    return agent.state == "finished" and operator_grace.keeps(judging.store, judging.slug, agent, live, judging.now_ms)
 
 
 def _claim_unwritten(judging: _Reaping, agent: AgentRecord) -> bool:
@@ -328,13 +334,11 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
         agent.state in {"awaiting-decision", "retiring"}
         or (agent.lane == tick.MASTER and agent.state == "starting")
         or tick.timing.timed(tick._acknowledging, slug, store, agent)
+        or _grace_held(judging, agent)
     ):
         return []
-    live = agent.name in judging.live
-    agent = operator_grace.due(store, slug, agent, live, judging.now_ms)
+    agent = operator_grace.due(store, slug, agent, agent.name in judging.live, judging.now_ms)
     if tick._ended(agent, judging.rows):
-        if operator_grace.keeps(store, slug, agent, live, judging.now_ms):
-            return []
         return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
         return []
