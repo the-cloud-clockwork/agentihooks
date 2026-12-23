@@ -1,0 +1,16 @@
+{
+  "id": "public-runner-reachability-probe",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2946",
+  "behaviour": "The reachability probe proves, from a runner of any of the four public sets and from a container started on the two Docker sets, that swarm Redis, MinIO, the swarm services and every hive refuse the connection over their pod, service, node, LAN and public addresses and that no IPv6 route exists. It fails when one of them answers, on every set alike, and when GitHub or an image registry does not answer. A protected name that does not resolve is reported and proves nothing.",
+  "seam": "scripts.ci_runner_reachability TARGETS, probe, connect and run, and the runner-reachability/probe composite",
+  "tests": [
+    "tests/test_ci_runner_reachability.py::test_a_protected_name_that_does_not_resolve_proves_nothing",
+    "tests/test_ci_runner_reachability.py::test_a_required_endpoint_fails_while_unreachable_and_passes_on_any_answer",
+    "tests/test_ci_runner_reachability.py::test_an_ipv6_address_is_dialled_over_ipv6",
+    "tests/test_ci_runner_reachability.py::test_the_run_fails_on_one_reachable_or_one_dead_required_endpoint_and_prints_no_body",
+    "tests/test_ci_runner_reachability.py::test_swarm_redis_minio_and_every_hive_must_refuse_every_pool",
+    "tests/test_ci_runner_reachability.py::test_every_pool_must_reach_github_and_the_image_registries",
+    "tests/test_ci_runner_reachability.py::test_the_docker_pools_repeat_the_probe_inside_a_container_and_the_others_do_not"
+  ]
+}
