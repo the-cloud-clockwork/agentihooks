@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.hive import placement
 from scripts.routing import aggregate
 from scripts.routing.slots import account_key
+from scripts.swarm import local_slots
 from scripts.swarm.host_budget import UNKNOWN, Room
+from scripts.swarm.probe import ROOT
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.status import readable_hives
 from scripts.swarm.store import RedisStore, SwarmError, store_errors
@@ -91,15 +93,38 @@ def kubernetes_proof(slug: str, environ: Mapping[str, str]) -> bool:
     return slug.startswith("proof-") and environ.get(KUBERNETES_PROOF_ENV) == slug
 
 
-def _hive_pool_room(store: RedisStore) -> Room | None:
-    hives, _ = readable_hives(store)
+def _unreadable_note(unreadable: dict[str, str]) -> str:
+    return "; ".join(f"hive {hive_id} unreadable: {reason}" for hive_id, reason in sorted(unreadable.items()))
+
+
+def _with_note(reason: str, unreadable: dict[str, str]) -> str:
+    return reason if not unreadable else f"{reason}; {_unreadable_note(unreadable)}"
+
+
+def _root_bound(store: RedisStore, slug: str, hive: dict) -> int:
+    """The root (workstation) hive's room, bound by its local slot limit (local_max_agents and the hive's own
+    agent cap) less the slots this swarm already holds there; every other hive's room is reported as is. The
+    hive's id, never hive_id(), finds the root entry: this controller runs in the cluster, where hive_id() never
+    answers root."""
+    if hive["id"] != ROOT:
+        return cast(int, hive["room"])
+    limit = local_slots.maximum(store, slug, hive["room"])
+    _, held = local_slots.occupancy(store, ROOT)
+    return max(0, limit - held)
+
+
+def _hive_pool_room(store: RedisStore, slug: str) -> Room | None:
+    hives, unreadable = readable_hives(store)
     if not hives:
-        return None
+        if not unreadable:
+            return None
+        return Room(0, _with_note("hive admission room: no live hive could be read", unreadable), "hive admission")
     taking = [hive for hive in hives if any(placement.hosts(role, hive, aliases) for role, aliases in SCALED_LANES)]
     if not taking:
-        return Room(0, NO_HIVE_TAKES_SCALED_LANES, "hive admission")
+        return Room(0, _with_note(NO_HIVE_TAKES_SCALED_LANES, unreadable), "hive admission")
     names = ", ".join(hive["id"] for hive in taking)
-    return Room(sum(hive["room"] for hive in taking), f"hive admission room across {names}", "hive admission")
+    total = sum(_root_bound(store, slug, hive) for hive in taking)
+    return Room(total, _with_note(f"hive admission room across {names}", unreadable), "hive admission")
 
 
 class HivePoolRoom:
@@ -108,12 +133,12 @@ class HivePoolRoom:
     pool reading when the hive reading itself fails too, naming the failure and its limit in the reason so status
     shows it."""
 
-    def __init__(self, store: RedisStore, pool: Callable[[], Room]) -> None:
-        self.store, self.pool = store, pool
+    def __init__(self, store: RedisStore, slug: str, pool: Callable[[], Room]) -> None:
+        self.store, self.slug, self.pool = store, slug, pool
 
     def __call__(self) -> Room:
         try:
-            room = _hive_pool_room(self.store)
+            room = _hive_pool_room(self.store, self.slug)
         except _hive_read_errors() as error:
             fallback = self.pool()
             reason = (
@@ -301,7 +326,9 @@ def tick_runtime(service: "ControlService", workers: Workers, environ: Mapping[s
     runtime.router.placement = replace(runtime.router.placement, master_seats=seats)
     runtime.herdr_runtime.quota_accounts = FleetAccounts(route, workers.terms.cap)
     pool = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
-    host_pool: Callable[[], Room] = pool if kubernetes_proof(slug, environ) else HivePoolRoom(controller.store, pool)
+    host_pool: Callable[[], Room] = (
+        pool if kubernetes_proof(slug, environ) else HivePoolRoom(controller.store, slug, pool)
+    )
     runtime.herdr_runtime.host = host_pool
     launcher.planned = runtime.herdr_runtime.planned_account
     launcher.planned_harness = partial(_planned_harness, runtime.herdr_runtime)
@@ -322,7 +349,7 @@ def worker_host(environ: Mapping[str, str], slug: str, store: RedisStore | None 
         pool = partial(Room, None, f"{WORKERS_OFF}: {refused}", UNKNOWN)
     if store is None or kubernetes_proof(slug, environ):
         return pool
-    return HivePoolRoom(store, pool)
+    return HivePoolRoom(store, slug, pool)
 
 
 def worker_pools(environ: Mapping[str, str], slug: str) -> Callable[[], list[dict] | None] | None:
