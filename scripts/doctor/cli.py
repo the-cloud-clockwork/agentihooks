@@ -79,7 +79,7 @@ from scripts.swarm.health.findings import MINUTE_MS, Finding, limits
 from scripts.swarm.health.verdicts import VERDICTS
 from scripts.swarm.ledger_client import LEDGER_DIR
 from scripts.swarm.store import RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_creator, ledger_link, ledger_relay
+from scripts.swarm_ledger import ledger_creator, ledger_life, ledger_link, ledger_relay
 
 BY = "doctor"
 ROOT = Path(__file__).resolve().parents[2]
@@ -205,7 +205,13 @@ def cmd_start(store: RedisStore, args: Namespace) -> None:
         swarm.cmd_create(
             store,
             Namespace(
-                slug=doctor, repo=repo, template=TEMPLATE, max_eng_agents=None, max_ci_agents=None, max_plan_agents=None
+                slug=doctor,
+                repo=repo,
+                template=TEMPLATE,
+                max_eng_agents=None,
+                max_ci_agents=None,
+                max_plan_agents=None,
+                active=False,
             ),
         )
         engine_migration.start_on_events(store, doctor, slug)
@@ -213,11 +219,13 @@ def cmd_start(store: RedisStore, args: Namespace) -> None:
         store.update(doctor, **caps, caps_pinned=True)
     _pair(store, slug, doctor)
     loop.reset(store, doctor)
-    if ledger.closed(doctor):
+    if ledger.binned(doctor) or ledger.closed(doctor):
         swarm.cmd_reopen(store, Namespace(slug=doctor, name=_name(), tick=_no_tick))
         print(ledger_link.page_line(doctor))
     else:
         swarm.cmd_start(store, Namespace(slug=doctor, tick=_no_tick))
+    if not ledger.active(doctor):
+        print(f"The Doctor goes to the archive after {ledger_life.HOME_HOURS} hours unless somebody checks Active.")
     scheduled_tick.fire({}, "", store.redis)
     _relay(slug, doctor, relay)
 

@@ -1,0 +1,16 @@
+{
+  "id": "ledger-life-table",
+  "origin": "inventory",
+  "behaviour": "Without the active check a ledger leaves HOME for the archive after 8 hours and the archive for the trash after 7 days; with it a ledger stays on HOME while its swarm works, goes to the archive after 30 days paused, stopped or closed without a break and stays there; the trash deletes every ledger after 30 days.",
+  "seam": "scripts.swarm_ledger.ledger_clock.turn over the bin storage",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_life.py::test_without_the_check_a_ledger_leaves_home_after_eight_hours",
+    "tests/swarm_ledger/test_ledger_life.py::test_with_the_check_a_working_ledger_stays_on_home",
+    "tests/swarm_ledger/test_ledger_life.py::test_with_the_check_a_ledger_paused_for_thirty_days_goes_to_the_archive",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_closed_ledger_with_the_check_counts_as_paused_while_its_swarm_still_runs",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_swarm_that_works_in_between_starts_its_thirty_days_again",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_ledger_without_a_swarm_works_when_it_is_changed",
+    "tests/swarm_ledger/test_ledger_life.py::test_the_archive_keeps_a_ledger_seven_days_and_one_with_the_check_for_ever",
+    "tests/swarm_ledger/test_ledger_life.py::test_the_trash_deletes_a_ledger_after_thirty_days"
+  ]
+}

@@ -255,6 +255,8 @@ const writeLayout = fetch, writeLedgerSwarm = fetch;
 
 def node_home_rows(rows):
     lines = HOME_JS.read_text(encoding="utf-8").removesuffix("start();\n").splitlines()
+    life_text = HOME_JS.parents[1] / "js" / "life_text.js"
+    lines += life_text.read_text(encoding="utf-8").replace("export function", "function").splitlines()
     source = "\n".join(line for line in lines if not line.startswith("import "))
     shown = "rows.map((s) => homeRow(s, NOW)).map((r) => ({ attrs: r.attrs, tip: r.kids[0].kids[0].attrs['data-tip'], title: r.kids[0].kids[0].textContent }))"
     script = f"{NODE_DOM}{source}\nconst NOW = {NOW}; const rows = {json.dumps(rows)};\nconsole.log(JSON.stringify({shown}));"

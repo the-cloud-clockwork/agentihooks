@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--max-ci-agents", type=int, default=None)
     create.add_argument("--max-plan-agents", type=int, default=None)
     create.add_argument("--operator-asked")
+    create.add_argument("--active", action="store_true")
     drills = {"night-watch-drill": night_watch_drill.command, "master-drill": master_drill.command}
     for plain in ("start", "pause", "remove", "snapshot", "shutdown", "url", "reopen", "rename", "exit", *drills):
         sub.add_parser(plain).set_defaults(handler=drills.get(plain))

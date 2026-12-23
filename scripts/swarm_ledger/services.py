@@ -14,6 +14,8 @@ class Ledger:
     layout_lists: Collection[str]
     home_summaries: Callable[[], list[dict]]
     bin_summaries: Callable[[], list[dict]]
+    archive_summaries: Callable[[], list[dict[str, Any]]]
+    life: Callable[[str], dict[str, Any]]
     bin_entries: Callable[[], dict[str, int]]
     bin_ledger: Callable[[str], None]
     workspace_tails: Callable[[str, str], dict]

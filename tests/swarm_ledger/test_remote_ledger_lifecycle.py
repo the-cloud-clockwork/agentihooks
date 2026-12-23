@@ -13,7 +13,7 @@ from scripts.swarm_ledger import api_service
 from scripts.swarm_ledger.api import admin
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.repository import bin_storage
-from tests.swarm_ledger.test_ledger_authority import SLUG, WORKER, core, send, server
+from tests.swarm_ledger.test_ledger_authority import MASTER, SLUG, WORKER, core, send, server
 from tests.swarm_ledger.test_ledger_authority import cli_ledger as ledger
 from tests.swarm_ledger.test_ledger_authority import live as authority_live
 from tests.swarm_ledger.test_remote_ledger_client import CREDENTIAL
@@ -24,25 +24,17 @@ live = authority_live
 
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
-def test_remote_bin_uses_the_server_and_preserves_conditional_result(live, mode):
-    original = bin_storage.bin_closed
-    calls: list[tuple[object, ...]] = []
-
-    def server_bin(*args: object, **kwargs: object) -> bool:
-        calls.append(args)
-        return original(*args, **kwargs)
-
+def test_the_active_check_of_a_client_is_set_and_read_on_the_server(live: dict[str, str], mode: str) -> None:
     bin_storage.restore(SLUG)
-    closed_at = core.now_ms() + 1
     with (
         patch.dict(os.environ, {"AGENTIHOOKS_DEPLOYMENT": mode}),
         patch.object(ledger, "credentials", return_value={"X-Ledger-Token": live["admin"]}),
-        patch.object(bin_storage, "bin_closed", server_bin),
     ):
         client = LedgerClient()
-        assert client.bin_closed(SLUG, closed_at) is True
-        assert client.bin_closed(SLUG, closed_at) is False
-    assert calls == [(SLUG, closed_at), (SLUG, closed_at)]
+        client.set_active(SLUG, True)
+        assert (client.active(SLUG), SLUG in bin_storage.marks().active) == (True, True)
+        client.set_active(SLUG, False)
+        assert (client.active(SLUG), SLUG in bin_storage.marks().active) == (False, False)
 
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
@@ -50,9 +42,9 @@ def test_remote_reopen_restores_on_the_server(live, mode):
     original = bin_storage.restore
     calls: list[tuple[object, ...]] = []
 
-    def server_restore(*args: object, **kwargs: object) -> bool:
-        calls.append(args)
-        return original(*args, **kwargs)
+    def server_restore(slug: str) -> bool:
+        calls.append((slug,))
+        return original(slug)
 
     core.sync(SLUG, ops=[{"op": "close", "id": "close-for-remote", "by": "operator"}])
     bin_storage.delete(SLUG)
@@ -70,17 +62,15 @@ def test_remote_reopen_restores_on_the_server(live, mode):
 
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
-@pytest.mark.parametrize("operation", ["restore", "bin_closed"])
-def test_remote_local_storage_calls_name_the_server_route(mode, operation):
+def test_remote_local_storage_calls_name_the_server_route(mode):
     import ledger_bin
 
-    args = (SLUG,) if operation == "restore" else (SLUG, 1)
     with (
         patch.dict(os.environ, {"AGENTIHOOKS_DEPLOYMENT": mode}),
         patch.object(bin_storage, "_transaction", side_effect=AssertionError("client opened storage")),
         pytest.raises(SystemExit, match=f"/api/v1/ledgers/{SLUG}/lifecycle/actions"),
     ):
-        getattr(ledger_bin, operation)(*args)
+        ledger_bin.restore(SLUG)
 
 
 def test_remote_lifecycle_refusals_use_swarm_errors(live):
@@ -95,10 +85,10 @@ def test_remote_lifecycle_refusals_use_swarm_errors(live):
         ),
         pytest.raises(LedgerRefused, match="403"),
     ):
-        LedgerClient().bin_closed(SLUG, 1)
+        LedgerClient().set_active(SLUG, True)
 
 
-def test_displaced_controller_cannot_bin_a_ledger(live):
+def test_displaced_controller_cannot_set_the_active_check(live):
     bin_storage.restore(SLUG)
     token = lease.EPOCH.set(7)
     try:
@@ -108,14 +98,14 @@ def test_displaced_controller_cannot_bin_a_ledger(live):
             patch.object(server.authority, "fence", side_effect=SwarmError("stale controller")),
             pytest.raises(LedgerRefused, match="stale controller"),
         ):
-            LedgerClient().bin_closed(SLUG, core.now_ms() + 1)
+            LedgerClient().set_active(SLUG, True)
     finally:
         lease.EPOCH.reset(token)
-    assert SLUG not in bin_storage.entries()
+    assert SLUG not in bin_storage.marks().active
 
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
-def test_remote_agent_can_reopen_but_cannot_bin(live, hive, mode):
+def test_remote_agent_can_reopen_but_cannot_set_the_active_check(live, hive, mode):
     core.sync(SLUG, ops=[{"op": "join", "id": f"join-remote-{mode}", "by": WORKER}])
     bin_storage.delete(SLUG)
     with patch.dict(
@@ -132,7 +122,8 @@ def test_remote_agent_can_reopen_but_cannot_bin(live, hive, mode):
         client.reopen(SLUG, WORKER)
         assert client.binned(SLUG) is False
         with pytest.raises(LedgerRefused, match="403"):
-            client.bin_closed(SLUG, core.now_ms() + 1)
+            client.set_active(SLUG, True)
+        assert client.active(SLUG) is False
 
 
 @pytest.mark.parametrize("status", [None, 400, 500])
@@ -149,7 +140,7 @@ def test_remote_lifecycle_outages_use_swarm_errors(live, status):
         patch.object(database_ledger, "request", side_effect=failure),
         pytest.raises(SwarmError) as caught,
     ):
-        LedgerClient().bin_closed(SLUG, 1)
+        LedgerClient().set_active(SLUG, True)
     assert type(caught.value) is {None: LedgerUnreachable, 400: LedgerRefused, 500: SwarmError}[status]
     expected = "offline" if status is None else f"server refused: {status} outage"
     assert str(caught.value) == f"ledger {SLUG}: {expected}"
@@ -197,15 +188,15 @@ def test_lifecycle_schema_refusals_leave_storage_unchanged(live, payload):
 def test_lifecycle_action_results_and_authority(live):
     bin_storage.restore(SLUG)
     payload = {"action": "bin_closed", "closed_at": core.now_ms() + 1}
-    assert admin.lifecycle(api_service.services(), "", SLUG, payload) == {"data": True}
-    assert admin.lifecycle(api_service.services(), "", SLUG, payload) == {"data": False}
-    assert admin.lifecycle(api_service.services(), WORKER, SLUG, {"action": "binned"}) == {"data": True}
-    assert admin.lifecycle(api_service.services(), WORKER, SLUG, {"action": "restore"}) == {"data": True}
-    assert admin.lifecycle(api_service.services(), "", SLUG, {"action": "restore"}) == {"data": False}
-    assert admin.lifecycle(api_service.services(), "", SLUG, {"action": "binned"}) == {"data": False}
-    assert admin.lifecycle(api_service.services(), "", SLUG, {"action": "bin_closed", "closed_at": 1}) == {
-        "data": False
-    }
+    services = api_service.services()
+    assert admin.lifecycle(services, "", SLUG, payload) == {"data": False}
+    assert admin.lifecycle(services, "", SLUG, {"action": "binned"}) == {"data": False}
+    for leave in (bin_storage.delete, bin_storage.archive):
+        leave(SLUG)
+        assert admin.lifecycle(services, WORKER, SLUG, {"action": "binned"}) == {"data": True}
+        assert admin.lifecycle(services, WORKER, SLUG, {"action": "restore"}) == {"data": True}
+        assert admin.lifecycle(services, "", SLUG, {"action": "restore"}) == {"data": False}
+        assert admin.lifecycle(services, "", SLUG, {"action": "binned"}) == {"data": False}
     with pytest.raises(APIError) as caught:
         admin.lifecycle(api_service.services(), WORKER, SLUG, payload)
     assert caught.value.status == 403
@@ -215,6 +206,21 @@ def test_lifecycle_action_results_and_authority(live):
             "message": "Conditional binning needs the operator or controller credential",
         },
     }
+
+
+@pytest.mark.feature("ledger-active-check-authority")
+def test_only_the_operator_and_a_master_set_the_active_check(live: dict[str, str]) -> None:
+    services = api_service.services()
+    for principal in ("", MASTER):
+        assert admin.lifecycle(services, principal, SLUG, {"action": "activate"}) == {"data": True}
+        assert SLUG in bin_storage.marks().active
+        assert admin.lifecycle(services, principal, SLUG, {"action": "deactivate"}) == {"data": False}
+        assert SLUG not in bin_storage.marks().active
+    for lane in ("engineer", "ci", "planner", "dispatcher", "slave"):
+        with pytest.raises(APIError) as caught:
+            admin.lifecycle(services, f"{lane}@323133-0009", SLUG, {"action": "activate"})
+        assert (caught.value.status, caught.value.code) == (403, "forbidden")
+    assert SLUG not in bin_storage.marks().active
 
 
 @pytest.mark.parametrize("action", ["bin_closed", "restore", "binned"])

@@ -1,0 +1,11 @@
+{
+  "id": "ledger-life-restore",
+  "origin": "inventory",
+  "behaviour": "A ledger restored from the archive or the trash is back on HOME with 8 fresh hours, or 30 fresh days for one with the active check whose swarm stands still, and keeps its check.",
+  "seam": "scripts.swarm_ledger.repository.bin_storage.restore and the ledger clock",
+  "tests": [
+    "tests/doctor/test_doctor_cli.py::test_a_doctor_whose_ledger_went_to_the_archive_starts_again_on_home",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_restored_ledger_has_eight_hours_again_and_keeps_its_check",
+    "tests/swarm_ledger/test_ledger_life.py::test_a_restored_ledger_whose_swarm_still_stands_still_gets_thirty_days_again"
+  ]
+}

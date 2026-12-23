@@ -26,7 +26,7 @@ MOVED = (
     "_settle",
     "_end_awaiting_seats",
     "_close_space",
-    "_bin_closed",
+    "_close_inbox",
 )
 
 
@@ -401,36 +401,16 @@ def test_end_awaiting_seats_drops_only_agents_awaiting_a_decision(monkeypatch: p
     assert dropped == [("sw", "store", "ledger", rows, "engineer@1-1")]
 
 
-class _BinLedger:
-    """A ledger answering whether a closed ledger moved to the bin and recording each ask."""
-
-    def __init__(self, moved: bool) -> None:
-        self.moved = moved
-        self.asked: list[tuple[str, int]] = []
-
-    def bin_closed(self, slug: str, closed_at: int) -> bool:
-        self.asked.append((slug, closed_at))
-        return self.moved
-
-
 @pytest.mark.feature("swarm-tick-territory")
 @pytest.mark.parametrize(
-    ("closed_at", "agents", "moved", "actions", "closed"),
-    [
-        (5, [], True, ["the closed ledger moved to the bin"], True),
-        (5, [], False, [], True),
-        (5, ["engineer@1-1"], True, [], False),
-        (0, [], True, [], False),
-    ],
+    ("closed_at", "agents", "closed"), [(5, [], True), (5, ["engineer@1-1"], False), (0, [], False)]
 )
-def test_bin_closed_closes_the_swarm_inbox_and_bins_a_closed_empty_ledger(
-    monkeypatch: pytest.MonkeyPatch, closed_at: int, agents: list[str], moved: bool, actions: list[str], closed: bool
+def test_close_inbox_closes_the_inbox_of_a_closed_empty_swarm(
+    monkeypatch: pytest.MonkeyPatch, closed_at: int, agents: list[str], closed: bool
 ) -> None:
     swarms: list[tuple[object, str]] = []
     monkeypatch.setattr(tick, "InboxStore", lambda redis: ("inbox", redis))
     monkeypatch.setattr(tick.exits, "close_swarm", lambda inbox, slug: swarms.append((inbox, slug)))
     store = SimpleNamespace(redis="redis", agents=lambda slug: agents if slug == "sw" else ["other"])
-    ledger = _BinLedger(moved)
-    assert territory._bin_closed("sw", store, ledger, {"closed_at": closed_at}) == actions
+    assert territory._close_inbox("sw", store, {"closed_at": closed_at}) == []
     assert swarms == ([(("inbox", "redis"), "sw")] if closed else [])
-    assert ledger.asked == ([("sw", closed_at)] if closed else [])

@@ -1,0 +1,14 @@
+{
+  "id": "ledger-active-check-authority",
+  "origin": "inventory",
+  "behaviour": "Only the operator and a master set or clear the active check of a ledger, with swarm set active=on or off, at creation with --active, or through the lifecycle route.",
+  "seam": "scripts.swarm.ledger_layers.set_active and scripts.swarm_ledger.api.admin.lifecycle",
+  "tests": [
+    "tests/swarm/test_ledger_layers.py::test_a_master_sets_and_clears_the_active_check_and_the_ledger_records_it",
+    "tests/swarm/test_ledger_layers.py::test_the_operator_sets_the_active_check",
+    "tests/swarm/test_ledger_layers.py::test_no_other_lane_sets_the_active_check",
+    "tests/swarm/test_ledger_layers.py::test_a_swarm_gets_the_active_check_at_creation_only_when_asked",
+    "tests/swarm/test_swarm_init.py::test_active_reaches_the_swarm_create_in_the_stack",
+    "tests/swarm_ledger/test_remote_ledger_lifecycle.py::test_only_the_operator_and_a_master_set_the_active_check"
+  ]
+}

@@ -77,7 +77,7 @@ def policy(headers):
     return dict(part.strip().split(" ", 1) for part in headers["Content-Security-Policy"].split(";"))
 
 
-@pytest.mark.parametrize("path", [f"/{SLUG}", "/", "/?view=bin"])
+@pytest.mark.parametrize("path", [f"/{SLUG}", "/", "/?view=archive", "/?view=bin"])
 def test_every_page_shell_carries_the_enforced_policy_and_no_inline_code(base, path):
     status, headers, body = get(base + path)
     assert status == 200
@@ -236,13 +236,12 @@ def test_the_shell_names_the_server_port_and_no_token_when_the_record_has_none(b
     assert f'<meta name="ledger-port" content="{server.PORT}">' in page
 
 
-def test_the_watch_loop_sweeps_the_bin_every_fifteenth_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_upkeep_turns_the_ledger_clock_every_fifteenth_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm_ledger import api_service
 
     sweeps: list[int] = []
     passes: list[float] = []
-    monkeypatch.setattr(api_service, "bin_closed_without_swarm", lambda: sweeps.append(len(passes)))
-    monkeypatch.setattr(api_service.ledger_bin, "tidy", lambda: None)
+    monkeypatch.setattr(api_service, "turn_ledger_clock", lambda: sweeps.append(len(passes)))
     monkeypatch.setattr(api_service, "expire_alerts", lambda: None)
     monkeypatch.setattr(api_service, "unrelayed", lambda: {})
 

@@ -89,7 +89,7 @@ def step_stopped_branch(
             return (
                 actions
                 + tick.skip_refused(tick._close_space, slug, config, store, runtime)
-                + tick._bin_closed(slug, store, ledger, doc)
+                + tick._close_inbox(slug, store, doc)
             )
         box["config"] = store.update(slug, state="paused")
         actions.append("the operator wrote on the ledger, paused to start the master")
