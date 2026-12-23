@@ -159,6 +159,7 @@ jobs:
       queue: max
       cancel-in-progress: false
     needs: short-set
+    if: ${{ !cancelled() && needs.short-set.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -186,7 +187,7 @@ jobs:
 
   swarm-image:
     needs: short-set
-    if: needs.short-set.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     concurrency:
       group: dev-image-swarm
       queue: single
@@ -205,7 +206,7 @@ jobs:
 
   worker-image:
     needs: short-set
-    if: needs.short-set.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     concurrency:
       group: dev-image-worker
       queue: single
@@ -224,7 +225,7 @@ jobs:
 
   hive-worker-image:
     needs: [short-set, hive-worker-contracts]
-    if: needs.short-set.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.hive-worker-contracts.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     concurrency:
       group: dev-image-hive-worker
       queue: single
@@ -243,7 +244,7 @@ jobs:
 
   hive-worker-contracts:
     needs: short-set
-    if: needs.short-set.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light
