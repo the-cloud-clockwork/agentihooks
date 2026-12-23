@@ -5,7 +5,6 @@ import json
 import os
 import re
 import subprocess
-from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Any
 
@@ -78,11 +77,11 @@ def forget(*targets: str) -> None:
 
 
 def learn_suite(held: dict[str, Any]) -> None:
-    """Keep the check suite id of the run a new checks wait ``held`` reads first, so the event of its completed suite
-    ends the wait before any timed pass has read the run; a run that cannot be read leaves the id to the pass."""
-    repo, number = RUN_URL.findall(held["target"])[0]
-    with suppress(Unreachable):
-        _keep_suite(held, _run(repo, number, "wait.declared"))
+    """Move a new checks wait ``held`` past its finished runs and keep the check suite id of the first one still going,
+    so the event of its completed suite ends the wait before any timed pass has read the run; a run that cannot be read
+    leaves the id to the pass."""
+    forget(*targets(held))
+    runs_resolution(held, "wait.declared")
 
 
 def _keep_suite(held: dict[str, Any], run: dict[str, Any]) -> None:
@@ -144,13 +143,13 @@ def _record(entry: dict[str, object]) -> None:
         pass
 
 
-def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
-    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read. The run's check suite
-    id is kept on ``held``, where the hub matches the event of its completed suite."""
+def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str = "waits.checks") -> str:
+    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read, read as ``caller``.
+    The run's check suite id is kept on ``held``, where the hub matches the event of its completed suite."""
     repo, number = RUN_URL.findall(target)[0]
     outcome = f"checks on {target}"
     try:
-        run = _run(repo, number, "waits.checks")
+        run = _run(repo, number, caller)
     except Unreachable as error:
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
     if held is not None:
@@ -163,15 +162,15 @@ def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
     if conclusion == "cancelled":
         return f"{outcome}, cancelled; dispatch the run again and wait on the new one"
     try:
-        return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number)}"
+        return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number, caller)}"
     except RateLimited:
         return ""
 
 
-def runs_resolution(held: dict[str, Any]) -> str:
-    """What ended the checks wait ``held`` on one or several Actions runs, or '' while one of them still runs. The
-    outcome of a finished run is kept on ``held`` and the wait moves to its next run."""
-    while outcome := run_resolution(held["target"], held):
+def runs_resolution(held: dict[str, Any], caller: str = "waits.checks") -> str:
+    """What ended the checks wait ``held`` on one or several Actions runs, or '' while one of them still runs, read as
+    ``caller``. The outcome of a finished run is kept on ``held`` and the wait moves to its next run."""
+    while outcome := run_resolution(held["target"], held, caller):
         finished = [*held.get("finished", []), outcome]
         if not held.get("next"):
             return "; ".join(finished)
@@ -181,13 +180,13 @@ def runs_resolution(held: dict[str, Any]) -> str:
     return ""
 
 
-def _failed_jobs(repo: str, number: str) -> str:
+def _failed_jobs(repo: str, number: str, caller: str = "waits.checks") -> str:
     try:
         endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
-        listed = _api(endpoint, "waits.checks")["jobs"]
+        listed = _api(endpoint, caller)["jobs"]
         jobs = [*listed]
         while len(listed) == JOB_PAGE:
-            listed = _api(f"{endpoint}&page={len(jobs) // JOB_PAGE + 1}", "waits.checks")["jobs"]
+            listed = _api(f"{endpoint}&page={len(jobs) // JOB_PAGE + 1}", caller)["jobs"]
             jobs += listed
         failed = [
             f"{ci_jobs.caller(job['name'])} {job['conclusion']}"

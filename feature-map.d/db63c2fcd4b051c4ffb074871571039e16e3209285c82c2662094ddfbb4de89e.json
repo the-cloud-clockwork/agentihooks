@@ -2,7 +2,7 @@
   "id": "run-wait-suite-from-declaration",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
-  "behaviour": "A checks wait declared on an Actions run carries the check suite id of that run from its declaration, read once from GitHub, so the event of its completed suite ends a wait no timed pass has read yet. A run that cannot be read is still waited on, and the timed pass stores the id later.",
+  "behaviour": "A checks wait declared on an Actions run carries the check suite id of that run from its declaration, read from GitHub past the run cache, so the event of its completed suite ends a wait no timed pass has read yet. A run that cannot be read is still waited on, and the timed pass stores the id later.",
   "seam": "scripts.swarm.run_wait.learn_suite",
   "semgrep_rule": "run-wait-learns-suite-at-declaration",
   "tests": [
