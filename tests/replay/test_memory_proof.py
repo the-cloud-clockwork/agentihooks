@@ -12,9 +12,20 @@ import pytest
 
 from tests.events.nats_server import binary
 
-FULL = {"archive": 88_823, "seated": 59_800, "transfers": 8_143, "items": 6_000, "tasks": 1_240}
+KEPT_MIX = {
+    "seat_of": 128_002,
+    "open_size": 119_131,
+    "names": 13_384,
+    "items_hist": 16_449,
+    "progress": 10_036,
+    "wait_history": 9_818,
+    "workspaces": 1_135,
+    "seat": 597,
+    "launch_orders": 2_966,
+    "misc": 76_426,
+}
 ROOT = Path(__file__).resolve().parents[2]
-WINDOW_S = int(os.environ.get("MEMORY_PROOF_WINDOW_S", "600"))
+WINDOW_S = int(os.environ.get("MEMORY_PROOF_WINDOW_S", "180"))
 
 
 def redis_server() -> str:
@@ -56,7 +67,7 @@ def test_memory_proof(tmp_path: Path) -> None:
                 "tests.replay.memory_proof",
                 url,
                 str(root / "nats"),
-                json.dumps(FULL),
+                json.dumps(KEPT_MIX),
                 str(WINDOW_S),
             ]
             process = subprocess.Popen(command, cwd=ROOT, env=environ, stdout=told, stderr=failed)

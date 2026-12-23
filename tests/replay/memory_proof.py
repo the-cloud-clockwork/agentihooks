@@ -27,6 +27,7 @@ MEM_CAP_BYTES = 4 << 30
 FILE_STORE_BYTES = 8 << 30
 CLUSTER_NAME = "memproof"
 SAMPLE_S = 1.0
+SETTLE_S = 45.0
 
 
 def say(kind, **row):
@@ -131,9 +132,16 @@ def nats_cluster(root: Path, size: int = 3):
     return urls, processes
 
 
+def _fill(pipe, prefix: str, count: int, value_bytes: int, flush_every: int = 2000) -> None:
+    value = "v" * value_bytes
+    for number in range(count):
+        pipe.set(f"{prefix}{number:08x}", value)
+        if number % flush_every == flush_every - 1:
+            pipe.execute()
+    pipe.execute()
+
+
 def seed(store):
-    from scripts.handoff import transfers
-    from scripts.inbox.store import InboxStore
     from scripts.swarm import fencing
     from scripts.swarm.store import AgentRecord, SwarmConfig
 
@@ -148,31 +156,21 @@ def seed(store):
         store.seats.occupy(agent.seat, agent.name, 1)
         store.claim(SLUG, agent.task, agent.name, 86_400_000)
     fencing.migrate_records(store, SLUG, writers_upgraded=True)
-    fence = next(key for key in store.redis.scan_iter(match="*:fence:executions"))
-    execution, row = next(iter(store.redis.hgetall(fence).items()))
-    archive = fence.replace(":executions", ":archive")
     pipe = store.redis.pipeline(transaction=False)
-    for number in range(SIZES["archive"]):
-        pipe.hset(archive, f"{number:032x}", row.replace(execution, f"{number:032x}"))
-        if number % 2000 == 1999:
-            pipe.execute()
-    pointer = store.seats.key("").rstrip(":")
-    for number in range(SIZES["seated"]):
-        name = f"{SLUG}-eng-x{number}"
-        pipe.set(f"{pointer}-of:{name}", f"eng-{number % 40 + 1}@{SLUG}")
-        pipe.set(f"{pointer}-of:{name}:exit", json.dumps({"at": number, "state": "finished"}))
-        if number % 2000 == 1999:
-            pipe.execute()
-    pipe.execute()
-    for number in range(SIZES["transfers"]):
-        given = AgentRecord(f"{SLUG}-eng-x{number}", "eng", f"t{number % 900}", seat=f"eng-{number % 40 + 1}@{SLUG}")
-        transfers.record(store, SLUG, given, "recycle", "# Next\n- go on\n" + "x" * 3500, number + 1)
-    inbox = InboxStore(store.redis)
-    for number in range(SIZES["items"]):
-        address = f"eng-{number % 40 + 1}@{SLUG}"
-        item = inbox.send("operator-desk", address, f"note {number} " + "y" * 400)
-        if number % 40:
-            inbox.close(item.id, address, "done", "seen")
+    for prefix, count, value_bytes in (
+        ("agentihooks:seat-of:synthetic-", SIZES["seat_of"], 145),
+        ("agentihooks:inbox:open-size:synthetic-", SIZES["open_size"], 94),
+        ("agentihooks:names:name:synthetic-", SIZES["names"], 247),
+        ("agentihooks:inbox:item:synthetic-", SIZES["items_hist"] // 2, 985),
+        ("agentihooks:inbox:history:synthetic-", SIZES["items_hist"] - SIZES["items_hist"] // 2, 985),
+        ("agentihooks:swarm:rig-grade-swarm:progress:synthetic-", SIZES["progress"], 1500),
+        ("agentihooks:swarm:rig-grade-swarm:wait-history:synthetic-", SIZES["wait_history"], 2500),
+        ("agentihooks:hive:root:workspace:synthetic-", SIZES["workspaces"], 60976),
+        ("agentihooks:seat:synthetic-", SIZES["seat"], 94846),
+        ("agentihooks:hive:root:launch-orders:synthetic-", SIZES["launch_orders"], 13080),
+        ("agentihooks:swarm:state:misc:synthetic-", SIZES["misc"], 703),
+    ):
+        _fill(pipe, prefix, count, value_bytes)
     say(
         "seeded", seconds=round(time.monotonic() - begun, 1), keys=store.redis.dbsize(), agents=[a.name for a in agents]
     )
@@ -195,11 +193,11 @@ def tick_for(side, store, agents, window_s):
     from tests.inbox.test_wake import FakeHerdr
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
+    task_count = 1240
     tasks = [{"id": a.task, "state": "claimed", "claimed_by": a.name, "title": a.task} for a in agents]
-    tasks += [{"id": f"t{number}", "state": "done", "done": True} for number in range(3, SIZES["tasks"] // 2)]
+    tasks += [{"id": f"t{number}", "state": "done", "done": True} for number in range(3, task_count // 2)]
     tasks += [
-        {"id": f"t{number}", "state": "open", "depends_on": ["t1"]}
-        for number in range(SIZES["tasks"] // 2, SIZES["tasks"])
+        {"id": f"t{number}", "state": "open", "depends_on": ["t1"]} for number in range(task_count // 2, task_count)
     ]
     ledger, runtime = FakeLedger(tasks), FakeRuntime()
     runtime.live = {a.name for a in agents}
@@ -243,7 +241,7 @@ def main():
             records = Answering(bus, "memproof")
             records.provision(3)
             begun = time.monotonic()
-            moved = records_move.move(plain, records, ON_RECORDS, settle_s=1)
+            moved = records_move.move(plain, records, ON_RECORDS, settle_s=SETTLE_S)
             say("moved", seconds=round(time.monotonic() - begun, 1), **moved)
             client = StoreClient(plain, lambda: records)
             assert client.on_records()
