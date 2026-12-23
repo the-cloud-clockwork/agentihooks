@@ -125,6 +125,9 @@ def nats_cluster(root: Path, size: int = 3):
     for hold in holds:
         hold.close()
     urls = [_wait_url(ports, name, process.pid) for process in processes]
+    from tests.events.nats_server import _replicated
+
+    _replicated(urls[0], size)
     return urls, processes
 
 
