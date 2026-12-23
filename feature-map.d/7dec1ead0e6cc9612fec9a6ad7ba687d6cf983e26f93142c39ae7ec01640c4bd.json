@@ -8,6 +8,7 @@
     "tests/test_ci_mutation_scope.py::test_a_named_file_directory_or_module_selects_every_line",
     "tests/test_ci_mutation_scope.py::test_a_name_outside_the_mutated_code_is_refused",
     "tests/test_ci_mutation_main.py::test_a_named_run_fails_only_when_it_is_incomplete",
-    "tests/test_ci_mutation_main.py::test_an_unknown_name_ends_the_command_before_any_mutation"
+    "tests/test_ci_mutation_main.py::test_an_unknown_name_ends_the_command_before_any_mutation",
+    "tests/test_ci_mutation_main.py::test_the_help_says_what_a_named_path_does"
   ]
 }

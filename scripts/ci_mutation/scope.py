@@ -245,7 +245,7 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
 
 def named_files(root: Path, names: list[str]) -> dict[str, set[int]]:
     """Select every line of each tracked Python file a file, directory or dotted module name covers."""
-    command = ["git", "ls-files", "-z", "--", "hooks/", "scripts/", ".github/coverage/", *ci_helpers(root)]
+    command = ["git", "ls-files", "-z", "hooks/", "scripts/", ".github/coverage/", *ci_helpers(root)]
     tracked = subprocess.check_output(command, cwd=root).decode().split("\0")
     covered = [path for path in tracked if path.endswith(".py")]
     found: dict[str, set[int]] = {}
