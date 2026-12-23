@@ -122,10 +122,13 @@ def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
     budget = number(record.get("lease_seconds"), "lease budget") + number(record.get("launch_seconds"), "launch budget")
     if number(record.get("elapsed"), "elapsed budget") > budget:
         raise EvidenceError("recovery exceeded budget")
-    rows = cast(list[dict[str, Any]], record.get("rows"))
-    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+    value: object = record.get("rows")
+    if not isinstance(value, list):
         raise EvidenceError("invalid inventory")
-    rows = cast(list[dict[str, Any]], rows)
+    candidates = cast(list[object], value)
+    if any(not isinstance(row, dict) for row in candidates):
+        raise EvidenceError("invalid inventory")
+    rows = cast(list[dict[str, Any]], candidates)
     duties = [row.get("duty") for row in rows]
     if len(duties) != len(inventory()) or set(duties) != set(inventory()):
         raise EvidenceError("missing, duplicate or unknown inventory row")

@@ -261,7 +261,7 @@ def start_services(name: str, image: str) -> None:
         "--hostname",
         "cluster",
         "--tmpfs",
-        "/data",
+        "/data:mode=1777",
         "--tmpfs",
         "/tmp",
         "-e",
