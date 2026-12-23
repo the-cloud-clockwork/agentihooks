@@ -33,7 +33,7 @@ runs:
         path: carrier-proof/sent
         retention-days: 1
         if-no-files-found: error
-    - uses: actions/download-artifact@v8.0.2
+    - uses: ./.github/actions/await-download
       with:
         name: carrier-proof-${{ github.run_id }}-${{ github.run_attempt }}
         path: carrier-proof/received

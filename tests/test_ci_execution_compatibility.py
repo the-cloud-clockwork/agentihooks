@@ -88,8 +88,8 @@ def test_a_direct_job_is_listed_with_everything_a_carrier_must_hold() -> None:
         "env": {"KEY": "value"},
         "outputs": {"shards": "${{ steps.x.outputs.shards }}", "count": "1"},
         "steps": [
+            {"uses": "actions/checkout@v4", "with": {"path": "head", "token": "${{ secrets.GITHUB_TOKEN }}"}},
             {"uses": "./head/.github/actions/setup-uv"},
-            {"uses": "actions/checkout@v4", "with": {"token": "${{ secrets.GITHUB_TOKEN }}"}},
             {"run": "make", "env": {"ID": "${{ secrets.TCC_CI_CLIENT_ID }}"}, "timeout-minutes": 3},
         ],
     }
@@ -128,6 +128,9 @@ def test_the_named_recipe_is_the_smallest_carrier_that_holds_the_job(needs: dict
     [
         (JOB | {"runs-on": ["anton-oss", "anton-oss-batch"]}, "its runner is not one class pool"),
         (JOB | {"runs-on": "anton-oss-huge"}, "its runner is not one class pool"),
+        (JOB | {"runs-on": "anton-oss-light2"}, "its runner is not one class pool"),
+        (JOB | {"runs-on": "anton-oss-light_x"}, "its runner is not one class pool"),
+        (step(uses="./head/.github/actions/setup-uv"), "step Build: no earlier step checks out head"),
         (JOB | {"timeout-minutes": 121}, "minutes: Recipe budgets must be integer minutes from 1 through 120"),
         (
             JOB | {"timeout-minutes": "${{ inputs.minutes }}"},
@@ -182,9 +185,7 @@ def test_a_job_outside_the_profiles_or_without_contents_read_is_named() -> None:
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")
-@pytest.mark.parametrize(
-    "uses", [None, "actions/github-script@v7", "./.github/actions/nats-server", "./head/.github/actions/nats-server"]
-)
+@pytest.mark.parametrize("uses", [None, "actions/github-script@v7", "./.github/actions/nats-server"])
 def test_a_deadline_a_script_or_a_self_bounded_composite_enforces_is_held(uses: str | None) -> None:
     body = {"run": "make"} if uses is None else {"uses": uses}
     assert grade(step(**body, **{"timeout-minutes": 3})).problems == ()
@@ -261,7 +262,11 @@ def test_a_call_of_a_native_recipe_is_listed_without_a_composite() -> None:
     ("job", "kind", "problems"),
     [
         ({"runs-on": "ubuntu-latest"}, "hosted", ()),
-        ({"runs-on": ci_runner_trust.ADMITTED_RUNNER}, "admitted", ()),
+        (
+            {"runs-on": ci_runner_trust.ADMITTED_RUNNER},
+            "unresolved",
+            (f"the report cannot read where {ci_runner_trust.ADMITTED_RUNNER} runs",),
+        ),
         ({"uses": "./.github/workflows/a.yml"}, "nested", ()),
         ({"uses": "./.github/workflows/b.yml"}, "nested", ("./.github/workflows/b.yml is not in the tree",)),
         (
@@ -281,6 +286,27 @@ def test_no_job_is_left_out_and_an_unknown_runner_is_a_problem(
     job: dict[str, Any], kind: str, problems: tuple[str, ...]
 ) -> None:
     assert grade(job) == compatibility.Requirement("a.yml/build", kind, problems=problems)
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+def test_only_the_installed_executor_holds_admitted_jobs() -> None:
+    contract = ci_executor.candidate_contract()
+    found = compatibility.requirements(compatibility.Tree({"protected-execution.yml": contract}, {}, COMPOSITES))
+    kinds = {entry.job.partition("/")[2]: (entry.kind, entry.problems) for entry in found}
+    assert kinds.pop("admission") == ("hosted", ())
+    assert kinds == {name: ("admitted", ()) for name in contract["jobs"] if name != "admission"}
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+@pytest.mark.parametrize("workflow", [{}, {"jobs": None}, {"jobs": ["build"]}])
+def test_a_workflow_whose_jobs_cannot_be_read_is_a_problem(workflow: dict[str, Any]) -> None:
+    found = compatibility.requirements(compatibility.Tree({"a.yml": workflow}, {}, COMPOSITES))
+    assert found == [compatibility.Requirement("a.yml", "unresolved", problems=("the report cannot read its jobs",))]
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+def test_a_carried_job_without_minutes_records_none() -> None:
+    assert grade(call(command='{"job": "a/build"}')).minutes is None
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")

@@ -15,11 +15,11 @@ from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import yaml
 
-from scripts.ci_executor import CARRIERS, OUTPUTS
+from scripts.ci_executor import CARRIERS, OUTPUTS, is_candidate
 from scripts.ci_executor.authority import PROFILES, TOKEN, profile_of
 from scripts.ci_executor.budgets import parse_budget
 from scripts.ci_executor.carriers import MINUTES, SERVED, discover
@@ -37,8 +37,8 @@ from scripts.ci_runner_trust import (
     executor_call,
 )
 
-LABEL = re.compile(r"anton-oss(?:-[a-z]+)?")
-LOCAL = re.compile(r"\./(?:[A-Za-z0-9_.-]+/)*?(\.github/actions/[A-Za-z0-9_/-]+)")
+LABEL = re.compile(r"anton-oss[A-Za-z0-9_.-]*")
+LOCAL = re.compile(r"\./((?:[A-Za-z0-9_.-]+/)*?)(\.github/actions/[A-Za-z0-9_/-]+)")
 LOCAL_WORKFLOW = "./.github/workflows/"
 SHELLS = frozenset({"bash", "bash -e {0}"})
 SCRIPT = "actions/github-script@v7"
@@ -61,18 +61,19 @@ STEP_KEYS = frozenset(
     {"id", "name", "if", "run", "shell", "env", "working-directory", "uses", "with", "continue-on-error"}
 )
 Node = Mapping[Any, Any]
+Kind = Literal["admitted", "carried", "direct", "hosted", "nested", "unresolved"]
 
 
 @dataclass(frozen=True)
 class Requirement:
     job: str
-    kind: str
+    kind: Kind
     recipe: str | None = None
     pool: str | None = None
     profile: str | None = None
     secrets: tuple[str, ...] = ()
     services: tuple[str, ...] = ()
-    minutes: str = ""
+    minutes: str | None = None
     outputs: tuple[str, ...] = ()
     actions: tuple[str, ...] = ()
     problems: tuple[str, ...] = ()
@@ -101,7 +102,16 @@ def _steps(node: Node) -> list[dict[Any, Any]]:
 def _identity(step: Node) -> str:
     uses = str(step.get("uses", ""))
     match = LOCAL.fullmatch(uses)
-    return match.group(1) if match else uses
+    return match[2] if match else uses
+
+
+def _source_problem(step: Node, earlier: Sequence[Node]) -> str | None:
+    match = LOCAL.fullmatch(str(step.get("uses", "")))
+    folder = match[1].rstrip("/") if match else ""
+    named = rf"(?<![A-Za-z0-9_.-]){re.escape(folder)}(?![A-Za-z0-9_-])"
+    if not folder or re.search(named, json.dumps(earlier, default=str)):
+        return None
+    return f"no earlier step checks out {folder}"
 
 
 def _actions(steps: Sequence[Node]) -> tuple[str, ...]:
@@ -136,12 +146,20 @@ def _step_problems(step: Node, composites: Collection[str]) -> Iterator[str]:
         yield f"step key {key} has no carrier"
 
 
-def _titled(steps: Sequence[Node], tree: Tree, direct: bool) -> Iterator[str]:
+def _title(step: Node, index: int) -> str:
+    return f"step {step.get('name') or step.get('id') or index}"
+
+
+def _composite_problems(steps: Sequence[Node], tree: Tree) -> Iterator[str]:
     for index, step in enumerate(steps):
-        title = f"step {step.get('name') or step.get('id') or index}"
-        kept = {key: value for key, value in step.items() if key != DEADLINE} if direct else step
-        found = [*_step_problems(kept, tree.composites), *(_deadline_problems(step) if direct else ())]
-        yield from (f"{title}: {problem}" for problem in found)
+        found = [*_step_problems(step, tree.composites), _source_problem(step, steps[:index])]
+        yield from (f"{_title(step, index)}: {problem}" for problem in found if problem)
+
+
+def _direct_problems(steps: Sequence[Node], tree: Tree) -> Iterator[str]:
+    yield from _composite_problems([{k: v for k, v in step.items() if k != DEADLINE} for step in steps], tree)
+    for index, step in enumerate(steps):
+        yield from (f"{_title(step, index)}: {problem}" for problem in _deadline_problems(step))
 
 
 def _output_problems(outputs: Sequence[str]) -> list[str]:
@@ -202,7 +220,7 @@ def _direct(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement:
             *(f"job key {name} has no carrier" for name in _names({k: None for k in job if k not in JOB_KEYS})),
             *_output_problems(outputs),
             *_service_problems(_mapping(job.get("services"))),
-            *_titled(_steps(job), tree, True),
+            *_direct_problems(_steps(job), tree),
         ),
     )
 
@@ -242,13 +260,13 @@ def _carried(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement:
         profile=profile,
         secrets=secrets,
         services=SERVED.get(recipe, ()),
-        minutes=str(minutes),
+        minutes=None if minutes is None else str(minutes),
         outputs=outputs,
         actions=_actions(steps),
         problems=(
             *(message for held, message in checks if not held),
             *_output_problems(outputs),
-            *_titled(steps, tree, False),
+            *_composite_problems(steps, tree),
         ),
     )
 
@@ -262,17 +280,21 @@ def _requirement(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement
         return _carried(key, job, workflow, tree)
     if LABEL.search(json.dumps(runner, default=str)):
         return _direct(key, job, workflow, tree)
-    if runner in (HOSTED, ADMITTED_RUNNER):
-        return Requirement(key, "hosted" if runner == HOSTED else "admitted")
+    if runner == HOSTED:
+        return Requirement(key, "hosted")
+    if runner == ADMITTED_RUNNER and is_candidate(workflow):
+        return Requirement(key, "admitted")
     return Requirement(key, "unresolved", problems=(f"the report cannot read where {uses or runner} runs",))
 
 
 def requirements(tree: Tree) -> list[Requirement]:
-    return [
-        _requirement(f"{file}/{name}", _mapping(job), workflow, tree)
-        for file, workflow in sorted(tree.workflows.items())
-        for name, job in sorted(_mapping(workflow.get("jobs")).items())
-    ]
+    found: list[Requirement] = []
+    for file, workflow in sorted(tree.workflows.items()):
+        jobs = _mapping(workflow.get("jobs"))
+        if not jobs:
+            found.append(Requirement(file, "unresolved", problems=("the report cannot read its jobs",)))
+        found += [_requirement(f"{file}/{name}", _mapping(job), workflow, tree) for name, job in sorted(jobs.items())]
+    return found
 
 
 def read(root: Path) -> Tree:
