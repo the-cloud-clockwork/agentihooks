@@ -10,12 +10,13 @@ from pathlib import Path
 import pytest
 
 from scripts import herdr_policy, herdr_setup
+from tests.herdr_shared import SHARED_CONFIG
 
 
 @pytest.mark.feature("herdr-host-policy")
 def test_a_matching_host_passes_the_read_only_check(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     config = tmp_path / "herdr.toml"
-    contents = "[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n"
+    contents = SHARED_CONFIG
     config.write_text(contents)
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
@@ -35,12 +36,12 @@ def test_a_matching_host_passes_the_read_only_check(monkeypatch: pytest.MonkeyPa
         (None, "herdr 0.9.1", "config=missing-or-invalid"),
         ("not toml", "herdr 0.9.1", "config=missing-or-invalid"),
         (
-            "[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n",
+            SHARED_CONFIG,
             "herdr 0.9.2",
             "version=herdr 0.9.2",
         ),
         ("[ui]\ncopy_on_select = true\n", "herdr 0.9.1", "difference.ui.copy_on_select=changed"),
-        ("[theme]\nname = 'terminal'\n", "herdr 0.9.1", "difference.theme.name=additional"),
+        (SHARED_CONFIG + "[mine]\nkept = 1\n", "herdr 0.9.1", "difference.mine.kept=additional"),
         ("[theme]\n", "herdr 0.9.1", "difference.theme=additional"),
     ],
 )
@@ -72,14 +73,14 @@ def test_the_check_lists_every_difference_without_printing_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text("[ui]\ncopy_on_select = true\n[theme]\nname = 'private-setting'\n")
+    config.write_text("[ui]\ncopy_on_select = true\n[mine]\nname = 'private-setting'\n")
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setattr(herdr_setup, "binary", lambda: None)
     assert herdr_setup.main(["check"]) == 1
     output = capsys.readouterr().out
     assert "version=missing" in output
     assert "difference.ui.copy_on_select=changed" in output
-    assert "difference.theme.name=additional" in output
+    assert "difference.mine.name=additional" in output
     assert "difference.update.version_check=missing" in output
     assert "difference.update.manifest_check=missing" in output
     assert "private-setting" not in output
@@ -91,7 +92,7 @@ def test_an_unavailable_version_fails_the_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: type[Exception]
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text("[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n")
+    config.write_text(SHARED_CONFIG)
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
 
@@ -132,12 +133,49 @@ def test_setup_applies_the_shared_settings_and_preserves_host_data(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text("[ui]\ncopy_on_select = true\n[theme]\nname = 'terminal'\n")
+    config.write_text(
+        "# mine\n[ui]\ncopy_on_select = true\nconfirm_close = true\n[ui.sound]\nenabled = true\npath = '/bell'\n"
+        "[theme]\nname = 'terminal'\nlight_name = 'dawn'\n"
+    )
     herdr_setup.apply_config(config)
-    result = tomllib.loads(config.read_text())
-    assert result["ui"]["copy_on_select"] is False
-    assert result["update"] == {"version_check": False, "manifest_check": False}
-    assert result["theme"]["name"] == "terminal"
+    text = config.read_text()
+    expected = tomllib.loads(SHARED_CONFIG)
+    expected["ui"]["confirm_close"] = True
+    expected["ui"]["sound"]["path"] = "/bell"
+    expected["theme"]["light_name"] = "dawn"
+    assert tomllib.loads(text) == expected
+    assert text.startswith("# mine\n")
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize(
+    ("line", "other", "setting"),
+    [
+        ("onboarding = false\n", "onboarding = true\n", "onboarding"),
+        ('name = "one-dark"\n', 'name = "terminal"\n', "theme.name"),
+        ("auto_switch = false\n", "auto_switch = true\n", "theme.auto_switch"),
+        ('status_indicators = "symbols"\n', 'status_indicators = "dots"\n', "ui.status_indicators"),
+        ("[ui.sound]\nenabled = false\n", "[ui.sound]\nenabled = true\n", "ui.sound.enabled"),
+        ('goto = ["ctrl+alt+s"]\n', 'goto = ["prefix+g"]\n', "keys.goto"),
+    ],
+)
+def test_a_host_without_a_workstation_preference_drifts_until_setup_applies_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    other: str,
+    setting: str,
+) -> None:
+    config = tmp_path / "herdr.toml"
+    monkeypatch.setattr(herdr_policy, "installed_version", lambda exe: "herdr 0.9.1")
+    for replacement, state in (("", "missing"), (other, "changed")):
+        config.write_text(SHARED_CONFIG.replace(line, replacement))
+        assert herdr_policy.check("/bin/herdr", config) == 1
+        assert f"difference.{setting}={state}" in capsys.readouterr().out.splitlines()
+        herdr_setup.apply_config(config)
+        assert herdr_policy.check("/bin/herdr", config) == 0
+        assert "difference." not in capsys.readouterr().out
 
 
 @pytest.mark.feature("herdr-host-policy")
@@ -295,10 +333,7 @@ def test_the_check_rejects_a_non_boolean_resume_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text(
-        "[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n"
-        "[session]\nresume_agents_on_restore = 'false'\n"
-    )
+    config.write_text(SHARED_CONFIG + "[session]\nresume_agents_on_restore = 'false'\n")
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(
@@ -317,7 +352,7 @@ def test_a_failed_version_probe_is_rejected_even_with_matching_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text("[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n")
+    config.write_text(SHARED_CONFIG)
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(
@@ -368,8 +403,11 @@ def test_the_policy_report_has_canonical_shared_and_full_fingerprints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], resume: bool
 ) -> None:
     contents = (
+        "onboarding = false\n"
         "[update]\nversion_check = false\nmanifest_check = false\n"
-        "[ui]\ncopy_on_select = false\n"
+        '[keys]\ngoto = ["ctrl+alt+s"]\n'
+        '[ui]\nstatus_indicators = "symbols"\ncopy_on_select = false\nsound.enabled = false\n'
+        '[theme]\nname = "one-dark"\nauto_switch = false\n'
         f"[session]\nresume_agents_on_restore = {str(resume).lower()}\n"
     )
     config = tmp_path / "herdr.toml"
@@ -414,7 +452,11 @@ def test_a_later_changed_setting_cannot_clear_an_earlier_drift(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = tmp_path / "herdr.toml"
-    config.write_text("[ui]\ncopy_on_select = true\n[update]\nversion_check = true\nmanifest_check = true\n")
+    config.write_text(
+        SHARED_CONFIG.replace("copy_on_select = false", "copy_on_select = true").replace(
+            "_check = false", "_check = true"
+        )
+    )
     monkeypatch.setattr(herdr_policy, "installed_version", lambda exe: "herdr 0.9.1")
     assert herdr_policy.check("/bin/herdr", config) == 1
     assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("difference.")] == [
