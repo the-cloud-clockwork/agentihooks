@@ -139,14 +139,15 @@ def test_roots_live_in_one_session_hash_that_expires(store: fakeredis.FakeRedis,
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_without_redis_nothing_is_recorded_or_carried(repo: dict[str, Path]) -> None:
+def test_without_redis_the_root_kept_on_disk_is_carried(repo: dict[str, Path]) -> None:
     with patch("hooks._redis.get_redis", return_value=None):
         assert _activate(repo["a"]) is None
-        assert serena_binding.rewrite(_payload("find_symbol", {})) is None
+        assert serena_binding.rewrite(_payload("find_symbol", {})) == {ROOT_ARG: str(repo["a"])}
+        assert serena_binding.rewrite({**_payload("find_symbol", {}), "session_id": "another-session"}) is None
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_a_redis_error_records_and_carries_nothing(repo: dict[str, Path]) -> None:
+def test_a_redis_error_carries_the_root_kept_on_disk(repo: dict[str, Path]) -> None:
     from redis import RedisError
 
     broken = MagicMock()
@@ -154,7 +155,7 @@ def test_a_redis_error_records_and_carries_nothing(repo: dict[str, Path]) -> Non
     broken.hgetall.side_effect = RedisError("down")
     with patch("hooks._redis.get_redis", return_value=broken):
         assert _activate(repo["a"]) is None
-        assert serena_binding.rewrite(_payload("find_symbol", {})) is None
+        assert serena_binding.rewrite(_payload("find_symbol", {})) == {ROOT_ARG: str(repo["a"])}
     broken.hset.assert_called_once_with(redis_key("serena_root", SESSION), "", str(repo["a"]))
     broken.hgetall.assert_called_once_with(redis_key("serena_root", SESSION))
 
