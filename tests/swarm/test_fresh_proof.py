@@ -1,7 +1,9 @@
 """A fix is done only when a session started after its release shows its registered check, recorded by code."""
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +84,15 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
 
     (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
     assert fresh_proof._fast_to_dev(tmp_path) is False
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) -> None:
+    code = "from scripts.swarm import fresh_proof; print(fresh_proof.CHECKS['ledger-life-leftovers']())"
+    env = {**os.environ, "HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "LEDGER_DIR": str(tmp_path / "real")}
+    done = subprocess.run([sys.executable, "-c", code], cwd=fresh_proof.SOURCE, env=env, capture_output=True, text=True)
+    assert done.stdout.splitlines()[-1:] == ["True"], done.stderr
+    assert not (tmp_path / "real").exists()
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
