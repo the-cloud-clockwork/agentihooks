@@ -2,7 +2,6 @@ import copy
 import tempfile
 from pathlib import Path
 
-from scripts.swarm_v2 import cache
 from scripts.swarm_v2.artifacts import publication
 from scripts.swarm_v2.artifacts.local import LocalBackend
 from scripts.swarm_v2.kubernetes.spec import PodSpecRefused, PodTemplate
@@ -19,8 +18,8 @@ from tests.contracts.storage_layout.test_pod_storage import (
     safe_pod,
 )
 from tests.contracts.storage_layout.test_publication import DATA, lose, restore
+from tests.contracts.storage_layout.tree_state import stamped
 from tests.test_swarm_v2_artifacts import bound
-from tests.test_swarm_v2_cache import build, fill, key, published, read_only, stamped
 
 DIMENSIONS = {"fixture": "sv2-fsy-05"}
 METRIC = "shared_runtime_mount_rejections_total"
@@ -89,24 +88,9 @@ def _operator_home() -> dict:
         }
 
 
-def _seed_write() -> dict:
-    with tempfile.TemporaryDirectory() as root:
-        world = build(Path(root))
-        published(world, key(), {"a.whl": b"owner"})
-        before = stamped(world.store.policy.store)
-        layer = cache.attach(read_only(world), world.second, key(lock="b" * 64))
-        fill(layer, {"a.whl": b"attempt"})
-        try:
-            cache.publish(read_only(world), world.second, layer)
-            refused = False
-        except cache.CacheError:
-            refused = True
-        return {"attempt_seed_write_refused": refused, "store_unchanged": stamped(world.store.policy.store) == before}
-
-
 def case_b() -> dict:
-    home, seed = _operator_home(), _seed_write()
-    checks = [value for value in (*home.values(), *seed.values()) if isinstance(value, bool)]
+    home = _operator_home()
+    checks = [value for value in home.values() if isinstance(value, bool)]
     return {
         "then": "mounting the entire operator home into all workers is refused by the template checker",
         "passed": all(checks)
@@ -114,7 +98,6 @@ def case_b() -> dict:
         and home[METRIC] == {"operator_home": 1},
         "dimensions": DIMENSIONS,
         "operator_home": home,
-        "node_cache_seed": seed,
     }
 
 

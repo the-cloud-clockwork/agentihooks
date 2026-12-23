@@ -2764,19 +2764,6 @@
       "rules": []
     },
     {
-      "id": "controller-done-clears-awaiting",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2488",
-      "behaviour": "The swarm v2 controller clears awaiting when committing a verified done outcome, and the ledger accepts the matching fields and receipt replay.",
-      "seam": "Outcomes.complete through ledger_tasks.complete_outcome and SQLiteLedgerRepository",
-      "tests": [
-        "tests/test_swarm_v2_outcomes.py::test_controller_completion_clears_awaiting_and_replays"
-      ],
-      "rules": [
-        "controller-done-keeps-awaiting"
-      ]
-    },
-    {
       "id": "controller-standby-wakes-at-lock-lapse",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-43913675090-0",
@@ -19193,6 +19180,11 @@
     {
       "id": "tick-cpu-measurement",
       "reason": "Nothing ran the tick CPU measure, so the module left with the group of unused measuring code; the tick report and the controller metrics show pass and step times.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-module-groups-delete"
+    },
+    {
+      "id": "controller-done-clears-awaiting",
+      "reason": "Nothing called the swarm v2 outcome records, so the module and its ledger commit left with the group of unused worker storage and outcome code; a done task clears awaiting through the swarm's own close.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-module-groups-delete"
     }
   ]

@@ -1019,56 +1019,6 @@ def _relay_refusal(task, op, meta, rank, words):
     return ""
 
 
-def complete_outcome(doc: dict, op: dict, ctx: OpContext, outcome: dict, actor: str) -> bool:
-    from scripts.swarm_ledger.api.resources import revision
-
-    proposal = outcome["proposal"]
-    task_id = proposal["task_id"]
-    task = next((row for row in doc["tasks"] if row["id"] == task_id), None)
-    receipt = {
-        "operation_id": outcome["operation_id"],
-        "digest": revision(
-            {
-                "provider_id": outcome["provider_id"],
-                "task_id": task_id,
-                "pr_url": proposal["pr_url"],
-                "head_sha": proposal["head_sha"],
-                "proof": proposal["proof"],
-                "merge_sha": outcome["merge_sha"],
-            }
-        ),
-    }
-    known = ctx.meta.get("outcomes", {}).get(task_id)
-    if (
-        task is None
-        or op["op"] != "task_update"
-        or op["item"] != f"tasks/{task_id}"
-        or op["by"] != actor
-        or op["fields"] != {"state": "done", "awaiting": "", "pr_url": proposal["pr_url"], "proof": proposal["proof"]}
-    ):
-        ctx.refused.append("outcome identity conflict")
-        return False
-    if known:
-        if known == receipt and task.get("state") == "done" and task.get("pr_url") == proposal["pr_url"]:
-            return True
-        ctx.refused.append("outcome receipt conflict")
-        return False
-    if (
-        revision(task) != proposal["task_revision"]
-        or task.get("claimed_by") != actor
-        or task.get("pr_url") != proposal["pr_url"]
-        or outcome["phase"] != "externally_verified"
-        or not outcome.get("merge_sha")
-    ):
-        ctx.refused.append("outcome revision or ownership conflict")
-        return False
-    if not _update(doc, op, ctx):
-        return False
-    ctx.meta.setdefault("outcomes", {})[task_id] = receipt
-    ctx.dirty = True
-    return True
-
-
 def _move_plan(doc: dict, task: dict, fields: dict, phase: dict) -> None:
     if "phase" not in fields or fields["phase"] == task.get("phase"):
         return
