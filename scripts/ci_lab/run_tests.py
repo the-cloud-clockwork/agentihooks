@@ -8,6 +8,7 @@ manifest records leave out is listed on the verdict and makes it broad.
 
 import json
 import os
+import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import open_capture
+from scripts.ci_lab import open_capture, venvs
 from scripts.ci_lab.expand_tests import PYTEST_INVOCATION
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox
@@ -108,17 +109,20 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
-    """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only."""
+    """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
+    writable view of venv made in that folder and removed after the run."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
+    viewed = venvs.view(venv, folder)
     durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
-    argv = [str(venv / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
-    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist), (tree,))
+    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
+    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
+    shutil.rmtree(viewed)
     return Attempt(code=outcome.code, folder=folder, log=outcome.log)
 
 
