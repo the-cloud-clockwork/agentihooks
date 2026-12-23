@@ -21,7 +21,7 @@ from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
-from scripts.swarm.ledger_client import LedgerClient
+from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
@@ -36,6 +36,25 @@ NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
 REFUSAL_HELD = "a spawn on the asking hive refused this task"
 HOLD_MS = 24 * 60 * 60 * 1000
+CLAIM_REFUSED = "claim-refused"
+CLAIM_REFUSAL = "the ledger refused its last claim"
+CLAIM_RETRY_MS = 10 * 60 * 1000
+CLAIM_FIELDS = (
+    "phase",
+    "lane",
+    "kind",
+    "change",
+    "repairs",
+    "territory",
+    "intended_files",
+    "ordered",
+    "pr_url",
+    "branch",
+    "awaiting",
+    "depends_on",
+    "parked_on",
+    "enhancement",
+)
 NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 
@@ -150,6 +169,7 @@ class Admission:
             self._unplaceable(view.rows[task_id], request["hive"])
             or self._seatless(slug, request, view.rows[task_id])
             or self._refusal_held(slug, request)
+            or self._claim_refused(slug, view.rows[task_id], CLAIM_RETRY_MS)
         ):
             print(
                 f"hub: events placement swarm={slug} task={task_id} hive={request['hive']}: refused, {unplaceable}",
@@ -288,7 +308,19 @@ class Admission:
             self._outdated(hive)
             or self._unplaceable(row, hive)
             or self._refusal_held(slug, {"task": row["id"], "hive": hive})
+            or self._claim_refused(slug, row, HOLD_MS)
         )
+
+    def _claim_refused(self, slug: str, row: dict[str, Any], within_ms: int) -> str:
+        """The refusal the ledger gave the task's last claim less than within_ms ago; empty once a claim of it landed
+        or a field the claim is judged by changed."""
+        stored: str | None = cast(Any, self.store).redis.get(self.store.key(slug, CLAIM_REFUSED, row["id"]))
+        if not stored:
+            return ""
+        kept = json.loads(stored)
+        if self.clock() - kept["at"] >= within_ms or kept["judged"] != [row.get(name) or None for name in CLAIM_FIELDS]:
+            return ""
+        return f"{CLAIM_REFUSAL}: {kept['reason']}"
 
     def _seatless(self, slug: str, request: dict[str, Any], task: dict[str, Any]) -> str:
         from scripts.hive import registry
@@ -542,6 +574,8 @@ class Admission:
         from scripts.swarm_ledger import ledger_workspace
 
         task_id: str = request["task"]
+        redis: Any = cast(Any, self.store).redis
+        refused_key = self.store.key(slug, CLAIM_REFUSED, task_id)
         expected = {"claimed_by": row.get("claimed_by", ""), "claim_generation": request["generation"]}
         try:
             fields = {
@@ -555,12 +589,17 @@ class Admission:
             if kind not in ("", "auto") and not row.get("kind"):
                 fields["kind"] = kind
             live: dict[str, Any] = self.ledger.update_task(slug, task_id, fields, if_state=("open",), if_match=expected)
-        except Exception:
+        except Exception as exc:
             self._unclaim(slug, task_id, name)
+            if isinstance(exc, LedgerRefused) and str(exc).startswith(f"ledger {slug} refused: "):
+                judged = [row.get(field) or None for field in CLAIM_FIELDS]
+                refusal = {"reason": str(exc), "judged": judged, "at": self.clock()}
+                redis.set(refused_key, json.dumps(refusal), px=HOLD_MS)
             raise
         if live.get("claimed_by") != name:
             self._unclaim(slug, task_id, name)
             return None
+        redis.delete(refused_key)
         return live
 
     def _unclaim(self, slug: str, task_id: str, name: str) -> None:
