@@ -19176,6 +19176,11 @@
       "id": "ledger-bin",
       "reason": "The operator ordered the life of a ledger on 22 December: a closed ledger leaves HOME by the clock like every other one and no longer goes to the bin when it closes. Covered by ledger-life-table.",
       "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked"
+    },
+    {
+      "id": "dev-push-needs-full-tests-grade",
+      "reason": "The operator ordered on 22 December that a push to dev goes with a minimum of checks and the full suite is the gate to main, so no push is held or logged for a missing full Tests run.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks"
     }
   ]
 }

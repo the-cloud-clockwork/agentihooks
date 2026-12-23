@@ -39,8 +39,24 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
     if task.get("split"):
         return _split_refusal(task, url, github)
     if not url:
-        return f"a {kind} task is done only with its merged pull request: give --pr <url>"
+        return (
+            f"a {kind} task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+            "--commit <GitHub commit link> for a direct landing"
+        )
     return _unmerged(url, github)
+
+
+def off_dev(commit: str, landed: Callable[[str], bool | None]) -> str:
+    """Why a direct landing's commit link is no proof yet, or '' when dev contains the commit."""
+    found = landed(commit)
+    if found is None:
+        return f"could not read commit {commit} from GitHub; run swarm done again when it answers"
+    if not found:
+        return (
+            f"commit {commit} is not on dev; land it, then run swarm done again with its full link, "
+            "https://github.com/<owner>/<repo>/commit/<40 character sha>"
+        )
+    return ""
 
 
 def gated(task):

@@ -70,7 +70,8 @@ def test_swarm_done_on_a_reopened_task_refuses_until_its_new_pull_request_merges
     assert run("sw", "done", "--pr", OLD) == 1
     assert run("sw", "done", "--pr", NEW) == 1
     assert capsys.readouterr().err.splitlines() == [
-        "swarm: a code task is done only with its merged pull request: give --pr <url>",
+        "swarm: a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+        "--commit <GitHub commit link> for a direct landing",
         f"swarm: pull request {OLD} belongs to this task before it reopened; give the new pull request with --pr <url>",
         f"swarm: pull request {NEW} is open, not merged; merge it, then run swarm done again",
     ]
@@ -117,7 +118,8 @@ def test_a_reopened_task_stops_on_a_wait_and_done_refuses_until_the_new_pull_req
     assert rig.stop().allowed
     task = rig.task
     assert done_gate.refusal(task, task["pr_url"], read({OLD: "MERGED"})) == (
-        "a code task is done only with its merged pull request: give --pr <url>"
+        "a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+        "--commit <GitHub commit link> for a direct landing"
     )
     assert done_gate.refusal(task, OLD, read({OLD: "MERGED"})) == (
         f"pull request {OLD} belongs to this task before it reopened; give the new pull request with --pr <url>"

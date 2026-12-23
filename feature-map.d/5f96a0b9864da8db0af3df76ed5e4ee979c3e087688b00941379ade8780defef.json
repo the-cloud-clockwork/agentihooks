@@ -1,0 +1,14 @@
+{
+  "id": "direct-landing-closes-its-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "swarm done takes the GitHub link of a commit instead of a pull request and closes the task only when dev contains that commit; a commit off dev, an unknown commit or a link of another shape is refused, and a GitHub that does not answer refuses with a retry.",
+  "seam": "scripts.swarm.cli.cmd_done through done_gate.off_dev and ledger_events.on_dev",
+  "tests": [
+    "tests/swarm/test_done_gate.py::test_a_direct_landing_is_proven_only_by_a_commit_dev_contains",
+    "tests/swarm/test_done_gate.py::test_dev_contains_a_commit_it_is_ahead_of_or_identical_to",
+    "tests/swarm/test_done_gate.py::test_an_unknown_commit_is_not_on_dev_and_a_silent_github_is_no_answer",
+    "tests/swarm/test_done_gate.py::test_only_a_full_github_commit_link_is_read",
+    "tests/swarm/test_cli_done_read.py::test_done_closes_a_direct_landing_on_its_commit_and_reads_no_pull_request"
+  ]
+}

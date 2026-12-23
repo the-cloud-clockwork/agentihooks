@@ -30,6 +30,7 @@ from scripts.swarm_v2 import masters
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
 
+COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
 MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
 MERGED_VIEW_TTL_S = 2 * 24 * 3600
@@ -376,6 +377,21 @@ def head(url, run=subprocess.run):
         return None if run_wait.rate_limited(str(error)) else ""
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+def on_dev(url: str, run: Callable[..., Any] = subprocess.run) -> bool | None:
+    """Whether dev contains the commit a GitHub commit link names, or None when GitHub did not answer."""
+    found = COMMIT_LINK.fullmatch(url)
+    if not found:
+        return False
+    try:
+        with github_reads.calling("swarm.landed"):
+            compared = merge_queue.rest(f"repos/{found[1]}/compare/{found[2]}...dev?per_page=1", run)
+        return compared["status"] in ("ahead", "identical")
+    except SwarmError as error:
+        return False if "HTTP 404" in str(error) else None
+    except (KeyError, TypeError):
+        return None
 
 
 def _number(url):
