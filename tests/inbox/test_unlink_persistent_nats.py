@@ -8,8 +8,6 @@ from scripts.inbox.record_step import unlink_persistent
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
-pytestmark = pytest.mark.xdist_group("nats-inbox")
-
 
 @pytest.fixture(params=["redis", "records"])
 def client(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
@@ -26,7 +24,7 @@ def client(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
 def test_a_list_without_an_end_is_removed(client: Any) -> None:
     client.rpush("wake", "one")
     client.rpush("beside", "one")
-    unlink_persistent(client, "wake")
+    assert unlink_persistent(client, "wake") == 1
     assert client.exists("wake") == 0
     assert client.lrange("beside", 0, -1) == ["one"]
 
@@ -37,8 +35,7 @@ def test_a_key_with_an_end_or_of_another_type_stays(client: Any) -> None:
     client.expire("ending", 3600)
     client.set("text", "one")
     client.hset("hash", "field", "one")
-    for key in ("ending", "text", "hash"):
-        unlink_persistent(client, key)
+    assert [unlink_persistent(client, key) for key in ("ending", "text", "hash", "missing")] == [0, 0, 0, 0]
     assert client.lrange("ending", 0, -1) == ["one"]
     assert client.ttl("ending") > 0
     assert client.get("text") == "one"
