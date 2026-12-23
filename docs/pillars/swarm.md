@@ -5021,7 +5021,7 @@ gh pr merge --squash
 gh pr merge engineer-example-2 --squash --repo the-cloud-clockwork/agentihooks
 ```
 
-On a base with a merge queue the prod lockdown guard then refuses both, since the installed gh merges past the queue; `agentihooks swarm <id> merge queue <url>` is graded the same way and queues.
+On a base with a merge queue the prod lockdown guard then refuses both, since a gh that predates merge queues, or a current one with `--admin`, merges past the queue; `agentihooks swarm <id> merge queue <url>` is graded the same way and queues.
 
 The lookup runs only for a task whose intent record carries a split; a merge of an unsplit task reads nothing from GitHub at this step. Name the pull request URL in the merge to skip the lookup. `swarm done --pr <url>` and `ready` are not matched to a half: they read the task's latest verdict, and `done` verifies separately that every recorded half merged.
 
@@ -9124,8 +9124,8 @@ nothing; a focus stays the hold for "only this runs".
   preempts a task, and while a focus has open work an ordered task outside it waits like every other.
 - **Reading it.** The orders read above lists every open order with the verdict on each unfinished task under it.
 - **Across a master seat change.** A master's handoff envelope lists one line per open order and the successor's
-  opening prompt shows them, the master refocus block lists the phases under an order first, and the master loop
-  seat cron reads the orders every loop.
+  opening prompt shows them, the master refocus block lists the phases under an order first, and the swarm-master
+  skill tells the master to read the orders every loop.
 - **Order waiting finding.** Every ten minutes the slow lane `order waiting` step notes each open order whose
   unfinished tasks have nothing claimed or in a pull request. Once it has seen an order in that state for more
   than thirty minutes, forty at that cadence, an `order waiting` health finding names the order, its unfinished and

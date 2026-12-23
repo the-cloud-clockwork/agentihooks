@@ -271,6 +271,7 @@ def _loop_sleeps(store: RedisStore, monkeypatch: pytest.MonkeyPatch, clock: list
     sleeps: list[float] = []
     readings = iter(clock)
     monkeypatch.delenv("AGENTIHOOKS_CONTROLLER_TICK_SECONDS", raising=False)
+    monkeypatch.setattr(controller, "REVIVE_CHECK_S", 60.0)
     monkeypatch.setattr(operator_env, "fill", lambda env: None)
     monkeypatch.setattr(operator_env, "classifier", lambda env: [])
     monkeypatch.setattr(controller, "connect", lambda: store)
@@ -317,6 +318,7 @@ def test_controller_loop_waits_one_tick_between_runs(
 
     calls, sleeps = [], []
     monkeypatch.setattr(controller, "monotonic", lambda: 5.0)
+    monkeypatch.setattr(controller, "REVIVE_CHECK_S", 60.0)
     monkeypatch.setattr(operator_env, "fill", lambda env: None)
     monkeypatch.setattr(operator_env, "classifier", lambda env: [])
     monkeypatch.setattr(controller, "connect", lambda: store)

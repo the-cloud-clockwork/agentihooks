@@ -49,23 +49,31 @@ def begin(slug: str, session: str, words: str, transcript: str = "") -> None:
     root.mkdir(parents=True, exist_ok=True)
     record = f"{stamp.replace(':', '')}-{uuid4().hex}.md"
     (root / record).write_bytes(f"# Checkpoint {stamp}\n\n## Operator\n{words}\n".encode())
-    path = pending_path(slug, session)
-    path.parent.mkdir(parents=True, exist_ok=True)
     source = Path(transcript) if transcript else None
     offset = source.stat().st_size if source is not None and source.exists() else 0
-    path.write_bytes(json.dumps(asdict(Turn(record, transcript, offset))).encode())
+    keep(slug, session, Turn(record, transcript, offset))
+
+
+def keep(slug: str, session: str, turn: Turn) -> None:
+    path = pending_path(slug, session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps(asdict(turn)).encode())
 
 
 def forget(slug: str, session: str) -> None:
     pending_path(slug, session).unlink(missing_ok=True)
 
 
+def add_answer(slug: str, record: str, answer: str) -> None:
+    with (directory(slug) / record).open("ab") as target:
+        target.write(f"\n## Master\n{answer}\n".encode())
+
+
 def finish(slug: str, session: str, answer: str) -> None:
     turn = pending(slug, session)
     if turn is None:
         return
-    with (directory(slug) / turn.record).open("ab") as target:
-        target.write(f"\n## Master\n{answer}\n".encode())
+    add_answer(slug, turn.record, answer)
     forget(slug, session)
 
 

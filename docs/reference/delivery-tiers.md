@@ -150,7 +150,7 @@ gh api --paginate "$R/actions/runs/$RUN/jobs?per_page=100" \
 ```
 
 Use a returned job id to read its logs with
-`gh api "$R/actions/jobs/$JOB/logs"`, after setting `JOB` to that id.
+`gh api --allow-escape-sequences "$R/actions/jobs/$JOB/logs"`, after setting `JOB` to that id.
 For measurements, retain the run ids, job timestamps and runner labels for
 each named before and after cohort. Separate whole Tests wall time from proof
 duration and from runner wait (`started_at` minus `created_at`). Pool waits
@@ -294,7 +294,7 @@ Read the `select` job output of the pull request's Tests run:
 R=repos/the-cloud-clockwork/agentihooks
 RUN=<Tests run id>
 JOB=$(gh api "$R/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]|select(.name=="select")|.id')
-gh api "$R/actions/jobs/$JOB/logs" | grep -E 'Z (scope|count|files_[0-9])='
+gh api --allow-escape-sequences "$R/actions/jobs/$JOB/logs" | grep -E 'Z (scope|count|files_[0-9])='
 ```
 
 Pull request [5785](https://github.com/the-cloud-clockwork/agentihooks/pull/5785) edited `scripts/doctor/read.py` and `tests/doctor/test_read.py`. Its [Tests run 39746367123](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39746367123) printed:
@@ -610,7 +610,7 @@ gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$run/attempts/$attemp
      (($job.completed_at | fromdateiso8601) - ($job.started_at | fromdateiso8601)),
      (($job.started_at | fromdateiso8601) - ($job.created_at | fromdateiso8601))] | @tsv'
 split_job="<split job id>"
-gh api "repos/the-cloud-clockwork/agentihooks/actions/jobs/$split_job/logs" \
+gh api --allow-escape-sequences "repos/the-cloud-clockwork/agentihooks/actions/jobs/$split_job/logs" \
   | rg 'Python 3\.12:'
 ```
 
@@ -1062,7 +1062,7 @@ Set `JOB` to the returned `Gate — Required` id. Inspect its steps, annotations
 JOB=<early Gate Required job id>
 gh api "$R/actions/jobs/$JOB" --jq '.steps[] | [.name, .conclusion] | @tsv'
 gh api "$R/check-runs/$JOB/annotations" --jq '.[].message'
-gh api "$R/actions/jobs/$JOB/logs" \
+gh api --allow-escape-sequences "$R/actions/jobs/$JOB/logs" \
   | grep -E 'Original shard|Unexpected queue result|Unplanned|Duplicate queue job|no longer current|Queue verification timed out|Process completed|cancel workflow'
 ```
 
@@ -1120,9 +1120,9 @@ RUN=39342371515
 gh api --paginate "$R/actions/runs/$RUN/jobs?per_page=100" \
   --jq '.jobs[] | select(.name == "queue-fail-fast" or .name == "Gate — Required" or .name == "Queue gate summary") | [.id, .name, .conclusion, .runner_name] | @tsv'
 gh api "$R/check-runs/118366748470/annotations" --jq '.[].message'
-gh api "$R/actions/jobs/118366748470/logs" \
+gh api --allow-escape-sequences "$R/actions/jobs/118366748470/logs" \
   | grep -E 'queue-rebuild|no longer current|Request to cancel'
-gh api "$R/actions/jobs/118371386861/logs" \
+gh api --allow-escape-sequences "$R/actions/jobs/118371386861/logs" \
   | grep -A8 -B3 -E '"queue-fail-fast"|Every gate required'
 ```
 

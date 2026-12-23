@@ -26,8 +26,8 @@ Every stage takes `--dry-run`, which prints each command and writes nothing. Ove
 `--no-harden`. Defaults follow the operator's effort rule: scouts 5 opus high, fixers 5 opus high, critics 3
 fable high, hardening on. A stage above high runs only with the operator's own words in `--effort-words`; the
 script refuses before any write without them, raises the swarm effort range to that stage's effort, and records
-the words in the crew state, the canon seat note and the intent cron. The order quote keeps its words verbatim, max
-included, but every stage launches at xhigh at most: the script holds a max stage at xhigh. Later stages keep the layout saved at
+the words in the crew state, the canon seat note and the intent cron. The order says xhigh
+where it once said max, because nobody runs at max, and the script holds every stage at xhigh at most. Later stages keep the layout saved at
 launch; flags given on a later call override it
 for that call. Pass the operator's words with `--quote` when he asked for the crew; otherwise the
 script quotes his standing order for this skill.
@@ -48,7 +48,7 @@ script quotes his standing order for this skill.
 2. **Scout.** Run the same line with `scout` instead of `plan`. It saves the earlier focus and eng lane
    settings, sets the eng lane to the scout model and effort, adds one eng lane troubleshoot task per scout
    (an engineer in scouting mode: no code), focuses only the crew with focus only, which drops every other
-   focus without deleting anything, records the order verbatim as a canon seat note and asks every agent
+   focus without deleting anything, records the order as a canon seat note and asks every agent
    working on another task to hand off at its next stop, so its task waits for the restore. While any crew
    task is not done, the swarm's focus claim gate holds every other open task back from a claim. Then set
    the printed `cron` as a seat cron on the agentihooks scheduler, never a session cron, so it outlives a

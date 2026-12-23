@@ -320,6 +320,24 @@ def test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest() -> No
     assert '&& test "$(gws --version | head -1)" = "gws 0.22.5" ' in tools[0]
 
 
+@pytest.mark.feature("image-gh-reads-job-logs")
+@pytest.mark.parametrize("path", ["Dockerfile", "deploy/worker/Dockerfile"])
+def test_each_image_takes_gh_from_a_pinned_official_release_that_has_the_escape_switch(path: str) -> None:
+    dockerfile = (ROOT / path).read_text()
+    start = dockerfile.index(" AS gh\n")
+    stage = dockerfile[start : dockerfile.index("\nFROM ", start)]
+    assert not re.search(r"\bapt", stage)
+    release = re.search(
+        r"^ADD --checksum=sha256:[0-9a-f]{64} https://github\.com/cli/cli/releases/download/"
+        r"v([0-9.]+)/gh_\1_linux_amd64\.tar\.gz /gh\.tar\.gz$",
+        stage,
+        re.MULTILINE,
+    )
+    assert release is not None
+    assert tuple(map(int, release.group(1).split("."))) >= (2, 97, 0)
+    assert "/usr/bin/gh api --help | grep -q -- --allow-escape-sequences\n" in stage
+
+
 def test_kind_proof_launches_the_headless_browser_at_the_checked_viewport(tmp_path: Path) -> None:
     lines = PROOF.read_text().splitlines()
     probes = [line for line in lines if line.startswith("in_pod browser '")]

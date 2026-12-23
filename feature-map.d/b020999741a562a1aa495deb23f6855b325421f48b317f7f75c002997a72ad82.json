@@ -1,0 +1,10 @@
+{
+  "id": "red-once-per-delivery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3041",
+  "behaviour": "The tick step skill, its page and the delivery requirements ask for one red run in CI for every seam of a delivery together, as the Development Manifesto does, never one per seam.",
+  "seam": "the rule texts under README, CLAUDE.md, docs, profiles, scripts and hooks",
+  "tests": [
+    "tests/test_rule_contradictions.py::test_no_text_orders_a_red_run_per_seam"
+  ]
+}

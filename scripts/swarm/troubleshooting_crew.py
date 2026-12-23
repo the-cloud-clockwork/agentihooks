@@ -28,7 +28,7 @@ from typing import Any
 from scripts.swarm_ledger import ledger_comments
 
 ORDER = (
-    "You will send 5 scouts agents running opus effort max each to trouble shoot. You will continue this until the "
+    "You will send 5 scouts agents running opus effort xhigh each to trouble shoot. You will continue this until the "
     "cause is proven. Once the cause is proven you will send 5 engineers working together to fix the issues running "
     "opus effort xhigh and complete the priorities. Then you will send 3 qa agenrs critics running fable effort xhigh "
     "to critic everything and the engineers will fix it again. Once the old fallback is removed and we know our tick "
@@ -76,7 +76,8 @@ DISTINCT = {
     "harden": "the hardening task of one troubleshooting crew",
 }
 CANON_TEXT = (
-    'Troubleshooting crew order of the operator, verbatim: "{order}" This run\'s layout: {layout}. Follow it until '
+    'Troubleshooting crew order of the operator, at xhigh since nobody runs at max: "{order}" This run\'s layout: '
+    "{layout}. Follow it until "
     "the crew ends because the operator made this crew the only priority while it runs"
 )
 CRON_TEXT = "Troubleshooting crew on {slug}, the operator's order: {order} This run's layout: {layout}."
@@ -235,13 +236,13 @@ def layout(crew: Crew) -> str:
 
 
 def canon_note(slug: str, crew: Crew, quote: str) -> list[str]:
-    """Record the crew order verbatim and this run's layout as a canon seat note warranted by the operator's words."""
+    """Record the crew order and this run's layout as a canon seat note warranted by the operator's words."""
     text = CANON_TEXT.format(order=ORDER, layout=layout(crew))
     return swarm(slug, "learned", text, "--maturity", "canon", "--warrant", quote)
 
 
 def cron(slug: str, crew: Crew) -> dict[str, Any]:
-    """The seat cron the master sets on the scheduler: the verbatim intent every thirty minutes and this run's layout."""
+    """The seat cron the master sets on the scheduler: the crew order every thirty minutes and this run's layout."""
     prompt = CRON_TEXT.format(slug=slug, order=ORDER, layout=layout(crew))
     return {"cron": CRON, "recurring": True, "prompt": prompt}
 

@@ -197,7 +197,7 @@ exists.
 ### 4. Landing
 
 - One kind of change per landing: a new step, a move, or a body change.
-- Red then green per seam in CI, as in any code task.
+- Red once in CI for every seam of the landing together, then green, as in any code task.
 - A move cites the tick equivalence run id, green, and a planted fault run
   id, red on a small change planted inside the moved code; glue stays under
   50 statements. The equivalence run is the `Tick equivalence` workflow; see

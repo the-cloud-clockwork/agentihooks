@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -233,3 +234,26 @@ def test_init_agent_interactive_auth_bypasses_subscription_harness_rotation(tmp_
 )
 def test_other_route_kinds_drop_inherited_interactive_markers(child):
     assert "AH_ROUTE_INTERACTIVE_old" not in child({"AH_ROUTE_INTERACTIVE_old": "1", "PATH": "/bin"})
+
+
+@pytest.mark.feature("login-session-quota-reading-account")
+def test_an_interactive_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import quota_usage
+    from scripts.routing import interactive, launch_override
+
+    started: list[dict[str, str]] = []
+
+    def execute(harness: str, command: list[str], child: dict[str, str]) -> None:
+        started.append(child)
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(interactive, "account", lambda *_: master_account.MasterAccount("claude", "master"))
+    monkeypatch.setattr(launch_override, "execvpe", execute)
+    shell = {"HOME": str(tmp_path), "AGENTIHOOKS_ROUTE_ACCOUNT": "other"}
+    interactive.launch_claude("/opt/claude", [], shell, "")
+    limits = {"seven_day": {"used_percentage": 34, "resets_at": 9_000}}
+    quota_usage.record_rate_limits("interactive-session", limits, started[0])
+    saved = json.loads((tmp_path / "quota_usage" / "interactive-session.json").read_text())
+    assert saved["account"] == "master"

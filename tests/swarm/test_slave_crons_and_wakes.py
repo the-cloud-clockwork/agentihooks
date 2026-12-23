@@ -14,7 +14,6 @@ from tests.swarm import test_master_wake as wakes
 from tests.swarm.test_master_wake import setup  # noqa: F401
 from tests.swarm.test_seat_crons import (  # noqa: F401
     COMPLETION,
-    LOOP,
     NUDGE,
     SEAT,
     SLUG,
@@ -40,17 +39,17 @@ def test_start_aims_the_standing_crons_at_the_slave_and_keeps_the_safety_nudge_w
     created()
     assert run(SLUG, "start") == 0
     assert schedules(SEAT) == [NUDGE]
-    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION]
 
 
 @pytest.mark.feature("slave-takes-seat-crons")
 @pytest.mark.parametrize("owner", [seat_crons.OWNER, "master@323133-0991"])
-def test_a_master_loop_cron_left_on_the_master_seat_moves_to_the_slave(env: Any, owner: str) -> None:  # noqa: F811
+def test_a_completion_cron_left_on_the_master_seat_moves_to_the_slave(env: Any, owner: str) -> None:  # noqa: F811
     created()
-    by_hand(LOOP, SEAT, owner)
+    by_hand(COMPLETION, SEAT, owner)
     assert run(SLUG, "start") == 0
     assert schedules(SEAT) == [NUDGE]
-    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION]
 
 
 @pytest.mark.feature("slave-takes-seat-crons")
@@ -85,7 +84,8 @@ def test_the_safety_nudge_seat_cron_stays_with_the_master_while_its_slave_is_liv
 @pytest.mark.feature("slave-takes-seat-crons")
 def test_the_front_door_slave_prompt_names_the_crons_aimed_at_its_seat() -> None:
     built = prompt.build_slave("sw", "/repo", SLAVE_NAME, {"id": "slave", "title": "slave of master sw-master-1"})
-    assert "The standing seat crons aimed at your seat: Master loop, Progress email due check," in built
+    assert "The standing seat crons aimed at your seat: Progress email due check, Resource check," in built
+    assert "Master loop" not in built and "Progress stall drive" not in built
     assert "Safety Nudge" not in built
 
 
@@ -183,7 +183,7 @@ def test_placing_the_front_door_slave_runs_no_ensure_and_a_left_cron_still_reach
     store = env[0]
     created()
     run(SLUG, "start")
-    by_hand(LOOP, SEAT, seat_crons.OWNER)
+    by_hand(COMPLETION, SEAT, seat_crons.OWNER)
 
     def refused(*args: Any) -> list[str]:
         raise AssertionError("ensure ran on slave placement")
@@ -191,7 +191,7 @@ def test_placing_the_front_door_slave_runs_no_ensure_and_a_left_cron_still_reach
     monkeypatch.setattr(seat_crons, "ensure", refused)
     _seated_slave(store)
     seat_crons.on_slave_placed(SLUG, SLAVE_SEAT)
-    assert sorted(schedules(SEAT)) == sorted([LOOP, NUDGE])
+    assert sorted(schedules(SEAT)) == sorted([COMPLETION, NUDGE])
     _cron(store, SEAT, seat_crons.OWNER)
     assert _crons_at(store, SLAVE_SEAT) == ["seat cron"]
     assert _crons_at(store, SEAT) == []
@@ -222,5 +222,5 @@ def test_a_retiring_slave_keeps_the_standing_crons_on_its_seat(env: Any) -> None
     run(SLUG, "start")
     by_hand(NUDGE, SLAVE_SEAT, SLAVE_NAME)
     seat_crons.on_slave_retired(SLUG, SLAVE_SEAT)
-    assert schedules(SLAVE_SEAT) == [COMPLETION, LOOP]
+    assert schedules(SLAVE_SEAT) == [COMPLETION]
     assert schedules(SEAT) == [NUDGE]
