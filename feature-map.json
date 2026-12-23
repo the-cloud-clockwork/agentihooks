@@ -2,6 +2,28 @@
   "fragments": true,
   "features": [
     {
+      "id": "worker-no-typed-pane-waits",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-no-typed-waits",
+      "behaviour": "Unattended workers ending with a pane question or a request for typed confirmation receive one Stop correction directing them to the master inbox and independent work. Startup guidance accepts ledger verified quoted operator relays without repeated pane confirmation. Standalone and interactive operator panes, master policy and existing authorization protections remain unchanged.",
+      "seam": "SessionStart guidance, Stop dispatch and worker question tool refusal",
+      "tests": [
+        "tests/test_worker_questions.py::test_unattended_worker_gets_one_stop_correction",
+        "tests/test_worker_questions.py::test_worker_reports_and_questions_routed_to_master_pass",
+        "tests/test_worker_questions.py::test_present_operator_pane_keeps_its_question",
+        "tests/test_worker_questions.py::test_standalone_pane_keeps_its_question",
+        "tests/test_worker_questions.py::test_master_pane_keeps_its_existing_question_policy",
+        "tests/test_worker_questions.py::test_ledger_bound_worker_without_swarm_environment_is_corrected",
+        "tests/test_worker_questions.py::test_stop_reads_final_answer_when_harness_supplies_only_a_transcript",
+        "tests/test_worker_questions.py::test_stop_correction_runs_before_marking_worker_idle",
+        "tests/test_worker_questions.py::test_worker_start_receives_inbox_and_verified_relay_guidance",
+        "tests/test_worker_questions.py::test_worker_tool_refusal_does_not_request_a_presence_phrase",
+        "tests/context/test_ledger_request.py::test_a_master_relay_opens_it_on_the_operators_words_the_ledger_stored",
+        "tests/context/test_ledger_request.py::test_the_relay_text_alone_never_opens_it",
+        "tests/context/test_ledger_request.py::test_a_relay_by_an_agent_that_is_not_the_master_stays_refused"
+      ]
+    },
+    {
       "id": "merge-queue-checks-timed-out-requeue",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-timed-out-head",

@@ -35,7 +35,7 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 def test_unattended_worker_gets_one_stop_correction(worker: dict[str, str], text: str) -> None:
     payload = {**worker, "last_assistant_message": text}
     correction = hook_manager._stop_block_for(payload)
-    assert correction and 'agentihooks msg send master@demo' in correction
+    assert correction and "agentihooks msg send master@demo" in correction
     assert "independent work" in correction
     assert "operator on" not in correction
     assert hook_manager._stop_block_for(payload) is None
