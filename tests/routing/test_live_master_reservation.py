@@ -135,3 +135,77 @@ def test_quota_policy_worker_handoff_follows_the_live_master_account(
     decision = quota_policy.evaluate("worker")
     assert decision is not None and decision.target is not None
     assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+@pytest.mark.parametrize("state", ["stopped", "paused", "running", "stopping", "drained"])
+def test_only_a_stopped_swarms_orphan_master_seat_is_ignored(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]], monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    from scripts.swarm_v2 import masters
+
+    store, records = fleet
+    records["crew"] = [
+        AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="second")
+    ]
+    store.config.return_value = swarm_store.SwarmConfig("other", "/repo", 0, 0, state=state)
+    original = masters.held
+    monkeypatch.setattr(
+        masters,
+        "held",
+        lambda redis, slug, agents: original(redis, slug, agents) if slug == "crew" else {"master@other": "orphan"},
+    )
+    expected = frozenset({"second"}) if state == "stopped" else frozenset({"first", "second", "third"})
+    assert reservation.slot_gate("claude", {}).accounts == expected
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+def test_a_master_with_a_record_still_reserves_its_account_in_a_stopped_swarm(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]],
+) -> None:
+    store, records = fleet
+    records["crew"] = [
+        AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="second")
+    ]
+    store.config.return_value = swarm_store.SwarmConfig("crew", "/repo", 0, 0, state="stopped")
+    assert reservation.slot_gate("claude", {}).accounts == frozenset({"second"})
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+@pytest.mark.parametrize("failure", ["nats", "runtime", "conflict"])
+def test_unreadable_bus_master_state_retains_the_wider_hold(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]], failure: str
+) -> None:
+    from nats.errors import Error
+
+    from scripts.events import state
+    from scripts.events.bus import StateConflict
+
+    store, _ = fleet
+    errors = {"nats": Error, "runtime": RuntimeError, "conflict": StateConflict}
+    store.agents.side_effect = errors[failure]("unavailable")
+    assert reservation.slot_gate("claude", {state.BACKEND_ENV: "bus"}).accounts == frozenset(
+        {"first", "second", "third"}
+    )
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+def test_branch_type_diagnostic() -> None:
+    import json
+    import os
+    from pathlib import Path
+
+    from scripts import type_gate
+
+    root = Path(__file__).resolve().parents[2]
+    target = "scripts/routing/master_account.py"
+    files = next(run for run in type_gate.runs(type_gate.sources(root)) if target in run)
+    files = files[: files.index(target) + 1]
+    diagnostics = [
+        item
+        for item in type_gate._check(root, files)
+        if Path(item["file"]).resolve() == root / target and item["severity"] == "error"
+    ]
+    report = Path(os.environ["PROOF_REPORT_DIR"]) / "account-type-diagnostic.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(diagnostics, indent=2))

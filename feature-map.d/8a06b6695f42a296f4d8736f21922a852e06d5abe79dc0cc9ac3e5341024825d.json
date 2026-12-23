@@ -11,6 +11,10 @@
     "tests/routing/test_live_master_reservation.py::test_an_empty_live_census_reserves_no_declared_logins",
     "tests/routing/test_live_master_reservation.py::test_an_unreadable_live_census_keeps_every_declared_login_held",
     "tests/routing/test_live_master_reservation.py::test_a_live_master_without_an_account_keeps_the_wider_hold",
-    "tests/routing/test_live_master_reservation.py::test_quota_policy_worker_handoff_follows_the_live_master_account"
+    "tests/routing/test_live_master_reservation.py::test_quota_policy_worker_handoff_follows_the_live_master_account",
+    "tests/routing/test_live_master_reservation.py::test_only_a_stopped_swarms_orphan_master_seat_is_ignored",
+    "tests/routing/test_live_master_reservation.py::test_a_master_with_a_record_still_reserves_its_account_in_a_stopped_swarm",
+    "tests/routing/test_live_master_reservation.py::test_unreadable_bus_master_state_retains_the_wider_hold",
+    "tests/routing/test_live_master_reservation.py::test_branch_type_diagnostic"
   ]
 }
