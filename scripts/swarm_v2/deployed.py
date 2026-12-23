@@ -76,12 +76,19 @@ class WorkerSettingsRefused(SwarmError):
     pass
 
 
+KUBERNETES_PROOF_ENV = "AGENTIHOOKS_CONTROL_KUBERNETES_PROOF"
 SCALED_LANES = (("eng", ("engineer",)), ("ci", ("cicd",)), ("plan", ("planner",)))
 NO_HIVE_TAKES_SCALED_LANES = "hive admission room: no live hive takes eng, ci or plan"
 
 
 def _hive_read_errors() -> tuple[type[BaseException], ...]:
     return (SwarmError, ValueError, KeyError, TypeError, AttributeError, *store_errors())
+
+
+def kubernetes_proof(slug: str, environ: Mapping[str, str]) -> bool:
+    """Whether this is the one proof swarm scripts.swarm.controller.FencedRuntime pins to real Kubernetes worker
+    Pods; every other deployed swarm starts its agents on hives and reads their admission room instead."""
+    return slug.startswith("proof-") and environ.get(KUBERNETES_PROOF_ENV) == slug
 
 
 def _hive_pool_room(store: RedisStore) -> Room:
@@ -94,23 +101,20 @@ def _hive_pool_room(store: RedisStore) -> Room:
 
 
 class HivePoolRoom:
-    """A hive-placed swarm's host room: the admission room of its live hives taking eng, ci or plan, the worker
-    pool reading when the swarm is not hive-placed or the hive reading fails."""
+    """The host room for a deployed swarm that is not the Kubernetes proof swarm: the admission room of its live
+    hives taking eng, ci or plan. Falls back to the worker pool reading when the hive reading fails, naming the
+    failure in its reason so status shows it."""
 
-    def __init__(self, store: RedisStore, slug: str, pool: Callable[[], Room]) -> None:
-        self.store, self.slug, self.pool = store, slug, pool
+    def __init__(self, store: RedisStore, pool: Callable[[], Room]) -> None:
+        self.store, self.pool = store, pool
 
     def __call__(self) -> Room:
         try:
-            placed = self.store.config(self.slug).hive_placement
-        except _hive_read_errors():
-            return self.pool()
-        if not placed:
-            return self.pool()
-        try:
             return _hive_pool_room(self.store)
-        except _hive_read_errors():
-            return self.pool()
+        except _hive_read_errors() as error:
+            fallback = self.pool()
+            reason = f"hive admission unreadable ({type(error).__name__}: {error}); {fallback.reason}"
+            return replace(fallback, reason=reason)
 
 
 def pod_api(environ: Mapping[str, str], namespace: str) -> PodApi:
@@ -290,7 +294,8 @@ def tick_runtime(service: "ControlService", workers: Workers, environ: Mapping[s
     runtime.router.placement = replace(runtime.router.placement, master_seats=seats)
     runtime.herdr_runtime.quota_accounts = FleetAccounts(route, workers.terms.cap)
     pool = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
-    runtime.herdr_runtime.host = HivePoolRoom(controller.store, slug, pool)
+    host_pool: Callable[[], Room] = pool if kubernetes_proof(slug, environ) else HivePoolRoom(controller.store, pool)
+    runtime.herdr_runtime.host = host_pool
     launcher.planned = runtime.herdr_runtime.planned_account
     launcher.planned_harness = partial(_planned_harness, runtime.herdr_runtime)
     launcher.router = runtime.router
@@ -308,7 +313,9 @@ def worker_host(environ: Mapping[str, str], slug: str, store: RedisStore | None 
             pool = partial(Room, None, WORKERS_OFF, UNKNOWN)
     except WorkerSettingsRefused as refused:
         pool = partial(Room, None, f"{WORKERS_OFF}: {refused}", UNKNOWN)
-    return pool if store is None else HivePoolRoom(store, slug, pool)
+    if store is None or kubernetes_proof(slug, environ):
+        return pool
+    return HivePoolRoom(store, pool)
 
 
 def worker_pools(environ: Mapping[str, str], slug: str) -> Callable[[], list[dict] | None] | None:
