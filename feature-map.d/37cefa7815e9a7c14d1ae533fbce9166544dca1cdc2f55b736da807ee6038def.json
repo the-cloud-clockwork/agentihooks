@@ -1,0 +1,17 @@
+{
+  "id": "hive-beat-reads-open-join-reports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A beat of a hive reads the join reports that have not ended, so its cost does not grow with the launches that ended before. An ended report stays readable by its execution for one day, and a session end still records its reason on a report the beat ended first.",
+  "seam": "join_report.heartbeat, join_report.end and join_report.read, and hooks.context.hive_join.run on the end event",
+  "tests": [
+    "tests/hive/test_join_report_nats.py::test_a_beat_receives_no_message_per_ended_join_report",
+    "tests/hive/test_join_report_ended.py::test_an_ended_report_leaves_the_table_and_is_read_for_a_day",
+    "tests/hive/test_join_report_ended.py::test_a_new_session_of_the_same_execution_is_read_before_its_ended_report",
+    "tests/hive/test_join_report_ended.py::test_a_later_end_of_the_same_session_replaces_the_reason",
+    "tests/hive/test_join_report_ended.py::test_a_beat_clears_the_ended_rows_an_older_release_left_in_the_table",
+    "tests/hive/test_join_report_ended.py::test_a_beat_clears_a_table_that_holds_ended_rows_only",
+    "tests/hive/test_join_report_ended.py::test_a_report_started_while_a_beat_clears_the_table_is_kept",
+    "tests/test_hive_join_hook.py::test_a_session_end_records_its_reason_on_the_report_the_beat_ended_first"
+  ]
+}

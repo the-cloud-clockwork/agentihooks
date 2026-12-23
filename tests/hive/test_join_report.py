@@ -294,7 +294,7 @@ def test_report_is_execution_scoped_and_exit_is_preserved(monkeypatch):
     monkeypatch.setattr(join_report, "cheap_checks", probe)
     join_report.heartbeat(redis, "worker", 500000)
     assert join_report.read(redis, agent) == ended
-    assert json.loads(redis.hget(join_report.key("worker"), "execution")) == ended
+    assert redis.hgetall(join_report.key("worker")) == {}
 
 
 def test_heartbeat_refreshes_cheap_checks_at_cadence(monkeypatch):
@@ -397,7 +397,7 @@ def test_report_summary_retains_grade_misses_heartbeat_and_exit():
         join_report.text(redis, [local, agent])
         == "hive join  engineer\tpartial\tmisses=brain (optional)\theartbeat=1000\texit=logout\tstatus=0\n"
     )
-    assert join_report.listing(redis, "worker") == [join_report.read(redis, agent)]
+    assert join_report.listing(redis, "worker") == []
 
 
 def test_real_cheap_heartbeat_preserves_expensive_start_evidence(tmp_path):

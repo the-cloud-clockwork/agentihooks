@@ -1004,5 +1004,5 @@ def test_the_join_report_of_a_settled_hub_admitted_agent_ends_on_the_next_heartb
     join_report.start(rig.store.redis, "rig", rig.agent, "session", {}, {}, rig.clock() - 1_000)
     rig.react.poll()
     join_report.heartbeat(rig.store.redis, "hive", rig.clock())
-    [report] = join_report.listing(rig.store.redis, "hive")
+    report = join_report.read(rig.store.redis, rig.agent)
     assert (report.get("exit_reason"), report["status"]) == (join_report.GONE, "ended")

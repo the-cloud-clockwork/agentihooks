@@ -53,6 +53,36 @@ def test_hive_hook_starts_and_ends_the_same_execution(monkeypatch, tmp_path):
     assert join_report.read(client.redis, replace(agent, generation=agent.generation + 1)) == {}
 
 
+@pytest.mark.feature("hive-beat-reads-open-join-reports")
+@pytest.mark.parametrize(
+    ("session", "reason", "status"), [("session", "logout", 0), ("other", "agent gone from the swarm", "ended")]
+)
+def test_a_session_end_records_its_reason_on_the_report_the_beat_ended_first(
+    monkeypatch: pytest.MonkeyPatch, session: str, reason: str, status: str | int
+) -> None:
+    from fakeredis import FakeRedis
+
+    from hooks.context import hive_join
+    from scripts.hive import join_report
+    from scripts.swarm import store
+
+    client = store.RedisStore(FakeRedis(decode_responses=True))
+    client.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
+    record = store.AgentRecord(client.next_name("sw", "eng"), "eng", "task", hive="worker", seat="eng-1@sw")
+    agent = client.start_execution("sw", record)
+    join_report.start(client.redis, "sw", agent, "session", {}, {}, 1000)
+    client.put_agent("sw", replace(agent, state="finished"))
+    join_report.heartbeat(client.redis, "worker", 1001)
+    assert join_report.read(client.redis, agent)["exit_reason"] == join_report.GONE
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "worker")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", agent.name)
+    monkeypatch.setattr(store, "connect", lambda: client)
+    hive_join.run({"session_id": session, "reason": "logout", "exit_status": 0}, "end")
+    report = join_report.read(client.redis, agent)
+    assert (report["exit_reason"], report["status"]) == (reason, status)
+
+
 def test_session_outside_a_swarm_does_not_connect(monkeypatch):
     from hooks.context import hive_join
     from scripts.swarm import store
