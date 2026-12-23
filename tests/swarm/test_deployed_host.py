@@ -12,7 +12,7 @@ from scripts.swarm.store import SwarmConfig
 from scripts.swarm_v2 import deployed
 from tests.swarm.test_capacity import _store
 from tests.swarm.test_tick import FakeLedger
-from tests.test_swarm_v2_deployed_runtime import PoolPods, _policy, _worker_pod, _workers
+from tests.test_swarm_v2_deployed_runtime import Pods, PoolPods, _policy, _worker_pod, _workers
 
 pytestmark = pytest.mark.unit
 
@@ -151,16 +151,29 @@ def _hive(id_, room, excluded=(), draining="no"):
     return {"id": id_, "room": room, "excluded": list(excluded), "draining": draining}
 
 
+class _UnreadPods(Pods):
+    def list_quotas(self):
+        raise AssertionError("read the worker pool quotas")
+
+    def list_pods(self, selector):
+        raise AssertionError("read the worker pool pods")
+
+
+def _pool_environ(tmp_path, **changes):
+    policy = tmp_path / "pool-policy.json"
+    pool = {"pods": 4, "cpu_millis": 8000, "memory_mib": 12288}
+    policy.write_text(json.dumps({**json.loads(_policy(tmp_path).read_text()), "worker_pool": pool}))
+    return {**DEPLOYED, **_workers(tmp_path, **{deployed.POLICY_ENV: str(policy), **changes})}
+
+
 @pytest.mark.feature("swarm-hive-placed-autoscale-host-room")
-def test_hive_placed_host_room_sums_admission_room_over_hives_taking_a_scaled_lane(no_node, monkeypatch):
+def test_hive_placed_host_room_sums_admission_room_over_hives_taking_a_scaled_lane(no_node, tmp_path, monkeypatch):
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
     store.update("sw", hive_placement=True)
-    monkeypatch.setattr(
-        deployed, "pod_api", lambda environ, namespace: (_ for _ in ()).throw(AssertionError("built the pool"))
-    )
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: _UnreadPods("swarm-pod-proof"))
     monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive("hive-a", 4), _hive("hive-b", 3)], {}))
-    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
     assert (room.room, room.limit) == (7, "hive admission")
 
 
@@ -181,6 +194,20 @@ def test_hive_placed_host_room_excludes_a_masters_only_hive_and_a_draining_hive(
 
 
 @pytest.mark.feature("swarm-hive-placed-autoscale-host-room")
+def test_hive_placed_host_room_is_zero_when_no_live_hive_takes_a_scaled_lane(no_node, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    store.update("sw", hive_placement=True)
+    hives = [
+        _hive("hive-masters", 9, excluded=["eng", "ci", "plan", "engineer", "cicd", "planner"]),
+        _hive("hive-draining", 9, draining="yes"),
+    ]
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: (hives, {}))
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert (room.room, room.limit) == (0, "hive admission")
+
+
+@pytest.mark.feature("swarm-hive-placed-autoscale-host-room")
 def test_hive_placed_host_room_falls_back_to_the_worker_pool_on_a_hive_read_failure(no_node, tmp_path, monkeypatch):
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
@@ -192,11 +219,23 @@ def test_hive_placed_host_room_falls_back_to_the_worker_pool_on_a_hive_read_fail
     monkeypatch.setattr(deployed, "readable_hives", boom)
     pods = PoolPods("swarm-pod-proof", [_worker_pod("Running")])
     monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: pods)
-    policy = tmp_path / "pool-policy.json"
-    pool = {"pods": 4, "cpu_millis": 8000, "memory_mib": 12288}
-    policy.write_text(json.dumps({**json.loads(_policy(tmp_path).read_text()), "worker_pool": pool}))
-    environ = {**DEPLOYED, **_workers(tmp_path, **{deployed.POLICY_ENV: str(policy)})}
-    room = deployed.worker_host(environ, "sw", store)()
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
+    assert (room.room, room.limit) == (2, "memory")
+
+
+@pytest.mark.feature("swarm-hive-placed-autoscale-host-room")
+def test_hive_placed_host_room_falls_back_to_the_worker_pool_on_malformed_hive_data(no_node, tmp_path, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    store.update("sw", hive_placement=True)
+
+    def boom(s):
+        raise KeyError("measured_at")
+
+    monkeypatch.setattr(deployed, "readable_hives", boom)
+    pods = PoolPods("swarm-pod-proof", [_worker_pod("Running")])
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: pods)
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
     assert (room.room, room.limit) == (2, "memory")
 
 
@@ -208,11 +247,7 @@ def test_hive_placed_off_keeps_the_worker_pool_reading_with_hives_live(no_node, 
     monkeypatch.setattr(deployed, "readable_hives", lambda s: called.append(True) or ([_hive("hive-a", 4)], {}))
     pods = PoolPods("swarm-pod-proof", [_worker_pod("Running")])
     monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: pods)
-    policy = tmp_path / "pool-policy.json"
-    pool = {"pods": 4, "cpu_millis": 8000, "memory_mib": 12288}
-    policy.write_text(json.dumps({**json.loads(_policy(tmp_path).read_text()), "worker_pool": pool}))
-    environ = {**DEPLOYED, **_workers(tmp_path, **{deployed.POLICY_ENV: str(policy)})}
-    room = deployed.worker_host(environ, "sw", store)()
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
     assert (room.room, room.limit) == (2, "memory")
     assert called == []
 

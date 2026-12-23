@@ -7,7 +7,9 @@
   "tests": [
     "tests/swarm/test_deployed_host.py::test_hive_placed_host_room_sums_admission_room_over_hives_taking_a_scaled_lane",
     "tests/swarm/test_deployed_host.py::test_hive_placed_host_room_excludes_a_masters_only_hive_and_a_draining_hive",
+    "tests/swarm/test_deployed_host.py::test_hive_placed_host_room_is_zero_when_no_live_hive_takes_a_scaled_lane",
     "tests/swarm/test_deployed_host.py::test_hive_placed_host_room_falls_back_to_the_worker_pool_on_a_hive_read_failure",
+    "tests/swarm/test_deployed_host.py::test_hive_placed_host_room_falls_back_to_the_worker_pool_on_malformed_hive_data",
     "tests/swarm/test_deployed_host.py::test_hive_placed_off_keeps_the_worker_pool_reading_with_hives_live"
   ]
 }
