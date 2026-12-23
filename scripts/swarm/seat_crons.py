@@ -229,8 +229,8 @@ def fire(store: RedisStore, slug: str, now: float) -> list[str]:
 
 
 def _seat_slug(row: dict[str, Any]) -> str:
-    """The swarm whose seat inboxes are every target of an active or moving cron, else nothing."""
-    if row["kind"] != "cron" or row["state"] not in ("active", MOVING) or not row["slots"]:
+    """The swarm whose seat inboxes are every target of an active, pending or moving cron, else nothing."""
+    if row["kind"] != "cron" or row["state"] not in ("active", "pending", MOVING) or not row["slots"]:
         return ""
     if any(slot["kind"] != "inbox" or not is_seat(slot["address"]) for slot in row["slots"]):
         return ""
@@ -254,17 +254,20 @@ def _insert(row: Document, kept: Document) -> None:
     twin = next((one for one in entries.values() if one["state"] in commands.OPEN and _same(one, row)), None)
     if twin is None:
         entries[row["id"]] = row
+    elif twin["state"] == "active" and row["state"] == "pending":
+        if twin["due"] <= row["pending"]["scheduled_at"]:
+            twin.update(state="pending", pending=row["pending"])
     elif twin["state"] == "active":
         twin["due"] = min(twin["due"], row["due"])
 
 
 def _mark(current: Document) -> None:
-    if current["state"] == "active":
+    if current["state"] in ("active", "pending"):
         current["state"] = MOVING
 
 
-def _activate(current: Document) -> None:
-    current["state"] = "active"
+def _unmark(current: Document) -> None:
+    current["state"] = "pending" if "pending" in current else "active"
 
 
 def _dropped(entry_id: str, slug: str, kept: Document) -> None:
@@ -274,8 +277,9 @@ def _dropped(entry_id: str, slug: str, kept: Document) -> None:
 
 def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
     """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
-    written into the swarm document by id or folded into its twin there, then dropped from the host document. A swarm
-    store that refuses the write puts it back to active on the host."""
+    written into the swarm document by id or folded into its twin there, then dropped from the host document. A pending
+    cron moves with its pending details, so its receipt ids stay. A swarm store that refuses the write puts it back to
+    its state before the move on the host."""
     from redis.exceptions import AuthenticationError, NoPermissionError
 
     hosted = _typed(host)
@@ -283,11 +287,12 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
     record: Document = hosted.document()["entries"][entry_id]
     if record["state"] != MOVING:
         return
-    row: Document = {**record, "state": "active"}
+    row: Document = {**record}
+    _unmark(row)
     try:
         _typed(on).change(partial(_insert, row))
     except (AuthenticationError, NoPermissionError):
-        hosted.update(entry_id, _activate, lease=lease)
+        hosted.update(entry_id, _unmark, lease=lease)
         raise
     hosted.change(partial(_dropped, entry_id, slug), lease=lease)
 
