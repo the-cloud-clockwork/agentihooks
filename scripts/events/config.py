@@ -17,6 +17,7 @@ CREDENTIALS_FIELD = "credentials"
 INLINE_CREDENTIALS = "-----BEGIN NATS USER JWT-----"
 DEFAULT_BACKEND = "memory"
 ROOT_BUS_FILE = "root-bus/bus.env"
+STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
 SCOPED_STATE_BUCKETS = (
     "spoke-work",
     "spoke-pending",
@@ -90,14 +91,14 @@ class BusConfig:
 
 
 def store_environ(environ: Mapping[str, str] = os.environ) -> Mapping[str, str]:
-    """The settings the swarm's keys are opened with: the process's own, or the root hive's saved ones when it has none.
-    Only the store reads them, so the process publishes and follows nothing else on the bus."""
-    if environ.get(BACKEND_ENV) == "nats":
+    """The settings the swarm's keys are opened with while they follow the gate: the process's own, or the root hive's
+    saved ones when it has none. Only the store reads them, so the process does nothing else on the bus."""
+    if environ.get(BACKEND_ENV) == "nats" or environ.get(STORE_ENV) != "records":
         return environ
     home = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:
         lines = (home / ROOT_BUS_FILE).read_text().splitlines()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return environ
     return {**environ, **{name: value for name, _, value in (line.partition("=") for line in lines) if value}}
 
