@@ -111,6 +111,7 @@ def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
 
     store = cast(Any, swarm_store).connect(environ)
     found: dict[tuple[str, str], MasterAccount] = {}
+    any_held = False
     for slug in store.slugs():
         agents = cast(list[swarm_store.AgentRecord], store.agents(slug))
         records = {agent.name: agent for agent in agents}
@@ -119,6 +120,7 @@ def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
             agent = records.get(name)
             if agent is None and store.config(slug).state == "stopped":
                 continue
+            any_held = True
             if agent is None or agent.harness not in HARNESSES or not agent.account:
                 raise swarm_store.Unreachable("A live master account cannot be read")
             if agent.route_kind != API:
@@ -126,6 +128,8 @@ def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
                     (agent.harness, agent.account),
                     MasterAccount(agent.harness, agent.account, kind=agent.route_kind),
                 )
+    if not any_held:
+        raise swarm_store.Unreachable("No live master seat is held in any swarm")
     return tuple(found.values())
 
 

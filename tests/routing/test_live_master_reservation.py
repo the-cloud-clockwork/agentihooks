@@ -58,10 +58,16 @@ def test_live_accounts_across_swarms_and_harnesses_need_no_declared_slot(
     assert reservation.slot_gate("codex", {}).accounts == frozenset({"cx"})
 
 
-@pytest.mark.parametrize("state,kind", [("finished", "subscription"), ("working", "api")])
+@pytest.mark.parametrize(
+    "state,kind,expected",
+    [
+        ("finished", "subscription", frozenset({"first", "second", "third"})),
+        ("working", "api", frozenset()),
+    ],
+)
 @pytest.mark.feature("worker-live-master-reservation")
 def test_finished_and_api_masters_do_not_reserve_worker_subscriptions(
-    fleet: tuple[Mock, dict[str, list[AgentRecord]]], state: str, kind: str
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]], state: str, kind: str, expected: frozenset[str]
 ) -> None:
     _, records = fleet
     records["crew"] = [
@@ -76,14 +82,14 @@ def test_finished_and_api_masters_do_not_reserve_worker_subscriptions(
             route_kind=kind,
         )
     ]
-    assert reservation.slot_gate("claude", {}).accounts == frozenset()
+    assert reservation.slot_gate("claude", {}).accounts == expected
 
 
 @pytest.mark.feature("worker-live-master-reservation")
-def test_an_empty_live_census_reserves_no_declared_logins(
+def test_an_empty_live_census_keeps_every_declared_login_held(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]],
 ) -> None:
-    assert reservation.slot_gate("claude", {}).accounts == frozenset()
+    assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
 
 
 @pytest.mark.parametrize("error", [OSError, ConnectionError, Unreachable])
