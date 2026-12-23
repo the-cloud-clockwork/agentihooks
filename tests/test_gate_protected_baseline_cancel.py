@@ -73,7 +73,7 @@ def test_the_consumer_cancel_job_declared_only_in_the_head_grades_clean(needs: l
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
 @pytest.mark.parametrize("job", ["mutation-baseline-cancels", "baseline-cancel", "mutation-plan-cancel", "audit"])
-def test_any_other_job_declared_only_in_the_head_stays_refused(job: str) -> None:
+def test_near_miss_names_of_the_cancel_job_stay_refused(job: str) -> None:
     base, head = _pair(["mutation-plan"])
     head["jobs"][job] = head["jobs"].pop(CANCEL)
     assert _graded(base, head, f"test.yml/{job}") == [UNWIRED.format(f"test.yml/{job}")]

@@ -443,6 +443,30 @@ it. A shard on such a base reads the job only while it still needs it. The job
 is a wiring exemption rather than a need of `Gate — Required`, because
 `scripts.ci_gate_queue` holds that job's needs to the reviewed inventory.
 
+### Mutation baseline cancel job
+
+The protected grader admits `mutation-baseline-cancel` in the workflow that
+holds `Gate Required` when the head declares it in `not_gates` and its
+producers have one of the two supported shapes below. The same check applies
+when both the base and head already declare the job: changing the head's
+needs cannot retain an inherited exemption.
+
+| The head | Grade |
+| --- | --- |
+| Declares `test.yml/mutation-baseline-cancel`, needs exactly `mutation-plan`, and the required gate needs `mutation-plan` | Accepted |
+| Declares that job, needs exactly `mutation-plan` and `mutation-stats`, and the required gate needs both producers | Accepted |
+| Omits the needs, uses an empty set, substitutes another producer, adds an extra producer, or leaves a producer outside the required gate | Refused with the wiring message below |
+| Declares a near miss of the cancel job name | Refused unless another named admission covers that job |
+
+```text
+test.yml/mutation-baseline-cancel runs on pull requests but is not a need of Gate — Required.
+```
+
+Supported inherited jobs keep unrelated fields and declaration dates. Other
+inherited exemptions remain protected by the base inventory. The mutation
+stage, quick lab authority and canonical test summary admissions still apply
+independently.
+
 ## Run a step locally
 
 These commands grade a head checkout with a `dev` grader, the same way the
@@ -535,6 +559,8 @@ and `tests/test_gate_protected_lab_authority.py`:
 | `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan`, `gates` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
 | `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
+| `protected-grader-baseline-cancel-non-gate` | The head may declare the mutation baseline cancel job only with its supported producers, each a need of the required gate |
+| `protected-grader-inherited-baseline-cancel` | An inherited cancel declaration is revalidated against the head producers; valid inherited entries and other exemptions remain accepted |
 
 `tests/context/test_marker_key_vectors.py::test_vector_check_is_on_the_required_tests_path`
 pins the marker step's run text, its kernel checkout and its order in the
