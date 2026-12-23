@@ -14,7 +14,12 @@ NO_STORE = {
     "test_bus.py", "test_channel_bus.py", "test_channel_reconnect_alarm.py", "test_channel_server.py",
     "test_codex_error_variants.py", "test_note_age.py",
 }  # fmt: skip
-ABOUT_REDIS_ALONE = {"test_mailbox_pages.py", "test_row_batches.py", "test_waker_reconnect.py"}
+ABOUT_REDIS_ALONE = {
+    "test_live_processes.py",
+    "test_mailbox_pages.py",
+    "test_row_batches.py",
+    "test_waker_reconnect.py",
+}
 WATCHES_REDIS_PY = """
 test_dispatch.py::test_a_mailbox_read_watches_the_alias_and_the_owner_alias_list
 test_dispatch.py::test_a_seen_mark_watches_the_alias_and_the_resolved_owner
