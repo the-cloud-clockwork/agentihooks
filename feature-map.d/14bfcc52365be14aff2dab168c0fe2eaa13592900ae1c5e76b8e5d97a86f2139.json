@@ -11,7 +11,10 @@
     "tests/integration/test_workstation_failover.py::test_local_path_receipt_cannot_pass_after_workstation_loss",
     "tests/integration/test_workstation_failover.py::test_stale_dispatch_receipt_is_refused",
     "tests/integration/test_workstation_failover.py::test_cron_listing_cannot_substitute_for_payload_receipt",
-    "tests/integration/test_workstation_failover.py::test_recovery_budget_is_enforced"
+    "tests/integration/test_workstation_failover.py::test_recovery_budget_is_enforced",
+    "tests/integration/test_workstation_failover.py::test_service_rows_require_actual_receipts",
+    "tests/integration/test_workstation_failover.py::test_scenario_evidence_cannot_be_omitted_or_contradicted",
+    "tests/integration/test_workstation_failover.py::test_complete_observed_contract_keeps_live_activation_unproven"
   ],
   "semgrep_rule": null
 }

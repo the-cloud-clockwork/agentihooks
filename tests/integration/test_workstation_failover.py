@@ -96,3 +96,54 @@ def test_recovery_budget_is_enforced() -> None:
     record["elapsed"] = record["lease_seconds"] + record["launch_seconds"] + 1
     with pytest.raises(EvidenceError, match="budget"):
         grade(record)
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("service", ["ledger", "bus", "herdr"])
+def test_service_rows_require_actual_receipts(service: str) -> None:
+    record = transcript()
+    row(record, f"service:{service}").update(status="passed", source="observed")
+    with pytest.raises(EvidenceError, match="service receipt"):
+        grade(record)
+
+
+def observed_contract() -> dict[str, Any]:
+    record = transcript()
+    row(record, "scheduler").update(
+        status="passed",
+        source="observed",
+        details={"holder": "vm", "dispatch_token": "current", "current_token": "current"},
+    )
+    record["isolation"] = {
+        "shared": ["redis", "nats", "cluster"],
+        "writable_mounts": [],
+        "workstation": "killed and disconnected",
+    }
+    record["seat_replies"] = [{"seat": seat, "receipt": seat, "probe": seat} for seat in ("master", "master-2")]
+    return record
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("fault", ["mount", "reachability", "seat", "drain", "death", "return"])
+def test_scenario_evidence_cannot_be_omitted_or_contradicted(fault: str) -> None:
+    record = observed_contract()
+    if fault == "mount":
+        record["isolation"]["writable_mounts"] = ["/workstation"]
+    elif fault == "reachability":
+        record["isolation"]["workstation"] = "reachable"
+    elif fault == "seat":
+        record["seat_replies"].pop()
+    else:
+        record["scenario"] = {"drain": "drain", "death": "scheduler-death", "return": "stale-return"}[fault]
+        if fault != "return":
+            record["isolation"]["workstation"] = "reachable"
+    with pytest.raises(EvidenceError):
+        grade(record)
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_complete_observed_contract_keeps_live_activation_unproven() -> None:
+    record = observed_contract()
+    assert grade(record)["accepted"] is False
+    with pytest.raises(EvidenceError, match="fixture.*live"):
+        grade(record, live=True)
