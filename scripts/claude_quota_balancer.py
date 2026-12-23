@@ -1122,12 +1122,14 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     if allowed:
         return args
     from scripts.swarm import default_models
-    from scripts.swarm.store import RedisStore, shared_client
+    from scripts.swarm.store import connect
 
     slug = environ.get("AGENTIHOOKS_SWARM", "")
-    redis = shared_client() if slug else None
-    config = RedisStore(redis).config(slug) if redis is not None else None
-    fallback = default_models.model(config, HARNESS)
+    try:
+        config = connect(environ).config(slug) if slug else None
+        fallback = default_models.model(config, HARNESS)
+    except Exception:
+        fallback = default_models.DEFAULTS[HARNESS]
     if not fallback or "fable" in fallback.lower():
         fallback = default_models.DEFAULTS[HARNESS]
     kept = list[str]()

@@ -310,10 +310,62 @@ def _slave_placement_refusal() -> bool:
     )
 
 
+def _fable_swarm_launch() -> bool:
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+    from unittest.mock import Mock, patch
+
+    from scripts import claude_quota_balancer as quota
+    from scripts.swarm import default_models, store
+
+    raw = {"slug": "probe", "repo": "/repo", "max_eng": "1", "max_ci": "1", "state": "open", "claude_model": "sonnet"}
+    client = Mock()
+    client.hgetall.return_value = raw
+    general = Mock()
+    general.hgetall.return_value = {}
+    fallback = default_models.DEFAULTS["claude"]
+    with TemporaryDirectory() as home:
+        environment = {"CLAUDE_CONFIG_DIR": home, "AGENTIHOOKS_SWARM": "probe"}
+        args = ["--model=fable", "--resume"]
+
+        def observes(expected: str) -> bool:
+            output = StringIO()
+            with redirect_stderr(output):
+                launched = quota.model_launch_args(args, "__fresh_fable_probe__", environment)
+            lines = output.getvalue().splitlines()
+            return (
+                launched == ["--resume", "--model", expected]
+                and len(lines) == 1
+                and "Fable" in lines[0]
+                and f"launching {expected}" in lines[0]
+            )
+
+        with (
+            patch("hooks._redis.get_redis", return_value=general),
+            patch.object(store, "redis_client", return_value=client) as reader,
+            patch.object(quota, "cached_observations", return_value=[]),
+        ):
+            if not observes("sonnet"):
+                return False
+            client.hgetall.return_value = {}
+            if not observes(fallback):
+                return False
+            reader.side_effect = RuntimeError("store unavailable")
+            if not observes(fallback):
+                return False
+            with patch.object(quota, "model_eligibility", return_value=(True, "")):
+                output = StringIO()
+                with redirect_stderr(output):
+                    launched = quota.model_launch_args(args, "__fresh_fable_probe__", environment)
+                return launched == args and not output.getvalue()
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
+    "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,

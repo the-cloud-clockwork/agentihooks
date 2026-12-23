@@ -34,6 +34,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
     monkeypatch.setattr(RedisStore, "config", lambda self, slug: SimpleNamespace(claude_model="sonnet"))
     monkeypatch.setattr("hooks._redis.get_redis", lambda: SimpleNamespace())
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda env: SimpleNamespace())
     monkeypatch.setattr(default_models, "model", lambda config, harness: "sonnet")
     monkeypatch.setattr(account_slots, "execute", lambda harness, found, env, invoke, **kw: invoke(dict(env)))
     monkeypatch.setattr(native_login, "check", lambda *args: {})
@@ -276,3 +277,90 @@ def test_unnamed_subagents_keep_parent_model_inheritance(
 
     monkeypatch.setattr(quota, "cached_observations", unread)
     assert model_tool_rewrite({"tool_name": tool, "tool_input": {"prompt": "work"}}, env) is None
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [("separate", "sonnet"), ("unavailable", "opus"), ("missing", "opus"), ("no-answer", "opus"), ("fable", "opus")],
+)
+def test_swarm_fallback_survives_separate_and_unavailable_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], settings: str, expected: str
+) -> None:
+    import fakeredis
+    from redis.exceptions import ConnectionError
+
+    from scripts.swarm import store
+
+    general = fakeredis.FakeRedis(decode_responses=True)
+    swarm = fakeredis.FakeRedis(decode_responses=True)
+    environment = {"CLAUDE_CONFIG_DIR": str(tmp_path), "AGENTIHOOKS_SWARM": "fixture"}
+    result = quota.ProbeResult(
+        "fixture",
+        "allowed",
+        "NORMAL",
+        80,
+        quota.QuotaWindow(),
+        quota.QuotaWindow(),
+        quota.QuotaWindow(100, int(time.time() + 3600)),
+    )
+    monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
+    monkeypatch.setattr("hooks._redis.get_redis", lambda: general)
+    monkeypatch.setattr(store, "redis_client", lambda env: swarm)
+    swarm.hset(
+        RedisStore(swarm).key("fixture", "config"),
+        mapping={
+            "slug": "fixture",
+            "repo": "/repo",
+            "max_eng": "1",
+            "max_ci": "1",
+            "state": "open",
+            "claude_model": "fable" if settings == "fable" else "sonnet",
+        },
+    )
+    if settings == "unavailable":
+
+        def unavailable(*args: Any) -> Any:
+            raise ConnectionError("store unavailable")
+
+        monkeypatch.setattr(store, "redis_client", unavailable)
+        monkeypatch.setattr("hooks._redis.get_redis", unavailable)
+    elif settings == "missing":
+        swarm.flushall()
+    elif settings == "no-answer":
+        monkeypatch.setattr(RedisStore, "config", lambda self, slug: None)
+    assert quota.model_launch_args(["--model=fable", "--resume"], "fixture", environment) == [
+        "--resume",
+        "--model",
+        expected,
+    ]
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert "Fable" in lines[0] and f"launching {expected}" in lines[0]
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+def test_eligible_fable_never_needs_swarm_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.swarm import store
+
+    result = quota.ProbeResult(
+        "fixture",
+        "allowed",
+        "NORMAL",
+        80,
+        quota.QuotaWindow(),
+        quota.QuotaWindow(20, int(time.time() + 3600)),
+        quota.QuotaWindow(20, int(time.time() + 3600)),
+    )
+    monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
+
+    def unavailable(*args: Any) -> Any:
+        raise AssertionError("eligible launch read settings")
+
+    monkeypatch.setattr(store, "redis_client", unavailable)
+    monkeypatch.setattr("hooks._redis.get_redis", unavailable)
+    args = ["--model", "fable", "--resume"]
+    assert (
+        quota.model_launch_args(args, "fixture", {"CLAUDE_CONFIG_DIR": str(tmp_path), "AGENTIHOOKS_SWARM": "fixture"})
+        is args
+    )
