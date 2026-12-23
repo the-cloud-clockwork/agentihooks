@@ -24,7 +24,7 @@ from hooks import config
 from scripts import gates
 from scripts.swarm_ledger import api_service, ledger_server, run, storage, warm_writer
 from scripts.swarm_ledger.api import resources
-from scripts.swarm_ledger.repository import postgres
+from scripts.swarm_ledger.repository import host_entries, postgres, sqlite
 from scripts.tick.adapters import database_ledger, writer_client
 
 CONTENT = {"title": "Warm", "overview": "o", "phases": [{"title": "One", "description": "d"}]}
@@ -516,6 +516,23 @@ def test_a_client_that_never_finishes_sending_cannot_hold_the_writer_open(
         stopped.set()
         served.join(10.0)
         assert not served.is_alive()
+
+
+@pytest.mark.feature("ledger-writer-copy-behind-reply")
+def test_a_serving_writer_saves_host_copies_behind_its_replies_until_it_ends(
+    memory_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(warm_writer, "revision", same_revision)
+    copies = host_entries.Copies(memory_path / "entries", "database")
+    monkeypatch.setattr(sqlite.SQLiteLedgerRepository, "copies", copies)
+    where, stopped = memory_path / "w.sock", threading.Event()
+    served = serving(where, stopped)
+    assert raw(where, b"") == b""
+    assert copies.worker is not None
+    stopped.set()
+    served.join(9.0)
+    assert not served.is_alive()
+    assert copies.worker is None
 
 
 @pytest.mark.feature("ledger-warm-writer")

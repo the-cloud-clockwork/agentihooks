@@ -272,6 +272,27 @@ def test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greet
     bus.close()
 
 
+@pytest.mark.feature("state-store-starts-tls-at-once")
+@pytest.mark.parametrize("tls_url", ["handshake first", "greets first"], indirect=True)
+def test_the_state_store_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    from scripts.events import nats, state
+    from scripts.events.config import BusConfig
+
+    stock = "greets first" in request.node.callspec.id
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    provisioned = nats.open_bus(BusConfig(backend="nats", url=tls_url, tls_first=not stock))
+    opened, tried = nats.open_bus, list[bool]()
+    monkeypatch.setattr(nats, "open_bus", lambda config: tried.append(config.tls_first) or opened(config))
+    for _ in range(2):
+        state._root.cache_clear()
+        state._root(BusConfig(backend="nats", url=tls_url, provision=False)).close()
+    state._root.cache_clear()
+    provisioned.close()
+    assert tried == ([True, False, False] if stock else [True, True])
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
