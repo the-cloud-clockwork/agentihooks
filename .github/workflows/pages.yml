@@ -2,13 +2,7 @@ name: Deploy GitHub Pages
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "index.md"
-      - "_config.yml"
-      - "assets/**"
-      - ".github/workflows/pages.yml"
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +20,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch dev
+        run: git fetch origin dev:refs/remotes/origin/dev
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Render the dev log page
+        run: python3 -m scripts.dev_changelog --repository "$GITHUB_REPOSITORY" --out docs/devlog.md
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
