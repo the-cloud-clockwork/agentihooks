@@ -5309,6 +5309,7 @@ def cmd_claude(extra_args: list[str]) -> None:
     from scripts.master_claude_login import _token_lock
     from scripts.quick.recipe import execute_native as _exec
     from scripts.routing import launch_preference
+    from scripts.routing.bare import launch_claude as _bare
 
     extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
@@ -5346,9 +5347,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
-            os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
-            cmd = _claude_command(claude_bin, model_launch_args(extra_args, "unrouted", os.environ))
-            execute("claude", "unrouted", os.environ, lambda env: _exec("claude", cmd, env, execvpe=os.execvpe))
+            _bare(claude_bin, extra_args, os.environ)
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
