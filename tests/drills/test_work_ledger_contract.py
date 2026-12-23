@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -123,50 +122,46 @@ def test_snapshot_joins_only_matching_task_claims_and_preserves_every_source(pro
 
 @pytest.mark.feature("drill-work-ledger")
 @pytest.mark.parametrize("url", ["nats://read-only", ""])
-@pytest.mark.parametrize("failure", [None, "ping", "snapshot"])
+@pytest.mark.parametrize("failure", [None, "connect", "snapshot"])
 def test_live_capture_uses_configured_clients_and_closes_them_on_failures(url: str, failure: str | None) -> None:
     config = SimpleNamespace(url=url, credentials=None)
     js = object()
     nc = SimpleNamespace(jetstream=Mock(return_value=js), close=AsyncMock())
-    client = SimpleNamespace(ping=Mock(), close=Mock())
-    snapshot = AsyncMock(return_value={"observed": True})
-    if failure == "ping":
-        client.ping.side_effect = RuntimeError("ping failed")
+    client = SimpleNamespace(ping=Mock(side_effect=AssertionError("own ping")), close=Mock())
+    observed = AsyncMock(return_value={"observed": True})
+    connect = AsyncMock(return_value=nc)
+    if failure == "connect":
+        connect.side_effect = RuntimeError("connect failed")
     if failure == "snapshot":
-        snapshot.side_effect = RuntimeError("snapshot failed")
-
-    def redis_url(environment: Any) -> str:
-        if environment is not os.environ:
-            raise AssertionError("environment reference changed")
-        return "redis://localhost/9"
-
+        observed.side_effect = RuntimeError("snapshot failed")
     with (
-        patch("redis.Redis.from_url", return_value=client) as redis_factory,
+        patch("redis.Redis.from_url", side_effect=AssertionError("own Redis construction")),
         patch.object(work_ledger.importlib, "import_module") as load,
         patch.object(work_ledger.BusConfig, "from_environ", return_value=config),
-        patch.object(work_ledger.store, "redis_url", side_effect=redis_url),
-        patch.object(work_ledger.nats, "connect", new=AsyncMock(return_value=nc)) as connect,
+        patch.object(work_ledger.store, "redis_client", return_value=client) as opening,
+        patch.object(work_ledger.nats, "connect", new=connect),
         patch.object(work_ledger.nats_bus, "auth_options", return_value={}) as auth,
         patch.object(work_ledger.nats_bus, "connect_options", return_value={"name": "observer"}) as options,
-        patch.object(work_ledger, "snapshot", new=snapshot),
+        patch.object(work_ledger, "snapshot", new=observed),
     ):
         if failure is None:
             assert asyncio.run(work_ledger.capture_live(["drill"])) == {"observed": True}
         else:
-            with pytest.raises(RuntimeError, match=f"^{failure} failed$"):
+            with pytest.raises(RuntimeError, match=f"{failure} failed"):
                 asyncio.run(work_ledger.capture_live(["drill"]))
     load.assert_called_once_with("hooks.config")
-    redis_factory.assert_called_once_with("redis://localhost/9", decode_responses=True)
+    opening.assert_called_once_with()
     connect.assert_awaited_once_with(url or nats_bus.DEFAULT_URL, name="observer")
     auth.assert_called_once_with(None)
     options.assert_called_once_with(config)
-    nc.close.assert_awaited_once_with()
-    client.close.assert_called_once_with()
-    client.ping.assert_called_once_with()
-    if failure != "ping":
-        snapshot.assert_awaited_once_with(js, client, swarms=["drill"])
+    client.close.assert_not_called()
+    client.ping.assert_not_called()
+    if failure == "connect":
+        nc.close.assert_not_awaited()
+        observed.assert_not_awaited()
     else:
-        snapshot.assert_not_awaited()
+        nc.close.assert_awaited_once_with()
+        observed.assert_awaited_once_with(js, client, swarms=["drill"])
 
 
 @pytest.mark.feature("drill-work-ledger")
