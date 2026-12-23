@@ -1,0 +1,19 @@
+{
+  "id": "quota-refresh-answered-on-its-wake",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-quota-refresh-arrow",
+  "behaviour": "A quota refresh queued from the ledger page is answered on its wake and not at the next controller pass. Every controller replica, leading or standing by, listens for it beside the passes, and so does the quota prober. The answer needs no controller lease, only the claim of its own request, so one request runs once; every other command still needs the lease. The prober ends once its checkout moved, so its service starts it on the new code.",
+  "seam": "scripts.swarm.commands.answer, scripts.swarm.commands.claim, scripts.swarm.quota_refresh.listen and scripts.swarm.quota_refresh.run",
+  "tests": [
+    "tests/swarm/test_quota_refresh.py::test_a_request_is_answered_while_another_host_holds_the_lease",
+    "tests/swarm/test_quota_refresh.py::test_a_request_is_run_once_whoever_else_reads_the_queue",
+    "tests/swarm/test_quota_refresh.py::test_a_refresh_that_raises_fails_its_request_and_the_next_one_still_runs",
+    "tests/swarm/test_quota_refresh.py::test_every_other_command_still_needs_the_lease",
+    "tests/swarm/test_quota_refresh.py::test_a_claim_that_meets_an_unrelated_write_still_takes_its_row",
+    "tests/swarm/test_quota_refresh.py::test_the_prober_ends_once_its_checkout_moved_and_not_before",
+    "tests/swarm/test_controller_quota_listener.py::test_a_press_is_answered_by_the_wait_it_ends_while_another_host_leads",
+    "tests/swarm/test_controller_quota_listener.py::test_the_listener_subscribes_again_after_a_failure",
+    "tests/swarm/test_controller_quota_listener.py::test_a_stopped_listener_does_not_subscribe_again",
+    "tests/swarm/test_controller_quota_listener.py::test_a_controller_listens_before_it_stands_by"
+  ]
+}
