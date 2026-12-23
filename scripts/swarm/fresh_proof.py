@@ -185,14 +185,12 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
 def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
     from tempfile import TemporaryDirectory
 
-    import yaml
-
-    from scripts import ci_load_ratio
+    from scripts import ci_load_ratio, ci_wiring
     from tests.ledger_load import median, shard
 
     load: Any = shard
     aggregate: Any = median
-    steps = yaml.safe_load((source / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]["grade"]["steps"]
+    steps = ci_wiring.load(source)["hierarchy-cpu.yml"]["jobs"]["grade"]["steps"]
     wired = any(
         "tests.ledger_load.median --pairs load-evidence/load-pair-{1,2,3,4,5}" in step.get("run", "")
         and step.get("if") == "${{ !cancelled() }}"
