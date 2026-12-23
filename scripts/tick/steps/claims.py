@@ -176,17 +176,19 @@ def claim_view(
         if t.get("state") == "open" and tick.readiness.ready(t, rows, doc, graph, fix, admitted_queue=queue, slug=slug)
     ]
     candidate_set = set(candidates)
+    open_ids = {task_id for task_id, t in rows.items() if t.get("state") == "open"}
     claimed = store.claimed(slug, candidates)
     released, applied = tick.release_wait.checker(config), tick.apply_wait.checker(config, rows)
     unshared = tick.fleet_red.checker(tick.fleet_red.saved_reader(store, slug))
     lab = tick.claim_hold.lab_reason(store, slug, fix)
 
     def is_claimed(task_id: str) -> bool:
-        """Every candidate's claim came from the one store round trip above; a task the cheap checks already hold
-        back was never asked for, so its claim is read fresh, on demand, here instead."""
+        """Every candidate's claim came from the one store round trip above; an open task the cheap checks already
+        hold back was never asked for, so its claim is read fresh, on demand, here instead. A task that is not even
+        open can never hold a claim worth offering around, so it is never asked about at all."""
         if task_id in awaiting or task_id in claimed:
             return True
-        return task_id not in candidate_set and store.claimant(slug, task_id) is not None
+        return task_id in open_ids and task_id not in candidate_set and store.claimant(slug, task_id) is not None
 
     view = tick.readiness.Snapshot(
         slug,
