@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from hooks.context import swarm_heartbeat
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
@@ -117,6 +118,68 @@ def test_the_stop_line_names_the_error_and_duration_of_a_failed_store_check(rig:
     assert action == f"stop sent for {admitted['name']} because {line}; held until its exit"
     [stop] = stops(bus)
     assert stop.data["reason"] == line
+
+
+def launched_with(rig: SimpleNamespace, bus: Any, *failed: str) -> dict[str, str]:
+    """The session environment of an agent whose join report misses ``failed``."""
+    admitted = rig.admitter.admit(SLUG, ask())
+    spawned(bus, admitted)
+    [agent] = rig.store.agents(SLUG)
+    passed = dict.fromkeys((*join_report.REQUIRED, *join_report.OPTIONAL), True)
+    join_report.start(rig.store.redis, SLUG, agent, "session", {**passed, **dict.fromkeys(failed, False)}, {}, SKEWED)
+    return {"AGENTIHOOKS_SWARM": SLUG, "AGENTIHOOKS_AGENT_NAME": agent.name}
+
+
+def prompted(rig: SimpleNamespace, environ: dict[str, str], at: int) -> None:
+    swarm_heartbeat.beat("working", environ, rig.store.redis, at)
+    swarm_heartbeat.heard("work your task", environ, rig.store.redis, at)
+
+
+@pytest.mark.feature("hub-launch-check-spares-working-agent")
+def test_a_working_agent_whose_store_checks_failed_is_reported_and_keeps_running(
+    rig: SimpleNamespace, bus: Any
+) -> None:
+    environ = launched_with(rig, bus, "redis_release", "redis_status", "brain")
+    name = environ["AGENTIHOOKS_AGENT_NAME"]
+    prompted(rig, environ, 801_000)
+    swarm_heartbeat.beat("working", environ, rig.store.redis, 859_800)
+    checks = checker(rig, bus)
+    assert checks.check(SLUG, 800_000) == []
+
+    [action] = checks.check(SLUG, 860_000)
+
+    assert action == (
+        f"{name} failed its launch check on hive_redis_release, hive_redis_status, hive_brain; "
+        "reported only while working"
+    )
+    assert stops(bus) == []
+    assert [agent.name for agent in rig.store.agents(SLUG)] == [name]
+    assert rig.store.claimant(SLUG, "t1") == name
+    assert launch_check.pending(rig.store, SLUG) == {}
+    report = launch_check.report(rig.store, SLUG, "t1")
+    assert (report["state"], report["held"]) == ("failed", True)
+
+
+@pytest.mark.feature("hub-launch-check-spares-working-agent")
+@pytest.mark.parametrize(
+    ("failed", "tool_call"),
+    [(("redis_status",), None), (("redis_status", "profile"), 859_800), (("ledger_join",), 859_800)],
+    ids=["first-prompt-only", "profile-failed-too", "ledger-failed"],
+)
+def test_a_dead_start_or_another_failed_check_still_stops_the_agent(
+    rig: SimpleNamespace, bus: Any, failed: tuple[str, ...], tool_call: int | None
+) -> None:
+    environ = launched_with(rig, bus, *failed)
+    prompted(rig, environ, 801_000)
+    if tool_call is not None:
+        swarm_heartbeat.beat("working", environ, rig.store.redis, tool_call)
+    checks = checker(rig, bus)
+    assert checks.check(SLUG, 800_000) == []
+
+    [action] = checks.check(SLUG, 860_000)
+
+    assert action.startswith(f"stop sent for {environ['AGENTIHOOKS_AGENT_NAME']} because its launch check failed on")
+    assert len(stops(bus)) == 1
 
 
 @pytest.mark.feature("events-launch-check-timing")

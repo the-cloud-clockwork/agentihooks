@@ -1,0 +1,11 @@
+{
+  "id": "hub-launch-check-spares-working-agent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-check-keeps-error",
+  "behaviour": "The hub keeps an agent that already works when only store checks, or report only checks beside them, failed its launch check: it records the failed report as held, forgets the check and sends no stop. It reads the working heartbeat by the rule the tick uses. An agent whose session has only its first prompt and no tool call after it, or that failed any other check, is still stopped.",
+  "seam": "LaunchChecks._judge on idle.working and idle.past_first_prompt, with observe._failed_launch on the same idle.working",
+  "tests": [
+    "tests/hub/test_launch_checks.py::test_a_working_agent_whose_store_checks_failed_is_reported_and_keeps_running",
+    "tests/hub/test_launch_checks.py::test_a_dead_start_or_another_failed_check_still_stops_the_agent"
+  ]
+}
