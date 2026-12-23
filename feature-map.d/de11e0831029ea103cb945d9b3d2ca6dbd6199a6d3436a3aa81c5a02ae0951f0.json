@@ -1,6 +1,7 @@
 {
   "id": "inbox-outbox-nats-stall",
   "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-nats-send-queue",
   "behaviour": "A message sent while NATS stops answering is kept in the local outbox and arrives once, in the order it was sent, when NATS answers again: when the names are read, when the store is written, when the write landed and its answer was lost, and when the pool hands it on. This holds with the swarm's keys in Redis and in NATS, for agentihooks msg and for the reply tool of the inbox channel. A long stall never sets a queued message aside.",
   "seam": "scripts.inbox.cli.main send, scripts.inbox.channel.answer and scripts.inbox.outbox.flush on a real nats-server that is stopped and continued",
   "tests": [
