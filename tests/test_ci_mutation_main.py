@@ -101,6 +101,56 @@ def test_cli_defaults_and_success(tmp_path, monkeypatch):
     assert main() == 0
 
 
+def graded(status: str) -> dict[str, object]:
+    return {"files": [{"failures": [{"status": status}]}], "not_mutated": [], "failed": True}
+
+
+@pytest.mark.feature("mutation-run-over-named-paths")
+@pytest.mark.parametrize(
+    ("report", "named", "code"),
+    [
+        (graded("survived"), True, 0),
+        (graded("no tests"), True, 0),
+        (graded("timeout"), True, 1),
+        ({"files": [], "not_mutated": [{"path": "hooks/a.py", "reason": "over budget"}], "failed": True}, True, 1),
+        (graded("survived"), False, 1),
+    ],
+)
+def test_a_named_run_fails_only_when_it_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: dict[str, object], named: bool, code: int
+) -> None:
+    targets: list[dict[str, set[int]]] = []
+
+    def gate(root: Path, changes: dict[str, set[int]], *rest: object) -> dict[str, object]:
+        targets.append(changes)
+        return report
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["gate", *(["--paths", "hooks.a", "hooks.b"] if named else [])])
+    monkeypatch.setattr("scripts.ci_mutation.__main__.discover_changes", lambda *_: {"hooks/changed.py": {7}})
+    monkeypatch.setattr(
+        "scripts.ci_mutation.__main__.named_files", lambda root, names: {name: {1} for name in names}, raising=False
+    )
+    monkeypatch.setattr("scripts.ci_mutation.__main__.branch_tests", lambda *_: ())
+    monkeypatch.setattr("scripts.ci_mutation.__main__.run_gate", gate)
+    assert main() == code
+    assert targets == [{"hooks.a": {1}, "hooks.b": {1}} if named else {"hooks/changed.py": {7}}]
+
+
+@pytest.mark.feature("mutation-run-over-named-paths")
+def test_an_unknown_name_ends_the_command_before_any_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["gate", "--paths", "hooks/missing.py"])
+    monkeypatch.setattr("scripts.ci_mutation.__main__.run_gate", lambda *_: pytest.fail("mutated"))
+    with pytest.raises(SystemExit) as refused:
+        main()
+    assert refused.value.code == 2
+    assert "hooks/missing.py names no Python file the mutation gate covers" in capsys.readouterr().err
+
+
 def test_cli_names_every_failing_clean_baseline_test_in_the_job_summary(tmp_path, monkeypatch):
     summary = tmp_path / "summary.md"
     summary.write_text("earlier\n")

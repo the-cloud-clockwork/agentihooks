@@ -29,7 +29,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    assert set(inputs["proof"]["options"]) - {"mutation", "type-gate"} == set(workflow["jobs"]) - {
+    assert set(inputs["proof"]["options"]) - {"type-gate"} == set(workflow["jobs"]) - {
         "branch-type-gate",
         "tests-plan",
         "tests-leg",
@@ -47,6 +47,56 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     required = ci_gate_queue.normalize({"test.yml": required})["test.yml"]
     assert required["jobs"]["gate-required"]["name"] == "Gate — Required"
     assert "proof" not in required[True]["workflow_dispatch"]["inputs"]
+
+
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+def test_every_listed_proof_choice_has_a_job() -> None:
+    workflow = _workflow()
+    conditions = [job["if"] for job in workflow["jobs"].values()]
+    options = workflow[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
+    assert [option for option in options if not any(f"inputs.proof == '{option}'" in held for held in conditions)] == []
+
+
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+@pytest.mark.parametrize(
+    ("paths", "arguments"),
+    [
+        ("hooks.config scripts/ci_mutation", "--base dev --budget 1080 --paths hooks.config scripts/ci_mutation"),
+        ("", "--base dev --budget 1080"),
+        ("$(touch planted) *", "--base dev --budget 1080 --paths $(touch planted) *"),
+    ],
+)
+def test_the_mutation_proof_mutates_the_named_paths_and_keeps_its_report(
+    tmp_path: Path, paths: str, arguments: str
+) -> None:
+    job = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["mutation"]
+    assert job["if"] == "inputs.proof == 'mutation'"
+    for name, value in (("base", "base"), ("paths", "tests"), ("browser", "browser")):
+        assert f'"{name}": ${{{{ toJSON(inputs.{value}) }}}}' in job["with"]["command"]
+    steps = composite(job)["runs"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Mutate the named paths or the changed lines")
+    assert run["env"] == {
+        "MUTATION_BASE": "${{ fromJSON(inputs.context).base }}",
+        "MUTATION_PATHS": "${{ fromJSON(inputs.context).paths }}",
+    }
+    (tmp_path / "python").write_text('#!/usr/bin/env bash\necho "$*"\n')
+    (tmp_path / "python").chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", run["run"]],
+        cwd=tmp_path,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "MUTATION_BASE": "dev", "MUTATION_PATHS": paths},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"-m scripts.ci_mutation {arguments}"
+    assert not (tmp_path / "planted").exists()
+    upload = steps[-1]
+    assert upload["if"] == "always()"
+    assert upload["with"]["name"] == "mutation-survivors"
+    assert ".mutation-gate/report.json" in upload["with"]["path"].splitlines()
+    assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
 
 
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
@@ -502,7 +552,6 @@ def test_selected_paths_accept_a_test_node_of_an_existing_file(tmp_path):
 def test_proofs_reuse_selected_mutation_and_smoke_execution():
     workflow = _workflow()
     jobs = workflow["jobs"]
-    assert "mutation" not in jobs
     for proof, reusable in (
         ("semgrep", "semgrep"),
         ("worker-image", "swarm-node-smoke"),

@@ -39,6 +39,7 @@ MOVED = {
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
+    ("proofs.yml", "mutation"): BATCH,
     ("proofs.yml", "mutation-stats"): BATCH,
     ("test.yml", "docs"): QUEUED,
     ("access-audit.yml", "audit"): LIGHT,

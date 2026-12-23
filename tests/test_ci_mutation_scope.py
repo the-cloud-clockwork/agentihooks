@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,54 @@ from scripts.ci_mutation.scope import changed_lines, select_tests
 def test_hunks_include_only_added_and_changed_head_lines():
     diff = "@@ -3,2 +3,3 @@\n-old\n+new\n+extra\n@@ -12 +13 @@\n-old\n+new\n@@ -20,2 +21,0 @@\n-deleted\n"
     assert changed_lines(diff) == {3, 4, 5, 13}
+
+
+@pytest.fixture
+def named_tree(tmp_path: Path) -> Path:
+    files = {
+        "hooks/context/sample.py": "a = 1\nb = 2\n",
+        "hooks/context/other.py": "c = 3\n",
+        "hooks/contextual.py": "d = 4\n",
+        "hooks/notes.md": "text\n",
+        "tests/test_sample.py": "pass\n",
+        "outside.py": "e = 5\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+@pytest.mark.feature("mutation-run-over-named-paths")
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["hooks/context/sample.py"], {"hooks/context/sample.py": {1, 2}}),
+        (["hooks.context.sample"], {"hooks/context/sample.py": {1, 2}}),
+        (["hooks/context/"], {"hooks/context/sample.py": {1, 2}, "hooks/context/other.py": {1}}),
+        (["hooks.context"], {"hooks/context/sample.py": {1, 2}, "hooks/context/other.py": {1}}),
+        (["hooks/contextual.py", "hooks.contextual"], {"hooks/contextual.py": {1}}),
+    ],
+)
+def test_a_named_file_directory_or_module_selects_every_line(
+    named_tree: Path, names: list[str], expected: dict[str, set[int]]
+) -> None:
+    from scripts.ci_mutation.scope import named_files
+
+    assert named_files(named_tree, names) == expected
+
+
+@pytest.mark.feature("mutation-run-over-named-paths")
+@pytest.mark.parametrize(
+    "name", ["hooks/missing.py", "hooks/notes.md", "outside.py", "tests/test_sample.py", "hooks/../outside.py", ""]
+)
+def test_a_name_outside_the_mutated_code_is_refused(named_tree: Path, name: str) -> None:
+    from scripts.ci_mutation.scope import named_files
+
+    with pytest.raises(ValueError, match="names no Python file the mutation gate covers"):
+        named_files(named_tree, ["hooks/contextual.py", name])
 
 
 @pytest.mark.parametrize(
