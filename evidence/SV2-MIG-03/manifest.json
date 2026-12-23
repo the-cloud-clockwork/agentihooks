@@ -14,9 +14,9 @@
     "fixtures/sv2_mig03/laptop-copy-a/s-shared.jsonl": "b9e0df8c6a531eb3caeb3799737baeb7bab970227341f2fdc44ad3cfdff30614",
     "fixtures/sv2_mig03/laptop-copy-b/s-conflict.jsonl": "7f94c59e066492ceba295d788ff1d275b70f68f905b249780f2b4712de75aba1",
     "fixtures/sv2_mig03/laptop-copy-b/s-shared.jsonl": "b9e0df8c6a531eb3caeb3799737baeb7bab970227341f2fdc44ad3cfdff30614",
-    "sv2_mig03_cases.py": "07d38af2f65fb46239a89f0a344bb3b5a994b623ce893c75002671d3ba5d8ce9"
+    "sv2_mig03_cases.py": "f5091a114e8b05f79dd23a0c3d644af9584e03eed0fbafd18aad051da6208cdc"
   },
   "mocked": true,
   "package": "SV2-MIG-03",
-  "tested_commit": "183df0a5c83bea32738c405593f56df726f81755"
+  "tested_commit": "80f42964aeae3390624e69aa13fb59e13858db37"
 }

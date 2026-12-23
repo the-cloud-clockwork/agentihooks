@@ -18,8 +18,8 @@ source audit and imported once from its highest class: `full_raw`, then `preview
 | Raw bytes that do not match their recorded digest | that copy is quarantined as `refused_source` |
 | A catalog event already held at a backfill event identity with other content | the session is quarantined as `event_identity_conflict`; the held event is unchanged |
 
-A raw session uses the importer's generation, `import:<raw sha256>`, so a session `hooks.memory.importer` already
-committed replays with no second copy. Preview and vector sessions use `legacy:<digest>`. Records keep their original
+A raw session uses the generation `import:<raw sha256>`, so a session already committed under that generation
+replays with no second copy. Preview and vector sessions use `legacy:<digest>`. Records keep their original
 timestamps as `source_time`, and a blank legacy timestamp is stored as absent; a project comes only from an absolute
 alias, and events without one count as unknown attribution apart from verified alias events.
 

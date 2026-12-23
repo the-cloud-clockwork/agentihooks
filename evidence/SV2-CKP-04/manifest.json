@@ -1,5 +1,5 @@
 {
-  "tested_commit": "5797ec3e120d24715f1d5226061adbeb7b39aad3",
+  "tested_commit": "80f42964aeae3390624e69aa13fb59e13858db37",
   "proofs_run": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51369051241",
   "evidence_class": "mocked: a local durable directory backend behind a granted artifact store, fixture launch registrations and a backend wrapper that loses acknowledgements; no object store, worker Pod or harness was used",
   "inputs": {

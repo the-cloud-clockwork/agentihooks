@@ -1,12 +1,7 @@
 {
   "case": "A",
   "duplicate_events_total": 2,
-  "earlier_importer": {
-    "outcomes": [
-      "committed"
-    ],
-    "state": "completed"
-  },
+  "earlier_import": "committed",
   "events": [
     [
       "engineering:claude:desktop:s-shared",

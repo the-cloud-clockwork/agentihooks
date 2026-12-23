@@ -25,7 +25,7 @@ REPLACEMENTS = {
     "get_plan": "agentihooks plan read",
     "/sessions": "session_list",
     "mcp_tool_grant": "hooks.mcp.sessions",
-    "postgres_history": "hooks.memory.importer",
+    "postgres_history": "hooks.memory.legacy_backfill",
 }
 RETIRED = {
     "dispatcher": (
