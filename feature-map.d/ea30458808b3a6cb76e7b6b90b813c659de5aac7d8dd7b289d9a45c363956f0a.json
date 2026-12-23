@@ -1,0 +1,10 @@
+{
+  "id": "ledger-quota-panel-accounts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-views-regression",
+  "behaviour": "The ledger Swarm tab Quota panel lists every account the live capacity decision holds, with its state, routing, sessions, cap and window figures, from the hive-reported capacity rows alone: a published status built where the process has no account token and no local quota cache still carries them all, under balance's own account spelling.",
+  "seam": "scripts.swarm.status.status_report over scripts.swarm.quota_view.legacy_page and scripts.swarm.capacity.read",
+  "tests": [
+    "tests/swarm/test_status_rows.py::test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache"
+  ]
+}

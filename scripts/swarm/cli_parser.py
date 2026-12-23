@@ -154,7 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
         resolve_cmd.add_argument(flag, default="")
     resolve_cmd.add_argument("--command", dest="ran", default="")
     done = sub.add_parser("done")
-    done.add_argument("--pr", default="")
+    landing = done.add_mutually_exclusive_group()
+    landing.add_argument("--pr", default="")
+    landing.add_argument("--commit", default="", help="GitHub link of the commit on dev that landed the task directly")
     for key in ledger_kinds.PROOF_KEYS:
         done.add_argument("--" + key.replace("_", "-"), dest=f"proof_{key}", default="")
     block = sub.add_parser("block")

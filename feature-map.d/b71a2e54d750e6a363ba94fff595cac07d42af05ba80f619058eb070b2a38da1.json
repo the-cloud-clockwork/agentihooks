@@ -1,0 +1,10 @@
+{
+  "id": "swarm-findings-bar-removed",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-findings-off-front-page",
+  "behaviour": "The Swarm tab renders no finding count, no kind, no stale claim, no lane number and no ledger row while findings are open; agentihooks swarm status still prints the counts per kind.",
+  "seam": "scripts/swarm_ledger/static/js/swarm.js renderSwarm and the shell.html swarm control bar",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_layout.py::test_swarm_tab_renders_no_finding_count_kind_or_ledger_row_while_findings_are_open"
+  ]
+}

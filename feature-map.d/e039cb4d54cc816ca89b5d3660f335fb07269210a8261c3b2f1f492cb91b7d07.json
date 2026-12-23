@@ -2,7 +2,7 @@
   "id": "fleet-master-login-reservation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "Kubernetes worker capacity and approval close every master slot account at seventy percent week left with or without live masters, fall through to another account, and preserve master lane room.",
+  "behaviour": "Fleet worker routes and capacity follow the live master account reservation at seventy percent weekly quota left, keeping the wider declared-login hold when live seats cannot be read. Masters retain their own route.",
   "seam": "FleetAccounts and AccountRoute.seats",
   "rules": [
     "fleet-accounts-without-slot-gate"

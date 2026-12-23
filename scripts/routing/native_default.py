@@ -127,7 +127,7 @@ def prepare(agent: str, environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import RoutingError
+    from scripts.claude_quota_balancer import RoutingError, model_launch_args
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report  # pyright: ignore[reportPrivateUsage]
 
@@ -144,5 +144,7 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         "default",
         child,
-        lambda env: execute_native("claude", _claude_command(binary, args), env, execvpe=os.execvpe),
+        lambda env: execute_native(
+            "claude", _claude_command(binary, model_launch_args(args, "default", env)), env, execvpe=os.execvpe
+        ),
     )

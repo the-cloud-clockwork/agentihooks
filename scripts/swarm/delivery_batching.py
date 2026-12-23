@@ -180,8 +180,6 @@ def admission(
             )
         evidence["oversize"] = decision
     if not rows:
-        if size < config.DELIVERY_MIN_FILES:
-            raise SwarmError("small delivery needs checked sibling evidence or an evidenced outage")
         return evidence
     if any(row.get("batching_unknown") or not delivery_relations.complete(row) for row in rows):
         raise SwarmError("sibling evidence is incomplete; missing identity cannot establish isolation")

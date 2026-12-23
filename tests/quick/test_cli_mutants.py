@@ -26,6 +26,7 @@ def test_parser_declares_every_subcommand_with_its_exact_help_and_options() -> N
         "send": "Post a message to another seat through the room",
         "room": "Print the room messages sent to this seat since it last read",
         "tick": "Run one quick tick over every live quick swarm",
+        "review": "Run one task completion round now and post what is not finished",
         "stop": "Stop this session's quick swarm, keeping its seat folders",
     }
     assert set(sub.choices) == set(help_text)

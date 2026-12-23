@@ -116,9 +116,13 @@ stays held from claims until it turns planned or skipped:
    Mark every fix as a fix: an unmarked fix skips the new session proof,
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-   add`. The check is a registered fresh session check: `delivery-week-median`,
-   `feature-restriction`, `fresh-receipt-rule` or `hold-expiry-verdict`. A
-   feature takes `--change feature`, a diagnostic `--change diagnostic`.
+   add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
+   `delivery-week-median`,
+   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
+   `hive-rollout-start-probe`, `hold-expiry-verdict`, `how-we-work-open`, `ledger-life-leftovers`,
+   `quota-pass-recovery`, `quota-refresh-answer`,
+   `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route` or `load-shard-median-ratio`. A feature takes
+   `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind ops --description "<scope>" --must "<what must be true>" --check "<how it is checked>" --judge "<who judges>"`.

@@ -46,6 +46,13 @@ TESTS_GROUPS = tuple(
     + LANE.replace("hosted-lane", "promotion-dev")
     + " || format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}",
 )
+GATE_CONCURRENCY = {
+    "group": "${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' && 'promotion-dev' || "
+    + LANE
+    + ") || format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}",
+    "queue": "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+}
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
@@ -125,12 +132,26 @@ def deletes_path_filters(base: object, head: object) -> bool:
 
 
 def same_events(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
-    if events(baseline) == events(workflow):
+    if events(baseline) == events(workflow) or drops_dev_push(baseline, workflow):
         return True
     # Deleting a pull request path filter from an otherwise identical workflow only runs it on more pull requests.
     return without_path_filters(baseline) == without_path_filters(workflow) and all(
         deletes_path_filters(old, new) for old, new in zip(events(baseline), events(workflow))
     )
+
+
+def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Tests workflow only stops running on pushes to dev, which starts fewer runs."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    return (
+        baseline.get("name") == "Tests"
+        and old.get("push") == {"branches": ["dev"]}
+        and new == {event: value for event, value in old.items() if event != "push"}
+    )
+
+
+def gate_group(block: object, found_events: list[Any]) -> bool:
+    return block == GATE_CONCURRENCY and not any("push" in mapping(on) for on in found_events)
 
 
 def without_path_filters(workflow: dict[Any, Any]) -> dict[Any, Any]:
@@ -295,14 +316,17 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
         if (
             trusted.get("name") == "Tests"
             and name in (trusted.get("jobs") or cast(dict[Any, Any], {}))
-            and any(
-                block
-                == {
-                    "group": group,
-                    "queue": "${{ github.event_name == 'workflow_dispatch' && 'max' || 'single' }}",
-                    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-                }
-                for group in TESTS_GROUPS
+            and (
+                gate_group(block, found_events)
+                or any(
+                    block
+                    == {
+                        "group": group,
+                        "queue": "${{ github.event_name == 'workflow_dispatch' && 'max' || 'single' }}",
+                        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+                    }
+                    for group in TESTS_GROUPS
+                )
             )
         ):
             continue

@@ -114,12 +114,14 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slot_gate_keeps_declared_logins_when_live_seats_are_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     from scripts.routing import aggregate
     from scripts.routing.master_account import MasterAccount
+    from scripts.swarm import store
 
+    monkeypatch.setattr(store, "connect", Mock(side_effect=OSError("live seats unavailable")))
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
     monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("codex", "one"),))
     census = Mock(side_effect=AssertionError("master census"))

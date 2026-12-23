@@ -1,4 +1,5 @@
 from copy import copy, deepcopy
+from math import floor
 from typing import Any, cast
 
 from scripts.swarm import capacity, dispatcher, preempt, quota_notice, timing
@@ -31,6 +32,11 @@ def reservation_authority(store: Any, slug: str) -> list[Any]:
     return [waiting, store.redis.mget(keys)]
 
 
+def page_percent(value: float) -> int:
+    whole = floor(value)
+    return whole + int(value - whole >= 0.5)
+
+
 def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
@@ -40,13 +46,49 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     numeric = dict(found["numeric"])
     if "observations" in numeric:
         numeric["observations"] = [
-            {key: value for key, value in row.items() if key != "observed_at"} for row in numeric["observations"]
+            {
+                key: page_percent(value) if key in {"five_left", "week_left"} and value is not None else value
+                for key, value in row.items()
+                if key != "observed_at"
+            }
+            for row in numeric["observations"]
         ]
     return {
         "numeric": numeric,
         "heads": found["heads"],
         "reservations": found["reservations"],
         "details": details,
+    }
+
+
+def placement_authority(found: dict[str, Any]) -> dict[str, Any]:
+    snapshot = snapshot_authority(found)
+    numeric = snapshot["numeric"]
+    moving = {
+        "configured",
+        "busy",
+        "shared",
+        "seats",
+        "demand",
+        "urgent",
+        "requirements",
+        "accounts",
+        "warned",
+        "observations",
+    }
+    fixed = {key: value for key, value in numeric.items() if key not in moving}
+    if "observations" in numeric:
+        fixed["observations"] = [
+            {
+                key: value
+                for key, value in row.items()
+                if key not in {"five_left", "week_left", "sessions", "cap", "unreserved_cap"}
+            }
+            for row in numeric["observations"]
+        ]
+    return {
+        "numeric": fixed,
+        "details": {key: value for key, value in snapshot["details"].items() if key != "autoscale"},
     }
 
 
@@ -111,23 +153,31 @@ def refresh(
         raise cpu_worker.Expired("quota snapshot deadline ended")
     found = gather(slug, config, store, ledger, isolated(runtime), now_ms)
     authority = tick.panic.state(store, slug)
-    with timing.step("quota worker") as record:
-        reply = cpu_worker.WORKER.run(quota_compute.JOB, found["numeric"], deadline)
-        if record is not None:
-            record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
-    with tick.PLACING:
+    retried = False
+    while True:
         if deadline.expired:
-            raise cpu_worker.Expired("quota application deadline ended")
-        if store.config(slug) != config or tick.panic.state(store, slug) != authority:
-            raise RevisionConflict("quota placement authority changed")
-        fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        changed = differing(snapshot_authority(found), snapshot_authority(fresh))
-        if changed:
-            raise RevisionConflict(f"quota inputs changed while computing: {'; '.join(changed)}")
-        deadline.live()
-        timing.keep()
-        prepared = fresh["prepared"]
-        prepared["decision"] = runtime.quota_accept(read_at(reply.value, fresh["numeric"]), fresh["details"])
-        return capacity.apply(slug, config, store, ledger, runtime, now_ms, prepared) + quota_notice.notices(
-            slug, store, now_ms
-        )
+            raise cpu_worker.Expired("quota computation deadline ended")
+        with timing.step("quota worker") as record:
+            reply = cpu_worker.WORKER.run(quota_compute.JOB, found["numeric"], deadline)
+            if record is not None:
+                record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        with tick.PLACING:
+            if deadline.expired:
+                raise cpu_worker.Expired("quota application deadline ended")
+            if store.config(slug) != config or tick.panic.state(store, slug) != authority:
+                raise RevisionConflict("quota placement authority changed")
+            fresh = gather(slug, config, store, ledger, runtime, now_ms)
+            changed = differing(snapshot_authority(found), snapshot_authority(fresh))
+            if changed:
+                if retried or differing(placement_authority(found), placement_authority(fresh)):
+                    raise RevisionConflict(f"quota inputs changed while computing: {'; '.join(changed)}")
+                found = fresh
+                retried = True
+                continue
+            deadline.live()
+            timing.keep()
+            prepared = fresh["prepared"]
+            prepared["decision"] = runtime.quota_accept(read_at(reply.value, fresh["numeric"]), fresh["details"])
+            return capacity.apply(slug, config, store, ledger, runtime, now_ms, prepared) + quota_notice.notices(
+                slug, store, now_ms
+            )

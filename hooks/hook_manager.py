@@ -37,7 +37,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
 from hooks.context import master_checkpoints, seat_notes, tool_end
+from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
+from scripts.swarm import hook_process
 
 
 class BlockAction(Exception):
@@ -688,8 +690,8 @@ def _prompt_broadcasts(session_id: str) -> None:
         log("broadcast user_prompt failed", {"error": str(e)})
 
 
-def on_user_prompt_submit(payload: dict) -> None:
-    """Handle UserPromptSubmit event."""
+def on_user_prompt_submit(payload: dict[str, Any]) -> None:
+    guard_model_limit(payload)
     session_id = payload.get("session_id", "")
     log("User prompt submitted", {"session_id": session_id})
     budget = PromptBudget(start=_EVENT_STARTED, keep=(BlockAction,))
@@ -1382,16 +1384,13 @@ def _credential_guard(payload: dict, tool_name: str) -> tuple[dict, str] | None:
 
 
 def _input_rewrite(payload: dict[str, Any], tool_name: str) -> tuple[dict[str, Any], str, str | None] | None:
-    """The credential guard's rewrite with its allow, else the calling agent's own Serena root with no decision.
-
-    Claude applies a rewrite that carries no decision and still runs its own permission rules on the changed input, so
-    the root leaves every prompt as it was. Auto mode carries none: its classifier reviewed the input Claude wrote.
-    """
     from hooks.config import SERENA_EDIT_GUARD_ENABLED
 
     rewrite: tuple[dict[str, Any], str] | None = _credential_guard(payload, tool_name)
     if rewrite is not None:
         return *rewrite, "allow"
+    if model_patch := model_tool_rewrite(payload):
+        return model_patch, "", None
     if not SERENA_EDIT_GUARD_ENABLED or not tool_name.startswith("mcp__serena__"):
         return None
     from hooks.context.serena_binding import rewrite as serena_rewrite
@@ -2887,6 +2886,7 @@ def main() -> None:
     The blocked event name is bound before the try, so the outer BlockAction handler can name the event
     even when the block fires before dispatch.
     """
+    hook_process.active = True
     _blocked_event = "Unknown"
     try:
         _raw_stdin = sys.stdin.read()
@@ -2901,7 +2901,6 @@ def main() -> None:
         record_lifecycle_context(payload)
 
         presence.mark(payload)
-
         _recover_reinstall()
 
         event_name = payload.get("hook_event_name", "Unknown")

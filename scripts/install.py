@@ -31,9 +31,11 @@ from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.profiles import bundles
-from scripts.routing.envs import claude_command as _claude_command
+from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
+
+_claude_command = _routing_envs.claude_command
 
 
 def _get_version() -> str:
@@ -5299,15 +5301,14 @@ def cmd_claude(extra_args: list[str]) -> None:
         RoutingError,
         forced,
         format_selection,
-        launch_environment,
         render_table,
         route_requires_fable,
         select_launch_credential,
     )
-    from scripts.hive.account_slots import execute
     from scripts.master_claude_login import _token_lock
-    from scripts.quick.recipe import execute_native as _exec
     from scripts.routing import launch_preference
+    from scripts.routing.bare import launch_claude as _bare
+    from scripts.routing.bare import launch_routed
 
     extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
@@ -5345,9 +5346,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
-            os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
-            cmd = _claude_command(claude_bin, extra_args)
-            execute("claude", "unrouted", os.environ, lambda env: _exec("claude", cmd, env, execvpe=os.execvpe))
+            _bare(claude_bin, extra_args, os.environ)
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
@@ -5359,12 +5358,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),
         flush=True,
     )
-    execute(
-        "claude",
-        decision.account,
-        launch_environment(decision, os.environ),
-        lambda env: _exec("claude", _claude_command(claude_bin, extra_args), env, execvpe=os.execvpe),
-    )
+    launch_routed(claude_bin, extra_args, decision, os.environ)
 
 
 def cmd_balance(

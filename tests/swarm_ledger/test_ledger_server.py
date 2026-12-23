@@ -48,8 +48,18 @@ def home(browser, view="home", now=None):
     return rendered_home(server, browser, view, now)
 
 
-def one_row(browser, now, **fields):
-    s = {"slug": "one", "title": "One", "overview": "o", "size": "swarm", "open": 0, "done": 0, "closed_at": None}
+def one_row(browser: Any, now: int, **fields: Any) -> str:
+    s = {
+        "slug": "one",
+        "title": "One",
+        "overview": "o",
+        "size": "swarm",
+        "open": 0,
+        "done": 0,
+        "closed_at": None,
+        "created_at": None,
+        "arrived_at": 0,
+    }
     with patch.object(server, "ledger_summaries", return_value=[{**s, **fields}]):
         return home(browser, now=now)
 

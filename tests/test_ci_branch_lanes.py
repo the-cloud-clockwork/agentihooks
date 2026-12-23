@@ -736,7 +736,11 @@ def test_the_workflow_grades_every_branch_push_that_changes_a_workflow_with_the_
         "ref": "dev",
         "fetch-depth": 1,
         "sparse-checkout": (
-            "/.github/workflows/\n/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_branch_lanes.py\n/.github/ci-tools/\n"
+            "/.github/workflows/\n/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_branch_lanes.py\n"
+            "/scripts/ci_runner_trust.py\n/scripts/ci_executor/__init__.py\n/scripts/ci_executor/authority.py\n"
+            "/scripts/ci_executor/budgets.py\n/scripts/ci_executor/carriers.py\n/scripts/ci_executor/digests.py\n"
+            "/scripts/ci_executor/fixture.py\n/scripts/ci_executor/services.py\n/scripts/ci_executor/state.py\n"
+            "/scripts/ci_executor/steps.py\n/scripts/ci_executor/transfer.py\n/.github/ci-tools/\n"
         ),
         "sparse-checkout-cone-mode": False,
         "persist-credentials": False,
@@ -977,6 +981,59 @@ def test_only_the_trusted_tests_workflow_may_use_dedicated_dispatch_lanes(change
 
 def test_the_promotion_lanes_apply_only_to_dev_pushes():
     assert "github.event_name == 'push' && format('promotion-dev-{0}', " in lanes.TESTS_GROUPS[1]
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    "change", [None, "group", "queue", "cancel", "name", "added-event", "kept-push", "other-push", "untrusted", "job"]
+)
+def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["push"] = {"branches": ["dev"]}
+    updated = copy.deepcopy(baseline)
+    del updated[trigger]["push"]
+    block: dict[str, Any] = {**lanes.GATE_CONCURRENCY}
+    updated["concurrency"] = block
+    if change == "group":
+        block["group"] = block["group"].replace("'promotion-dev'", "github.run_id")
+    elif change == "queue":
+        block["queue"] = "max"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "added-event":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "kept-push":
+        updated[trigger]["push"] = {"branches": ["dev"]}
+    elif change == "other-push":
+        baseline[trigger]["push"] = {"branches": ["dev", "main"]}
+    elif change == "untrusted":
+        baseline = None
+    elif change == "job":
+        updated["jobs"]["untrusted"] = copy.deepcopy(updated["jobs"]["admission"])
+    found = lanes.problems(updated, baseline)
+    assert bool(found) == (change is not None)
+    if change == "job":
+        assert found == ["job untrusted has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    def resolved(event: str, ref: str) -> dict[str, Any]:
+        event_payload = {"pull_request": {"number": 7}}
+        return _resolve(dict(lanes.GATE_CONCURRENCY), event_name=event, ref=ref, run_id="42", event=event_payload)
+
+    gate = resolved("workflow_dispatch", "refs/heads/dev")
+    branch = resolved("workflow_dispatch", "refs/heads/task")
+    assert (gate["group"], gate["queue"]) == ("promotion-dev", "single")
+    assert (branch["group"], branch["queue"]) == ("hosted-lane-a", "max")
+    assert resolved("pull_request", "refs/pull/7/merge")["group"] == "tests-pull_request-7"
 
 
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
@@ -1279,7 +1336,7 @@ JOB_BOUND_GROUPS = sorted(set(DEDICATED_GROUPS) - {"focused_proof_group"})
 LANE_RULE_EXCEPTIONS = {
     "job unchanged since the merge base": (frozenset(), False),
     "dev push group": (frozenset({"dev_push_group"}), True),
-    "Tests workflow group": (frozenset({"TESTS_GROUPS"}), True),
+    "Tests workflow group": (frozenset({"TESTS_GROUPS", "gate_group"}), True),
     "trusted block kept": (frozenset(), True),
 }
 JOB_KEYS = (

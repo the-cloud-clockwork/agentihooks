@@ -1,0 +1,10 @@
+{
+  "id": "dev-pushes-are-never-spaced",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "A push to dev goes at once however recent the last one was, and still needs the prepush gate on its commit; a push to any other branch keeps the spacing.",
+  "seam": "hooks.context.prepush_guard.check_prepush",
+  "tests": [
+    "tests/context/test_prepush_guard.py::test_a_second_push_to_dev_goes_at_once_and_still_needs_the_gate"
+  ]
+}

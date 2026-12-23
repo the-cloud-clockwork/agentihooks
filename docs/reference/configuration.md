@@ -154,7 +154,6 @@ Every agent session starts with a delivery requirements summary of at most 50 wo
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. |
-| `AGENTIHOOKS_DELIVERY_MIN_FILES` | `10` | Small delivery floor: the merge queue admits a pull request with fewer changed files only with checked sibling evidence, an outage approved by the current master, a master hotfix, or an admission the queue journal already holds for the same head. |
 
 ---
 

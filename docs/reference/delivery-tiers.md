@@ -6,19 +6,24 @@ nav_order: 9
 
 # Delivery tiers
 
-AgentiHooks ships a package rule, `delivery-tiers`, that every installed profile loads. It tells agents where each CI check runs and what a red result means at each stage, so a slow check never holds a pull request and a red integration branch never stops the swarm.
+AgentiHooks ships a package rule, `delivery-tiers`, that every installed profile loads. It tells agents where each CI check runs and what a red result means at each stage, so a slow check never holds finished work and a red integration branch never stops the swarm.
+
+It derives from one rule of the package CI manifesto, **Fast to dev, gate at main**: finished work goes to the integration branch at once after the local prepush check, the type gate and the tests of what changed run there, the user's own system runs that branch, and the full suite, the lab and CI validation hold the release only.
 
 The control catalog, levels, thresholds and `delivery.yaml` declaration the tiers refer to are in the Delivery Requirements manifesto, `profiles/package/manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md`, which agentihooks ships to the `cicd` and `master` roles. A bundle adds its own platform setup beside it.
 
-## The three tiers
+## The tiers
 
 | Tier | Trigger | What runs | What it gates |
 |---|---|---|---|
-| **Pull request** | `pull_request` on each head push | lint, format, size and complexity, static analysis, coverage and mutation on changed lines, the tests the change touches | entry to the merge queue |
-| **Queue** | `merge_group` | the unit suite, once per merge group | the merge into the integration branch, usually `dev` |
-| **Promotion** | `push` to the integration branch, in three `concurrency` lanes where a running run finishes and a newer push replaces only the pending run of its lane | whole module coverage and mutation, image builds and smoke tests, cluster and load tests, stage and shard time budget reports, then promotion | the release branch, usually `main`, and the release tag and images built from it |
+| **Integration** | the local prepush check, then `push` to the integration branch, usually `dev` | the minimum: lint, format and size before the push, the type gate and the tests the change touches after it | nothing; a red is fixed forward at once |
+| **Pull request** | `pull_request`, only where the integration branch takes only pull requests | the same minimum | that merge |
+| **Queue** | `merge_group`, where a repository has a merge queue | the same minimum on the combined head | that merge |
+| **Promotion** | the newest integration head; a running run finishes and a newer head replaces only the pending run | everything else, once, skipping what already passed for the same tree: the full unit suite, the lab, static analysis, coverage and mutation, image builds and smoke tests, cluster and load tests, stage and shard time budget reports, then promotion | the release branch, usually `main`, and the release tag and images built from it |
 
-Each tier has a wall time budget. A check that does not fit the pull request or queue budget moves to promotion.
+Each tier has a wall time budget. A check outside the minimum moves to promotion.
+
+The sections below describe the jobs of this repository's workflows as they run today.
 
 How a green promotion run merges `dev` into `main` and creates the release is in [Promotion and releases](promotion.md).
 
@@ -178,7 +183,7 @@ completed before and after timing comparison or a ten minute runtime guarantee.
 |---|---|
 | `Gate — Required` is green but `promote` is skipped | Read `hierarchy-cpu / grade` and all other promotion dependencies. The hierarchy proof must succeed independently of the gate |
 | A hierarchy pair or load pair fails before grading | Read the failing job's Redis readiness, dependency installation and probe logs; setup failure is not a measured CPU regression |
-| `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and push the fix straight to `dev` once its branch checks are green |
+| `grade` reports a CPU or response regression | Follow [hierarchy troubleshooting](ledger-load-gate.md#troubleshooting-a-hierarchy-red), retain pair artifacts and push the fix straight to `dev` |
 | A dev push has no proof jobs | Check whether it was replaced while pending in its `promotion-dev-<lane>` group; inspect the newest run in that lane. A pull request, merge group or Tests dispatch skips the proof by design |
 | Proof jobs queue while merge queue jobs run | Compare the returned labels and runner times. Batch jobs do not request queue runners; investigate the named pool's capacity before attributing the wait |
 
@@ -188,7 +193,7 @@ until it passes does not repair it.
 
 ## Checks a dev push skips
 
-`lint`, `lint-actions` and `semgrep` pass on the pull request head, and `test-count` and `collect` pass on the pull request head and again on the merged tree in the merge group. A push to `dev` carries a tree whose changes already passed them, so their job `if` in `.github/workflows/test.yml` carries `github.event_name != 'push'` and the promotion run skips them. `Gate — Required` checks each event's set:
+`lint`, `lint-actions` and `semgrep` pass on the pull request head, and `test-count` and `collect` pass on the pull request head and again on the merged tree in the merge group. Written when every change reached `dev` through a pull request, their job `if` in `.github/workflows/test.yml` carries `github.event_name != 'push'`, so the push run skips them; a direct push meets lint, format and size in the prepush check instead. `Gate — Required` checks each event's set:
 
 - **Pull request:** `lint`, `lint-actions`, `semgrep`, `test-count` and `collect` must succeed.
 - **Merge group:** `test-count` and `collect` must succeed; `lint`, `lint-actions` and `semgrep` must be skipped, like every job outside the queue set.
@@ -316,16 +321,16 @@ Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentiho
 
 ## Rules
 
-- **A red integration branch keeps merging; promotion does not advance.** A failed promotion run never closes the queue or holds other pull requests. The release branch stays on the last green promoted head until a later run passes.
-- **Promotion owns the slow checks.** Nothing is dropped to make the earlier tiers fast; it runs at promotion instead, and a pull request is never held for a check only promotion runs.
-- **A red promotion must produce one fixer task per failing check.** Each must be a `ci` task naming the job, the run and the commit, raised with a ledger alert and closed by the next green run. The fix is an ordinary pull request. Failed jobs that lost their runner, timed out fetching, or hit a server outage have no code cause: they share one [infrastructure outage](../pillars/swarm.md#runner-outage-runs) that the alert names, and no task. A green run also releases the failing check a fixer nobody is working still holds, so the next red run of that check files a new fixer; see [Held causes and the green run](../pillars/swarm.md#held-causes-and-the-green-run).
+- **A red integration branch keeps merging; promotion does not advance.** A failed promotion run never holds another push to it. The release branch stays on the last green promoted head until a later run passes.
+- **Promotion owns the slow checks.** Nothing is dropped to make the earlier tiers fast; it runs at promotion instead, and finished work is never held for a check only promotion runs.
+- **A red promotion must produce one fixer task per failing check.** Each must be a `ci` task naming the job, the run and the commit, raised with a ledger alert and closed by the next green run. The fix is an ordinary push to `dev`. Failed jobs that lost their runner, timed out fetching, or hit a server outage have no code cause: they share one [infrastructure outage](../pillars/swarm.md#runner-outage-runs) that the alert names, and no task. A green run also releases the failing check a fixer nobody is working still holds, so the next red run of that check files a new fixer; see [Held causes and the green run](../pillars/swarm.md#held-causes-and-the-green-run).
 - **A lost runner is retried once.** A retry after runner loss is not a pass on a failed check. In the merge queue a unit shard whose runner was lost is [rerun inside the same merge group run](#lost-unit-shard-rerun).
 
 ## Entering the merge queue
 
-A pull request enters the `dev` merge queue at the head its pull request checks passed on. It is not brought up to date with `dev` first. The `dev` ruleset does not require an up to date branch (`strict_required_status_checks_policy` is `false` in `.github/rulesets/dev-no-delete.json`, see the [rulesets README](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/.github/rulesets/README.md)), and the merge group runs the unit suite on that head merged with the newest `dev` and the entries ahead of it. Merging `dev` into a green branch only creates a new head, which needs a second full pull request run before it can be queued. In agentihooks this relies on an active merge queue on `dev` and on the Tests workflow running on `merge_group`; the command takes only the swarm slug, the agent identity (`--as` or `AGENTIHOOKS_AGENT_NAME`) and the pull request URL.
+This applies to a repository that takes pull requests through a merge queue; agentihooks and agentihooks-bundle take direct pushes. A pull request enters the `dev` merge queue at the head its pull request checks passed on. It is not brought up to date with `dev` first. The `dev` ruleset does not require an up to date branch (`strict_required_status_checks_policy` is `false` in `.github/rulesets/dev-no-delete.json`, see the [rulesets README](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/.github/rulesets/README.md)), and the merge group runs the unit suite on that head merged with the newest `dev` and the entries ahead of it. Merging `dev` into a green branch only creates a new head, which needs a second full pull request run before it can be queued. In agentihooks this relies on an active merge queue on `dev` and on the Tests workflow running on `merge_group`; the command takes only the swarm slug, the agent identity (`--as` or `AGENTIHOOKS_AGENT_NAME`) and the pull request URL.
 
-In a swarm, an engineer queues its own pull request once its checks pass and both reviews close:
+In a swarm, an engineer queues its own pull request once its checks pass and its review closes:
 
 ```bash
 agentihooks swarm <slug> merge queue https://github.com/<owner>/<repo>/pull/<number>
@@ -1786,7 +1791,7 @@ Then decide per line:
 | Code still reached in production, which the base's tests only reached indirectly | Add a unit test that calls it directly and asserts what it does. |
 | Code the change's own tests stopped reaching | Restore or add the test that reaches it. |
 
-Every fix is pushed straight to `dev` once its branch checks are green, with no pull request. The promotion fixer task is closed by the next green dev push run, which passes `coverage-ratchet`.
+Every fix is pushed straight to `dev`, with no pull request. The promotion fixer task is closed by the next green dev push run, which passes `coverage-ratchet`.
 
 #### The 18 October ledger probe loss
 

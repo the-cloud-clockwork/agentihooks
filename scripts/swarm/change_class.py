@@ -21,6 +21,7 @@ OPERATOR = "operator"
 PLANNING_LANES = ("master", "slave", "plan", "dispatch")
 AREAS = ("scripts/swarm/", "scripts/tick/", "scripts/hive/", "scripts/gates/", "scripts/swarm_ledger/")
 AREA_FIELDS = ("territory", "intended_files")
+TRIMMED = "trimmed"
 VERDICT_TTL_S = 60
 RESTRICTED = (
     "it is a feature in the swarm, tick, hive, gates or ledger areas, held until a complete week shows more than "
@@ -49,7 +50,7 @@ def write_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, lane_of
         return f"{by} cannot set {' or '.join(sorted(touched))}: only a master, planner or dispatcher classes a task"
     after = {**task, **fields}
     if touched and task.get(FIELD) == FIX and (task.get("pr_url") or task.get("awaiting") == "fresh"):
-        if after.get(FIELD) != FIX or after.get(CHECK) != task.get(CHECK):
+        if after.get(FIELD) != FIX or (task.get(CHECK) and after.get(CHECK) != task.get(CHECK)):
             return "a fix with a pull request keeps its class and fresh check until a fresh session proves it"
     if touched and after.get(FIELD) == FIX and not str(after.get(REPAIRS, "")).strip():
         return "a fix must name the proven cause or failing behaviour it repairs: set repairs=<cause>"
@@ -116,11 +117,11 @@ def ordered(task: dict[str, Any], doc: dict[str, Any]) -> bool:
 
 
 def reason(task: dict[str, Any], doc: dict[str, Any]) -> str:
-    """The claim hold text for a task the restriction holds, empty otherwise and for work the operator ordered; the
-    verdict is read only for a candidate."""
+    """The claim hold text for a task the restriction holds, empty otherwise, for work the operator ordered and in a
+    trimmed document, whose phases are missing; the verdict is read only for a candidate."""
     from scripts.swarm import delivery_week
 
-    if not held(task, False) or ordered(task, doc) or not held(task, recovered()):
+    if doc.get(TRIMMED) or not held(task, False) or ordered(task, doc) or not held(task, recovered()):
         return ""
     return RESTRICTED.format(floor=delivery_week.FLOOR)
 

@@ -25,6 +25,7 @@ browser = chromium_browser
 live = page_live
 EVENTS_JS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js" / "events.js"
 UNREAD = ("history", "transfers", "launch_checks")
+FETCHED_NOT_RENDERED = {"findings"}
 PUBLISHED = {
     "status": {
         "config": {"max_eng": 3},
@@ -51,6 +52,7 @@ def page_parts() -> list[str]:
             for path in EVENTS_JS.parent.glob("*.js")
             for name in re.findall(r"(?<![\w./])(?:sw|swarm)\??\.([a-z_]+)", path.read_text(encoding="utf-8"))
         }
+        | FETCHED_NOT_RENDERED
     )
 
 

@@ -47,7 +47,7 @@ LOOP = {
         "validated, smoke tested and regression tested",
         "held by a Semgrep rule and a feature map entry",
         "against the deployed target",
-        "the smoke check of the released build",
+        "the smoke check of the build that carries your change",
         "held by a test that fails",
         "refused by a rule",
         "has its feature map entry",

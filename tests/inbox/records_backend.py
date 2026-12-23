@@ -99,6 +99,7 @@ def records_client() -> Iterator[None]:
     class Client(StoreClient):
         def flushall(self) -> bool:
             for held in (self.store.records, self.store.records.logins):
+                assert isinstance(held, Answering)
                 for key in held.notes(HEADS):
                     held.run(lambda step, key=key: step.drop(key))
             return True

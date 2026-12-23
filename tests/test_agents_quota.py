@@ -271,7 +271,6 @@ def test_every_quota_reader_appends_the_api_row_of_its_harness(monkeypatch):
         seen.append((type(source).__name__, dict(source.sessions), harness, now))
         return [agents_quota.api_row(Slot(harness, "api", 2, 1, kind=API, weight=10, provider="p"))]
 
-    agents_quota._page_cache.clear()
     monkeypatch.setattr(agents_quota, "api_rows", api_rows)
     monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
     monkeypatch.setattr(claude_quota_balancer, "discover_credentials", lambda environ: [])
@@ -289,15 +288,11 @@ def test_every_quota_reader_appends_the_api_row_of_its_harness(monkeypatch):
     )
     assert [(row.agent, row.kind) for row in agents_quota._claude(False, 1.0)] == [("claude", "api")]
     assert [(row.agent, row.kind) for row in agents_quota._codex(5.0)] == [("codex", "api")]
-    rows = agents_quota.page_quota(now=100.0)["rows"]
-    assert [(row["agent"], row["kind"], row["weight"]) for row in rows] == [("claude", "api", 10), ("codex", "api", 10)]
     assert seen == [
         ("ClaudeApiSource", {"api": 1}, "claude", 42.0),
         ("CodexApiSource", {"api": 3}, "codex", 5.0),
-        ("ClaudeApiSource", {"api": 1}, "claude", 100.0),
-        ("CodexApiSource", {"api": 3}, "codex", 100.0),
     ]
-    assert codex_nows == [(5.0, {}), (100.0, {})]
+    assert codex_nows == [(5.0, {})]
 
 
 def _router_accounts(monkeypatch, count: int) -> list[str]:
@@ -362,31 +357,6 @@ def test_without_registry_entries_the_default_login_keeps_every_session_log(tmp_
     quotas = codex_router.quotas([CodexAccount("default")], {"HOME": str(tmp_path)})
     assert quotas["default"] == codex_quota.latest_codex_quota({"HOME": str(tmp_path)})
     assert quotas["default"].seven_day.used == 46.0
-
-
-def test_page_quota_reads_the_balance_cache_and_codex_logs_without_probing(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    _tokens(monkeypatch, "tccgma")
-    claude = ProbeResult("tccgma", "ok", "OK", 78.0, QuotaWindow(used=8.0), QuotaWindow(used=22.0))
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [(1.0, claude)])
-    monkeypatch.setattr(claude_quota_balancer, "collect_results", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {"tccgma": 2})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {"default": 1})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: [CodexAccount("default")])
-    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {"default": None})
-    quota = agents_quota.page_quota(now=100.0)
-    assert [(r["agent"], r["account"], r["sessions"], r["cap"]) for r in quota["rows"]] == [
-        ("claude", "tccgma", 2, OPEN),
-        ("codex", "default", 1, None),
-    ]
-    assert quota["rows"][0]["five_hour_left"] == 92.0
-    assert quota["rows"][0]["seven_day_left"] == 78.0
-    assert quota["rows"][1]["five_hour_left"] is None
-    assert quota["rows"][0]["observed_at"] == 1.0
-    assert quota["probed_at"] == 1.0
 
 
 def test_the_declared_masters_mark_their_rows_and_a_tokenless_claude_slug_gets_an_interactive_row():
@@ -619,7 +589,6 @@ def test_every_quota_reader_marks_the_declared_masters(monkeypatch):
     from scripts import claude_quota_balancer, codex_router, install
     from scripts.routing.master_account import MasterAccount
 
-    agents_quota._page_cache.clear()
     masters = {
         "claude": MasterAccount("claude", "home", "", INTERACTIVE),
         "codex": MasterAccount("codex", "default", "pro", INTERACTIVE),
@@ -638,11 +607,6 @@ def test_every_quota_reader_marks_the_declared_masters(monkeypatch):
 
     assert [(row.account, row.master) for row in agents_quota._claude(False, 1.0)] == [("home", "MASTER")]
     assert [(row.account, row.master) for row in agents_quota._codex(5.0)] == [("default", "MASTER pro")]
-    rows = agents_quota.page_quota(now=100.0)["rows"]
-    assert [(row["account"], row["kind"], row["master"]) for row in rows] == [
-        ("home", "interactive", "MASTER"),
-        ("default", "interactive", "MASTER pro"),
-    ]
 
 
 def test_quota_rows_and_routing_read_each_codex_account_kind_from_one_source():
@@ -670,67 +634,22 @@ def test_masters_fall_back_to_the_file_routing_settings_without_redis(monkeypatc
     assert agents_quota._masters("codex") == {}
 
 
-def test_page_quota_refresh_probes_once_a_minute_and_drops_the_page_cache(monkeypatch):
-    agents_quota._page_cache.clear()
+def test_page_quota_refresh_probes_once_a_minute() -> None:
     agents_quota._last_refresh.clear()
-    probes = []
-    monkeypatch.setattr(
-        agents_quota, "_page_quota", lambda now: {"cap": 3, "rows": [{"agent": "claude", "account": "a", "at": now}]}
-    )
-    agents_quota.page_quota(now=1000.0)
+    probes: list[int] = []
     assert agents_quota.refresh_page_quota(lambda: probes.append(1) or "", now=1010.0) == ""
-    assert agents_quota.page_quota(now=1011.0)["rows"][0]["at"] == 1011.0
     assert agents_quota.refresh_page_quota(lambda: probes.append(2) or "", now=1069.0) == ""
     assert probes == [1]
     assert agents_quota.refresh_page_quota(lambda: probes.append(3) or "", now=1070.0) == ""
     assert probes == [1, 3]
 
 
-def test_a_failed_refresh_keeps_the_cache_and_retries_on_the_next_call(monkeypatch):
-    agents_quota._page_cache.clear()
+def test_a_failed_refresh_retries_on_the_next_call() -> None:
     agents_quota._last_refresh.clear()
-    monkeypatch.setattr(
-        agents_quota, "_page_quota", lambda now: {"cap": 3, "rows": [{"agent": "claude", "account": "a", "at": now}]}
-    )
-    agents_quota.page_quota(now=1000.0)
+    probes: list[int] = []
     assert agents_quota.refresh_page_quota(lambda: "probe timed out", now=1010.0) == "probe timed out"
-    assert agents_quota.page_quota(now=1011.0)["rows"][0]["at"] == 1000.0
-    assert agents_quota.refresh_page_quota(lambda: "", now=1011.0) == ""
-
-
-def test_page_quota_routes_the_environment_and_names_each_source(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    _tokens(monkeypatch, "tccgma")
-    claude = ProbeResult("tccgma", "ok", "OK", 78.0, QuotaWindow(used=8.0), QuotaWindow(used=22.0))
-    quota = codex_quota.parse_event(_event("2026-10-04T15:00:00Z", WEEK))
-    pool = [CodexAccount("default")]
-    seen = []
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [(1.0, claude)])
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: seen.append(environ) or pool)
-    monkeypatch.setattr(codex_router, "quotas", lambda p, environ: seen.append((p, environ)) or {"default": quota})
-    rows = agents_quota.page_quota(now=quota.observed_at + 120)["rows"]
-    assert seen == [os.environ, (pool, os.environ)]
-    assert [r["source"] for r in rows] == ["cached", "session-log 2m ago"]
-    assert rows[1]["seven_day_left"] == 54.0
-
-
-def test_page_quota_is_reused_for_a_minute(monkeypatch):
-    calls = []
-    agents_quota._page_cache.clear()
-    monkeypatch.setattr(
-        agents_quota,
-        "_page_quota",
-        lambda now: calls.append(now) or {"cap": 3, "rows": [{"agent": "claude", "account": "a", "at": now}]},
-    )
-    assert agents_quota.page_quota(now=1000.0)["rows"][0]["at"] == 1000.0
-    assert agents_quota.page_quota(now=1059.0)["rows"][0]["at"] == 1000.0
-    assert agents_quota.page_quota(now=1060.0)["rows"][0]["at"] == 1060.0
-    assert calls == [1000.0, 1060.0]
+    assert agents_quota.refresh_page_quota(lambda: probes.append(1) or "", now=1011.0) == ""
+    assert probes == [1]
 
 
 def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time():
@@ -770,25 +689,6 @@ def test_quota_lists_no_cached_account_whose_token_is_gone(monkeypatch):
     monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
     monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
     assert agents_quota._claude(False, 1.0) == []
-
-
-def test_page_quota_lists_no_cached_account_whose_token_is_gone(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    _tokens(monkeypatch, "acct1")
-    window = QuotaWindow(used=8.0)
-    cached = [(100.0, ProbeResult(name, "ok", "OK", 78.0, window, window)) for name in ("acct1", "ncgma")]
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: cached)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
-    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
-    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
-    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
-    assert [r["account"] for r in agents_quota.page_quota(now=100.0)["rows"]] == ["acct1"]
-    assert "AH_CC_TOKEN_acct1" not in os.environ
 
 
 def test_one_table_sorts_each_harness_by_routing_left_and_shows_dashes_for_missing_values():
@@ -940,74 +840,6 @@ def test_quota_prints_one_table_and_json_rows_name_their_harness(monkeypatch, ca
     assert (found["harness"], found["account"], found["routing_left"]) == ("codex", "alpha", 80.0)
 
 
-def test_page_quota_drops_accounts_the_probe_stopped_reading(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    _tokens(monkeypatch, "nestor_coltatgmail_com", "ncsmgma")
-    window = QuotaWindow(used=8.0)
-    current = ProbeResult("nestor_coltatgmail_com", "ok", "OK", 78.0, window, window)
-    retired = ProbeResult("ncsmgma", "ok", "OK", 78.0, window, window)
-    newest = 100_000.0
-    cached = [(newest - agents_quota.RETIRED_AFTER_S - 1, retired), (newest, current)]
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: cached)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
-    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
-    assert [r["account"] for r in agents_quota.page_quota(now=newest)["rows"]] == ["nestor_coltatgmail_com"]
-
-
-def test_an_account_read_exactly_at_the_cutoff_stays_and_an_empty_cache_shows_nothing():
-    window = QuotaWindow(used=8.0)
-    edge = (1000.0 - agents_quota.RETIRED_AFTER_S, ProbeResult("edge", "ok", "OK", 78.0, window, window))
-    newest = (1000.0, ProbeResult("new", "ok", "OK", 78.0, window, window))
-    assert agents_quota.current_observations([edge, newest]) == [edge, newest]
-    assert agents_quota.current_observations([]) == []
-
-
-def test_every_cached_account_stays_while_none_is_newer_than_the_others():
-    window = QuotaWindow(used=8.0)
-    cached = [
-        (1.0, ProbeResult("a", "ok", "OK", 78.0, window, window)),
-        (2.0, ProbeResult("b", "ok", "OK", 78.0, window, window)),
-    ]
-    assert agents_quota.current_observations(cached) == cached
-
-
-def test_page_quota_keeps_cached_rows_when_no_tokens_discovered(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    _tokens(monkeypatch)
-    window = QuotaWindow(used=8.0)
-    cached = [(100.0, ProbeResult(name, "ok", "OK", 78.0, window, window)) for name in ("acct1", "acct2")]
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: cached)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
-    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
-    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
-    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
-    rows = agents_quota.page_quota(now=100.0)["rows"]
-    assert sorted(r["account"] for r in rows) == ["acct1", "acct2"]
-
-
-def test_page_quota_without_a_cached_reading_has_no_probe_time(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-
-    agents_quota._page_cache.clear()
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [])
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
-    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
-    assert agents_quota.page_quota(now=100.0) == {"probed_at": None, "rows": []}
-
-
 def test_codex_quota_rows_drop_the_default_login_once_token_accounts_exist(monkeypatch):
     from hooks.context import account_sessions
     from scripts import codex_router
@@ -1129,20 +961,6 @@ def test_quota_help_names_the_refresh_of_every_claude_and_codex_account(monkeypa
     lines = [line.split() for line in capsys.readouterr().out.splitlines() if line.split()[:1] == ["--refresh"]]
     assert [" ".join(words[1:]) for words in lines] == [
         "Probe every Claude and Codex account instead of using the cache"
-    ]
-
-
-def test_page_quota_lists_every_codex_account_a_live_session_runs_on(monkeypatch):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer
-
-    _one_codex_token_with_live_sessions_elsewhere(monkeypatch)
-    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [])
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
-    rows = agents_quota._page_quota(4600.0)["rows"]
-    assert [(row["account"], row["sessions"], row["cap"]) for row in rows if row["agent"] == "codex"] == [
-        ("alpha", 0, OPEN),
-        ("beta", 4, None),
     ]
 
 
@@ -1303,8 +1121,26 @@ def test_the_balance_table_marks_each_slot_account_with_the_70_percent_line(
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
     monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
     lines = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0}).splitlines()
-    marked = [f"claude home: {gates['claude'].reason}", *([] if fable else [f"codex default: {gates['codex'].reason}"])]
-    assert lines[-len(marked) :] == marked
     rows = [["home", "(reserved)"], *([] if fable else [["default", "(reserved)"]])]
     assert [line.split()[2:4] for line in lines if "(reserved)" in line] == rows
     assert not any(line.startswith(("codex spare:", "claude spare:")) for line in lines)
+    assert not any(line.startswith(("claude home:", "codex default:")) for line in lines)
+
+
+@pytest.mark.feature("balance-table-notes")
+def test_balance_prints_the_account_table_only_without_note_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Operator order, 9 November: ``agentihooks balance`` shows only the account table, never the reserved
+    reason or the codex identity notes that used to trail it."""
+    from hooks.context import account_sessions
+    from scripts.routing import reservation
+
+    gates = _slot_gates()
+    home = ProbeResult("home", "allowed", "NORMAL", 30.0, QuotaWindow(10.0, 10**10), QuotaWindow(40.0, 10**10))
+    monkeypatch.setattr(agents_quota, "_codex", lambda now, force=False: [])
+    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
+    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
+    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
+    lines = agents_quota.balance_table([home], {}, 20_000.0, observed={"home": 20_000.0}).splitlines()
+    assert len(lines) == 3
+    assert "(reserved)" in lines[2]

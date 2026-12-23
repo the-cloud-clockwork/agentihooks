@@ -674,6 +674,20 @@ def test_a_passed_push_inside_the_spacing_is_refused_and_a_delete_is_not(repo):
     check_prepush(_bash("git push origin --delete work", repo))
 
 
+@pytest.mark.feature("dev-pushes-are-never-spaced")
+def test_a_second_push_to_dev_goes_at_once_and_still_needs_the_gate(repo: Path) -> None:
+    _pushed(repo, "dev", (prepush_guard.time.time(), "update by push"))
+    with pytest.raises(BlockAction) as blocked:
+        check_prepush(_bash("git push origin HEAD:dev", repo))
+    assert str(blocked.value) == _message(repo)
+    _stamp(repo)
+    check_prepush(_bash("git push origin HEAD:dev", repo))
+    check_prepush(_bash("git push origin HEAD:refs/heads/dev", repo))
+    _pushed(repo, "work", (prepush_guard.time.time(), "update by push"))
+    with pytest.raises(BlockAction, match="the last push to work was "):
+        check_prepush(_bash("git push origin HEAD:dev HEAD:work", repo))
+
+
 def test_an_unpassed_push_names_the_gate_before_the_spacing(repo):
     _pushed(repo, "work", (prepush_guard.time.time(), "update by push"))
     with pytest.raises(BlockAction) as blocked:

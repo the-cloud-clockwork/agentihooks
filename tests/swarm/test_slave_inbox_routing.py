@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxStore, Item
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm.master_loop import deliver, item_id, ref
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -17,6 +17,8 @@ SLUG = "sw"
 FRONT = f"master@{SLUG}"
 SECOND = f"master-2@{SLUG}"
 SLAVE_FRONT = f"slave@{SLUG}"
+NAMED_SLAVE = "slave@abcdef-0001"
+WORKER = "engineer@abcdef-0002"
 
 
 def _client(server):
@@ -134,6 +136,46 @@ def test_real_master_message_stays_with_master(swarm: RedisStore) -> None:
     item = inbox.send("master@323133-1471", FRONT, "direct master request")
     assert item.address == FRONT
     assert inbox.pending_items(SLAVE_FRONT) == []
+
+
+def _worker_reply(swarm: RedisStore, seat: str, state: str, successor: bool = False) -> Item:
+    """A worker's reply to a message its slave sent, once that slave reached the state and a successor sits or not."""
+    swarm.put_agent(SLUG, AgentRecord(NAMED_SLAVE, "slave", "slave", seat=seat, state="working"))
+    swarm.seats.occupy(seat, NAMED_SLAVE, at=1)
+    inbox = InboxStore(swarm.redis, session_id="s1")
+    asked = inbox.send(NAMED_SLAVE, WORKER, "take the task")
+    if state == "missing":
+        swarm.drop_agent(SLUG, NAMED_SLAVE)
+    else:
+        swarm.put_agent(SLUG, AgentRecord(NAMED_SLAVE, "slave", "slave", seat=seat, state=state))
+    if successor:
+        swarm.put_agent(SLUG, AgentRecord("slave@abcdef-0003", "slave", "slave", seat=seat, state="working"))
+        swarm.seats.occupy(seat, "slave@abcdef-0003", at=2)
+    return inbox.reply(asked.id, WORKER, "taken")
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+@pytest.mark.parametrize("seat", [SLAVE_FRONT, "slave-2@sw"])
+def test_a_workers_reply_stays_with_the_live_slave_session_it_answers(swarm: RedisStore, seat: str) -> None:
+    answer = _worker_reply(swarm, seat, "working")
+    assert answer.address == NAMED_SLAVE
+    assert [item.text for item in InboxStore(swarm.redis).pending_items(NAMED_SLAVE)] == ["taken"]
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+@pytest.mark.parametrize("seat,master", [(SLAVE_FRONT, FRONT), ("slave-2@sw", SECOND)])
+@pytest.mark.parametrize("state", ["finished", "ended", "missing"])
+@pytest.mark.parametrize("successor", [True, False])
+def test_a_workers_reply_to_a_gone_slave_session_goes_to_its_seat_or_that_seats_master(
+    swarm: RedisStore, seat: str, master: str, state: str, successor: bool
+) -> None:
+    answer = _worker_reply(swarm, seat, state, successor)
+    assert answer.address == (seat if successor else master)
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_a_reply_to_a_slave_session_that_never_held_a_seat_keeps_its_name(swarm: RedisStore) -> None:
+    assert reroute_item(swarm.redis, WORKER, NAMED_SLAVE) == NAMED_SLAVE
 
 
 @pytest.mark.feature("slave-inbox-reroute")

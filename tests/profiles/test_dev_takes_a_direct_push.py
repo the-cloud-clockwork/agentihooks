@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.swarm import prompt
+from scripts.swarm import prompt, tick
 
 pytestmark = pytest.mark.unit
 
@@ -19,6 +19,13 @@ OLD_PATH = re.compile(
     r"|every change is a PR|through a worktree PR|a (?:fold-back )?PR into the integration branch that"
     r"|closed with a merged pull request|having them queue on green|review closes after (?:two|three) rounds"
     r"|one task per pull request|change per (?:PR|pull request)|its own PR|GitHub (?:rule [^.]{0,30})?demand)s?\b",
+    re.IGNORECASE,
+)
+MASTER_CLOSES = re.compile(
+    r"closed by the master|the master closes them|have the master close|asks? the master to close|: close task <id>"
+    r"|, close this task|takes? only a (?:merged )?pull request for code"
+    r"|closes a code task only on a merged pull request|the master closes a task landed"
+    r"|asks you to close its task",
     re.IGNORECASE,
 )
 DIRECT = (
@@ -39,9 +46,13 @@ def _flat(path: Path) -> str:
     return " ".join(path.read_text().split())
 
 
+def _texts() -> list[Path]:
+    return [ROOT / "CLAUDE.md", *(file for file in PACKAGE.rglob("*.md") if file != GOLDEN)]
+
+
 @pytest.mark.feature("dev-takes-a-direct-push")
 def test_no_package_text_sends_a_dev_change_through_a_pull_request() -> None:
-    files = [ROOT / "CLAUDE.md", *(file for file in PACKAGE.rglob("*.md") if file != GOLDEN)]
+    files = _texts()
     found = {str(file.relative_to(ROOT)): hits for file in files if (hits := OLD_PATH.findall(_flat(file)))}
 
     assert len(files) > 50
@@ -67,13 +78,48 @@ def test_a_landed_branch_is_torn_down_with_the_option_that_needs_no_pull_request
 
 @pytest.mark.feature("dev-takes-a-direct-push")
 @pytest.mark.parametrize("kind", ["code", "ci"])
-def test_a_worker_is_told_to_push_to_dev_and_have_the_master_close_its_task(kind: str) -> None:
+def test_a_worker_is_told_to_push_to_dev_and_close_its_task_from_the_commit(kind: str) -> None:
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "kind": kind})
     steps = [line for line in text.splitlines() if line.startswith(("5. ", "6. "))]
 
     assert "no merge queue in agentihooks and agentihooks-bundle" in steps[0] and "origin HEAD:dev" in steps[0]
     assert "Any other repository keeps its own way in" in steps[0] and "GitHub rule" not in text
-    assert "A landed task is closed by the master" in steps[1]
+    assert "agentihooks swarm sw done --commit <full GitHub link of the commit on dev>" in steps[1]
+    assert "a task marked as a fix also needs its registered fresh session check" in steps[1]
+    assert MASTER_CLOSES.findall(text) == []
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+@pytest.mark.parametrize("role", ["engineer", "cicd"])
+def test_the_role_texts_close_a_landed_task_from_its_commit(role: str) -> None:
+    folder = PACKAGE / "roles" / role
+    files = [file for kind in ("*.md", "evals.json") for file in folder.rglob(kind)]
+    skill = _flat(next(folder.rglob("SKILL.md")))
+
+    assert {file.name: hits for file in files if (hits := MASTER_CLOSES.findall(_flat(file)))} == {}
+    assert "swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>" in skill
+    assert "registered fresh session check" in skill
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_no_package_text_leaves_the_close_of_a_landed_task_to_the_master() -> None:
+    found = {str(file.relative_to(ROOT)): hits for file in _texts() if (hits := MASTER_CLOSES.findall(_flat(file)))}
+
+    assert found == {}
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_the_development_manifesto_closes_a_landed_task_from_its_commit() -> None:
+    text = _flat(PACKAGE / "manifestos" / "DEVELOPMENT-MANIFESTO.md")
+
+    assert "the worker closes landed work itself with `agentihooks swarm <slug> done --commit <commit-url>`" in text
+    assert "A repository whose dev takes only pull requests closes on the merged pull request" in text
+    assert "a task marked as a fix also needs its registered fresh session check after the release" in text
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_the_idle_nudge_names_the_commit_link_for_code() -> None:
+    assert "(--commit <url> of its commit on dev for code, or --pr <url> of its merged pull request)" in tick.NUDGE
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")

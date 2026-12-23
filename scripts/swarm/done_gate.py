@@ -1,10 +1,12 @@
-"""Done on a code or ci task needs its pull request merged; on any other kind, its recorded pull request merged
-unless the proof files the fix instead.
+"""Done on a code or ci task needs its commit on dev or its pull request merged; on any other kind, its recorded pull
+request merged unless the proof files the fix instead.
 
-`swarm done` refuses until GitHub reads the pull request as merged. The tick re-reads the tasks a lane agent marked
-done in the last day and reopens one whose pull request is not merged; a done from the master or operator stands.
+`swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
+the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
+master or operator stands.
 """
 
+import re
 from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any
@@ -25,7 +27,7 @@ RECHECK_MS = 24 * 60 * 60_000
 SEEN_TTL_S = 2 * 24 * 3600
 REOPENED = (
     "Reopened by the swarm: its pull request {url} is {state}, not merged. "
-    "A code task is done only when its pull request merges."
+    "A code task that records a pull request stays done only once that pull request merges."
 )
 
 
@@ -39,8 +41,46 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
     if task.get("split"):
         return _split_refusal(task, url, github)
     if not url:
-        return f"a {kind} task is done only with its merged pull request: give --pr <url>"
+        return (
+            f"a {kind} task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+            "--commit <GitHub commit link> for a direct landing"
+        )
     return _unmerged(url, github)
+
+
+def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | None]) -> str:
+    """Why a direct landing's commit link is no proof for this task, or '' when dev contains the commit and its message
+    names the task or the task's issue. ``landed`` returns the message, '' off dev and None without an answer."""
+    kind = ledger_kinds.kind(task)
+    if kind not in GATED or task.get("split"):
+        return "--commit closes only a code or ci task that is not split; give the proof its kind needs"
+    message = landed(commit)
+    if message is None:
+        return f"could not read commit {commit} from GitHub; run swarm done again when it answers"
+    if not message:
+        return (
+            f"commit {commit} is not on dev or cannot be read; land it, then run swarm done again with its full link, "
+            "https://github.com/<owner>/<repo>/commit/<40 character sha>"
+        )
+    issue = str(task.get("issue_url") or "").rpartition("/")[2]
+    names = [re.escape(task["id"]), *([f"#{issue}"] if issue.isdigit() else [])]
+    if not re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", message):
+        return (
+            f"commit {commit} names neither task {task['id']} nor its issue in its message, so it proves another change"
+        )
+    return ""
+
+
+def refuse(
+    task: dict[str, Any],
+    proven: dict[str, Any],
+    url: str | None,
+    commit: str,
+    pull_reader: Callable[[str], Any],
+    landed: Callable[[str], str | None],
+) -> str:
+    """Why `swarm done` must refuse: `off_dev` for a direct landing's commit, else `refusal` for its pull request."""
+    return off_dev(task, commit, landed) if commit else refusal(proven, url, pull_reader)
 
 
 def gated(task):

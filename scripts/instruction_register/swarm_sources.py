@@ -19,6 +19,10 @@ def culture_entries(text: str) -> tuple[Instruction, ...]:
     )
 
 
+def note_namespace(address: str) -> str:
+    return f"swarm:{address.rpartition('@')[2]}:seat:{address}"
+
+
 @dataclass(frozen=True)
 class NoteSource:
     memory: SeatMemory
@@ -27,7 +31,7 @@ class NoteSource:
 
     @property
     def namespace(self) -> str:
-        return f"swarm:{self.address.rpartition('@')[2]}:seat:{self.address}"
+        return note_namespace(self.address)
 
     def entries(self, namespace: str) -> tuple[Instruction, ...]:
         return tuple(

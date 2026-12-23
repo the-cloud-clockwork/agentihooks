@@ -124,7 +124,7 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import RoutingError
+    from scripts.claude_quota_balancer import RoutingError, model_launch_args
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
 
@@ -150,5 +150,7 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         found,
         child,
-        lambda env: launch_override.execvpe("claude", _claude_command(binary, [*login.SETTINGS, *args]), env),
+        lambda env: launch_override.execvpe(
+            "claude", _claude_command(binary, model_launch_args([*login.SETTINGS, *args], found, env)), env
+        ),
     )

@@ -1,8 +1,8 @@
 import pytest
 
-from scripts.swarm import done_gate
+from scripts.swarm import done_gate, ledger_events
 from scripts.swarm.ledger_events import PullRequest
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmError
 
 URL = "https://github.com/o/r/pull/9"
 DAY_MS = 24 * 60 * 60_000
@@ -35,6 +35,77 @@ def test_a_code_or_ci_task_closes_only_on_a_merged_pull_request(kind):
     assert done_gate.refusal(task, URL, github("CLOSED")) == (
         f"pull request {URL} is closed, not merged; merge it, then run swarm done again"
     )
+
+
+LANDED = f"https://github.com/o/r/commit/{'a' * 40}"
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+def test_a_direct_landing_is_proven_only_by_a_commit_dev_contains() -> None:
+    task = {"id": "t1", "kind": "ci"}
+    assert done_gate.off_dev(task, LANDED, lambda url: "Land t1") == ""
+    assert done_gate.off_dev(task, LANDED, lambda url: "").startswith(
+        f"commit {LANDED} is not on dev or cannot be read"
+    )
+    assert done_gate.off_dev(task, LANDED, lambda url: None) == (
+        f"could not read commit {LANDED} from GitHub; run swarm done again when it answers"
+    )
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(
+    ("message", "proves"),
+    [
+        ("Fix it\n\nRefs #42", True),
+        ("t-fast: fix", True),
+        ("Refs #421", False),
+        ("t-fast-two: fix", False),
+        ("x", False),
+    ],
+)
+def test_a_landed_commit_proves_only_the_task_its_message_names(message: str, proves: bool) -> None:
+    task = {"id": "t-fast", "issue_url": "https://github.com/o/r/issues/42"}
+    assert (done_gate.off_dev(task, LANDED, lambda url: message) == "") is proves
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize("task", [{"id": "t1", "split": ["one", "two"]}, {"id": "t1", "kind": "ops"}])
+def test_a_split_task_and_a_task_of_another_kind_never_close_on_a_commit(task: dict[str, object]) -> None:
+    assert done_gate.off_dev(task, LANDED, lambda url: pytest.fail("read GitHub")).startswith("--commit closes only ")
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(
+    ("status", "found"), [("ahead", "Land t1"), ("identical", "Land t1"), ("diverged", ""), ("behind", "")]
+)
+def test_dev_contains_a_commit_it_is_ahead_of_or_identical_to(
+    monkeypatch: pytest.MonkeyPatch, status: str, found: str
+) -> None:
+    answers = {
+        f"repos/o/r/compare/{'a' * 40}...dev?per_page=1": {"status": status},
+        f"repos/o/r/commits/{'a' * 40}": {"commit": {"message": "Land t1"}},
+    }
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", lambda path, run: answers[path])
+    assert ledger_events.landed(LANDED) == found
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(("error", "found"), [("gh: Not Found (HTTP 404)", ""), ("gh: timed out", None)])
+def test_an_unknown_commit_is_not_on_dev_and_a_silent_github_is_no_answer(
+    monkeypatch: pytest.MonkeyPatch, error: str, found: str | None
+) -> None:
+    def rest(path: str, run: object) -> dict[str, str]:
+        raise SwarmError(error)
+
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
+    assert ledger_events.landed(LANDED) == found
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize("link", ["a" * 40, LANDED[:-1], URL, LANDED.replace("github.com", "example.com")])
+def test_only_a_full_github_commit_link_is_read(monkeypatch: pytest.MonkeyPatch, link: str) -> None:
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", None)
+    assert ledger_events.landed(link) == ""
 
 
 def test_distributed_outcomes_cannot_use_the_legacy_final_mutation_path(monkeypatch):
@@ -147,7 +218,8 @@ def test_merge_target_reads_no_branch_for_another_tasks_pull_or_without_a_claima
 
 def test_a_task_without_a_kind_is_gated_as_code():
     assert done_gate.refusal({"id": "t1"}, "", github("MERGED")) == (
-        "a code task is done only with its merged pull request: give --pr <url>"
+        "a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
+        "--commit <GitHub commit link> for a direct landing"
     )
 
 
@@ -213,7 +285,7 @@ def test_the_tick_reopens_a_task_an_agent_marked_done_before_its_pull_request_me
         (
             "t1",
             f"Reopened by the swarm: its pull request {URL} is {word}, not merged. "
-            "A code task is done only when its pull request merges.",
+            "A code task that records a pull request stays done only once that pull request merges.",
             "swarm",
         )
     ]

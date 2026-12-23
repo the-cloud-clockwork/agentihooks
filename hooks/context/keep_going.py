@@ -114,7 +114,8 @@ def _own_boundary(transcript: Path, offset: int) -> bool:
                 continue
             try:
                 entry = json.loads(line)
-            except ValueError:
+            except ValueError as e:
+                common.log("keep going transcript line unreadable", {"error": str(e)})  # pyright: ignore[reportUnknownMemberType]
                 continue
             if entry.get("subtype") == BOUNDARY and not entry.get("isSidechain") and not entry.get("agentId"):
                 return True

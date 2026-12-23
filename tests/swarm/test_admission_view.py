@@ -9,7 +9,15 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import admission_view, claim_hold, lab_capacity, readiness
+from scripts.swarm import (
+    admission_view,
+    change_class,
+    claim_hold,
+    delivery_week,
+    lab_capacity,
+    readiness,
+    release_wait,
+)
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import resources
@@ -246,6 +254,26 @@ def test_the_withdrawal_asks_the_ledger_claim_gate_once_the_local_checks_pass(na
     assert narrow.ledger.judged == ["tasks/t8"]
 
 
+@pytest.mark.feature("hub-admission-ordered-feature")
+@pytest.mark.parametrize("ordered", [True, False])
+def test_the_feature_hold_follows_the_order_mark_of_the_tasks_phase(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ordered: bool
+) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda: False)
+    phases = {phase["id"]: phase for phase in narrow.found["phases"]}
+    phases["p1"]["done"] = True
+    if ordered:
+        phases["p2"]["ordered"] = {"at": 1, "by": "master@h-1", "quote": "build it"}
+    feature = {"phase": "p2", "territory": ["scripts/swarm/"]}
+    narrow.found["tasks"] += [task("f1", **feature), task("f2", workstation=True, **feature)]
+    event = SimpleNamespace(key="f1", version=0, data={"lane": "eng"})
+
+    refused = admission_view.withdrawal(event, narrow.view.task(SLUG, "f1", marks()[1]))
+
+    assert refused == ("" if ordered else change_class.RESTRICTED.format(floor=delivery_week.FLOOR))
+    assert narrow.view.waiting(SLUG, lambda: []) == int(ordered)
+
+
 @pytest.mark.feature("hub-admission-narrow-read")
 def test_a_local_refusal_never_asks_the_ledger(narrow: SimpleNamespace) -> None:
     view = narrow.view.task(SLUG, "t8", marks()[1])
@@ -323,6 +351,50 @@ def test_pinned_open_rows_over_the_reply_cap_keep_the_same_root_waiting_count(na
     assert narrow.ledger.judged == ["tasks/w1"]
 
 
+def root_only_tasks(narrow: SimpleNamespace) -> None:
+    narrow.found["freezes"] = [{"verb": "freeze", "target": "tasks/w3"}]
+    narrow.found["tasks"] += [
+        task("w1", workstation=True),
+        task("w2", hive="root"),
+        task("w3", workstation=True),
+        task("w4", hive="root", depends_on=["t8"]),
+    ]
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_the_root_waiting_count_leaves_out_only_the_tasks_the_claim_gate_holds(narrow: SimpleNamespace) -> None:
+    root_only_tasks(narrow)
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_many_waiting_root_tasks_cost_one_claim_gate_read(narrow: SimpleNamespace) -> None:
+    root_only_tasks(narrow)
+
+    narrow.view.waiting(SLUG, lambda: [])
+
+    assert narrow.ledger.judged == ["ids:w1,w2,w3"]
+
+
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[SwarmConfig] = []
+    monkeypatch.setattr(release_wait, "tags", lambda config: asked.append(config) or ["v1.0.0"])
+    root_only_tasks(narrow)
+    held = next(row for row in narrow.found["tasks"] if row["id"] == "w3")
+    held["after_release"] = "v1.0.0"
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+    assert asked == []
+
+    narrow.found["tasks"].append(task("w5", hive="root", after_release="v1.0.0"))
+    assert narrow.view.waiting(SLUG, lambda: []) == 2
+    assert len(asked) == 1
+
+
 def test_a_swarm_with_no_pinned_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
     assert narrow.view.waiting(SLUG, lambda: []) == 0
     assert narrow.ledger.judged == []
@@ -377,7 +449,8 @@ def test_the_snapshot_holds_the_rows_the_view_read_under_its_swarm_and_fix_phase
 
     assert view.snapshot.slug == SLUG
     assert view.snapshot.fix == ""
-    assert view.snapshot.doc == {"tasks": list(view.rows.values()), "phases": [], "freezes": []}
+    trimmed = {"tasks": list(view.rows.values()), "phases": [], "freezes": [], change_class.TRIMMED: True}
+    assert view.snapshot.doc == trimmed
     assert judged == [(SLUG, sorted(view.rows))]
 
 

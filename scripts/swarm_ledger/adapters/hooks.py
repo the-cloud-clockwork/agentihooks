@@ -1,48 +1,46 @@
+from collections.abc import Callable
+from importlib import import_module
+from typing import Any
+
+
 class Hooks:
-    @property
-    def account_sessions(self):
-        from hooks.context import account_sessions
+    def __init__(self) -> None:
+        self._modules = dict[str, Any]()
 
-        return account_sessions
-
-    @property
-    def config(self):
-        from hooks import config
-
-        return config
+    def _load(self, name: str, load: Callable[[], Any]) -> Any:
+        if name not in self._modules:
+            self._modules[name] = load()
+        return self._modules[name]
 
     @property
-    def conditions(self):
-        from hooks.context import conditions
-
-        return conditions
+    def account_sessions(self) -> Any:
+        return self._load("hooks.context.account_sessions", lambda: import_module("hooks.context.account_sessions"))
 
     @property
-    def filters(self):
-        from hooks.filters import check
-
-        return check
+    def config(self) -> Any:
+        return self._load("hooks.config", lambda: import_module("hooks.config"))
 
     @property
-    def operator_words(self):
-        from hooks.context import operator_words
-
-        return operator_words
+    def conditions(self) -> Any:
+        return self._load("hooks.context.conditions", lambda: import_module("hooks.context.conditions"))
 
     @property
-    def classifier(self):
-        import hooks.classifier.code_rules
-        import hooks.classifier.runner
-
-        return hooks.classifier
+    def filters(self) -> Any:
+        return self._load("hooks.filters.check", lambda: import_module("hooks.filters.check"))
 
     @property
-    def profile_chain(self):
-        from hooks.context import profile_chain
+    def operator_words(self) -> Any:
+        return self._load("hooks.context.operator_words", lambda: import_module("hooks.context.operator_words"))
 
-        return profile_chain
+    @property
+    def classifier(self) -> Any:
+        def load() -> Any:
+            import_module("hooks.classifier.code_rules")
+            import_module("hooks.classifier.runner")
+            return import_module("hooks.classifier")
 
-    def redis(self):
-        from hooks._redis import get_redis
+        return self._load("hooks.classifier", load)
 
-        return get_redis()
+    @property
+    def profile_chain(self) -> Any:
+        return self._load("hooks.context.profile_chain", lambda: import_module("hooks.context.profile_chain"))

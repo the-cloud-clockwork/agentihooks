@@ -64,10 +64,27 @@ def culture(folder: Path) -> Path:
     return folder / "culture.md"
 
 
+def completion(folder: Path) -> Path:
+    """The folder of the task completion check: its list, report, log and last reviewer run."""
+    return folder / "completion"
+
+
+def task_list(folder: Path) -> Path:
+    """What the quick swarm works on, one task or address per line."""
+    return completion(folder) / "list.md"
+
+
+def create_completion(folder: Path) -> None:
+    """Make the completion folder with an empty list, leaving a filled one untouched."""
+    completion(folder).mkdir(parents=True, exist_ok=True)
+    task_list(folder).touch()
+
+
 def create(folder: Path, seats: Iterable[str]) -> None:
-    """Make the quick folder, its room and each seat's files, leaving files that already exist untouched."""
+    """Make the quick folder, its room, task list and each seat's files, leaving files that already exist untouched."""
     room(folder).parent.mkdir(parents=True, exist_ok=True)
     culture(folder).touch()
+    create_completion(folder)
     for seat in seats:
         seat_dir(folder, seat).mkdir(parents=True, exist_ok=True)
         for name in SEAT_FILES:

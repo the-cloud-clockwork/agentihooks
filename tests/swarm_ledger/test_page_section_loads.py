@@ -234,7 +234,7 @@ def test_a_failed_section_retries_without_reading_successful_siblings(section_pa
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
-@pytest.mark.parametrize("resource", SWARM_READS)
+@pytest.mark.parametrize("resource", [name for name in SWARM_READS if name != "swarm/findings"])
 def test_one_failed_swarm_part_leaves_the_other_strips_shown(
     section_page: tuple[Any, dict[str, Any]], resource: str
 ) -> None:

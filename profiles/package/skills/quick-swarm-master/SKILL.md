@@ -35,6 +35,10 @@ the current one. Inside it:
 - `room/chat.jsonl` — one JSON line per message between seats that share no
   native channel; each seat keeps its own read cursor.
 - `culture.md` — text every seat's injected block carries.
+- `completion/` — `list.md`, what this quick swarm works on; `report.json`,
+  the last verdict per task; `log.md`, one line per round; `run/`, the
+  transcript of the last reviewer session.
+- `master/limits/` — the operator's time limits and the held tasks.
 
 `~/.agentihooks/quick-swarms.json` is the host-wide index, quick id to folder,
 so a session can be found by its herdr pane alone when its launch variables
@@ -78,6 +82,28 @@ started on the message or queued it. If the text still sits unsent, press
 Enter again and recheck. If delivery still cannot be confirmed, report NOT
 SENT and send the message through the room instead with
 `agentihooks quick send <seat> "<text>"`.
+
+## Unfinished tasks and time limits
+
+Keep `completion/list.md` true: one line per task, in plain words, as an issue
+link, or as a Google Doc link with its heading. Add a line when the operator
+gives work and take it out when it is finished; an empty list costs nothing.
+
+Every 30 minutes a session other than yours looks whether each task is really
+finished, from commits, pull requests, releases and what runs, never from your
+word. What is not done or half done reaches you in the room with what is
+missing. A task that has not moved by the next round, with nobody on it, is
+HELD: you start no other builder until somebody is on it. Hand it to an
+engineer with `agentihooks quick send <seat> "<id> <what to do>"`, the id
+named, or start a sub agent with expert in its name. The next round ends the
+hold once it sees somebody on the task. `agentihooks quick review` runs a round
+now.
+
+A time limit the operator types to you is caught and kept by code. The room
+tells you at half the time and at the deadline; past it the same refusal
+holds. `agentihooks seat limits` lists the open ones, and closes one or drops a
+wrong catch. Both survive your handoff: your successor reads the open limits in
+its seat brief.
 
 ## Troubleshooting
 
@@ -156,7 +182,7 @@ this, in this order, which is the one the first read hook accepts:
   one the handoff is refused; name `seat:<seat>` or None instead.
 - Where no account is registered, a seat starts on the ordinary login of its
   agent. Without a cron table `quick up` starts the swarm without the hourly
-  round and says so.
+  round and the checks of tasks and time limits, and says so.
 - `agentihooks quick handoff` does not check whether an account has room. A
   successor that finds none is tried again like any other failed start.
 - An account counts as registered when `agentihooks balance` lists it. The

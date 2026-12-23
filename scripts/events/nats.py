@@ -178,8 +178,9 @@ def connect_options(config: BusConfig) -> dict[str, Any]:
         "allow_reconnect": False,
         "max_reconnect_attempts": 1,
         "reconnect_time_wait": 0,
-        "connect_timeout": FIRST_CONNECT_S,
+        "connect_timeout": config.connect_s or FIRST_CONNECT_S,
         "error_cb": _unreported,
+        **({"tls_handshake_first": True} if config.tls_first else {}),
     }
 
 
