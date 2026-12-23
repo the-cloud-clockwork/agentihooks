@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from redis.exceptions import NoPermissionError
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
@@ -166,6 +165,8 @@ def test_a_pending_seat_cron_moved_onto_its_copy_is_delivered_once(monkeypatch: 
 def test_a_swarm_store_that_refuses_a_pending_seat_cron_leaves_it_pending_on_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     redis, _, host = _world()
     made = commands.add_cron(host, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
     _claim_undelivered(host, made["due"], monkeypatch)
