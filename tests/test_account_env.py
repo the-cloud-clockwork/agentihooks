@@ -27,7 +27,10 @@ CODEX_ACCOUNTS = {
     "AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true",
 }
 
-LOADER = 'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)"'
+LOADER = (
+    'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)" '
+    '&& eval "$(agentihooks access env)"; fi'
+)
 
 ACCOUNTS = {
     "AH_CC_TOKEN_ops_2026attcc_dev": "tok b'quoted",
