@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import commands, controller, lease
+from scripts.swarm import commands, controller, idle, lease
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import revive_requests, slave_seats
@@ -166,6 +166,17 @@ def test_a_request_for_a_seat_a_live_master_holds_spends_no_respawn(swarm: Redis
     ask(swarm)
     swarm.put_agent(SLUG, AgentRecord("sw-master-9", "master", "master", seat=FRONT, state="working"))
     swarm.seats.occupy(FRONT, "sw-master-9", at=1)
+    actions = leader_pass(swarm, Runtime("sw-slave-1", "sw-master-9"), START_MS + 1)
+    assert slave_seats.REVIVE_EMPTY.format(master=FRONT) in actions
+    assert respawns == [] and night_watch.read(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_request_for_a_seat_kept_for_the_operator_spends_no_respawn(swarm: RedisStore, respawns: list[str]) -> None:
+    led_elsewhere(swarm)
+    ask(swarm)
+    swarm.put_agent(SLUG, AgentRecord("sw-master-9", "master", "master", seat=FRONT, state="finished"))
+    idle.prompted(swarm.redis, SLUG, "sw-master-9", START_MS)
     actions = leader_pass(swarm, Runtime("sw-slave-1", "sw-master-9"), START_MS + 1)
     assert slave_seats.REVIVE_EMPTY.format(master=FRONT) in actions
     assert respawns == [] and night_watch.read(swarm, SLUG) == {}
