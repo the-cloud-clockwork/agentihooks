@@ -662,3 +662,14 @@ def test_a_call_the_process_cannot_sign_runs_through_the_wrapper_unchanged(
         (["gh", "api", "rate_limit"], os.environ),
         (["gh", "api", "rate_limit"], {}),
     ]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_forgetting_a_running_run_makes_the_next_read_fresh(actions, clock) -> None:  # noqa: F811
+    assert run_wait.run_resolution(RUN) == ""
+    actions["run"] = {"status": "completed", "conclusion": "success"}
+    assert run_wait.run_resolution(RUN) == ""
+    run_wait.forget(RUN)
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, now green"
+    run_wait.forget(RUN)
+    assert actions["asked"] == [READ, READ]

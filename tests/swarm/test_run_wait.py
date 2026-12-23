@@ -503,3 +503,13 @@ def test_the_wait_pass_resolves_waits_beside_an_open_red_check_notice(tick, monk
         "Your wait on task t2, now done has ended. Pick task t1 back up: "
         "agentihooks swarm sw done, block, or wait on the next thing.",
     ]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_held_run_wait_learns_the_check_suite_of_its_run(actions: dict[str, Any]) -> None:
+    held: dict[str, Any] = {"kind": "checks", "target": RUN}
+    assert run_wait.run_resolution(RUN, held) == ""
+    assert "suite" not in held
+    actions["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    assert run_wait.run_resolution(RUN, held) == f"checks on {RUN}, now green"
+    assert held["suite"] == "9"

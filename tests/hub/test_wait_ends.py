@@ -191,3 +191,67 @@ def test_the_hub_registry_serves_every_wait_end_reactor_on_its_own_loop() -> Non
     bus = cast(Bus, memory.open_bus(BusConfig()))
     assert registry.configured(bus).own_loop == {*wait_ends.SUBJECTS, "task-wait-ends", "reply-wait-ends"}
     bus.close()
+
+
+RUN = "https://github.com/o/r/actions/runs/123"
+
+
+def _suite(suite: str = "9", repository: str = "https://github.com/o/r", at: int = 5_000) -> Envelope:
+    data: dict[str, object] = {"repository": repository, "suite": suite, "head": "a1", "conclusion": "success"}
+    return Envelope("s1", "checks.completed", "sw", "suite", suite, 5_000, at, "github", data)
+
+
+@pytest.fixture
+def run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The Actions run GitHub holds, behind the real run cache."""
+    state: dict[str, Any] = {"run": {"status": "in_progress", "conclusion": None, "check_suite_id": 9}, "reads": 0}
+
+    def api(endpoint: str, caller: str) -> dict[str, Any]:
+        state["reads"] += 1
+        return dict(state["run"])
+
+    monkeypatch.setattr(waits.run_wait, "_api", api)
+    return state
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_finished_suite_ends_the_wait_on_its_run_past_the_cached_running_read(
+    rig: SimpleNamespace, run: dict[str, Any]
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN})
+    rig.react.handle(_suite())
+    assert run["reads"] == 0
+    reads = waits.Reads({"t1": {"id": "t1"}}, InboxStore(rig.store.redis), rig.github, rig.github)
+    held = cast(dict[str, Any], idle.wait(rig.store.redis, "sw", ME))
+    [me] = [agent for agent in rig.store.agents("sw") if agent.name == ME]
+    assert waits.end_one(rig.store, "sw", me, held, reads, 4_000) == ""
+    assert cast(dict[str, Any], idle.wait(rig.store.redis, "sw", ME))["on"]["suite"] == "9"
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    rig.react.handle(_suite())
+    assert idle.wait(rig.store.redis, "sw", ME) is None
+    assert rig.told() == [_ended(f"checks on {RUN}, now green")]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+@pytest.mark.parametrize(
+    "event", [_suite(suite="10"), _suite(repository="https://github.com/o/other")], ids=["suite", "repository"]
+)
+def test_a_suite_of_another_run_reads_nothing_and_leaves_the_wait(
+    rig: SimpleNamespace, run: dict[str, Any], event: Envelope
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.handle(event)
+    assert run["reads"] == 0
+    assert idle.wait(rig.store.redis, "sw", ME) is not None
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it_is_fresh(
+    rig: SimpleNamespace, run: dict[str, Any]
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    with pytest.raises(wait_ends.RunPending):
+        rig.react.handle(_suite(at=5_000 - wait_ends.SUITE_RETRY_MS + 1))
+    rig.react.handle(_suite(at=5_000 - wait_ends.SUITE_RETRY_MS))
+    assert idle.wait(rig.store.redis, "sw", ME) is not None
+    assert rig.told() == []
