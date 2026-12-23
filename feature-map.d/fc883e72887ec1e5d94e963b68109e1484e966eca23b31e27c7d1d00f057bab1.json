@@ -2,7 +2,7 @@
   "id": "master-interaction-checkpoints",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-checkpoint-every-interaction",
-  "behaviour": "Every typed operator prompt in a master seat creates a dated checkpoint and its accepted Stop appends the final answer to the same turn. Automated and worker turns are excluded. Successor master briefs and the checkpoint read command print newest seat records first.",
+  "behaviour": "Every typed operator prompt in a master seat creates a dated checkpoint with his words whole, and the same record carries the last text the master showed after it and before his next message, text beside tool calls included, whether the turn ended or not. A prompt of a cron or an agent makes no checkpoint and does not close the turn it lands in. No credential value is stored. Successor master briefs and the checkpoint read command print newest seat records first. The operator, 9 December: \"Check point are semantic diff or logicals diff between masters and operators interactions, so the operator can know what changed since a last interaction or previous interactions and keep the mental thread of the progress\".",
   "seam": "hooks.hook_manager.on_user_prompt_submit and on_stop; scripts.seat_brief.main",
   "tests": [
     "tests/context/test_master_checkpoints.py::test_prompt_creates_a_dated_record_with_exact_words_and_stop_appends_the_answer",
@@ -38,6 +38,10 @@
     "tests/context/test_checkpoint_helpers.py::test_capture_uses_the_pinned_swarm_after_environment_changes",
     "tests/seat_brief/test_whole_parts.py::test_the_newest_checkpoint_prints_whole_and_older_ones_page",
     "tests/seat_brief/test_checkpoints.py::test_a_master_footer_counts_exactly_the_notes_its_pages_print",
-    "tests/seat_brief/test_checkpoints.py::test_every_older_checkpoint_past_three_is_named_by_the_left_out_line"
+    "tests/seat_brief/test_checkpoints.py::test_every_older_checkpoint_past_three_is_named_by_the_left_out_line",
+    "tests/context/test_master_checkpoints.py::test_an_answer_beside_tool_calls_is_kept_when_his_next_message_comes_before_the_turn_ends",
+    "tests/context/test_master_checkpoints.py::test_an_automated_prompt_in_the_middle_of_a_turn_keeps_the_turn_open_for_its_answer",
+    "tests/context/test_master_checkpoints.py::test_a_credential_shown_in_the_middle_of_a_turn_is_never_stored",
+    "tests/context/test_master_checkpoints.py::test_a_turn_that_ends_with_no_closing_text_keeps_the_text_beside_its_tool_call"
   ]
 }
