@@ -8,11 +8,10 @@ import { renderChatTo } from "./chat.js";
 import { appliedCaps, renderControls, renderGates, settleCaps, showNote } from "./controls.js";
 import { firstPage, limit, moreButton } from "./pages.js";
 import { tips } from "./state.js";
-import { renderFindingRows } from "./finding_rows.js";
 import { agentActions, reconcile, settle, titlePause, unresolved } from "./lifecycle.js";
 import { renderHives } from "./hives.js";
 import { agentCellTips, joinCell } from "./agent_cells.js";
-import { capacityShown, liveAgents, renderRoles } from "./roles.js";
+import { capacityShown, renderRoles } from "./roles.js";
 import { renderHandoffs } from "./recovery.js";
 import { renderContext } from "./context.js";
 import { holdNote, releaseNote } from "./status_note.js";
@@ -106,15 +105,6 @@ function openFindings(sw) {
 export function laneCeilings(sw) {
   const scaled = (sw.config.scaling === "auto" && ((sw.quota_capacity || {}).autoscale || {}).ceilings) || {};
   return Object.fromEntries(LIVE_LANES.map(([lane, key]) => [key, scaled[lane] ?? sw.config[key] ?? 0]));
-}
-
-function staleClaims(sw) {
-  return openFindings(sw).filter((f) => f.kind === "stale claim").map((f) => [f.subject, ...f.evidence.slice(1)].join(" · "));
-}
-
-function liveCaps(sw) {
-  const live = (lane) => liveAgents(sw).filter((a) => a.lane === lane).length, caps = laneCeilings(sw);
-  return LIVE_LANES.map(([lane, key]) => `${lane} ${live(lane)}/${caps[key]}`);
 }
 
 function modelText(a) {
@@ -316,8 +306,6 @@ function tickText(sw, now) {
   return completed ? `tick ${age(now - completed)} ago` : "tick not recorded";
 }
 
-let alertsSignature = null;
-
 function headerValues(sw) {
   const state = sw ? sw.config.state : "unavailable", name = (sw && (sw.config.name || sw.config.slug)) || SLUG;
   const tick = tickText(sw, Date.now()), attention = !!(sw && (openFindings(sw).length || sw.tasks.blocked));
@@ -351,17 +339,7 @@ export function renderSwarm(sw) {
     renderOverlays(sw);
     return;
   }
-  const now = Date.now(), open = openFindings(sw);
-  const alerts = JSON.stringify([open.length, open.map((f) => f.kind), staleClaims(sw), liveCaps(sw), readFailed("swarm/findings")]);
-  if (alertsSignature !== alerts) {
-    alertsSignature = alerts;
-    $("swarm-alert").hidden = !open.length;
-    $("alert-count").textContent = `${open.length} ${open.length === 1 ? "finding" : "findings"} open`;
-    $("alert-kinds").textContent = [...new Set(open.map((f) => f.kind))].join(" · ");
-    $("alert-stale").replaceChildren(...staleClaims(sw).map((text) => h("span", { text })));
-    $("alert-live").replaceChildren(...liveCaps(sw).map((text) => h("span", { text })));
-  }
-  renderFindingRows(open);
+  const now = Date.now();
   renderAgents(sw, now);
   renderOverlays(sw);
   renderQuota(sw, now);

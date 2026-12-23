@@ -6544,7 +6544,7 @@
       "id": "swarm-health-finding-rows",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t278",
-      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome, marks rows doctrine or the task required, and the Swarm health row prints them; swarm status text prints only the counts per kind.",
+      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome and marks rows doctrine or the task required; swarm status text prints only the counts per kind.",
       "seam": "agentihooks swarm status health findings",
       "tests": [
         "tests/swarm/test_health_rows.py::test_ceremony_stores_the_transitions_it_counted_and_the_last_outcome",
@@ -6556,8 +6556,7 @@
         "tests/swarm/test_health_rows.py::test_seat_rows_keep_the_agent_events_sorted_by_time_with_their_labels",
         "tests/swarm/test_health_rows.py::test_the_last_outcome_is_the_latest_done_task_with_an_outcome",
         "tests/swarm/test_health_rows.py::test_an_added_event_without_a_target_queues_nothing",
-        "tests/swarm/test_health_rows.py::test_the_verdict_record_stores_the_rows_and_the_last_outcome",
-        "tests/swarm_ledger/test_swarm_layout.py::test_alert_line_lists_each_open_finding_with_its_rows_and_required_marks"
+        "tests/swarm/test_health_rows.py::test_the_verdict_record_stores_the_rows_and_the_last_outcome"
       ]
     },
     {

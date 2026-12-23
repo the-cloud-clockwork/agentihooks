@@ -458,7 +458,6 @@ def test_context_revocation_settles_without_a_second_replacement(open_page: Call
         ("quota", "swarm-quota"),
         ("recovery", "swarm-handoffs"),
         ("context", "context-box"),
-        ("findings", "swarm-alert"),
     ],
 )
 @pytest.mark.feature("ledger-swarm-render-cost")
@@ -483,7 +482,7 @@ def test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state(
           const noticeKept = notice === document.querySelector(`[data-read-error="${name}"]`);
           await resourceRead(name, () => Promise.resolve(null), () => {}, redraw);
           const recovered = !document.querySelector(`[data-read-error="${name}"]`) &&
-            (['context', 'findings'].includes(part) ? parent.hidden : !!parent.children.length);
+            (part === 'context' ? parent.hidden : !!parent.children.length);
           observer.takeRecords();
           redraw();
           const successChanges = observer.takeRecords().length;
