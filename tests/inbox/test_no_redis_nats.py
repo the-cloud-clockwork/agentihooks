@@ -400,7 +400,7 @@ def test_an_item_is_sent_and_a_real_hook_delivers_it(swarm: StoreClient, asked: 
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_the_instructions_command_reads_the_register_in_nats(swarm: StoreClient, asked: list[str]) -> None:
+def test_the_instructions_command_reads_the_register_in_nats(swarm: Any, asked: list[str]) -> None:
     RedisVectorStore(swarm).put("rules", Instruction("old", "old rule"), (1.0, 0.0))
     engine = instructions.build(MemorySource({}))
     assert [found.instruction.ref for found in engine.store.nearest("rules", (1.0, 0.0), 1)] == ["old"]
