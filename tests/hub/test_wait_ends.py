@@ -323,6 +323,28 @@ def test_a_reply_event_reads_the_hive_members_once_for_every_agent(
     assert len(member_reads) == 1
 
 
+@pytest.mark.feature("hub-wait-ends-read-waits-once")
+def test_an_event_reads_the_waits_and_hosts_of_every_agent_in_one_call_each(
+    rig: SimpleNamespace, run: dict[str, Any], member_reads: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(3, 9):
+        name = f"engineer@a1b2c3-000{number}"
+        rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", hive="m1"))
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    client = rig.store.redis
+    send = client.execute_command
+    asked: list[tuple[str, str]] = []
+
+    def execute(command: str, key: Any = "", *rest: Any, **options: Any) -> Any:
+        asked.append((command, str(key)))
+        return send(command, key, *rest, **options)
+
+    monkeypatch.setattr(client, "execute_command", execute)
+    rig.react.handle(_suite(suite="10"))
+    assert [command for command, key in asked if ":wait:" in key] == ["MGET"]
+    assert [command for command, key in asked if key == rig.store.key("sw", "hosts")] == ["HMGET"]
+
+
 @pytest.mark.feature("run-wait-several-runs")
 def test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read(
     rig: SimpleNamespace, run: dict[str, Any]

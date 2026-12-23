@@ -1,0 +1,10 @@
+rules:
+  - id: hub-wait-ends-read-waits-once
+    languages: [python]
+    severity: ERROR
+    message: Read the waits of all live agents with idle.waits, or the hub makes three store trips per agent for every event and ends a wait seconds after its event.
+    pattern: idle.wait(...)
+    paths:
+      include:
+        - /scripts/hub/wait_ends.py
+        - '*.test.py'
