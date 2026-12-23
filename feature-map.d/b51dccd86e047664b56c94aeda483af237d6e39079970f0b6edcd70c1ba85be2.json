@@ -2,11 +2,13 @@
   "id": "coordination-module-groups",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-module-groups-table",
-  "behaviour": "Every Python module of the swarm, swarm_v2, swarm_ledger, hive, hub, events, inbox, gates and tick folders stands in exactly one group of the coordination module groups page, each group carries the mark works, fails or unknown, and the failing groups are listed by name; a new module with no group fails a test.",
+  "behaviour": "Every Python module of the swarm, swarm_v2, swarm_ledger, hive, hub, events, inbox, gates and tick folders stands in exactly one group of the coordination module groups page, each group carries the mark works, fails or unknown, and the failing groups are listed by name; a new module with no group fails a test. No group stays marked fails unless its row names an operator order, each deleted group names its commit and leaves no module behind, and each unknown group names what would prove it.",
   "seam": "docs/reference/module-groups.md read against the Python files of the nine folders under scripts",
   "tests": [
     "tests/test_docs_module_groups.py::test_the_check_names_each_fault_of_a_planted_page",
     "tests/test_docs_module_groups.py::test_a_new_module_file_is_found_in_every_folder",
-    "tests/test_docs_module_groups.py::test_every_coordination_module_stands_in_exactly_one_group"
+    "tests/test_docs_module_groups.py::test_every_coordination_module_stands_in_exactly_one_group",
+    "tests/test_docs_module_groups.py::test_the_check_names_each_fault_of_a_planted_deletion",
+    "tests/test_docs_module_groups.py::test_no_failing_group_is_left_and_each_deleted_group_names_its_commit"
   ]
 }
