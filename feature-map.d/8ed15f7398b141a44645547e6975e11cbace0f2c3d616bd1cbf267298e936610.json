@@ -17,6 +17,7 @@
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_counts_hive_room_over_a_quota_exhausted_worker_pool",
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_reads_the_quota_exhausted_worker_pool_without_any_hive",
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_bounds_the_root_hive_by_its_local_slot_limit",
+    "tests/swarm/test_deployed_host.py::test_deployed_host_room_bounds_the_root_hive_by_held_slots_tighter_than_its_room",
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_is_zero_when_every_live_hive_is_unreadable",
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_names_a_partly_unreadable_hive_while_summing_the_rest",
     "tests/swarm/test_deployed_host.py::test_deployed_host_room_falls_back_to_the_worker_pool_with_an_empty_hive_list"

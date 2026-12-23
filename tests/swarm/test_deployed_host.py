@@ -364,10 +364,21 @@ def test_deployed_host_room_bounds_the_root_hive_by_its_local_slot_limit(no_node
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0, local_max_agents=20))
     monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
-    _hold(store, "sw", ROOT, 5)
-    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive(ROOT, 20), _hive("hive-b", 3)], {}))
+    _hold(store, "sw", ROOT, 8)
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive(ROOT, 10), _hive("hive-b", 3)], {}))
     room = deployed.worker_host(DEPLOYED, "sw", store)()
-    assert (room.room, room.limit) == (18, "hive admission")
+    assert (room.room, room.limit) == (13, "hive admission")
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_bounds_the_root_hive_by_held_slots_tighter_than_its_room(no_node, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0, local_max_agents=12))
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    _hold(store, "sw", ROOT, 8)
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive(ROOT, 10)], {}))
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert (room.room, room.limit) == (4, "hive admission")
 
 
 @pytest.mark.feature("swarm-deployed-autoscale-hive-room")

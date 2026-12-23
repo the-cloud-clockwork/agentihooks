@@ -105,12 +105,15 @@ def _root_bound(store: RedisStore, slug: str, hive: dict) -> int:
     """The root (workstation) hive's room, bound by its local slot limit (local_max_agents and the hive's own
     agent cap) less the slots this swarm already holds there; every other hive's room is reported as is. The
     hive's id, never hive_id(), finds the root entry: this controller runs in the cluster, where hive_id() never
-    answers root."""
+    answers root. hive["room"] already has the hive's running agents taken off (scripts.hive.admission.capped),
+    so the local limit is read against the swarm's own local_max_agents, never against that already-net room, or
+    the running agents would be subtracted a second time."""
     if hive["id"] != ROOT:
         return cast(int, hive["room"])
-    limit = local_slots.maximum(store, slug, hive["room"])
+    limit = local_slots.maximum(store, slug, store.config(slug).local_max_agents)
     _, held = local_slots.occupancy(store, ROOT)
-    return max(0, limit - held)
+    free = max(0, limit - held)
+    return max(0, min(cast(int, hive["room"]), free))
 
 
 def _hive_pool_room(store: RedisStore, slug: str) -> Room | None:
