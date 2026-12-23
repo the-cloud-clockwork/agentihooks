@@ -95,7 +95,6 @@
  "scripts/swarm_v2/auth_context.py": 2,
  "scripts/swarm_v2/authority.py": 1,
  "scripts/swarm_v2/broadcasts.py": 6,
- "scripts/swarm_v2/case_results.py": 1,
  "scripts/swarm_v2/checkpoints/restore.py": 1,
  "scripts/swarm_v2/contracts.py": 1,
  "scripts/swarm_v2/controller.py": 4,

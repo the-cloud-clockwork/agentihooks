@@ -61,7 +61,7 @@ with search code.
 | antoncore ArgoCD application, chart, ingress and image updater | deployment | remove | standalone daemon |
 | antoncore agent chart environment service URLs | deployment | remove | dispatcher |
 | antoncore LiteLLM unit and gateway MCP grants | deployment | replace | the session tools registered by `hooks.mcp.sessions` |
-| antoncore backup of the legacy session databases | ingestion | replace | `hooks.memory.importer` reads the historical data; the databases stay read only until imported |
+| antoncore backup of the legacy session databases | ingestion | replace | `hooks.memory.legacy_backfill` reads the historical data; the databases stay read only until imported |
 | agentibrain reasoner feedback dispatch hint | brain extraction | remove | dispatcher |
 | agentibrain keeper MCP tool permission | brain extraction | replace | the session tools registered by `hooks.mcp.sessions` |
 | agentibrain keeper dispatch service URL | brain extraction | remove | dispatcher |
@@ -78,4 +78,4 @@ different entry at a stale revision is refused.
 ## Rollback
 
 Leave `AGENTIHOOKS_SESSION_ALIASES` unset until a mapping has been validated against its callers. The legacy session
-databases are authoritative history, not a cache: keep them until `hooks.memory.importer` has read them.
+databases are authoritative history, not a cache: keep them until `hooks.memory.legacy_backfill` has read them.

@@ -5,7 +5,6 @@ from pathlib import Path
 from hooks.memory import legacy_backfill as backfill
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog
-from hooks.memory.importer import ImportLedger, ImportPlan, SourceRoot, import_sessions
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "sv2_mig03"
 FIXTURE = FIXTURE_DIR / "fixture.json"
@@ -81,23 +80,28 @@ def summary(report: dict) -> dict:
     return {key: report[key] for key in (*keep, "verified_alias_events", "unknown_attribution_events") if key in report}
 
 
-def earlier_importer(catalog: Catalog, root: Path, doc: dict) -> dict:
-    imports = ImportLedger(root / "imports.db")
-    source = SourceRoot("claude", "desktop", FIXTURE_DIR / "desktop", doc["corpus"])
-    report = import_sessions(catalog, imports, grant(doc), ImportPlan((source,), doc["aliases"]))
-    imports.close()
-    return {"state": report["state"], "outcomes": [item["outcome"] for item in report["sources"]]}
+def earlier_import(catalog: Catalog, doc: dict) -> str:
+    item = next(item for item in backfill._work(plan()) if item["session_uid"] == "engineering:claude:desktop:s-shared")
+    request = {
+        "schema_version": backfill.SCHEMA_VERSION,
+        "batch_id": item["generation"],
+        "access_domain": doc["corpus"],
+        "session_uid": item["session_uid"],
+        "source_generation": item["generation"],
+        "events": item["events"],
+    }
+    return backfill.ingest(catalog, grant(doc), request)["state"]
 
 
 def independent_pass(root: Path) -> dict:
     doc = fixture()
     catalog, ledger = stores(root)
-    importer = earlier_importer(catalog, root, doc)
+    earlier = earlier_import(catalog, doc)
     first = backfill.backfill(catalog, ledger, grant(doc), plan(), RUN)
     before = events(catalog, doc["corpus"])
     second = backfill.backfill(catalog, ledger, grant(doc), plan(), "migration-2")
     result = {
-        "earlier_importer": importer,
+        "earlier_import": earlier,
         "first": summary(first),
         "second": summary(second),
         "events": before,
