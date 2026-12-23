@@ -155,6 +155,54 @@ def test_a_new_week_reset_computes_once_more_and_applies(
     assert calls[1] == retry_parent.snapshot["numeric"]
 
 
+def refresh_with_changed_login(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: tuple[str, int], after: tuple[str, int]
+) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def observe(state: str, reset: int) -> None:
+        rows = reset_rows(reset, reset)
+        rows["observations"][0]["state"] = state
+        parent.snapshot["numeric"].update(rows)
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        calls.append(copy.deepcopy(numeric))
+        observe(*after)
+        return SimpleNamespace(value={"attempt": len(calls)}, pid=1, cpu_s=0.1)
+
+    observe(*before)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
+    return calls
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_a_closed_login_that_opens_with_a_moved_reset_time_computes_once_more_and_applies(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = refresh_with_changed_login(
+        retry_parent, monkeypatch, ("CLOSED", 1798329613), ("OPEN", 1798329613 + 7 * 24 * 3600)
+    )
+    assert len(calls) == 2
+    assert calls[1] == retry_parent.snapshot["numeric"]
+    retry_parent.applied.assert_called_once()
+    assert retry_parent.applied.call_args.args[6]["decision"] == {"attempt": 2}
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize(
+    "before,after,moved",
+    [("CLOSED", "OPEN", 0), ("CLOSED", "OPEN", 60), ("OPEN", "CLOSED", 7 * 24 * 3600)],
+    ids=["opens with the same reset time", "opens with a jittered reset time", "closes with a moved reset time"],
+)
+def test_a_login_that_closes_or_opens_without_a_moved_reset_time_stops_quota_apply(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: str, after: str, moved: int
+) -> None:
+    with pytest.raises(RevisionConflict, match="codex pool.state"):
+        refresh_with_changed_login(retry_parent, monkeypatch, (before, 1798329613), (after, 1798329613 + moved))
+    retry_parent.applied.assert_not_called()
+
+
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
 def test_a_missing_reset_time_and_a_seat_order_stay_changes_beside_a_jitter() -> None:
     def seats(first: int | None, second: int) -> dict[str, Any]:
