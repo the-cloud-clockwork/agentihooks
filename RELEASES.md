@@ -2,6 +2,236 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1579 · 2026-12-23
+
+### 2026-12-23 · 99085aeceb65 · direct commit · @Nestor Colt
+
+**Load the reader of the move only inside the sooner end tests, so importing their file loads no redis**
+
+I moved the require for the move-only reader so it's loaded inside the sooner-end test files themselves, rather than at the top level of the shared file. Previously, simply importing that file pulled in the reader eagerly, which meant Redis got initialized as a side effect even for code that never actually used it. Scoping the require to just the tests that need it keeps unrelated imports lightweight and avoids unnecessary Redis connections, making the test setup faster and less fragile.
+
+### 2026-12-23 · ee506240047d · direct commit · @Nestor Colt
+
+**Name the live check among the known Redis clients**
+
+I've given the live Redis connection check a proper name so it's registered and identifiable among the other known Redis client checks instead of showing up unlabeled. This makes monitoring output, logs, or health dashboards easier to read and debug, since you can now tell at a glance which check corresponds to the live connectivity test rather than seeing a generic or missing identifier.
+
+### 2026-12-23 · df93da245e63 · direct commit · @Nestor Colt
+
+**Leave the test of the live processes out of the inbox tests run on NATS records, because it reads a real Redis and stores no key**
+
+This change excludes the "live processes" test from the inbox test suite that runs against NATS records, since that particular test connects to a real Redis instance and doesn't actually write any key for verification. Running it in this context was misleading or ineffective, so skipping it keeps the test run focused on what's actually being validated and avoids false dependencies on external Redis state, making the suite more reliable and easier to interpret.
+
+### 2026-12-23 · 296ec4d790d6 · direct commit · @Nestor Colt
+
+**Compare the keys of the sooner end tests by type, value and end, because NATS records have no DUMP**
+
+This change fixes how sooner-end test comparisons evaluate matching keys by checking type, value, and end together instead of relying on a dump-based comparison, since NATS records don't support DUMP output. It matters because the previous approach could produce inaccurate or failing comparisons for NATS-backed data, so aligning the comparison logic with what NATS actually provides ensures these tests run correctly and reliably across all supported record types.
+
+### 2026-12-23 · e1cdee641532 · direct commit · @Nestor Colt
+
+**Let hive scope and nats-trust sign their own NATS login, so they need no Redis**
+
+This change lets the hive scope and nats-trust components generate and sign their own NATS login credentials directly, instead of relying on a shared Redis instance to coordinate authentication. It reduces an unnecessary runtime dependency, simplifying deployment and cutting a potential point of failure, while keeping credential issuance self-contained within each service that needs to authenticate against NATS.
+
+### 2026-12-23 · 32180fae452c · direct commit · @Nestor Colt
+
+**Give the swarm without Redis its order, rule and live check in the feature map**
+
+This change extends the non-Redis swarm backend so it now tracks execution order, applies rule-based logic, and supports live health checks within the feature map, bringing it in line with capabilities already available to the Redis-backed implementation. It matters because deployments running without Redis were previously missing this coordination logic, limiting consistency and reliability; this update closes that gap, ensuring uniform behavior across both backend configurations and reducing the risk of divergent functionality in production environments.
+
+### 2026-12-23 · a082f1c58653 · direct commit · @Nestor Colt
+
+**List the release and the Redis connections of the live processes of a host**
+
+This change adds a new capability to list, for a given host, the release version and Redis connection details of all currently running processes. It matters because it gives operators quick visibility into what software versions and Redis backends live processes are tied to on any given machine, making it much easier to audit deployments, track down version mismatches, and verify that processes are connecting to the expected Redis instances without having to inspect each process manually.
+
+### 2026-12-23 · 6f5294405cb4 · direct commit · @Nestor Colt
+
+**Word the release note of the waiting handoff case by what it covers; refs #16098, task t-quota-reset-second**
+
+This change updates the wording of the release note that describes the waiting handoff case so it more accurately reflects what that scenario actually covers, rather than being vague or misleading. It's a small, single-line text fix with no functional code impact, but it matters because clear, precise release notes help users and operators correctly understand what behavior to expect during handoff waits, reducing confusion when referencing issue #16098 and task t-quota-reset-second.
+
+### 2026-12-23 · 1c1b8ce5c1a9 · direct commit · @Nestor Colt
+
+**Compute quota once more when only the text that says why a quota handoff waits changed, instead of losing the pass; refs #16098, task t-quota-reset-second**
+
+This change fixes a quota recalculation bug where updating only the explanatory text describing why a quota handoff is pending accidentally caused the system to skip re-computing the quota, effectively losing that pass. Now, when that wait-reason text changes, quota is correctly recomputed one more time instead of being silently dropped. This matters because operators relying on accurate quota handoff status need the system to reflect the latest state rather than stale values, preventing confusing or incorrect quota reporting during handoff transitions.
+
+### 2026-12-23 · 1638621b6c3e · direct commit · @Nestor Colt
+
+**Test that a reservation that changes why a quota handoff waits does not cost a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that when a reservation modifies the reason a quota handoff is waiting, it doesn't force an extra tick pass before the handoff proceeds. This matters because unnecessary tick delays could slow down quota processing and cause subtle timing bugs, so verifying this edge case protects against performance regressions and ensures the quota handoff logic responds efficiently to reservation changes without wasted cycles.
+
+### 2026-12-23 · 4408ffb55889 · direct commit · @Nestor Colt
+
+**Keep a hive's Redis user on record until a Redis that answers dropped it**
+
+This change ensures that when a hive's Redis user is removed, the system first confirms with a live, responsive Redis instance that the user was actually dropped before clearing it from our records. Previously, we might have forgotten about a user too early, risking stale or inconsistent state if the deletion hadn't truly completed. Now the record is retained until we get positive confirmation, preventing orphaned permissions or failed cleanups from going unnoticed and making user lifecycle management more reliable.
+
+### 2026-12-23 · d86e74f17aec · direct commit · @agentihooks hive
+
+**Compute quota once more when an account's reservation appears or goes, instead of losing the pass; refs #16098, task t-quota-reset-second**
+
+This change ensures that when an account's reservation status changes—either appearing or being removed—the quota calculation is triggered a second time rather than being skipped. Previously, that follow-up pass could be lost, leaving quota figures stale or inconsistent after a reservation transition. By recomputing quota at that moment, account balances stay accurate and reflect the current reservation state, preventing discrepancies that could affect billing or usage enforcement downstream.
+
+### 2026-12-23 · a20320f31bbb · direct commit · @agentihooks hive
+
+**Test that a reservation change does not cost a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that modifying a reservation doesn't consume one of the limited "tick pass" allowances tracked under the quota-reset logic. It locks in the expected behavior so future refactors of the reservation or quota system can't accidentally start charging users a tick pass just for editing an existing reservation, protecting against a regression that would otherwise be easy to miss without explicit test coverage.
+
+### 2026-12-23 · 1102142dbdd0 · direct commit · @Nestor Colt
+
+**Leave out of the sooner end a key used since, and a message its sender renewed before it was seven days old**
+
+This change prevents messages from being cleared out too early by their automatic expiry process. Specifically, it now excludes from cleanup any encryption key that has already been used, and any message that its sender refreshed before it reached seven days of age. This stops valid, still-relevant data from being deleted prematurely, avoiding broken decryption or lost messages that users still expect to see.
+
+### 2026-12-23 · 68544bacbfa3 · direct commit · @Nestor Colt
+
+**End sooner what the two one time Redis commands gave seven days, for the time they were given it only**
+
+This change shortens the expiration window on two one-off Redis commands that previously held their values for a full seven days, now limiting them to only the duration for which they were actually issued. This prevents stale or unnecessary data from lingering in Redis far longer than needed, reducing memory overhead and avoiding potential confusion or bugs caused by outdated entries persisting well past their intended lifetime.
+
+### 2026-12-23 · b7f7a53aab4f · direct commit · @agentihooks hive
+
+**Call the dev log's entry, page and command functions in process, so the mutation plan fits its budget; refs #16073**
+
+This change moves the dev log's entry, page, and command functions into the mutation processing step so they run as part of the planned process rather than outside it, ensuring the mutation plan properly accounts for their cost and stays within budget. Without this, those logging calls could push actual work beyond the intended mutation budget, risking resource overruns during mutation testing. This fix keeps logging behavior consistent while making the budgeting mechanism accurate and reliable, addressing issue #16073.
+
+### 2026-12-23 · 3085bec819cb · direct commit · @Nestor Colt
+
+**Name the scheduler record step's parameter commands, so it is not counted as sent to Redis**
+
+This change fixes a monitoring issue where the scheduler's record step was being mistakenly counted as a command sent to Redis. By explicitly naming the step's parameter "commands," it's now properly excluded from that tracking, giving you more accurate visibility into actual Redis traffic versus internal bookkeeping operations. This matters because inflated or misleading Redis command counts could obscure real performance issues or make it harder to diagnose problems when monitoring the system's health.
+
+### 2026-12-23 · 2520fffaf717 · direct commit · @agentihooks hive
+
+**Test that a protected change still stops the quota apply beside a moved reset time; refs #16098, task t-quota-reset-second**
+
+This change adds a small test confirming that when a quota reset time shifts, a protected change on the affected resource still correctly blocks the quota apply from proceeding. It's a quick but important safeguard check to ensure the two behaviors—reset time handling and protected-change enforcement—continue to interact correctly together, preventing a regression where a moved reset time might accidentally bypass the protection logic as the quota system evolves.
+
+### 2026-12-23 · 56ce73529212 · direct commit · @agentihooks hive
+
+**Test that a protected change still stops the quota apply beside a moved reset time; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that when a quota reset time is shifted, a protected change on the account still correctly blocks the quota apply from proceeding. It matters because it guards against a regression where moving the reset timing could accidentally bypass the protection check, ensuring protected accounts remain safe even as reset scheduling logic evolves.
+
+### 2026-12-23 · f7bcd04b32f5 · direct commit · @Nestor Colt
+
+**Keep a quota pass whose reset times moved by up to a minute, and compute once more for a new week; closes #16098, task t-quota-reset-second**
+
+This change makes quota pass validation tolerant of small clock drift: if a pass's stored reset time shifts by up to a minute from the expected value, it's now treated as still valid instead of being discarded, preventing users from losing passes due to trivial timing differences. It also ensures that when a new week begins, the quota reset calculation runs again rather than reusing a stale cached result, keeping weekly resets accurate. Together these fixes resolve issue #16098, avoiding both false invalidations from second-level jitter and missed recalculations at week boundaries.
+
+### 2026-12-23 · ce2e6ac04c50 · direct commit · @Nestor Colt
+
+**Test that a moved quota reset time does not cost a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test to verify that when a quota's reset time is moved, it does not incorrectly trigger an extra tick pass. This matters because such a bug could cause quotas to reset prematurely or extra cycles to be consumed unnecessarily, leading to inaccurate quota tracking. The added test ensures this edge case is covered going forward, protecting against regressions in the quota reset logic tied to issue #16098.
+
+### 2026-12-23 · fcc3c7978b98 · direct commit · @Nestor Colt
+
+**Test that a moved quota reset time does not cost a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that when a quota's reset time is moved, it doesn't incorrectly consume an extra tick pass, which could otherwise cause quota accounting to drift or misfire. It matters because it guards against a subtle timing bug where shifting the reset schedule might double-charge or skip ticks, ensuring quota resets remain accurate and predictable as scheduling adjustments occur during normal operation.
+
+### 2026-12-23 · 0a570a2eadc5 · direct commit · @agentihooks hive
+
+**Give both jobs of the pages workflow the hosted lane group, since it runs on every dev push; refs #16073**
+
+This change assigns the "hosted" lane group to both jobs in the pages deployment workflow, since it triggers on every push to dev and should be grouped accordingly for proper CI scheduling and resource allocation. Previously only part of the workflow had this grouping, which could cause inconsistent lane assignment. Aligning both jobs ensures the entire workflow is treated uniformly within the hosted lane, keeping build and deploy steps synchronized and avoiding conflicts with other CI jobs competing for runner resources.
+
+### 2026-12-23 · 7a2027651029 · direct commit · @Nestor Colt
+
+**Run every swarm process with no Redis once its keys are in NATS**
+
+This change updates all swarm processes so they can run entirely without Redis once their keys have been migrated into NATS, finishing the broader move away from Redis as a dependency. Each affected process now checks for NATS-backed key storage and operates accordingly, removing the implicit requirement that Redis be available. This reduces operational complexity and failure points by letting the system run on a single messaging backend, and sets the stage for fully retiring Redis from the infrastructure once all processes are confirmed stable under the new setup.
+
+### 2026-12-23 · 2fd04ddcc579 · direct commit · @Nestor Colt
+
+**Take the 300 second master hold out of dev until it lands complete**
+
+This change rolls back the recently added 300 second master hold feature from the dev branch, removing it until it's fully complete and ready to ship. Rather than leaving a half-finished feature mixed into active development, the code touching it across 17 files has been stripped out, keeping dev clean and stable for other work in progress. It'll be reintroduced once the full implementation is finished, avoiding confusion or bugs from a partially built feature lingering in the codebase.
+
+### 2026-12-23 · 887dc08b9fbd · direct commit · @Nestor Colt
+
+**List pages.yml on the promotion contract's non-gating workflows, since it now runs on every dev push**
+
+I added pages.yml to the promotion contract's list of non-gating workflows. Since this workflow now runs on every push to the dev branch, it needs to be explicitly excluded from the checks that gate promotion, so that promotions aren't blocked or delayed waiting on a workflow that isn't meant to act as a release gate.
+
+### 2026-12-23 · 5b6d98f869bf · direct commit · @Nestor Colt
+
+**Check at a session start that hives, webhook and lab get logins of their own accounts; task doc-nats-accounts**
+
+This change adds a startup check that verifies hives, the webhook, and the lab each log in using their own dedicated accounts rather than sharing credentials, catching misconfigurations early instead of letting them surface as confusing runtime errors later. It touches seven files to wire this validation into the session start sequence and includes documentation updates tied to the doc-nats-accounts task, ensuring account boundaries are enforced consistently and that the expected account-per-component setup is clearly documented for future maintenance.
+
+### 2026-12-23 · d26a2b25d14a · direct commit · @Nestor Colt
+
+**Pin the promoted tag's own commit date in the dev log test instead of leaving it to the real clock**
+
+This change updates the dev log test so that the promoted tag's commit now uses a fixed, explicit date instead of relying on the system clock at the moment the test runs. Previously, that commit's timestamp was whatever "now" happened to be, which could introduce subtle timing inconsistencies or flaky ordering issues when comparing it against other dated commits. Pinning the date makes the test deterministic and easier to reason about, ensuring consistent results no matter when or how fast the test suite executes.
+
+### 2026-12-23 · ec2d9c9961d2 · direct commit · @Nestor Colt
+
+**Hard-break the fragment note from its entry line so the two do not run together in rendered markdown**
+
+This change adds a proper hard line break between the fragment note and its entry line in the generated markdown. Previously, the two lines could run together when rendered, making the output confusing or hard to read. By inserting the break, each piece of content now displays on its own line as intended, improving readability and ensuring the rendered output matches the expected formatting.
+
+### 2026-12-23 · 11e9457195e6 · direct commit · @Nestor Colt
+
+**Expect the fragment body to keep its bullet dash, which render_entry strips at display time**
+
+This change updates a test expectation so the fragment body now correctly retains its leading bullet dash, since that formatting is only stripped later during display by render_entry rather than when the fragment is first created or stored. Previously the test assumed the dash was removed too early, which didn't match actual behavior. Fixing this keeps the test accurate and prevents false confidence about how formatting is handled, ensuring future changes to rendering logic don't silently break display formatting.
+
+### 2026-12-23 · e8ec2e3e1c14 · direct commit · @Nestor Colt
+
+**Add 299/301 second boundary tests for the stall and idle-limit retires**
+
+This change adds boundary tests at 299 and 301 seconds to verify the stall and idle-limit retire logic behaves correctly right at the edges of the timeout threshold. Previously the tests likely only checked values clearly inside or outside the limit, risking off-by-one errors going unnoticed. By explicitly testing values just below and just above the 300-second cutoff, we confirm the retire logic triggers exactly when intended, reducing the chance of stale or idle jobs lingering incorrectly or being retired prematurely.
+
+### 2026-12-23 · cb808f38c9cc · direct commit · @Nestor Colt
+
+**Fetch the dev log script from dev itself so the Pages build finds it before this change reaches main**
+
+This change updates the Pages build process to pull the dev log script directly from the dev branch rather than waiting for it to land on main. Previously, the build would fail or run without the script since it only existed on dev at the time of deployment. By fetching it from dev itself, the build can find and use the script immediately, avoiding a chicken-and-egg timing issue before this update gets merged into main.
+
+### 2026-12-23 · 270b306d34fd · direct commit · @Nestor Colt
+
+**Mark the reused env/run/_handoff_doc fixture imports used, not redefined**
+
+This change silences a false-positive linter warning by explicitly marking the reused `env`, `run`, and `_handoff_doc` fixture imports as used rather than redefined. It's a one-line cleanup with no behavior change, but it keeps the codebase free of noisy lint errors that could otherwise obscure genuine issues in future reviews, making CI output cleaner and easier to trust.
+
+### 2026-12-23 · ac8ce7ff0f22 · direct commit · @Nestor Colt
+
+**Satisfy the feature map, size and changelog gates for the operator grace window**
+
+This change tightens up the startup checks that run before the operator grace window closes, making sure the feature map, package size, and changelog validations all pass cleanly rather than warning or failing silently. It touches ten files with a mix of additions and trimmed-down logic, mostly to align metadata and documentation with what the gating checks now expect. This matters because it prevents releases from slipping through with incomplete or inconsistent feature declarations, oversized artifacts, or missing changelog entries, catching those issues earlier and keeping the release pipeline trustworthy.
+
+### 2026-12-23 · 6b1f90ab8d6a · direct commit · @Nestor Colt
+
+**Keep recon.md out of the tracked tree; it is a review artifact, not product code**
+
+This change removes recon.md entirely from version control, since it was a scratch file used for reconnaissance notes during review rather than part of the actual product. Keeping it tracked risked confusing contributors into thinking it was meaningful documentation or code, and cluttered the repository history. Deleting it (107 lines) keeps the tree focused strictly on files that matter for building, running, or understanding the project going forward.
+
+### 2026-12-23 · e01244182dfb · direct commit · @Nestor Colt
+
+**Hold a live master's seat for 300 seconds after the operator's last message**
+
+This change keeps a master's seat reserved for 300 seconds after you last send a message, so the system continues treating that session as actively operator-controlled for a short grace period instead of immediately releasing it. This prevents another process or user from prematurely taking over control right after you've just interacted, reducing race conditions or flapping handoffs when there's a brief pause between your messages, and giving you a more stable, predictable window of control during active conversations.
+
+### 2026-12-23 · 4b3e07599989 · direct commit · @Nestor Colt
+
+**Mark the dev log test with its feature id and format it for the prepush gate**
+
+I tagged the dev log test with its feature ID so it's properly tracked and attributed within our test suite, and cleaned up its formatting to satisfy the prepush gate's style checks. This ensures the test runs correctly within our CI pipeline and prevents formatting issues from blocking pushes, keeping our feature tracking consistent and the codebase passing automated checks before changes reach the shared repository.
+
+### 2026-12-23 · f984f3992ea5 · direct commit · @Nestor Colt
+
+**Publish a Dev Log page on the docs site that lists every dev commit, newest first, with its changelog note and release status**
+
+This change adds a new Dev Log page to the docs site that automatically pulls every commit from the dev branch and displays them newest first, each paired with its changelog note and whether it has shipped in a release yet. It gives the team and curious users a transparent, always-current view into day-to-day development progress without waiting for formal release notes, making it easier to track what's being worked on and when changes will land.
+
 ## v2.17.1578 · 2026-12-23
 
 ### 2026-12-23 · 9dfe7978faa1 · direct commit · @agentihooks hive
