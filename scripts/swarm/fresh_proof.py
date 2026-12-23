@@ -342,7 +342,7 @@ def _fable_swarm_launch() -> bool:
             )
 
         with (
-            patch("hooks._redis.get_redis", return_value=general),
+            patch.object(store, "shared_client", return_value=general),
             patch.object(store, "redis_client", return_value=client) as reader,
             patch.object(quota, "cached_observations", return_value=[]),
         ):

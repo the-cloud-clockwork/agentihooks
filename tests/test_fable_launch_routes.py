@@ -34,7 +34,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
     monkeypatch.setattr(RedisStore, "config", lambda self, slug: SimpleNamespace(claude_model="sonnet"))
     monkeypatch.setattr("hooks._redis.get_redis", lambda: SimpleNamespace())
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda env: SimpleNamespace())
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda env: RedisStore(SimpleNamespace()))
     monkeypatch.setattr(default_models, "model", lambda config, harness: "sonnet")
     monkeypatch.setattr(account_slots, "execute", lambda harness, found, env, invoke, **kw: invoke(dict(env)))
     monkeypatch.setattr(native_login, "check", lambda *args: {})
