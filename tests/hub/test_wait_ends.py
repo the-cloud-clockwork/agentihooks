@@ -7,6 +7,7 @@ from scripts.events import memory
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
+from scripts.hive import auth
 from scripts.hub import registry, wait_ends
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, waits
@@ -271,6 +272,55 @@ def test_every_finished_suite_leaves_one_hub_line_with_its_waits_and_age(
         "hub: finished suite 10: 0 waits held, 0 ended, 2.5 s old",
         "hub: finished suite 9: 1 waits held, 1 ended, 2.5 s old",
     ]
+
+
+@pytest.fixture
+def member_reads(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """One entry per read of the hive member records."""
+    asked: list[object] = []
+
+    def members(client: object) -> dict[str, dict[str, object]]:
+        asked.append(client)
+        return {"m1": {"name": "one"}}
+
+    monkeypatch.setattr(auth, "members", members)
+    return asked
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+@pytest.mark.parametrize("suite", ["9", "10"], ids=["ends-a-wait", "matches-no-wait"])
+def test_a_suite_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, run: dict[str, Any], member_reads: list[object], suite: str
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    member_reads.clear()
+    rig.react.handle(_suite(suite=suite))
+    assert len(member_reads) == 1
+    rig.react.handle(_suite(suite=suite))
+    assert len(member_reads) == 2
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+def test_a_closed_task_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, member_reads: list[object]
+) -> None:
+    rig.react.task_changed(
+        Envelope("t1-done", "task.changed", "sw", "task", "t1", 1, 5_000, "ledger", {"id": "t1", "state": "done"})
+    )
+    assert len(member_reads) == 1
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+def test_a_reply_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, member_reads: list[object]
+) -> None:
+    inbox = InboxStore(rig.store.redis)
+    asked = inbox.send(ME, "helper", "which branch?")
+    answer = inbox.reply(asked.id, "helper", "the dev branch")
+    member_reads.clear()
+    rig.react.replied(Envelope("w1", "inbox.wake", "sw", "inbox-wake", answer.id, 1, 5_000, "swarm", {"address": ME}))
+    assert len(member_reads) == 1
 
 
 @pytest.mark.feature("run-wait-several-runs")
