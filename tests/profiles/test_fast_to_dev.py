@@ -9,7 +9,7 @@ import pytest
 from hooks.context import delivery_requirements
 from scripts.swarm import prompt
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("fast-to-dev-gate-at-main")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "profiles" / "package"
@@ -77,11 +77,13 @@ def _section() -> str:
     return _flat(text.split(f"### {TITLE}\n", 1)[1].split("\n## ", 1)[0].split("\n### ", 1)[0])
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 @pytest.mark.parametrize("sentence", OLD)
 def test_the_scan_finds_each_old_demand(sentence: str) -> None:
     assert _held(sentence)
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 def test_no_shipped_text_holds_finished_work_back_from_dev() -> None:
     files = _shipped()
     found = {str(file.relative_to(ROOT)): hits for file in files if (hits := _held(file.read_text()))}
@@ -90,6 +92,7 @@ def test_no_shipped_text_holds_finished_work_back_from_dev() -> None:
     assert found == {}
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 @pytest.mark.parametrize("autonomy", ["delegate", "full", "assist", "manual"])
 @pytest.mark.parametrize("kind", ["code", "ci", "ops", "tune", "troubleshoot", "research"])
 def test_no_opening_prompt_holds_finished_work_back_from_dev(kind: str, autonomy: str) -> None:
@@ -99,6 +102,7 @@ def test_no_opening_prompt_holds_finished_work_back_from_dev(kind: str, autonomy
     assert _held(prompt.build("sw", "/repo", lane, "engineer@a1b2c3-0001", task, autonomy=autonomy)) == []
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 def test_the_session_notice_asks_for_no_minimum_size() -> None:
     notice = delivery_requirements.render(100)
 
@@ -106,6 +110,7 @@ def test_the_session_notice_asks_for_no_minimum_size() -> None:
     assert "MIN_FILES" not in notice and "at once" in notice
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 def test_the_branch_model_states_the_rule() -> None:
     section = _section()
 
@@ -114,12 +119,14 @@ def test_the_branch_model_states_the_rule() -> None:
     assert CI.read_text().index(f"### {TITLE}") < CI.read_text().index("## 3.1 ")
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 def test_the_floors_stay() -> None:
     text = _flat(CI.read_text())
 
     assert [floor for floor in FLOORS if floor not in text] == []
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
 @pytest.mark.parametrize(
     "path",
     ["rules/delivery-tiers.md", "roles/engineer/.claude/skills/swarm-engineer/SKILL.md", "templates/ci/README.md"],
