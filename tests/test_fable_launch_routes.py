@@ -84,6 +84,15 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
             if route == "front":
                 monkeypatch.setattr(claude_ai.front_door_route, "check", lambda *args: True)
             claude_ai.launch_claude("claude", [*(["--slot", "1"] if route == "slot" else []), *args], environment, "")
+        elif route in ("subagent", "agent"):
+            from hooks import hook_manager
+
+            model = quota.requested_model(args, tmp_path / "settings.json")
+            name = "Task" if route == "subagent" else "Agent"
+            payload = {"tool_name": name, "tool_input": {"model": model}}
+            patch = hook_manager._input_rewrite(payload, name)
+            chosen = patch[0]["model"] if patch else model
+            commands.append(["claude", "--model", chosen])
         else:
             target = {
                 "interactive": interactive.launch_claude,
@@ -99,7 +108,21 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
 
 @pytest.mark.feature("fable-launch-boundaries")
 @pytest.mark.parametrize(
-    "route", ["pool", "named", "bare", "claude-ai", "slot", "front", "interactive", "native", "master", "token"]
+    "route",
+    [
+        "pool",
+        "named",
+        "bare",
+        "claude-ai",
+        "slot",
+        "front",
+        "interactive",
+        "native",
+        "master",
+        "token",
+        "subagent",
+        "agent",
+    ],
 )
 @pytest.mark.parametrize("arguments", [["--model", "fable"], ["--model=fable"], []])
 def test_exhausted_model_falls_back_at_every_launch_boundary(
@@ -115,7 +138,21 @@ def test_exhausted_model_falls_back_at_every_launch_boundary(
 
 @pytest.mark.feature("fable-launch-boundaries")
 @pytest.mark.parametrize(
-    "route", ["pool", "named", "bare", "claude-ai", "slot", "front", "interactive", "native", "master", "token"]
+    "route",
+    [
+        "pool",
+        "named",
+        "bare",
+        "claude-ai",
+        "slot",
+        "front",
+        "interactive",
+        "native",
+        "master",
+        "token",
+        "subagent",
+        "agent",
+    ],
 )
 def test_other_models_do_not_read_fable(
     launch: Callable[[str, list[str]], list[str]], route: str, monkeypatch: pytest.MonkeyPatch
