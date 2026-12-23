@@ -72,7 +72,8 @@ def test_both_masters_leave_a_silent_hive_with_their_own_handoff_and_fence(store
     assert actions == [f"moved master {agent.name} off lost hive lost" for agent in (front, second)]
     assert states(store) == {front.name: "finished", second.name: "finished"}
     assert set(store.redis.hkeys(master_move.fenced("lost"))) == {front.execution_id, second.execution_id}
-    assert [(row["task"], row["seat"], row["predecessor"]) for row in transfers.list_transfers(store, "sw")] == [
+    moved = sorted((row["task"], row["seat"], row["predecessor"]) for row in transfers.list_transfers(store, "sw"))
+    assert moved == [
         ("master", "master@sw", front.name),
         ("master-2", "master-2@sw", second.name),
     ]
@@ -123,13 +124,15 @@ def test_a_second_pass_moves_nobody_again(store: RedisStore) -> None:  # noqa: F
 def test_a_seat_a_live_master_holds_is_never_moved_for_its_stale_record(store: RedisStore) -> None:  # noqa: F811
     hive(store, "lost", SILENT)
     hive(store, "spare")
-    stale, live = (
-        AgentRecord(store.next_name("sw", MASTER), MASTER, "master-2", state="working", seat="master-2@sw", hive=on)
-        for on in ("lost", "spare")
+    stale = seated(store, "master-2")
+    listed = store.redis.hget(store.key("sw", "agents"), stale.name)
+    successor = AgentRecord(
+        store.next_name("sw", MASTER), MASTER, "master-2", state="working", seat="master-2@sw", hive="spare"
     )
-    store.put_agent("sw", stale)
-    store.put_agent("sw", live)
+    live = store.start_execution("sw", successor, stale.execution_id)
     store.seats.occupy("master-2@sw", live.name, 1)
+    store.redis.hset(store.key("sw", "agents"), stale.name, listed)
+    assert {agent.name: agent.hive for agent in store.agents("sw")} == {stale.name: "lost", live.name: "spare"}
     assert fail_over(store, live={live.name}) == []
     assert states(store)[stale.name] == "working"
     assert store.seats.occupant("master-2@sw").occupant == live.name
