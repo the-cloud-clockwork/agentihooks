@@ -326,7 +326,7 @@ def test_each_image_takes_gh_from_a_pinned_official_release_that_has_the_escape_
     dockerfile = (ROOT / path).read_text()
     start = dockerfile.index(" AS gh\n")
     stage = dockerfile[start : dockerfile.index("\nFROM ", start)]
-    assert "apt-get" not in stage
+    assert not re.search(r"\bapt", stage)
     release = re.search(
         r"^ADD --checksum=sha256:[0-9a-f]{64} https://github\.com/cli/cli/releases/download/"
         r"v([0-9.]+)/gh_\1_linux_amd64\.tar\.gz /gh\.tar\.gz$",
