@@ -70,7 +70,7 @@ def test_master_just_under_limit_stays(store, state):
 
 
 @pytest.mark.feature("master-operator-grace-window")
-def test_an_idle_master_messaged_by_the_operator_in_the_last_300_seconds_stays(store):
+def test_an_idle_master_is_held_299_seconds_after_the_operator_messaged_it(store):
     from scripts.swarm import idle
 
     agent, rt = idle_master(store, "running")
@@ -78,6 +78,17 @@ def test_an_idle_master_messaged_by_the_operator_in_the_last_300_seconds_stays(s
     tick("sw", store, FakeLedger([]), rt, 6 * HOUR + 2)
     assert [a.name for a in store.agents("sw")] == [agent.name]
     assert rt.killed == []
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_an_idle_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it(store):
+    from scripts.swarm import idle
+
+    agent, rt = idle_master(store, "running")
+    idle.prompted(store.redis, "sw", agent.name, 6 * HOUR + 2 - 301_000)
+    tick("sw", store, FakeLedger([]), rt, 6 * HOUR + 2)
+    assert store.agents("sw") == []
+    assert rt.killed == [agent.name]
 
 
 def test_master_idle_limit_comes_from_environment(store, monkeypatch):

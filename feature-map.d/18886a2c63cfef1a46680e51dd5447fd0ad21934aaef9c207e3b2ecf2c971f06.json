@@ -14,8 +14,10 @@
     "tests/swarm/test_master_operator_grace.py::test_a_second_operator_message_restarts_the_masters_grace_window",
     "tests/swarm/test_master_operator_grace.py::test_an_automated_prompt_never_restarts_the_masters_grace_window",
     "tests/swarm/test_master_operator_grace.py::test_a_held_master_handoff_completes_itself_once_the_grace_window_passes",
-    "tests/swarm/test_master_stall.py::test_a_stalled_master_is_held_while_the_operator_messaged_it_in_the_last_300_seconds",
-    "tests/swarm/test_lifetime.py::test_an_idle_master_messaged_by_the_operator_in_the_last_300_seconds_stays",
+    "tests/swarm/test_master_stall.py::test_a_stalled_master_is_held_299_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_master_stall.py::test_a_stalled_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_lifetime.py::test_an_idle_master_is_held_299_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_lifetime.py::test_an_idle_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it",
     "tests/swarm/test_take_master.py::test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last_300_seconds",
     "tests/swarm/test_take_master.py::test_replace_proceeds_301_seconds_after_the_operator_messaged_the_live_master",
     "tests/swarm/test_master_affinity.py::test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes"
