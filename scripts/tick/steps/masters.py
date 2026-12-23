@@ -450,13 +450,6 @@ def _master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, force
         return [refused] if refused else _launch_master(slug, config, store, runtime, now_ms, forced)
 
 
-def _held_lead(masters: Any, store: Any, slug: str, now_ms: Any) -> list[str]:
-    """One action holding the seat for the first lead the operator messaged inside the grace window, else none."""
-    held = [m.name for m in masters if SEAT.operator_grace.held(store.redis, slug, m.name, now_ms)]
-    grace_s = SEAT.operator_grace.GRACE_S
-    return [f"holding the seat for {held[0]}: the operator messaged it in the last {grace_s}s"] if held else []
-
-
 def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, forced: bool) -> Any:
     store.redis.hdel(tick.MASTER_WAITING, slug)
     agents = store.agents(slug)
@@ -471,8 +464,6 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     forced = forced or bool(pending.get("task", {}).get("forced"))
     if any(m.state != "finished" for m in masters) or tick.master_start.blocked(pending, now_ms):
         return []
-    if held := _held_lead(masters, store, slug, now_ms):
-        return held
     if any(m.name in runtime.live_names() for m in masters):
         return ["the old master is still running, waiting for it to end before starting the next"]
     if refused := tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
