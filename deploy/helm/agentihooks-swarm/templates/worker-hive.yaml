@@ -183,6 +183,12 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: HIVE_CPU_REQUEST_MILLICPU
+              valueFrom:
+                resourceFieldRef:
+                  containerName: worker-hive
+                  resource: requests.cpu
+                  divisor: 1m
             - name: AGENTIHOOKS_DEPLOYMENT
               value: {{ $root.Values.deployment | quote }}
             - name: HIVE_NAME

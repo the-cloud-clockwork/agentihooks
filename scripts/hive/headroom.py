@@ -1,5 +1,6 @@
 """Each hive's measured headroom, published every heartbeat for the workstation tick to admit launches by; numbers
-older than two heartbeats count as missing telemetry."""
+older than two heartbeats count as missing telemetry. A pod worker hive adds its own CPU request from the chart's
+downward API env, so admission can floor the node CPU line at what that reservation still holds."""
 
 import json
 import math
@@ -23,6 +24,7 @@ MISSING = "headroom=missing"
 CGROUP = Path("/sys/fs/cgroup")
 MIB = 1024 * 1024
 WINDOWS = Path("/mnt/c")
+CPU_REQUEST_ENV = "HIVE_CPU_REQUEST_MILLICPU"
 
 
 def key(hive: str) -> str:
@@ -36,7 +38,7 @@ def measure(
         load1, load5 = (float(load) for load in (proc / "loadavg").read_text().split()[:2])
         available_mb, swap_used_mb, swap_total_mb = host_budget._memory_mb(proc)
         total_mb = _total_mb(proc)
-        pod = _pod(CGROUP, now_ms, previous)
+        pod = {**_pod(CGROUP, now_ms, previous), **_reservation()}
         disk_free_gb = _free_gb(Path(os.environ.get("WORKTREE_ROOT") or Path.home() / "dev" / "worktrees"))
         disk_floor_gb = int(os.environ.get("WT_MIN_FREE_GB") or "50")
     except (OSError, ValueError, IndexError, KeyError, StopIteration):
@@ -105,6 +107,16 @@ def _free_gb(root: Path) -> int:
     while not root.is_dir():
         root = root.parent
     return min(shutil.disk_usage(target).free for target in (root, WINDOWS) if target.is_dir()) // 2**30
+
+
+def _reservation() -> dict[str, float]:
+    """This pod's own CPU request in CPUs, from CPU_REQUEST_ENV; empty when unset, not a number or not positive, so
+    a bare host and an older chart's pod publish none."""
+    try:
+        millicpu = float(os.environ[CPU_REQUEST_ENV])
+    except (KeyError, ValueError):
+        return {}
+    return {"pod_cpu_request": millicpu / 1000} if millicpu > 0 else {}
 
 
 def _pod(cgroup: Path, now_ms: int, previous: dict | None) -> dict:
