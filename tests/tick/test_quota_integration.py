@@ -256,33 +256,37 @@ def test_the_first_quota_read_leaves_placing_free_and_the_shared_runtime_untouch
 
 
 @pytest.mark.feature("quota-first-read-outside-placing")
-def test_a_spawn_between_the_quota_sections_drops_that_pass_quota_apply(
+def test_a_spawn_between_the_quota_sections_recomputes_before_quota_apply(
     real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     parent = real_parent
     shared = parent.runtime
     vars(shared)["_quota_accounts"] = list(parent.readings)
     applied: list[Any] = []
+    calls: list[dict[str, Any]] = []
 
     def apply(*args: Any) -> list[str]:
         applied.append(args)
         return []
 
     def run(job: str, payload: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
-        getattr(shared, "_reserve_account")(parent.readings[0], "eng", "claude")
-        parent.readings[0] = replace(parent.readings[0], sessions=parent.readings[0].sessions + 1)
+        calls.append(payload)
+        if len(calls) == 1:
+            getattr(shared, "_reserve_account")(parent.readings[0], "eng", "claude")
+            parent.readings[0] = replace(parent.readings[0], sessions=parent.readings[0].sessions + 1)
         return inline(job, payload, deadline)
 
     monkeypatch.setattr(capacity, "apply", apply)
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
     config = parent.store.config("sw")
-    with pytest.raises(RevisionConflict, match=r"^quota inputs changed while computing: .*sessions \d+ to \d+"):
-        quota_path.refresh(
-            "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
-        )
+    quota_path.refresh(
+        "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
+    )
 
-    assert applied == []
-    assert not parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+    assert len(calls) == 2
+    assert calls[1]["observations"][0]["sessions"] == parent.readings[0].sessions
+    assert len(applied) == 1
+    assert applied[0][6]["decision"]["accounts"][0]["sessions"] == parent.readings[0].sessions
 
 
 @pytest.mark.feature("quota-first-read-outside-placing")

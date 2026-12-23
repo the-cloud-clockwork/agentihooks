@@ -2,7 +2,7 @@
   "id": "quota-recheck-decision-inputs-only",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-recheck-conflict",
-  "behaviour": "The quota refresh staleness recheck raises RevisionConflict only when the recomputed decision snapshot (the numeric capacity snapshot, the lane heads, the preemption reservations, or the details other than the live host sample and its autoscale copy) differs between the two gather() calls; a change to a raw capacity.prepare field, such as the prior quota record or the ready-lane task lists, no longer forces a discard on its own when it leaves that recomputed snapshot unchanged. A change that does move the recomputed snapshot, such as ready-lane churn that changes a lane's demand count, still raises. The live host sample (room, limit, held and reason, under details.host and details.autoscale.host) is excluded from the recheck entirely, because it is resampled from /proc on every gather and jitters between the two calls on its own; the applied decision still uses the fresh sample through quota_accept. details.autoscale.reason, the free-text decision reason autoscale.calculate formats with the same live host room number, is excluded from the recheck for the same reason: it restates the host sample in prose and jitters on its own even though the host dict beside it is already dropped. details.autoscale.pending_raise is excluded too: the quota worker never reads details, it is derived from the host room that a launch admitted in the same pass spends, and quota_accept stores the fresh one. Each account reading's observed_at is excluded from the compared numeric snapshot, because the worker only copies it into the decision's accounts; the applied decision carries the fresh reading times instead of the computed ones. A change to any quota value of a reading, or to the autoscale ceilings, still raises, and the error names the path of every input that differs, with both values only when both are numbers or unknown.",
+  "behaviour": "Quota authority compares account five_left and week_left at page whole percent precision, without mutating readings. Host samples, reason text, pending raises and observation times do not invalidate a reply. Real numeric drift in demand, ceilings, sessions or quota causes one recomputation from the fresh snapshot outside PLACING using the original deadline, then one validated apply. Further drift discards the reply without a third computation. Account state, panic, swarm settings, heads and reservation authority remain protected.",
   "seam": "quota_path.snapshot_authority inside the quota_path.refresh staleness recheck",
   "tests": [
     "tests/tick/test_quota_parent_path.py::test_unrelated_prepared_churn_keeps_fresh_quota_application",
@@ -12,7 +12,11 @@
     "tests/tick/test_quota_parent_path.py::test_refreshed_reading_time_applies_the_reply_with_the_fresh_reading_time",
     "tests/tick/test_quota_parent_path.py::test_pending_raise_moved_by_an_admission_applies_the_fresh_pending_raise",
     "tests/tick/test_quota_parent_path.py::test_quota_authority_ignores_reading_time_and_pending_raise_but_not_real_changes",
-    "tests/tick/test_quota_parent_path.py::test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none"
+    "tests/tick/test_quota_parent_path.py::test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none",
+    "tests/tick/test_quota_retry.py::test_quota_authority_uses_page_whole_percent_without_mutation",
+    "tests/tick/test_quota_retry.py::test_rounding_only_quota_drift_applies_without_second_computation",
+    "tests/tick/test_quota_retry.py::test_changed_quota_inputs_recompute_once_from_fresh_snapshot",
+    "tests/tick/test_quota_retry.py::test_quota_inputs_changing_again_do_not_start_a_third_computation"
   ],
   "semgrep_rule": "feature-quota-recheck-decision-inputs-only"
 }
