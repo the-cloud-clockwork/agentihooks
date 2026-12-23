@@ -306,7 +306,17 @@ STEPS = (
     CallStep(
         "retire idle master", MASTERS, _held(_retire_idle_master), budgets.SPAWN_NEEDS, pass_domains("rows"), lane=SLOW
     ),
-    CallStep("operator grace handoff", MASTERS, _held(_finish_operator_grace), RESUMED, lane=SLOW),
+    CallStep(
+        "operator grace handoff",
+        MASTERS,
+        _held(_finish_operator_grace),
+        RESUMED,
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=SLOW,
+        effects=frozenset({"coordination", "inbox"}),
+        feature="master-operator-grace-window",
+    ),
     tasks.WriteStep(
         "master stall",
         MASTERS,
