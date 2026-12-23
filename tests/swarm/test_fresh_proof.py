@@ -134,6 +134,16 @@ def test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_l
     assert fresh_proof._observe("ledger-life-leftovers") is False
 
 
+@pytest.mark.feature("slave-inbox-reroute")
+def test_the_slave_reply_check_fails_once_a_session_name_is_read_as_a_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import naming
+
+    check = fresh_proof.CHECKS["slave-reply-route"]
+    assert check()
+    monkeypatch.setattr(naming, "parse", lambda name: None)
+    assert not check()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> None:
     store = redis()
