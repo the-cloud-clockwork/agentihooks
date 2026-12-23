@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from scripts.inbox import outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.cli import check_answer, identity
 from scripts.inbox.seen import CLAIM_BATCH, claim, leave_out
@@ -92,12 +93,19 @@ def event(item):
 
 
 def answer(store: InboxStore, me: str, item_id: str, text: str) -> str:
+    def reply(live: InboxStore, entry: dict[str, Any]) -> dict[str, Any]:
+        check_answer(live, item_id, live.get(item_id).sender, text, me)
+        sent = live.reply(item_id, me, text, answer_id=entry["item"])
+        return {"id": sent.id, "to": sent.address}
+
     try:
-        check_answer(store, item_id, store.get(item_id).sender, text, me)
-        sent = store.reply(item_id, me, text)
+        outbox.flush(store)
+        found = outbox.submit(store, outbox.record("reply", me, {"id": item_id, "text": text, "fyi": False}), reply)
     except InboxError as exc:
         return f"not sent: {exc}"
-    return f"sent to {sent.address} as message {sent.id}; message {item_id} is closed"
+    if found.get("state") == "queued":
+        return f"queued as message {found['id']}: the message store does not answer now; do not send it again"
+    return f"sent to {found['to']} as message {found['id']}; message {item_id} is closed"
 
 
 def _instructions(me):
