@@ -1220,6 +1220,84 @@ def test_main_budgets_on_the_given_durations_with_later_files_winning(
     assert output.read_text().splitlines()[:3] == ["scope=selected", "legs=[1, 2]", "count=2"]
 
 
+def short_selection(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, str]
+) -> tuple[str, set[str]]:
+    """The scope and the test files the short run of a push that writes these files hands to its legs."""
+    write(repo, files)
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "change")
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    arguments = ["--base", "HEAD~1", "--head", "HEAD", "--event", "pull_request", "--legs", "3", "--root", str(repo)]
+    assert ci_select.main([*arguments, "--short"]) == 0
+    found = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    legs = [found[f"files_{leg}"].split() for leg in json.loads(found["legs"])]
+    assert int(found["count"]) == len(legs)
+    return found["scope"], {path for leg in legs for path in leg}
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_a_short_run_of_a_harness_change_tests_its_files_and_the_fixed_set(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, dict.fromkeys(ci_select.SHORT_TESTS, "import os\n"))
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "fixed set")
+    changed = {"tests/conftest.py": "import os\n", "hooks/sample.py": "VALUE = 7\n"}
+    scope, tests = short_selection(repo, monkeypatch, tmp_path, changed)
+    assert scope == "selected"
+    assert tests == {"tests/test_sample.py", *ci_select.SHORT_TESTS}
+    assert "::notice title=Whole suite left to the gate::" in capsys.readouterr().out
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_a_short_run_of_a_change_no_test_names_runs_the_fixed_set(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixed = ci_select.SHORT_TESTS[0]
+    write(repo, {fixed: "import os\n"})
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "fixed set")
+    selection = short_selection(repo, monkeypatch, tmp_path, {"scripts/lonely.py": "VALUE = 8\n"})
+    assert selection == ("selected", {fixed})
+    assert "::notice" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_a_short_run_adds_no_fixed_test_to_a_named_selection_or_a_documentation_change(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write(repo, dict.fromkeys(ci_select.SHORT_TESTS, "import os\n"))
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "fixed set")
+    named = short_selection(repo, monkeypatch, tmp_path, {"hooks/sample.py": "VALUE = 9\n"})
+    assert named == ("selected", {"tests/test_sample.py"})
+    (tmp_path / "github-output").unlink()
+    assert short_selection(repo, monkeypatch, tmp_path, {"docs/unnamed.md": "text\n"}) == ("none", set())
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_the_record_of_a_short_run_leaves_out_the_harness_every_test_runs(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    units = ["tests/conftest.py::home", "hooks/sample.py::VALUE"]
+    records = {"tests/test_other.py::test_a": {"units": [0, 1]}, "tests/test_page.py::test_b": {"units": [0]}}
+    monkeypatch.setattr(ci_select, "find_record", lambda *_: ({"id": 7}, {"units": units, "tests": records}))
+    monkeypatch.setattr(ci_select, "scoped_record", lambda manifest, _: manifest)
+    monkeypatch.setenv("CI_SELECT_REPOSITORY", "owner/repo")
+    changed = {"tests/conftest.py": "import os\n", "hooks/sample.py": "VALUE = 7\n"}
+    _, tests = short_selection(repo, monkeypatch, tmp_path, changed)
+    assert tests == {"tests/test_sample.py", "tests/test_other.py"}
+
+
+def test_the_fixed_set_of_the_short_run_exists_and_fits_one_leg() -> None:
+    root = Path(__file__).parents[1]
+    assert all((root / path).is_file() for path in ci_select.SHORT_TESTS)
+    durations = json.loads((root / ".test_durations-3.12").read_text())
+    assert sum(ci_select.file_seconds(durations, set(ci_select.SHORT_TESTS)).values()) < ci_select.LEG_SECONDS / 2
+
+
 def jobs():
     return yaml.safe_load(WORKFLOW.read_text())["jobs"]
 

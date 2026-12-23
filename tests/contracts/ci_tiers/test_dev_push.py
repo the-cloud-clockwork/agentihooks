@@ -1,6 +1,7 @@
 """A push to dev runs a short set, publishes the dev images and starts the gate; the gate alone runs the full suite and
 promotes."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -70,6 +71,44 @@ def test_no_push_waits_for_or_cancels_the_run_of_another() -> None:
         "queue": "single",
         "cancel-in-progress": False,
     }
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+@pytest.mark.parametrize(
+    ("scope", "tests", "green"),
+    [
+        ("selected", "success", True),
+        ("none", "skipped", True),
+        ("full", "skipped", False),
+        ("", "skipped", False),
+        ("selected", "skipped", False),
+        ("selected", "failure", False),
+    ],
+)
+def test_only_a_documentation_change_passes_the_short_set_without_a_test(scope: str, tests: str, green: bool) -> None:
+    [step] = [
+        step
+        for step in _workflow("dev-push.yml")["jobs"]["short-set"]["steps"]
+        if step.get("name") == "Require every short check"
+    ]
+    needs: dict[str, Any] = {name: {"result": "success", "outputs": {}} for name in SHORT}
+    needs["select"]["outputs"] = {"scope": scope}
+    needs["tests"]["result"] = tests
+    ran = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={**os.environ, "NEEDS": json.dumps(needs)},
+        capture_output=True,
+        text=True,
+    )
+    assert (ran.returncode == 0) is green, ran.stderr
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_the_short_run_asks_the_selector_for_its_short_form() -> None:
+    steps = yaml.safe_load((ROOT / ".github/jobs/dev-push/select/action.yml").read_text())["runs"]["steps"]
+    [select] = [step for step in steps if step.get("id") == "select"]
+    [line] = [line for line in select["run"].splitlines() if "scripts.ci_select" in line]
+    assert "--short" in line.split()
 
 
 @pytest.mark.feature("dev-images-follow-the-short-set")
