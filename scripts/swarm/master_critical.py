@@ -32,10 +32,11 @@ RETRY_MS = 5 * MINUTE_MS
 STALE_MS = 5 * MINUTE_MS
 KEPT = 10
 LAUNCH_CEILING_MS = int(max(runtime.SPAWN_TIMEOUT_S, BUDGET.spawn) * 1000)
+RUNNER_BOUND_S = LAUNCH_CEILING_MS // 1000 + 60
 SOURCE = "swarm"
 SEAT = "seat"
 STARTED, FAILED = "started", "failed"
-NO_OUTCOME = "the forced master up recorded no outcome within five minutes"
+NO_OUTCOME = "the forced master up recorded no outcome within its runner's bound and a minute"
 NO_BIND = "the master it started did not bind the front door seat within five minutes"
 CRITICAL = (
     "CRITICAL: swarm {slug} has had no bound master for {minutes} minutes. The master fallback forces agentihooks "
@@ -238,7 +239,7 @@ def _critical(
         lines.append(f"swarm {slug} is critical: no bound front door master since {_clock(state['since'])}")
     attempts: list[dict[str, Any]] = state.setdefault("attempts", [])
     last = attempts[-1] if attempts else None
-    if (last and now_ms - last["at"] < RETRY_MS) or _starting(store, slug, now_ms, live):
+    if (last and now_ms - last["at"] < _held_ms(last)) or _starting(store, slug, now_ms, live):
         return Change(lines, _still(slug, last) or seat)
     if last and last["outcome"] != FAILED:
         lines.append(_failed(slug, state, last, NO_BIND if last["outcome"] == STARTED else NO_OUTCOME, now_ms))
@@ -246,6 +247,12 @@ def _critical(
     _save(store, slug, state)
     lines.append(_start_runner(slug, state, now_ms, force))
     return Change(lines, _still(slug, state["attempts"][-1]) or _still(slug, last) or seat)
+
+
+def _held_ms(attempt: dict[str, Any]) -> int:
+    """How long after it began a forced start holds off the next one: the retry window once it ended, and while its
+    runner may still be launching, the runner's bound and a minute, so a slow start is never replaced mid launch."""
+    return RETRY_MS if attempt["outcome"] else RUNNER_BOUND_S * 1000 + MINUTE_MS
 
 
 def _still(slug: str, attempt: dict[str, Any] | None) -> str:

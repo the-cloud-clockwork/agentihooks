@@ -27,7 +27,6 @@ SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
 DEFAULT_MINUTES = 20.0
 INTERVAL_S = 60
 PASS_TIMEOUT_S = 50
-FORCE_TIMEOUT_S = 240
 SYSTEMCTL_TIMEOUT_S = 60
 MODULE = "scripts.swarm.master_fallback"
 UNIT = "agentihooks-master-fallback"
@@ -87,9 +86,10 @@ def force(slug: str, at: int) -> int:
 
 
 def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
-    """Run master up --replace for a critical swarm, bounded by a timeout, and record its exit status and last
-    output against the forced start made at `at`; a record that Redis or the record lock refuses is printed instead,
-    and the pass fails that start at its next retry."""
+    """Run master up --replace for a critical swarm, bounded above the launch ceiling, and record its exit status and
+    last output against the forced start made at `at`; a launch error that carries output logs what the launch
+    printed first, and a record that Redis or the record lock refuses is printed instead, and the pass fails that
+    start at its next retry."""
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
 
     try:
@@ -97,12 +97,15 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
             master_up(slug, "--replace"),
             capture_output=True,
             text=True,
-            timeout=FORCE_TIMEOUT_S,
+            timeout=master_critical.RUNNER_BOUND_S,
             env=launch_env(environ),
             check=False,
         )
         code, output = done.returncode, f"{done.stdout}\n{done.stderr}"
     except (OSError, subprocess.SubprocessError) as error:
+        printed = carried(error)
+        if printed:
+            print(json.dumps({"swarm": slug, "forced_at": at, "printed": printed}), flush=True)
         code, output = -1, f"{type(error).__name__}: {error}"
     try:
         store: Any = connect()
@@ -110,6 +113,14 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
     except RedisError as error:
         line = json.dumps({"swarm": slug, "forced_at": at, "error": f"{type(error).__name__}: {error}"})
     print(line)
+
+
+def carried(error: BaseException) -> str:
+    """The output a launch error carries from what the launch printed before it ended, decoded, or empty; a timeout
+    carries bytes even when the launch ran in text mode."""
+    parts = (getattr(error, "stdout", None), getattr(error, "stderr", None))
+    printed = [part.decode(errors="replace") if isinstance(part, bytes) else part for part in parts if part]
+    return "\n".join(printed).strip()
 
 
 def critical(store: Any, ledger: Any, environ: Mapping[str, str], live: set[str], now_ms: int) -> list[str]:

@@ -405,6 +405,34 @@ def test_run_logs_a_timed_out_pass_and_goes_on(monkeypatch, capsys):
     assert capsys.readouterr().out == '{"error": "pass timed out after 50s"}\n'
 
 
+@pytest.mark.parametrize("took, code", [(246, 0), (659, 0), (721, -1)])
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_forced_master_up_bound_sits_above_the_launch_ceiling(
+    monkeypatch: pytest.MonkeyPatch, took: int, code: int
+) -> None:
+    from scripts.swarm import store
+
+    ended: list[int] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if options["timeout"] < took:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return subprocess.CompletedProcess(command, 0, "bound\n", "")
+
+    def record(held: object, slug: str, at: int, code: int, output: str, now_ms: int) -> str:
+        ended.append(code)
+        return "ended"
+
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(store, "connect", lambda: None)
+    monkeypatch.setattr(master_critical, "ended", record)
+
+    master_fallback.forced("sw", 0, {})
+
+    assert ended == [code]
+    assert master_critical.RUNNER_BOUND_S * 1000 == master_critical.LAUNCH_CEILING_MS + 60_000
+
+
 def test_a_pass_starts_a_master_and_saves_its_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -4,11 +4,13 @@ a master; a starter that dies mid launch frees it when the lease ends."""
 
 import uuid
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from functools import partial
 from typing import Any
 
 KEY = "master-launch-lock"
 LEASE_MS = 5 * 60 * 1000
+RENEW_S = 60
 HELD = "the master launch lock of swarm {slug} is held by {holder}, so no second master starts"
 EXPIRED = "a starter whose lease just ended"
 
@@ -20,17 +22,51 @@ def key(store: Any, slug: str) -> str:
 
 @contextmanager
 def held(store: Any, slug: str, starter: str) -> Generator[str]:
-    """Hold swarm ``slug``'s master launch lock for ``starter`` while the block runs. Yields an empty string when it
+    """Hold swarm ``slug``'s master launch lock for ``starter`` while the block runs, renewing its lease on the
+    scheduler's interval while the launch runs so a slow launch keeps it to its end. Yields an empty string when it
     took the lock, else the refusal naming the starter that holds it; releases only the lock this call took."""
+    from scripts.scheduler.process_interval import Interval
+
     token = f"{starter} {uuid.uuid4().hex}"
     if not store.redis.set(key(store, slug), token, nx=True, px=LEASE_MS):
         found = store.redis.get(key(store, slug))
         yield HELD.format(slug=slug, holder=found.rpartition(" ")[0] if found else EXPIRED)
         return
+    renewer = Interval(partial(_renewing, store, key(store, slug), token), every=RENEW_S)
+    renewer.start()
     try:
         yield ""
     finally:
-        _release(store, key(store, slug), token)
+        try:
+            renewer.close()
+        finally:
+            _release(store, key(store, slug), token)
+
+
+def _renewing(store: Any, name: str, token: str) -> None:
+    """One renewal of the lease at ``name`` while the lock still holds ``token``; a Redis error skips that one
+    renewal, so a slow Redis never ends the renewing."""
+    from redis.exceptions import RedisError
+
+    with suppress(RedisError):
+        _renew(store, name, token)
+
+
+def _renew(store: Any, name: str, token: str) -> bool:
+    """Reset the lease at ``name`` while it still holds ``token``; False once the lock changed hands or ended."""
+    from redis.exceptions import WatchError
+
+    with store.redis.pipeline() as pipe:
+        try:
+            pipe.watch(name)
+            if pipe.get(name) != token:
+                return False
+            pipe.multi()
+            pipe.pexpire(name, LEASE_MS)
+            pipe.execute()
+        except WatchError:
+            return False
+    return True
 
 
 def _release(store: Any, name: str, token: str) -> None:
