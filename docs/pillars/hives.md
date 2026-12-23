@@ -4489,9 +4489,14 @@ An empty answer means the hive has not beaten for 45 seconds.
 
 Every agent on a hive writes one join report when its session starts: the SessionStart join hook grades its checks
 and stores the report in the hash `<root>:hive:<id>:join-reports`, one field per execution id. When the session
-ends, the hook writes `ended_at`, `exit_reason` and `status` into the same report; a Codex session's supervisor
+ends, the hook writes `ended_at`, `exit_reason` and `status` into the report; a Codex session's supervisor
 writes the same end with `exit_reason` `codex transport exited` when its transport exits. A report without
 `ended_at` keeps the agent listed on its hive while its agent record runs, and counted by the hive's drain.
+
+The hash holds only reports that have not ended, so a beat reads one report per running agent. An ended report moves
+to its own key, `<root>:hive:<id>:join-reports:ended:<execution id>`, which expires after one day. Until then
+`swarm status`, the drain and the launch check read it as before. The first beat of a hive on this release moves the
+ended reports an older release left in the hash, and drops those that ended more than a day ago.
 
 An agent killed together with its pod never runs that end. The hive daemon's join report heartbeat, which runs on
 every 15 second beat, ends those reports itself once the restarted daemon is back.
@@ -4607,8 +4612,9 @@ P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
 redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HVALS "$P:hive:<id>:join-reports" \
   | jq -c 'select(.status == "running") | {agent, member, epoch, heartbeat_at}'
 
-# The reports the heartbeat ended for a restart
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HVALS "$P:hive:<id>:join-reports" \
+# The reports the heartbeat ended for a restart in the last day
+redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" --scan --pattern "$P:hive:<id>:join-reports:ended:*" \
+  | xargs -r redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" MGET \
   | jq -c --arg r "agent ended with its member's restart" 'select(.exit_reason == $r) | {agent, member, epoch, ended_at}'
 ```
 

@@ -27,6 +27,7 @@ REQUIRED = (
 OPTIONAL = ("brain",)
 HEADED = ("kubectl", "git_identity")
 HEARTBEAT_MS = 180_000
+ENDED_MS = 86_400_000
 LEDGER_RETRY_MS = 30_000
 LEDGER_CHECKS = ("ledger_join", "ledger_write")
 GONE = "agent gone from the swarm"
@@ -35,7 +36,18 @@ ENDED = ("finished", "ended")
 
 
 def key(hive: str) -> str:
+    """The hash of the reports that have not ended, which every beat reads whole."""
     return f"{registry.key(hive)}:join-reports"
+
+
+def ended_key(hive: str, execution: str) -> str:
+    """One ended report, kept ENDED_MS for the readers by execution."""
+    return f"{key(hive)}:ended:{execution}"
+
+
+def by_execution(redis: "Redis", hive: str, execution: str) -> dict[str, Any]:
+    raw = redis.hget(key(hive), execution) or redis.get(ended_key(hive, execution))
+    return json.loads(raw) if raw else {}
 
 
 def epoch(boot_id: "Path", proc: "Path") -> str:
@@ -95,8 +107,7 @@ def host(agent: "AgentRecord") -> str:
 def read(redis: "Redis", agent: "AgentRecord") -> dict[str, Any]:
     if not host(agent) or not agent.execution_id:
         return {}
-    raw = redis.hget(key(host(agent)), agent.execution_id)
-    report = json.loads(raw) if raw else {}
+    report = by_execution(redis, host(agent), agent.execution_id)
     return report if report.get("generation") == agent.generation else {}
 
 
@@ -135,14 +146,14 @@ def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, st
     while True:
         with redis.pipeline() as pipe:
             try:
-                pipe.watch(key(hive))
-                raw = pipe.hget(key(hive), execution)
-                report = json.loads(raw) if raw else {}
+                pipe.watch(key(hive), ended_key(hive, execution))
+                report = by_execution(pipe, hive, execution)
                 if report.get("session_id") != session:
                     return {}
                 report = {**report, "ended_at": at, "exit_reason": reason, "status": status}
                 pipe.multi()
-                pipe.hset(key(hive), execution, json.dumps(report))
+                pipe.set(ended_key(hive, execution), json.dumps(report), px=ENDED_MS)
+                pipe.hdel(key(hive), execution)
                 pipe.execute()
                 return report
             except WatchError:
@@ -259,10 +270,37 @@ def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, bool]:
     return {name: stored.get(name) is True or passed for name, passed in fresh.items()}
 
 
+def clear_ended(redis: "Redis", hive: str, at: int) -> None:
+    """Take the ended rows a release before ended_key left out of the hash. The hash is written anew, because in NATS
+    records a hash that was split stays split however few rows it keeps. A concurrent write leaves it to the next beat."""
+    from redis.exceptions import WatchError
+
+    with redis.pipeline() as pipe:
+        try:
+            pipe.watch(key(hive))
+            rows: dict[str, str] = pipe.hgetall(key(hive))
+            ends = {execution: json.loads(raw).get("ended_at") for execution, raw in rows.items()}
+            with redis.pipeline(transaction=False) as kept:
+                for execution, ended_at in ends.items():
+                    if ended_at is not None and (left := ended_at + ENDED_MS - at) > 0:
+                        kept.set(ended_key(hive, execution), rows[execution], px=left, nx=True)
+                kept.execute()
+            pipe.multi()
+            pipe.delete(key(hive))
+            if still_open := {execution: raw for execution, raw in rows.items() if ends[execution] is None}:
+                pipe.hset(key(hive), mapping=still_open)
+            pipe.execute()
+        except WatchError:
+            return
+
+
 def heartbeat(redis: "Redis", hive: str, at: int) -> None:
     from redis.exceptions import WatchError
 
-    reports = [report for report in listing(redis, hive) if report["status"] == "running"]
+    listed = listing(redis, hive)
+    if any("ended_at" in report for report in listed):
+        clear_ended(redis, hive, at)
+    reports = [report for report in listed if report["status"] == "running"]
     for report in end_gone(redis, hive, end_restarted(redis, hive, reports, at), at):
         if at - report["heartbeat_at"] < HEARTBEAT_MS:
             continue
