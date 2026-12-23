@@ -345,9 +345,9 @@ def _unclaimed(
     return actions
 
 
-def _open(inbox, item_id):
+def _open(inbox: InboxStore, item_id: str) -> bool:
     try:
-        return inbox.get(item_id).state not in CLOSED
+        return inbox.receiving(item_id).state not in CLOSED
     except InboxError:
         return False
 
@@ -371,7 +371,8 @@ def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
         moot = _unclaimed_moot(watch, rows, row, task, decision) if row["case"] == UNCLAIMED else ""
         is_open = _open(inbox, row["item"])
         if moot and is_open:
-            inbox.settle(row["item"], SENDER, DONE, moot)
+            for world in inbox.worlds():
+                world.settle(row["item"], SENDER, DONE, moot)
         if moot or not is_open:
             watch.store.redis.hdel(key, tid)
             if row["case"] != UNCLAIMED:
