@@ -28,7 +28,7 @@
   "PLR0913": 12
  },
  "hooks/hook_manager.py": {
-  "file-lines": 3003
+  "file-lines": 3001
  },
  "hooks/hook_manager.py::main": {
   "C901": 15,

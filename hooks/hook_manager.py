@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
 from hooks.context import master_checkpoints, seat_notes, tool_end
+from hooks.context.quota_usage import guard_model_limit
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
 
@@ -691,10 +692,7 @@ def _prompt_broadcasts(session_id: str) -> None:
 
 def on_user_prompt_submit(payload: dict) -> None:
     """Handle UserPromptSubmit event."""
-    from hooks.context.quota_usage import model_limit_block
-
-    if reason := model_limit_block(payload):
-        raise BlockAction(reason)
+    guard_model_limit(payload)
     session_id = payload.get("session_id", "")
     log("User prompt submitted", {"session_id": session_id})
     budget = PromptBudget(start=_EVENT_STARTED, keep=(BlockAction,))
