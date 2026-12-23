@@ -816,15 +816,14 @@ def test_reload_starts_a_server_when_none_runs(monkeypatch, quick_clock):
     assert sent == ["ensure"]
 
 
-def test_reload_fails_when_the_server_never_hands_off(tmp_path, monkeypatch):
+def test_reload_fails_when_the_server_never_hands_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quick_clock: None
+) -> None:
     pidfile = tmp_path / ".server.pid"
     pidfile.write_text("41")
-    clock = iter([0.0, 1.0, 2.0])
     monkeypatch.setattr(server, "PIDFILE", pidfile)
     monkeypatch.setattr(server, "server_process_alive", lambda: True)
     monkeypatch.setattr(server.os, "kill", lambda pid, sig: None)
-    monkeypatch.setattr(server.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(server.time, "sleep", lambda seconds: None)
     with pytest.raises(SystemExit, match="pid 41 did not hand off within 2 s"):
         server.reload(wait=2.0)
 
