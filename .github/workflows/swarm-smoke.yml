@@ -99,6 +99,14 @@ jobs:
           scripts/packaging/swarm-init-smoke.sh
           scripts/packaging/stability-smoke.sh
           scripts/packaging/master-reservation-smoke.sh
+          scripts/packaging/workstation-failover-drill.sh
+      - name: Retain independent host failover evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workstation-failover-evidence
+          path: ${{ runner.temp }}/workstation-failover
+          if-no-files-found: ignore
       - name: Prove image pulls tolerate an absent attestation
         if: github.event_name == 'workflow_dispatch'
         run: bash scripts/packaging/hive-launch-attestation-proof.sh
