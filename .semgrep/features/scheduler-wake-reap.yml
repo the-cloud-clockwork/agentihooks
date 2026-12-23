@@ -7,7 +7,13 @@ rules:
       include:
         - scripts/scheduler/wake_reap.py
         - scripts/events/scheduler_state.py
-    pattern: $CLIENT.unlink(...)
+    pattern-either:
+      - patterns:
+          - pattern: $CLIENT.unlink(...)
+          - pattern-not-inside: |
+              def _unlink_persistent($KEY, $CLIENT):
+                  return $CLIENT.unlink($KEY) if $CLIENT.type($KEY) == "list" and $CLIENT.ttl($KEY) == -1 else 0
+      - pattern: _unlink_persistent(...)
   - id: feature-scheduler-wake-reap-bounded-scan
     languages: [python]
     severity: ERROR
