@@ -20,6 +20,7 @@ from redis.exceptions import ConnectionError as Unreachable
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.feature_checks import swarm_without_redis
 from scripts.hive import nats_grant
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering
@@ -303,6 +304,21 @@ def test_the_ways_into_the_store_take_no_url(
     monkeypatch.setattr(scheduler_service, "_unit_owns", Mock(return_value=False))
     assert scheduler_service.ensure_running({"AGENTIHOOKS_SWARM_STORE": "records", "HOME": str(tmp_path)})
     started.assert_called_once()
+    assert asked == []
+
+
+@pytest.mark.feature("swarm-without-redis")
+def test_the_live_check_reads_the_keys_with_no_redis(
+    swarm: StoreClient, asked: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert swarm_without_redis.main() == 0
+    assert "read from NATS with no Redis" in capsys.readouterr().out
+    swarm.store.records.run(lambda step: step.put(GATE, b"redis"))
+    assert swarm_without_redis.main() == 0
+    assert "still needs one" in capsys.readouterr().out
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
+    with pytest.raises(Unreachable):
+        swarm_without_redis.main()
     assert asked == []
 
 
