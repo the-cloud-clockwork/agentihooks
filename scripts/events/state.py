@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .bus import StateConflict, StateRefused, StateStore
 from .config import BusConfig
+from .tls_first import opened
 
 if TYPE_CHECKING:
     from .bus import Bus
@@ -54,7 +55,7 @@ def backend(environ: Mapping[str, str] = os.environ, bucket: str | None = None) 
 def _root(config: BusConfig) -> "Bus":
     from .factory import open_bus
 
-    bus = open_bus(config)
+    bus = opened(config, open_bus)
     atexit.register(bus.close)
     return bus
 
@@ -74,7 +75,7 @@ def open_state(bucket: str, environ: Mapping[str, str] | None = None) -> StateSt
     if backend(env) == "bus":
         from .factory import open_bus
 
-        return open_bus(BusConfig.from_environ(env)).state(bucket)
+        return opened(BusConfig.from_environ(env), open_bus).state(bucket)
     from scripts.swarm.store import redis_client
 
     from .redis_state import RedisStateStore

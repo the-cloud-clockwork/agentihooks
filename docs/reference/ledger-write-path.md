@@ -60,6 +60,28 @@ answer in process.
 that the writer answers therefore loads none of them. jsonschema and jwt still load on that path, through
 `ResourceClient`'s request schemas and the ledger command's authority module.
 
+The writer saves this host's copy of a ledger behind its reply. `warm_writer.saving_behind` gives the store's
+`host_entries.Copies` one worker thread, which runs saves and drops in the order their commits queued them. The writer
+finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
+would end before a worker did.
+
+### Where the time of a warm write goes
+
+Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
+([issue 16140](https://github.com/the-cloud-clockwork/agentihooks/issues/16140)):
+
+| Cost | Time | State |
+|---|---|---|
+| Client imports in each command | about 0.9 s of CPU | Open |
+| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once |
+| The write itself in the writer | 0.26 to 0.54 s | Every write |
+| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Some writes |
+| Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
+| Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
+
+`agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
+the writer answers records no substep; the probe scripts on the issue do.
+
 ### Parity with the in-process call
 
 `tests/swarm_ledger/test_warm_writer_parity.py` holds the warm writer to the in-process answer for each refusal and

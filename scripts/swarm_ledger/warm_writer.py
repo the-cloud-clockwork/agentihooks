@@ -10,13 +10,15 @@ import socketserver
 import sys
 import threading
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from scripts.scheduler.service import ROOT, revision
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import routes
-from scripts.swarm_ledger.repository import postgres
+from scripts.swarm_ledger.repository import host_entries, postgres
 from scripts.tick.adapters import database_ledger
 from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
 
@@ -109,6 +111,20 @@ def moved(loaded: str) -> bool:
     return True
 
 
+@contextmanager
+def saving_behind(copies: host_entries.Copies | None) -> Generator[None]:
+    """Save and drop host copies on one worker inside, in order, and finish the queued ones before leaving."""
+    if copies is None:
+        yield
+        return
+    with ThreadPoolExecutor(1, thread_name_prefix="ledger-copy") as worker:
+        copies.worker = worker
+        try:
+            yield
+        finally:
+            copies.worker = None
+
+
 def serve(where: Path, stopped: threading.Event, check_s: float = CHECK_S) -> int:
     """Answer ledger requests on ``where`` until stopped or the checkout moves."""
     server = bound(where)
@@ -117,15 +133,17 @@ def serve(where: Path, stopped: threading.Event, check_s: float = CHECK_S) -> in
         return 1
     try:
         loaded = revision(ROOT)
-        database_ledger.services()
-        listening = threading.Thread(target=server.serve_forever)
-        listening.start()
-        try:
-            while not stopped.is_set() and not moved(loaded):
-                ledger_server.scheduled_wait(check_s, timeout=check_s)
-        finally:
-            server.shutdown()
-            listening.join()
+        repository: Any = database_ledger.services().repository
+        with saving_behind(repository.copies):
+            listening = threading.Thread(target=server.serve_forever)
+            listening.start()
+            try:
+                while not stopped.is_set() and not moved(loaded):
+                    ledger_server.scheduled_wait(check_s, timeout=check_s)
+            finally:
+                server.shutdown()
+                listening.join()
+                server.server_close()
     finally:
         where.unlink(missing_ok=True)
         server.server_close()

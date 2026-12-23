@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from scripts.events import tls_first
 from scripts.inbox import hook_records
 from scripts.swarm import hook_redis
 from scripts.swarm.hook_redis import client as hook_client
@@ -310,7 +311,7 @@ def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
         with pytest.raises(RedisError, match="did not answer a hook less than 15 s ago"):
             hook_records.follow(None).ping()
         assert time.monotonic() - begun < 0.1
-        mark = hook_records._mark(url)
+        mark = tls_first.mark(url)
         os.utime(mark, (time.time() - 16, time.time() - 16))
         assert not hook_records._recently(url)
         assert not hook_records._recently("nats://another:4222")

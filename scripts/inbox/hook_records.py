@@ -5,16 +5,12 @@ the host. A login that cannot be read or is refused is left alone as long, by th
 """
 
 import asyncio
-import contextlib
-import hashlib
 import os
 import ssl
-import time
 from collections.abc import Coroutine
 from concurrent.futures import Future
 from dataclasses import replace
 from functools import lru_cache
-from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +18,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoPermissionError, RedisError
 from redis.exceptions import TimeoutError as RedisTimeout
 
+from scripts.events.tls_first import opened, recently
+from scripts.events.tls_first import remember as _remember
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Record, Step
@@ -32,26 +30,10 @@ if TYPE_CHECKING:
 CONNECT_S = 0.5
 ANSWER_S = 1.0
 SILENT_S = 15.0
-GREETS_S = 600.0
-
-
-def _mark(what: str) -> Path:
-    home = os.environ.get("AGENTIHOOKS_HOME") or str(Path.home() / ".agentihooks")
-    return Path(home) / "swarm" / f"nats-{hashlib.sha256(what.encode()).hexdigest()[:12]}"
 
 
 def _recently(what: str, life_s: float = SILENT_S) -> bool:
-    try:
-        return 0 <= time.time() - _mark(what).stat().st_mtime < life_s
-    except OSError:
-        return False
-
-
-def _remember(what: str) -> None:
-    with contextlib.suppress(OSError):
-        mark = _mark(what)
-        mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.touch()
+    return recently(what, life_s)
 
 
 class Brief:
@@ -130,21 +112,10 @@ def _settings() -> "BusConfig":
     return replace(found.result(ANSWER_S), provision=False, scoped=True, connect_s=CONNECT_S)
 
 
-def _connected(config: "BusConfig", url: str) -> Any:
-    """The connection. Over TLS it starts the handshake at once, because a server that takes that holds its greeting back
-    for a while. One that greets first makes the handshake fail at once, and then the usual way has the rest of the time."""
+def _connected(config: "BusConfig") -> Any:
     from scripts.events.nats import open_bus
 
-    greets = f"{url} greets first"
-    if not url.startswith("tls://") or _recently(greets, GREETS_S):
-        return open_bus(config)
-    begun = time.monotonic()
-    try:
-        return open_bus(replace(config, tls_first=True))
-    except ssl.SSLError:
-        bus = open_bus(replace(config, connect_s=max(CONNECT_S - (time.monotonic() - begun), 0.01)))
-    _remember(greets)
-    return bus
+    return opened(config, open_bus)
 
 
 @lru_cache(maxsize=1)
@@ -156,7 +127,7 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
         raise RedisConnectionError(f"this session's NATS login cannot be read: {type(error).__name__}") from error
     try:
         with as_redis():
-            return Brief(_connected(config, url), url, login)
+            return Brief(_connected(config), url, login)
     except (RedisError, ValueError) as error:
         cause = error.__cause__
         _remember(url if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else login)

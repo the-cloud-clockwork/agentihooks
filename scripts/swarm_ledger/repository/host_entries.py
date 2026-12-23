@@ -1,9 +1,11 @@
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from concurrent.futures import Executor, Future
 from contextlib import suppress
 from pathlib import Path
 from typing import Protocol
@@ -62,6 +64,12 @@ def write(file: Path, generation: int, text: str) -> None:
             staged.unlink()
 
 
+def failed(saved: Future[None]) -> None:
+    """Log the error a host copy operation behind a reply ended with."""
+    if error := saved.exception():
+        logging.getLogger(__name__).error("ledger host copy failed: %s", error, exc_info=error)
+
+
 class Copies:
     """This host's copies of the ledgers of one database, and the generation each copy was last read or written at."""
 
@@ -69,8 +77,16 @@ class Copies:
         self.held = held
         self.database = database
         self.generations: dict[str, int] = {}
+        self.worker: Executor | None = None
         self._writes = threading.Lock()
         self._guard = threading.Lock()
+
+    def run(self, operation: Callable[..., None], *args: object) -> None:
+        """Run a save or drop now, or behind the earlier ones on the worker while this process has one."""
+        if self.worker is None:
+            operation(*args)
+        else:
+            self.worker.submit(operation, *args).add_done_callback(failed)
 
     def adopt(self, slug: str, generation: int) -> Entry | None:
         """The copy of the ledger when it is no newer than generation."""
