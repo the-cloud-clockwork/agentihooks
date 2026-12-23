@@ -438,7 +438,7 @@ The artifact name comes from the step's `ARTIFACT` variable, `coverage-<python>-
 ::error::The coverage database reused-coverage/.coverage is unusable: missing tables line_bits
 ```
 
-Any bad file fails the step, so nothing is uploaded and the unit job fails. A dev push whose unit shard fails this way is never chosen as a record, because the planner takes only a run whose unit shards all passed. A database that is already bad on the runner therefore stops at the dev push that wrote it instead of reaching a later pull request. The check cannot see damage that happens after upload, so the reuse step keeps its own check.
+Any bad file fails the step, so nothing is uploaded and the unit job fails. A gate run whose unit shard fails this way is never chosen as a record, because the planner takes only a run whose unit shards all passed. A database that is already bad on the runner therefore stops at the gate run that wrote it instead of reaching a later pull request. The check cannot see damage that happens after upload, so the reuse step keeps its own check.
 
 Run the check by hand on a downloaded artifact:
 
@@ -458,8 +458,8 @@ It prints nothing and exits 0 when every file is usable. A file that is not give
 
 | Symptom | Read | Action |
 |---|---|---|
-| `Keep the reused tests' dev coverage` fails with `The dev coverage ... is unusable` | The named artifact in the record run from `split` | Rerun the whole Tests run after the next dev push records a new run, or download the artifact and run the check by hand to confirm the problem |
-| `Check the coverage database` fails on a dev push | The problem text for `.coverage` or `reused-coverage/.coverage` | Rerun the job; the run is not used as a record while that shard is red |
+| `Keep the reused tests' dev coverage` fails with `The dev coverage ... is unusable` | The named artifact in the record run from `split` | Rerun the whole Tests run after the next gate run records a new run, or download the artifact and run the check by hand to confirm the problem |
+| `Check the coverage database` fails on a gate run | The problem text for `.coverage` or `reused-coverage/.coverage` | Rerun the job; the run is not used as a record while that shard is red |
 | `Check the coverage database` reports `missing` for `.coverage` | The `Run tests` step of the same shard | The shard wrote no coverage data; fix the earlier failure first |
 | `shard-check` reports tests that ran zero times or twice after a coverage warning, not an error | The grader of the run: `origin/dev` for a pull request, the head for a dispatch | A dispatch from a head older than pull request 5245 still deletes `reused.json`; merge `origin/dev` into the branch and dispatch again |
 
@@ -549,9 +549,9 @@ gh run view "$RUN" --log | grep -E "Python 3\.1[12]: ran [0-9]+, reused|fell bac
 
 ### Known limits
 
-- Everything listed under slice 5's known limits applies: the manifest is measured on 3.12, and the next dev push, which runs every test, is the backstop for any hidden input.
-- Reused coverage is the dev record's measurement moved by a line diff. A changed line that the diff matches to an unchanged one elsewhere can carry an arc onto it; the next dev push measures the real figure.
-- Only `*.py` files are remapped, and the diff runs with `--no-renames`: a renamed file counts as deleted, so the reused tests' arcs on it are dropped and that coverage is missing until the next dev push.
+- Everything listed under slice 5's known limits applies: the manifest is measured on 3.12, and the next gate run, which runs every test, is the backstop for any hidden input.
+- Reused coverage is the dev record's measurement moved by a line diff. A changed line that the diff matches to an unchanged one elsewhere can carry an arc onto it; the next gate run measures the real figure.
+- Only `*.py` files are remapped, and the diff runs with `--no-renames`: a renamed file counts as deleted, so the reused tests' arcs on it are dropped and that coverage is missing until the next gate run.
 - A page capture with no test is kept whenever any test is reused, so it can carry coverage from tests that ran on the dev record but run again here.
 - The download of the dev shard's coverage has no fallback: if the artifact cannot be downloaded, the shard fails instead of running every test. An unusable downloaded database also fails the shard; see [Unusable coverage databases](#unusable-coverage-databases).
 - A dev record whose coverage artifacts expired, after 7 days, is never chosen, so a quiet dev plans no reuse until its next push.
