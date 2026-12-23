@@ -1,7 +1,7 @@
 ---
 title: Coordination module groups
 parent: Reference
-nav_order: 64
+nav_order: 100
 ---
 
 # Coordination module groups
@@ -28,8 +28,8 @@ Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 gr
   failure stands in the evidence column.
 - A tick step that ran with nothing to do is not evidence that its feature works,
   so such a group is unknown.
-- Called by names the files outside the group that import or launch most of its
-  modules. Tests, docs, the feature map and the finished case generators under
+- The Called by column lists files outside the group that import or launch its
+  modules, those that use the most modules first. Tests, docs, the feature map and the finished case generators under
   `evidence/` do not count as callers, except a test driver that a workflow runs.
 - Nothing calls it means no import, workflow, chart, container or shell script in
   this repository, no use in the bundle or the deployment repository, and no docs
