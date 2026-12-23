@@ -2336,6 +2336,12 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: th
 A `late:` line with a large `row`, `rows` or `parts` points at the ledger database. A large `parts` on a `plan` task
 is its whole document read. A large `turn` on the root hive is the root slot count across every `events` swarm.
 
+An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
+them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
+own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way
+and took 18.9 seconds, with `rows` at 4.4 and `turn` at 10.5. A `hub: ledger copy swarm=<slug> not read:` line names a
+ledger the pod could not read; its next claim loads that ledger whole.
+
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
