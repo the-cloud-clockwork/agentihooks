@@ -12,7 +12,7 @@ import tempfile
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -1063,6 +1063,62 @@ def requested_model(extra_args: list[str], settings_path: Path | None = None) ->
 
 def route_requires_fable(extra_args: list[str], settings_path: Path | None = None) -> bool:
     return "fable" in requested_model(extra_args, settings_path).lower()
+
+
+def model_eligibility(
+    account: str, model: str, environ: Mapping[str, str], *, now: float | None = None
+) -> tuple[bool, str]:
+    if "fable" not in model.lower():
+        return True, ""
+    timestamp = time.time() if now is None else now
+    readings = [
+        (observed, result)
+        for observed, result in cached_observations(include_fable=True, environ=environ)
+        if account_key(result.account) == account_key(account)
+    ]
+    if not readings:
+        return False, "Fable reading unknown; reset unknown"
+    observed, result = max(readings, key=lambda reading: reading[0])
+    reset = result.fable.resets_at
+    reset_text = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
+    left = session_bands.left(result.fable.used, reset, timestamp)
+    if result.fable.used == 100 and (reset is None or reset > timestamp):
+        return False, f"Fable week exhausted; reset {reset_text}"
+    if not session_bands.fresh(observed, timestamp):
+        return False, f"Fable reading stale; reset {reset_text}"
+    if result.fable.used is None or left is None:
+        return False, f"Fable reading unknown; reset {reset_text}"
+    reading = replace(result, provider_status="allowed") if result.fable.used == 100 else result
+    capacity = account_cap(reading, timestamp, include_fable=True, environ=environ)
+    if capacity is None or capacity <= 0:
+        return False, f"Fable account has no model capacity; reset {reset_text}"
+    return True, ""
+
+
+def model_launch_args(args: list[str], account: str, environ: Mapping[str, str]) -> list[str]:
+    selected = requested_model(args, claude_home(environ) / "settings.json")
+    allowed, reason = model_eligibility(account, selected, environ)
+    if allowed:
+        return args
+    from hooks._redis import get_redis
+    from scripts.swarm import default_models
+    from scripts.swarm.store import RedisStore
+
+    slug = environ.get("AGENTIHOOKS_SWARM", "")
+    redis = get_redis() if slug else None
+    config = RedisStore(redis).config(slug) if redis is not None else None
+    fallback = default_models.model(config, HARNESS)
+    if not fallback or "fable" in fallback.lower():
+        fallback = default_models.DEFAULTS[HARNESS]
+    kept = []
+    flags = iter(args)
+    for flag in flags:
+        if flag == "--model":
+            next(flags, None)
+        elif not flag.startswith("--model="):
+            kept.append(flag)
+    print(f"[agenti] account={account} {reason}; launching {fallback}", file=sys.stderr, flush=True)
+    return [*kept, "--model", fallback]
 
 
 def _percent(value: float | None) -> str:
