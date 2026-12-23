@@ -149,7 +149,7 @@ def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, A
     for agent in store.agents(config.slug):
         if agent.state != "working":
             continue
-        orders = [item for item in inbox.inbox(agent.name) if handoff_order.is_drain_order(item)]
+        orders = [item for item in inbox.inbox(agent.seat) if handoff_order.is_drain_order(item)]
         if len(orders) != 1:
             raise RuntimeError(f"missing drain receipt for {agent.seat}")
         text = f"Drill handoff from {agent.name} on reachable workstation"
@@ -172,9 +172,10 @@ def recover(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmC
 
 def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
     inbox = InboxStore(client)
-    address = f"master@{config.slug}"
     receipts = []
-    for item in inbox.inbox(address):
+    items = [item for seat in ("master", "master-2") for item in inbox.inbox(f"{seat}@{config.slug}")]
+    for item in items:
+        address = item.address
         if item.sender != "failover-observer" or item.state in CLOSED:
             continue
         payload = json.loads(item.text)
