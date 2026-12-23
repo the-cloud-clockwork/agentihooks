@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import seat_heads, waits
+from scripts.swarm import operator_grace, seat_heads, waits
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
@@ -226,6 +226,14 @@ def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     return [f"retired {agent.name}"]
 
 
+def _grace_held(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
+    """True for a finished master the operator messaged inside the grace window, or whose turn since then is still
+    working: the reap step leaves it open rather than retiring or stopping it."""
+    if agent.lane != tick.MASTER or agent.state != "finished":
+        return False
+    return operator_grace.held(store.redis, slug, agent.name, now_ms, respect_turn=True)
+
+
 def _handed_on(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
     """True for a finished master whose seat holds a later agent and whose retire has failed for the lost window."""
     if agent.lane != tick.MASTER or agent.state != "finished":
@@ -281,7 +289,11 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
             store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
             return []
         return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
-    ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
+    ended = (
+        tick._ended(agent, rows)
+        and not _claim_unwritten(judging, agent)
+        and not _grace_held(slug, store, agent, now_ms)
+    )
     if agent.state == "retiring" and not ended:
         return []
     if ended:
@@ -327,7 +339,7 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or tick.timing.timed(tick._acknowledging, slug, store, agent)
     ):
         return []
-    if tick._ended(agent, judging.rows):
+    if tick._ended(agent, judging.rows) and not _grace_held(slug, store, agent, judging.now_ms):
         return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
         return []
