@@ -168,6 +168,18 @@ def test_the_repository_lab_job_is_the_gate_rendering_of_the_merge_group_job() -
     assert _lab(ci_wiring.load(_ROOT)) == _gated(_queued(_lab(_forms()[0])))
 
 
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_a_merge_group_base_takes_only_the_exact_gate_rendering() -> None:
+    workflows, head, config, actors = _forms()
+    queued = _queued(_lab(workflows))
+    workflows["test.yml"]["jobs"]["lab-verdict"] = queued
+    job = _gated(queued)
+    head["test.yml"]["jobs"]["lab-verdict"] = job
+    assert gate_protected.grade(workflows, config, head, config, actors) == []
+    _step(job, "actions/checkout@v4")["with"]["ref"] = _GATE_BASE.replace("inputs.base", "github.sha")
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_REFUSED]
+
+
 @pytest.mark.parametrize("part", ["condition", "checkout", "head", "command"])
 @pytest.mark.feature("protected-grader-pins-gate-names")
 def test_a_base_with_the_gate_rendering_keeps_it_exactly(part: str) -> None:
