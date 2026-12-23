@@ -2175,7 +2175,7 @@ Inspect `branch`, `head`, `worktree` and `gate` in the returned result. For a
 restacked successor whose history diverged from the predecessor, expect the
 prepared branch and its published head. For a retained fast forward
 continuation, expect the retained branch. In agentihooks and agentihooks-bundle
-rebase that branch and push it straight to `dev` once its checks are green, with
+rebase that branch and push it straight to `dev`, with
 no pull request. In a repository that takes pull requests, open one from it and
 record its URL:
 
@@ -4457,7 +4457,7 @@ unavailable: <error type>: <message>`, and its other detectors still report.
 
 An agent is spawned for one task, told that task in its opening prompt, and ends when the task is done or
 blocked. The prompt walks it through a fixed order: open an issue where the repo has issues, create a worktree, red test then green,
-branch checks green, one reader over the diff, then in agentihooks and agentihooks-bundle a rebase and a push straight to `dev` with no pull request. It then runs `done --commit`
+the prepush check, then in agentihooks and agentihooks-bundle a rebase and a push straight to `dev` with no pull request, and one reader over the landed diff. It then runs `done --commit`
 with the GitHub link of its commit, which closes the task once `dev` contains it. Any other repository keeps its own way in; where that is a pull request, the agent
 opens one and releases its seat with `ready`. An agent that cannot finish pushes its branch and calls `block`. A finished agent is retired on the next tick and its pane closed. On an `events` swarm the
 tick sends the execution stop for a finished hub admitted agent to the hive that started it, and that hive reaps

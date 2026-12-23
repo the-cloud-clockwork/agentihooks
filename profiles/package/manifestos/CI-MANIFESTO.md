@@ -29,9 +29,9 @@ edit code → commit → merge into the integration branch (§3.1) → CI promot
   deploys → validate against the deployed target
 ```
 
-If validation fails: edit code → commit → merge into the integration branch →
-wait for the promotion → re-validate. Never "poke the live system and copy the
-fix back later."
+If validation fails: edit code → commit → land it on the integration branch →
+re-validate on the system that runs it (§3). Never "poke the live system and
+copy the fix back later."
 
 ### Forbidden — behavior mutation that belongs in code (default-deny)
 
@@ -90,8 +90,7 @@ the normal way again.
   writes the release branch (§5, §7.5).
 - **After troubleshooting, everything goes normal again.** Once the fix is
   proven on the target, the same commits go out the normal way in the same
-  session: push the branch, run its checks, land it on the integration branch
-  (§4), let CI promote it. A fix never stays local after its
+  session: land it on the integration branch (§3), let CI promote it. A fix never stays local after its
   troubleshooting ends.
 - **No standing local-only mode.** Local-only commits on a workstation are a
   defect to clear at once, never a resting state. A note, rule, culture line
@@ -106,24 +105,48 @@ the normal way again.
 
 ```
 ~/dev/worktrees/<repo>/<name>  (branch <name>, cut from origin/<integration>)
-                         ↓  branch checks green, then a direct push (no PR, no merge queue)
-              integration branch   WT_BASE_BRANCH, default dev: floating image, deploys nothing
-                         ↓  promotion: CI, automatic on a green integration head
+                         ↓  the minimum, then a direct push (no PR, no merge queue)
+              integration branch   WT_BASE_BRANCH, default dev: floating image, runs the user's own system
+                         ↓  promotion: CI, automatic on a head the release gate passed
               release branch       the default branch: vX.Y.Z tag, <version> + :release artifacts
 ```
 
+### Fast to dev, gate at main
+
+Every other text derives from this rule; one that says otherwise is wrong and
+is corrected.
+
+1. **Finished work goes to the integration branch at once,** by direct push
+   where the repository allows it. The minimum is lint, format, the type gate
+   and the tests of what changed: the local prepush check runs before the push,
+   the type gate and those tests run on the integration branch after it. No
+   review round, full suite, coverage grade or window holds it back. A
+   repository whose integration branch takes only pull requests keeps that way
+   in, with the same minimum.
+2. **The user's own system runs the integration branch.** Nobody waits for a
+   release to use a change.
+3. **The release branch is the gate.** The full test suite, the lab and the CI
+   validation run there, once, and skip whatever already passed on the
+   integration branch for the same tree.
+4. **A red full suite holds the release only,** never the next push to the
+   integration branch.
+
+A check run on a worktree branch is a tool for its author, never a condition.
+
+### The branches
+
 - **The integration branch** (`WT_BASE_BRANCH`, default `dev`) — the fast
   integration branch and the source every change starts from. All agent work
-  reaches it by direct push from a worktree branch (§3.1). It deploys nothing; CI still builds
-  its floating `:dev` image on push (§7.5). A red promotion run leaves the
+  reaches it by direct push from a worktree branch (§3.1). CI builds
+  its floating `:dev` image on push, and the user's own system runs it (§7.5). A red promotion run leaves the
   release branch where it is and files one `ci` lane task per failing check;
   the integration branch keeps taking work and the fix is pushed to it. Its
   primary checkout is not an agentic workspace unless the operator asks for
   dev-direct work (§3.1). Force-push is allowed under bypass mode.
 - **The release branch** — GitHub's default branch (`main`), the release
-  branch and the only deploy source in every repository that runs the
-  promotion workflow. Every push to the integration branch runs the promotion
-  tier; when it is green, the promotion workflow opens and merges a PR from a
+  branch and the only source of what others install in every repository that
+  runs the promotion workflow. When the release gate is green on an integration
+  head, the promotion workflow opens and merges a PR from a
   snapshot of the graded integration revision with its GitHub App token, tags
   the next patch version, creates the GitHub release with notes generated from
   the merged PRs and publishes the release artifacts from the release branch.
@@ -150,8 +173,8 @@ Applies to every agent harness (Claude Code, Codex, Copilot) in every repo.
   orchestrator or the sub-agent creates an additional worktree with the same
   script, also cut from the integration branch.
 - **Back to `dev` by direct push in agentihooks and agentihooks-bundle.** Commit
-  only touched files, push the branch, run its checks there, rebase on
-  `origin/dev` on green, `git push origin HEAD:dev`, then `wt.sh done
+  only touched files, pass the local prepush check, rebase on `origin/dev`,
+  `git push origin HEAD:dev`, then `wt.sh done
   <name> --pushed`. No PR, no merge into a sibling branch (§4). Any other
   repository keeps its own way in.
 - **Whoever lands tears down.** Whoever lands a branch runs `wt.sh done` for its
@@ -184,9 +207,8 @@ In agentihooks and agentihooks-bundle work into `dev` opens no PR; any other
 repository keeps its own way in, and none takes a direct push to its release
 branch. CI opens the promotion PR.
 
-1. **worktree→integration landing.** The worktree branch is pushed, its checks
-   pass there and one reader has read the diff (Development Manifesto §4.4);
-   then, in agentihooks and agentihooks-bundle, it is rebased and pushed
+1. **worktree→integration landing.** After the minimum (§3), in agentihooks and
+   agentihooks-bundle, the worktree branch is rebased and pushed
    straight to `dev`, with no PR, no merge queue, no merge commit and no force
    push, and the local integration branch is synced (§3.1). Any other repository
    keeps its own way in. Where that is a PR on a branch with a merge queue,
@@ -196,8 +218,7 @@ branch. CI opens the promotion PR.
    that predates merge queues lands the PR directly through the admin bypass
    with `gh pr merge` and cancels the running group build, so the prod lockdown
    guard refuses it on a queued base unless the operator opened a bypass. The
-   queue tests one Python version; the other versions and the slow checks run
-   at promotion. §3.1 is its standing authorization — no PR signal, no
+   slow checks run at promotion. §3.1 is its standing authorization — no PR signal, no
    per-session cap.
 2. **integration→release promotion PR.** Opened, merged and released by the
    promotion workflow with its GitHub App token (§3). CI creates
@@ -289,13 +310,13 @@ The §2 mutation rules are also HARD FLOOR unless `disable controls` is active.
 
 | Branch | Tags | Who publishes them | Who consumes them |
 |---|---|---|---|
-| Integration (`dev`) | `:dev` (floating) | CI on push to the integration branch | development experimentation and smoke only — no deployment |
-| Release (`main`) | `:<version>` (immutable) and `:release` (floating) | the promotion, from the release branch after its release tag | GitOps image updaters, Helm `values.tag`, compose `IMAGE_TAG=release`, every running deployment |
+| Integration (`dev`) | `:dev` (floating) | CI on push to the integration branch | the user's own system (§3), development experimentation and smoke |
+| Release (`main`) | `:<version>` (immutable) and `:release` (floating) | the promotion, from the release branch after its release tag | GitOps image updaters, Helm `values.tag`, compose `IMAGE_TAG=release`, every deployment that serves others |
 | Worktree branch | `:<branch-name>` | optional, CI on branch push | development experimentation only |
 
 `:latest`, `:prod`, `:stable`, `:main` do NOT exist in this model. A deployment
-config referencing one, or `:dev`, is drifted and is corrected to `:release`
-once its repo publishes it. Third-party images pinned to a semver release are
+config referencing one is drifted and is corrected to `:dev` for the user's own
+system or `:release` for one that serves others. Third-party images pinned to a semver release are
 unaffected.
 
 ### No hash pins (HARD RULE)

@@ -32,6 +32,8 @@ def test_workflow_template_contract(filename, event, tier):
     else:
         assert job["name"] == "Delivery required"
         assert "promote" not in workflow["jobs"]
+    if tier == "pull_request":
+        assert workflow[True]["push"]["branches"] == ["dev"]
 
 
 def test_promotion_template_does_not_hold_green_push_behind_red_run():
@@ -131,7 +133,9 @@ def test_promotion_template_refuses_superseded_head(tmp_path, monkeypatch, order
 def test_delivery_example_and_adoption_instructions():
     delivery = yaml.safe_load((TEMPLATES / "delivery.yaml").read_text())
     assert set(delivery) == {"pull_request", "queue", "promotion", "promote", "lab"}
-    assert delivery["queue"] == ["./ci/unit"]
+    minimum = ["./ci/lint", "./ci/format-check", "./ci/size", "./ci/type-gate", "./ci/touched-tests"]
+    assert delivery["pull_request"] == delivery["queue"] == minimum
+    assert {"./ci/unit", "./ci/static-analysis", "./ci/changed-line-ratchets"} <= set(delivery["promotion"])
     assert delivery["promote"] == ['./ci/promote "$GITHUB_SHA"']
     readme = (TEMPLATES / "README.md").read_text()
     for required in ("CI_RUNNER_LABEL", ".github/workflows", "delivery.yaml", "fixer", "retry", "promotion"):
