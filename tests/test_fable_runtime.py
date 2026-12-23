@@ -108,6 +108,18 @@ def test_native_snapshot_retains_fable_and_token_account(tmp_path: Path, monkeyp
 
 
 @pytest.mark.feature("fable-runtime-observations")
+def test_prompt_hook_blocks_before_another_provider_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setattr(
+        quota_usage, "model_limit_block", lambda payload, *args: "Fable exhausted; reset 5000", raising=False
+    )
+    monkeypatch.setattr(hook_manager, "_prompt_steps", lambda *args: None)
+    with pytest.raises(hook_manager.BlockAction, match="Fable exhausted"):
+        hook_manager.on_user_prompt_submit({"session_id": "session"})
+
+
+@pytest.mark.feature("fable-runtime-observations")
 @pytest.mark.parametrize(
     ("age", "used", "expected"), [(10, 100, "0% left"), (1000, 20, "unknown"), (0, None, "unknown")]
 )
