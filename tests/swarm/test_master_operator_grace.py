@@ -150,10 +150,19 @@ def test_a_stopping_swarm_and_a_failed_launch_leave_the_master_the_operator_talk
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_handed_off_master_the_operator_talks_to_is_no_outage(env, monkeypatch):
-    from scripts.swarm import tick_master
+    from types import SimpleNamespace
+
+    from scripts.swarm import master_critical, tick_master
+    from scripts.swarm.health import night_watch
 
     store, rt = _talking(env, monkeypatch)
     store.put_agent("sw", replace(store.agents("sw")[0], state="finished"))
+    assert operator_grace.seats(store, "sw", rt.live, 299_000) == {"master@sw": NAME}
+    assert "talks to it" in master_critical._cleared_by(store, None, "sw", rt.live, 299_000)
+    watch = SimpleNamespace(runtime=rt, store=store, slug="sw", now_ms=299_000, doc={})
+    assert night_watch._seat_held(watch)
+    watch.now_ms = 300_000
+    assert not night_watch._seat_held(watch)
     bound = tick_master._bound(store, "sw", rt, {}, 299_000)
     assert bound is not None and bound.name == NAME
     assert tick_master._bound(store, "sw", rt, {}, 300_000) is None

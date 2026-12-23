@@ -54,6 +54,15 @@ def staying(
     return [agent.name for agent in agents if keeps(store, slug, agent, agent.name in live, now_ms)]
 
 
+def seats(store: RedisStore, slug: str, live: Container[str], now_ms: int) -> dict[str, str]:
+    """The master seats, with their master, whose handed off master stays while the operator talks to it."""
+    return {
+        agent.seat: agent.name
+        for agent in store.agents(slug)
+        if agent.state == "finished" and keeps(store, slug, agent, agent.name in live, now_ms)
+    }
+
+
 def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Container[str], now_ms: int) -> None:
     """Refuse a command that would end one of ``agents`` while the operator talks to it."""
     if names := staying(store, slug, agents, live, now_ms):

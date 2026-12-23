@@ -16,7 +16,7 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, naming, reaper, seat_spawn
+from scripts.swarm import default_models, effort_range, naming, operator_grace, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -375,7 +375,9 @@ def run(
         return []
     actions = seat_launch.results(store, slug, SLAVE)
     live_names = runtime.live_names()
-    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    live_masters = operator_grace.seats(store, slug, live_names, now_ms) | masters.held(
+        store.redis, slug, store.agents(slug)
+    )  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
     actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
