@@ -39,15 +39,13 @@ CREW = "9,39 * * * *"
 STALL = "5,35 * * * *"
 RESOURCES = "27,57 * * * *"
 COMPLETION = "19,49 * * * *"
-ALWAYS = sorted([LOOP, NUDGE, COMPLETION])
-DUTIES = sorted([EMAIL, STALL, RESOURCES])
+ALWAYS = sorted([NUDGE, COMPLETION])
+DUTIES = sorted([EMAIL, RESOURCES])
 DECLARED = frozenset({"jq", "top", "kubectl"})
 WORKSTATION = {
     EMAIL: "Progress email due check: from ~/dev/tcc-ecosystem/agentihooks run bash /home/iamroot/dev/tcc-ecosystem/"
     "agentihooks-bundle/profiles/master/.claude/skills/swarm-progress-notification-email/scripts/due_check.sh "
     "/home/iamroot/.swarm-progress-notification-email/agentihooks.",
-    STALL: "Progress stall drive: read the stall plan in the master seat scratch folder file stall-plan.md and append "
-    "the reading to stall-readings.log.",
     RESOURCES: "Resource check: 1) Workstation: top sampled over a few seconds, docker stats. 3) Compare with the "
     "previous check's numbers kept in the master seat scratch folder resource-check file.",
 }
@@ -144,12 +142,11 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
     views = aimed()
     assert sorted(view["expression"] for view in views) == ALWAYS
     assert {view["expression"]: view["owner"] for view in views} == {
-        LOOP: "agentihooks master seat crons",
         COMPLETION: "agentihooks master seat crons",
         NUDGE: "agentihooks master safety nudge",
     }
     assert {view["timezone"] for view in views} == {"UTC"}
-    assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status")
+    assert payload(COMPLETION).startswith("Task completion check (seat cron), your main duty")
     assert payload(NUDGE).startswith(f"{safety_nudge.TEXT}, read agentihooks swarm sw status")
     assert all(view["payload"].endswith("Write nothing to the operator.") for view in views)
 
@@ -160,7 +157,7 @@ def test_a_second_start_keeps_the_same_seat_crons(env: Env) -> None:
     run(SLUG, "start")
     first = ids()
     assert run(SLUG, "start") == 0
-    assert ids() == first and len(first) == 3
+    assert ids() == first and len(first) == 2
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -191,21 +188,40 @@ def test_only_the_front_door_master_join_puts_seat_crons(
 
 
 @pytest.mark.feature("master-seat-durable-crons")
-def test_hand_made_seat_crons_are_adopted_and_their_duplicates_cancelled(env: Env) -> None:
+def test_hand_made_seat_crons_are_replaced_by_the_ones_the_code_owns(env: Env) -> None:
     created()
-    nudge, loop, extra, crew = by_hand(NUDGE), by_hand(LOOP, SLAVE_SEAT), by_hand(LOOP, SLAVE_SEAT), by_hand(CREW)
-    other = by_hand(NUDGE, "master@other")
+    hand = [by_hand(NUDGE), by_hand(COMPLETION, SLAVE_SEAT), by_hand(COMPLETION, SLAVE_SEAT)]
+    crew, other = by_hand(CREW), by_hand(NUDGE, "master@other")
     run(SLUG, "start")
     run(SLUG, "start")
-    found: dict[str, list[str]] = {}
-    for view in aimed():
-        found.setdefault(view["expression"], []).append(view["id"])
-    assert len(found[NUDGE]) == 1 and found[CREW] == [crew]
-    assert seat_crons.scheduler(SLUG).get(nudge).state == "cancelled"
-    assert len(found[LOOP]) == 1 and found[LOOP][0] in (loop, extra)
-    assert sorted(found) == sorted([*ALWAYS, CREW])
-    dropped = extra if found[LOOP] == [loop] else loop
-    assert seat_crons.scheduler(SLUG).get(dropped).state == "cancelled"
+    assert schedules() == sorted([*ALWAYS, CREW]) and crew in ids()
+    assert [seat_crons.scheduler(SLUG).get(cron).state for cron in hand] == ["cancelled"] * 3
+    assert ids("master@other") == [other]
+
+
+@pytest.mark.feature("master-loop-stall-drive-crons-retired")
+@pytest.mark.parametrize("via", ["start", "join"])
+def test_a_running_swarm_gets_no_master_loop_or_stall_drive_cron_and_loses_a_live_one(
+    env: Env, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
+    created()
+    plan = Path.home() / ".agentihooks" / "swarm" / SLUG / "master" / "stall-plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("1. Measure done tasks against added tasks.\n")
+    live = [
+        code_owned(LOOP, "Master loop (seat cron): read the status"),
+        by_hand(LOOP, SLAVE_SEAT, seat_crons.OWNER),
+        by_hand(STALL),
+        by_hand(STALL, SLAVE_SEAT, seat_crons.OWNER),
+    ]
+    other = by_hand(LOOP, "master@other")
+    if via == "start":
+        assert run(SLUG, "start") == 0
+    else:
+        SeatRegistry(env[0].redis).occupy(SEAT, FRONT, 1)
+        join(env, monkeypatch, FRONT)
+    assert schedules() == ALWAYS
+    assert [seat_crons.scheduler(SLUG).get(cron).state for cron in live] == ["cancelled"] * 4
     assert ids("master@other") == [other]
 
 
@@ -215,70 +231,18 @@ def code_owned(expression: str, text: str) -> str:
     return made["id"]
 
 
-@pytest.mark.feature("master-handoff-carries-orders")
-def test_the_master_loop_cron_reads_the_operator_orders_every_loop(env: Env) -> None:
-    created()
-    run(SLUG, "start")
-    assert payload(LOOP) == (
-        "Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api --slug sw get orders and act "
-        "on each order with nothing claimed or in a pull request, clear every focus whose tasks are claimed, in a pull "
-        "request or done, except an operator ordered focus, never cleared without his words, list the urgent tasks "
-        "and each open pull request of a focused task with what blocks it and "
-        "what can run in parallel, put a pull request first in the queue only for an outage fix, "
-        "reopen pull request tasks whose owner is gone "
-        "and decide every follow up. Act on each. Only the operator's words clear an order. "
-        "Write nothing to the operator."
-    )
-
-
-@pytest.mark.feature("swarm-operator-focus-sticks")
-def test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words() -> None:
-    (loop,) = [cron.prompt for cron in seat_crons.CRONS if cron.expression == LOOP]
-    assert "except an operator ordered focus, never cleared without his words" in loop
-    assert "Only the operator's words clear an order." in loop
-
-
-@pytest.mark.feature("master-handoff-carries-orders")
+@pytest.mark.feature("master-seat-durable-crons")
 def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env) -> None:
     created()
-    old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(NUDGE)
+    old, hand = code_owned(COMPLETION, "Task completion check (seat cron): an older text"), by_hand(NUDGE)
     run(SLUG, "start")
     first = ids()
     assert old not in first and seat_crons.scheduler(SLUG).get(old).state == "cancelled"
-    assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api")
+    assert payload(COMPLETION).startswith("Task completion check (seat cron), your main duty")
     assert hand not in first and payload(NUDGE).startswith(safety_nudge.TEXT)
     assert schedules() == ALWAYS
     run(SLUG, "start")
     assert ids() == first
-
-
-@pytest.mark.feature("master-handoff-carries-orders")
-def test_a_hand_made_cron_is_adopted_in_place_of_an_older_code_owned_one(env: Env) -> None:
-    created()
-    old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(LOOP, SLAVE_SEAT)
-    run(SLUG, "start")
-    assert [view["id"] for view in aimed() if view["expression"] == LOOP] == [hand]
-    assert seat_crons.scheduler(SLUG).get(old).state == "cancelled"
-
-
-@pytest.mark.feature("master-handoff-carries-orders")
-@pytest.mark.parametrize("hand_made_first", [True, False])
-def test_a_hand_made_cron_is_adopted_in_place_of_the_code_owned_one_wherever_it_is_listed(
-    env: Env, monkeypatch: pytest.MonkeyPatch, hand_made_first: bool
-) -> None:
-    created()
-    run(SLUG, "start")
-    [mine] = [view["id"] for view in aimed() if view["expression"] == LOOP]
-    hand = by_hand(LOOP, SLAVE_SEAT)
-    listed = seat_crons.aimed
-
-    def ordered(on: Any, seat: str) -> list[dict[str, Any]]:
-        return sorted(listed(on, seat), key=lambda view: (view["id"] == hand) != hand_made_first)
-
-    monkeypatch.setattr(seat_crons, "aimed", ordered)
-    run(SLUG, "start")
-    assert [view["id"] for view in aimed() if view["expression"] == LOOP] == [hand]
-    assert seat_crons.scheduler(SLUG).get(mine).state == "cancelled"
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -288,14 +252,14 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
 ) -> None:
     created()
     old = [by_hand(DRIFT, owner=seat_crons.OWNER), by_hand(DRIFT)]
-    loop, crew = by_hand(LOOP, SLAVE_SEAT), by_hand(CREW)
+    crew = by_hand(CREW)
     other = by_hand(DRIFT, "master@other", seat_crons.OWNER)
     if via == "start":
         assert run(SLUG, "start") == 0
     else:
         SeatRegistry(env[0].redis).occupy(SEAT, FRONT, 1)
         join(env, monkeypatch, FRONT)
-    assert schedules() == sorted([*ALWAYS, CREW]) and {loop, crew} <= set(ids())
+    assert schedules() == sorted([*ALWAYS, CREW]) and crew in ids()
     assert [seat_crons.scheduler(SLUG).get(cron).state for cron in old] == ["cancelled", "cancelled"]
     assert ids("master@other") == [other]
 
@@ -451,11 +415,9 @@ def duties(env: Env) -> seat_crons.Place:
 
 
 def migrated(where: seat_crons.Place) -> None:
-    """The duty payloads activation copies to a new host: the stall plan, the resource readings and an enabled email
-    state."""
-    for path in (where.stall, where.resources, where.email):
+    """The duty payloads activation copies to a new host: the resource readings and an enabled email state."""
+    for path in (where.resources, where.email):
         path.parent.mkdir(parents=True, exist_ok=True)
-    where.stall.write_text("1. Measure done tasks against added tasks.\n")
     where.resources.write_text("")
     where.email.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
 
@@ -474,9 +436,7 @@ def carried() -> dict[str, str]:
 def test_place_resolves_the_duty_payloads_under_the_agentihooks_home(env: Env) -> None:
     created()
     where = seat_crons.place(env[0].config(SLUG), Path("/fresh"))
-    folder = Path("/fresh/.agentihooks/swarm/sw/master")
-    assert (where.stall, where.readings) == (folder / "stall-plan.md", folder / "stall-readings.log")
-    assert where.resources == folder / "resource-check.log"
+    assert where.resources == Path("/fresh/.agentihooks/swarm/sw/master/resource-check.log")
     assert where.email == Path("/fresh/.swarm-progress-notification-email/repo/state.json")
 
 
@@ -487,7 +447,6 @@ def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
 ) -> None:
     created()
     kept = carried()
-    duties(env).stall.mkdir(parents=True)
     capsys.readouterr()
     if via == "start":
         assert run(SLUG, "start") == 0
@@ -498,8 +457,7 @@ def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
     assert schedules() == sorted([*ALWAYS, *DUTIES])
     assert {view["expression"]: view["id"] for view in aimed() if view["expression"] in kept} == kept
     where = duties(env)
-    for expression, lacked in ((EMAIL, f"an enabled {where.email}"), (STALL, where.stall)):
-        assert f"warning: the master seat crons of sw keep the {expression} cron without {lacked}" in err
+    assert f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled {where.email}" in err
     assert f"warning: the master seat crons of sw keep the {RESOURCES} cron without {where.resources}" in err
 
 
@@ -532,28 +490,24 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
 
 
 @pytest.mark.feature("master-seat-duties-portable")
-def test_the_stall_drive_and_resource_check_follow_their_per_swarm_files(env: Env) -> None:
+def test_the_resource_check_follows_its_per_swarm_file(env: Env) -> None:
     created()
     where = duties(env)
     run(SLUG, "start")
     assert schedules() == ALWAYS
-    where.stall.parent.mkdir(parents=True)
-    where.stall.write_text("1. Measure done tasks against added tasks.\n")
+    where.resources.parent.mkdir(parents=True)
     where.resources.write_text("")
     run(SLUG, "start")
-    assert schedules() == sorted([*ALWAYS, STALL, RESOURCES])
-    assert payload(STALL).startswith(f"Progress stall drive (seat cron): read the stall plan {where.stall} ")
-    assert str(where.readings) in payload(STALL)
-    assert "Never answer with an excuse" in payload(STALL)
+    assert schedules() == sorted([*ALWAYS, RESOURCES])
     resource = payload(RESOURCES)
     assert resource.startswith("Resource check (seat cron): find CPU and memory leaks")
     assert "above one core for ten minutes" in resource and "Never kill a shared ledger server" in resource
-    assert payload(STALL).endswith(seat_crons.QUIET) and resource.endswith(seat_crons.QUIET)
+    assert resource.endswith(seat_crons.QUIET)
     assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
     assert str(where.resources) in resource
-    where.stall.unlink()
+    where.resources.unlink()
     run(SLUG, "start")
-    assert schedules() == sorted([*ALWAYS, STALL, RESOURCES])
+    assert schedules() == sorted([*ALWAYS, RESOURCES])
 
 
 @pytest.mark.feature("master-seat-duties-portable")

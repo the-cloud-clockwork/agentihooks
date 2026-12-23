@@ -103,6 +103,6 @@ def test_ensure_writes_the_swarm_document(monkeypatch: pytest.MonkeyPatch, tmp_p
     seat_crons.ensure(seat_crons.scheduler(SLUG), store.config(SLUG), tmp_path)
 
     found = sorted(view["expression"] for view in commands.entries(seat_crons.document(store, SLUG), "cron"))
-    assert found == ["17 * * * *", "19,49 * * * *", "3,23,53 * * * *"]
+    assert found == ["17 * * * *", "19,49 * * * *"]
     assert commands.entries(host, "cron") == []
     assert host.document()["seat_docs"] == {SLUG: True}

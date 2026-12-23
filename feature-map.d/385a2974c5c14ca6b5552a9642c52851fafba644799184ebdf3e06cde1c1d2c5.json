@@ -5,7 +5,7 @@
   "seam": "scripts.swarm.seat_crons.ensure, scripts.swarm.seat_crons.cancel, scripts.swarm.seat_crons.cancel_slave, scripts.swarm.seat_crons.drop_retired, scripts.swarm.seat_crons.on_slave_placed, scripts.swarm.seat_crons.on_slave_retired, scripts.swarm_v2.slave_seats.reroute_item, scripts.inbox.pool._keeps_master_sender, scripts.swarm.prompt.build_slave",
   "tests": [
     "tests/swarm/test_slave_crons_and_wakes.py::test_start_aims_the_standing_crons_at_the_slave_and_keeps_the_safety_nudge_with_the_master",
-    "tests/swarm/test_slave_crons_and_wakes.py::test_a_master_loop_cron_left_on_the_master_seat_moves_to_the_slave",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_a_completion_cron_left_on_the_master_seat_moves_to_the_slave",
     "tests/swarm/test_slave_crons_and_wakes.py::test_stop_cancels_the_crons_on_both_seats",
     "tests/swarm/test_slave_crons_and_wakes.py::test_a_placed_slave_gets_no_report_cron_and_loses_an_old_one",
     "tests/swarm/test_slave_crons_and_wakes.py::test_the_safety_nudge_seat_cron_stays_with_the_master_while_its_slave_is_live",
