@@ -83,13 +83,12 @@ def _store() -> "RedisStore | None":
 
 
 def _sustained(store: "RedisStore", slug: str, now_ms: int) -> "dict[str, Blocker]":
-    from redis.exceptions import RedisError
-
     from scripts.swarm import blockers
+    from scripts.swarm.store_faults import StoreError
 
     try:
         return blockers.sustained(store, slug, now_ms)
-    except RedisError:
+    except StoreError:
         return {}
 
 
@@ -138,13 +137,12 @@ def _bound() -> str | None:
 
 
 def _panic_state(store: "RedisStore", slug: str) -> "Panic | None":
-    from redis.exceptions import RedisError
-
     from scripts.swarm import panic
+    from scripts.swarm.store_faults import StoreError
 
     try:
         return panic.state(store, slug)
-    except RedisError:
+    except StoreError:
         return None
 
 

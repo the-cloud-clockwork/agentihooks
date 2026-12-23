@@ -10,16 +10,6 @@ pytestmark = pytest.mark.unit
 class TestContextAudit:
     """Tests for context audit tracking."""
 
-    def setup_method(self):
-        from hooks.observability import context_audit
-
-        context_audit._memory_audit.clear()
-
-    def teardown_method(self):
-        from hooks.observability import context_audit
-
-        context_audit._memory_audit.clear()
-
     def test_record_and_get_summary(self):
         from hooks.observability.context_audit import get_audit_summary, record_tool_usage
 

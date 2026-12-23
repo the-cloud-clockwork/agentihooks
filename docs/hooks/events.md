@@ -242,9 +242,9 @@ CONTEXT 61% -- consider /compact soon
 
 **Key implementation detail:** `used_pct` is recomputed from `total_input_tokens / context_window_size * 100` rather than using the payload's `used_percentage` field, which can carry stale values from the previous session's final state.
 
-**Threshold warnings** are **edge-triggered**: each level fires at most once per session (tracked in Redis at `agenticore:token_warn:{session_id}`). When Redis is unavailable, warnings fire every time the threshold is exceeded.
+**Threshold warnings** are **edge-triggered**: each level fires at most once per session (tracked in Redis at `agenticore:token_warn:{session_id}`). A host with no Redis keeps the level in a file.
 
-**Burn rate** is computed as the delta in `total_input_tokens` vs the previous turn's value stored in Redis at `agenticore:tokens:{session_id}`. When Redis is unavailable, burn rate is omitted.
+**Burn rate** is computed as the delta in `total_input_tokens` vs the previous turn's value stored in Redis at `agenticore:tokens:{session_id}`. A host with no Redis keeps it in a file.
 
 Configure via [`TOKEN_CONTROL_ENABLED`, `TOKEN_MONITOR_ENABLED`, `TOKEN_WARN_PCT`, `TOKEN_CRITICAL_PCT`](../reference/configuration/#token-control).
 

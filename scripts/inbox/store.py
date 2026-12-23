@@ -313,7 +313,7 @@ class InboxStore:
 
     def renew(self, item_id: str) -> None:
         """Give a closed item its whole life again, so a sender that keeps asking for a fixed id finds it refused."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
@@ -324,7 +324,7 @@ class InboxStore:
                     pipe.multi()
                     self.stage_end(pipe, item_id, address)
                     pipe.execute()
-            except WatchError:
+            except Changed:
                 return
 
     def stage_end(self, pipe: Any, item_id: str, address: str) -> None:
@@ -461,7 +461,7 @@ class InboxStore:
         return set(names) - reached
 
     def _open_ids(self, address):
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         if _index_current(
             self.redis.sismember(self.key("open-indexed"), address),
@@ -472,7 +472,7 @@ class InboxStore:
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._index_open(address)
-            except WatchError:
+            except Changed:
                 continue
         return [item.id for item in self.inbox(address) if item.state not in CLOSED]
 
@@ -548,7 +548,7 @@ class InboxStore:
 
     def _drop_batch(self, owners: dict[str, str]) -> list[str]:
         """One transaction over the item keys, so an id sent again meanwhile keeps its place in the indexes."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         with self.redis.pipeline() as pipe:
             try:
@@ -568,7 +568,7 @@ class InboxStore:
                 for address, ids in missing.items():
                     self._stage_drop(pipe, address, ids, listed[address])
                 pipe.execute()
-            except WatchError:
+            except Changed:
                 return []
         return [item_id for ids in missing.values() for item_id in ids]
 
@@ -583,11 +583,11 @@ class InboxStore:
     def _batch(self, item_ids: list[str]) -> list[dict[str, str]]:
         """The rows of item_ids; after a connection reset the new connection reads them in ramped chunks, because
         the swarm Redis path resets a young connection whose first replies are large."""
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        from scripts.swarm.store_faults import StoreGone
 
         try:
             return self._read_batch(item_ids)
-        except RedisConnectionError:
+        except StoreGone:
             return [row for chunk in ramped(item_ids) for row in self._read_batch(chunk)]
 
     def _read_batch(self, item_ids):
@@ -642,7 +642,7 @@ class InboxStore:
         return self._with_seat(me, self.pending_items)
 
     def _with_seat(self, me: str, read: Callable[[str], list["Item"]]) -> list["Item"]:
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         original = me
         for _ in range(MOVE_ATTEMPTS):
@@ -661,7 +661,7 @@ class InboxStore:
                     pipe.ping()
                     pipe.execute()
                     break
-                except WatchError:
+                except Changed:
                     continue
         else:
             raise InboxError(f"aliases for {original} changed meanwhile")
@@ -801,12 +801,12 @@ class InboxStore:
         expected_receiver: str = "",
     ) -> Item | None:
         """Return an open item to pending at another address; a swarm step, so no actor check."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver)
-            except WatchError:
+            except Changed:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
@@ -913,12 +913,12 @@ class InboxStore:
 
     def move_world(self, item_id: str, target: "InboxStore", by: str, reason: str) -> Item | None:
         """Move an open item, its history and ledger entry into target's world, pending at the same address."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_move_world(item_id, target, by, reason)
-            except WatchError:
+            except Changed:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
@@ -1004,7 +1004,7 @@ class InboxStore:
 
     def return_to_pool(self, item_id: str, holder: str, expected_receiver: str = "") -> Item | None:
         """Return unsettled pool work still held by this seat and, when given, the departing receiver."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
@@ -1032,7 +1032,7 @@ class InboxStore:
                 pipe.rpush(self.key("history", item_id), _entry("pending", REDELIVERER, RECLAIMED, moved.updated_at))
                 pipe.execute()
                 return moved
-            except WatchError:
+            except Changed:
                 return None
 
     def front_door_of(self, sender: str) -> tuple[str, bool]:
@@ -1053,7 +1053,7 @@ class InboxStore:
         return answer
 
     def reply(self, item_id: str, replier: str, text: str, fyi: bool = False, answer_id: str = "") -> Item:
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         item = self.get(item_id)
         replier = self.names.resolve(replier)
@@ -1076,7 +1076,7 @@ class InboxStore:
             self.about(reply_id, entry)
         try:
             answer = self.send(replier, item.sender, text, ref=item_id, fyi=fyi, item_id=reply_id)
-        except (DuplicateItem, WatchError):
+        except (DuplicateItem, Changed):
             answer = self.get(reply_id)
             legacy_recipient = not answer.ref and (
                 legacy or self.names.resolve(answer.address) == self.names.resolve(item.sender)
@@ -1131,12 +1131,12 @@ class InboxStore:
 
     def reopen(self, answer, by, reason):
         """Open the item a refused answer closed, with its answer slot cleared so the next reply is a new message."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_reopen(answer, by, reason)
-            except WatchError:
+            except Changed:
                 continue
         raise Contended(f"message {answer.ref} changed meanwhile; run the command again")
 
@@ -1234,12 +1234,12 @@ class InboxStore:
 
     def requeue(self, item_id, by, reason, before=None):
         """Return a delivered item to pending; None once it moved on, or was delivered again after before."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_requeue(item_id, by, reason, before)
-            except WatchError:
+            except Changed:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
@@ -1305,7 +1305,7 @@ class InboxStore:
         self.redis.set(self.key("waiting", "built"), 1)
 
     def _mark_waiting(self, address):
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         pending = self.key("pending", address)
         for _ in range(MOVE_ATTEMPTS):
@@ -1318,17 +1318,17 @@ class InboxStore:
                     pipe.sadd(self.key("waiting"), address)
                     pipe.execute()
                     return
-                except WatchError:
+                except Changed:
                     continue
         self.redis.sadd(self.key("waiting"), address)
 
     def _back_fill(self, address):
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_back_fill(address)
-            except WatchError:
+            except Changed:
                 continue
         return [item.id for item in self.inbox(address) if item.state == "pending"]
 
@@ -1350,7 +1350,7 @@ class InboxStore:
 
     def note(self, item_id, event, by, detail, at, held=None):
         """held=(seat address, generation): write nothing and return False once that seat has a new occupant."""
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         entry = json.dumps({"event": event, "by": by, "reason": detail, "at": at})
         with self.redis.pipeline() as pipe:
@@ -1361,7 +1361,7 @@ class InboxStore:
                 pipe.rpush(self.key("history", item_id), entry)
                 pipe.execute()
                 return True
-            except WatchError:
+            except Changed:
                 return False
 
     def _move(
@@ -1374,12 +1374,12 @@ class InboxStore:
         only_from: tuple[str, ...] | None = None,
         handoff: _Handoff | None = None,
     ) -> Item | None:
-        from redis.exceptions import WatchError
+        from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
                 return self._try_move(item_id, by, actors, state, reason, only_from, handoff)
-            except WatchError:
+            except Changed:
                 continue
         raise Contended(f"message {item_id} changed meanwhile; run the command again")
 
@@ -1528,15 +1528,14 @@ def _entry(state: str, by: str, reason: str, at: int, session_id: str = "", *, h
 
 def connect(environ: Any = None, client: Any = None) -> "InboxStore":
     """Open the inbox on the swarm Redis, through `client` when the caller holds its own client factory."""
-    import redis
-
     from scripts.inbox import outbox
     from scripts.inbox.seen import receiving_session
     from scripts.swarm.store import redis_client
+    from scripts.swarm.store_faults import StoreError
 
     try:
         store = InboxStore((client or redis_client)(environ), session_id=receiving_session(environ))
-    except redis.RedisError as exc:
+    except StoreError as exc:
         raise Unreachable(f"Redis is unreachable ({exc}); the inbox refuses to run without it") from exc
     outbox.flush(store)
     return store

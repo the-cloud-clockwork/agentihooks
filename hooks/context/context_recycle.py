@@ -438,21 +438,20 @@ def _problems(text: str, slug: str, environ: Mapping[str, str]) -> list[str]:
     or saved mission is gone raises the refusal that names it."""
     if not _expert(environ):
         return handoff_check.problems(text, _resolver(slug))
-    from redis.exceptions import RedisError
-
     from scripts.handoff import contracts
     from scripts.handoff.resolve import Resolver
     from scripts.swarm.store import SwarmError, connect
+    from scripts.swarm.store_faults import StoreError
 
     try:
         store = connect()
         name = store.names.resolve(environ["AGENTIHOOKS_AGENT_NAME"])
         agent = next((found for found in store.agents(slug) if found.name == name), None)
-    except (SwarmError, RedisError):
+    except (SwarmError, StoreError):
         return []
     if agent is None:
         return []
     try:
         return contracts.problems(text, Resolver(slug, store.redis), store, slug, agent)
-    except RedisError:
+    except StoreError:
         return []

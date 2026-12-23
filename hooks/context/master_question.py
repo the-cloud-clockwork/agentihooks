@@ -60,16 +60,15 @@ def _recent(typed: float | None, now: float) -> bool:
 
 
 def _hold(slug: str, name: str, questions: list[dict], store) -> None:
-    import redis
-
     from scripts.swarm import master_questions
     from scripts.swarm.store import Unreachable, connect
+    from scripts.swarm.store_faults import StoreError
 
     if slug == "<slug>" or not questions:
         return
     try:
         master_questions.hold(store or connect(), slug, name, [_text(q) for q in questions])
-    except (Unreachable, redis.RedisError):
+    except (Unreachable, StoreError):
         _record(slug, name, "count", "opened but not held for the tick: the swarm store was unreachable", time.time())
 
 
