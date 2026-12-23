@@ -1,7 +1,7 @@
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context.account_sessions import CODEX_DEFAULT, CODEX_TOKEN_PREFIX, TOKEN_PREFIX
 from scripts.routing.settings import SettingsStore
@@ -106,18 +106,21 @@ def load_logins(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
 
 
 def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
-    from scripts.swarm.store import Unreachable, connect
+    from scripts.swarm import store as swarm_store
     from scripts.swarm_v2 import masters
 
-    store = connect(environ)
+    store = cast(Any, swarm_store).connect(environ)
     found: dict[tuple[str, str], MasterAccount] = {}
     for slug in store.slugs():
-        agents = store.agents(slug)
+        agents = cast(list[swarm_store.AgentRecord], store.agents(slug))
         records = {agent.name: agent for agent in agents}
-        for name in masters.held(store.redis, slug, agents).values():
+        held = cast(dict[str, str], cast(Any, masters).held(store.redis, slug, agents))
+        for name in held.values():
             agent = records.get(name)
+            if agent is None and store.config(slug).state == "stopped":
+                continue
             if agent is None or agent.harness not in HARNESSES or not agent.account:
-                raise Unreachable("A live master account cannot be read")
+                raise swarm_store.Unreachable("A live master account cannot be read")
             if agent.route_kind != API:
                 found.setdefault(
                     (agent.harness, agent.account),

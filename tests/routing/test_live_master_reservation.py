@@ -187,25 +187,3 @@ def test_unreadable_bus_master_state_retains_the_wider_hold(
     assert reservation.slot_gate("claude", {state.BACKEND_ENV: "bus"}).accounts == frozenset(
         {"first", "second", "third"}
     )
-
-
-@pytest.mark.feature("worker-live-master-reservation")
-def test_branch_type_diagnostic() -> None:
-    import json
-    import os
-    from pathlib import Path
-
-    from scripts import type_gate
-
-    root = Path(__file__).resolve().parents[2]
-    target = "scripts/routing/master_account.py"
-    files = next(run for run in type_gate.runs(type_gate.sources(root)) if target in run)
-    files = files[: files.index(target) + 1]
-    diagnostics = [
-        item
-        for item in type_gate._check(root, files)
-        if Path(item["file"]).resolve() == root / target and item["severity"] == "error"
-    ]
-    report = Path(os.environ["PROOF_REPORT_DIR"]) / "account-type-diagnostic.json"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps(diagnostics, indent=2))
