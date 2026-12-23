@@ -5,8 +5,10 @@ from types import SimpleNamespace
 import pytest
 import redis
 
-from scripts.swarm import capacity, cli, host_budget, incidents
+from scripts import terminate_agent
+from scripts.swarm import capacity, cli, host_budget, incidents, lease, local_slots
 from scripts.swarm.host_budget import UNKNOWN, Room
+from scripts.swarm.probe import ROOT
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import SwarmConfig
 from scripts.swarm_v2 import deployed
@@ -147,8 +149,14 @@ def test_worker_host_reads_the_worker_namespace_pods(no_node, tmp_path, monkeypa
     assert (room.room, room.limit) == (2, "memory")
 
 
-def _hive(id_, room, excluded=(), draining="no"):
-    return {"id": id_, "room": room, "excluded": list(excluded), "draining": draining}
+def _hive(id_, room, excluded=(), draining="no", version="9.9.9"):
+    return {"id": id_, "room": room, "excluded": list(excluded), "draining": draining, "version": version}
+
+
+def _hold(store, slug, machine, count):
+    now = lease.now_ms(store)
+    for i in range(count):
+        store.redis.hset(local_slots.key(machine), f"{slug}/held-{i}", now)
 
 
 class _UnreadPods(Pods):
@@ -349,6 +357,54 @@ def test_deployed_host_room_reads_the_quota_exhausted_worker_pool_without_any_hi
     room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
     assert room.room == 0
     assert "worker namespace quota leaves 0 Pods, 18000m CPU and 34816 MiB memory" in room.reason
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_bounds_the_root_hive_by_its_local_slot_limit(no_node, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0, local_max_agents=20))
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    _hold(store, "sw", ROOT, 5)
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive(ROOT, 20), _hive("hive-b", 3)], {}))
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert (room.room, room.limit) == (18, "hive admission")
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_is_zero_when_every_live_hive_is_unreadable(no_node, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([], {"hive-a": "No permissions to access a key"}))
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert room.room == 0
+    assert "hive-a" in room.reason
+    assert "No permissions to access a key" in room.reason
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_names_a_partly_unreadable_hive_while_summing_the_rest(no_node, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    monkeypatch.setattr(
+        deployed,
+        "readable_hives",
+        lambda s: ([_hive("hive-a", 4)], {"hive-b": "No permissions to access a key"}),
+    )
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert room.room == 4
+    assert "hive-b" in room.reason
+    assert "No permissions to access a key" in room.reason
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_falls_back_to_the_worker_pool_with_an_empty_hive_list(no_node, tmp_path, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([], {}))
+    pods = PoolPods("swarm-pod-proof", [_worker_pod("Running")])
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: pods)
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
+    assert (room.room, room.limit) == (2, "memory")
 
 
 def test_worker_pools_are_unread_without_the_kubernetes_runtime_or_with_refused_settings():
