@@ -1,7 +1,7 @@
 """The lab scheduler grades a push in the promotion class only on a named lane.
 
-A push to dev travels with dev as its lane, so a newer push to dev replaces the one waiting and supersedes the one
-being graded; a push to any other branch holds no head; a push whose lane is its own head is asked no grade; and the
+A push to dev travels with dev as its lane, so a newer push to dev replaces the one waiting and starts once the one
+being graded ends; a push to any other branch holds no head; a push whose lane is its own head is asked no grade; and the
 first pass of a scheduler retires the promotion work stored under its own head as lane.
 """
 
@@ -109,16 +109,24 @@ def test_a_newer_push_to_dev_replaces_the_push_waiting_on_the_dev_lane(lab: Call
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
-def test_a_newer_push_to_dev_supersedes_the_dev_grade_before_it(lab: Callable[..., Run]) -> None:
-    first, second = unit(1), unit(2)
-    run = lab({HEAD_A: plan({"lint": (first,)}), HEAD_B: plan({"lint": (second,)})})
+def test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_goes_next(
+    lab: Callable[..., Run],
+) -> None:
+    first, second, third = unit(1), unit(2), unit(3)
+    run = lab({head: plan({"lint": (one,)}) for head, one in ((HEAD_A, first), (HEAD_B, second), (HEAD_C, third))})
     _pushed(run, HEAD_A)
     run.tick(1000)
-    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, first)]
     _pushed(run, HEAD_B)
     run.tick(1100)
-    assert run.grade(HEAD_B).lane == "dev"
-    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, second)]
+    _pushed(run, HEAD_C)
+    run.tick(1200)
+    assert [grade.head for grade in run.grades()] == [HEAD_A]
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, first)]
+    run.finish(run.lease()[0], "passed", {})
+    actions = run.tick(1300) + run.tick(1400)
+    assert any(action.startswith("completed") and action.endswith("success") for action in actions)
+    assert run.grade(HEAD_C).lane == "dev"
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_C, third)]
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
