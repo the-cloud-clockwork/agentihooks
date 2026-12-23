@@ -1,5 +1,6 @@
 """Swarm runtime state in Redis: config, exclusive task claims with a lease, the agent registry and its seats."""
 
+import contextlib
 import json
 import os
 import time
@@ -743,10 +744,15 @@ class RedisStore:
         raise SwarmError("agent registry kept changing; retirement was not committed")
 
     def _retired(self, slug: str, name: str, executions: set[str], ended: int) -> None:
+        """The retirement is committed: a transport row whose delete fails here is left to the tick's sweep."""
+        from redis.exceptions import RedisError
+
         from scripts.codex_session.binding import BindingStore
+        from scripts.inbox.receipts import InboxContention
 
         self.names.retire(name, ended)
-        BindingStore(self).forget_exited(slug, executions)
+        with contextlib.suppress(RedisError, InboxContention):
+            BindingStore(self).forget_exited(slug, executions)
 
     def _end_named(
         self, slug: str, name: str, expected: "AgentRecord | None", previous: str | None

@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from scripts.codex_session import binding, supervisor
 from scripts.codex_session.binding import (
@@ -25,6 +26,7 @@ from scripts.codex_session.binding import (
     BindingStore,
     TransportRecord,
 )
+from scripts.inbox.receipts import InboxContention
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.codex_session import test_supervisor as launches
 from tests.codex_session.fakes import Clock, Server
@@ -97,6 +99,21 @@ def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: 
     add(bindings, row(agent.execution_id, state, agent.name))
     assert bindings.store.drop_agent(SLUG, agent.name, 5)
     assert kept(bindings) == {agent.execution_id}
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+@pytest.mark.parametrize("error", [RedisConnectionError, InboxContention])
+def test_a_drop_stands_when_its_row_cannot_be_deleted_and_the_tick_deletes_it(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    agent = listed(bindings, "eng-1")
+    add(bindings, row(agent.execution_id, EXITED, agent.name))
+    with monkeypatch.context() as patched:
+        patched.setattr(BindingStore, "_forget", Mock(side_effect=error("lost")))
+        assert bindings.store.drop_agent(SLUG, agent.name, 5)
+    assert kept(bindings) == {agent.execution_id}
+    reconcile(bindings, 6)
+    assert kept(bindings) == set()
 
 
 @pytest.mark.feature("codex-ended-rows-removed")
