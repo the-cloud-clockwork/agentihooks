@@ -34,8 +34,9 @@ tell which account a session runs on. Token values are never printed or logged.
 
 `agentihooks init` adds one line to its managed `~/.bashrc` block that runs
 `eval "$(agentihooks accounts env)"` in every new interactive shell; a shell
-sshd starts only to run a probe or bridge command is non-interactive and never
-sources it. The command reads the
+sshd starts only to run a probe or bridge command still reads the profile and
+the rest of the managed block, but is non-interactive, so only that loader
+line is skipped. The command reads the
 KV v2 secret `agentihooks/claude-creds` on the `secret` mount with
 `OPENBAO_URL` and `OPENBAO_TOKEN`. Each key is an account's variable name,
 `account_names.token_env` of its email: `AH_CC_TOKEN_<slug>`, the slug being the

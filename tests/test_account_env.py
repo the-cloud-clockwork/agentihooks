@@ -27,7 +27,7 @@ CODEX_ACCOUNTS = {
     "AGENTIHOOKS_AICODE_TOKEN_REFRESH": "true",
 }
 
-LOADER = '[[ $- == *i* ]] && command -v agentihooks >/dev/null && eval "$(agentihooks accounts env)"'
+LOADER = 'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)"'
 
 ACCOUNTS = {
     "AH_CC_TOKEN_ops_2026attcc_dev": "tok b'quoted",
@@ -321,6 +321,26 @@ def test_a_bridge_or_probe_shell_does_not_fetch_accounts(tmp_path, monkeypatch):
     )
 
     assert shell.stdout == b""
+
+
+@pytest.mark.feature("bashrc-loader-interactive-only")
+def test_a_bridge_or_probe_shell_under_set_e_still_exits_zero(tmp_path, monkeypatch):
+    bashrc = _bashrc(tmp_path, monkeypatch)
+    install._update_bashrc_block()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "agentihooks"
+    fake.write_text('#!/usr/bin/env bash\n[[ "$*" == "accounts env" ]] && echo "export AH_CC_TOKEN_one=tok-1"\n')
+    fake.chmod(0o755)
+
+    shell = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", f'set -e; . "{bashrc}" >/dev/null 2>&1; printf ok'],
+        env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        check=True,
+    )
+
+    assert shell.stdout == b"ok"
 
 
 def test_a_shell_without_the_cli_still_starts(tmp_path, monkeypatch):
