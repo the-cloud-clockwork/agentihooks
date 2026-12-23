@@ -1,0 +1,6 @@
+{
+  "scripts/herdr_setup.py:scripts.herdr_setup.x__merge:e0c808e183e9a6b1454c7ffe90d389b39bd18a91f2de33c2be27f0058775ded5": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its value argument unchanged at runtime regardless of the type argument given, so this changes no runtime output; both modules import cast from typing with no shadowing."
+  }
+}

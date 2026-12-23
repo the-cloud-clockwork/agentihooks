@@ -1,6 +1,7 @@
 import json
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -319,3 +320,22 @@ def test_an_unreadable_swarm_origin_resolves_no_origin(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(store, "connect", unreadable)
     assert dependency_branches.default_origin("sw", 0) == ""
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_commits_ahead_reads_author_times_in_exact_milliseconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    dependency_branches.commits_ahead.cache_clear()
+
+    def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        body = {"commits": [{"commit": {"author": {"date": "2026-01-01T00:00:00+00:00"}}}]}
+        return subprocess.CompletedProcess(args, 0, json.dumps(body), "")
+
+    monkeypatch.setattr(github_reads, "rest", read)
+    expected = int(datetime.fromisoformat("2026-01-01T00:00:00+00:00").timestamp() * 1000)
+    assert dependency_branches.commits_ahead("origin-for-ms-test", "branch", 0) == (expected,)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_delivery_falls_back_to_the_swarms_origin_with_no_recorded_repository() -> None:
+    task = {"branch": "work"}
+    assert dependency_branches.delivery(task, "origin-key", "own-branch") == ("origin-key", "work")
