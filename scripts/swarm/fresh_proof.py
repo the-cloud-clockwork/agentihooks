@@ -130,11 +130,32 @@ def _root_slot_count() -> bool:
     return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
 
 
+def _ledger_life_leftovers() -> bool:
+    from tempfile import TemporaryDirectory
+
+    from hooks.context import keep_going
+    from scripts.swarm_ledger.repository import sqlite
+
+    stores: Any = sqlite
+    hook: Any = keep_going
+    summary = {key: None for key in stores.SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
+    boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
+    with TemporaryDirectory() as folder:
+        ledgers = stores.SQLiteLedgerRepository(Path(folder) / stores.DATABASE)
+        with ledgers.connect() as connection, connection:
+            connection.execute(stores.INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
+        rows = ledgers.list_summaries()
+        transcript = Path(folder) / "session.jsonl"
+        transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
+        return [row["created_at"] for row in rows] == [None] and hook._own_boundary(transcript, 0)
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hold-expiry-verdict": _hold_expiry,
+    "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
 }
 
