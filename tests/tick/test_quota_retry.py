@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.routing import reservation
-from scripts.swarm import capacity, quota_notice, tick
+from scripts.swarm import capacity, quota_handoff, quota_notice, tick
 from scripts.swarm.store import SwarmConfig
 from scripts.tick import cpu_worker, quota_compute, quota_path
 from scripts.tick.deadline import Deadline
@@ -306,6 +306,42 @@ def test_a_reservation_that_appears_or_goes_computes_once_more_and_places_nobody
     placed = parent.applied.call_args.args[6]["decision"]["placements"]["eng"]
     assert len(placed) == 2
     assert {slot["account"] for slot in placed} == places
+
+
+def waiting_handoff(numeric: dict[str, Any]) -> dict[str, str]:
+    predecessor = ("claude", "free")
+    rows = [capacity.Account(**row) for row in numeric["observations"]]
+
+    def reason(row: capacity.Account) -> str:
+        return quota_handoff.exclusion(row, quota_handoff.Thresholds(), predecessor)
+
+    return {"task": quota_handoff.refusal(predecessor, ("claude",), rows, reason)} if all(map(reason, rows)) else {}
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("reserved", [False, True])
+def test_a_reservation_that_changes_why_a_quota_handoff_waits_computes_once_more(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reserved: bool
+) -> None:
+    parent = retry_parent
+    seen: list[dict[str, str]] = []
+
+    def observe(taken: bool) -> None:
+        parent.snapshot["numeric"] = login_rows("OPEN", taken)
+        parent.snapshot["details"]["held"] = waiting_handoff(parent.snapshot["numeric"])
+        seen.append(parent.snapshot["details"]["held"])
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        observe(reserved)
+        return SimpleNamespace(value={"attempt": len(seen) - 1}, pid=1, cpu_s=0.1)
+
+    observe(not reserved)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
+    assert [bool(held) for held in seen] == [not reserved, reserved, reserved]
+    parent.applied.assert_called_once()
+    assert parent.applied.call_args.args[6]["decision"] == {"attempt": 2}
+    assert parent.runtime.quota_accept.call_args.args[1]["held"] == seen[-1]
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
