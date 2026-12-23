@@ -5,7 +5,7 @@
   "ordered_at": "2026-12-23",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-stays-while-operator-talks",
   "behaviour": "A live swarm master is never finished, recycled or replaced while the operator messaged it inside the last 300 seconds (scripts.swarm.operator_grace.GRACE_MS), counted from idle.last_prompt, which only an operator-typed prompt restarts, and this holds even after an already-accepted handoff if he messages it again: the tick's reap (_reap_agent, _reap_admitted) leaves a finished master's retire or execution stop undone, and the seat fill refuses to launch a successor, while the grace or its still-working turn holds. A handoff cmd_handoff/_hand_off accepted while held stores the envelope and transfer but keeps the master's record in its live state instead of flipping it to finished, answers handoff-held with the wait, and the tick's operator grace handoff step finishes it by itself once the window passes and its turn has ended, with no second handoff command and no successor launched meanwhile; the hold marker carries no TTL, so it survives as long as the handoff stays pending. The same 300 second guard holds master_stall's busy-with-no-tool-call retire, lifetime's swarm idle limit retire and take_master's --replace takeover. A master whose process or login is already dead, or an operator-run stop, is never held; no hook (handoff_close.py's session close, the claim-stop or expert-stop Stop gates) reads this ledger state, so a held master keeps every tool.",
-  "seam": "scripts.swarm.operator_grace, scripts.swarm.cli._hand_off and cmd_handoff, scripts.swarm.master_stall.apply_stall, scripts.swarm.lifetime.retire_idle_master, scripts.swarm.take_master.take, scripts.tick.steps.masters (operator grace handoff step, _launch_master), scripts.tick.steps.agents (_reap_agent, _reap_admitted, _grace_held)",
+  "seam": "scripts.swarm.operator_grace, scripts.swarm.cli._hand_off and cmd_handoff, scripts.swarm.master_stall.apply_stall, scripts.swarm.lifetime.retire_idle_master, scripts.swarm.take_master.take, scripts.tick.steps.masters (operator grace handoff step; _launch_master's existing live-process check, unchanged, already refuses the successor while agents.py keeps the old master's process alive), scripts.tick.steps.agents (_reap_agent, _reap_admitted, _grace_held)",
   "semgrep_rule": "feature-master-operator-grace-window",
   "live_check": ["python", "-m", "scripts.swarm.operator_grace"],
   "tests": [
@@ -22,6 +22,7 @@
     "tests/swarm/test_take_master.py::test_replace_proceeds_301_seconds_after_the_operator_messaged_the_live_master",
     "tests/swarm/test_master_affinity.py::test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes",
     "tests/tick/test_agents.py::test_a_message_after_an_accepted_handoff_holds_the_master_close",
-    "tests/tick/test_agents.py::test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds"
+    "tests/tick/test_agents.py::test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds",
+    "tests/swarm/test_master_affinity.py::test_a_message_after_an_accepted_handoff_blocks_the_successor_too"
   ]
 }
