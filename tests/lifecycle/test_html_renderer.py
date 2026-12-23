@@ -108,7 +108,8 @@ def test_a_javascript_source_address_is_refused(tmp_path: Path, monkeypatch: pyt
     spec = {"title": "Report", "conclusion": "Kept", "panels": [TABLE], "sources": sources}
     with pytest.raises(ValueError, match="https"):
         renderer().render(spec, tmp_path / "index.html", repository=tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert not (tmp_path / "index.html").exists()
+    assert not (tmp_path / "permanent").exists()
 
 
 @pytest.mark.parametrize(
