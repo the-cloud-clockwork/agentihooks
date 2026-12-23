@@ -186,14 +186,25 @@ def test_a_complete_report_without_landings_is_computed_again(monkeypatch: pytes
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
+    compared: list[Any] = [SwarmError("HTTP 404"), ""]
+
     def answer(args: list[str], repo_dir: str, runner: Any) -> str:
         if "/compare/" in args[1]:
-            raise SwarmError("HTTP 404")
+            found = compared.pop(0)
+            if isinstance(found, SwarmError):
+                raise found
+            return found
         return answers([], [], (landing(1),))(args, repo_dir, runner)
 
     monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
-    report = delivery_week.collect(".", WEEK, now=datetime(2026, 12, 15, tzinfo=UTC))
-    assert (report["landings"], report["complete"], report["error"]) == (None, False, "HTTP 404")
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    old = datetime(2024, 12, 9, tzinfo=UTC)
+    for week, error in ((WEEK, "HTTP 404"), (WEEK, "invalid literal"), (old, "more than a year ago")):
+        report = delivery_week.collect(".", week, now=now)
+        assert (report["landings"], report["complete"]) == (None, False)
+        assert error in report["error"]
+        assert "no counted landings on dev" in delivery_week.render(report)
+    assert compared == []
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")

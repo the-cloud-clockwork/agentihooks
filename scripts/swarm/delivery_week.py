@@ -37,7 +37,7 @@ LANDED = ("push", "pr_merge", "merge_queue_merge")
 NOTES = "changelog.d/"
 PUSHES = ".[] | {activity_type, timestamp, before, after} | @json"
 NEW_NOTES = f'[.files[]? | select(.status == "added" and (.filename | startswith("{NOTES}")))] | length'
-PERIODS = (("month", timedelta(days=30)), ("quarter", timedelta(days=90)))
+PERIODS = (("month", timedelta(days=30)), ("quarter", timedelta(days=90)), ("year", timedelta(days=365)))
 SHOWN_WEEKS = 3
 READERS = 4
 KEY = f"{ROOT}:delivery-week"
@@ -216,7 +216,9 @@ def read_window(
 def _pushes_in(repo_dir: str, since: datetime, until: datetime, run: Runner) -> list[dict[str, Any]]:
     """Every push to dev in [since, until), merges included, from the repository's activity."""
     age = datetime.now(UTC) - since
-    period = next((name for name, span in PERIODS if age < span), "year")
+    period = next((name for name, span in PERIODS if age < span), "")
+    if not period:
+        raise SwarmError("GitHub keeps no push of dev from more than a year ago")
     path = f"repos/{{owner}}/{{repo}}/activity?ref=refs/heads/dev&time_period={period}&per_page=100"
     out: str = READS._gh(["api", path, "--paginate", "--jq", PUSHES], repo_dir, run)
     listed: list[dict[str, Any]] = [json.loads(line) for line in out.splitlines() if line.strip()]
@@ -273,7 +275,7 @@ def collect(
     try:
         repo, pulls, runs = read_window(repo_dir, week, week + WEEK, run)
         read_now = count_landings(repo_dir, [day for day in shown if _name(day) not in kept], run)
-    except SwarmError as exc:
+    except (SwarmError, ValueError) as exc:
         return {**compute([], [], week, complete=False), "merged": None, "error": str(exc)}
     landed = dict(sorted({**kept, **read_now}.items()))
     return {**compute(pulls, runs, week, complete=ended, landed=landed), "repo": repo}
@@ -338,7 +340,7 @@ def render(report: dict[str, Any] | None) -> str:
     weeks: dict[str, int] = report.get("landing_weeks") or {}
     counted = ", ".join(f"{week} {count}" for week, count in sorted(weeks.items())) or "none counted"
     return (
-        f"week {report['week']}: {report.get('landings')} landings on dev, more than {FLOOR} lift the feature hold; "
+        f"week {report['week']}: {report.get('landings') or 'no counted'} landings on dev, more than {FLOOR} lift the feature hold; "
         f"last weeks: {counted}; {LANDING_RULE}; {report['merged']} merged pull requests, median "
         f"{report['median_hours_open']} hours open, median {report['median_runs_per_merge']} Tests runs per merge "
         f"(aim 1), median {report['median_attempts_per_merge']} attempts; {state}"
