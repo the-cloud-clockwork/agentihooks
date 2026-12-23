@@ -127,8 +127,8 @@ def read(state: StateStore, key: str, legacy_key: str) -> StateEntry | None:
     raise StateConflict(f"scheduler migration {key!r} kept changing")
 
 
-def _unlink_persistent(key: str, redis: "Commands") -> int:
-    return redis.unlink(key) if redis.type(key) == "list" and redis.ttl(key) == -1 else 0
+def _unlink_persistent(key: str, commands: "Commands") -> int:
+    return commands.unlink(key) if commands.type(key) == "list" and commands.ttl(key) == -1 else 0
 
 
 def unlink_wakes(
