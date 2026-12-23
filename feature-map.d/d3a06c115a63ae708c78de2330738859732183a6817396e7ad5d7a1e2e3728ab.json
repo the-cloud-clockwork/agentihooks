@@ -1,0 +1,11 @@
+{
+  "id": "lane-grader-admits-the-tests-gate-on-dev",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The branch lane grader keeps trusting the Tests workflow when its only event change is dropping the push to dev, and admits the one exact concurrency block in which a dispatch on dev is the single gate run and a dispatch on any other branch stays on a hosted lane. Any other event change, group, queue, cancellation, workflow name, untrusted baseline or new job is refused.",
+  "seam": "ci_branch_lanes.problems",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group",
+    "tests/test_ci_branch_lanes.py::test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch"
+  ]
+}
