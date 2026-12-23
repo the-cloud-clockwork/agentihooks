@@ -276,7 +276,7 @@ def test_a_proof_named_swarm_not_pinned_by_the_env_still_reads_hive_room(no_node
 
 def _zero_pool_environ(tmp_path, **changes):
     policy = tmp_path / "pool-policy.json"
-    pool = {"pods": 0, "cpu_millis": 0, "memory_mib": 0}
+    pool = {"pods": 1, "cpu_millis": 1, "memory_mib": 1}
     policy.write_text(json.dumps({**json.loads(_policy(tmp_path).read_text()), "worker_pool": pool}))
     return {**DEPLOYED, **_workers(tmp_path, **{deployed.POLICY_ENV: str(policy), **changes})}
 

@@ -91,8 +91,10 @@ def kubernetes_proof(slug: str, environ: Mapping[str, str]) -> bool:
     return slug.startswith("proof-") and environ.get(KUBERNETES_PROOF_ENV) == slug
 
 
-def _hive_pool_room(store: RedisStore) -> Room:
+def _hive_pool_room(store: RedisStore) -> Room | None:
     hives, _ = readable_hives(store)
+    if not hives:
+        return None
     taking = [hive for hive in hives if any(placement.hosts(role, hive, aliases) for role, aliases in SCALED_LANES)]
     if not taking:
         return Room(0, NO_HIVE_TAKES_SCALED_LANES, "hive admission")
@@ -102,19 +104,24 @@ def _hive_pool_room(store: RedisStore) -> Room:
 
 class HivePoolRoom:
     """The host room for a deployed swarm that is not the Kubernetes proof swarm: the admission room of its live
-    hives taking eng, ci or plan. Falls back to the worker pool reading when the hive reading fails, naming the
-    failure in its reason so status shows it."""
+    hives taking eng, ci or plan, the worker pool reading when no hive is live at all. Falls back to the worker
+    pool reading when the hive reading itself fails too, naming the failure and its limit in the reason so status
+    shows it."""
 
     def __init__(self, store: RedisStore, pool: Callable[[], Room]) -> None:
         self.store, self.pool = store, pool
 
     def __call__(self) -> Room:
         try:
-            return _hive_pool_room(self.store)
+            room = _hive_pool_room(self.store)
         except _hive_read_errors() as error:
             fallback = self.pool()
-            reason = f"hive admission unreadable ({type(error).__name__}: {error}); {fallback.reason}"
+            reason = (
+                f"hive admission unreadable ({type(error).__name__}: {error}); {fallback.reason}; "
+                f"limit {fallback.limit}"
+            )
             return replace(fallback, reason=reason)
+        return room if room is not None else self.pool()
 
 
 def pod_api(environ: Mapping[str, str], namespace: str) -> PodApi:
