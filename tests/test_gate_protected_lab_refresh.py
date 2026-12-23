@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import ci_runner_trust, ci_wiring, gate_protected
+from scripts import ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT_NEEDS = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
@@ -27,6 +27,8 @@ def _forms() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring, dict[str
     base = ci_wiring.load(ROOT)
     job = base["test.yml"]["jobs"]["gate-required"]
     aggregate = next(step for step in job["steps"] if step.get("name") == "Require every gate to succeed")
+    aggregate["run"] = aggregate["run"].replace(ci_reuse.GATE_LAB_VERDICT, ci_reuse.QUEUE_LAB_VERDICT)
+    aggregate["run"] = aggregate["run"].replace(*reversed(ci_reuse.QUEUE_RATCHET_REQUIRED))
     aggregate["env"]["NEEDS"] = "${{ toJSON(needs) }}"
     job["steps"] = [aggregate]
     head = copy.deepcopy(base)
