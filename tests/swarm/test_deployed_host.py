@@ -308,6 +308,49 @@ def test_capacity_autoscaled_counts_hive_room_not_the_zero_worker_pool_for_a_dep
     assert "ceiling 0 of 7" in decision["reason"]
 
 
+class _QuotaPods(Pods):
+    def __init__(self, namespace, quotas):
+        super().__init__(namespace)
+        self.quotas = quotas
+
+    def list_quotas(self):
+        return self.quotas
+
+    def list_pods(self, selector):
+        return []
+
+
+QUOTA_EXHAUSTED = [
+    {
+        "status": {
+            "hard": {"pods": "5", "cpu": "18000m", "memory": "34816Mi"},
+            "used": {"pods": "5", "cpu": "0", "memory": "0Mi"},
+        }
+    }
+]
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_counts_hive_room_over_a_quota_exhausted_worker_pool(no_node, tmp_path, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: _QuotaPods("swarm-pod-proof", QUOTA_EXHAUSTED))
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([_hive("hive-a", 4)], {}))
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
+    assert (room.room, room.limit) == (4, "hive admission")
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_deployed_host_room_reads_the_quota_exhausted_worker_pool_without_any_hive(no_node, tmp_path, monkeypatch):
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: _QuotaPods("swarm-pod-proof", QUOTA_EXHAUSTED))
+    monkeypatch.setattr(deployed, "readable_hives", lambda s: ([], {}))
+    room = deployed.worker_host(_pool_environ(tmp_path), "sw", store)()
+    assert room.room == 0
+    assert "worker namespace quota leaves 0 Pods, 18000m CPU and 34816 MiB memory" in room.reason
+
+
 def test_worker_pools_are_unread_without_the_kubernetes_runtime_or_with_refused_settings():
     assert deployed.worker_pools(DEPLOYED, "sw") is None
     assert deployed.worker_pools({**DEPLOYED, deployed.API_URL_ENV: "http://control"}, "sw") is None
