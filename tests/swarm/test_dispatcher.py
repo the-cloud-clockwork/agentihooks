@@ -1008,9 +1008,9 @@ def _claim_order_fixture():
 
 
 @pytest.mark.feature("quota-step-claim-order-once-per-document")
-def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(monkeypatch):
+def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(store, monkeypatch):
     found = _claim_order_fixture()
-    config = SwarmConfig(slug=SLUG, autonomy="delegate")
+    config = store.update(SLUG, autonomy="delegate")
     fix = dispatcher.freeze.fix_phase(config)
     known = {t["id"]: t for t in found["tasks"]}
     ids = [task_id for task_id in known if task_id != "a"]
