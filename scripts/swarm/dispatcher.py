@@ -595,7 +595,7 @@ def _fixed(doc):
     return _ranked_by(doc, ledger_rank.OPERATOR) | (_ranked_by(doc, AUTHOR) & urgent)
 
 
-def _banded(doc, back: set[str] | None = None):
+def _banded(doc: dict[str, Any], back: set[str] | None = None) -> set[str]:
     urgent = {t["id"] for t in doc["tasks"] if t.get("rank") == "urgent"}
     return _fixed(doc) | _deferred(doc, back) | urgent
 
