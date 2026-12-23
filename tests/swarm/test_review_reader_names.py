@@ -41,7 +41,7 @@ def test_the_one_push_refusal_names_every_reader_it_accepts(tree: Path, tmp_path
     decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
 
     assert not decision.allowed
-    assert [reader for reader in READERS if reader not in decision.reason] == []
+    assert f"launch one reader sub-agent, named {' or '.join(READERS)}, on the committed diff" in decision.reason
 
 
 @pytest.mark.feature("review-reader-names")
