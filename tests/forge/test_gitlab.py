@@ -93,14 +93,14 @@ def test_gitlab_posts_a_review_comment_as_a_merge_request_note() -> None:
 def test_gitlab_reads_a_commit_and_posts_its_finding_through_the_commit_api() -> None:
     head = "a" * 40
     url = f"https://gitlab.example.com/group/sub/repo/-/commit/{head}"
-    sent = Sent({"web_url": url}, {"id": 3301})
+    sent = Sent({"web_url": url}, {"id": "discussion", "notes": [{"id": 3301}]})
     target = forge(sent)
     assert target.commit(head) == url
     assert target.post_commit(head, "Finding one") == f"{url}#note_3301"
     api = f"{API.removesuffix('/merge_requests')}/repository/commits/{head}"
     assert sent.calls == [
         ("GET", api, HEADERS, None),
-        ("POST", f"{api}/comments", HEADERS, b'{"note": "Finding one"}'),
+        ("POST", f"{api}/discussions", HEADERS, b'{"body": "Finding one"}'),
     ]
 
 

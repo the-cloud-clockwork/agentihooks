@@ -120,8 +120,8 @@ class GitLabForge:
 
     def post_commit(self, head: str, body: str) -> str:
         api = self.api.removesuffix("/merge_requests")
-        note = self._call("POST", f"{api}/repository/commits/{head}/comments", {"note": body})
-        return f"{self.web}/-/commit/{head}#note_{note['id']}"
+        discussion = self._call("POST", f"{api}/repository/commits/{head}/discussions", {"body": body})
+        return f"{self.web}/-/commit/{head}#note_{discussion['notes'][0]['id']}"
 
     def release_pull(self, tag: str) -> int:
         raise ForgeError(f"GitLab has no promotion pull request for tag {tag}")
