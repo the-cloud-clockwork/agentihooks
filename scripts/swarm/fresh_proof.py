@@ -203,7 +203,7 @@ def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
     )
     history = json.loads(load.HISTORY.read_text())
     alone = load.pairs(history, "alone")[0][0]
-    base = {"seconds": 90.0, **alone, "cpu_ms_per_request": 30.0, "problems": [], "breaches": []}
+    base: dict[str, Any] = {"seconds": 90.0, **alone, "cpu_ms_per_request": 30.0, "problems": [], "breaches": []}
     noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
     with TemporaryDirectory() as folder:
         folders = [Path(folder) / str(number) for number in range(5)]
