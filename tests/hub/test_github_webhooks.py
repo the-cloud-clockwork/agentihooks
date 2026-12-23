@@ -819,7 +819,7 @@ def test_a_finished_actions_suite_reaches_every_known_swarm(numbers: tuple[int, 
     bus, ingress, _ = setup()
     Pulls(bus, clock=lambda: 1000).know("solo")
     watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
-    payload = check_suite(numbers=numbers)
+    payload: Any = check_suite(numbers=numbers)
     payload["check_suite"]["updated_at"] = "2026-12-23T09:00:00Z"
     assert deliver(ingress, "check_suite", payload) == 200
     [event] = drain(watch)
@@ -832,7 +832,7 @@ def test_a_suite_of_another_app_or_not_completed_reaches_no_swarm_as_a_suite() -
     bus, ingress, _ = setup()
     Pulls(bus, clock=lambda: 1000).know("solo")
     watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
-    other = check_suite(numbers=())
+    other: Any = check_suite(numbers=())
     other["check_suite"]["app"] = {"slug": "sonarcloud"}
     assert deliver(ingress, "check_suite", other) == 200
     assert deliver(ingress, "check_suite", check_suite(action="requested", numbers=())) == 200

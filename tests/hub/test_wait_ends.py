@@ -250,9 +250,10 @@ def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it
     rig: SimpleNamespace, run: dict[str, Any]
 ) -> None:
     rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.clock = lambda: 5_000 + wait_ends.SUITE_RETRY_MS
     with pytest.raises(wait_ends.RunPending):
-        rig.react.handle(_suite(at=5_000 - wait_ends.SUITE_RETRY_MS + 1))
-    rig.react.handle(_suite(at=5_000 - wait_ends.SUITE_RETRY_MS))
+        rig.react.handle(_suite(at=5_001))
+    rig.react.handle(_suite(at=5_000))
     assert idle.wait(rig.store.redis, "sw", ME) is not None
     assert rig.told() == []
 

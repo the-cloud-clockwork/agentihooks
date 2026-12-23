@@ -577,7 +577,8 @@ def test_one_wait_is_declared_over_several_runs_naming_each_once(
     store, _ = started
     names = ["--on", "checks", RUN, "--on", "checks", SECOND, "--on", "checks", RUN]
     assert run("sw", "--as", ME, "wait", *names) == 0
-    assert held(store)["on"] == {"kind": "checks", "target": RUN, "next": [SECOND]}
+    stored: Any = held(store)
+    assert stored["on"] == {"kind": "checks", "target": RUN, "next": [SECOND]}
 
 
 @pytest.mark.feature("run-wait-several-runs")

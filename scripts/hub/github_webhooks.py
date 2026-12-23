@@ -84,7 +84,8 @@ def finished_suites(name: str | None, payload: dict[str, Any]) -> list[FinishedS
     if name != "check_suite" or payload["action"] != "completed":
         return []
     suite = payload["check_suite"]
-    if (suite["app"] or {}).get("slug") != ACTIONS_APP:
+    app: dict[str, Any] = suite["app"] or {}
+    if app.get("slug") != ACTIONS_APP:
         return []
     updated = suite.get("updated_at")
     at = int(datetime.fromisoformat(updated).timestamp() * 1000) if updated else 1

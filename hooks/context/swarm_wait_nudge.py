@@ -2,6 +2,8 @@ import os
 import re
 import sys
 from collections.abc import Mapping
+from importlib import import_module
+from typing import Any
 
 from hooks.context import worker_mode
 
@@ -129,18 +131,18 @@ def _runs_read(tokens: list[str]) -> set[str]:
 
 def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -> None:
     """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it."""
-    from scripts.gates import log
     from scripts.gates.base import Who
     from scripts.swarm import run_wait
 
+    log: Any = import_module("scripts.gates.log")
     read = {number for tokens in found for number in _runs_read(tokens)}
     if not read:
         return
     try:
-        on = (declared_wait(slug, name) or {}).get("on") or {}
-        waited = (
-            {number for url in run_wait.targets(on) for _, number in run_wait.RUN_URL.findall(url)} if on else set()
-        )
+        wait: Any = declared_wait(slug, name)
+        on: dict[str, Any] = (wait or {}).get("on") or {}
+        urls = run_wait.targets(on) if on else []
+        waited = {number for url in urls for _, number in run_wait.RUN_URL.findall(url)}
         who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
         for number in sorted(read & waited):
             reason = f"read the status of run {number}, which its own declared wait covers"
@@ -149,7 +151,7 @@ def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -
         print(f"waited run read not logged: {error}", file=sys.stderr)
 
 
-def check_github_watch(payload: dict) -> None:
+def check_github_watch(payload: dict[str, Any]) -> None:
     from hooks.context.shell_commands import commands
     from hooks.hook_manager import BlockAction
     from scripts.swarm.naming import lane_of

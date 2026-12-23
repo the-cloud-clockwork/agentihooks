@@ -185,7 +185,8 @@ def _held(
 def _on_suite(store: Any, event: Envelope) -> list[tuple[AgentRecord, dict[str, Any]]]:
     """The live agents holding a checks wait on the Actions run of the check suite ``event`` names, with their
     waits."""
-    runs = f"{event.data['repository']}/actions/runs/".lower()
+    envelope: Any = event
+    runs = f"{envelope.data['repository']}/actions/runs/".lower()
     return [
         (agent, wait)
         for agent, wait in _waiting(store, event.swarm, ("checks",))
