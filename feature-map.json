@@ -5292,6 +5292,7 @@
         "tests/tick/steps/test_claim_order.py::test_claimable_builds_its_claim_view_with_the_dispatch_order",
         "tests/tick/steps/test_claim_order.py::test_launch_order_ranks_then_demotes_failed_launches_then_resumes_first",
         "tests/tick/steps/test_claim_order.py::test_demoted_names_failed_launches_without_a_handoff",
+        "tests/tick/steps/test_claim_order.py::test_owned_tasks_excludes_only_finished_agents",
         "tests/tick/steps/test_claim_order.py::test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks"
       ]
     },
