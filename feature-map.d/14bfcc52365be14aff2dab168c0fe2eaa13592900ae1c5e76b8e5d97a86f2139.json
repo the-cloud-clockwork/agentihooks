@@ -1,0 +1,17 @@
+{
+  "id": "workstation-failover-independent-drill",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2984",
+  "behaviour": "Independent host failover requires complete checklist evidence, rejects local payload dependencies stale lease dispatch missing receipts and fixture services offered as live; native login and real merges remain unproven until observed.",
+  "seam": "Independent host drill, production master movement and scheduler lease, failover evidence grader",
+  "tests": [
+    "tests/integration/test_workstation_failover.py::test_complete_checklist_retains_unproven_live_boundaries",
+    "tests/integration/test_workstation_failover.py::test_incomplete_or_ambiguous_checklist_fails",
+    "tests/integration/test_workstation_failover.py::test_fixture_offered_as_live_service_is_refused",
+    "tests/integration/test_workstation_failover.py::test_local_path_receipt_cannot_pass_after_workstation_loss",
+    "tests/integration/test_workstation_failover.py::test_stale_dispatch_receipt_is_refused",
+    "tests/integration/test_workstation_failover.py::test_cron_listing_cannot_substitute_for_payload_receipt",
+    "tests/integration/test_workstation_failover.py::test_recovery_budget_is_enforced"
+  ],
+  "semgrep_rule": null
+}
