@@ -10,6 +10,7 @@ attempt it took.
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from xdist.dsession import get_default_max_worker_restart
@@ -123,7 +124,7 @@ class FlakeLedger:
         self.workers_down += bool(error)
 
     @pytest.hookimpl(trylast=True)
-    def pytest_handlecrashitem(self, crashitem: str, report: pytest.TestReport, sched: LoadScopeScheduling) -> None:
+    def pytest_handlecrashitem(self, crashitem: str, report: Any, sched: Any) -> None:
         # A scope scheduler puts the crashed test back in its queue but refuses
         # pytest-rerunfailures' mark_test_pending, so the report stays failed.
         # Past xdist's restart limit the shard stops, so the crash must stay failed.
