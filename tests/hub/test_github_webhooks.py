@@ -40,7 +40,9 @@ def pull_request(action: str = "opened", state: str = "open", merged: bool = Fal
     }
 
 
-def check_suite(action="completed", conclusion="success", head="a1", numbers=(7,)):
+def check_suite(
+    action: str = "completed", conclusion: str | None = "success", head: str = "a1", numbers: tuple[int, ...] = (7,)
+) -> dict[str, Any]:
     return {
         "action": action,
         "repository": {"html_url": REPO},
