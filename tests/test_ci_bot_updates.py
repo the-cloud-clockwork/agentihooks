@@ -138,8 +138,14 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     assert adopt["env"] == ADOPT_ENV
 
 
+MEASURED = (
+    "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+)
+
+
+@pytest.mark.feature("gate-mutation-splits-on-measured-durations")
 @pytest.mark.parametrize("name", ["mutation-plan", "mutation-shard"])
-def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(name):
+def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(name: str) -> None:
     steps = _workflow("test.yml")["jobs"][name]["steps"]
     names = [step.get("name") for step in steps]
     restore = steps[names.index("Restore latest dev durations")]
@@ -148,14 +154,15 @@ def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(
     assert names.index("Restore latest dev durations") + 1 == names.index("Adopt latest dev durations") < mutate
     assert restore["uses"] == "actions/cache/restore@v4"
     assert restore["with"]["path"] == "~/dev-durations"
-    assert restore["with"]["key"] == "durations-merged-${{ github.event.pull_request.base.sha }}"
-    assert restore["if"].split(" && ")[0] == "github.event_name == 'pull_request'"
+    assert restore["with"]["key"] == "durations-merged-${{ github.event.pull_request.base.sha || github.sha }}"
+    assert restore["if"].removeprefix("(").startswith(MEASURED)
     assert restore["with"]["restore-keys"] == "durations-merged-"
     assert "from tests.dev_durations import adopt" in adopt["run"]
     assert 'Path(".test_durations").write_text' in adopt["run"]
 
 
-def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched():
+@pytest.mark.feature("gate-mutation-splits-on-measured-durations")
+def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched() -> None:
     jobs = _workflow("test.yml")["jobs"]
     plan = jobs["mutation-plan"]["steps"]
     lookup = next(step for step in plan if step.get("name") == "Restore latest dev durations")
@@ -173,7 +180,7 @@ def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched()
     assert restore["with"]["fail-on-cache-miss"] is True
     assert "restore-keys" not in restore["with"]
     assert restore["if"] == (
-        "github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true'"
+        f"({MEASURED}) && needs.mutation-plan.outputs.forwarded != 'true'"
         " && needs.mutation-plan.outputs.durations != ''"
     )
     assert "from tests.dev_durations import adopt" in adopt["run"]

@@ -22,7 +22,7 @@ def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     end = next(index + 1 for index, step in enumerate(selection["steps"]) if step.get("id") == "republished")
     durations = copy.deepcopy(selection)
     durations["steps"] = durations["steps"][:end]
-    durations["outputs"] = {name: selection["outputs"].pop(name) for name in ("key", "queued", "base")}
+    durations["outputs"] = {name: selection["outputs"].pop(name) for name in ("key", "queued", "base", "source")}
     durations["timeout-minutes"] = (
         "${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && 4 || 2 }}"
     )

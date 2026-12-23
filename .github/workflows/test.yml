@@ -509,6 +509,7 @@ jobs:
       key: ${{ steps.stored.outputs.cache-matched-key }}
       queued: ${{ steps.republished.outputs.queued }}
       base: ${{ steps.base-run.outputs.sha }}
+      source: ${{ steps.unit-source.outputs.source }}
       scope: ${{ steps.select.outputs.scope }}
       legs: ${{ steps.select.outputs.legs }}
       count: ${{ steps.select.outputs.count }}
@@ -563,7 +564,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # main's grader pins the select outputs until the next release; no step sets source any more.
       - name: Turn off automatic git maintenance
+        id: unit-source
         run: |
           echo "GIT_CONFIG_COUNT=1" >> "$GITHUB_ENV"
           echo "GIT_CONFIG_KEY_0=maintenance.auto" >> "$GITHUB_ENV"
@@ -4632,13 +4635,13 @@ jobs:
 
       - name: Restore latest dev durations
         id: durations
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
         uses: actions/cache/restore@v4
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha }}
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.sha }}
           restore-keys: durations-merged-
 
       - name: Adopt latest dev durations
@@ -5021,7 +5024,7 @@ jobs:
           exit 1
 
       - name: Restore latest dev durations
-        if: github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.durations != ''
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.durations != ''
         uses: actions/cache/restore@v4
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
@@ -5670,13 +5673,13 @@ jobs:
           exit 1
 
       - name: Restore latest dev durations
-        if: github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true'
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.mutation-plan.outputs.forwarded != 'true'
         uses: actions/cache/restore@v4
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha }}
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.sha }}
           restore-keys: durations-merged-
 
       - name: Adopt latest dev durations
