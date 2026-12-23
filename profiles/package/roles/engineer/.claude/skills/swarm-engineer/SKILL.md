@@ -162,7 +162,7 @@ run and head of a proof you cite, and its red or green result.
 Name every wait so the swarm does not count you idle:
 
 - Checks on your pull request: `agentihooks swarm <slug> wait --on checks <url>`.
-- Actions runs, such as proofs: start them all, then one wait over every run: `agentihooks swarm <slug> wait --on checks <run url> --on checks <run url>`. GitHub's finished event ends it once each run ended, so read no status meanwhile.
+- Actions runs, such as proofs: start them all, then one wait over every run: `agentihooks swarm <slug> wait --on checks <run-url> --on checks <run-url>`. GitHub's finished event ends it once each run ended, so read no status meanwhile.
 - A lab check run on your pull request, by its check run url: `agentihooks swarm <slug> wait --on lab <url>`.
 - A queued pull request: `agentihooks swarm <slug> wait --on merge <url>`.
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.

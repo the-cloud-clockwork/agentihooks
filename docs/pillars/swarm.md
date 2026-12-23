@@ -5702,7 +5702,7 @@ gh run view <run id> --job <job id> --log
 gh run view <run id> --web
 ```
 
-To wait for a run to finish, declare `agentihooks swarm <swarm> wait --on checks <run url>` instead of reading it repeatedly.
+To wait for a run to finish, declare `agentihooks swarm <swarm> wait --on checks <run-url>` instead of reading it repeatedly.
 
 What the guard counts as a narrow view:
 
@@ -5772,8 +5772,8 @@ Delivered in [pull request 5237](https://github.com/the-cloud-clockwork/agentiho
 | A worker sleeps with no notice | Check the session environment for all three swarm variables and an `eng` or `ci` agent name, then `agentihooks swarm <id> status` for a declared wait that still holds. Search the hook log for `swarm wait nudge failed`. A `cmd` in single quotes or backticks, or one with an undecodable escape, is not read. |
 | A Claude agent gets the notice twice for one call | Not expected: post tool delivery runs only when `can_inject_context("PreToolUse")` is false. Check `AGENTIHOOKS_TARGET` in the session; the codex wrapper sets it to `codex`. |
 | A Codex agent keeps polling after `wait --on checks` | Read the command output for `next`. When it is missing, the wait was refused or was a bare wait; fix the target and declare it again. |
-| `gh run watch` is refused | The GitHub watch guard. Use `wait --on checks <pr url>` or `wait --on checks <run url>`. |
-| `gh run view` is refused with `one REST call per job` | The [full run view refusal](#full-gh-run-view-refusal). Add `--json <fields>`, `--log-failed`, or `--job <job id>`; to wait for the run, declare `wait --on checks <run url>`. |
+| `gh run watch` is refused | The GitHub watch guard. Use `wait --on checks <pr url>` or `wait --on checks <run-url>`. |
+| `gh run view` is refused with `one REST call per job` | The [full run view refusal](#full-gh-run-view-refusal). Add `--json <fields>`, `--log-failed`, or `--job <job id>`; to wait for the run, declare `wait --on checks <run-url>`. |
 | A master's `gh run view` is refused while its `gh run watch` is not | Expected: the watch refusal covers eng and ci agents only, the full run view refusal covers every swarm agent. |
 
 ## The tick
