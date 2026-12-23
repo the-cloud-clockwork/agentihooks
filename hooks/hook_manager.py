@@ -36,7 +36,7 @@ from hooks.observability import otel, presence
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
-from hooks.context import master_checkpoints, seat_notes, tool_end
+from hooks.context import file_read_cache, master_checkpoints, seat_notes, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -2702,9 +2702,7 @@ def on_pre_compact(payload: dict) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
-    from hooks.context.file_read_cache import clear_session_cache
-
-    clear_session_cache(session_id)
+    file_read_cache.clear_session_cache(session_id)
     try:
         from hooks.context.swarm_refocus import mark_compacted
 

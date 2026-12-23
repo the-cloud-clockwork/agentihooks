@@ -107,7 +107,6 @@ class TestFileReadCache:
         session_id = "session-first"
         payload = {"session_id": session_id, "tool_input": {"file_path": str(f)}}
 
-        # Should not raise
         check_and_block_redundant_read(payload)
 
 
