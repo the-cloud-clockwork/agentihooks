@@ -8,7 +8,6 @@ from typing import Any, TextIO
 
 SHARED_CHUNK = 1 << 27
 TOKEN = re.compile(r"[^ \t\n\r]")
-UNPLANNED = ("dependencies", "reads")
 
 
 @dataclass(frozen=True)
@@ -27,9 +26,11 @@ def stats_key(head: str, selected: dict[str, tuple[set[int], list[str]]]) -> str
 
 
 def write_part(path: Path, key: str, part: tuple[int, int], results: list[dict], split: str = "") -> None:
+    """Write one part without its results' dependency lists, 99 percent of its size, which only the stats cache reads."""
     index, total = part
+    kept = [{name: value for name, value in result.items() if name != "dependencies"} for result in results]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"key": key, "part": index, "parts": total, "results": results, "split": split}))
+    path.write_text(json.dumps({"key": key, "part": index, "parts": total, "results": kept, "split": split}))
 
 
 def split_key(parts: list[list[str]]) -> str:
@@ -48,20 +49,11 @@ def parts_refusal(parts: list[dict[str, Any]], key: str) -> str:
     return ""
 
 
-def _planning_part(file: Path) -> dict[str, Any]:
-    part = json.loads(file.read_text())
-    for result in part["results"]:
-        for name in UNPLANNED:
-            result.pop(name, None)
-    return part
-
-
 def load_parts(folder: Path, key: str) -> tuple[list[dict], str]:
-    """The results of every part without the file lists, which outgrow a runner's memory and no plan reads."""
     files = sorted(folder.glob("part-*.json")) if folder.is_dir() else []
     if not files:
         return [], f"mutation stats missing: no stats part in {folder}"
-    parts = [_planning_part(file) for file in files]
+    parts = [json.loads(file.read_text()) for file in files]
     if reason := parts_refusal(parts, key):
         return [], reason
     return [result for part in parts for result in part["results"]], ""

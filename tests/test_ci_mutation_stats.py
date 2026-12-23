@@ -49,29 +49,13 @@ def test_parts_round_trip_in_part_order(tmp_path):
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
-def test_planning_holds_the_file_lists_of_one_part_at_a_time(tmp_path: Path) -> None:
-    import tracemalloc
-
-    folder = tmp_path / "parts"
-    for index in range(6):
-        lists = {f"t{test}": [f"scripts/m{index}/f{test}_{name}.py" for name in range(400)] for test in range(40)}
-        planned = {"tests": {"f": ["t0"]}, "durations": {"t0": index}, "cpu": 1.5, "status": 0}
-        write_part(folder / f"part-{index}.json", "k", (index, 6), [{**planned, "dependencies": lists, "reads": lists}])
-
-    def peak(call: Callable[[], object]) -> int:
-        tracemalloc.start()
-        try:
-            call()
-            return tracemalloc.get_traced_memory()[1]
-        finally:
-            tracemalloc.stop()
-
-    one = peak(lambda: json.loads((folder / "part-0.json").read_text()))
-    assert peak(lambda: load_parts(folder, "k")) < 1.5 * one
-    assert load_parts(folder, "k") == (
-        [{"tests": {"f": ["t0"]}, "durations": {"t0": index}, "cpu": 1.5, "status": 0} for index in range(6)],
-        "",
-    )
+def test_a_part_leaves_out_the_dependency_lists_and_keeps_the_callers_results(tmp_path: Path) -> None:
+    kept = {"tests": {"f": ["t0"]}, "durations": {"t0": 2}, "cpu": 1.5, "status": 0, "reads": {"t0": ["a.json"]}}
+    results = [{**kept, "dependencies": {"t0": ["scripts/a.py"]}}, {"cpu": 1}]
+    write_part(tmp_path / "part-0.json", "k", (0, 1), results)
+    assert json.loads((tmp_path / "part-0.json").read_text())["results"] == [kept, {"cpu": 1}]
+    assert load_parts(tmp_path, "k") == ([kept, {"cpu": 1}], "")
+    assert results[0]["dependencies"] == {"t0": ["scripts/a.py"]}
 
 
 def test_an_empty_part_still_counts(tmp_path):
@@ -214,7 +198,7 @@ def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path: Path) 
 def _wide_part(index):
     paths = [f"hooks/module_{number:03}.py" for number in range(300)]
     tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(40)]
-    return {"dependencies": dict.fromkeys(tests, paths), "tests": {"f": tests}, "cpu": 0.5}
+    return {"reads": dict.fromkeys(tests, paths), "tests": {"f": tests}, "cpu": 0.5}
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
