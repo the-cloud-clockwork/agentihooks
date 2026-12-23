@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import signal
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from scripts.inbox import channel, cli, outbox, records
 from scripts.inbox.pool import MasterPool
 from scripts.inbox.seats import SeatRegistry
 from scripts.inbox.store import InboxStore
+from scripts.swarm import name_state
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
@@ -50,6 +52,7 @@ def client(request: pytest.FixtureRequest, server: Server, monkeypatch: pytest.M
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setenv("AGENTIHOOKS_BUS_URL", server.url)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "names")
+    monkeypatch.setattr(name_state, "_OPENED", {})
     monkeypatch.setattr(records, "COMMIT_S", 0.5)
     monkeypatch.setattr(cli, "registered_name", lambda: "")
     monkeypatch.setattr(
@@ -65,7 +68,7 @@ def client(request: pytest.FixtureRequest, server: Server, monkeypatch: pytest.M
         monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
         yield redis
         return
-    with opened(server.url, f"outbox-{abs(hash(request.node.name))}") as found:
+    with opened(server.url, f"outbox-{secrets.token_hex(8)}") as found:
         monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: found)
         yield found
 
