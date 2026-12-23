@@ -1,6 +1,8 @@
 """The lab opens its queue and grades in Redis or, once switched, in the NATS bucket the hub creates."""
 
+import runpy
 import socket
+import sys
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
@@ -92,6 +94,10 @@ def test_a_lab_on_records_starts_without_asking_for_a_redis(monkeypatch: pytest.
     monkeypatch.delenv(contract.REDIS_URL, raising=False)
     monkeypatch.setenv(contract.RECORDS, "true")
     assert contract.scheduler([]) == 7
+    monkeypatch.setattr(sys, "argv", ["ci_lab", "scheduler"])
+    with pytest.raises(SystemExit) as ended:
+        runpy.run_module("scripts.ci_lab", run_name="__main__")
+    assert ended.value.code == 7
 
 
 @pytest.mark.feature("lab-records-store")

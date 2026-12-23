@@ -199,7 +199,10 @@ def on_records(environ: Mapping[str, str]) -> bool:
 
 
 def store_missing(environ: Mapping[str, str]) -> bool:
-    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer."""
+    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer. A lab
+    on records needs none."""
+    if on_records(environ):
+        return False
     url = urlsplit(environ.get(REDIS_URL) or "")
     try:
         socket.create_connection((url.hostname or "", url.port or 6379), STORE_S).close()
@@ -216,7 +219,7 @@ def scheduler(argv: list[str]) -> int:
     """Run the scheduler service against the process environment, or its offline self test with --self-test."""
     if SELF_TEST in argv:
         return run(SCHEDULER, argv, os.environ)
-    if not on_records(os.environ) and store_missing(os.environ):
+    if store_missing(os.environ):
         return 1
     from scripts.ci_lab import scheduler as service
 
