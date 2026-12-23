@@ -32,6 +32,8 @@
     "tests/tick/test_cpu_measure_mutation.py::test_optional_timing_fallback_and_unpaired_steps_are_retained",
     "tests/tick/test_cpu_measure_mutation.py::test_missing_entire_pass_stream_preserves_failed_samples",
     "tests/tick/test_cpu_measure_mutation.py::test_expert_drop_summary_preserves_failure_reason",
+    "tests/tick/test_cpu_measure_mutation.py::test_expert_starts_count_only_steps_that_began",
+    "tests/tick/test_cpu_measure_mutation.py::test_window_of_skipped_experts_reports_no_starts",
     "tests/tick/test_cpu_measure_mutation.py::test_missing_outcome_has_distinct_coverage_error",
     "tests/tick/test_cpu_measure_mutation.py::test_missing_controller_reports_identity_gaps",
     "tests/tick/test_cpu_measure_mutation.py::test_cpu_summary_retains_fractional_precision",

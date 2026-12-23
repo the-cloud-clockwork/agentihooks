@@ -105,7 +105,7 @@ def test_missing_entire_pass_stream_preserves_failed_samples(stream: str) -> Non
 
 
 @pytest.mark.feature("tick-cpu-measurement")
-@pytest.mark.parametrize("outcome", ["skipped", "dropped"])
+@pytest.mark.parametrize("outcome", ["skipped", "cut", "late"])
 def test_expert_drop_summary_preserves_failure_reason(outcome: str) -> None:
     source = capture()
     source["records"][3]["outcome"] = outcome
@@ -113,6 +113,43 @@ def test_expert_drop_summary_preserves_failure_reason(outcome: str) -> None:
     assert result["errors"] == ["placement_outcome"]
     assert result["windows"][0]["summary"]["expert_drops"] == 1
     assert result["windows"][0]["summary"]["outcomes"]["expert seats"] == {"ok": 59, outcome: 1}
+
+
+@pytest.mark.feature("tick-cpu-measurement")
+@pytest.mark.parametrize(
+    ("outcome", "flags", "starts", "drops"),
+    [
+        ("ok", {}, 60, 0),
+        ("late", {}, 60, 1),
+        ("failed", {}, 60, 0),
+        ("cut", {"cut": True}, 60, 1),
+        ("skipped", {"skipped": True}, 59, 1),
+        ("skipped", {"skipped": True, "rested": True}, 59, 1),
+        ("held", {"held": True}, 59, 0),
+        ("dropped", {}, 59, 0),
+        (None, {}, 59, 0),
+    ],
+)
+def test_expert_starts_count_only_steps_that_began(
+    outcome: str | None, flags: dict[str, bool], starts: int, drops: int
+) -> None:
+    source = capture()
+    record = source["records"][3]
+    record.update(flags, outcome=outcome, start_s=record["ready_s"])
+    summary = measure(source, WINDOWS, CONTROLLER)["windows"][0]["summary"]
+    assert summary["expert_starts"] == starts
+    assert summary["expert_drops"] == drops
+
+
+@pytest.mark.feature("tick-cpu-measurement")
+def test_window_of_skipped_experts_reports_no_starts() -> None:
+    source = capture()
+    for record in source["records"]:
+        if record["step"] == "expert seats":
+            record.update(outcome="skipped", skipped=True, start_s=record["ready_s"])
+    summary = measure(source, WINDOWS, CONTROLLER)["windows"][0]["summary"]
+    assert summary["expert_starts"] == 0
+    assert summary["expert_drops"] == 60
 
 
 @pytest.mark.feature("tick-cpu-measurement")
