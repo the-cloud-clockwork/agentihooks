@@ -1,10 +1,12 @@
 """The review steps of the tick: queue one review lane task per pull request, merge queue group and release a swarm
 sees on the events bus, keyed by the change so a repeated event adds nothing."""
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import uuid
 from collections.abc import Callable
@@ -21,6 +23,7 @@ from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.swarm import github_reads, run_wait
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
@@ -28,7 +31,7 @@ from scripts.swarm_ledger import ledger_comments
 from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.deadline import Deadline
-from scripts.tick.ports.contracts import Coordination
+from scripts.tick.ports.contracts import Coordination, SourceControl
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
 from scripts.tick.steps.host import held
@@ -47,6 +50,8 @@ KINDS = {
 }
 NOUNS = {"pr": "pull request", "mq": "merge queue group", "rel": "release"}
 GROUP_REASON = "A newer merge group for this pull request supersedes this review."
+GITHUB_CURSOR = "review-github"
+GITHUB_CALLER = "tick.review.untracked"
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,7 @@ class ReviewState:
     snapshots: StateStore
     coordination: Coordination
     deadline: Deadline
+    source_control: SourceControl | None = None
 
 
 @dataclass(frozen=True)
@@ -168,15 +174,31 @@ def _pull_of(
     store: RedisStore,
     slug: str,
     group_of: Callable[[str], record.Group | None] | None = None,
+    *,
+    from_title: bool = True,
 ) -> str:
     link = _link(task)
     if task["id"].startswith("review-pr-"):
         return link
     if task["id"].startswith("review-mq-") and "/commit/" in link:
-        head = link.rsplit("/", 1)[1]
+        repository, _, head = link.rpartition("/commit/")
+        if not head or "/" in head:
+            return ""
         group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
-        if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
-            return f"{group.repository}/pull/{group.number}"
+        if group is not None:
+            if group.number and group.repository.lower() == repository.lower():
+                return f"{group.repository}/pull/{group.number}"
+            return ""
+        if not from_title:
+            return ""
+        title = re.fullmatch(
+            r"Review the merge queue group for pull request ([1-9][0-9]*) of "
+            + re.escape(repository.rsplit("/", 1)[1]),
+            task.get("title", ""),
+            re.IGNORECASE,
+        )
+        if title:
+            return f"{repository}/pull/{title[1]}"
     return ""
 
 
@@ -236,7 +258,11 @@ def _superseded_groups(
     seen: set[str] = set()
     superseded: dict[str, str] = {}
     for task in reversed(doc["tasks"]):
-        pull = _pull_of(task, store, slug, group_of).lower() if task["id"].startswith("review-mq-") else ""
+        pull = (
+            _pull_of(task, store, slug, group_of, from_title=False).lower()
+            if task["id"].startswith("review-mq-")
+            else ""
+        )
         if pull in seen and task["id"] in eligible:
             superseded[task["id"]] = pull
         if pull:
@@ -315,6 +341,57 @@ def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dic
     return batch
 
 
+def _hold_graphql(source_control: SourceControl, deadline: Deadline) -> set[str]:
+    with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        source_control.hold("graphql", deadline=deadline)
+    return set()
+
+
+def _github_states(source_control: SourceControl, batch: list[str], deadline: Deadline) -> set[str]:
+    variables = {f"u{index}": url for index, url in enumerate(batch)}
+    parameters = ", ".join(f"${name}: URI!" for name in variables)
+    fields = " ".join(
+        f"p{index}: resource(url: $u{index}) {{ ... on PullRequest {{ state }} }}" for index in range(len(batch))
+    )
+    document = f"query({parameters}) {{ {fields} }}"
+    try:
+        with github_reads.calling(GITHUB_CALLER):
+            body = source_control.graph(document, variables, deadline=deadline.child(run_wait.READ_SECONDS))
+    except subprocess.CalledProcessError as exc:
+        if run_wait.rate_limited(exc.stderr):
+            return _hold_graphql(source_control, deadline)
+        try:
+            body = json.loads(exc.stdout or "{}")
+        except (ValueError, TypeError):
+            return set()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return set()
+    data = cast(dict[str, Any], body).get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        return set()
+    values = cast(dict[str, Any], data)
+    return {
+        url.lower()
+        for index, url in enumerate(batch)
+        if isinstance(value := values.get(f"p{index}"), dict)
+        and cast(dict[str, Any], value).get("state") in ("MERGED", "CLOSED")
+    }
+
+
+def _untracked_terminal(state: ReviewState, urls: list[str], window: int, windows: int) -> set[str]:
+    source_control = state.source_control
+    if not urls or source_control is None or source_control.backing_off(deadline=state.deadline):
+        return set()
+    ordered = sorted(set(urls))
+    marked = state.coordination.marked(GITHUB_CURSOR, deadline=state.deadline)
+    cursors = cast(dict[str, str], json.loads(marked or "{}"))
+    after = cursors.get(str(window), "")
+    batch = [url for url in ordered if url > after][:10] or ordered[:10]
+    kept = {key: url for key, url in cursors.items() if int(key) <= windows}
+    state.coordination.mark(GITHUB_CURSOR, json.dumps({**kept, str(window): batch[-1]}), deadline=state.deadline)
+    return _github_states(source_control, batch, state.deadline)
+
+
 def _backfill(
     bus: Bus,
     slug: str,
@@ -345,6 +422,13 @@ def _backfill(
         for url, entry in zip(urls, entries, strict=True)
         if entry is not None and json.loads(entry.value).get("state") in pulls.TERMINAL
     }
+    missing = {url.lower() for url, entry in zip(urls, entries, strict=True) if entry is None}
+    untracked = _untracked_terminal(
+        state,
+        [url for task, url in linked if task["id"].startswith("review-mq-") and url.lower() in missing],
+        round(sum(task["id"] < batch[0]["id"] for task in candidates) / BATCH),
+        round(len(candidates) / BATCH),
+    )
     groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []
     for task, url in linked:
@@ -354,6 +438,8 @@ def _backfill(
             reason = GROUP_REASON
         elif url.lower() in terminal:
             reason = "The tracked pull request has merged or closed."
+        elif url.lower() in untracked:
+            reason = "The pull request has merged or closed."
         else:
             continue
         actions += _scope_out(ledger, slug, task["id"], reason, closed)
@@ -416,7 +502,9 @@ def _review_pass(tick: Any, get: Callable[[str], Any]) -> list[str]:
     config = get("store").config(get("slug"))
     if config.state not in ACTIVE or config.max_review <= 0:
         return []
-    state = ReviewState(_hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"))
+    state = ReviewState(
+        _hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"), get("tools").source_control
+    )
     return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"), state)
 
 
@@ -429,7 +517,7 @@ registry.register(
         reads=hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("tick"),
-        effects=frozenset({"ledger", "coordination"}),
+        effects=frozenset({"ledger", "coordination", "source_control"}),
         feature="swarm-review-trigger",
     )
 )

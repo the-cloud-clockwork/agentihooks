@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__pull_of:8eb6df984e983b7ecd86563a4717b9ca7ea2842b77a0147110f5d9a8a404aa38": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: The unchanged re.IGNORECASE flag makes replacing ASCII Review by review in the literal regex prefix match exactly the same title strings and capture the same pull number. Repository escaping, anchors, return value and reads are unchanged."
+  }
+}

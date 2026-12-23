@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__pull_of:d47b3326b560c881353b7faf29c770c24342119de1fb462dca9833ec256e7e07": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: The unchanged re.IGNORECASE flag gives the all-uppercase and original ASCII regex prefix exactly the same language and captures. This mutation changes no matching, recovered URL or calls."
+  }
+}
