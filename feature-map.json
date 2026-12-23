@@ -9210,7 +9210,7 @@
     {
       "id": "coverage-ratchet-refuses-a-queue-entry-before-it-merges",
       "origin": "inventory",
-      "behaviour": "The coverage ratchet runs in every merge group on the full unit suite's results and the merge group's Gate — Required waits for it and refuses the entry when it fails, so a change that stops testing a line the base ran is refused before it merges; the dev push that copies that queue run's unit results takes the queue run's passed ratchet verdict for the same tree instead of grading again, and copies them only from a queue run whose ratchet passed, because pull request 15896 merged green and then four promotion runs on 13 and 14 December failed the ratchet on a line it stopped testing, holding every release for 14 hours; a merge group whose failed unit shards all lost their runner and passed on a unit rerun is graded on the rerun legs' executed lines, and one with a shard that was not recovered skips the ratchet and is refused.",
+      "behaviour": "The coverage ratchet runs in every merge group on the full unit suite's results and the merge group's Gate \u2014 Required waits for it and refuses the entry when it fails, so a change that stops testing a line the base ran is refused before it merges; the dev push that copies that queue run's unit results takes the queue run's passed ratchet verdict for the same tree instead of grading again, and copies them only from a queue run whose ratchet passed, because pull request 15896 merged green and then four promotion runs on 13 and 14 December failed the ratchet on a line it stopped testing, holding every release for 14 hours; a merge group whose failed unit shards all lost their runner and passed on a unit rerun is graded on the rerun legs' executed lines, and one with a shard that was not recovered skips the ratchet and is refused.",
       "seam": "The coverage-ratchet job's event condition and its step conditions in the Tests workflow, scripts.ci_gate_queue.verify on a merge group's jobs, and scripts.ci_dev_reuse.select_source over recorded queue run evidence",
       "tests": [
         "tests/test_ci_queue_ratchet.py::test_a_merge_group_that_stops_testing_a_line_is_refused_before_it_merges",
@@ -18986,6 +18986,19 @@
       "seam": "the bundled adopt compose override, swarm and api volumes",
       "tests": [
         "tests/swarm/test_stack_init.py::test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver"
+      ]
+    },
+    {
+      "id": "author-read-landed-findings",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2934",
+      "behaviour": "A direct landing author task close records unread independent findings on its exact submitted commit before releasing the claim. The check starts in observe mode; explicit enforce mode refuses until that author reads them. Other commits, other readers and the author own findings cannot satisfy or create a refusal. Commit findings and reads retain their exact forge commit and reviewer identity without requiring a merge group. Existing active claim exit protection remains.",
+      "seam": "swarm done --commit and review post/read commit through the forge and exact head review record",
+      "tests": [
+        "tests/review/test_author_close.py::test_author_close_records_the_unread_commit_before_releasing_its_claim",
+        "tests/review/test_author_close.py::test_author_close_requires_its_own_read_on_the_exact_landed_commit_when_enforced",
+        "tests/review/test_author_close.py::test_author_close_allows_no_independent_finding_on_its_commit",
+        "tests/review/test_author_close.py::test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group"
       ]
     }
   ],
