@@ -52,6 +52,7 @@ def pending(store: Any, root: Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("slot", ["bundle", "shared_bundle", "user_bundle"])
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_fresh_session_proves_a_commit_in_the_bundle_it_loads(
     checkouts: tuple[Path, Path, Any], monkeypatch: pytest.MonkeyPatch, slot: str
 ) -> None:
@@ -65,6 +66,7 @@ def test_a_fresh_session_proves_a_commit_in_the_bundle_it_loads(
     assert fresh_proof.passed(store, "s", task)
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_reverted_bundle_fix_stays_pending(checkouts: tuple[Path, Path, Any]) -> None:
     source, bundle, store = checkouts
     task = pending(store, bundle)
@@ -76,6 +78,7 @@ def test_a_reverted_bundle_fix_stays_pending(checkouts: tuple[Path, Path, Any]) 
 
 
 @pytest.mark.parametrize("offset", [-1, 0])
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_session_before_the_bundle_went_live_proves_nothing(
     checkouts: tuple[Path, Path, Any], monkeypatch: pytest.MonkeyPatch, offset: int
 ) -> None:
@@ -94,6 +97,7 @@ def test_a_session_before_the_bundle_went_live_proves_nothing(
     assert not fresh_proof.passed(store, "s", task)
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_source_fix_still_passes_without_a_bundle(
     checkouts: tuple[Path, Path, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -18,6 +18,7 @@ pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
         ("The swarm is open. The swarm is paused.", False),
     ],
 )
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_how_we_work_check_reads_the_effective_loaded_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, message: str, expected: bool
 ) -> None:
@@ -35,6 +36,7 @@ def test_the_how_we_work_check_reads_the_effective_loaded_text(
     assert not fresh_proof.CHECKS["how-we-work-open"]()
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     row = {"id": "bundle-how-we-work", "message": "The swarm is open.", "ends_at": "2000-01-01T00:00:00Z"}
     (tmp_path / "enforcements.json").write_text(json.dumps({"enforcements": [row]}))
@@ -42,6 +44,7 @@ def test_the_how_we_work_check_refuses_an_expired_instruction(tmp_path: Path, mo
     assert not fresh_proof.CHECKS["how-we-work-open"]()
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_quota_answer_check_fails_if_the_runner_does_not_store_its_answer() -> None:
     check = fresh_proof.CHECKS["quota-refresh-answer"]
     assert check()
