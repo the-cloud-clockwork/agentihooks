@@ -150,6 +150,10 @@ def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
     )
 
 
+def gate_group(block: object, found_events: list[Any]) -> bool:
+    return block == GATE_CONCURRENCY and not any("push" in mapping(on) for on in found_events)
+
+
 def without_path_filters(workflow: dict[Any, Any]) -> dict[Any, Any]:
     return {key: unfiltered(value) if key in ("on", True) else value for key, value in workflow.items()}
 
@@ -313,8 +317,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             trusted.get("name") == "Tests"
             and name in (trusted.get("jobs") or cast(dict[Any, Any], {}))
             and (
-                block == GATE_CONCURRENCY
-                and not any("push" in mapping(found_on) for found_on in found_events)
+                gate_group(block, found_events)
                 or any(
                     block
                     == {
