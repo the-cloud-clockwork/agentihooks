@@ -167,6 +167,30 @@ def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
     return receipts
 
 
+def seat_replies(client: Any, config: SwarmConfig) -> list[dict[str, str]]:
+    replies = []
+    inbox = InboxStore(client)
+    for seat in ("master", "master-2"):
+        address = f"{seat}@{config.slug}"
+        for item in inbox.inbox(address):
+            if item.sender == "failover-observer" and "probe" in json.loads(item.text):
+                answer = inbox.reply(item.id, address, f"fixture seat {seat} on {socket.gethostname()}", fyi=True)
+                replies.append({"seat": seat, "receipt": answer.id, "probe": item.id})
+    return replies
+
+
+def returning(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
+    predecessors = json.loads(client.get("proof:predecessors"))
+    if not all(master_move.superseded(store, config.slug, row["name"]) for row in predecessors):
+        raise RuntimeError("returning predecessor was not fenced")
+    old = json.loads(client.get("proof:old-lease"))
+    try:
+        lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
+    except lease.LostLock:
+        return {"fenced": predecessors, "stale_lease": "refused"}
+    raise RuntimeError("stale lease was accepted")
+
+
 def main() -> None:
     action = sys.argv[1]
     client, store, scheduler, config = context()
@@ -176,15 +200,7 @@ def main() -> None:
     elif action == "recover":
         result = recover(client, store, scheduler, config)
     elif action == "receive":
-        replies = []
-        inbox = InboxStore(client)
-        for seat in ("master", "master-2"):
-            address = f"{seat}@{config.slug}"
-            for item in inbox.inbox(address):
-                if item.sender == "failover-observer" and "probe" in json.loads(item.text):
-                    answer = inbox.reply(item.id, address, f"fixture seat {seat} on {socket.gethostname()}", fyi=True)
-                    replies.append({"seat": seat, "receipt": answer.id, "probe": item.id})
-        result = {"receipts": receive(client, config), "replies": replies}
+        result = {"receipts": receive(client, config), "replies": seat_replies(client, config)}
     elif action == "drain":
         registry.update(client, "workstation", ["draining=yes"])
         orders = master_move.drain_orders(config.slug, config, store, int(time.time() * 1000))
@@ -192,16 +208,7 @@ def main() -> None:
             raise RuntimeError(f"missing drain orders: {orders}")
         result = {"orders": orders}
     elif action == "return":
-        predecessors = json.loads(client.get("proof:predecessors"))
-        if not all(master_move.superseded(store, config.slug, row["name"]) for row in predecessors):
-            raise RuntimeError("returning predecessor was not fenced")
-        old = json.loads(client.get("proof:old-lease"))
-        try:
-            lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
-        except lease.LostLock:
-            result = {"fenced": predecessors, "stale_lease": "refused"}
-        else:
-            raise RuntimeError("stale lease was accepted")
+        result = returning(client, store, scheduler, config)
     elif action == "heartbeat":
         while True:
             beat(client)

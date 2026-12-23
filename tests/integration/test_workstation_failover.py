@@ -2,6 +2,7 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
+
 from scripts.packaging.failover_evidence import EvidenceError, grade, inventory
 
 
