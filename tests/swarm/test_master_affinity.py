@@ -175,8 +175,10 @@ def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passe
     idle.prompted(store.redis, "sw", boss.name, 0)
     monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
     doc = test_cli._handoff_doc(tmp_path, intent="Continue as master.")
-    _, _, held = cli._hand_off(store, "sw", boss, doc.read_text(), "", tasks())
-    assert held is True
+    from scripts.swarm import operator_grace
+
+    cli._hand_off(store, "sw", boss, doc.read_text(), "", tasks())
+    assert operator_grace.handoff_held(store, "sw", boss.name) is True
     actions = tick("sw", store, tasks(), runtime, 299_000)
     assert not any("spawned master" in action for action in actions)
     assert [a.name for a in masters(store)] == [boss.name]

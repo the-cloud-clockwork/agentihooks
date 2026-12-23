@@ -33,6 +33,16 @@ def held(redis: Any, slug: str, name: str, now_ms: int, respect_turn: bool = Fal
     return bool(beat) and beat.get("state") == idle.WORKING
 
 
+def handoff_response(held: bool) -> tuple[str, str]:
+    """The cmd_handoff state and next-step text for whether the handoff was held for the grace window."""
+    if held:
+        return "handoff-held", (
+            f"operator grace: continue as master until the operator has been quiet {GRACE_S} seconds; "
+            "the handoff completes itself then, with no second handoff command"
+        )
+    return "handoff", "stop now; a successor continues from your document"
+
+
 def _key(store: RedisStore, slug: str, name: str) -> str:
     return store.key(slug, "operator-grace-handoff", name)
 
