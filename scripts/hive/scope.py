@@ -42,14 +42,30 @@ def host(redis: "Redis", slug: str, name: str) -> str:
     if not hosts:
         return ""
     store = RedisStore(redis)
-    placed = (
-        redis.hget(store.key(slug, "hosts"), name)
-        if os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
-        else None
-    )
+    placed = redis.hget(store.key(slug, "hosts"), name) if _projected() else None
     if placed is None:
         placed = store.execution_registry.hive(slug, name)
     return placed if placed in hosts else ""
+
+
+def hosts(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+    """``host`` of each of ``names``, with the host projection read in one call."""
+    from scripts.swarm import hash_pages
+    from scripts.swarm.store import RedisStore
+
+    found = joined(redis)
+    if not found:
+        return dict.fromkeys(names, "")
+    store = RedisStore(redis)
+    placed = hash_pages.picked(redis, store.key(slug, "hosts"), names) if _projected() else {}
+    for name in names:
+        if name not in placed:
+            placed[name] = store.execution_registry.hive(slug, name)
+    return {name: placed[name] if placed[name] in found else "" for name in names}
+
+
+def _projected() -> bool:
+    return os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
 
 
 def joined(redis: "Redis") -> list[str]:
@@ -83,3 +99,10 @@ def one_pass() -> Iterator[None]:
 def readings(redis: "Redis", slug: str, name: str) -> str:
     """The key prefix of name's session readings in slug."""
     return f"{root(member() or host(redis, slug, name))}:swarm"
+
+
+def all_readings(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+    """``readings`` of each of ``names``, with their hosts read in one call."""
+    own = member()
+    placed = dict.fromkeys(names, own) if own else hosts(redis, slug, names)
+    return {name: f"{root(placed[name])}:swarm" for name in names}

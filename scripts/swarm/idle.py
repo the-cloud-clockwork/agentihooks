@@ -120,6 +120,19 @@ def wait(redis, slug, name):
     return json.loads(raw) if raw else None
 
 
+def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+    """``wait`` of each of ``names``, with their current names, hosts and waits read in one call each."""
+    from scripts.hive import scope
+    from scripts.swarm.naming import NameRegistry
+
+    if not names:
+        return {}
+    current = NameRegistry(redis).resolve_many(names)
+    prefixes = scope.all_readings(redis, slug, list(dict.fromkeys(current.values())))
+    raws = redis.mget([key(slug, "wait", current[name], prefixes[current[name]]) for name in names])
+    return {name: json.loads(raw) if raw else None for name, raw in zip(names, raws, strict=True)}
+
+
 def waited(redis, slug, name):
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "waited", name, prefix))

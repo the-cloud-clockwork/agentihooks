@@ -177,9 +177,10 @@ def _still_open(inbox: InboxStore, item_id: str) -> bool:
 def _waiting(store: Any, slug: str, kinds: tuple[str, ...]) -> list[tuple[AgentRecord, dict[str, Any]]]:
     """The live agents of ``slug`` holding a wait of one of ``kinds``, with their waits."""
     found: list[tuple[AgentRecord, dict[str, Any]]] = []
-    agents: list[AgentRecord] = store.agents(slug)
+    agents: list[AgentRecord] = [agent for agent in store.agents(slug) if agent.state != "finished"]
+    held: dict[str, dict[str, Any] | None] = idle.waits(store.redis, slug, [agent.name for agent in agents])
     for agent in agents:
-        wait: dict[str, Any] = {} if agent.state == "finished" else idle.wait(store.redis, slug, agent.name) or {}
+        wait: dict[str, Any] = held[agent.name] or {}
         on: dict[str, Any] = wait.get("on") or {}
         if on.get("kind") in kinds:
             found.append((agent, wait))
