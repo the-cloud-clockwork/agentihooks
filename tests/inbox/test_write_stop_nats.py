@@ -249,6 +249,7 @@ def test_a_hive_revoked_while_redis_is_down_is_named_and_loses_its_user_once_red
     client = StoreClient(server.user("swarm"), lambda: records)
     records_move.move(server.user("swarm"), records, ON_RECORDS, settle_s=0)
     hive = auth.mint(client, "laptop", store.DEFAULT_URL)["id"]
+    client.delete(f"{HIVE}:nats-revoked")
     monkeypatch.setattr(cli, "redis_client", lambda: client)
     server.stop()
     assert cli.main(["revoke", hive]) == 0

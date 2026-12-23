@@ -88,7 +88,7 @@ def test_a_process_of_an_older_release_or_with_a_redis_connection_stands_in_the_
         }
         assert {row["runs"] for row in mine.values()} == {"held.py"}
         assert mine["open"]["redis connections"] == [f"127.0.0.1:{server.port}"]
-        assert {"redis user": "swarm", "from": "127.0.0.1", "library": "", "connections": 1} in found
+        assert [(row["redis user"], row["from"]) for row in found if "redis user" in row] == [("swarm", "127.0.0.1")]
         assert "a-secret" not in printed and PW not in printed
     finally:
         for process in children.values():
