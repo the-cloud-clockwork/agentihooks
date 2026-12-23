@@ -87,6 +87,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
         elif route in ("subagent", "agent"):
             from hooks import hook_manager
 
+            monkeypatch.setenv("AGENTIHOOKS_ROUTE_ACCOUNT", account)
             model = quota.requested_model(args, tmp_path / "settings.json")
             name = "Task" if route == "subagent" else "Agent"
             payload = {"tool_name": name, "tool_input": {"model": model}}
