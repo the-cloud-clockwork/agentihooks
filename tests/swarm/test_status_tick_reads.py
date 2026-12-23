@@ -1,5 +1,7 @@
 import json
 import subprocess
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -7,8 +9,9 @@ from typing import Any, NoReturn
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import ledger_events, status
+from scripts.swarm import cli, ledger_events, live_binding, status
 from scripts.swarm.health import checks
+from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.adapters.fakes import FakeSourceControl
 from scripts.tick.ports.source_control import ChangeRef, CheckState
@@ -316,6 +319,87 @@ def test_status_view_reads_an_open_red_notice_pull_request_in_the_same_batch(
     _findings(capsys)
 
     assert reads == [[PULL, NOTICED]]
+
+
+@pytest.mark.feature("swarm-status-reads-at-once")
+def test_plain_status_runs_its_slow_reads_at_the_same_time_and_prints_each_answer(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    capsys.readouterr()
+    together, met = threading.Barrier(4, timeout=5), set[str]()
+
+    def meeting(name: str, read: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            if name not in met:
+                met.add(name)
+                together.wait()
+            return read(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(ledger, "state", meeting("ledger", ledger.state))
+    monkeypatch.setattr(ledger, "events", meeting("events", ledger.events))
+    monkeypatch.setattr(cli, "live_agents", meeting("agents", lambda *_: store.agents("sw")))
+    monkeypatch.setattr(cli, "hive_admission", meeting("admission", lambda *_: {"lines": ["hive room line"]}))
+
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+
+    shown = capsys.readouterr().out
+    assert met == {"ledger", "events", "agents", "admission"}
+    assert "hive room line" in shown.splitlines()
+    assert "engineer@a1b2c3-0001\teng" in shown
+    assert "findings  idle with claim 1" in shown.splitlines()
+
+
+def _whole_reads(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The keys whose whole hash was read from here on."""
+    read, keys = store.redis.hgetall, list[str]()
+    monkeypatch.setattr(store.redis, "hgetall", lambda key: keys.append(key) or read(key))
+    return keys
+
+
+@pytest.mark.feature("swarm-status-keyed-reads")
+def test_showing_findings_reads_only_the_verdict_records_of_those_findings(
+    env: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    board = status.verdict_store(store, "sw")
+    judged, unjudged, fresh, earlier = (Finding("stall", name, "", (), "", 1) for name in ("a", "b", "c", "d"))
+    board.visible([judged, unjudged, earlier], 1_000, 60_000)
+    board.judge(judged.id, "false-positive", "on checks", "master", 1_000)
+    whole = _whole_reads(store, monkeypatch)
+
+    shown = board.visible([judged, unjudged, fresh], 2_000, 60_000)
+
+    assert [(row["id"], row["seen_at"]) for row in shown] == [(unjudged.id, 1_000), (fresh.id, 2_000)]
+    assert board.visible([], 2_000, 60_000) == []
+    assert board.key not in whole
+
+
+@pytest.mark.feature("swarm-status-keyed-reads")
+def test_binding_findings_read_only_the_records_of_seated_agents(
+    env: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    replaced = AgentRecord("engineer@a1b2c3-0001", "eng", "t1", started_at=1)
+    seated = AgentRecord("engineer@a1b2c3-0002", "eng", "t1", started_at=2)
+    unrecorded = AgentRecord("ci@a1b2c3-0003", "ci", "t2", started_at=2)
+    for agent in (replaced, seated, unrecorded):
+        store.put_agent("sw", agent)
+    for agent in (replaced, seated):
+        report = {"agent": agent.name, "differences": {"model": {"expected": "opus", "actual": "sonnet"}}}
+        store.redis.hset(store.key("sw", "live-bindings"), agent.name, json.dumps(report))
+    whole = _whole_reads(store, monkeypatch)
+
+    found = live_binding.findings(store, "sw")
+
+    assert [finding.subject for finding in found] == [f"{seated.name}/model"]
+    assert store.key("sw", "live-bindings") not in whole
 
 
 def test_plain_status_prints_the_task_counts_line(
