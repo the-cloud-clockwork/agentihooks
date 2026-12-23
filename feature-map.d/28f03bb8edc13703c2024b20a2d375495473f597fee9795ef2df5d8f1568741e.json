@@ -6,6 +6,7 @@
   "seam": "LaunchChecks._judge on idle.working and idle.past_first_prompt, with observe._failed_launch on the same idle.working",
   "tests": [
     "tests/hub/test_launch_checks.py::test_a_working_agent_whose_store_checks_failed_is_reported_and_keeps_running",
-    "tests/hub/test_launch_checks.py::test_a_dead_start_or_another_failed_check_still_stops_the_agent"
+    "tests/hub/test_launch_checks.py::test_a_dead_start_or_another_failed_check_still_stops_the_agent",
+    "tests/hub/test_launch_checks.py::test_a_working_agent_on_a_hive_that_writes_no_turn_time_is_kept"
   ]
 }

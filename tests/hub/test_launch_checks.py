@@ -182,6 +182,19 @@ def test_a_dead_start_or_another_failed_check_still_stops_the_agent(
     assert len(stops(bus)) == 1
 
 
+@pytest.mark.feature("hub-launch-check-spares-working-agent")
+def test_a_working_agent_on_a_hive_that_writes_no_turn_time_is_kept(rig: SimpleNamespace, bus: Any) -> None:
+    environ = launched_with(rig, bus, "redis_status")
+    swarm_heartbeat.beat("working", environ, rig.store.redis, 859_800)
+    checks = checker(rig, bus)
+    assert checks.check(SLUG, 800_000) == []
+
+    [action] = checks.check(SLUG, 860_000)
+
+    assert action.endswith("failed its launch check on hive_redis_status; reported only while working")
+    assert stops(bus) == []
+
+
 @pytest.mark.feature("events-launch-check-timing")
 def test_a_started_agent_that_joined_passes_although_its_launch_time_is_unset(rig: SimpleNamespace, bus: Any) -> None:
     admitted = rig.admitter.admit(SLUG, ask())
