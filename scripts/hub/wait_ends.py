@@ -10,6 +10,7 @@ from importlib import import_module
 from typing import Any
 
 from scripts.events.envelope import Envelope
+from scripts.hive import scope
 from scripts.hub import lease
 from scripts.hub.pulls import SUITE
 from scripts.hub.registry import Reactor
@@ -66,6 +67,7 @@ class WaitEnds:
             Reactor("reply-wait-ends", REPLY_SUBJECT, self.replied, singleton=True),
         ]
 
+    @scope.one_pass()
     def handle(self, event: Envelope) -> None:
         """Re-check every checks or merge wait on the event's pull request, or on the run of its completed check
         suite, and end those that resolved."""
@@ -101,6 +103,7 @@ class WaitEnds:
         rows = {agent.task: row for agent, _ in held if agent.task and (row := self.ledger.task(slug, agent.task))}
         return self._reads(rows, InboxStore(store.redis))
 
+    @scope.one_pass()
     def task_changed(self, event: Envelope) -> None:
         """End every task wait on a task the event turned done or blocked, then tell the live holders of its
         dependents once it is done."""
@@ -114,6 +117,7 @@ class WaitEnds:
         if row and row.get("state") == "done":
             self._tell_dependents(store, event.swarm, event.key)
 
+    @scope.one_pass()
     def replied(self, event: Envelope) -> None:
         """End every reply wait on the item the woken message answers, failing while that item is still open so the
         hub redelivers the wake after it closes."""
