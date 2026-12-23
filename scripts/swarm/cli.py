@@ -1651,7 +1651,8 @@ def cmd_status(store: Any, args: Any) -> None:
     from scripts.swarm import capacity, incidents, quota_view
     from scripts.swarm_ledger import ledger_freezes
 
-    quota = quota_view.lines(capacity.read(store, args.slug), now_ms(), quota_view.live(agents), config.scaling)
+    decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
+    quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
@@ -1728,14 +1729,17 @@ def cmd_cover(store, args):
 cmd_focus = cmd_unfreeze = focus_check.checked(cmd_freeze, lambda: LedgerClient())
 
 
-def autoscale_lines(config, decision):
-    caps = decision["ceilings"]
-    pending = decision["pending_raise"]
-    lines = [f"scaling {config.scaling}, ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"]
+def autoscale_lines(config: SwarmConfig, found: dict[str, Any] | None) -> list[str]:
+    decision: dict[str, Any] = found or {}
+    caps, pending = decision["ceilings"], decision["pending_raise"]
+    ceilings = f"ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"
+    lines = [f"scaling {config.scaling}, {ceilings}"]
     if config.scaling != AUTO_SCALING:
-        lines.append(
-            f"manual scaling keeps the configured caps eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
-        )
+        held = f"eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
+        lines = [
+            f"scaling {config.scaling}, the configured caps are in force: {held}",
+            f"automatic scaling would hold {ceilings}",
+        ]
     if pending["target"] is not None:
         lines.append(f"pending raise to {pending['target']}, held {pending['ticks']} of 3 ticks")
     lines.append(f"host room {decision['host']['room']}: {decision['host']['reason']}")
@@ -1756,6 +1760,8 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
     known = args.slug in store.slugs()
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
+    applied = config.scaling == AUTO_SCALING
+    held = config if applied else plan_cap_floor.manual(config, inputs.demand or {})
     hives, refused = readable_hives(store) if not args.fixture else ([], {})
     admitted: list[str] = []
     if hives or refused:
@@ -1768,7 +1774,8 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
             json.dumps(
                 {
                     "scaling": config.scaling,
-                    "applied": config.scaling == AUTO_SCALING,
+                    "applied": applied,
+                    **({} if applied else {"caps": capacity.caps({}, held)}),
                     **(decision or {}),
                     **slots,
                     **shown | ({"admission_unreadable": refused} if refused else {}),
@@ -1778,7 +1785,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         )
         return
     local = [f"local slots {slots['local_slots']}, host room guard applies"] if known else []
-    print("\n".join([*autoscale_lines(config, decision), *local, *admitted]))
+    print("\n".join([*autoscale_lines(held, decision), *local, *admitted]))
 
 
 def cmd_names(store, args):
@@ -2436,7 +2443,7 @@ def cmd_wait_inbox(store, args, agent):
         idle.end_wait(store.redis, args.slug, agent.name, now_ms())
 
 
-def cmd_wait(store, args):
+def cmd_wait(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _me(store, args)
     if args.final and (not args.on or args.on[0][0] != "merge"):
         raise SwarmError("--final requires --on merge for the task final deliverable")

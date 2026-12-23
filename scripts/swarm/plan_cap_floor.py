@@ -1,5 +1,6 @@
 """Planner cap floor: one planner seat while plan work is ready, and the default planner cap over a stored zero."""
 
+from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
@@ -39,6 +40,10 @@ def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
     if config.max_plan or not demand.get("plan") or autoscale.reserved_of(demand):
         return config
     return replace(config, max_plan=1)
+
+
+def open_plans(tasks: Iterable[dict[str, Any]]) -> dict[str, int]:
+    return {"plan": sum(task.get("lane") == "plan" and task.get("state") == "open" for task in tasks)}
 
 
 def restored(config: SwarmConfig, changes: dict[str, Any] | None = None) -> dict[str, int]:

@@ -605,7 +605,7 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
     assert ledger.ranks == []
 
 
-def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store, home, shipped):
+def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store: RedisStore, home: Any, shipped: Any) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=4, max_ci=1)
     decision = {"effective": {"eng": 1, "ci": 1, "plan": 0}, "autoscale": {}}
     store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
@@ -619,7 +619,7 @@ def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store, home, ship
     assert json.loads(store.redis.get(store.key(SLUG, "dispatch-head"))) == {"eng": ["a"], "ci": ["k"], "plan": []}
 
 
-def test_a_lane_with_no_seats_keeps_its_head_and_writes_nothing(store, home, shipped):
+def test_a_lane_with_no_seats_keeps_its_head_and_writes_nothing(store: RedisStore, home: Any, shipped: Any) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=2)
     found = doc(ladder())
     rank_pass(SLUG, store.config(SLUG), store, Ledger(), found, NOW)
@@ -682,7 +682,7 @@ def test_a_head_task_whose_waiters_finish_leaves_the_head_naming_no_open_work(st
     assert json.loads(store.redis.get(store.key(SLUG, "dispatch-head")))["eng"] == ["b"]
 
 
-def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision():
+def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision() -> None:
     config = SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=3, max_plan=2)
     assert capacity.caps({}, config) == {"eng": 5, "ci": 3, "plan": 2, "review": 0}
     assert capacity.caps({"effective": {"eng": 1}, "autoscale": {}}, config) == {"eng": 1}

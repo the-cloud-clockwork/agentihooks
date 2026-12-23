@@ -373,13 +373,13 @@ def test_automatic_harness_falls_through_to_a_placeable_account(tmp_path, monkey
     assert rt._quota_accounts[1].sessions == 1
 
 
-def test_effective_caps_are_exposed_in_status(monkeypatch):
+def test_effective_caps_are_exposed_in_status(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import status
 
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
-    decision = {"effective": {"eng": 0, "ci": 0, "plan": 0}, "reason": "accounts are closed", "accounts": []}
-    decision["autoscale"] = {}
+    caps = {"eng": 0, "ci": 0, "plan": 0}
+    decision = {"effective": caps, "reason": "accounts are closed", "accounts": [], "autoscale": {}}
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps(decision))
     assert status.status_report(store, "sw", {"tasks": []})["quota_capacity"] == {
         **decision,
@@ -791,7 +791,9 @@ def test_runtime_capacity_uses_the_current_environment_and_saves_the_allocation(
     assert not rt.has_capacity(config)
 
 
-def test_status_command_prints_the_capacity_reason(monkeypatch, capsys):
+def test_status_command_prints_the_capacity_reason(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from types import SimpleNamespace
 
     from scripts.swarm import cli
@@ -2209,7 +2211,7 @@ def test_live_inputs_read_quota_without_a_refresh_and_count_ready_demand(monkeyp
     assert (inputs.now_ms, inputs.spent(5_000)) == (5_000, 1)
 
 
-def test_autoscale_lines_name_the_mode_the_raise_the_room_and_the_reason():
+def test_autoscale_lines_name_the_mode_the_raise_the_room_and_the_reason() -> None:
     from scripts.swarm import cli
 
     decision = {
@@ -2220,8 +2222,8 @@ def test_autoscale_lines_name_the_mode_the_raise_the_room_and_the_reason():
     }
     manual = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0, scaling="manual")
     assert cli.autoscale_lines(manual, decision) == [
-        "scaling manual, ceilings eng 4, ci 1, plan 0",
-        "manual scaling keeps the configured caps eng 1, ci 0, plan 0",
+        "scaling manual, the configured caps are in force: eng 1, ci 0, plan 0",
+        "automatic scaling would hold ceilings eng 4, ci 1, plan 0",
         "pending raise to 6, held 2 of 3 ticks",
         "host room 3: roomy",
         "quota allows six",

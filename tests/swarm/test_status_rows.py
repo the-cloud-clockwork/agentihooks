@@ -198,7 +198,9 @@ def test_status_report_carries_the_page_rows_without_handoff_text(store):
 
 
 @pytest.mark.feature("ledger-quota-panel-accounts")
-def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache(store, monkeypatch):
+def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The published quota table reads the live capacity decision alone: even where the process has no account
     token and no local quota cache, as on a cluster controller, every account the decision holds still lists, with
     its week left and reset, under balance's own account spelling."""
