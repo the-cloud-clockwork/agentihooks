@@ -10,6 +10,16 @@ The Mutation workflow runs beside Tests for pull requests into dev. It discovers
 
 Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A branch push alone runs no mutation; where a pull request exists, its Tests run grades mutation on the pull request head. Tests and mutation runs execute in CI only.
 
+To refresh a stored clearance outside the lines a branch changes, name the code in the `tests` input as files, directories or dotted modules, separated by spaces:
+
+```bash
+gh workflow run proofs.yml --ref dev -f proof=mutation -f tests="scripts.ci_mutation.identity hooks/context/sample.py"
+gh run download RUN_ID -n mutation-survivors -D EVIDENCE_DIR
+python -m scripts.ci_mutation.clearances write EVIDENCE_DIR/report.json MUTANT_NAME --reader READER --reason "REASON"
+```
+
+A named run mutates every line of that code. It passes when every file was graded, survivors included, and the `mutation-survivors` artifact holds each survivor's hunk. It fails when a file was not graded within the budget of 1080 seconds or a mutant did not finish, so name a small set. With no name the run grades the lines changed against `base` and fails on an uncleared survivor. Set `browser` to true when the tests of the named code drive a page.
+
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
 The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.

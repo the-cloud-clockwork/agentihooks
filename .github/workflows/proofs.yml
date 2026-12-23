@@ -54,6 +54,17 @@ permissions:
   actions: read
 
 jobs:
+  mutation:
+    if: inputs.proof == 'mutation'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/mutation", "minutes": 26, "base": ${{ toJSON(inputs.base) }}, "paths": ${{ toJSON(inputs.tests) }}, "browser": ${{ toJSON(inputs.browser) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   mutation-stats:
     if: inputs.proof == 'mutation-stats'
     name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
