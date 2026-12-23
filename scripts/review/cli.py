@@ -54,12 +54,14 @@ def main(argv: list[str]) -> int:
             shown = record.document(
                 record.mark(found, args.slug, _forge(), args.url, agent.name, args.finding, args.answer)
             )
-        elif record.commit_of(args.url):
+        elif (head := record.commit_of(args.url)) and record.group_of(found, args.slug, head):
             posted = record.post_group(found, args.slug, _forge(), args.url, agent.name, agent.task, args.finding)
             shown = [record.document(item) for item in posted]
         else:
             shown = record.document(
-                record.post(found, args.slug, _forge(), args.url, agent.name, agent.task, args.finding)
+                (record.post_commit if head else record.post)(
+                    found, args.slug, _forge(), args.url, agent.name, agent.task, args.finding
+                )
             )
     except (SwarmError, ForgeError, ValueError, *swarm_store.store_errors()) as error:
         print(f"review: {error}", file=sys.stderr)

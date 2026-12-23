@@ -2282,6 +2282,8 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
+    if "review" not in (ledger_kinds.kind(row), agent.lane):
+        review_gate.require_author(store, args.slug, agent, args.commit or proof.get("fix", ""))
     closing = enhance_review.close(args.slug, row, store.config(args.slug).autonomy)
     fields = {**done_gate.DONE, **({"pr_url": args.pr} if args.pr else {}), **({"proof": proof} if proof else {})}
     closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)

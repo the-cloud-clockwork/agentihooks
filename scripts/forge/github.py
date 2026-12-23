@@ -68,6 +68,17 @@ class GitHubForge:
     def post(self, number: int, body: str) -> str:
         return self._gh(["pr", "comment", str(number), "--body-file", "-"], body).strip()
 
+    def commit(self, head: str) -> str:
+        return self._api(f"commits/{head}")["html_url"]
+
+    def post_commit(self, head: str, body: str) -> str:
+        host, _, name = self.repo.partition("/")
+        raw = self._call(
+            ["gh", "api", "--hostname", host, f"repos/{name}/commits/{head}/comments", "--input", "-"],
+            json.dumps({"body": body}),
+        )
+        return json.loads(raw)["html_url"]
+
     def release_pull(self, tag: str) -> int:
         sha = self._api(f"commits/{tag}")["sha"]
         found = [

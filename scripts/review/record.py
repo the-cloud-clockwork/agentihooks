@@ -129,13 +129,23 @@ def _head(forge: Forge, url: str) -> str:
     return found.head
 
 
+def _commit_head(forge: Forge, url: str) -> str:
+    head = commit_of(url)
+    target = forge.commit(head)
+    if target.rstrip("/") != url.rstrip("/"):
+        raise SwarmError(f"commit {url} does not match forge target {target}")
+    return head
+
+
 def _change_url(forge: Forge, url: str) -> str:
     repository, release, tag = url.rstrip("/").partition(RELEASE_TAG)
     return f"{repository}/pull/{forge.release_pull(tag)}" if release else url
 
 
 def _post_one(store: RedisStore, forge: Forge, target: Record, who: Who, body: str, counted: str) -> Record:
-    comment = forge.post(number_of(target.url), body)
+    comment = (
+        forge.post_commit(head, body) if (head := commit_of(target.url)) else forge.post(number_of(target.url), body)
+    )
 
     def append(found: Record) -> Record:
         finding = Finding(f"f{len(found.findings) + 1}", body, comment, who.name, who.task)
@@ -170,7 +180,7 @@ def _mark(found: Record, by: str, ids: Sequence[str], answer: str) -> Record:
 
 def mark(store: RedisStore, slug: str, forge: Forge, url: str, by: str, ids: Sequence[str], answer: str) -> Record:
     url = _change_url(forge, url)
-    head = _head(forge, url)
+    head = _commit_head(forge, url) if commit_of(url) else _head(forge, url)
     return _write(store, slug, url, head, lambda found: _mark(found, by, ids, answer), "")
 
 
@@ -184,6 +194,30 @@ def post(store: RedisStore, slug: str, forge: Forge, url: str, by: str, task: st
     for body in cleaned:
         found = _post_one(store, forge, found, who, body, task)
     return found
+
+
+def post_commit(
+    store: RedisStore, slug: str, forge: Forge, url: str, by: str, task: str, bodies: Sequence[str]
+) -> Record:
+    cleaned = tuple(text for body in bodies if (text := body.strip()))
+    if not cleaned:
+        raise SwarmError("a review posts at least one finding")
+    found = Record(url, _commit_head(forge, url))
+    who = Who(name=by, swarm=slug, task=task)
+    for body in cleaned:
+        found = _post_one(store, forge, found, who, body, task)
+    return found
+
+
+def author_refusal(store: RedisStore, slug: str, url: str, by: str) -> str:
+    head = commit_of(url)
+    found = read(store, slug, url, head)
+    if found is None:
+        return ""
+    unread = [item.id for item in found.findings if item.by != by and by not in item.read_by]
+    if not unread:
+        return ""
+    return f"author {by} has unread findings {', '.join(unread)} on {url}: agentihooks review read {url} --slug {slug}"
 
 
 def done_refusal(store: RedisStore, slug: str, kind: str, lane: str, task: str) -> str | None:
