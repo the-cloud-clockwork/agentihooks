@@ -1,5 +1,7 @@
 redis:
   enabled: false
+  existingSecret:
+    name: ""
 controller:
   env:
     AGENTIHOOKS_SWARM_STORE: records
@@ -7,3 +9,5 @@ controller:
 hive:
   join:
     memberRedisUrl: ""
+    redisSecret:
+      name: ""

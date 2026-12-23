@@ -1,1 +1,0 @@
-Once a swarm's keys are in NATS, none of its processes needs a Redis server or a Redis URL: controller, API readiness, hive join and removal, inbox and hooks all run without one, and the Helm chart renders with no Redis source while controller.env sets AGENTIHOOKS_SWARM_STORE to records.
