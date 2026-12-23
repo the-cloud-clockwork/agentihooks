@@ -2506,7 +2506,8 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     found = handoff_contracts.problems(text, Resolver(args.slug, store.redis, ledger.item), store, args.slug, agent)
     if found:
         raise SwarmError(handoff_check.refusal(found))
-    envelope, transfer, held = _hand_off(store, args.slug, agent, text, args.reason, ledger)
+    envelope, transfer = _hand_off(store, args.slug, agent, text, args.reason, ledger)
+    held = operator_grace.handoff_held(store, args.slug, agent.name)
     next_step = (
         f"operator grace: continue as master until the operator has been quiet {operator_grace.GRACE_S} seconds; "
         "the handoff completes itself then, with no second handoff command"
@@ -2528,7 +2529,7 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
 
 def _hand_off(
     store: RedisStore, slug: str, agent: AgentRecord, text: str, reason: str, ledger: Any
-) -> tuple[dict, dict, bool]:
+) -> tuple[dict, dict]:
     recap = "\n\n".join(
         f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
@@ -2544,10 +2545,10 @@ def _hand_off(
     at = now_ms()
     if agent.lane == MASTER and operator_grace.held(store.redis, slug, agent.name, at):
         operator_grace.hold_handoff(store, slug, agent.name, at)
-        return envelope, transfer, True
+        return envelope, transfer
     store.put_agent(slug, replace(agent, state="finished"))
     exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")
-    return envelope, transfer, False
+    return envelope, transfer
 
 
 def cmd_park(store, args):

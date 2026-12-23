@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 import scripts.swarm.cli  # noqa: F401
-from scripts.swarm import affinity, master_retire, master_stall
+from scripts.swarm import affinity, master_retire, master_stall, operator_grace
 from scripts.swarm.store import MASTER, AgentRecord
 from scripts.tick import engine
 from scripts.tick.deadline import Deadline
@@ -173,6 +173,7 @@ def test_apply_stall_stops_a_proof_swarm_whose_parent_is_blocked() -> None:
 
 def test_apply_stall_holds_a_live_master_for_its_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
     held: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(operator_grace, "held", lambda *a, **k: False)
     monkeypatch.setattr(master_retire, "hold", lambda *args: held.append(args) or "asked master-1 for a handoff")
     monkeypatch.setattr(master_stall, "recycle", fail)
     stall = master_stall.Stall(FIRST, master_stall.RETIRE, 12, "", True)
@@ -182,6 +183,7 @@ def test_apply_stall_holds_a_live_master_for_its_handoff(monkeypatch: pytest.Mon
 
 def test_apply_stall_keeps_the_held_reason_it_asked_with(monkeypatch: pytest.MonkeyPatch) -> None:
     held: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(operator_grace, "held", lambda *a, **k: False)
     monkeypatch.setattr(master_retire, "hold", lambda *args: held.append(args) or "waiting")
     stall = master_stall.Stall(FIRST, master_stall.RETIRE, 15, HELD, False)
     assert master_stall.apply_stall("sw", "store", "ledger", stall, 7) == ["waiting"]
@@ -190,6 +192,7 @@ def test_apply_stall_keeps_the_held_reason_it_asked_with(monkeypatch: pytest.Mon
 
 def test_apply_stall_recycles_a_master_once_its_hold_ends(monkeypatch: pytest.MonkeyPatch) -> None:
     recycled: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(operator_grace, "held", lambda *a, **k: False)
     monkeypatch.setattr(master_retire, "hold", lambda *args: "")
     monkeypatch.setattr(master_stall, "recycle", lambda *args: recycled.append(args))
     stall = master_stall.Stall(FIRST, master_stall.RETIRE, 15, HELD, True)
