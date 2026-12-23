@@ -132,6 +132,13 @@ status, the restored stream count, any restore error, the restore duration from 
 restored (verify excluded), the capture age at that point and how long after the request a reconciler pass was
 observed.
 
+With `--records <records.py>` the drill proves a kept set of the hourly records backup instead. It takes the set from
+`RECORDS_FOLDER`, the newest one that holds the keys or the one `--records-set` names, makes the two record streams
+with one copy each on its own empty server, loads the set with the backup's own script and only then starts the fleet.
+The capture age counts from the time in the set's name. The set is `verified` when the keys and parts of each stream
+equal the set, less the records whose own end passed since; `report.json` holds the counts under `records`. The audit
+covers the scratch swarm's work on that server, not the production queues, which the set does not hold.
+
 The chaos hubs keep a per process fakeredis store with no execution registry, so the drill's reconcile pass proves
 the request and the pass run on the restored bus, not a repair of executions; the live restore drill reconciles a
 scratch swarm with a real store.

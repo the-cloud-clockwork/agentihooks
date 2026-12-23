@@ -12,6 +12,8 @@
     "tests/hive/test_join_report_ended.py::test_a_beat_clears_the_ended_rows_an_older_release_left_in_the_table",
     "tests/hive/test_join_report_ended.py::test_a_beat_clears_a_table_that_holds_ended_rows_only",
     "tests/hive/test_join_report_ended.py::test_a_report_started_while_a_beat_clears_the_table_is_kept",
-    "tests/test_hive_join_hook.py::test_a_session_end_records_its_reason_on_the_report_the_beat_ended_first"
+    "tests/test_hive_join_hook.py::test_a_session_end_records_its_reason_on_the_report_the_beat_ended_first",
+    "tests/hive/test_join_report_ended.py::test_an_end_watches_the_table_and_the_ended_report_it_writes",
+    "tests/hive/test_join_report_ended.py::test_a_moved_report_keeps_its_last_millisecond_and_never_replaces_a_newer_one"
   ]
 }

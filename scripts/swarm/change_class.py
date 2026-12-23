@@ -109,7 +109,7 @@ def ordered(task: dict[str, Any], doc: dict[str, Any]) -> bool:
     """Whether the task sits in a phase of the operator's doc, or it or its open phase carries his order mark."""
     from scripts.swarm import orders
 
-    if str(task.get("phase") or "").startswith(DOC_PHASES) or orders.marked(task) is not None:
+    if str(task.get("phase")).startswith(DOC_PHASES) or orders.marked(task) is not None:
         return True
     phases: list[dict[str, Any]] = doc.get("phases") or []
     return any(

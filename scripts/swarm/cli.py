@@ -2352,15 +2352,6 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     row = ledger.task(args.slug, agent.task)
     if row is None:
         raise SwarmError(f"ledger {args.slug} has no task {agent.task}")
-    for dependency in prerequisite_wait.dependencies(store, args.slug, agent, row, args.note):
-        if (ledger.task(args.slug, dependency) or {}).get("state") != "done":
-            held = waits.on("task", dependency)
-            at = now_ms()
-            until = at + waits.CHECKED_MINUTES * 60_000
-            idle.declare_wait(store.redis, args.slug, agent.name, until, args.note, at, on=held)
-            waits.settle_notices(InboxStore(store.redis), agent, "a new wait")
-            print(json.dumps({"task": agent.task, "state": "claimed", "waits_on": held}))
-            return
     from scripts.swarm import publish
 
     refused = "" if args.dev_red else _block_refusal(store, args.slug, row)
@@ -2473,6 +2464,8 @@ def cmd_wait(store, args):
             if head is None:
                 waits.run_wait.admitted_pending(held["target"])
             held["head"] = head
+        if held["kind"] == "checks" and waits.run_wait.RUN_URL.fullmatch(held["target"]):
+            waits.run_wait.learn_suite(held)
     at = now_ms()
     until = at + (args.minutes or waits.CHECKED_MINUTES) * 60_000
     idle.declare_wait(store.redis, args.slug, agent.name, until, args.reason, at, on=held)

@@ -47,7 +47,9 @@ def write(tree: Path) -> None:
     (tree / ALLOWLIST).write_text(json.dumps(measure(tree), indent=1, sort_keys=True) + "\n")
 
 
-def grade(base: dict, head: dict, recorded: dict | None) -> list[str]:
+def grade(
+    base: dict[str, dict[str, int]], head: dict[str, dict[str, int]], recorded: dict[str, dict[str, int]] | None
+) -> list[str]:
     errors = []
     for unit, rules in head.items():
         for rule, count in rules.items():

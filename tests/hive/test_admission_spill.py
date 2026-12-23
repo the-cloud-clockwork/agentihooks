@@ -6,9 +6,15 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import admission, headroom
-from scripts.swarm.tick import ACK_LATER
+from scripts.hive.launch import HiveLaunch
 from scripts.swarm_v2.runtime.base import Status
 from tests.hive.test_controller_launch import request_for, setup, write_hive  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def one_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No hive answers these launches, so each wait ends at its first poll."""
+    monkeypatch.setattr(HiveLaunch, "wait", HiveLaunch.poll)
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])
@@ -31,7 +37,6 @@ def test_resource_refusal_spills_to_the_next_ranked_hive(setup, monkeypatch, in_
     launcher = setup.launcher
     launcher.placement_cache = {} if in_pass else None
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     assert launcher.select(setup.config, "eng", request.task).hive == "remote"
     reserve = launcher.reserve_room
     attempted = []
@@ -95,7 +100,6 @@ def test_a_full_launch_queue_spills_without_reserving_the_refused_hive(setup, in
     for _ in range(4):
         setup.store.redis.xadd(stream, {"order": "{}"})
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     result = launcher.spawn(request)
     assert result.status is Status.PENDING
     assert launcher.orders_for(request.task["id"]).hive == "spare"
@@ -149,7 +153,6 @@ def test_a_spill_past_a_cpu_saturated_first_ranked_hive_records_its_cpu_refusal(
     write_hive(setup, id="spare")
     _load(setup, "remote", cpus=16, load5=28.7)
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     assert setup.launcher.spawn(request).status is Status.PENDING
     order = setup.launcher.orders_for(request.task["id"])
     assert order.hive == "spare"
@@ -168,7 +171,6 @@ def test_a_spill_past_the_first_ranked_hive_records_its_memory_refusal(setup, ca
     launcher = setup.launcher
     launcher.placement_cache = {} if in_pass else None
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     assert launcher.spawn(request).status is Status.PENDING
     order = launcher.orders_for(request.task["id"])
     assert order.hive == "spare"
@@ -202,7 +204,6 @@ def test_a_reservation_refused_on_the_first_ranked_hive_records_it_on_the_spill(
         lambda request, selected: refused if selected.hive == "remote" else reserve(request, selected),
     )
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     assert launcher.spawn(request).status is Status.PENDING
     order = launcher.orders_for(request.task["id"])
     assert order.hive == "spare"
@@ -304,7 +305,6 @@ def test_a_refused_first_ranked_hive_takes_no_further_launch_in_the_pass(setup, 
         lambda request, selected: "remote ram: full" if selected.hive == "remote" else reserve(request, selected),
     )
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     assert launcher.spawn(request).status is Status.PENDING
     assert launcher.orders_for(request.task["id"]).hive == "spare"
     assert launcher.select(setup.config, "eng", {"id": "next"}).hive == "spare"

@@ -1056,6 +1056,38 @@ def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(
     assert counts == {"banded": 1, "guarded": 1, "deferred": 1}
 
 
+@pytest.mark.feature("quota-step-claim-order-once-per-document")
+def test_a_rank_pass_computes_the_claim_order_sets_once_and_lines_the_queue_by_the_focus_weight(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = store.update(SLUG, autonomy="delegate", focus_weight=30)
+    found = dispatcher.rank_gather(SLUG, config, store, _claim_order_fixture(), NOW)
+    calls: list[str] = []
+    weights: list[int | None] = []
+    banded, deferred, queue = dispatcher._banded, dispatcher.claim_order.deferred, dispatcher.queue
+
+    def counted_banded(*args: Any) -> set[str]:
+        calls.append("banded")
+        return banded(*args)
+
+    def counted_deferred(*args: Any) -> set[str]:
+        calls.append("deferred")
+        return deferred(*args)
+
+    def weighed_queue(doc: dict[str, Any], fix: str, caps: Any, weight: int | None = None, **sets: Any) -> list[str]:
+        weights.append(weight)
+        return queue(doc, fix, caps, 50 if weight is None else weight, **sets)
+
+    monkeypatch.setattr(dispatcher, "_banded", counted_banded)
+    monkeypatch.setattr(dispatcher.claim_order, "deferred", counted_deferred)
+    monkeypatch.setattr(dispatcher, "queue", weighed_queue)
+
+    dispatcher.rank_plan(found)
+
+    assert sorted(calls) == ["banded", "deferred"]
+    assert weights == [30]
+
+
 def test_a_master_urgent_fix_phase_leaf_outside_the_focus_gets_no_rank_write_and_no_head_comment(store, home, shipped):
     from scripts.doctor import loop, priming
 

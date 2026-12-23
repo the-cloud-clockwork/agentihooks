@@ -4,7 +4,7 @@ import pytest
 
 from scripts.swarm.commands import hive_id
 from scripts.swarm.ledger_client import LedgerRefused
-from scripts.swarm.store import EVENTS_ENGINE, MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import EVENTS_ENGINE, MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, Placed, SpawnError, tick
 from tests.helpers.seat import Launched, seat_launched, seat_owner
 from tests.swarm.ledger_items import LedgerItems
@@ -372,53 +372,6 @@ def test_a_failed_spawn_of_any_kind_reopens_the_task(store, runtime):
     ledger = tasks(("t1", "eng"))
     tick("sw", store, ledger, runtime, now_ms=1_000)
     assert ledger.rows["t1"]["state"] == "open" and store.claimant("sw", "t1") is None and workers(store) == []
-
-
-class HiveAcks(FakeRuntime):
-    def __init__(self, fail=()):
-        super().__init__()
-        self.ordered, self.collected, self.acked, self.failing, self.broken = [], [], set(), set(fail), set()
-        self.refused, self.collected_slugs, self.conflicted = set(), set(), set()
-        self.expired, self.expire_broken, self.kept = [], {}, set()
-
-    def expire(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        assert (config.slug, task) == ("sw", {"id": task["id"], "seat": task["seat"], ACK_LATER: True})
-        assert task["seat"].startswith(f"{lane}-")
-        self.expired.append(name)
-        if name in self.expire_broken:
-            raise self.expire_broken[name]
-        if name in self.kept:
-            return False
-
-    def spawn(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        if lane == MASTER:
-            return super().spawn(config, lane, name, task)
-        assert task[ACK_LATER] is True
-        if task["id"] in self.refused:
-            raise SpawnError("hive refused the order", "refused")
-        self.ordered.append(name)
-        raise SpawnError("hive launch ordered, waiting for its acknowledgement", "pending")
-
-    def collect(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        assert task[ACK_LATER] is True
-        assert task["seat"].startswith(f"{lane}-")
-        self.collected.append(name)
-        self.collected_slugs.add(config.slug)
-        if name in self.broken:
-            raise ConnectionError("redis went away")
-        if name in self.conflicted:
-            raise SwarmError("hive launch acknowledgement does not match the live execution")
-        if name in self.failing:
-            raise SpawnError("hive launch failed: prompt", "refused", pane_id=f"pane-{name}")
-        if name not in self.acked:
-            raise SpawnError("hive launch ordered, waiting for its acknowledgement", "pending")
-        return super().spawn(config, lane, name, task)
 
 
 def _slow_launches(monkeypatch, runtime, seconds):

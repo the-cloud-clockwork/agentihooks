@@ -12,12 +12,13 @@ import pytest
 
 from scripts.ci_lab import contract, lab_records, scheduler
 from scripts.ci_lab.queue import Queue
-from scripts.events import memory, nats
+from scripts.events import factory, memory, nats
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.record_names import LAB_BUCKET
 from scripts.hive import nats_grant
 from scripts.hub import registry, runner
+from scripts.inbox import record_store
 from scripts.inbox.record_client import GATE, ON_RECORDS
 from tests.ci_lab.test_queue import unit
 from tests.events.nats_server import running
@@ -107,6 +108,52 @@ def test_a_hub_that_cannot_create_the_bucket_names_it(capsys: pytest.CaptureFixt
 
 
 @pytest.mark.feature("lab-records-store")
+def test_the_hub_asks_for_the_labs_bucket_at_the_given_replicas_and_names_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[tuple[object, str, int]] = []
+
+    class Answering:
+        def __init__(self, bus: object, bucket: str) -> None:
+            self.named = (bus, bucket)
+
+        def provision(self, replicas: int) -> None:
+            asked.append((*self.named, replicas))
+            raise ValueError("refused")
+
+    monkeypatch.setattr(record_store, "Answering", Answering)
+    bus = cast(Bus, memory.open_bus(BusConfig()))
+
+    lab_records.provision(bus, 3)
+
+    assert asked == [(bus, LAB_BUCKET, 3)]
+    assert capsys.readouterr().err == f"hub: the lab bucket {LAB_BUCKET} is not there (ValueError: refused)\n"
+
+
+@pytest.mark.feature("lab-records-store")
+def test_the_lab_opens_its_bus_unscoped_and_reconnecting_and_creates_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    configs: list[BusConfig] = []
+
+    class Opened(Exception):
+        pass
+
+    def open_bus(config: BusConfig) -> None:
+        configs.append(config)
+        raise Opened
+
+    monkeypatch.setattr(factory, "open_bus", open_bus)
+
+    with pytest.raises(Opened):
+        lab_records.opened({**_environ("nats://lab"), "AGENTIHOOKS_BUS_SCOPED": "1"})
+
+    [config] = configs
+    assert config.url == "nats://lab"
+    assert config.provision is False
+    assert config.scoped is False
+    assert config.reconnect is True
+
+
+@pytest.mark.feature("lab-records-store")
 @pytest.mark.parametrize(("backend", "asked"), [("nats", [3]), ("memory", [])])
 def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
     monkeypatch: pytest.MonkeyPatch, backend: str, asked: list[int]
@@ -118,10 +165,10 @@ def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
         def copy(self) -> None:
             pass
 
-    provisioned: list[int] = []
+    provisioned: list[tuple[Bus, int]] = []
 
     def provision(bus: Bus, replicas: int) -> None:
-        provisioned.append(replicas)
+        provisioned.append((bus, replicas))
 
     def run_once(hub: runner.HubRunner) -> dict[str, list[str]]:
         return {}
@@ -140,7 +187,7 @@ def test_a_hub_on_nats_creates_the_bucket_at_its_replica_count(
     monkeypatch.delenv("LEDGER_URL", raising=False)
 
     assert runner.main(["run", "--once"]) == 0
-    assert provisioned == asked
+    assert provisioned == [(opened, replicas) for replicas in asked]
 
 
 @pytest.mark.feature("lab-records-store")

@@ -17,7 +17,7 @@ from scripts.routing.reservation import LaunchSlots, master_five_floor, master_w
 from scripts.routing.slots import account_key
 from scripts.swarm import capacity, launch_endings, lease, profile_choice
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm.tick import ACK_LATER, Placed
+from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2 import front_door
 from scripts.swarm_v2.kubernetes import approved
@@ -726,7 +726,7 @@ class HiveLaunch:
             elif previous.name != request.name or previous.seat != request.task["seat"]:
                 return Outcome("spawn", Status.REFUSED, HIVE, detail="another claimant owns the hive launch order")
             else:
-                return self.answer(request, order)
+                return self.wait(order)
         return self._placed(request)
 
     def _placed(self, request: SpawnRequest) -> Outcome:
@@ -850,7 +850,7 @@ class HiveLaunch:
             self._record_wait(request.lane, request.task, placement.Wait(refused))
             self.end(admitted, refused)
             return Outcome("spawn", Status.UNAVAILABLE, HIVE, detail=refused)
-        return self.answer(request, order)
+        return self.wait(order)
 
     def publish(self, request: SpawnRequest, selected: Selection, task: dict, order: LaunchOrder, ttl: int) -> str:
         from redis.exceptions import WatchError
@@ -934,9 +934,6 @@ class HiveLaunch:
         )
         with lease.fencing(self.held.epoch):
             return self.store.start_execution(self.slug, agent, previous.execution_id if ended else "")
-
-    def answer(self, request: SpawnRequest, order: LaunchOrder) -> Outcome:
-        return self.poll(order) if request.task.get(ACK_LATER) else self.wait(order)
 
     def wait(self, order: LaunchOrder) -> Outcome:
         while (outcome := self.poll(order)).status is Status.PENDING:

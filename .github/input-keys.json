@@ -27,5 +27,39 @@
   "type-gate-tree": {
     "paths": [".github/jobs/dev-push/type-gate-tree", "hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", ".github/actions/setup-uv"],
     "tools": ["python 3.12", "uv from the runner image"]
+  },
+  "hierarchy-cpu": {
+    "paths": [
+      "hooks",
+      "scripts",
+      "profiles",
+      "pyproject.toml",
+      "tests/__init__.py",
+      "tests/conftest.py",
+      "tests/ledger_load",
+      "tests/swarm_ledger",
+      ".github/test-requirements.lock",
+      ".github/test-constraints.txt",
+      ".github/test-excludes.txt",
+      ".github/actions/setup-uv",
+      ".github/actions/retry-upload",
+      ".github/workflows/hierarchy-cpu.yml"
+    ],
+    "base_paths": [
+      "hooks",
+      "scripts",
+      "profiles",
+      "pyproject.toml",
+      "tests/__init__.py",
+      "tests/conftest.py",
+      "tests/ledger_load",
+      "tests/swarm_ledger"
+    ],
+    "tools": [
+      "python 3.12",
+      "uv 0.12.23",
+      "redis from the runner image",
+      "load budgets 726353637ab44da81bdbd374ec393db275856e22"
+    ]
   }
 }

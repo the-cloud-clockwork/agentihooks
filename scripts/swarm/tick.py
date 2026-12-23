@@ -161,7 +161,6 @@ from scripts.tick.steps.common import (
     skip_refused,  # noqa: F401
 )
 from scripts.tick.steps.observe import (  # noqa: F401
-    _acknowledging,
     _failed_hive_launch,
     _failed_launch,
     _launch_checks,
@@ -200,8 +199,6 @@ from scripts.tick.steps.territory import (  # noqa: F401
 
 LEASE_MS = 10 * 60 * 1000
 STARTUP_GRACE_MS = 6 * 60 * 1000
-ACK_LATER = "hive_ack_later"
-ACKNOWLEDGING = "acknowledging"
 EXITED_BEFORE_LIFE = "its agent process exited before its launch check passed"
 SUSPECT = "suspect"
 MASTER_WAITING = f"{PREFIX}:master-waiting"

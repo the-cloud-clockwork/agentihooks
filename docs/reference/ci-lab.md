@@ -1814,8 +1814,9 @@ A pull request head also carries `lane` in its envelope data: the pull request's
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
-replaces the one waiting and supersedes the one being graded, so a repository holds at most one
-waiting head of a push to `dev`. No other
+replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
+the dev head it grades, then takes the newest. A repository holds at most one waiting head of a push
+to `dev`. No other
 head carries the key, and the scheduler reads an envelope without it as before. A `closed` head
 asks for no grade: it names the lane whose work the scheduler ends, described in
 [Scheduler loop](#scheduler-loop).
@@ -2617,7 +2618,8 @@ key; the builders are pure and read no file, clock or network.
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
+   default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
+   also waits while the lab grades an earlier one. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window

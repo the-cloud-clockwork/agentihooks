@@ -8,10 +8,10 @@ the first unit, completed on the last. A grade's state is the hash at `agentihoo
 per unit, so a save writes only the fields that changed.
 
 A newer head of a lane drops the older head's pending units, carries its leased and finished jobs and cancels its
-checks; a push grade of a tree a merge group grade passed carries that grade's gates. A head or lane the control
-routes marked hotfix grades in the hotfix class, and a paused class holds its heads but the excepted ones until
-resume. A plant head grades in the pull request class on its merge base with dev, resolved at intake once its actor
-is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
+checks, but a push to dev waits until the grade of the one before it ends; a push grade of a tree a merge group grade
+passed carries that grade's gates. A head or lane the control routes marked hotfix grades in the hotfix class, and a
+paused class holds its heads but the excepted ones until resume. A plant head grades in the pull request class on its
+merge base with dev, resolved at intake once its actor is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
 commit's grades on the scheduler port, metrics on the metrics port, both from one load, and one pass every interval.
 """
 
@@ -1338,14 +1338,16 @@ class Scheduler:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
         waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
-        entry read and its request."""
+        entry read and its request. A push to dev is in neither while the lab grades an earlier one."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
-            if control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]):
+            lane, tier = held["lane"], request.tier
+            waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
+            if waits or control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if now_ms - held["since"] < quiet:
@@ -1353,6 +1355,11 @@ class Scheduler:
             else:
                 due.append((name, raw, held, request))
         return windowed, due
+
+    def _grades_another(self, request: GradeRequest, lane: str) -> bool:
+        """Whether the grade a request's lane names is live and grades another head."""
+        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}") or "")
+        return origin is not None and origin["head"] != request.head
 
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class

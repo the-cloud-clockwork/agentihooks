@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import tomlkit
 from tomlkit import TOMLDocument
@@ -158,7 +158,8 @@ def _resume(doc: TOMLDocument, changed: list[str]) -> None:
 def _merge(table: TOMLDocument | Table, wanted: dict[str, Any], prefix: str, changed: list[str]) -> None:
     for key, value in wanted.items():
         if isinstance(value, dict):
-            _merge(_table(table, key), cast(dict[str, Any], value), f"{prefix}{key}.", changed)
+            nested: dict[str, Any] = value
+            _merge(_table(table, key), nested, f"{prefix}{key}.", changed)
         elif key not in table or table[key] != value:
             table[key] = value
             changed.append(f"{prefix}{key} = {json.dumps(value)}")

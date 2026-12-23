@@ -10,6 +10,8 @@
     "tests/ci_lab/test_lab_records_nats.py::test_a_lab_on_records_starts_without_asking_for_a_redis",
     "tests/ci_lab/test_lab_records_nats.py::test_a_hub_that_cannot_create_the_bucket_names_it",
     "tests/ci_lab/test_lab_records_nats.py::test_a_hub_on_nats_creates_the_bucket_at_its_replica_count",
-    "tests/ci_lab/test_lab_records_nats.py::test_the_hub_may_sweep_the_labs_parts_and_write_none_of_its_keys"
+    "tests/ci_lab/test_lab_records_nats.py::test_the_hub_may_sweep_the_labs_parts_and_write_none_of_its_keys",
+    "tests/ci_lab/test_lab_records_nats.py::test_the_hub_asks_for_the_labs_bucket_at_the_given_replicas_and_names_the_refusal",
+    "tests/ci_lab/test_lab_records_nats.py::test_the_lab_opens_its_bus_unscoped_and_reconnecting_and_creates_nothing"
   ]
 }

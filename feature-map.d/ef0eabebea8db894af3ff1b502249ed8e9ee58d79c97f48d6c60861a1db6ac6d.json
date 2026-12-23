@@ -9,7 +9,10 @@
     "tests/test_flake_ledger.py::test_changed_worker_crash_fails_after_one_attempt",
     "tests/test_ci_changed_tests.py::test_listing_names_added_and_edited_functions",
     "tests/test_ci_changed_tests.py::test_listing_unreadable_input_keeps_all_retries",
-    "tests/test_ci_changed_tests.py::test_both_legs_list_changed_tests_before_running_them"
+    "tests/test_ci_changed_tests.py::test_both_legs_list_changed_tests_before_running_them",
+    "tests/test_ci_changed_tests.py::test_the_command_writes_and_prints_the_tests_changed_since_its_base",
+    "tests/test_ci_changed_tests.py::test_the_command_names_why_it_keeps_every_retry",
+    "tests/test_ci_changed_tests.py::test_the_command_needs_its_base_and_its_file"
   ],
   "semgrep_rule": "feature-crash-retry-reads-per-test-reruns"
 }

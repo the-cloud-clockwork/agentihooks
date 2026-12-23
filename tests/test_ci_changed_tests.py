@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import ci_changed_tests
+
 pytestmark = [pytest.mark.unit, pytest.mark.feature("changed-tests-run-without-reruns")]
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,6 +84,60 @@ def test_listing_unreadable_input_keeps_all_retries(tmp_path: Path, broken: str)
     result, names = _list(tmp_path, "unreadable-revision" if broken == "base" else base)
     assert names == []
     assert "::warning::" in result.stdout
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+def test_the_command_writes_and_prints_the_tests_changed_since_its_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[tuple[Path, str, str]] = []
+
+    def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
+        asked.append((root, base, head))
+        return ("tests/test_a.py::test_one", "tests/test_b.py::test_two")
+
+    out = tmp_path / "changed.json"
+    monkeypatch.setattr(ci_changed_tests, "branch_tests", branch_tests)
+    monkeypatch.setattr(sys, "argv", ["ci_changed_tests", "--base", "origin/dev", "--out", str(out)])
+
+    ci_changed_tests.main()
+
+    assert asked == [(Path.cwd(), "origin/dev", "HEAD")]
+    assert out.read_text() == '["tests/test_a.py::test_one", "tests/test_b.py::test_two"]\n'
+    assert capsys.readouterr().out == "tests/test_a.py::test_one\ntests/test_b.py::test_two\n"
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+def test_the_command_names_why_it_keeps_every_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
+        raise OSError("no git here")
+
+    out = tmp_path / "changed.json"
+    monkeypatch.setattr(ci_changed_tests, "branch_tests", branch_tests)
+    monkeypatch.setattr(sys, "argv", ["ci_changed_tests", "--base", "origin/dev", "--out", str(out)])
+
+    ci_changed_tests.main()
+
+    assert out.read_text() == "[]\n"
+    assert capsys.readouterr().out == "::warning::Cannot list changed tests; keeping retries: no git here\n"
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+@pytest.mark.parametrize("missing", ["--base", "--out"])
+def test_the_command_needs_its_base_and_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    given = {"--base": "origin/dev", "--out": str(tmp_path / "changed.json")}
+    given.pop(missing)
+    monkeypatch.setattr(sys, "argv", ["ci_changed_tests", *next(iter(given.items()))])
+
+    with pytest.raises(SystemExit) as exited:
+        ci_changed_tests.main()
+
+    assert exited.value.code == 2
+    assert f"the following arguments are required: {missing}\n" in capsys.readouterr().err
 
 
 @pytest.mark.feature("changed-tests-run-without-reruns")

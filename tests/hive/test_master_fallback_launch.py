@@ -81,7 +81,7 @@ def order_on_a_slot(
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
     sent: list[Any] = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: sent.append(order))
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: sent.append(order))
     return setup.launcher.send_order(request, selected, task), sent
 
 
@@ -646,7 +646,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
     sent: list[LaunchOrder] = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: sent.append(order))
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: sent.append(order))
     setup.launcher.send_order(request, selected, task)
     assert [(order.slot, order.route_kind, order.hive) for order in sent] == [("account", "subscription", "remote")]
 
@@ -1157,7 +1157,7 @@ def test_master_browser_wait_fits_the_launch_order_lifetime(setup, monkeypatch):
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     selected = setup.launcher.select(setup.config, "master", task)
     captured = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: captured.append(order))
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: captured.append(order))
     setup.launcher.send_order(request, selected, task)
     order = captured[0]
     assert order.expires_at - lease.now_ms(setup.store) >= chain.BUDGET.order_ttl_ms - 1000
@@ -1230,7 +1230,7 @@ def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription
         return reselect(request, accounts)
 
     monkeypatch.setattr(setup.launcher, "_reselect", bounded)
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: "pending")
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: "pending")
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     assert setup.launcher.spawn(request) == "pending"
     assert tries == [frozenset({"claude:native"})]

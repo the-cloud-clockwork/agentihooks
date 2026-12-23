@@ -124,7 +124,7 @@
   "tests/ci_lab/test_scheduler_posts.py::test_a_live_grade_advances_the_check_runs_it_created_in_place_within_one_process",
   "tests/ci_lab/test_scheduler_posts.py::test_a_refused_failed_check_of_a_head_that_cannot_expand_is_recorded_and_the_pass_goes_on[post-refused]",
   "tests/ci_lab/test_scheduler_posts.py::test_a_refused_post_holds_only_its_own_repository_and_another_repository_keeps_posting",
-  "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_supersedes_the_dev_grade_before_it",
+  "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_goes_next",
   "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_live_grade_saved_with_every_slot_final_and_every_check_posted_closes_on_the_next_pass",
   "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_after_a_grade_s_first_unit_was_collected_leaves_it_unread_while_its_other_unit_waits",
   "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it",

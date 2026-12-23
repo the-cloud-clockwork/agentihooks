@@ -8,13 +8,12 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts import ci_dev_reuse
 from scripts import ci_requeue_reuse as requeue
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-SELECT_OUTPUTS = {"key", "queued", "base", "source", "scope", "legs", "count", "sonar"}
+SELECT_OUTPUTS = {"key", "queued", "base", "scope", "legs", "count", "sonar"}
 
 
 def _record(**overrides: Any) -> dict[str, Any]:
@@ -368,7 +367,7 @@ def _authenticated_queue_offer(tmp_path: Path) -> tuple[dict[str, Any], dict[str
 def test_authenticated_cross_base_queue_offer_is_confirmed_and_adopted_with_provenance(tmp_path: Path) -> None:
     current, source, folder = _authenticated_queue_offer(tmp_path)
     run = {**_workflow_run(50), "run_attempt": 1}
-    assert ci_dev_reuse._record(tmp_path, run) == source
+    assert requeue._record(tmp_path, run) == source
     selection = requeue.choose(tmp_path, current, 100)
     assert selection["run"] == 50
     assert selection["legs"] == [1, 2]
@@ -427,7 +426,7 @@ def test_choose_picks_a_cancelled_earlier_run_with_matching_inputs(
         assert evidence == tmp_path
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
     assert result["legs"] == [1, 2]
@@ -445,7 +444,7 @@ def test_choose_skips_runs_at_or_above_its_own_id(tmp_path: Path, monkeypatch: p
         assert evidence == tmp_path
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
 
@@ -461,7 +460,7 @@ def test_choose_prefers_the_newest_matching_run(tmp_path: Path, monkeypatch: pyt
         assert evidence == tmp_path
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
 
@@ -481,7 +480,7 @@ def test_choose_skips_a_run_whose_record_is_unusable_and_keeps_looking(
             raise ValueError("dependency day changed")
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 40
     assert "No requeue reuse from run 60: dependency day changed" in capsys.readouterr().out
@@ -497,7 +496,7 @@ def test_choose_returns_empty_when_nothing_qualifies(tmp_path: Path, monkeypatch
         assert evidence == tmp_path
         return _record(tree="different")
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     assert requeue.choose(tmp_path, current, 100) == {}
 
 
@@ -528,7 +527,7 @@ def test_choose_skips_a_run_whose_archive_is_missing_or_torn(
         assert evidence == tmp_path
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     assert requeue.choose(tmp_path, current, 100)["run"] == 40
     (tmp_path / "40" / archive).unlink()
     assert requeue.choose(tmp_path, current, 100) == {}
@@ -571,7 +570,7 @@ def test_main_select_writes_the_chosen_run_and_extracts_its_dev_durations(
         assert evidence_path == evidence
         return current
 
-    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
+    monkeypatch.setattr(requeue, "_record", fake_record)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
     assert requeue.main(["select", str(evidence), str(record_file), "100", str(out)]) == 0
     selection = json.loads((out / "requeue.json").read_text())
@@ -721,4 +720,4 @@ def test_run_tests_also_waits_on_leg_adoption() -> None:
 def test_every_merge_group_leg_still_runs_tests_when_split_publishes_no_restored_legs() -> None:
     steps = _workflow_jobs()["unit"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run tests")
-    assert step["if"].startswith("needs.split.outputs.source == ''")
+    assert step["if"] == "steps.requeued.outputs.complete != 'true'"

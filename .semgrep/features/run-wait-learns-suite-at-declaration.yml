@@ -1,0 +1,22 @@
+rules:
+  - id: run-wait-learns-suite-at-declaration
+    languages: [python]
+    severity: ERROR
+    message: Learn the check suite of the run before a new checks wait is stored, or the event of its completed suite matches no wait until a timed pass has read the run.
+    patterns:
+      - pattern: idle.declare_wait(..., on=$HELD)
+      - pattern-inside: |
+          def cmd_wait(...):
+              ...
+      - pattern-not-inside: |
+          def cmd_wait(...):
+              ...
+              if <... $HELD is not None ...>:
+                  ...
+                  if <... $RUNS.RUN_URL.fullmatch(...) ...>:
+                      $RUNS.learn_suite($HELD)
+              ...
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - '*.test.py'
