@@ -16,11 +16,11 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, naming, operator_grace, reaper, seat_spawn
+from scripts.swarm import commands, default_models, effort_range, lease, naming, operator_grace, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
-from scripts.swarm_v2 import front_door, masters
+from scripts.swarm_v2 import front_door, masters, revive_requests
 
 ENDED = "stopping"
 SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
@@ -69,6 +69,10 @@ REVIVE_EMPTY = "master seat {master} needed no respawn"
 NO_WAKE = "could not wake slave {slave} for its down master seat {master}: {error}"
 NO_MASTER_ALERT = "the ledger did not take the master down alert for seat {master}: {error}"
 REVIVE_NOT_RUN = "master seat {master} was not revived: the tick lock is held or the swarm is stopping"
+REVIVE_HANDED = (
+    "master seat {master} revive handed to the controller on {host}, which leads this swarm and respawns the seat in "
+    "its next pass"
+)
 REVIVE_REFUSED = "only the slave paired with a master seat or the operator revives that master"
 MASTER_LOST = (
     "Master seat {master} of swarm {slug} is still down after {attempts} respawns in the last hour; last attempt: "
@@ -378,6 +382,7 @@ def run(
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     live_masters = operator_grace.seats(store, slug, live_names, now_ms) | live_masters
     actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
+    actions += _serve_requests(slug, store, runtime, doc, now_ms, live_masters)
     actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
     live_bares = {address.partition("@")[0] for address in live_masters}
@@ -569,17 +574,36 @@ def _wake(slug: str, store: RedisStore, address: str, now_ms: int) -> str:
     return WOKEN.format(master=address, slave=slave)
 
 
+def _serve_requests(
+    slug: str, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, live_masters: dict[str, str]
+) -> list[str]:
+    """Revive each master seat whose revive another host handed over, with no grace; a seat a live master holds is
+    left alone and spends no respawn."""
+    actions: list[str] = []
+    for address in revive_requests.take(store, slug, now_ms):
+        if live_masters.get(address) in runtime.live_names():
+            actions.append(REVIVE_EMPTY.format(master=address))
+        else:
+            actions += _revive_in_pass(slug, store, runtime, doc, now_ms, address)
+    return actions
+
+
+def _revive_in_pass(
+    slug: str, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, address: str
+) -> list[str]:
+    """Revive a master seat inside the running tick pass, which already holds the tick lock."""
+    from scripts.tick.steps import masters as master_steps
+
+    bare = address.partition("@")[0]
+    return revive(store, slug, bare, now_ms, lambda: master_steps.respawn_seat(slug, store, runtime, bare, now_ms, doc))
+
+
 def _fallback(
     slug: str, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, ledger: Any, address: str
 ) -> list[str]:
     """Revive a down master seat for its slave once the grace after the wake item has passed, then alert on a spent
     budget and end the revive window once the alert stands past it."""
-    from scripts.tick.steps import masters as master_steps
-
-    bare = address.partition("@")[0]
-    actions = revive(
-        store, slug, bare, now_ms, lambda: master_steps.respawn_seat(slug, store, runtime, bare, now_ms, doc)
-    )
+    actions = _revive_in_pass(slug, store, runtime, doc, now_ms, address)
     actions += _alert_master(slug, store, ledger, address, now_ms)
     record = down_records(store, slug)[address]
     if record["alerted"] and now_ms - record["since_ms"] >= REVIVE_WINDOW_MS:
@@ -663,11 +687,29 @@ def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -
     return paired
 
 
+def _hand_over(store: RedisStore, slug: str, master_bare: str, host: str, now_ms: int) -> str:
+    """Hand the revive of a master seat to the controller on host, unless the swarm is stopping or the respawn budget
+    is spent, and say which."""
+    from scripts.swarm.health import night_watch
+
+    address = seat_address(slug, master_bare)
+    if store.config(slug).state in (ENDED, "stopped"):
+        return REVIVE_NOT_RUN.format(master=address)
+    recent = night_watch.recent_respawns(night_watch.read(store, slug), master_bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    if wait := night_watch.next_respawn_ms(recent, now_ms):
+        return REVIVE_WAITS.format(master=address, at=clock(wait))
+    revive_requests.ask(store, slug, address, now_ms)
+    return REVIVE_HANDED.format(master=address, host=host)
+
+
 def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, now_ms: int, runtime: Any) -> list[str]:
-    """Revive the master seat the caller may revive, under the tick lock, and return what happened."""
+    """Revive the master seat the caller may revive, under the tick lock, or hand it to the host that leads the swarm,
+    and return what happened."""
     from scripts.tick.steps import masters as master_steps
 
     target = revive_target(store, slug, caller, seat)
+    if host := lease.led_elsewhere(store, slug, commands.hive_id()):
+        return [_hand_over(store, slug, target, host, now_ms)]
     return master_steps.revive_master(slug, store, runtime, now_ms, target) or [
         REVIVE_NOT_RUN.format(master=seat_address(slug, target))
     ]

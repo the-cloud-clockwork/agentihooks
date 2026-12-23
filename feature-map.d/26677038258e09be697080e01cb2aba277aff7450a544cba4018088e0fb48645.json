@@ -11,6 +11,12 @@
     "tests/swarm/test_master_revive_elsewhere.py::test_a_spent_budget_is_named_and_hands_nothing_over",
     "tests/swarm/test_master_revive_elsewhere.py::test_a_stopping_swarm_hands_nothing_over",
     "tests/swarm/test_master_revive_elsewhere.py::test_a_caller_that_may_not_revive_hands_nothing_over",
-    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_for_a_seat_a_live_master_holds_spends_no_respawn"
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_for_a_seat_a_live_master_holds_spends_no_respawn",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_ends_one_wait_between_passes",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_in_a_swarm_the_pass_did_not_tick_ends_no_wait",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_store_that_cannot_answer_leaves_the_wait_running",
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_pass_loop_starts_the_next_pass_on_a_request",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_request_older_than_the_revive_window_is_dropped",
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed"
   ]
 }

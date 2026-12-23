@@ -98,6 +98,16 @@ def acquire(store: RedisStore, slug: str, owner: str) -> Lease | None:
     return document.write(store, slug, take)
 
 
+def led_elsewhere(store: RedisStore, slug: str, owner: str) -> str:
+    """The other host that keeps owner from the controller lease, '' when owner may take it. Reads only."""
+    client: Any = store.redis
+    host: str | None = client.get(store.key(slug, "controller-host"))
+    if host:
+        return host if host != owner else ""
+    held = current(store, slug)
+    return held.owner if held and held.owner not in (owner, socket.gethostname()) else ""
+
+
 def _stale(live: Lease | None, held: Lease | int) -> bool:
     if isinstance(held, Lease):
         return live is None or (live.owner, live.epoch) != (held.owner, held.epoch)
