@@ -197,9 +197,12 @@ def test_plain_install_registers_a_fixed_port_boot_service(
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
     monkeypatch.setattr(html_service.subprocess, "run", run)
-    result = html_service.install(sys.executable, str(repository), home=tmp_path)
+    working_root = repository / "with spaces% literal"
+    working_root.mkdir()
+    result = html_service.install(sys.executable, str(working_root), home=tmp_path)
     unit = tmp_path / ".config/systemd/user/agentihooks-html-pages.service"
     text = unit.read_text()
+    assert f"\nWorkingDirectory={repository}/with spaces%% literal\n" in text
     assert "WantedBy=default.target" in text
     assert "Restart=on-failure" in text
     assert "scripts.lifecycle.html_server" in text

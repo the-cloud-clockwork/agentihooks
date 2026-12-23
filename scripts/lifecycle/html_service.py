@@ -21,7 +21,7 @@ def install(python: str, root: str, *, home: Path | None = None) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     text = (
         "[Unit]\nDescription=AgentiHooks permanent HTML pages\n\n[Service]\nType=simple\n"
-        f"WorkingDirectory={_quoted(root)}\nExecStart={_quoted(python)} -m scripts.lifecycle.html_server --port {html_pages.PORT}\n"
+        f"WorkingDirectory={root.replace('%', '%%')}\nExecStart={_quoted(python)} -m scripts.lifecycle.html_server --port {html_pages.PORT}\n"
         f"Environment={_quoted('AGENTIHOOKS_HTML_HOME=' + str(html_pages.root()))}\n"
         "Restart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
     )
