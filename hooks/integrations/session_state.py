@@ -47,21 +47,11 @@ except ImportError:
 SESSION_MAP_FILE = AGENTIHOOKS_HOME / "conversation_map.json"
 
 
-def _get_redis_convmap_key(session_id: str) -> str:
-    """Build Redis key for conversation map entry."""
-    from hooks._redis import redis_key
-
-    return redis_key("convmap", session_id)
-
-
 def get_session_map() -> Dict[str, Any]:
     """Read the entire session map.
 
     Returns:
         Dict of all sessions keyed by session_id, or empty dict if file doesn't exist.
-
-    Note: When Redis is active, this only returns file-based sessions.
-    Individual session lookups via get_session() check Redis first.
     """
     if not SESSION_MAP_FILE.exists():
         return {}
@@ -76,32 +66,12 @@ def get_session_map() -> Dict[str, Any]:
 def get_session(session_id: str) -> Optional[Dict[str, Any]]:
     """Get data for a specific session.
 
-    Tries Redis first, falls back to file-based storage. A Redis error falls back
-    silently, because hooks must never crash the parent process.
-
     Args:
         session_id: The session UUID
 
     Returns:
         Session data dict or None if not found
     """
-    try:
-        from hooks._redis import get_redis
-
-        r = get_redis()
-        if r is not None:
-            raw = r.hgetall(_get_redis_convmap_key(session_id))
-            if raw:
-                result = {}
-                for k, v in raw.items():
-                    try:
-                        result[k] = json.loads(v)
-                    except (json.JSONDecodeError, TypeError):
-                        result[k] = v
-                return result
-    except Exception:  # NOSONAR
-        pass
-
     mappings = get_session_map()
     return mappings.get(session_id)
 
@@ -109,9 +79,7 @@ def get_session(session_id: str) -> Optional[Dict[str, Any]]:
 def enrich_session(session_id: str, data: Dict[str, Any]) -> bool:
     """Atomically merge data into a session entry.
 
-    Tries Redis first (atomic HSET per-field merge), falls back to
-    temp file + rename for the file backend. A Redis error falls back
-    silently, because hooks must never crash the parent process.
+    The map is written to a temporary file that is then renamed over the old one.
 
     Args:
         session_id: The session UUID
@@ -120,23 +88,6 @@ def enrich_session(session_id: str, data: Dict[str, Any]) -> bool:
     Returns:
         True if write succeeded, False otherwise
     """
-    try:
-        from hooks._redis import SESSION_TTL, get_redis
-
-        r = get_redis()
-        if r is not None:
-            key = _get_redis_convmap_key(session_id)
-            hash_data = {k: json.dumps(v, default=str) if not isinstance(v, str) else v for k, v in data.items()}
-            r.hset(key, mapping=hash_data)
-            r.expire(key, SESSION_TTL)
-            log(
-                "Enriched session (Redis)",
-                {"session_id": session_id, "keys_added": list(data.keys())},
-            )
-            return True
-    except Exception:  # NOSONAR
-        pass
-
     try:
         mappings = get_session_map()
 
@@ -174,9 +125,7 @@ def enrich_session(session_id: str, data: Dict[str, Any]) -> bool:
 def delete_session(session_id: str) -> bool:
     """Remove a session entry from the map.
 
-    Tries Redis first, falls back to file-based storage. A Redis error falls back
-    silently, because hooks must never crash the parent process. A session
-    already absent from the file counts as deleted.
+    A session already absent from the file counts as deleted.
 
     Args:
         session_id: The session UUID to remove
@@ -184,18 +133,6 @@ def delete_session(session_id: str) -> bool:
     Returns:
         True if deletion succeeded, False otherwise
     """
-    try:
-        from hooks._redis import get_redis
-
-        r = get_redis()
-        if r is not None:
-            key = _get_redis_convmap_key(session_id)
-            r.delete(key)
-            log("Deleted session (Redis)", {"session_id": session_id})
-            return True
-    except Exception:  # NOSONAR
-        pass
-
     try:
         mappings = get_session_map()
 

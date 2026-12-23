@@ -1,17 +1,8 @@
-"""Shared Redis helper for hook subprocesses.
+"""The client at REDIS_URL and the key names that carry this installation.
 
-Hooks run as separate processes invoked by Claude Code, so they cannot share
-the agenticore singleton.  This lightweight module provides a standalone
-Redis connection by reading environment variables directly. The TTL defaults
-match the agenticore settings defaults.
-
-Usage::
-
-    from hooks._redis import get_redis, redis_key, POSITION_TTL, SESSION_TTL
-
-    r = get_redis()
-    if r is not None:
-        r.setex(redis_key("pos:transcript", session_id), POSITION_TTL, position)
+No hook takes the client: hooks keep their state in files (hooks.state_file). scripts.swarm.store.shared_client takes it
+while the swarm's records are switched off, the status check shows whether it answers, and the scheduler names its
+entries with redis_key.
 """
 
 import os
@@ -19,8 +10,6 @@ import os
 _redis_client = None
 _redis_checked = False
 
-SESSION_TTL: int = int(os.getenv("REDIS_SESSION_TTL", "86400"))  # 24h
-POSITION_TTL: int = int(os.getenv("REDIS_POSITION_TTL", "3600"))  # 1h
 _KEY_PREFIX: str = os.getenv("REDIS_KEY_PREFIX", "agenticore")
 _installations: dict[str, str] = {}
 

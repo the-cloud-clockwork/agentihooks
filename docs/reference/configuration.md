@@ -91,17 +91,15 @@ load time. See [MCP Transport](../hooks/mcp-transport.md) for the full setup.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MEMORY_AUTO_SAVE` | `true` | Auto-save session digest to memory store on `Stop` event. |
-| `REDIS_URL` | -- | Redis connection string. Format: `redis://:PASSWORD@host:port/db`. Used by token monitor (burn rate), file read cache (dedup), and warning edge-triggers. All features degrade gracefully when Redis is unavailable. Uses DB0 on the shared Redis instance (same as agenticore). Leave unset to keep the state on this host: the retry breaker, the token monitor and the context audit in files under `hook-state` in the agentihooks home, memories in JSONL, the file read cache in process memory. |
-| `REDIS_SESSION_TTL` | `86400` | Session TTL in seconds (24 hours). |
-| `REDIS_POSITION_TTL` | `3600` | Position TTL in seconds (1 hour). |
-| `REDIS_KEY_PREFIX` | `agenticore` | Redis key prefix for all stored keys. |
-| `REDIS_SOCKET_TIMEOUT` | `5.0` | Hook runtime Redis socket timeout in seconds. The hive endpoint does not read it. |
+| `REDIS_URL` | -- | Redis address, read by swarm readers only while the swarm's records are switched off. Hooks do not read it: they keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
+| `REDIS_KEY_PREFIX` | `agenticore` | Prefix of the scheduler's keys and of the event relay's streams. |
+| `REDIS_SOCKET_TIMEOUT` | `5.0` | Socket timeout in seconds of the client at `REDIS_URL`. The hive endpoint does not read it. |
 
 ---
 
 ## Token Control
 
-Controls the Token Control Layer, which reduces context window consumption in agentic sessions. All features are individually disableable. Requires Redis for burn-rate tracking and edge-trigger warnings; degrades gracefully without it.
+Controls the Token Control Layer, which reduces context window consumption in agentic sessions. All features are individually disableable.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -109,15 +107,14 @@ Controls the Token Control Layer, which reduces context window consumption in ag
 | `TOKEN_MONITOR_ENABLED` | `true` | Enable the `statusLine` script (`hooks/statusline.py`) context window monitor. Outputs a 3-line status bar (line 1: fill %, model, cost; line 2: token counts, burn rate, cache ratio, git branch; line 3: active agentihooks profile, settings-profile, channels subscription list from `AGENTIHOOKS_BASE_CHANNELS`) plus a conditional 4th line for threshold warnings or native rate limits. `used_pct` is recomputed from `total_input_tokens / context_window_size * 100` to avoid stale payload values. |
 | `TOKEN_WARN_PCT` | `60` | Fill percentage at which a warning banner is injected into Claude's context. Edge-triggered: fires only once per session per threshold level. |
 | `TOKEN_CRITICAL_PCT` | `80` | Fill percentage at which a critical banner is injected. |
-| `TOKEN_REDIS_TTL` | `3600` | TTL (seconds) for Redis keys storing token metrics and warning state. |
+| `TOKEN_REDIS_TTL` | `3600` | Seconds the files with token metrics, the warning level and the context audit are kept after the last write. |
 | `BASH_FILTER_ENABLED` | `true` | Truncate verbose bash command output before it enters the context window. |
 | `BASH_FILTER_MAX_LINES` | `50` | Line limit for docker/kubectl output (keeps last N lines). |
 | `BASH_FILTER_MAX_CHARS` | `5000` | Character cap for install/build output. Other output (cat, git diff, grep) is never trimmed. |
 | `BASH_FILTER_TEST_MAX_FAILURES` | `10` | Maximum FAILED blocks to retain from test runner output. |
 | `BASH_FILTER_GIT_MAX_COMMITS` | `20` | Maximum commits to retain from `git log` output. |
 | `FILE_READ_CACHE_ENABLED` | `true` | Block redundant re-reads of unmodified files within a session. Files modified since last read are always allowed through (mtime guard). |
-| `FILE_READ_CACHE_BACKEND` | `redis` | Cache backend. `redis` uses the configured `REDIS_URL`; any other value forces the in-process memory fallback. |
-| `FILE_READ_CACHE_TTL` | `21600` | TTL (seconds) for Redis cache keys (6 hours). |
+| `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads of a session are kept after the last one (6 hours). A compaction clears them. |
 | `MCP_HYGIENE_ENABLED` | `true` | Inject an MCP server usage reminder at `SessionStart` prompting Claude to disable unused servers via `/mcp`. |
 | `CONTEXT_AUDIT_ENABLED` | `true` | Track cumulative byte output per tool type across the session. Emits an audit report on Stop when fill exceeds `CONTEXT_AUDIT_THRESHOLD_PCT`. |
 | `CONTEXT_AUDIT_THRESHOLD_PCT` | `70` | Context fill % threshold for emitting the audit report on Stop. |

@@ -114,15 +114,14 @@ Blocks Claude from re-reading files it already has in context -- the single bigg
 3. **Modified?** Read goes through, mtime is updated
 4. **Unchanged?** Read is blocked with a message: *"File already read this session and unchanged on disk"*
 
-The cache uses Redis when available (persists across hook invocations) with an in-memory fallback.
+The cache is a file, so it persists across hook invocations. A compaction clears it.
 
 **Config:**
 
 | Variable | Default | What it controls |
 |----------|---------|-----------------|
 | `FILE_READ_CACHE_ENABLED` | `true` | Master switch |
-| `FILE_READ_CACHE_BACKEND` | `redis` | `redis` or `memory` |
-| `FILE_READ_CACHE_TTL` | `21600` | Redis key TTL (6 hours) |
+| `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads are kept after the last one (6 hours) |
 
 ---
 

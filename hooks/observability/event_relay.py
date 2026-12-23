@@ -1,38 +1,33 @@
 #!/usr/bin/env python3
-"""Event relay hook — publishes Claude transcript events to a Redis Stream.
+"""Event relay hook: sends a Claude transcript's events to a stream of the swarm's store.
 
-Self-contained: stdlib + redis package only. No agentihooks/agenticore imports.
-Designed to run as a Claude Code hook script via stdin event JSON.
-
-Wired in ~/.claude/settings.json on PostToolUse, Stop, Notification:
+A Claude Code hook script that reads its event JSON from stdin, wired on PostToolUse, Stop and Notification:
   python3 /shared/agentihooks/hooks/observability/event_relay.py
 
-Reads the latest assistant turn from the transcript JSONL file and XADDs each
-content block (thinking, tool_use, tool_result, text) to:
+Each content block (thinking, tool_use, tool_result, text) of the latest turn is added to
   agenticore:events:{AGENTICORE_CORRELATION_ID}
+through scripts.swarm.store.shared_client, which is NATS where the records are on. Where nothing is configured the
+events are dropped. A position kept in a file prevents a second emission across the hook runs of a session.
 
-A position cursor at agenticore:{installation_id}:pos:eventrelay:{session_id} (or file fallback)
-prevents duplicate emission across hook firings within a session.
+On Stop, emits a final {event_type: "done"} sentinel. The stream ends an hour after its last event.
 
-On Stop, emits a final {event_type: "done"} sentinel and EXPIREs the stream
-key in 1h so the SSE consumer (agenticore) terminates its tail loop.
-
-Exit code is always 0 — must never crash the Claude session.
+Exit code is always 0: it must never crash the Claude session.
 """
 
 import json
 import os
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+
+_src_root = str(Path(__file__).resolve().parents[2])
+if _src_root not in sys.path:
+    sys.path.insert(0, _src_root)
 
 STREAM_KEY_PREFIX = os.environ.get("REDIS_KEY_PREFIX", "agenticore")
 STREAM_MAXLEN = 2000
 STREAM_TTL_SEC = 3600
-POSITION_TTL_SEC = 3600
-
-INSTALLATION_ID = re.compile(r"inst-[0-9a-f]{32}")
 
 EVENT_TYPES = {"thinking", "tool_use", "tool_result", "assistant_text", "done"}
 
@@ -49,48 +44,21 @@ def _home() -> Path:
     return Path(os.environ.get("AGENTIHOOKS_HOME", os.path.expanduser("~/.agentihooks")))
 
 
-def _installation_id() -> str:
-    try:
-        value = json.loads((_home() / "installation.json").read_text())["installation_id"]
-        return value if INSTALLATION_ID.fullmatch(value) else ""
-    except (OSError, ValueError, KeyError, TypeError):
-        return ""
-
-
-def _position_key(session_id: str) -> str:
-    scope = _installation_id()
-    middle = f"{scope}:" if scope else ""
-    return f"{STREAM_KEY_PREFIX}:{middle}pos:eventrelay:{session_id}"
-
-
 def _position_file(session_id: str) -> Path:
     return _home() / "event_relay_positions" / f"{session_id}.pos"
 
 
-def _get_redis():
-    """Lazy redis client. Returns None if redis-py absent or REDIS_URL unset."""
-    url = os.environ.get("REDIS_URL", "")
-    if not url:
-        return None
+def _store() -> Any:
+    """The swarm store's client, or None where nothing is configured or nothing answers."""
     try:
-        import redis
+        from scripts.swarm.store import shared_client
 
-        client = redis.from_url(url, decode_responses=True, socket_timeout=2.0)
-        client.ping()
-        return client
+        return shared_client()
     except Exception:
         return None
 
 
 def _load_position(session_id: str) -> int:
-    r = _get_redis()
-    if r is not None:
-        try:
-            v = r.get(_position_key(session_id))
-            if v is not None:
-                return int(v)
-        except Exception:
-            pass
     f = _position_file(session_id)
     if f.exists():
         try:
@@ -101,13 +69,6 @@ def _load_position(session_id: str) -> int:
 
 
 def _save_position(session_id: str, pos: int) -> None:
-    r = _get_redis()
-    if r is not None:
-        try:
-            r.setex(_position_key(session_id), POSITION_TTL_SEC, str(pos))
-            return
-        except Exception:
-            pass
     f = _position_file(session_id)
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -240,9 +201,11 @@ def read_new_transcript_events(
 
 
 def publish_events(correlation_id: str, session_id: str, events: list[dict]) -> int:
-    """XADD events to the per-correlation stream. Returns count published."""
-    r = _get_redis()
-    if r is None or not events:
+    """Add events to the stream of the correlation id. Returns count published."""
+    if not events:
+        return 0
+    r = _store()
+    if r is None:
         return 0
     key = _stream_key(correlation_id)
     count = 0
@@ -273,7 +236,7 @@ def publish_events(correlation_id: str, session_id: str, events: list[dict]) -> 
 
 def publish_done(correlation_id: str, session_id: str) -> None:
     """Emit a done sentinel + set TTL. Tells the SSE tailer to stop."""
-    r = _get_redis()
+    r = _store()
     if r is None:
         return
     key = _stream_key(correlation_id)
@@ -412,6 +375,9 @@ def main() -> None:
     transcript_path = event.get("transcript_path", "")
 
     try:
+        from scripts.swarm import hook_process
+
+        hook_process.active = True
         all_events: list[dict] = []
         if hook_name == "PostToolUse":
             all_events.extend(events_from_post_tool_use(event))

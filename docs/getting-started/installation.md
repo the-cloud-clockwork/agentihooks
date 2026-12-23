@@ -305,9 +305,6 @@ The agent should list tools from agentihooks (e.g., `channel_list`, `brain_statu
 On first install, `~/.agentihooks/.env` is seeded from `.env.example`. Edit it to configure integrations. Minimum recommended settings:
 
 ```bash
-# Redis -- enables burn rate tracking, file read cache, warning edge-triggers
-REDIS_URL=redis://:PASSWORD@host:port/0
-
 # Token control
 TOKEN_CONTROL_ENABLED=true
 TOKEN_WARN_PCT=60

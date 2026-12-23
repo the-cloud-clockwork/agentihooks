@@ -512,26 +512,10 @@ def check_quota() -> dict[str, Any]:
 def check_session(session_id: str) -> dict[str, Any]:
     result: dict[str, Any] = {"id": session_id, "ok": False}
     try:
-        from hooks._redis import get_redis, redis_key
+        from hooks.observability.context_audit import get_audit_summary
+        from hooks.observability.token_monitor import kept_metrics, warned_level
 
-        r = get_redis()
-        if r is None:
-            result["error"] = "Redis unavailable"
-            # Try in-memory fallback for context audit
-            try:
-                from hooks.observability.context_audit import get_audit_summary
-
-                audit = get_audit_summary(session_id)
-                if audit:
-                    result["tool_audit"] = audit
-                    result["ok"] = True
-            except Exception:
-                pass
-            return result
-
-        # Token metrics
-        token_key = redis_key("tokens", session_id)
-        metrics = r.hgetall(token_key)
+        metrics = kept_metrics(session_id)
         if metrics:
             result["fill_pct"] = float(metrics.get("fill_pct", 0))
             result["burn_rate"] = int(float(metrics.get("burn_rate", 0)))
@@ -539,19 +523,12 @@ def check_session(session_id: str) -> dict[str, Any]:
             result["remaining"] = int(float(metrics.get("remaining", 0)))
             result["ok"] = True
 
-        # Context audit
-        try:
-            from hooks.observability.context_audit import get_audit_summary
+        audit = get_audit_summary(session_id)
+        if audit:
+            result["tool_audit"] = audit
+            result["ok"] = True
 
-            audit = get_audit_summary(session_id)
-            if audit:
-                result["tool_audit"] = audit
-        except Exception:
-            pass
-
-        # Warn state
-        warn_key = redis_key("token_warn", session_id)
-        warn_level = r.hget(warn_key, "level")
+        warn_level = warned_level(session_id)
         if warn_level:
             result["warn_level"] = warn_level
 

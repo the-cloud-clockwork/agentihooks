@@ -2,7 +2,7 @@
 """Memory MCP Server.
 
 Provides persistent cross-session memory for agents via MCP tools.
-Memories are stored in Redis (no TTL) with JSONL file fallback.
+Memories are stored in a JSONL file under the agentihooks home.
 
 Usage:
     python -m hooks.memory.server

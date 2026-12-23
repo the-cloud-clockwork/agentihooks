@@ -64,7 +64,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 
 1. Parses the transcript to extract metrics (`num_turns`, `duration_ms`)
 2. Logs all transcript entries to the hooks log
-3. If `FILE_READ_CACHE_ENABLED=true`: clears the file read cache for this session from Redis
+3. If `FILE_READ_CACHE_ENABLED=true`: clears the file read cache of this session and of its sub agents
 4. If `BROADCAST_ENABLED=true`: deregisters session from active-sessions.json
 5. Cleans up the `/tmp/<session_id>/` directory
 
@@ -146,7 +146,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 0. **[Conditions](conditions.md)** -- runs every `post-*` condition matching the tool; on Claude Code their output replacement and block ride the event's single JSON envelope
 1. Logs the transcript entry
 2. If `BASH_FILTER_ENABLED=true` and `tool_name == "Bash"`: detects verbose output categories (docker logs, kubectl, git log, test runners, build tools) and truncates to configured limits before it accumulates in the context window. Filtered output is re-emitted via `additionalContext` so Claude still sees the relevant portion
-3. If `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: records the file path, the lines delivered and its current mtime in the session cache (Redis or memory) so future re-reads can be detected. The record lands under the same reader scope the PreToolUse check reads: `session_id` in the main session, `session_id/agent_id` inside a subagent
+3. If `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: records the file path, the lines delivered and its current mtime in the session's cache file so future re-reads can be detected. The record lands under the same reader scope the PreToolUse check reads: `session_id` in the main session, `session_id/agent_id` inside a subagent
 4. If `tool_error` is non-empty: records the error pattern to the tool memory file (`~/.agenticore_tool_memory.ndjson`) for future injection
 5. On targets without PreToolUse context injection, emits any enforcement due for the completed tool call
 6. On Codex, emits and claims newly discovered broadcasts and enforcements that could not be injected before the tool call
@@ -242,9 +242,9 @@ CONTEXT 61% -- consider /compact soon
 
 **Key implementation detail:** `used_pct` is recomputed from `total_input_tokens / context_window_size * 100` rather than using the payload's `used_percentage` field, which can carry stale values from the previous session's final state.
 
-**Threshold warnings** are **edge-triggered**: each level fires at most once per session (tracked in Redis at `agenticore:token_warn:{session_id}`). A host with no Redis keeps the level in a file.
+**Threshold warnings** are **edge-triggered**: each level fires at most once per session (a file under `hook-state` keeps the level).
 
-**Burn rate** is computed as the delta in `total_input_tokens` vs the previous turn's value stored in Redis at `agenticore:tokens:{session_id}`. A host with no Redis keeps it in a file.
+**Burn rate** is computed as the delta in `total_input_tokens` vs the previous turn's value, kept in a file under `hook-state`.
 
 Configure via [`TOKEN_CONTROL_ENABLED`, `TOKEN_MONITOR_ENABLED`, `TOKEN_WARN_PCT`, `TOKEN_CRITICAL_PCT`](../reference/configuration/#token-control).
 
@@ -308,22 +308,22 @@ sequenceDiagram
     participant PreToolUse
     participant PostToolUse
     participant SessionEnd
-    participant Redis
+    participant Files as hook-state files
 
     SessionStart->>Agent: MCP hygiene reminder
     loop Each turn
-        StatusLine->>Redis: read prev used tokens
+        StatusLine->>Files: read prev used tokens
         StatusLine->>Agent: emit 2-line status bar (fill%, burn rate, cost, git)
         StatusLine->>Agent: inject warning line (first threshold crossing only)
         Agent->>PreToolUse: about to Read file.py
-        PreToolUse->>Redis: was file.py read + unmodified?
-        Redis-->>PreToolUse: yes -> BlockAction (exit 2 via stderr)
+        PreToolUse->>Files: was file.py read + unmodified?
+        Files-->>PreToolUse: yes -> BlockAction (exit 2 via stderr)
         PreToolUse-->>Agent: "already in context, use it"
         Agent->>PostToolUse: Bash docker logs ... output
         PostToolUse->>Agent: re-emit truncated output via additionalContext
-        PostToolUse->>Redis: mark file.py as read (mtime stored)
+        PostToolUse->>Files: mark file.py as read (mtime stored)
     end
-    SessionEnd->>Redis: delete file_cache + file_mtime keys
+    SessionEnd->>Files: delete the session's reads
 ```
 
 Configure via the [Token Control](../reference/configuration/#token-control) environment variables.

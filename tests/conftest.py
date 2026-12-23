@@ -354,7 +354,6 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("REDIS_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
     for _prefixed in (
         "hooks._redis._KEY_PREFIX",
-        "hooks.memory.store._KEY_PREFIX",
         "hooks.observability.event_relay.STREAM_KEY_PREFIX",
     ):
         monkeypatch.setattr(_prefixed, swarm_v2_isolation.RUN_PREFIX)

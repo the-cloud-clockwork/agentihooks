@@ -9,7 +9,6 @@ from targets.codex_target import codex_home
 
 from hooks import _redis
 from hooks.config import _agentibrain_home
-from hooks.memory import store as memory_store
 from hooks.observability import event_relay
 from scripts.claude_config import claude_home
 from scripts.herdr_setup import config_path as herdr_config_path
@@ -108,7 +107,7 @@ def test_a_the_suite_write_guard_protects_the_run_live_roots():
 def test_a_hook_redis_keys_carry_the_run_test_prefix():
     prefix = swarm_v2_isolation.RUN_PREFIX
     assert prefix == f"agentihooks-test-{swarm_v2_isolation.RUN_ID}"
-    assert _redis._KEY_PREFIX == memory_store._KEY_PREFIX == event_relay.STREAM_KEY_PREFIX == prefix
+    assert _redis._KEY_PREFIX == event_relay.STREAM_KEY_PREFIX == prefix
     assert os.environ["REDIS_KEY_PREFIX"] == prefix
     assert event_relay._stream_key("c1") == f"{prefix}:events:c1"
 

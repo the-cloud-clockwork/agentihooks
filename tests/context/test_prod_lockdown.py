@@ -195,7 +195,6 @@ def grant(tmp_path, monkeypatch):
     from hooks.context import prod_lockdown
     from hooks.context.controls_toggle import set_controls_disabled
 
-    monkeypatch.setattr(prod_lockdown, "get_redis", lambda: None)
     monkeypatch.setattr(prod_lockdown, "AGENTIHOOKS_HOME", tmp_path)
     setters = {
         "release": prod_lockdown.set_release_signal,

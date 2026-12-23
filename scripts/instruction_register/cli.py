@@ -40,11 +40,12 @@ def source(spec: str) -> Source:
 
 
 def build(given: Source) -> Register:
-    redis: Any = import_module("redis")
+    from scripts.swarm.store_faults import StoreError
+
     store: Any = import_module("scripts.swarm.store")
     try:
         client = store.redis_client()
-    except redis.RedisError:
+    except StoreError:
         raise SetupError("the swarm store does not answer") from None
     embedder = FailFastEmbedder(GatewayEmbedder())
     return Register(

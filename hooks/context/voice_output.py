@@ -18,10 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from hooks._redis import get_redis, redis_key
 from hooks.common import log
-
-VOICE_TYPE = "voice_enabled"
 from hooks.config import AGENTIHOOKS_HOME
 
 _FLAG_DIR = AGENTIHOOKS_HOME / "voice_flags"
@@ -115,12 +112,6 @@ def contains_disable_signal(text: str) -> bool:
 
 
 def set_voice_enabled(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.set(redis_key(VOICE_TYPE, session_id), "1")
-        except Exception:
-            pass
     _FLAG_DIR.mkdir(parents=True, exist_ok=True)
     (_FLAG_DIR / f"{session_id}.voice").write_text("1")
     try:
@@ -130,12 +121,6 @@ def set_voice_enabled(session_id: str) -> None:
 
 
 def clear_voice_enabled(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(redis_key(VOICE_TYPE, session_id))
-        except Exception:
-            pass
     try:
         (_FLAG_DIR / f"{session_id}.voice").unlink(missing_ok=True)
     except Exception:
@@ -143,12 +128,6 @@ def clear_voice_enabled(session_id: str) -> None:
 
 
 def is_voice_enabled(session_id: str) -> bool:
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(redis_key(VOICE_TYPE, session_id)))
-        except Exception:
-            pass
     try:
         return (_FLAG_DIR / f"{session_id}.voice").exists()
     except Exception:

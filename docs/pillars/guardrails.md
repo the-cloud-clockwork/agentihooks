@@ -170,9 +170,9 @@ Error text is also normalized (hex, timestamps, paths, numbers stripped) before 
 | `RETRY_BREAKER_ENABLED` | `true` | Master switch |
 | `RETRY_BREAKER_MAX` | `5` | Consecutive failures before soft warning |
 | `RETRY_BREAKER_HARD_MAX` | `10` | Consecutive failures before hard block |
-| `RETRY_BREAKER_TTL` | `3600` | Redis key TTL in seconds (1 hour) |
+| `RETRY_BREAKER_TTL` | `3600` | Seconds the count is kept after the last failure (1 hour) |
 
-State is kept per session in Redis and in a file under `hook-state` in the agentihooks home, so it holds across hook processes on a host with no Redis.
+State is kept per session in a file under `hook-state` in the agentihooks home, so it holds across hook processes.
 
 ---
 
@@ -337,13 +337,14 @@ This prevents a common and expensive pattern: Claude re-reading the same source 
 
 File identity is tracked by path + `mtime`. A file modified on disk since the last read passes through normally, and the cache entry is updated.
 
+The reads are kept in one file per session under `hook-state` in the agentihooks home. A compaction drops the text it had delivered, so `PreCompact` clears the reads of the session and of its sub agents, and each file can be read again. The session's end clears them too.
+
 ### Configuration
 
 | Variable | Default | Description |
 |---|---|---|
 | `FILE_READ_CACHE_ENABLED` | `true` | Master switch |
-| `FILE_READ_CACHE_BACKEND` | `redis` | `redis` or `memory` |
-| `FILE_READ_CACHE_TTL` | `21600` | Redis key TTL (6 hours) |
+| `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads are kept after the last one (6 hours) |
 
 ---
 
@@ -382,7 +383,7 @@ These remain blocked even with controls disabled — no toggle reaches them:
 
 ### Subagent inheritance
 
-The flag is global (single file at `~/.agentihooks/controls_flags/active.flag` + Redis key `controls_disabled:_global` storing the owner session ID). Any subagent spawned during the bypass window inherits the unlock without per-session signaling. SessionEnd of the *parent* session clears it — child SessionEnds are no-ops, so a long-running parent doesn't lose its bypass when a subagent ends.
+The flag is global (single file at `~/.agentihooks/controls_flags/active.flag`, which stores the owner session ID). Any subagent spawned during the bypass window inherits the unlock without per-session signaling. SessionEnd of the *parent* session clears it — child SessionEnds are no-ops, so a long-running parent doesn't lose its bypass when a subagent ends.
 
 ### Operator phrases
 
@@ -477,11 +478,11 @@ Deleting non-Python files there, or a `.py` path that does not exist, is not che
 
 ### Each agent's own Serena root
 
-The parent and every sub agent of one Claude session share a single MCP session on the Serena router. On `mcp__serena__*` calls, `PreToolUse` records the checkout root each agent activates in Redis, keyed by session id and agent id (empty for the parent), for seven days. On Claude it adds that root to the agent's later Serena calls as `agentihooks_root`. A sub agent that never activated gets its parent's root. The router routes a call that carries a root to that root's backend, applies the primary checkout refusal to it, names it in the `(applied in <root>)` line and strips it before forwarding. A carried root that is outside a git checkout or was removed is refused with the activation hint. A sub agent's activation therefore leaves the parent's and its siblings' edits in their own worktrees.
+The parent and every sub agent of one Claude session share a single MCP session on the Serena router. On `mcp__serena__*` calls, `PreToolUse` records the checkout root each agent activates in a file, keyed by session id and agent id (empty for the parent), for seven days. On Claude it adds that root to the agent's later Serena calls as `agentihooks_root`. A sub agent that never activated gets its parent's root. The router routes a call that carries a root to that root's backend, applies the primary checkout refusal to it, names it in the `(applied in <root>)` line and strips it before forwarding. A carried root that is outside a git checkout or was removed is refused with the activation hint. A sub agent's activation therefore leaves the parent's and its siblings' edits in their own worktrees.
 
 The root goes out as `updatedInput` with no `permissionDecision` of its own, in `default`, `acceptEdits`, `plan`, `dontAsk` and `bypassPermissions` sessions alike. Claude applies that input and still runs its own permission rules on it, so every prompt you would have seen still shows. When a condition allows or asks, the root rides that decision. Auto mode carries no root, because its classifier reviewed the input Claude wrote and denies a call a hook changed.
 
-A call without a recorded root keeps the session's last activation, as before. That applies without Redis, with `AGENTIHOOKS_SERENA=false`, in auto mode, or on another harness.
+A call without a recorded root keeps the session's last activation, as before. That applies with `AGENTIHOOKS_SERENA=false`, in auto mode, or on another harness.
 
 ### Configuration
 
