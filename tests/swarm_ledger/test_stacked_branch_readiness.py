@@ -322,7 +322,6 @@ def test_an_unreadable_swarm_origin_resolves_no_origin(monkeypatch: pytest.Monke
     assert dependency_branches.default_origin("sw", 0) == ""
 
 
-@pytest.mark.feature("swarm-stacked-claim-real-branch")
 def test_commits_ahead_reads_author_times_in_exact_milliseconds(monkeypatch: pytest.MonkeyPatch) -> None:
     dependency_branches.commits_ahead.cache_clear()
 
@@ -335,7 +334,6 @@ def test_commits_ahead_reads_author_times_in_exact_milliseconds(monkeypatch: pyt
     assert dependency_branches.commits_ahead("origin-for-ms-test", "branch", 0) == (expected,)
 
 
-@pytest.mark.feature("swarm-stacked-claim-real-branch")
 def test_delivery_falls_back_to_the_swarms_origin_with_no_recorded_repository() -> None:
     task = {"branch": "work"}
     assert dependency_branches.delivery(task, "origin-key", "own-branch") == ("origin-key", "work")
