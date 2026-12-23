@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -93,6 +94,25 @@ def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) 
     done = subprocess.run([sys.executable, "-c", code], cwd=fresh_proof.SOURCE, env=env, capture_output=True, text=True)
     assert done.stdout.splitlines()[-1:] == ["True"], done.stderr
     assert not (tmp_path / "real").exists()
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_live_log_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hooks.context import keep_going
+    from scripts.swarm_ledger.repository import sqlite
+
+    live = Mock()
+    monkeypatch.setattr("hooks.common.log", live)
+    assert fresh_proof._observe("ledger-life-leftovers") is True
+    live.assert_not_called()
+
+    old = {key: None for key in sqlite.SUMMARY_KEYS if key != "created_at"}
+    with monkeypatch.context() as reverted:
+        reverted.setattr(sqlite.SQLiteLedgerRepository, "summaries", lambda self: [old])
+        assert fresh_proof._observe("ledger-life-leftovers") is False
+    monkeypatch.setattr(keep_going, "_own_boundary", lambda transcript, offset: True)
+    assert fresh_proof._observe("ledger-life-leftovers") is False
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
