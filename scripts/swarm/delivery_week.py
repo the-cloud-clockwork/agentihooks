@@ -3,7 +3,8 @@
 A week runs Monday 00:00 UTC to the next Monday. Its report counts the landings on dev in it and in the two weeks
 before, one per push that adds a changelog note, the pull requests merged into dev, the median hours each stayed open,
 and the median number of distinct Tests pull_request run ids per merged pull request, across every head from creation
-to merge, failures and cancellations included, reruns shown apart as attempts, merge queue and push runs left out. A week with a failed or capped read is incomplete and never counts toward recovery.
+to merge, failures and cancellations included, reruns shown apart as attempts, merge queue and push runs left out. A
+week with a failed or capped read is incomplete and never counts toward recovery.
 """
 
 import argparse
