@@ -76,6 +76,11 @@ LAB_BASE = "${{ github.event.pull_request.base.sha }}"
 LAB_EVENT_BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
 LAB_HEAD = "${{ github.event.pull_request.head.sha }}"
 LAB_EVENT_HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+LAB_GATE_CONDITION = (
+    f"{LAB_EVENT_CONDITION} || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+)
+LAB_GATE_BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}"
+LAB_GATE_HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}"
 LAB_AUTHORITY = "python -m scripts.ci_lab_verdict authority . pull_request"
 LAB_EVENT_AUTHORITY = 'python -m scripts.ci_lab_verdict authority . "$EVENT"'
 LAB_EVENT_ENV = {"EVENT": "${{ github.event_name }}"}
@@ -409,9 +414,33 @@ def _merge_group_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     return rendering if sorted(changed) == ["authority", "checkout", "verdict"] else job
 
 
+def _gate_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the reviewed merge group lab verdict job rendered to grade the gate run of dev too, or the job unchanged.
+
+    The gate run reads the lab authority from the last promoted revision it was dispatched with and waits on its own
+    dev head.
+    """
+    if job is None or job.get("if") != LAB_EVENT_CONDITION:
+        return job
+    rendering: dict[str, Any] = {**deepcopy(job), "if": LAB_GATE_CONDITION}
+    steps: list[dict[str, Any]] = rendering.get("steps") or []
+    changed: list[str] = []
+    for step in steps:
+        options: dict[str, Any] = step.get("with") or {}
+        env: dict[str, Any] = step.get("env") or {}
+        if options.get("ref") == LAB_EVENT_BASE:
+            step["with"] = options | {"ref": LAB_GATE_BASE}
+            changed.append("checkout")
+        elif step.get("id") == "verdict" and env.get("HEAD") == LAB_EVENT_HEAD:
+            step["env"] = env | {"HEAD": LAB_GATE_HEAD}
+            changed.append("verdict")
+    return rendering if sorted(changed) == ["checkout", "verdict"] else job
+
+
 def _lab_forms(job: dict[str, Any] | None) -> list[dict[str, Any] | None]:
     """Return every rendering of the reviewed lab verdict job the protected branch accepts."""
-    return [form for kept in (job, _pinned_lab_job(job)) for form in (kept, _merge_group_lab_job(kept))]
+    queued = [(kept, _merge_group_lab_job(kept)) for kept in (job, _pinned_lab_job(job))]
+    return [form for kept, merged in queued for form in (kept, merged, _gate_lab_job(merged))]
 
 
 def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -448,7 +477,8 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
     authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
     exact lab clause, and reads the lab authority job only while the head holds that cut and the gate needs it. The lab
     verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
-    loses them. It may also gain its exact merge group rendering, and never loses that.
+    loses them. It may also gain its exact merge group rendering, then its exact gate run rendering, and never loses
+    either.
     """
     problems: list[str] = []
     if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):

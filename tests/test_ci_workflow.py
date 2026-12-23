@@ -2304,7 +2304,6 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     )
 
 
-GATE_GRADER = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
 GRADER_FALLBACK = (
     '[[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }\n'
     '[[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"'
@@ -2317,9 +2316,7 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
     dispatch = steps[names.index("Check out the protected mutation grader")]
     held = steps[names.index("Hold the planned mutation bases to the protected grader")]
     assert dispatch["if"] == "github.event_name == 'workflow_dispatch'"
-    assert dispatch["env"] == {
-        "GRADER": f"${{{{ {GATE_GRADER} || inputs.base == 'origin/dev' && 'dev' || inputs.base }}}}"
-    }
+    assert dispatch["env"] == {"GRADER": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}"}
     assert "if" not in held
     assert held["env"] == {
         "BASE": "${{ inputs.base || 'origin/dev' }}",
@@ -2366,8 +2363,7 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     checkout = steps[names.index("Check out the protected mutation grader")]
     grade = steps[names.index("Grade the shard report from the protected grader")]
     assert checkout["env"] == {
-        "GRADER": f"${{{{ github.event.pull_request.base.sha || {GATE_GRADER}"
-        " || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
+        "GRADER": "${{ github.event.pull_request.base.sha || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
     }
     assert checkout["run"] == (
         'git fetch --no-tags origin "$GRADER"\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n'

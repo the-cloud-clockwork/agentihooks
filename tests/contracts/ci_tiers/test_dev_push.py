@@ -118,7 +118,7 @@ def test_every_job_the_dev_push_had_runs_on_the_gate() -> None:
     for name in MOVED:
         assert ON_DEV in jobs[name]["if"], name
     for name in ("lint", "lint-actions", "semgrep", "test-count", "collect", "type-gate", "docs"):
-        assert "github.event_name != 'push'" not in jobs[name]["if"], name
+        assert "github.event_name != 'workflow_dispatch' || needs.admission.result == 'success'" in jobs[name]["if"]
     assert ON_DEV in _workflow("promote.yml")["jobs"]["promote"]["if"]
 
 

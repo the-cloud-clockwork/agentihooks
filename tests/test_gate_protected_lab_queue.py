@@ -28,17 +28,16 @@ _GATE_EVENTS = f"{_EVENTS} || github.event_name == 'workflow_dispatch' && github
 Workflows = dict[str, dict[str, Any]]
 
 
-def _on_gate(revision: str) -> str:
-    """Return the event's revision expression that falls back to the gate run's own dev head."""
-    return revision.removesuffix(" }}") + " || github.sha }}"
+_GATE_BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}"
+_GATE_HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}"
 
 
 def _gated(job: dict[str, Any]) -> dict[str, Any]:
     """Render the merge group lab verdict job for the gate run on dev by hand."""
     rendering = copy.deepcopy(job)
     rendering["if"] = _GATE_EVENTS
-    _step(rendering, "actions/checkout@v4")["with"]["ref"] = _on_gate(_BASE)
-    _step(rendering, "verdict")["env"]["HEAD"] = _on_gate(_HEAD)
+    _step(rendering, "actions/checkout@v4")["with"]["ref"] = _GATE_BASE
+    _step(rendering, "verdict")["env"]["HEAD"] = _GATE_HEAD
     return rendering
 
 
@@ -47,11 +46,11 @@ def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     job = _lab(workflows)
     if job["if"] == _GATE_EVENTS:
         job["if"] = _EVENTS
-        for options, key, queue in (
-            (_step(job, "actions/checkout@v4")["with"], "ref", _BASE),
-            (_step(job, "verdict")["env"], "HEAD", _HEAD),
+        for options, key, gate, queue in (
+            (_step(job, "actions/checkout@v4")["with"], "ref", _GATE_BASE, _BASE),
+            (_step(job, "verdict")["env"], "HEAD", _GATE_HEAD, _HEAD),
         ):
-            assert options[key] == _on_gate(queue)
+            assert options[key] == gate
             options[key] = queue
     if job["if"] == _EVENTS:
         queued = copy.deepcopy(job)
