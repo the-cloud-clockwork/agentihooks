@@ -6,12 +6,11 @@ from scripts.swarm_v2 import contracts
 from scripts.swarm_v2.artifacts import local
 from scripts.swarm_v2.artifacts.base import VERIFIED, ArtifactRef
 from scripts.swarm_v2.checkpoints import model, publisher
-from scripts.swarm_v2.worker import supervisor
 from tests import sv2_ckp02_cases as ckp02
 
 EVIDENCE_CLASS = (
-    "mocked: a local durable directory backend behind a granted artifact store, fixture launch registrations, a "
-    "backend wrapper that loses acknowledgements and a fake clock; no object store, worker Pod or harness was used"
+    "mocked: a local durable directory backend behind a granted artifact store, fixture launch registrations and a "
+    "backend wrapper that loses acknowledgements; no object store, worker Pod or harness was used"
 )
 
 
@@ -49,14 +48,6 @@ class LostAck:
 
     def keys(self, prefix: str) -> list[str]:
         return self.inner.keys(prefix)
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def checkpoint(sequence: int, generation: int = 2, execution: str = "e1", payload: bytes | None = None):
@@ -102,28 +93,21 @@ def _referenced(pub: publisher.Publisher, root: Path) -> dict:
 
 
 def _positive_fixture(root: Path) -> dict:
-    clock = Clock()
     pub = make(root)
-    sched = supervisor.Schedule(pub, lambda sequence: checkpoint(sequence), supervisor.Budget(interval=300), clock)
-    before = sched.metrics()
-    first = sched.tick()
-    clock.now += 120
-    early = sched.tick()
-    clock.now += 180
-    second = sched.tick()
-    clock.now += 45
+    before = pub.metrics()
+    first = pub.publish(*checkpoint(1))
+    second = pub.publish(*checkpoint(2))
     reader = make(root, "e2", 3)
     return {
         "metrics_before_first_publish": before,
         "first": shown(first),
-        "tick_before_interval": early,
         "second": shown(second),
         "pointers": pointers(root),
         "referenced_object_states": _referenced(pub, root),
         "latest_for_writer": pub.latest(),
         "latest_for_next_attempt": reader.latest(),
         "next_attempt_verdict": ckp02.shown(reader.validator.verify(reader.latest())),
-        "metrics": sched.metrics(),
+        "metrics": pub.metrics(),
     }
 
 
@@ -134,11 +118,10 @@ def _positive() -> tuple[dict, bool]:
     checks = [
         observed["fixture"] == observed["second_fixture"],
         first["first"]["promoted"] and first["second"]["promoted"],
-        first["tick_before_interval"] is None,
         all(states == [VERIFIED] for states in first["referenced_object_states"].values()),
         first["latest_for_writer"] == first["latest_for_next_attempt"] == "ckpt-g2-s2",
         first["next_attempt_verdict"]["authoritative"],
-        first["metrics"] == {"checkpoint_age_seconds": 45.0, "checkpoint_publish_failures": {}},
+        first["metrics"] == {"checkpoint_publish_failures": {}},
     ]
     return observed, all(checks)
 

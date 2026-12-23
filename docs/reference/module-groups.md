@@ -52,7 +52,6 @@ that serves a new feature gets a new group there, with a row in the table.
 
 For the deletion task, by name:
 
-- Unused worker storage and outcome code
 - Unused session import and case results
 
 ## Deleted groups
@@ -65,6 +64,7 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Unused measuring code | `scripts/tick/cpu_measure.py` | pending |
 | Unused inbox and archive moves | `scripts/inbox/migration.py`, `scripts/swarm/archive_migration.py` | pending |
 | Pod command endpoint | `scripts/swarm_v2/kubernetes/commands.py`, `scripts/swarm_v2/worker/control.py` | pending |
+| Unused worker storage and outcome code | `scripts/swarm_v2/cache.py`, `scripts/swarm_v2/garbage_collection.py`, `scripts/swarm_v2/outcomes.py`, `scripts/swarm_v2/worker_storage.py`, `scripts/swarm_v2/worker/supervisor.py` | pending |
 
 ## Groups
 
@@ -138,7 +138,6 @@ Nothing called these modules. Each group left with its tests, records and pages.
 | Fleet broadcasts to workers | Carries fleet broadcasts to workers by launch grant | 2 | 492 | `hooks/hook_manager.py`, `scripts/swarm_v2/api/broadcasts.py`, `scripts/swarm_v2/artifacts/remote.py` and 5 more | None in 7 days: only a pod worker holds the grant, and none ran | unknown |
 | Worker sizing and startup measures | Measures worker resources and startup time in CI jobs | 5 | 1385 | `.github/jobs/startup-stages/measure/action.yml`, `.github/jobs/worker-resources/measure/action.yml`, `.github/workflows/startup-stages.yml` | The worker resources and startup stages workflows both passed their measure job on 22 December 02:25 UTC | works |
 | Swarm v2 commands run by hand | Validators, baselines, retention and catalog commands a docs page tells a person to run | 11 | 2048 | `pyproject.toml` | None seen: no code calls them, and a run by hand leaves no trace that was read | unknown |
-| Unused worker storage and outcome code | A package cache, storage proof, drain supervisor, outcome records and garbage collection for pod workers | 5 | 1057 | none | Nothing calls it: only its own tests and finished evidence generators import it. The worker image readme says `swarm_v2/cache` reads the shipped cache policy, but nothing in the image imports it | fails |
 | Backup and restore drill | Builds a coordinated backup set of the swarm's durable state | 2 | 663 | `.github/workflows/chaos.yml`, `tests/chaos/restore.py` | The Chaos workflow's restore job captured, wiped and restored a stream with it and passed on 22 December 00:47 UTC. The backup jobs of the live cluster are separate code | works |
 | Unused session import and case results | Backfills old sessions and writes acceptance case results | 2 | 123 | none | Nothing calls it: only its own tests and finished evidence generators under `evidence/` import it, and no workflow runs those | fails |
 
@@ -465,11 +464,6 @@ Nothing called these modules. Each group left with its tests, records and pages.
 - `scripts/swarm_v2`: `architecture`, `baseline`, `fleet_canary`, `fleet_view`, `migrations`, `revocation`, `validate_plan`
 - `scripts/swarm_v2/artifacts`: `benchmark`, `publication`
 - `scripts/swarm_v2/checkpoints`: `retention`
-
-### Unused worker storage and outcome code
-
-- `scripts/swarm_v2`: `cache`, `garbage_collection`, `outcomes`, `worker_storage`
-- `scripts/swarm_v2/worker`: `supervisor`
 
 ### Backup and restore drill
 
