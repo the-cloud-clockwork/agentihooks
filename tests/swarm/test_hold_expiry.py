@@ -35,6 +35,28 @@ def test_every_registered_hold_names_a_known_metric_and_direction() -> None:
 
 
 @pytest.mark.feature("swarm-fix-hold-metric-expiry")
+def test_each_registered_hold_is_measured_by_the_reader_its_entry_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def reader(name: str) -> Any:
+        def measure(metric: str, since_ms: int, until_ms: int) -> float:
+            asked.append((name, metric))
+            return 1.0
+
+        return lambda repo_dir: measure
+
+    assert all(spec.read in hold_expiry.READERS for spec in hold_expiry.HOLDS.values())
+    holds = {
+        "one": hold_expiry.HoldSpec("one", "merged", hold_expiry.UP, "first"),
+        "two": hold_expiry.HoldSpec("two", "median_hours_open", hold_expiry.DOWN, "second"),
+    }
+    monkeypatch.setattr(hold_expiry, "HOLDS", holds)
+    monkeypatch.setattr(hold_expiry, "READERS", {"first": reader("first"), "second": reader("second")})
+    assert len(hold_expiry.evaluate_registered(redis(), 0, "o/r")) == 2
+    assert asked == [("first", "merged"), ("second", "median_hours_open")]
+
+
+@pytest.mark.feature("swarm-fix-hold-metric-expiry")
 def test_the_first_evaluation_records_the_baseline_and_nothing_is_judged_before_48_hours() -> None:
     store = redis()
     actions = hold_expiry.evaluate(store, 0, measuring(10.0, 10.0), PROBE)

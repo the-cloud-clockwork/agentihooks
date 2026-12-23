@@ -1,7 +1,9 @@
 """Every hold found in the source is registered with the number it moves, or sits on the list of holds that predate
 the 48 hour rule, which may only shrink.
 
-Holds are discovered, never listed by hand: the reasons the claim hold chain calls, and every swarm gate by name.
+Holds are discovered, never listed by hand: the reasons the claim hold chain calls, every swarm gate by name, and what
+the entry functions of the claim, stop, push and close paths refuse. A new hold is its own function, named as its
+register entry, which gives its number, the way that number should move and the reader that reads it.
 """
 
 import ast
@@ -11,6 +13,7 @@ import pytest
 
 from scripts.gates import catalog
 from scripts.swarm import claim_hold, hold_expiry
+from tests.swarm import hold_discovery
 
 FEATURE = "swarm-hold-registered-or-shrinking"
 CHAIN = "hold"
@@ -43,6 +46,127 @@ PREDATES_RULE = frozenset(
 )
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
+PATHS_PREDATE_RULE = {
+    "claim": frozenset(
+        {
+            "released",
+            "applied",
+            "unshared",
+            "_outdated",
+            "admission_view.withdrawal",
+            "_unplaceable",
+            "_seatless",
+            "_refusal_held",
+            "_claim_refused",
+            "_unclaimable",
+            "_full",
+            "_account_hold",
+        }
+    ),
+    "stop": frozenset(
+        {"conditions.stop_block", "master_question.stop", "on_stop", "_swarm_ledger", "stop_reasons"},
+    ),
+    "push": frozenset(
+        {
+            "_check_shell_guards",
+            "_check_shell_guards 2",
+            "_check_shell_guards 3",
+            "check_local_tests",
+            "check_github_watch",
+            "check_approval",
+            "_session_cron_refusal",
+            "_blocker_checked",
+            "check_branch_guard",
+            "check_branch_guard 2",
+            "check_commit_on_main",
+            "protection_refusal",
+            "check_venv_guard",
+            "_check_tag_config",
+            "_check_pr_creation",
+            "check_prepush",
+            "check_prepush 2",
+            "_lint_steps",
+            "_feature_step",
+            "_size_step",
+            "_comment_step",
+            "_fragment_step",
+            "_gate_lint_step",
+            "_type_step",
+            "publish",
+            "publish 2",
+            "task_row",
+            "publishing_root",
+            "selected_files",
+            "stage_files",
+            "check_build",
+            "delivery_branch",
+            "grade_and_push",
+            "grade_and_push 2",
+            "publish_queue.require_unqueued",
+            "gate_python",
+            "execute",
+            "through_lab",
+        }
+    ),
+    "close": frozenset(
+        {
+            "cmd_done",
+            "cmd_done 2",
+            "cmd_done 3",
+            "_worker",
+            "_dispatcher_done",
+            "done_gate.require_local",
+            "review.require_done",
+            "enhance_review.close",
+            "idle.declare_wait",
+            "waits.on",
+            "cmd_ready",
+            "cmd_ready 2",
+            "_read",
+            "ready.check",
+            "check",
+            "check 2",
+            "check 3",
+            "check 4",
+            "check 5",
+            "check 6",
+            "_checkout",
+            "_draft_refusal",
+            "staged_compatibility.require",
+            "off_dev",
+            "off_dev 2",
+            "off_dev 3",
+            "off_dev 4",
+            "refusal",
+            "refusal 2",
+            "_split_refusal",
+            "_unmerged",
+            "_done_refusal",
+            "slice_refusal",
+            "fresh_refusal",
+            "update_refusal",
+            "update_refusal 2",
+            "expert_refusal",
+            "outage_refusal",
+            "rank_refusal",
+            "park_refusal",
+        }
+    ),
+}
+PATHS = tuple(PATHS_PREDATE_RULE)
+REFUSED = "    if refused:\n        raise BlockAction(refused)\n"
+CLOSING = "    refused = done_gate.refuse("
+PLANTS = {
+    "claim": ("scripts.swarm.admission_view", "and not lab(task)", "and not lab(task) and not planted(task)"),
+    "stop": (
+        "hooks.hook_manager",
+        "or master_question.stop(payload)",
+        "or master_question.stop(payload) or planted(payload)",
+    ),
+    "push": ("hooks.context.prepush_guard", REFUSED, f"    planted(payload)\n{REFUSED}"),
+    "close": ("scripts.swarm.cli", CLOSING, f"    planted(row)\n{CLOSING}"),
+}
+REFUSER = '\n\ndef planted(subject: object) -> None:\n    raise SwarmError("planted")\n'
 
 
 def claim_holds(source: str) -> set[str]:
@@ -109,3 +233,94 @@ def test_registering_a_listed_hold_turns_the_check_red_until_the_list_shrinks(mo
     spec = hold_expiry.HoldSpec("thin", "median_hours_open", hold_expiry.DOWN)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "thin": spec})
     assert unregistered(discovered(claim_source())) == PREDATES_RULE - {"thin"}
+
+
+def numbered(spec: hold_expiry.HoldSpec) -> bool:
+    """Whether the register entry names a number, the way it should move and the reader that reads it."""
+    directions = (hold_expiry.DOWN, hold_expiry.UP)
+    return spec.metric in hold_expiry.METRICS and spec.direction in directions and spec.read in hold_expiry.READERS
+
+
+def path_holds(path: str, module: str = "", text: str = "") -> set[str]:
+    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source."""
+    names = {name for name, spec in hold_expiry.HOLDS.items() if numbered(spec)}
+    names |= {"lab"} if claim_hold.LAB_HOLD in names else set()
+    entries = [entry for entry in hold_discovery.ENTRIES if entry.path == path]
+    found = {name for entry in entries for name in hold_discovery.holds(entry, text if entry.module == module else "")}
+    return {name for name in found if not names & set(name.split(" ")[0].split("."))}
+
+
+def planted_path(path: str) -> tuple[str, str]:
+    """One path's module and its source with one more hold, a function that refuses, asked by the path."""
+    module, asked, planted = PLANTS[path]
+    text = hold_discovery.source(module)
+    assert text.count(asked) == 1
+    return module, text.replace(asked, planted) + REFUSER
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_the_plants_cover_every_path() -> None:
+    assert set(PLANTS) == set(PATHS_PREDATE_RULE) == {entry.path for entry in hold_discovery.ENTRIES}
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize("path", PATHS)
+def test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks(path: str) -> None:
+    assert path_holds(path) == PATHS_PREDATE_RULE[path]
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize("path", PATHS)
+def test_a_hold_planted_on_a_path_with_no_number_turns_the_check_red(path: str) -> None:
+    assert path_holds(path, *planted_path(path)) - PATHS_PREDATE_RULE[path] == {"planted"}
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize(
+    ("metric", "direction", "read"), [("", "up", "github"), ("merged", "", "github"), ("merged", "up", "")]
+)
+def test_an_entry_without_its_number_direction_or_reader_registers_nothing(
+    monkeypatch: pytest.MonkeyPatch, metric: str, direction: str, read: str
+) -> None:
+    spec = hold_expiry.HoldSpec("planted", metric, direction, read)
+    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
+    assert path_holds("close", *planted_path("close")) - PATHS_PREDATE_RULE["close"] == {"planted"}
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize(("after", "verdict"), [(20.0, "kept"), (10.0, "retired")])
+@pytest.mark.parametrize("path", PATHS)
+def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
+    monkeypatch: pytest.MonkeyPatch, path: str, after: float, verdict: str
+) -> None:
+    import fakeredis
+
+    def reader(repo_dir: str) -> hold_expiry.Measure:
+        return lambda metric, since_ms, until_ms: 10.0 if since_ms < 0 else after
+
+    spec = hold_expiry.HoldSpec("planted", "merged", hold_expiry.UP, hold_expiry.GITHUB)
+    monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
+    monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
+    assert path_holds(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    hold_expiry.evaluate_registered(redis, 0, "")
+    assert hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS - 1, "") == []
+    hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS, "")
+    assert hold_expiry.state(redis, "planted")["status"] == verdict
+    assert hold_expiry.live(redis, "planted") is (verdict == hold_expiry.KEPT)
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_one_more_refusal_inside_a_listed_function_turns_the_check_red() -> None:
+    module, asked, _ = PLANTS["close"]
+    refusal = '    if not row:\n        raise SwarmError("planted")\n'
+    text = hold_discovery.source(module).replace(asked, refusal + asked)
+    assert path_holds("close", module, text) - PATHS_PREDATE_RULE["close"] == {"cmd_done 4"}
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_a_call_that_refuses_nothing_is_no_hold() -> None:
+    module, asked, _ = PLANTS["close"]
+    text = hold_discovery.source(module).replace(asked, "    harmless(row)\n" + asked)
+    harmless = "\n\ndef harmless(row: object) -> None:\n    print(row)\n"
+    assert path_holds("close", module, text + harmless) == PATHS_PREDATE_RULE["close"]
