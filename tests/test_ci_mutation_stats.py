@@ -1,6 +1,7 @@
 import inspect
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,6 +46,32 @@ def test_parts_round_trip_in_part_order(tmp_path):
         "split": "",
     }
     assert load_parts(tmp_path / "group-0", "k") == (first + second, "")
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_planning_holds_the_file_lists_of_one_part_at_a_time(tmp_path: Path) -> None:
+    import tracemalloc
+
+    folder = tmp_path / "parts"
+    for index in range(6):
+        lists = {f"t{test}": [f"scripts/m{index}/f{test}_{name}.py" for name in range(400)] for test in range(40)}
+        planned = {"tests": {"f": ["t0"]}, "durations": {"t0": index}, "cpu": 1.5, "status": 0}
+        write_part(folder / f"part-{index}.json", "k", (index, 6), [{**planned, "dependencies": lists, "reads": lists}])
+
+    def peak(call: Callable[[], object]) -> int:
+        tracemalloc.start()
+        try:
+            call()
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    one = peak(lambda: json.loads((folder / "part-0.json").read_text()))
+    assert peak(lambda: load_parts(folder, "k")) < 1.5 * one
+    assert load_parts(folder, "k") == (
+        [{"tests": {"f": ["t0"]}, "durations": {"t0": index}, "cpu": 1.5, "status": 0} for index in range(6)],
+        "",
+    )
 
 
 def test_an_empty_part_still_counts(tmp_path):
@@ -873,7 +900,6 @@ def test_a_stats_bucket_gives_the_caller_back_its_flake_ledger_setting(
 def test_a_collected_stats_part_keeps_its_bucket_flake_rows_beside_the_part_and_out_of_the_stats_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rows: list[str], mutants: bool
 ) -> None:
-    from collections.abc import Callable
     from types import SimpleNamespace
 
     from scripts.ci_mutation.selection import load_or_collect_stats

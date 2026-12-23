@@ -8,6 +8,7 @@ from typing import Any, TextIO
 
 SHARED_CHUNK = 1 << 27
 TOKEN = re.compile(r"[^ \t\n\r]")
+UNPLANNED = ("dependencies", "reads")
 
 
 @dataclass(frozen=True)
@@ -47,11 +48,20 @@ def parts_refusal(parts: list[dict[str, Any]], key: str) -> str:
     return ""
 
 
+def _planning_part(file: Path) -> dict[str, Any]:
+    part = json.loads(file.read_text())
+    for result in part["results"]:
+        for name in UNPLANNED:
+            result.pop(name, None)
+    return part
+
+
 def load_parts(folder: Path, key: str) -> tuple[list[dict], str]:
+    """The results of every part without the file lists, which outgrow a runner's memory and no plan reads."""
     files = sorted(folder.glob("part-*.json")) if folder.is_dir() else []
     if not files:
         return [], f"mutation stats missing: no stats part in {folder}"
-    parts = [json.loads(file.read_text()) for file in files]
+    parts = [_planning_part(file) for file in files]
     if reason := parts_refusal(parts, key):
         return [], reason
     return [result for part in parts for result in part["results"]], ""
