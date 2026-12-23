@@ -94,7 +94,7 @@ def test_rounding_only_quota_drift_applies_without_second_computation(
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
-@pytest.mark.parametrize("changed", ["demand", "ceilings", "week_left", "sessions", "reservations", "shared"])
+@pytest.mark.parametrize("changed", ["demand", "ceilings", "week_left", "sessions", "reservations", "shared", "heads"])
 def test_changed_quota_inputs_recompute_once_from_fresh_snapshot(
     retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -114,6 +114,8 @@ def test_changed_quota_inputs_recompute_once_from_fresh_snapshot(
                 parent.snapshot["reservations"][0][2] = "four"
             elif changed == "shared":
                 parent.snapshot["numeric"]["shared"] = {"claude": 7}
+            elif changed == "heads":
+                parent.snapshot["heads"] = "fresh"
             else:
                 parent.snapshot["numeric"]["observations"][0][changed] = 72.0 if changed == "week_left" else 1
         return SimpleNamespace(value={"attempt": len(calls)}, pid=1, cpu_s=0.1)
@@ -128,7 +130,7 @@ def test_changed_quota_inputs_recompute_once_from_fresh_snapshot(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["state", "config", "panic", "heads"])
+@pytest.mark.parametrize("changed", ["state", "config", "panic"])
 @pytest.mark.parametrize("attempt", [1, 2])
 def test_changed_protected_authority_stops_quota_apply_even_on_retry(
     retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, attempt: int
