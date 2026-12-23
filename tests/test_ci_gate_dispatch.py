@@ -75,11 +75,12 @@ def test_the_selection_covers_a_push_whose_short_set_was_not_green(
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
 def test_the_selection_skips_the_head_itself_and_commits_outside_its_history(
-    commits: list[str], monkeypatch: pytest.MonkeyPatch
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _answers(monkeypatch, runs=[commits[3], "f" * 40], green={commits[3], "f" * 40})
     assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[2]
     assert gate.selection_base(REPOSITORY, "0" * 40, commits[3]) == f"{commits[3]}^"
+    assert capfd.readouterr().err == ""
 
 
 @pytest.mark.feature("dev-images-follow-the-short-set")
@@ -88,8 +89,14 @@ def test_an_older_push_publishes_no_image_after_a_newer_one_passed(monkeypatch: 
     _answers(monkeypatch, runs=[newer, own, older], green={newer, older})
     assert not gate.publishes(REPOSITORY, own)
     assert gate.publishes(REPOSITORY, newer)
-    _answers(monkeypatch, runs=[newer, own, older], green={older})
+    asked = _answers(monkeypatch, runs=[newer, own, older], green={older})
     assert gate.publishes(REPOSITORY, own)
+    assert asked == [
+        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=20",
+        f"repos/o/r/commits/{newer}/check-runs?check_name=Short%20set",
+    ]
+    _answers(monkeypatch, runs=[newer], green={newer})
+    assert not gate.publishes(REPOSITORY, own)
 
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
@@ -99,9 +106,15 @@ def test_the_gate_starts_on_dev_from_the_revision_main_carries(
     ran: list[tuple[str, ...]] = []
     message = f"Promote green dev to main\n\nGraded dev revision: {commits[1]}\n\nTests: https://example.com"
     red = {"status": "completed", "conclusion": "failure"}
-    _answers(monkeypatch, message=message, tip=commits[3], gates=[red])
+    asked = _answers(monkeypatch, message=message, tip=commits[3], gates=[red])
     monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
     assert gate.start(REPOSITORY, commits[3]) == f"Started the gate on dev for everything since {commits[1]}"
+    query = f"branch=dev&event=workflow_dispatch&head_sha={commits[3]}"
+    assert asked == [
+        "repos/o/r/commits/main",
+        "repos/o/r/commits/dev",
+        f"repos/o/r/actions/workflows/test.yml/runs?{query}",
+    ]
     command = ("gh", "workflow", "run", "test.yml", "--repo", REPOSITORY, "--ref", "dev")
     assert ran == [(*command, "-f", "gate_plant=true", "-f", f"base={commits[1]}")]
 
@@ -134,7 +147,7 @@ def test_a_promoted_head_starts_no_gate_and_an_unusable_base_fails(
     with pytest.raises(SystemExit, match="is not in the history of"):
         gate.start(REPOSITORY, commits[3])
     _answers(monkeypatch, message="a hand written commit")
-    with pytest.raises(SystemExit, match="main names no graded dev revision"):
+    with pytest.raises(SystemExit, match="^main names no graded dev revision"):
         gate.start(REPOSITORY, commits[3])
 
 

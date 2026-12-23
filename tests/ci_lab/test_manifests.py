@@ -128,6 +128,10 @@ def test_fetch_never_reads_a_fork_pull_request_run_from_a_branch_named_dev() -> 
     fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][0]["event"] = "pull_request"
     assert manifests.fetch(fake, COMMIT) is None
     assert fake.asked == [COMMIT_RUNS_PATH]
+    fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][:0] = [{"id": 6, "event": "pull_request"}]
+    fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][1]["event"] = "push"
+    assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
+    assert fake.asked == [COMMIT_RUNS_PATH, COMMIT_RUNS_PATH, listed(7), zipped(9)]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")

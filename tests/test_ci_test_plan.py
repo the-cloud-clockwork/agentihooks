@@ -366,6 +366,13 @@ def test_runs_that_are_not_dev_pushes_of_the_tests_workflow_are_no_record(monkey
     assert ci_test_plan.find_record(REPOSITORY, LATER) is None
 
 
+def test_a_gate_run_on_dev_is_a_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    _github(monkeypatch, [_run(1, event="workflow_dispatch")], manifests={1: _manifest(1)})
+    found = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert found is not None
+    assert found[0]["id"] == 1
+
+
 def test_a_manifest_for_another_commit_is_skipped_for_an_older_record(monkeypatch, capsys):
     _github(monkeypatch, [_run(2), _run(1)], manifests={2: _manifest(9), 1: _manifest(1)})
     assert ci_test_plan.find_record(REPOSITORY, LATER)[0]["id"] == 1
