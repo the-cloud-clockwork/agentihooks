@@ -161,13 +161,12 @@ def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, n
     ]
     fence = json.dumps({"slug": slug, "generation": generation, "at": now_ms})
     store.redis.hset(fenced(master.hive), mapping=dict.fromkeys([master.execution_id, *slaves], fence))
-    store.redis.sadd(store.key(slug, SUPERSEDED), master.name)
+    store.redis.hset(store.key(slug, SUPERSEDED), master.name, now_ms)
 
 
-def superseded(store: RedisStore, slug: str) -> set[str]:
-    """The masters a move off a silent hive replaced; one that comes back is ended, never adopted."""
-    found: Any = store.redis.smembers(store.key(slug, SUPERSEDED))
-    return set(found)
+def superseded(store: RedisStore, slug: str, name: str) -> bool:
+    """Whether a move off a silent hive replaced this master; one that comes back is ended, never adopted."""
+    return bool(store.redis.hexists(store.key(slug, SUPERSEDED), name))
 
 
 def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: int) -> str:

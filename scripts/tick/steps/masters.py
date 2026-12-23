@@ -406,7 +406,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     live = runtime.live_names()
     if any(a.state != "finished" and a.name in live for a in agents):
         return []
-    finished = {a.name for a in recorded} | tick.master_move.superseded(store, slug)
+    finished = {a.name for a in recorded}
     seat = tick.seat_address(slug, tick.MASTER)
     occupant = store.seats.occupant(seat).occupant
     candidates = []
@@ -416,6 +416,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             candidates.append(name)  # pyright: ignore[reportUnknownMemberType]
         elif name.startswith(f"{slug}-master-"):
             candidates.append(name)  # pyright: ignore[reportUnknownMemberType]
+    candidates = [name for name in candidates if not tick.master_move.superseded(store, slug, name)]  # pyright: ignore[reportUnknownVariableType]
     if not candidates:
         return []
     name = occupant if occupant in candidates else candidates[0]  # pyright: ignore[reportUnknownVariableType]
