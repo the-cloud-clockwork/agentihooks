@@ -2,6 +2,98 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1578 · 2026-12-23
+
+### 2026-12-23 · 9dfe7978faa1 · direct commit · @agentihooks hive
+
+**Type the quota page comparison so the fresh session check passes the type gate; task doc-quota-arrow-fresh-figures, refs #16096**
+
+This change adds explicit typing to the quota page comparison logic so that the fresh-session check can pass the type gate cleanly, rather than risking a type mismatch at runtime. It touches a single file with a small, focused edit—just four lines added and three removed—ensuring the quota page correctly validates session freshness without breaking type safety. This matters because untyped comparisons here could silently let stale or incorrect session data through, so tightening the types gives us more confidence that the quota arrow figures displayed to users reflect genuinely current session state.
+
+### 2026-12-23 · 708af5152895 · direct commit · @agentihooks hive
+
+**Type dynamic Fable probe mock settings at their keyword boundary; refs #16093**
+
+This change tightens type handling for dynamic Fable probe mock settings by binding their types right at the keyword boundary where they're declared, rather than relying on looser inference elsewhere. It ensures mock configuration values are interpreted with the correct, intended types as soon as they're parsed, reducing the chance of subtle mismatches or runtime errors when probes are simulated. The fix is small in scope but improves correctness and consistency for anyone relying on mock probe behavior during testing.
+
+### 2026-12-23 · c03cbbf1f3f6 · direct commit · @agentihooks hive
+
+**Keep Fable fallback typing local to its legacy reader boundary; refs #16093**
+
+This change tightens where the Fable fallback typing applies, scoping it strictly to the legacy reader boundary instead of leaking into surrounding code. Previously the fallback type could inadvertently affect unrelated logic outside that specific compatibility layer; now it's contained, reducing the risk of subtle type mismatches or unexpected behavior elsewhere in the codebase. It's a small, low-risk cleanup that improves correctness and maintainability without changing functional behavior for current users.
+
+### 2026-12-23 · 9c6895acc7fb · direct commit · @agentihooks hive
+
+**Configure Fable fresh probe mocks without unused attributes; refs #16093**
+
+This change cleans up the test setup for the Fable fresh probe mocks by removing attributes that weren't actually being used, streamlining the mock configuration into a more concise form. It doesn't alter test behavior or outcomes, just tidies the code so it's easier to read and maintain going forward, reducing clutter that could confuse future contributors working on related tests referenced in issue #16093.
+
+### 2026-12-23 · 63215e971cc9 · direct commit · @agentihooks hive
+
+**Type the swarm store reader used by Fable fallback; refs #16093**
+
+This change adds explicit typing to the swarm store reader used by the Fable fallback path, making the code safer and easier to maintain by catching type mismatches at compile time instead of runtime. It's a small, low-risk fix that improves reliability in this fallback mechanism without altering its behavior, tied to tracking issue #16093.
+
+### 2026-12-23 · fd17b74d1a63 · direct commit · @agentihooks hive
+
+**Isolate Fable route fixtures and keep its fresh probe on approved readers; refs #16093**
+
+This change tightens how the Fable route is tested by moving its fixtures into their own isolated location and restricting its fresh probe so only approved readers can access it. In practice, this prevents unrelated tests or components from accidentally sharing or interfering with Fable's test data, and ensures the probe used to verify freshness isn't exposed to unapproved consumers, reducing the risk of flaky tests or unintended coupling across the codebase.
+
+### 2026-12-23 · a0b25463bbfd · direct commit · @agentihooks hive
+
+**Answer a quota press with the newest hive readings and let the table built last win; task doc-quota-arrow-fresh-figures, closes #16096**
+
+This change updates how quota requests are answered, ensuring the response always reflects the most recent hive readings rather than stale cached values. It also resolves a conflict where multiple tables could be built concurrently by making the last-built table take precedence, avoiding race conditions or inconsistent state. Together these fixes improve the accuracy and reliability of quota reporting, which matters because operators depend on up-to-date figures to make timely decisions, and inconsistent table ordering could previously lead to confusing or incorrect results.
+
+### 2026-12-23 · e442d438d563 · direct commit · @agentihooks hive
+
+**Pin the figures and the winning table of the quota arrow; task doc-quota-arrow-fresh-figures, refs #16096**
+
+This update locks in the figures and the winning table used in the quota arrow documentation so they no longer shift or regenerate unexpectedly between runs. By pinning these values, we ensure consistent, reproducible outputs whenever the related task is executed, preventing discrepancies that could confuse readers or cause test mismatches. It's a small but important safeguard for maintaining reliable documentation tied to task doc-quota-arrow-fresh-figures, supporting the broader stability goals tracked under issue #16096.
+
+### 2026-12-23 · 7f5b185c716a · direct commit · @agentihooks hive
+
+**Pin the figures and the winning table of the quota arrow; task doc-quota-arrow-fresh-figures, refs #16096**
+
+This change locks in fixed figures and the winning table for the quota arrow documentation example, rather than letting them regenerate dynamically each time. By pinning these values, the documentation stays consistent and reproducible across builds, avoiding confusing diffs or mismatches caused by randomness or recalculated results. This matters because it ensures readers always see the same, verified output when following the quota arrow example, making the docs more reliable and easier to maintain going forward.
+
+### 2026-12-23 · b06bea92369d · direct commit · @agentihooks hive
+
+**Keep Fable swarm launches running when fallback settings fail; refs #16093**
+
+This change prevents Fable swarm launches from aborting outright when their fallback configuration settings can't be loaded or applied. Previously, a failure in fallback settings could halt the entire launch process, interrupting active swarms unnecessarily. Now the system logs or handles that failure gracefully and continues running, improving reliability and uptime for swarm operations even when secondary configuration sources are unavailable or malformed.
+
+### 2026-12-23 · a9582465cccd · direct commit · @agentihooks hive
+
+**Protect Fable swarm fallback across separate and unavailable stores; refs #16093**
+
+This change adds a safeguard so the Fable swarm fallback behaves correctly when stores are separate or temporarily unavailable, rather than failing or producing incorrect results in those situations. It matters because without this protection, users relying on distinct or intermittently unreachable stores could experience broken lookups or inconsistent fallback behavior, undermining reliability. The fix is small but targeted, ensuring the system degrades gracefully instead of breaking when store conditions deviate from the expected single-available-store case.
+
+### 2026-12-23 · d9a96bf65e04 · direct commit · @agentihooks hive
+
+**Protect Fable swarm fallback across separate and unavailable stores; refs #16093**
+
+This change hardens the Fable swarm fallback behavior to handle cases where stores are configured separately or one becomes unavailable, preventing failures from cascading when a store can't be reached. Previously, such scenarios could cause errors or incomplete fallback handling; now the system gracefully falls back as intended, improving reliability for setups using multiple or independently managed stores. This matters because it ensures continuity of service even under partial infrastructure failures, reducing the risk of downtime tied to store availability issues.
+
+### 2026-12-23 · 7186a1dac1b6 · direct commit · @agentihooks hive
+
+**Keep a slow ledger copy from changing how the hub ends, and prove later reads load nothing whole**
+
+This change makes sure that when the hub finishes its work, a slower background copy of the ledger can't alter the final outcome or timing of that shutdown—so the hub's close-out stays predictable and isn't held hostage by lagging replication. It also adds a test proving that subsequent reads pull data incrementally rather than loading the entire ledger into memory at once, which keeps memory use low and confirms we haven't accidentally introduced a full-load regression as the system grows.
+
+### 2026-12-23 · 7dbc1233c6e0 · direct commit · @agentihooks hive
+
+**Load the hub's ledger copies before it answers claims and keep them fresh**
+
+This change ensures the hub loads its ledger copies into memory before it starts answering claims, rather than risking stale or missing data when a request comes in. It also keeps those copies refreshed afterward so responses stay accurate as the underlying ledgers change over time. This matters because it prevents the hub from serving outdated or incomplete information to clients, improving reliability and correctness of claim responses without requiring manual intervention to reload data.
+
+### 2026-12-23 · 425a3f2ab933 · direct commit · @agentihooks hive
+
+**Show that a hub answers claims before it holds any ledger copy**
+
+This change adds a test confirming that a hub can correctly respond to claims even before it has received or stored any copy of the ledger. It matters because it verifies the hub's resilience and correctness during its initial startup or sync phase, ensuring it doesn't crash, hang, or give wrong answers when queried too early, which protects against race conditions in real-world deployments where ledger propagation may lag behind client requests.
+
 ## v2.17.1577 · 2026-12-23
 
 ### 2026-12-23 · e95ccfca31ca · direct commit · @Nestor Colt
