@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -88,4 +89,27 @@ def test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account
     with patch.object(nats_trust, "service_creds", side_effect=in_the_swarm_account):
         assert not check()
     with patch.object(nats_layout, "parse", return_value=()):
+        assert not check()
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_launch_store_error_is_checked_in_a_fresh_session() -> None:
+    assert fresh_proof.CHECKS["launch-check-store-error"]()
+
+
+@pytest.mark.feature("launch-check-store-error")
+@pytest.mark.parametrize("field", ["error", "message", "duration_ms"])
+def test_launch_store_error_check_rejects_lost_details(field: str) -> None:
+    from scripts.hive import join_checks
+
+    check = fresh_proof.CHECKS["launch-check-store-error"]
+    timed_failure = join_checks.timed_failure
+
+    def lose_detail(probe: Callable[[], object]) -> dict[str, Any] | None:
+        reason = timed_failure(probe)
+        if reason:
+            reason.pop(field, None)
+        return reason
+
+    with patch.object(join_checks, "timed_failure", side_effect=lose_detail):
         assert not check()
