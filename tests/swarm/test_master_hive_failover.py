@@ -123,8 +123,9 @@ def test_a_second_pass_moves_nobody_again(store: RedisStore) -> None:  # noqa: F
 def test_a_seat_a_live_master_holds_is_never_moved_for_its_stale_record(store: RedisStore) -> None:  # noqa: F811
     hive(store, "lost", SILENT)
     hive(store, "spare")
-    stale = seated(store, "master-2")
     live = seated(store, "master-2", on="spare")
+    stale = AgentRecord(store.next_name("sw", MASTER), MASTER, "master-2", seat="master-2@sw", hive="lost")
+    store.put_agent("sw", replace(stale, state="working"))
     assert fail_over(store, live={live.name}) == []
     assert states(store)[stale.name] == "working"
     assert store.seats.occupant("master-2@sw").occupant == live.name

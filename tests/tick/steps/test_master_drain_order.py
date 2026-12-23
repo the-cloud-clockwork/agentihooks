@@ -25,7 +25,7 @@ def _pass(swarm: RedisStore, now: int = NOW) -> list[str]:
 
 
 def _orders(swarm: RedisStore, agent: AgentRecord) -> list[Item]:
-    return [item for item in InboxStore(swarm.redis).inbox(agent.name) if handoff_order.is_order(item)]
+    return [item for item in InboxStore(swarm.redis).inbox(agent.seat) if handoff_order.is_order(item)]
 
 
 def _drain(swarm: RedisStore, name: str, value: str = "yes") -> None:

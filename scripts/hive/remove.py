@@ -235,7 +235,7 @@ def _order(
     for slug, agent in remaining:
         if (slug, agent.name) in ordered:
             continue
-        held = next((item for item in inbox.open_items(agent.name) if is_drain_order(item)), None)
+        held = next((item for item in inbox.open_mail(agent.name) if is_drain_order(item)), None)
         found = held or inbox.send(SENDER, agent.name, text.format(hive=hive, slug=slug))
         ordered[(slug, agent.name)] = found.id
 

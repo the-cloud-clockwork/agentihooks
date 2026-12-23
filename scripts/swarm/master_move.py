@@ -213,7 +213,7 @@ def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int)
 def _leaving(store: RedisStore, slug: str, inbox: InboxStore, name: str) -> bool:
     """Whether the master already holds an order to leave its hive, from the operator, a hive stop or a removal."""
     moved = pending(store, slug) or {}
-    return moved.get("master") == name or any(handoff_order.is_order(item) for item in inbox.open_items(name))
+    return moved.get("master") == name or any(handoff_order.is_order(item) for item in inbox.open_mail(name))
 
 
 def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
