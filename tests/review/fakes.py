@@ -31,6 +31,13 @@ class FakeForge:
         self.posts.append((number, body))
         return f"{URL}#issuecomment-{len(self.posts)}"
 
+    def commit(self, head: str) -> str:
+        return f"{self.url.partition('/pull/')[0]}/commit/{head}"
+
+    def post_commit(self, head: str, body: str) -> str:
+        self.posts.append((0, body))
+        return f"{self.commit(head)}#commitcomment-{len(self.posts)}"
+
     def release_pull(self, tag: str) -> int:
         self.tags.append(tag)
         return int(self.url.rpartition("/")[2])

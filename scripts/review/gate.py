@@ -1,10 +1,10 @@
 import argparse
 import os
+import time
 from collections.abc import Callable
 from typing import cast
 
 from scripts.gates import log as gate_log
-from scripts.gates.base import Who
 from scripts.review import record
 from scripts.swarm import queue_exit
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -29,7 +29,16 @@ def require_author(store: RedisStore, slug: str, agent: AgentRecord, commit: str
         return
     if reason := record.author_refusal(store, slug, commit, agent.name):
         enforced = os.environ.get("AGENTIHOOKS_REVIEW_AUTHOR_MODE", "observe") == "enforce"
-        who = Who(name=agent.name, swarm=slug, task=agent.task)
-        gate_log.append(slug, gate_log.Row.of("author-read", "deny" if enforced else "observe", who, "Bash", reason))
+        append = cast(Callable[[str, gate_log.Row], None], gate_log.append)
+        row = gate_log.Row(
+            int(time.time() * 1000),
+            "author-read",
+            "deny" if enforced else "observe",
+            agent.name,
+            agent.task,
+            "Bash",
+            reason,
+        )
+        append(slug, row)
         if enforced:
             raise SwarmError(reason)

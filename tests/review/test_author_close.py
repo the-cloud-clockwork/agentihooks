@@ -19,15 +19,6 @@ COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
 OTHER = f"https://github.com/o/r/commit/{'b' * 40}"
 
 
-class CommitForge(FakeForge):
-    def commit(self, head: str) -> str:
-        return f"https://github.com/o/r/commit/{head}"
-
-    def post_commit(self, head: str, body: str) -> str:
-        self.posts.append((0, body))
-        return f"https://github.com/o/r/commit/{head}#commitcomment-{len(self.posts)}"
-
-
 def author(env: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, Any]:
     store, ledger, _ = env
     run("sw", "create", "--repo", "/repo")
@@ -73,9 +64,11 @@ def test_author_close_requires_its_own_read_on_the_exact_landed_commit_when_enfo
     assert store.claimant(SLUG, "t1") == agent.name
     assert run("sw", "exit") == 1
     monkeypatch.setattr(review_cli, "connect", lambda: store)
-    monkeypatch.setattr(review_cli, "_forge", CommitForge)
+    monkeypatch.setattr(review_cli, "_forge", FakeForge)
     assert review_cli.main(["read", COMMIT, "--slug", SLUG]) == 0
-    assert record.read(store, SLUG, COMMIT, "a" * 40).findings[0].read_by == ("another-author", agent.name)
+    found = record.read(store, SLUG, COMMIT, "a" * 40)
+    assert found is not None
+    assert found.findings[0].read_by == ("another-author", agent.name)
     assert run("sw", "done", "--commit", COMMIT) == 0
     assert ledger.rows["t1"]["state"] == "done"
 
@@ -102,7 +95,7 @@ def test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group(
     from tests.review.fakes import REVIEWER, swarm
 
     store = swarm()
-    forge = CommitForge()
+    forge = FakeForge()
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", REVIEWER)
     monkeypatch.setattr(review_cli, "connect", lambda: store)
     monkeypatch.setattr(review_cli, "_forge", lambda: forge)
@@ -111,7 +104,7 @@ def test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group(
     assert posted["url"] == COMMIT and posted["head"] == "a" * 40
     assert posted["findings"][0]["comment"].endswith("#commitcomment-1")
     assert record.done_refusal(store, SLUG, "review", "review", "r1") is None
-    store.agents(SLUG)[0].name = "author"
+    monkeypatch.setattr(store.agents(SLUG)[0], "name", "author")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "author")
     assert review_cli.main(["read", COMMIT, "--slug", SLUG, "--answer", "Acknowledged"]) == 0
     marked = json.loads(capsys.readouterr().out)
