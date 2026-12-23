@@ -11,10 +11,10 @@ import os
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks import config
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.compat import fcntl
 
 FOLDER = "hook-state"
@@ -36,10 +36,12 @@ def read(kind: str, session_id: str, ttl: float) -> dict[str, Any]:
     """The kept state, empty when there is none, it ended or it cannot be read."""
     path = _path(kind, session_id)
     try:
-        found = {} if _ended(path, ttl) else json.loads(path.read_text(encoding="utf-8"))
+        if _ended(path, ttl):
+            return {}
+        found: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return found if isinstance(found, dict) else {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
 
 
 def update(kind: str, session_id: str, ttl: float, change: Callable[[dict[str, Any]], None]) -> None:
