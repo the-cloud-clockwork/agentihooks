@@ -31,7 +31,7 @@ class Priority(NamedTuple):
 
 
 def deferred(doc: dict[str, Any]) -> set[str]:
-    from scripts.swarm import focus_budget, orders
+    from scripts.swarm import focus_budget, freeze, orders
 
     tasks: list[dict[str, Any]] = doc["tasks"]
     following = {task["id"] for task in tasks if task.get("follow_up")}
@@ -43,10 +43,7 @@ def deferred(doc: dict[str, Any]) -> set[str]:
         for task in tasks
         if "rank" in task and stamps.get(f"tasks/{task['id']}/rank", {}).get("by") == ledger_rank.OPERATOR
     }
-    focused = {
-        **doc,
-        "freezes": [row for row in doc.get("freezes", []) if row.get("by") == ledger_rank.OPERATOR or row.get("quote")],
-    }
+    focused = {**doc, "freezes": [row for row in doc.get("freezes", []) if freeze.ordered(row)]}
     focus, outside = focus_budget.ranks(focused), focus_budget.outside(focused)
     privileged = pinned | orders.stamps(doc).keys() | {task_id for task_id in following if focus[task_id] != outside}
     return following - privileged

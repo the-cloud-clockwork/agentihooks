@@ -31,7 +31,6 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
     before = read(store, slug).get("tasks", {})
     graph, released = hierarchy.project(doc)[0], release_wait.checker(store.config(slug))
     fix = freeze.fix_phase(store.config(slug))
-    lab = claim_hold.lab_reason(store, slug, fix)
     full = cache(partial(hives_full, store))
     rows = {t["id"]: t for t in doc["tasks"]}
     held = {}
@@ -42,7 +41,6 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
             BLOCKED_WHY
             if task["state"] == BLOCKED
             else claim_hold.urgent(task, rows, doc, graph, fix, slug)
-            or lab(task)
             or (not released(task) and RELEASE.format(**task))
             or full()
             or False
