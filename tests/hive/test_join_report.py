@@ -694,3 +694,17 @@ def test_a_heartbeat_keeps_the_ledger_error_and_drops_the_error_of_a_recovered_c
     assert "redis_verdict (required: TimeoutError Timeout reading from socket after 7001 ms)" in join_report.summary(
         report
     )
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_a_heartbeat_leaves_no_error_once_every_check_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import join_report
+
+    redis, agent = report_with_errors({"redis_status": False}, {"redis_status": STORE_TIMEOUT})
+    monkeypatch.setattr(join_report, "cheap_checks", lambda *_: {"redis_status": True})
+    join_report.heartbeat(redis, "worker", 181_000)
+
+    report = join_report.read(redis, agent)
+    assert not report["checks"]["errors"]
+    assert report["checks"]["redis_status"] is True
+    assert report["misses"].keys() <= {"brain"}

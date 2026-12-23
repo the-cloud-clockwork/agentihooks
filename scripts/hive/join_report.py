@@ -214,10 +214,9 @@ def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) ->
                 return
             if current.get("status") != "running" or current.get("ledger_checked_at") != at:
                 return
-            errors = {**current["checks"].get("errors", {}), **checks.get("errors", {})}
             recovered = {name: current["checks"].get(name) is True or checks[name] for name in LEDGER_CHECKS}
             merged = {name: value for name, value in current["checks"].items() if name != "errors"} | recovered
-            if kept := {name: error for name, error in errors.items() if merged.get(name) is not True}:
+            if kept := kept_errors(current["checks"], checks, merged):
                 merged["errors"] = kept
             updated = graded({**current, "checks": merged, "ledger_checked_at": at})
             pipe.multi()
@@ -271,14 +270,20 @@ def end_restarted(redis: "Redis", hive: str, reports: list[dict], at: int) -> li
     return kept
 
 
-def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
-    """A check that passed at join stays passed; a check still missing takes the fresh probe and its error."""
-    stored: dict[str, Any] = report["checks"]
-    fresh: dict[str, Any] = cheap_checks(redis, report)
-    held = {name: stored.get(name) is True or passed for name, passed in fresh.items() if name != "errors"}
+def kept_errors(stored: dict[str, Any], fresh: dict[str, Any], checks: dict[str, Any]) -> dict[str, Any]:
+    """The stored and fresh errors, the fresh one winning, of the checks that still miss."""
     errors = {**stored.get("errors", {}), **fresh.get("errors", {})}
-    kept = {name: error for name, error in errors.items() if {**stored, **held}.get(name) is not True}
-    return {**held, "errors": kept} if errors else held
+    return {name: error for name, error in errors.items() if checks.get(name) is not True}
+
+
+def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+    """A check that passed at join stays passed; a check still missing takes the fresh probe and its error. Once
+    every error recovered the errors are empty, so the caller's merge drops the stored ones."""
+    stored: dict[str, Any] = report["checks"]
+    fresh = cheap_checks(redis, report)
+    held = {name: stored.get(name) is True or passed for name, passed in fresh.items() if name != "errors"}
+    kept = kept_errors(stored, fresh, {**stored, **held})
+    return {**held, "errors": kept} if kept or "errors" in stored else held
 
 
 def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:
