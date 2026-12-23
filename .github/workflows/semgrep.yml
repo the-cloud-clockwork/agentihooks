@@ -377,7 +377,7 @@ jobs:
 
       - name: API rollouts keep one pod serving without surge capacity
         run: |
-          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -c "import pytest" 2>/dev/null || python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
           python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
           python tests/chart_api.py deploy/helm/agentihooks-swarm
           python tests/ci_charts/api_checker_mutation.py
