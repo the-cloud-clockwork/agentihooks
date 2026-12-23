@@ -1,9 +1,9 @@
 """Weekly delivery numbers of the agentihooks repository, computed by code from GitHub and kept in Redis.
 
-A week runs Monday 00:00 UTC to the next Monday. Its report counts the pull requests merged into dev in it, the median
-hours each stayed open, and the median number of distinct Tests pull_request run ids per merged pull request, across
-every head from creation to merge, failures and cancellations included, reruns shown apart as attempts, merge queue
-and push runs left out. A week with a failed or capped read is incomplete and never counts toward recovery.
+A week runs Monday 00:00 UTC to the next Monday. Its report counts the landings on dev in it and in the two weeks
+before, one per push that adds a changelog note, the pull requests merged into dev, the median hours each stayed open,
+and the median number of distinct Tests pull_request run ids per merged pull request, across every head from creation
+to merge, failures and cancellations included, reruns shown apart as attempts, merge queue and push runs left out. A week with a failed or capped read is incomplete and never counts toward recovery.
 """
 
 import argparse
@@ -11,7 +11,9 @@ import json
 import statistics
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,17 @@ CONVENTION = (
     "from its creation to its merge, failures and cancellations included; reruns are attempts, shown apart; merge "
     "queue and push runs are excluded"
 )
+LANDING_RULE = (
+    "a landing is one push to dev, a merge included, that adds a changelog note, however many commits it carries; a "
+    "push that adds none, such as the repair of an earlier landing, is not counted"
+)
+LANDED = ("push", "pr_merge", "merge_queue_merge")
+NOTES = "changelog.d/"
+PUSHES = ".[] | {activity_type, timestamp, before, after} | @json"
+NEW_NOTES = f'[.files[]? | select(.status == "added" and (.filename | startswith("{NOTES}")))] | length'
+PERIODS = (("month", timedelta(days=30)), ("quarter", timedelta(days=90)))
+SHOWN_WEEKS = 3
+READERS = 4
 KEY = f"{ROOT}:delivery-week"
 LATEST = f"{KEY}:latest"
 LOCK = f"{KEY}:lock"
@@ -69,6 +82,15 @@ def week_start(at: datetime) -> datetime:
     """Monday 00:00 UTC of the week holding the moment."""
     day = at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return day - timedelta(days=day.weekday())
+
+
+def _name(week: datetime) -> str:
+    return week.strftime("%Y-%m-%d")
+
+
+def shown_weeks(week: datetime) -> list[datetime]:
+    """The week and those before it that its report shows, oldest first."""
+    return [week - WEEK * back for back in reversed(range(SHOWN_WEEKS))]
 
 
 def last_complete_week(now: datetime) -> datetime:
@@ -126,13 +148,22 @@ def numbers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]], since: floa
 
 
 def compute(
-    pulls: list[dict[str, Any]], runs: list[dict[str, Any]], week: datetime, complete: bool = True
+    pulls: list[dict[str, Any]],
+    runs: list[dict[str, Any]],
+    week: datetime,
+    complete: bool = True,
+    landed: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """The week's report from its merged pull requests and every pull_request Tests run that could belong to them."""
+    """The week's report from its merged pull requests, every pull_request Tests run that could belong to them and the
+    landings of the shown weeks."""
     found = numbers(pulls, runs, week.timestamp(), (week + WEEK).timestamp())
+    weeks = landed or {}
     return {
-        "week": week.strftime("%Y-%m-%d"),
-        "until": (week + WEEK).strftime("%Y-%m-%d"),
+        "week": _name(week),
+        "until": _name(week + WEEK),
+        "landings": weeks.get(_name(week)),
+        "landing_weeks": weeks,
+        "landing_rule": LANDING_RULE,
         **found,
         "complete": complete and not found["unlinked_pulls"],
         "convention": CONVENTION,
@@ -180,6 +211,41 @@ def read_window(
     return repo, pulls, list({found["id"]: found for found in runs}.values())
 
 
+def _pushes_in(repo_dir: str, since: datetime, until: datetime, run: Runner) -> list[dict[str, Any]]:
+    """Every push to dev in [since, until), merges included, from the repository's activity."""
+    age = datetime.now(UTC) - since
+    period = next((name for name, span in PERIODS if age < span), "year")
+    path = f"repos/{{owner}}/{{repo}}/activity?ref=refs/heads/dev&time_period={period}&per_page=100"
+    out: str = READS._gh(["api", path, "--paginate", "--jq", PUSHES], repo_dir, run)
+    listed: list[dict[str, Any]] = [json.loads(line) for line in out.splitlines() if line.strip()]
+    return [
+        push
+        for push in listed
+        if push["activity_type"] in LANDED and _within(push["timestamp"], since.timestamp(), until.timestamp())
+    ]
+
+
+def _adds_note(repo_dir: str, push: dict[str, Any], run: Runner) -> bool:
+    path = f"repos/{{owner}}/{{repo}}/compare/{push['before']}...{push['after']}"
+    return int(READS._gh(["api", path, "--jq", NEW_NOTES], repo_dir, run)) > 0
+
+
+def count_landings(repo_dir: str, weeks: list[datetime], run: Runner) -> dict[str, int]:
+    """The landings of each week by LANDING_RULE; a push whose files cannot be read fails the count."""
+    if not weeks:
+        return {}
+    wanted = {_name(week) for week in weeks}
+    pushes = [
+        (name, push)
+        for push in _pushes_in(repo_dir, min(weeks), max(weeks) + WEEK, run)
+        if (name := _name(week_start(datetime.fromisoformat(push["timestamp"])))) in wanted
+    ]
+    with ThreadPoolExecutor(READERS) as readers:
+        noted = list(readers.map(lambda found: _adds_note(repo_dir, found[1], run), pushes))
+    counts = Counter(name for (name, _), adds in zip(pushes, noted, strict=True) if adds)
+    return {name: counts[name] for name in sorted(wanted)}
+
+
 def measure(repo_dir: str, since: datetime, until: datetime, run: Runner = subprocess.run) -> dict[str, Any] | None:
     """The window's numbers, or None when a read failed or some merged pull request's heads could not all be read."""
     try:
@@ -190,14 +256,25 @@ def measure(repo_dir: str, since: datetime, until: datetime, run: Runner = subpr
     return None if found["unlinked_pulls"] else found
 
 
-def collect(repo_dir: str, week: datetime, run: Runner = subprocess.run, now: datetime | None = None) -> dict[str, Any]:
-    """Read the week from GitHub and compute its report; a failed read or a week not yet ended is incomplete."""
+def collect(
+    repo_dir: str,
+    week: datetime,
+    run: Runner = subprocess.run,
+    now: datetime | None = None,
+    known: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Read the week from GitHub and compute its report; a failed read or a week not yet ended is incomplete. Landings
+    of an earlier shown week already known are not read again."""
     ended = week + WEEK <= (now or datetime.now(UTC))
+    shown = shown_weeks(week)
+    kept = {_name(day): known[_name(day)] for day in shown[:-1] if known and _name(day) in known}
     try:
         repo, pulls, runs = read_window(repo_dir, week, week + WEEK, run)
+        read_now = count_landings(repo_dir, [day for day in shown if _name(day) not in kept], run)
     except SwarmError as exc:
         return {**compute([], [], week, complete=False), "merged": None, "error": str(exc)}
-    return {**compute(pulls, runs, week, complete=ended), "repo": repo}
+    landed = dict(sorted({**kept, **read_now}.items()))
+    return {**compute(pulls, runs, week, complete=ended, landed=landed), "repo": repo}
 
 
 def save(redis: Any, report: dict[str, Any]) -> None:
@@ -215,21 +292,35 @@ def read(redis: Any, week: str | None = None) -> dict[str, Any] | None:
 
 
 def recovered(redis: Any) -> bool:
-    """Whether the latest week is complete and merged more pull requests than the floor."""
+    """Whether the latest week is complete and holds more landings on dev than the floor."""
     report = read(redis)
-    return bool(report and report.get("complete") and (report.get("merged") or 0) > FLOOR)
+    return bool(report and report.get("complete") and (report.get("landings") or 0) > FLOOR)
+
+
+def _settled(kept: dict[str, Any] | None) -> bool:
+    """Whether the kept report is complete and counts landings, which reports kept before the landing rule do not."""
+    return bool(kept and kept.get("complete") and kept.get("landings") is not None)
+
+
+def _known(redis: Any, week: datetime) -> dict[str, int]:
+    """The landings that settled reports of the earlier shown weeks already counted."""
+    found: dict[str, int] = {}
+    for day in shown_weeks(week)[:-1]:
+        kept = read(redis, _name(day))
+        if kept and _settled(kept):
+            found.update(kept["landing_weeks"])
+    return found
 
 
 def finalize(redis: Any, repo_dir: str, now: datetime, run: Runner = subprocess.run) -> dict[str, Any] | None:
     """Compute and keep the last ended week once it holds no complete report; None when nothing was due."""
     week = last_complete_week(now)
-    kept = read(redis, week.strftime("%Y-%m-%d"))
-    if kept and kept.get("complete"):
+    if _settled(read(redis, _name(week))):
         return None
     if not redis.set(LOCK, now.isoformat(), nx=True, ex=LOCK_S):
         return None
     try:
-        report = collect(repo_dir, week, run, now)
+        report = collect(repo_dir, week, run, now, _known(redis, week))
         save(redis, report)
         return report
     finally:
@@ -237,21 +328,24 @@ def finalize(redis: Any, repo_dir: str, now: datetime, run: Runner = subprocess.
 
 
 def render(report: dict[str, Any] | None) -> str:
-    """One line for a person: the week, its three numbers and whether it is complete."""
+    """One line for a person: the week, its landings with their rule and last weeks, its pull request numbers and
+    whether it is complete."""
     if report is None:
         return "no weekly delivery report is kept yet"
     state = "complete" if report.get("complete") else "incomplete"
+    weeks: dict[str, int] = report.get("landing_weeks") or {}
+    counted = ", ".join(f"{week} {count}" for week, count in sorted(weeks.items())) or "none counted"
     return (
-        f"week {report['week']}: {report['merged']} merged pull requests, median {report['median_hours_open']} hours "
-        f"open, median {report['median_runs_per_merge']} Tests runs per merge (aim 1), median "
-        f"{report['median_attempts_per_merge']} attempts; {state}"
+        f"week {report['week']}: {report.get('landings')} landings on dev, more than {FLOOR} lift the feature hold; "
+        f"last weeks: {counted}; {LANDING_RULE}; {report['merged']} merged pull requests, median "
+        f"{report['median_hours_open']} hours open, median {report['median_runs_per_merge']} Tests runs per merge "
+        f"(aim 1), median {report['median_attempts_per_merge']} attempts; {state}"
     )
 
 
 def due(redis: Any, now: datetime) -> bool:
     """Whether the last ended week still lacks a complete report and no computation holds the lock."""
-    kept = read(redis, last_complete_week(now).strftime("%Y-%m-%d"))
-    return not (kept and kept.get("complete")) and not redis.exists(LOCK)
+    return not _settled(read(redis, _name(last_complete_week(now)))) and not redis.exists(LOCK)
 
 
 def start(redis: Any, now: datetime, spawn: Callable[[], None] | None = None, repo: str = "") -> bool:

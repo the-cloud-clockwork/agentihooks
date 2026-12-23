@@ -2,7 +2,8 @@
 
 Only a planning seat sets the class. A fix names the proven cause or failing behaviour it repairs. A task in the
 swarm, tick, hive, gates or ledger areas that carries no class counts as a feature, and features there wait while the
-weekly merge count has not recovered above its floor, unless the operator ordered the task or its phase.
+weekly count of landings on dev has not recovered above its floor, unless the operator ordered the task or its phase or
+the phase carries his doc.
 """
 
 import time
@@ -25,8 +26,9 @@ TRIMMED = "trimmed"
 VERDICT_TTL_S = 60
 RESTRICTED = (
     "it is a feature in the swarm, tick, hive, gates or ledger areas, held until a complete week shows more than "
-    "{floor} merged pull requests"
+    "{floor} landings on dev, each one push that adds a changelog note"
 )
+DOC_PHASES = "p-doc-"
 _cached: dict[str, tuple[float, bool]] = {}
 
 
@@ -104,10 +106,10 @@ def _read() -> bool:
 
 
 def ordered(task: dict[str, Any], doc: dict[str, Any]) -> bool:
-    """Whether the task or its open phase carries the operator's order mark."""
+    """Whether the task sits in a phase of the operator's doc, or it or its open phase carries his order mark."""
     from scripts.swarm import orders
 
-    if orders.marked(task) is not None:
+    if str(task.get("phase") or "").startswith(DOC_PHASES) or orders.marked(task) is not None:
         return True
     phases: list[dict[str, Any]] = doc.get("phases") or []
     return any(
