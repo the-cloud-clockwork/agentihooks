@@ -72,6 +72,7 @@ def codex_api_child(environ: Mapping[str, str]) -> dict[str, str]:
 
 def claude_interactive_child(environ: Mapping[str, str], slug: str) -> dict[str, str]:
     dropped = {
+        "AGENTIHOOKS_ROUTE_ACCOUNT",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "ANTHROPIC_AUTH_TOKEN",
         "ANTHROPIC_API_KEY",

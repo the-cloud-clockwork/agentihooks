@@ -286,8 +286,10 @@ Values are copied by variable name and never printed.
 | Codex default login | the same as a Codex token child | nothing |
 | Codex api | `CODEX_ACCESS_TOKEN`, every `AH_CX_TOKEN_*` and `AH_CC_TOKEN_*` | `AH_ROUTE_API=1` |
 
-A Claude launch also sets `AGENTIHOOKS_ROUTE_ACCOUNT` to the account it chose
-(`api` for the api side).
+A Claude token or api launch also sets `AGENTIHOOKS_ROUTE_ACCOUNT` to the
+account it chose (`api` for the api side). A launch on a claude.ai login, the
+default login or no route removes an inherited one, so the session's quota
+reading never lands under the account of the shell that started it.
 
 ## Route markers
 
