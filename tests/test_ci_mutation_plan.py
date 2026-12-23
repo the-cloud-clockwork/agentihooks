@@ -1293,6 +1293,17 @@ def test_stats_parts_stop_at_the_target_or_where_one_file_sets_the_floor(tmp_pat
     assert (parts, wall) == (expected[0], pytest.approx(expected[1], abs=0.1))
 
 
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(("files", "each", "expected"), [(192, 60, (12, 240)), (100, 300, (13, 600))])
+def test_stats_parts_pass_the_limit_only_until_a_bucket_fits_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: int, each: int, expected: tuple[int, int]
+) -> None:
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "4")
+    tests = _timed_tests(tmp_path, {f"n{index:03}": each for index in range(files)})
+    parts, wall = plan.stats_part_count(tmp_path, tests, 60, 10)
+    assert (parts, wall) == (expected[0], pytest.approx(expected[1], abs=0.1))
+
+
 def test_stats_parts_split_a_shared_group_across_parts_but_never_inside_one(tmp_path):
     tests = _timed_tests(tmp_path, {name: 10 for name in "abcdefgh"}, dict.fromkeys("abcdefgh", "port"))
     assert plan.slowest_bucket(tmp_path, tests, 1) == pytest.approx(80, abs=0.1)

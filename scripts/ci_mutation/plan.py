@@ -45,6 +45,8 @@ BATCH_RUNNERS = 12
 MAX_RUNNER_WAVES = 4
 MAX_SHARD_CEILING = BATCH_RUNNERS * MAX_RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
+STATS_BUCKET_SECONDS = 240.0
+MAX_STATS_PARTS = 2 * BATCH_RUNNERS
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
@@ -659,6 +661,8 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
     seconds = file_seconds(root, tests, split=True)
     tests = sorted(seconds)
     walls = [slowest_bucket(root, tests, parts, seconds) for parts in range(1, limit + 1)]
+    while walls[-1] > STATS_BUCKET_SECONDS and len(walls) < MAX_STATS_PARTS:
+        walls.append(slowest_bucket(root, tests, len(walls) + 1, seconds))
     reachable = max(target, min(walls))
     parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
     return parts, walls[parts - 1]
