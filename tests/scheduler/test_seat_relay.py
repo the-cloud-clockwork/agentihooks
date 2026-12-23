@@ -3,9 +3,11 @@ the host's backup pass and the tick deliver each due slot once; a cron aimed els
 a dead pod's document is never read."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from redis.exceptions import NoPermissionError
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
@@ -40,6 +42,145 @@ def _world() -> tuple[Any, RedisStore, Scheduler]:
 
 def _texts(redis: Any) -> list[str]:
     return [item.text for item in InboxStore(redis).inbox(SEAT)]
+
+
+def _claim_undelivered(on: Scheduler, now: float, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claim the due rows of the document while the inbox is down, as a runner that dies before its delivery does."""
+
+    def down(slot: InboxSlot, event: dict[str, Any], delivery_id: str, state: Any) -> None:
+        raise OSError("inbox down")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(InboxSlot, "deliver", down)
+        on.run_due(now=now)
+
+
+def _receipt(record: dict[str, Any]) -> str:
+    return f"{record['pending']['id']}:{record['pending']['slots'][0]['id']}"
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_pending_seat_cron_keeps_its_owner_and_payload_while_it_is_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    redis, store, host = _world()
+    swarm = seat_crons.document(store, SLUG)
+    rows = [(OWNER, "doc check"), ("master@323133-1603", "sheet check")]
+    made = [
+        commands.add_cron(swarm, owner, InboxSlot(SEAT), text, expression=EVERY_TEN, now=T0) for owner, text in rows
+    ]
+    due = made[0]["due"]
+    _claim_undelivered(swarm, due, monkeypatch)
+    held = {view["id"]: swarm.get(view["id"]).record for view in made}
+    assert [record["state"] for record in held.values()] == ["pending", "pending"]
+
+    seat_crons.serve(host, now=due)
+    listed = {view["id"]: view for on in seat_crons.documents(store) for view in commands.entries(on, "cron")}
+    seat_crons.ensure(swarm, store.config(SLUG), tmp_path)
+
+    assert [(listed[view["id"]]["owner"], listed[view["id"]]["payload"]) for view in made] == rows
+    assert {entry_id: swarm.get(entry_id).record for entry_id in held} == held
+
+    seat_crons.fire(store, SLUG, due + 1)
+
+    items = {item.id: (item.sender, item.text) for item in InboxStore(redis).inbox(SEAT)}
+    assert [items.get(_receipt(record)) for record in held.values()] == rows
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+@pytest.mark.parametrize("left_in", ["host document", "swarm document"])
+def test_a_host_that_adopts_the_seat_crons_takes_a_row_already_pending(
+    monkeypatch: pytest.MonkeyPatch, left_in: str
+) -> None:
+    redis, store, host = _world()
+    swarm = seat_crons.document(store, SLUG)
+    holder = host if left_in == "host document" else swarm
+    made = commands.add_cron(holder, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
+    _claim_undelivered(holder, made["due"], monkeypatch)
+    receipt = _receipt(holder.get(made["id"]).record)
+
+    seat_crons.serve(host, now=made["due"])
+    seat_crons.fire(store, SLUG, made["due"] + 1)
+
+    assert [(item.id, item.sender, item.text) for item in InboxStore(redis).inbox(SEAT)] == [
+        (receipt, OWNER, "doc check")
+    ]
+    assert made["id"] not in host.document()["entries"]
+    assert [(view["id"], view["state"], view["due"]) for view in commands.entries(swarm, "cron")] == [
+        (made["id"], "active", made["due"] + 600)
+    ]
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_seat_cron_that_moves_seat_while_pending_leaves_no_row_behind_and_doubles_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    redis, store, _ = _world()
+    swarm = seat_crons.document(store, SLUG)
+    made = commands.add_cron(swarm, OWNER, InboxSlot(SEAT), "by hand", expression="19,49 * * * *", now=T0)
+    _claim_undelivered(swarm, made["due"], monkeypatch)
+    assert swarm.get(made["id"]).state == "pending"
+
+    seat_crons.ensure(swarm, store.config(SLUG), tmp_path)
+
+    rows = [
+        (view["targets"][0]["address"], view["expression"], view["state"]) for view in commands.entries(swarm, "cron")
+    ]
+    assert sorted(rows) == [(SEAT, "17 * * * *", "active"), ("slave@sw", "19,49 * * * *", "active")]
+
+    seat_crons.fire(store, SLUG, made["due"] + 1)
+
+    texts = [item.text for seat in (SEAT, "slave@sw") for item in InboxStore(redis).inbox(seat)]
+    assert "by hand" not in texts
+    assert len([text for text in texts if text.startswith("Task completion check")]) == 1
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+@pytest.mark.parametrize("copy", ["waiting", "pending", "fired"])
+def test_a_pending_seat_cron_moved_onto_its_copy_is_delivered_once(monkeypatch: pytest.MonkeyPatch, copy: str) -> None:
+    redis, store, host = _world()
+    swarm = seat_crons.document(store, SLUG)
+    kept = commands.add_cron(swarm, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
+    commands.add_cron(host, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
+    due = kept["due"]
+    _claim_undelivered(host, due, monkeypatch)
+    if copy == "pending":
+        _claim_undelivered(swarm, due, monkeypatch)
+    elif copy == "fired":
+        seat_crons.fire(store, SLUG, due)
+
+    seat_crons.serve(host, now=due)
+    host.run_due(now=due)
+    seat_crons.fire(store, SLUG, due + 1)
+
+    assert _texts(redis) == ["doc check"]
+    assert commands.entries(host, "cron") == []
+    assert [view["id"] for view in commands.entries(swarm, "cron")] == [kept["id"]]
+
+    seat_crons.fire(store, SLUG, due + 600)
+
+    assert _texts(redis) == ["doc check", "doc check"]
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_swarm_store_that_refuses_a_pending_seat_cron_leaves_it_pending_on_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis, _, host = _world()
+    made = commands.add_cron(host, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
+    _claim_undelivered(host, made["due"], monkeypatch)
+    left = host.get(made["id"]).record
+
+    def refuse(change: Any) -> None:
+        raise NoPermissionError("read only")
+
+    monkeypatch.setattr(seat_crons, "document", lambda store, slug: SimpleNamespace(change=refuse))
+    with pytest.raises(NoPermissionError):
+        seat_crons.serve(host, now=made["due"])
+
+    assert host.get(made["id"]).record == left
+    host.run_due(now=made["due"] + 1)
+    assert [item.id for item in InboxStore(redis).inbox(SEAT)] == [_receipt(left)]
 
 
 @pytest.mark.feature("seat-crons-swarm-document")

@@ -2,7 +2,7 @@
   "id": "seat-crons-swarm-document",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2983",
-  "behaviour": "Seat crons of a swarm live in one swarm keyed scheduler document on the swarm store, never in the document of the host that wrote them. The tick step seat crons, in group masters on the tick lane every 60 seconds, fires that document under its dispatch lease while the swarm runs or is paused and stamps it served; it fires nothing while the swarm stops. A host runner first moves each of its own crons whose every target is a seat inbox of one indexed swarm into that document, keeping id, owner, payload, expression and due, folding a copy the document already holds, then fires the document itself only while no tick stamped it for ten minutes, so each due slot is delivered once. Crons with any other target stay and fire on the host, and documents of dead hosts are never read. Seat cron ensure, cancel and agentihooks cron add, list and remove with --seat use the swarm document.",
+  "behaviour": "Seat crons of a swarm live in one swarm keyed scheduler document on the swarm store, never in the document of the host that wrote them. The tick step seat crons, in group masters on the tick lane every 60 seconds, fires that document under its dispatch lease while the swarm runs or is paused and stamps it served; it fires nothing while the swarm stops. A host runner first moves each of its own crons whose every target is a seat inbox of one indexed swarm into that document, keeping id, owner, payload, expression and due, folding a copy the document already holds, then fires the document itself only while no tick stamped it for ten minutes, so each due slot is delivered once. Crons with any other target stay and fire on the host, and documents of dead hosts are never read. Seat cron ensure, cancel and agentihooks cron add, list and remove with --seat use the swarm document. A row already pending, claimed but not delivered, keeps its owner, payload and receipt id while hosts read it and ensure runs, and is taken along when a host adopts the crons, from its own document or from the swarm document a dead host left. A copy that has not fired the slot takes the pending slot over and one that fired it drops it, a refused move leaves the row pending on the host, and a cron ensure moves to another seat leaves no pending row on the old one, so a move leaves none behind and doubles none.",
   "seam": "scripts.tick.steps.masters._seat_crons registered as tick step seat crons, scripts.swarm.seat_crons.fire, serve, scheduler and document, scripts.scheduler.service.run, scripts.scheduler.cli cron add, list and remove",
   "tests": [
     "tests/tick/steps/test_seat_crons.py::test_seat_crons",
@@ -10,6 +10,11 @@
     "tests/scheduler/test_seat_relay.py::test_a_relayed_seat_cron_is_delivered_once_per_slot_and_callables_and_dead_pods_stay_put",
     "tests/scheduler/test_seat_relay.py::test_a_relayed_copy_of_a_cron_the_swarm_document_holds_is_folded_into_it",
     "tests/scheduler/test_seat_relay.py::test_ensure_writes_the_swarm_document",
+    "tests/scheduler/test_seat_relay.py::test_a_pending_seat_cron_keeps_its_owner_and_payload_while_it_is_read",
+    "tests/scheduler/test_seat_relay.py::test_a_host_that_adopts_the_seat_crons_takes_a_row_already_pending",
+    "tests/scheduler/test_seat_relay.py::test_a_seat_cron_that_moves_seat_while_pending_leaves_no_row_behind_and_doubles_none",
+    "tests/scheduler/test_seat_relay.py::test_a_pending_seat_cron_moved_onto_its_copy_is_delivered_once",
+    "tests/scheduler/test_seat_relay.py::test_a_swarm_store_that_refuses_a_pending_seat_cron_leaves_it_pending_on_the_host",
     "tests/scheduler/test_cli.py::test_a_cron_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document"
   ]
 }
