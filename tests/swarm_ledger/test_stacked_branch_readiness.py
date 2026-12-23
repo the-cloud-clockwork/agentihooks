@@ -331,7 +331,7 @@ def test_commits_ahead_reads_author_times_in_exact_milliseconds(monkeypatch: pyt
 
     monkeypatch.setattr(github_reads, "rest", read)
     expected = int(datetime.fromisoformat("2026-01-01T00:00:00+00:00").timestamp() * 1000)
-    assert dependency_branches.commits_ahead("origin-for-ms-test", "branch", 0) == (expected,)
+    assert dependency_branches.commits_ahead("github.com/fleet/ms-test", "branch", 0) == (expected,)
 
 
 def test_delivery_falls_back_to_the_swarms_origin_with_no_recorded_repository() -> None:
