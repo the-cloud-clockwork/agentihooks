@@ -135,6 +135,25 @@ instead of a token; see
 [agenti] account=work routing_left=62% 5h_left=80% 7d_left=62% sessions=1/6 source=cached
 ```
 
+### Fable availability
+
+Every Claude execution route checks the chosen account against the effective
+model, including an explicit slot, a named account, a native login, a token
+fallback and the bare fallback. An exhausted Fable week, an unknown reading or
+a reading older than fifteen minutes starts the configured swarm Claude model
+instead. The launch prints one reason line with the reset time. Other models
+do not read or probe Fable.
+
+A rejected Fable probe retains both its general week and its Fable week.
+`balance --fable` shows the exhausted model window and reset. The master login
+list also shows the Fable week and reading age; a missing or stale usable
+reading is marked unknown.
+
+The runtime observer recognizes the structured model-limit error in the
+session transcript, records the exhausted window and reports it once to the
+swarm. The prompt hook prevents another request on that model until the model
+changes or its reset passes. A quoted error message is ignored.
+
 ## Launch toggles
 
 Checked in this order, every one ahead of the probing above:

@@ -117,7 +117,7 @@ def _write(path: Path, row: dict) -> None:
             pending.unlink(missing_ok=True)
 
 
-def capture(directory: Path, runtime, agent, at: int) -> list[str]:
+def capture(directory: Path, runtime: Any, agent: Any, at: int) -> list[str]:
     from functools import partial
 
     from scripts.swarm.runtime import _owns
@@ -141,7 +141,14 @@ def capture(directory: Path, runtime, agent, at: int) -> list[str]:
         }
     else:
         row = _snapshot(herdr, agent, found, at)
-    return _save(directory, agent, row)
+    actions = _save(directory, agent, row)
+    if getattr(agent, "harness", "") == "claude" and "hit your Fable limit" in row["screen_text"]:
+        from hooks.context.quota_usage import observe_model_limit
+
+        reason = observe_model_limit(agent.conversation_id, agent.account, directory.parent.name, agent.name)
+        if reason:
+            actions.append(reason)
+    return actions
 
 
 def _snapshot(herdr, agent, found: dict, at: int) -> dict:

@@ -1121,6 +1121,36 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     return [*kept, "--model", fallback]
 
 
+def record_model_refusal(
+    account: str, reset: int | None, limits: Mapping[str, Any], environ: Mapping[str, str]
+) -> None:
+    readings = [
+        (observed, result)
+        for mode in (False, True)
+        for observed, result in cached_observations(include_fable=mode, environ=environ)
+        if account_key(result.account) == account_key(account)
+    ]
+    previous = max(readings, key=lambda reading: reading[0])[1] if readings else None
+    windows = []
+    for name in ("five_hour", "seven_day"):
+        window = limits.get(name) or {}
+        fallback = getattr(previous, name, QuotaWindow())
+        windows.append(
+            QuotaWindow(window.get("used_percentage", fallback.used), window.get("resets_at", fallback.resets_at))
+        )
+    result = ProbeResult(
+        account, "rejected", "LIMIT", 0, windows[0], windows[1], QuotaWindow(100, reset), model="fable"
+    )
+    path = _cache_path(environ)
+    with _cache_lock(path) as locked:
+        if not locked:
+            return
+        cache = _read_cache(path)
+        entries = cache.setdefault("modes", {}).setdefault("fable", {}).setdefault("accounts", {})
+        entries[f"{TOKEN_PREFIX}{account}"] = {"observed_at": time.time(), "result": _result_data(result)}
+        _write_cache(path, cache)
+
+
 def _percent(value: float | None) -> str:
     return "?" if value is None else f"{value:.0f}%"
 

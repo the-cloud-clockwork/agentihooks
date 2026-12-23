@@ -50,3 +50,32 @@ def week_left(account: str, now: float) -> float:
     """Week-only room, ignoring the five hour window: Claude Max logins carry no five hour limit."""
     _, week, _ = usage(account, now)
     return 100.0 - week
+
+
+def fable_usage(account: str, now: float) -> str:
+    from datetime import datetime, timezone
+
+    from hooks.context import quota_usage
+    from scripts import session_bands
+    from scripts.claude_quota_balancer import cached_observations
+
+    found = [
+        (observed, result.fable.used, result.fable.resets_at)
+        for observed, result in cached_observations(include_fable=True)
+        if result.account == account
+    ]
+    snapshot = quota_usage.latest_snapshot(account)
+    if snapshot:
+        observed, limits = snapshot
+        window = limits.get("seven_day_overage_included") or {}
+        if isinstance(window.get("used_percentage"), (int, float)):
+            found.append((observed, window["used_percentage"], window.get("resets_at")))
+    if not found:
+        return "Fable unknown, reset unknown, age unknown"
+    observed, used, reset = max(found, key=lambda reading: reading[0])
+    age = max(0, int(now - observed))
+    when = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
+    stale = not session_bands.fresh(observed, now)
+    left = session_bands.left(used, reset, now)
+    value = f"{left:.0f}% left" if left is not None and (not stale or used == 100) else "unknown"
+    return f"Fable {value}, reset {when}, age {age}s" + (" stale" if stale else "")
