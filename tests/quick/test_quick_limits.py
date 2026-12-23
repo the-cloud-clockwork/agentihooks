@@ -114,7 +114,7 @@ def test_a_session_of_any_profile_carries_the_guard(folder: Path) -> None:
     layers, _ = conditions.layer_dirs({})
     entry = {"file": name, "path": str(dict(layers)["package"] / name), "ext": ".py", "source": "package"}
     builder = {"tool_name": "Agent", "tool_input": {}, "session_id": "s"}
-    assert conditions.execute(entry, "pre", builder, 60)["returncode"] == 0
+    assert conditions.execute(entry, "pre", builder, 60) == {"returncode": 0, "stdout": "", "stderr": ""}
     limits.hold(str(folder), ORDER, datetime.now(UTC), datetime.now(UTC))
     refused = conditions.execute(entry, "pre", builder, 60)
     assert refused["returncode"] == 2 and ORDER in refused["stderr"]

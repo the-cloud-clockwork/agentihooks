@@ -127,8 +127,10 @@ def judge(folder: Path, environ: Mapping[str, str]) -> Judge:
         asked = _asked(swarm, listed, before)
         run = profile_run.ProfileRun("", harness, asked, SCHEMA, TIER, EFFORT, TIMEOUT_S, work)
         try:
-            return runner.validated(_run(run, environ), SCHEMA)["tasks"]
+            answer = _run(run, environ)
+            verdict: dict[str, Any] = runner.validated(answer, SCHEMA)  # pyright: ignore[reportUnknownMemberType]
         except (OSError, ValueError, jsonschema.ValidationError):
             return None
+        return verdict["tasks"]
 
     return ask
