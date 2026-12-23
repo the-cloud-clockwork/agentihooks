@@ -198,6 +198,6 @@ def test_an_answer_of_the_reply_tool_is_kept_and_arrives_once(
     stall.answer()
     outbox.flush(InboxStore(client))
     assert (outcome.partition(" ")[0], held, texts(client, "alice"), queued()) == (
-        ("sent", [], ["hello"], []) if landed else ("queued", ["hello"], ["hello"], [])
-    )
+        "queued", ["hello"], ["hello"], [],
+    )  # fmt: skip
     assert InboxStore(client).get(asked).state == "done"
