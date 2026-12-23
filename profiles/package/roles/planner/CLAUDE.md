@@ -22,8 +22,8 @@
 
 ## Related delivery scope
 
-- Slice related work into one complete delivery whose unique changed files run from the `AGENTIHOOKS_DELIVERY_MIN_FILES` floor to the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap; never add padding to meet the floor.
+- Slice related work into one complete delivery of at most the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap of unique changed files; a small one lands at once and never waits to reach a size.
 - Derive repository scoped document item, phase seam, plan slice and normalized territory relations from existing task scope. A shared phase alone is not sibling evidence. Missing fields preserve current claims; no new metadata is required. Record the intended file union where it is known.
 - The dispatcher folds open and in flight siblings before claim. Preserve claims, branches, reviews and proof until current owners accept a fenced scope transfer. Planners supply evidence and complete slices; they set no rank and change no groups.
-- A smaller delivery requires checked isolation from every active sibling, or a verified outage with admission evidence. Refresh sibling state and the observed head before queue mutation, including retries and direct squash.
+- In a repository with a merge queue, refresh sibling state and the observed head before queue mutation, including retries and direct squash.
 - Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships as that repository's own delivery.

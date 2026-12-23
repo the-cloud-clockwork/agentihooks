@@ -8,7 +8,7 @@ nav_order: 9
 
 AgentiHooks ships a package rule, `delivery-tiers`, that every installed profile loads. It tells agents where each CI check runs and what a red result means at each stage, so a slow check never holds finished work and a red integration branch never stops the swarm.
 
-It derives from one rule of the package CI manifesto, **Fast to dev, gate at main**: finished work goes to the integration branch at once after lint, format, the type gate and the tests of what changed, the user's own system runs that branch, and the full suite, the lab and CI validation hold the release only.
+It derives from one rule of the package CI manifesto, **Fast to dev, gate at main**: finished work goes to the integration branch at once after the local prepush check, the type gate and the tests of what changed run there, the user's own system runs that branch, and the full suite, the lab and CI validation hold the release only.
 
 The control catalog, levels, thresholds and `delivery.yaml` declaration the tiers refer to are in the Delivery Requirements manifesto, `profiles/package/manifestos/DELIVERY-REQUIREMENTS-MANIFESTO.md`, which agentihooks ships to the `cicd` and `master` roles. A bundle adds its own platform setup beside it.
 
