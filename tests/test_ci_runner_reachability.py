@@ -228,3 +228,8 @@ def test_the_addresses_live_in_the_data_file_and_reach_a_probe_read_from_stdin()
     result = subprocess.run(command, input=script, env=env, capture_output=True, text=True, timeout=60)
     assert (result.returncode, result.stderr) == (1, "")
     assert "nothing is proven" in result.stdout
+    for broken in (None, ""):
+        env["REACHABILITY_ADDRESSES"] = json.dumps(json.loads(data) | {"minio": broken})
+        refused_load = subprocess.run(command, input=script, env=env, capture_output=True, text=True, timeout=60)
+        assert refused_load.returncode == 1
+        assert "ValueError" in refused_load.stderr

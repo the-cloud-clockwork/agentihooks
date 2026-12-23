@@ -23,6 +23,7 @@ runs:
       env:
         POOL: ${{ fromJSON(inputs.context).pool }}
       run: |
-        export REACHABILITY_ADDRESSES="$(cat scripts/ci_runner_reachability.json)"
+        REACHABILITY_ADDRESSES="$(cat scripts/ci_runner_reachability.json)"
+        export REACHABILITY_ADDRESSES
         docker run --rm -i -e REACHABILITY_ADDRESSES -e RUNNER_NAME -e RUNNER_ENVIRONMENT mirror.gcr.io/library/python:3.12.12-slim-bookworm \
           python - --pool "$POOL" < scripts/ci_runner_reachability.py

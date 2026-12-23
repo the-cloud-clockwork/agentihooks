@@ -1,5 +1,6 @@
 import argparse
 import http.client
+import ipaddress
 import json
 import os
 import socket
@@ -18,9 +19,12 @@ OPEN = "open"
 ACCESS_LOGIN = "cloudflareaccess.com"
 SECONDS = 4.0
 WAN = "desk.homeofanton.com"
-ADDRESSES: dict[str, str] = json.loads(
-    os.environ.get("REACHABILITY_ADDRESSES") or Path(__file__).with_suffix(".json").read_text()
-)
+ADDRESSES: dict[str, str] = {
+    name: str(ipaddress.ip_address(address))
+    for name, address in json.loads(
+        os.environ.get("REACHABILITY_ADDRESSES") or Path(__file__).with_suffix(".json").read_text()
+    ).items()
+}
 SWARM = ADDRESSES["swarm"]
 DOCKER_HOST = ADDRESSES["docker_host"]
 MINIO = ADDRESSES["minio"]
