@@ -142,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", action="store_true", help="ask the swarm's Redis for its connections as well")
     args = parser.parse_args(argv)
     store: Any = import_module("scripts.swarm.store")
-    found = [*rows({6379, urlsplit(store.redis_url(os.environ)).port or 6379, *args.port})]
+    url: str = store.redis_url(os.environ)
+    found = [*rows({6379, urlsplit(url).port or 6379, *args.port})]
     if args.server:
         client: Any = store.redis_client()
         found += on_the_server(getattr(client, "base", client))
