@@ -17,10 +17,7 @@
         "tests/test_worker_questions.py::test_stop_reads_final_answer_when_harness_supplies_only_a_transcript",
         "tests/test_worker_questions.py::test_stop_correction_runs_before_marking_worker_idle",
         "tests/test_worker_questions.py::test_worker_start_receives_inbox_and_verified_relay_guidance",
-        "tests/test_worker_questions.py::test_worker_tool_refusal_does_not_request_a_presence_phrase",
-        "tests/context/test_ledger_request.py::test_a_master_relay_opens_it_on_the_operators_words_the_ledger_stored",
-        "tests/context/test_ledger_request.py::test_the_relay_text_alone_never_opens_it",
-        "tests/context/test_ledger_request.py::test_a_relay_by_an_agent_that_is_not_the_master_stays_refused"
+        "tests/test_worker_questions.py::test_worker_tool_refusal_does_not_request_a_presence_phrase"
       ]
     },
     {
