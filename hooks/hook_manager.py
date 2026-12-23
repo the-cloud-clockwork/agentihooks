@@ -690,7 +690,6 @@ def _prompt_broadcasts(session_id: str) -> None:
 
 
 def on_user_prompt_submit(payload: dict) -> None:
-    """Handle UserPromptSubmit event."""
     guard_model_limit(payload)
     session_id = payload.get("session_id", "")
     log("User prompt submitted", {"session_id": session_id})
