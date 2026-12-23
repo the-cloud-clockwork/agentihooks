@@ -14,6 +14,10 @@ Serve or recover pages with `python3 "$SKILL_DIR/scripts/serve.py"`. Plain `agen
 
 Each page is recorded with its title, date and address in repository monthly learnings and seat page learnings. Swarm sessions also receive an ordinary learned note. The catalog is authoritative and pages never expire automatically. Keep files unless the operator explicitly requests their removal. Retention is local and does not publish to the ledger.
 
+Every HTML page an agent creates is kept. Keep arbitrary page assets in a dedicated folder and save changed pages as new versions so existing bookmarks keep their original content. Scratch directories and worktrees never own the only retained copy.
+
+Before answering a request for a previous page, search the permanent repository catalog and read the repository and seat learning records. Do not infer absence from the current conversation or the short seat brief. Use `python3 -m scripts.lifecycle.html_pages list --repository "$REPOSITORY"` or the seat lookup above.
+
 On a hive without a screen, keep the page on persistent local disk and say that its address opens only on that machine. Never present that hive loopback address as an operator bookmark. Shared hosting is a separate capability.
 
 Preserve the shared template and palette. Tables never scroll vertically; wide tables and heatmaps use the full row. Tables work offline; chart dependencies and recovery are documented in [reference/dependencies.md](reference/dependencies.md). Never put credentials in a page.

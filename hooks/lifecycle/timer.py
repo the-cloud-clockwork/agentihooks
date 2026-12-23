@@ -105,7 +105,8 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
 
     pages = install_html_pages(python, root)
     schedule = install_timer(python, root) if enabled else remove_timer()
-    return f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}\n  {pages}"
+    result = f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
+    return f"{result}\n  {pages}" if pages else result
 
 
 def sweep(event: dict, delivery_id: str, state: "StateStore") -> None:

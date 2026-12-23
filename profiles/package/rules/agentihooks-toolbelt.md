@@ -1,8 +1,9 @@
 # AgentiHooks — Mandatory Runtime Actions (HARD RULE)
 
-AgentiHooks coordinates Claude, Codex and Copilot sessions. Every
-`agentihooks` tool, command, skill and control is in the
-`agentihooks-toolbelt` skill: load it before using one this rule omits.
+`agentihooks-toolbelt` lists all tools, commands, skills and controls;
+load it before using one omitted here.
+
+- Use `create-html-artifact` to keep and find every HTML page.
 
 - `ENFORCEMENT` and `BROADCAST` blocks are operative: act on them.
 - A hook block or condition deny is a hard boundary: never bypass.

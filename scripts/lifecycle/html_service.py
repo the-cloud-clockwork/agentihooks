@@ -30,7 +30,7 @@ def install(python: str, root: str, *, home: Path | None = None) -> str:
     if changed:
         unit.write_text(text)
     if home is None and Path.home().resolve() != real_home().resolve():
-        return "[--] HTML page boot service written in isolated home; not started"
+        return ""
     commands = [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", UNIT]]
     if changed:
         commands.append(["systemctl", "--user", "try-restart", UNIT])
