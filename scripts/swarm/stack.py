@@ -396,7 +396,8 @@ def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
         and shell(["git", "merge-base", "--is-ancestor", ref, "HEAD"]).returncode == 0
     ):
         onto = _out(["git", "rev-parse", "origin/dev"], "cannot resolve origin/dev")
-        path.write_text(json.dumps({"context": context, "onto": onto}))
+        parked = _out(["git", "rev-parse", ref], "cannot resolve the parked branch")
+        path.write_text(json.dumps({"context": context, "onto": onto, "parked": parked}))
         return base, path
     if path.exists():
         saved = json.loads(path.read_text())
@@ -455,13 +456,20 @@ def _rebase(base: str) -> None:
         )
 
 
-def _pull_request_branch(root: Path, row: dict[str, Any]) -> str:
+def _pull_request_branch(root: Path, row: dict[str, Any], state: Path) -> str:
     from . import publish
 
     branch = str(row.get("branch", ""))
     remote = _origin_url(["git"])
     head = publish.publish_queue.open_head(remote, str(row.get("pr_url", ""))) or publish.continued(root, row, branch)
-    return branch if head == branch else ""
+    if head != branch:
+        return ""
+    tip = _out(["git", "rev-parse", f"origin/{branch}"], "cannot resolve the pull request branch")
+    if json.loads(state.read_text()).get("parked") != tip:
+        raise SwarmError(
+            f"the pull request branch {branch} changed during the restack; use a worktree cut from it again"
+        )
+    return branch
 
 
 def _keep_pull_branch(pull: str) -> None:
@@ -485,7 +493,7 @@ def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     from . import publish
 
     root = Path(_out(["git", "rev-parse", "--show-toplevel"], "cannot locate the worktree"))
-    pull = _pull_request_branch(root, row)
+    pull = _pull_request_branch(root, row, path)
     _rebase(base)
     _keep_pull_branch(pull)
     fields = {"parked_on": []}
