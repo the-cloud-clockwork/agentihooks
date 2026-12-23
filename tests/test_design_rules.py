@@ -73,6 +73,19 @@ def test_only_the_untyped_function_whose_body_changed_is_graded(tmp_path: Path) 
     )
 
 
+@pytest.mark.feature("prepush-gate-lint")
+def test_only_the_named_files_are_graded_with_the_whole_head_read_for_their_base_classes(tmp_path: Path) -> None:
+    base = _tree(tmp_path / "base", KEEP)
+    child = "from scripts.store import Store\n\n\nclass Disk(Store):\n    pass\n"
+    head = _tree(tmp_path / "head", {"scripts/store.py": CONCRETE, "scripts/disk.py": child, "scripts/x.py": UNTYPED})
+
+    assert design_rules.grade(base, head, {"scripts/disk.py"}) == (
+        1,
+        [_inherits("scripts/disk.py::Disk", "scripts.store.Store")],
+    )
+    assert design_rules.grade(base, head, set()) == (0, [])
+
+
 @pytest.mark.feature("design-rules-body-change-graded")
 def test_a_method_body_change_grades_the_method_but_not_its_class(tmp_path: Path) -> None:
     before = "class Store:\n    def put(self, key):\n        self.key = key\n"
