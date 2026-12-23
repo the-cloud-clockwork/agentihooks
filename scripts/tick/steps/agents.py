@@ -226,14 +226,6 @@ def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     return [f"retired {agent.name}"]
 
 
-def _grace_held(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
-    """True for a finished master the operator messaged inside the grace window, or whose turn since then is still
-    working: the reap step leaves it open rather than retiring or stopping it."""
-    if agent.lane != tick.MASTER or agent.state != "finished":
-        return False
-    return operator_grace.held(store.redis, slug, agent.name, now_ms, respect_turn=True)
-
-
 def _handed_on(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
     """True for a finished master whose seat holds a later agent and whose retire has failed for the lost window."""
     if agent.lane != tick.MASTER or agent.state != "finished":
@@ -284,17 +276,16 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or tick.timing.timed(tick._acknowledging, slug, store, agent)
     ):
         return []
+    agent = operator_grace.due(store, slug, agent, agent.name in live, now_ms)
     if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
         if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
             store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
             return []
         return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
-    ended = (
-        tick._ended(agent, rows)
-        and not _claim_unwritten(judging, agent)
-        and not _grace_held(slug, store, agent, now_ms)
-    )
+    ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
+        return []
+    if ended and operator_grace.keeps(store, slug, agent, agent.name in live, now_ms):
         return []
     if ended:
         return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
@@ -339,7 +330,11 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or tick.timing.timed(tick._acknowledging, slug, store, agent)
     ):
         return []
-    if tick._ended(agent, judging.rows) and not _grace_held(slug, store, agent, judging.now_ms):
+    live = agent.name in judging.live
+    agent = operator_grace.due(store, slug, agent, live, judging.now_ms)
+    if tick._ended(agent, judging.rows):
+        if operator_grace.keeps(store, slug, agent, live, judging.now_ms):
+            return []
         return tick.timing.timed(_stop_ended, judging, agent)
     if agent.name not in judging.live:
         return []

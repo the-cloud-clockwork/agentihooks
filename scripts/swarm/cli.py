@@ -1171,7 +1171,9 @@ def cmd_close(store: RedisStore, args: argparse.Namespace) -> None:
     ledger.mark_closed(args.slug, by)
     store.update(args.slug, state="stopping" if left else "stopped")
     print(json.dumps({"closed": args.slug, "snapshot": str(path), "still_running": left}), flush=True)
-    masters_left = _retire_each(store, args.slug, runtime, [a for a in agents if a.lane == MASTER])
+    masters = [a for a in agents if a.lane == MASTER]
+    held = [] if args.now else operator_grace.staying(store, args.slug, masters, live, now_ms())
+    masters_left = held + _retire_each(store, args.slug, runtime, [a for a in masters if a.name not in held])
     if masters_left:
         store.update(args.slug, state="stopping")
     elif not left:
@@ -1262,6 +1264,7 @@ def cmd_exit(store: RedisStore, args: argparse.Namespace) -> None:
     name = store.names.resolve(args.name or Who.from_env().name)
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
     expert_commands.seated(store, args.slug, agent)
+    operator_grace.refuse(store, args.slug, [agent] if agent else [], {name}, now_ms())
     released = agent is not None and agent.lane != MASTER and agent.state == "finished"
     if agent and agent.lane != MASTER and not released and _claimless(store, args.slug, agent):
         _retire(store, args.slug, agent, "finished its session without a claim")
@@ -2507,24 +2510,9 @@ def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     if found:
         raise SwarmError(handoff_check.refusal(found))
     envelope, transfer = _hand_off(store, args.slug, agent, text, args.reason, ledger)
-    held = operator_grace.handoff_held(store, args.slug, agent.name)
-    next_step = (
-        f"operator grace: continue as master until the operator has been quiet {operator_grace.GRACE_S} seconds; "
-        "the handoff completes itself then, with no second handoff command"
-        if held
-        else "stop now; a successor continues from your document"
-    )
-    print(
-        json.dumps(
-            {
-                "task": agent.task,
-                "state": "handoff-held" if held else "handoff",
-                "envelope": envelope,
-                "transfer": transfer,
-                "next": next_step,
-            }
-        )
-    )
+    state, following = operator_grace.answer(store, args.slug, agent)
+    found = {"task": agent.task, "state": state, "envelope": envelope, "transfer": transfer, "next": following}
+    print(json.dumps(found))
 
 
 def _hand_off(
@@ -2542,12 +2530,7 @@ def _hand_off(
     if hive_release.release(ledger, slug, (rows or [{}])[0], agent.name):
         store.release(slug, agent.task, agent.name)
     transfer = transfers.record(store, slug, agent, reason, text, now_ms())
-    at = now_ms()
-    if agent.lane == MASTER and operator_grace.held(store.redis, slug, agent.name, at):
-        operator_grace.hold_handoff(store, slug, agent.name, at)
-        return envelope, transfer
-    store.put_agent(slug, replace(agent, state="finished"))
-    exits.settle(InboxStore(store.redis), agent.name, agent.seat, "handed off its seat")
+    operator_grace.hand_off(store, slug, agent, now_ms())
     return envelope, transfer
 
 

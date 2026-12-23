@@ -2,7 +2,7 @@ import pytest
 
 from scripts.handoff import transfers
 from scripts.inbox.store import InboxStore
-from scripts.swarm import idle, master_retire, master_stall
+from scripts.swarm import idle, master_retire, master_stall, operator_grace
 from scripts.swarm.health import activity
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
@@ -92,7 +92,7 @@ def test_a_stalled_master_is_held_299_seconds_after_the_operator_messaged_it(sto
     prompt_at = START + 10 * MINUTE
     idle.prompted(store.redis, "sw", agent.name, prompt_at)
     held = run(store, runtime, prompt_at + 299_000)
-    assert held == [f"holding {agent.name} in its seat: the operator messaged it in the last 300s"]
+    assert held == [f"holding {agent.name} in its seat: {operator_grace.TALKING}"]
     assert store.agents("sw")[0].state != "finished"
     assert InboxStore(store.redis).pending_items(agent.seat) == []
 
