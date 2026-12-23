@@ -57,17 +57,21 @@ class Snapshot:
     @cached_property
     def admitted(self) -> frozenset[str] | None:
         """The focus queue of the snapshot's document, worked out once for every claimable check over it."""
-        admitted = freeze.admitted(self.doc, self.graph)
-        if admitted and all(
-            task_id in self.rows and self.classes.band(self.rows[task_id])[0] == FOLLOWUP for task_id in admitted
-        ):
-            return None
-        return admitted
+        return admitted_queue(self.doc, self.graph, self.rows, self.classes)
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
     """Class tasks with the shared claim priority decision."""
     return claim_order.priority(doc)
+
+
+def admitted_queue(doc: dict[str, Any], graph: dict, rows: dict[str, Any], classes: Classes) -> frozenset[str] | None:
+    """The admitted focus queue ``ready`` and ``claim_hold.holds`` take, or None when every queued task is a follow up
+    with no further precedence over the rest, the one case where passing the queue would hold nothing extra."""
+    admitted = freeze.admitted(doc, graph)
+    if admitted and all(task_id in rows and classes.band(rows[task_id])[0] == FOLLOWUP for task_id in admitted):
+        return None
+    return admitted
 
 
 def _on_events(store: RedisStore, slug: str) -> bool:

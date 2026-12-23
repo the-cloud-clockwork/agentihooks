@@ -165,10 +165,17 @@ def claim_view(
     dispatched: Callable[[dict[str, Any]], tuple[Any, ...]] | None = None,
 ) -> Claims:
     awaiting = tick._owned_tasks(slug, store)
-    claimed = store.claimed(slug, [task_id for task_id, t in rows.items() if t.get("state") == "open"])
     held = [t.get("territory") or [] for t in rows.values() if t.get("state") in tick.ACTIVE]  # pyright: ignore[reportUnknownVariableType]
     config = store.config(slug)
     graph, fix = tick.hierarchy.project(doc)[0], tick.freeze.fix_phase(config)
+    classes = tick.claim_order.priority(doc)
+    queue = tick.readiness.admitted_queue(doc, graph, rows, classes)
+    candidates = [
+        task_id
+        for task_id, t in rows.items()
+        if t.get("state") == "open" and tick.readiness.ready(t, rows, doc, graph, fix, admitted_queue=queue, slug=slug)
+    ]
+    claimed = store.claimed(slug, candidates)
     released, applied = tick.release_wait.checker(config), tick.apply_wait.checker(config, rows)
     unshared = tick.fleet_red.checker(tick.fleet_red.saved_reader(store, slug))
     lab = tick.claim_hold.lab_reason(store, slug, fix)
