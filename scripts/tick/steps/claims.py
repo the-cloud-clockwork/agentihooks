@@ -188,7 +188,7 @@ def claim_view(
         open can never hold a claim worth offering around, so it is never asked about at all."""
         if task_id in awaiting or task_id in claimed:
             return True
-        return task_id in open_ids and task_id not in candidate_set and store.claimant(slug, task_id) is not None
+        return task_id in open_ids and task_id not in candidate_set and store.claimant(slug, task_id) is not None  # pyright: ignore[reportUnknownMemberType]
 
     view = tick.readiness.Snapshot(
         slug,
