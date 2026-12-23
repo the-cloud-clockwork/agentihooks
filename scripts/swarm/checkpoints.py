@@ -60,12 +60,16 @@ def forget(slug: str, session: str) -> None:
     pending_path(slug, session).unlink(missing_ok=True)
 
 
+def add_answer(slug: str, record: str, answer: str) -> None:
+    with (directory(slug) / record).open("ab") as target:
+        target.write(f"\n## Master\n{answer}\n".encode())
+
+
 def finish(slug: str, session: str, answer: str) -> None:
     turn = pending(slug, session)
     if turn is None:
         return
-    with (directory(slug) / turn.record).open("ab") as target:
-        target.write(f"\n## Master\n{answer}\n".encode())
+    add_answer(slug, turn.record, answer)
     forget(slug, session)
 
 

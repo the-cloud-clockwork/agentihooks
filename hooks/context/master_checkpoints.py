@@ -30,10 +30,16 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
     from scripts.swarm import checkpoints
 
     with checkpoints.locked(slug, session):
+        turn = checkpoints.pending(slug, session)
+        if turn is not None and turn.transcript and not typed:
+            return
         checkpoints.forget(slug, session)
         words = payload.get("prompt")
         if typed and words and not scan(words, mode="strict"):
             checkpoints.begin(slug, session, words, payload.get("transcript_path") or "")
+        answer = transcript_answer(turn.transcript, turn.offset) if turn is not None and turn.transcript else ""
+        if turn is not None and answer and not scan(answer, mode="strict"):
+            checkpoints.add_answer(slug, turn.record, answer)
 
 
 def quick_folder(words: str) -> str:
@@ -65,8 +71,7 @@ def limits(payload: Mapping[str, Any], typed: bool) -> str:
 def final_text(entry: dict[str, Any]) -> str | None:
     kind = entry.get("type")
     if kind == "assistant.message":
-        data = entry.get("data", {})
-        return "" if data.get("toolRequests") else data.get("content")
+        return entry.get("data", {}).get("content")
     message = entry.get("message", {}) if kind == "assistant" else entry.get("payload", {})
     if kind == "event_msg" and message.get("type") == "task_complete":
         return message.get("last_agent_message")
@@ -75,8 +80,6 @@ def final_text(entry: dict[str, Any]) -> str | None:
     if message.get("phase", message.get("channel")) in {"commentary", "analysis"}:
         return None
     blocks = message.get("content", [])
-    if any(block.get("type") == "tool_use" for block in blocks):
-        return ""
     return "\n".join(block["text"] for block in blocks if block.get("type") in {"text", "output_text"})
 
 
@@ -94,7 +97,7 @@ def transcript_answer(path: str, offset: int) -> str:
                 logging.getLogger(__name__).warning("checkpoint transcript malformed record")
                 continue
             text = final_text(entry)
-            if text is not None:
+            if text:
                 answer = text
     return answer
 
@@ -113,7 +116,7 @@ def stop(payload: Mapping[str, Any]) -> None:
         if turn is None:
             return
         answer = payload.get("last_assistant_message")
-        if answer is None:
+        if not answer:
             answer = transcript_answer(turn.transcript, turn.offset) if turn.transcript else ""
         if not scan(answer, mode="strict"):
             checkpoints.finish(slug, session, answer)

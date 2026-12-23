@@ -393,6 +393,27 @@ def test_a_credential_shown_in_the_middle_of_a_turn_is_never_stored(
 
 
 @pytest.mark.feature("master-interaction-checkpoints")
+def test_his_words_are_stored_before_the_answer_to_the_earlier_message_is_read(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import master_checkpoints
+
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("first", transcript_path=str(transcript))
+    seen: list[str] = []
+
+    def read(path: str, offset: int) -> str:
+        seen.extend(record.read_text() for record in records(home))
+        return ""
+
+    monkeypatch.setattr(master_checkpoints, "transcript_answer", read)
+    prompt("second", transcript_path=str(transcript))
+    assert len(seen) == 2
+    assert seen[1].endswith("## Operator\nsecond\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
 @pytest.mark.parametrize(
     "event",
     [
