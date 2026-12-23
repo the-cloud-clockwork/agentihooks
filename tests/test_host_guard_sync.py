@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -25,20 +26,8 @@ def scheduler(monkeypatch):
 
     live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
     monkeypatch.setattr(sync, "_scheduler", lambda: live)
-    monkeypatch.setattr(sync, "_stranded_scheduler", lambda: None)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
     return live
-
-
-@pytest.fixture
-def stranded(monkeypatch, scheduler):
-    import fakeredis
-
-    from scripts.scheduler.core import Scheduler
-
-    old = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
-    monkeypatch.setattr(sync, "_stranded_scheduler", lambda: old)
-    return old
 
 
 @pytest.fixture
@@ -391,59 +380,24 @@ def test_reconcile_leaves_a_home_without_both_links_unscheduled(tmp_path, schedu
     assert _records(scheduler) == []
 
 
-def _stranded_entry(old, home: Path) -> None:
-    entry = old.interval(owner=sync.OWNER, payload=json.dumps({"script": str(home / "guard-daemon.sh")}), every=60)
-    entry.timeout.connect(sync.tick)
-    entry.start()
-
-
-def test_scheduling_retires_the_stranded_entry_of_the_same_home_only(tmp_path, stranded, scheduler, calls):
-    other = tmp_path / "other"
-    other.mkdir()
-    _stranded_entry(stranded, tmp_path)
-    _stranded_entry(stranded, other)
-    _link(tmp_path, *LINKS)
-    assert sync.reconcile(tmp_path) == _installed(tmp_path)
-    assert [json.loads(record["payload"])["script"] for record in _records(stranded)] == [
-        str(other / "guard-daemon.sh")
-    ]
-    assert len(_records(scheduler)) == 1
-
-
-def test_an_unreachable_stranded_scheduler_still_schedules_the_guard(tmp_path, scheduler, monkeypatch, calls):
+@pytest.mark.feature("swarm-without-redis")
+def test_scheduling_the_guard_opens_no_redis_of_its_own(
+    tmp_path: Path, scheduler: Any, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis import connection
     from redis.exceptions import ConnectionError
 
-    def refuse():
-        raise ConnectionError("refused")
+    asked: list[str] = []
 
-    monkeypatch.setattr(sync, "_stranded_scheduler", refuse)
-    assert sync.install(tmp_path, enable=True) == (
-        f"{_installed(tmp_path)}; a guard entry on the local Redis could not be checked or retired"
-    )
-    assert len(_records(scheduler)) == 1
+    def refuse(self: Any, *_: Any, **__: Any) -> None:
+        asked.append(type(self).__name__)
+        raise ConnectionError("there is no Redis")
 
-
-def test_a_swarm_url_naming_the_local_redis_keeps_the_new_entry(tmp_path, scheduler, monkeypatch, calls):
-    monkeypatch.setattr(sync, "_stranded_scheduler", lambda: scheduler)
-    sync.install(tmp_path, enable=True)
+    monkeypatch.setattr(connection.AbstractConnection, "connect", refuse)
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://gone:6379/0")
     assert sync.install(tmp_path, enable=True) == _installed(tmp_path)
-    [record] = _records(scheduler)
-    assert json.loads(record["payload"]) == {"script": str(tmp_path / "guard-daemon.sh")}
-
-
-def test_the_stranded_scheduler_is_the_local_redis_only_when_the_swarm_moved(monkeypatch):
-    from scripts.swarm import store
-
-    current = [store.DEFAULT_URL]
-    monkeypatch.setattr(store, "redis_url", lambda environ: environ is os.environ and current[0])
-    assert sync._stranded_scheduler() is None
-    current[0] = "redis://remote:6379/0"
-    stranded = sync._stranded_scheduler()
-    assert stranded.state._current == RedisStateStore(None, "scheduler")._current
-    options = stranded.state.redis.connection_pool.connection_kwargs
-    assert (options["host"], options["port"], options["db"]) == ("127.0.0.1", 6379, 0)
-    assert options["decode_responses"] is True
-    assert (options["socket_connect_timeout"], options["socket_timeout"]) == (3, 10)
+    assert len(_records(scheduler)) == 1
+    assert asked == []
 
 
 def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, scheduler, capsys, calls):
