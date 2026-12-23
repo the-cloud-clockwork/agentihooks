@@ -23,9 +23,8 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.masters import MasterSeats
 
 
-class AbsentRuntime:
-    def live_names(self) -> set[str]:
-        return set()
+def live_names() -> set[str]:
+    return set()
 
 
 def context() -> tuple[Any, RedisStore, Scheduler, SwarmConfig]:
@@ -164,7 +163,7 @@ def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, A
 
 
 def recover(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
-    moved = master_move.fail_over(config.slug, config, store, AbsentRuntime(), int(time.time() * 1000))
+    moved = master_move.fail_over(config.slug, config, store, sys.modules[__name__], int(time.time() * 1000))
     if len(moved) != 2:
         raise RuntimeError(f"expected both seats to move, got {moved}")
     return {"moved": moved, **dispatch(client, store, scheduler, config, occupants(store, config))}
