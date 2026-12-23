@@ -6,26 +6,32 @@ import os
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
+import yaml
 from redis.exceptions import ConnectionError as Unreachable
 
+from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.hive import nats_grant
-from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient
+from scripts.feature_checks import swarm_without_redis
+from scripts.hive import nats_grant, nats_trust
+from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, ON_REDIS, StoreClient, open_records
 from scripts.inbox.record_store import Answering
 from scripts.swarm_v2.api import health
 from scripts.swarm_v2.standby import Standby
+from tests.codex_fakes import BAO_URL
 from tests.events.nats_server import free_port
+from tests.hive.test_invite import Bao
 from tests.hive.test_nats_grant import (
     _user_creds,  # pyright: ignore[reportPrivateUsage]
 )
@@ -52,6 +58,11 @@ BEAT = """
 import os
 from scripts.hive import cli, daemon
 daemon.beat(daemon.clients(cli.redis_client())[0], os.environ["AGENTIHOOKS_HIVE_ID"])
+"""
+HIVE = """
+import sys
+from scripts.hive import cli
+raise SystemExit(cli.main(sys.argv[1:]))
 """
 PASS = """
 import sys
@@ -123,6 +134,19 @@ def run(home: Path, *command: str, given: str = "", **more: str) -> str:
     )
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     return done.stdout
+
+
+def hooked(home: Path, call: str, **worker: str) -> str:
+    """What a real hook prints. One that gave up on a NATS slower than its short limit says so with a mark, and is asked
+    again."""
+    for _ in range(5):
+        told = run(home, "-m", "hooks", given=call, **worker)
+        gave_up = [*(home / ".agentihooks" / "swarm").glob("nats-*")]
+        if told or not gave_up:
+            return told
+        for mark in gave_up:
+            mark.unlink()
+    return ""
 
 
 @pytest.mark.feature("swarm-without-redis")
@@ -245,6 +269,97 @@ def test_a_hive_joins_beats_and_is_removed(
         cli.refresh_env(joining)
 
 
+class VaultCalls(BaseHTTPRequestHandler):
+    """An OpenBao over HTTP, as a command in a process of its own reaches it."""
+
+    vault: Bao
+
+    def _answer(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        asked_for = urllib.request.Request(f"{BAO_URL}{self.path}", data=self.rfile.read(length) or None)
+        try:
+            found: bytes = self.vault(asked_for).read()
+            self.send_response(200)
+        except urllib.error.HTTPError as refused:
+            found = refused.read()
+            self.send_response(refused.code)
+        self.send_header("Content-Length", str(len(found)))
+        self.end_headers()
+        self.wfile.write(found)
+
+    do_GET = do_POST = _answer
+
+    def do_DELETE(self) -> None:
+        self.vault.records.pop(self.path.removeprefix("/v1/secret/metadata/"), None)
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+@pytest.fixture
+def vault(
+    swarm: StoreClient, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[dict[str, dict[str, Any]]]:
+    """The records of an OpenBao that holds the hub signer, and a process with its address and no NATS login."""
+    held: Any = Bao(
+        {
+            nats_trust.SIGNER_PATH: {
+                "operator_seed": signer.operator.seed,
+                "account_seed": signer.account.seed,
+                "system_seed": nkey.create(nkey.ACCOUNT).seed,
+                "system_credentials": signer.system_credentials,
+                "url": signer.url,
+            }
+        }
+    )
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), type("Calls", (VaultCalls,), {"vault": held}))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    for name in ("AGENTIHOOKS_BUS_CREDENTIALS", "AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BUS_BIND", "AGENTIHOOKS_BUS"):
+        monkeypatch.delenv(name)
+    for name, value in {
+        nats_grant.SIGNER_ENV: nats_trust.SIGNER_PATH,
+        nats_grant.TRUSTED_OPERATOR_ENV: signer.operator.public,
+        "AGENTIHOOKS_NATS_SIGNER_SYNC": "",
+    }.items():
+        monkeypatch.setenv(name, value)
+    yield {
+        "records": held.records,
+        "environ": {"OPENBAO_URL": f"http://127.0.0.1:{httpd.server_port}", "OPENBAO_TOKEN": "t"},
+    }
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@pytest.mark.feature("swarm-without-redis")
+def test_hive_scope_lists_the_members_it_reads_from_nats(
+    swarm: StoreClient, vault: dict[str, dict[str, Any]], tmp_path: Path
+) -> None:
+    member = auth.mint(swarm, "laptop", store.DEFAULT_URL)["id"]
+    told = run(tmp_path, "-c", HIVE, "scope", "--swarm", SLUG, **vault["environ"])
+    assert f"wrote member_swarms for {member}" in told
+    assert vault["records"][nats_trust.SIGNER_PATH]["member_swarms"] == {member: [SLUG]}
+
+
+@pytest.mark.feature("swarm-without-redis")
+def test_nats_trust_reads_and_writes_the_revocations_in_nats(
+    swarm: StoreClient, signer: nats_grant.Signer, vault: dict[str, dict[str, Any]], tmp_path: Path
+) -> None:
+    ended = nkey.create(nkey.USER).public
+    swarm.hset(nats_grant.REVOKED, ended, nats_grant.FOR_GOOD)
+    users, values = tmp_path / "users.yaml", tmp_path / "trust.yaml"
+    listed = {"users": [{"user": "api", "openbao": "k8s/api"}], "retired": [{"user": "old", "openbao": "k8s/old"}]}
+    users.write_text(yaml.safe_dump(listed))
+    given = ("--users", str(users), "--url", signer.url, "--values", str(values))
+    run(tmp_path, "-c", HIVE, "nats-trust", *given, **vault["environ"])
+    retired = nats_trust.service_user(signer.account, "old").public
+    preloaded = yaml.safe_load(values.read_text())["config"]["merge"]["resolver_preload"][signer.account.public]
+    assert set(nkey.claims(preloaded)["nats"]["revocations"]) == {ended, retired}
+    assert set(swarm.hgetall(nats_grant.REVOKED)) == {ended, retired}
+    assert vault["records"]["k8s/api"]["credentials"]
+
+
 @pytest.mark.feature("swarm-without-redis")
 def test_redis_users_are_skipped_once_no_redis_answers(swarm: StoreClient, asked: list[str]) -> None:
     grant = auth.mint(swarm, "laptop", store.DEFAULT_URL)
@@ -277,7 +392,7 @@ def test_an_item_is_sent_and_a_real_hook_delivers_it(swarm: StoreClient, asked: 
         "tool_use_id": "u1",
     }
     worker = {"AGENTIHOOKS_SWARM": SLUG, "AGENTIHOOKS_AGENT_NAME": name, "AGENTIHOOKS_SWARM_LANE": "eng"}
-    assert "carry on without Redis" in run(tmp_path, "-m", "hooks", given=json.dumps(call), **worker)
+    assert "carry on without Redis" in hooked(tmp_path, json.dumps(call), **worker)
 
 
 @pytest.mark.feature("swarm-without-redis")
@@ -293,6 +408,8 @@ def test_the_ways_into_the_store_take_no_url(
         "AGENTIHOOKS_SWARM_STORE": "records",
     }
     assert scope.member(member) == "m1"
+    assert scope.member({**member, "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == "m1"
+    assert scope.member({**member, "AGENTIHOOKS_HIVE_ID": "", "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == ""
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
     assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == ""
     assert config.REDIS_URL_ENV not in config.required_names()
@@ -301,6 +418,22 @@ def test_the_ways_into_the_store_take_no_url(
     monkeypatch.setattr(scheduler_service, "_unit_owns", Mock(return_value=False))
     assert scheduler_service.ensure_running({"AGENTIHOOKS_SWARM_STORE": "records", "HOME": str(tmp_path)})
     started.assert_called_once()
+    assert asked == []
+
+
+@pytest.mark.feature("swarm-without-redis")
+def test_the_live_check_reads_the_keys_with_no_redis(
+    swarm: StoreClient, asked: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert swarm_without_redis.main() == 0
+    assert "read from NATS with no Redis" in capsys.readouterr().out
+    records: Answering = open_records()
+    records.run(lambda step: step.put(GATE, ON_REDIS.encode()))
+    assert swarm_without_redis.main() == 0
+    assert "still needs one" in capsys.readouterr().out
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
+    with pytest.raises(Unreachable):
+        swarm_without_redis.main()
     assert asked == []
 
 

@@ -90,7 +90,7 @@ def placement_authority(found: dict[str, Any]) -> dict[str, Any]:
         ]
     return {
         "numeric": fixed,
-        "details": {key: value for key, value in snapshot["details"].items() if key != "autoscale"},
+        "details": {key: value for key, value in snapshot["details"].items() if key not in {"autoscale", "held"}},
     }
 
 
@@ -132,6 +132,21 @@ def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[
     if not found and isinstance(before, list) and list(old) != list(new):
         return [f"{path} order"]
     return found
+
+
+def placement_change(found: dict[str, Any], fresh: dict[str, Any]) -> list[str]:
+    """The placement authority that differs between two snapshots, less the reservation and state of an account whose
+    reservation appeared or went, since a reservation closes the account by itself."""
+    before, after = placement_authority(found), placement_authority(fresh)
+    old, new = (
+        children("observations", side.get("numeric", {}).get("observations", [])) or {} for side in (before, after)
+    )
+    for key in old.keys() & new.keys():
+        if bool(old[key].get("reserved")) != bool(new[key].get("reserved")):
+            for row in (old[key], new[key]):
+                row.pop("reserved", None)
+                row.pop("state", None)
+    return differing(before, after)
 
 
 def read_at(decision: dict[str, Any], numeric: dict[str, Any]) -> dict[str, Any]:
@@ -177,7 +192,7 @@ def refresh(
             fresh = gather(slug, config, store, ledger, runtime, now_ms)
             changed = differing(snapshot_authority(found), snapshot_authority(fresh))
             if changed:
-                if retried or differing(placement_authority(found), placement_authority(fresh)):
+                if retried or placement_change(found, fresh):
                     raise RevisionConflict(f"quota inputs changed while computing: {'; '.join(changed)}")
                 found = fresh
                 retried = True

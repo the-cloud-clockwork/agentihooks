@@ -241,6 +241,8 @@ def _quota_pass_recovery() -> bool:
     closed = snapshot(42.0, "CLOSED", 2)
     jittered = quota_path.snapshot_authority(snapshot(43.0, "OPEN", 1, 1798329600))
     new_week = snapshot(43.0, "OPEN", 1, 1798329599 + 7 * 24 * 3600)
+    reserved = snapshot(42.0, "CLOSED", 2)
+    reserved["numeric"]["observations"][0]["reserved"] = "probe"
     return (
         quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
         and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
@@ -249,6 +251,8 @@ def _quota_pass_recovery() -> bool:
         and not quota_path.differing(quota_path.snapshot_authority(rounded), jittered)
         and bool(quota_path.differing(quota_path.snapshot_authority(rounded), quota_path.snapshot_authority(new_week)))
         and quota_path.placement_authority(rounded) == quota_path.placement_authority(new_week)
+        and not quota_path.placement_change(moved, reserved)
+        and bool(quota_path.placement_change(moved, closed))
     )
 
 

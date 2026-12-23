@@ -6,8 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import capacity, quota_notice, tick
-from scripts.tick import cpu_worker, quota_path
+from scripts.routing import reservation
+from scripts.swarm import capacity, quota_handoff, quota_notice, tick
+from scripts.swarm.store import SwarmConfig
+from scripts.tick import cpu_worker, quota_compute, quota_path
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 
@@ -257,6 +259,106 @@ def test_changed_protected_authority_stops_quota_apply_beside_a_moved_reset_time
     with pytest.raises(RevisionConflict):
         quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
     assert calls == 1
+    parent.applied.assert_not_called()
+
+
+def login_rows(held: str, reserved: bool, free: str = "OPEN") -> dict[str, Any]:
+    rows = [
+        capacity.Account("claude", name, state, 0, 80.0, 60.0, 0 if state == "CLOSED" else 3)
+        for name, state in (("free", free), ("held", held))
+    ]
+    if reserved:
+        rows = capacity.reserve(rows, reservation.SlotGate("claude", frozenset({"held"})))
+    config = SwarmConfig("sw", "/", max_eng=2, max_ci=0, max_plan=0, max_review=0, lanes={"eng": {"agent": "claude"}})
+    return quota_compute.snapshot(config, rows, [], {"eng": 2}, None, None, {})
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize(
+    "before,after,places",
+    [
+        (("OPEN", False), ("OPEN", True), {"free"}),
+        (("OPEN", True), ("OPEN", False), {"free", "held"}),
+        (("CLOSED", False), ("CLOSED", True), {"free"}),
+    ],
+)
+def test_a_reservation_that_appears_or_goes_computes_once_more_and_places_nobody_on_the_reserved_login(
+    retry_parent: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    before: tuple[str, bool],
+    after: tuple[str, bool],
+    places: set[str],
+) -> None:
+    parent = retry_parent
+    parent.snapshot["numeric"] = login_rows(*before)
+    calls = 0
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        nonlocal calls
+        calls += 1
+        parent.snapshot["numeric"] = login_rows(*after)
+        return SimpleNamespace(value=quota_compute.compute(copy.deepcopy(numeric)), pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
+    assert calls == 2
+    parent.applied.assert_called_once()
+    placed = parent.applied.call_args.args[6]["decision"]["placements"]["eng"]
+    assert len(placed) == 2
+    assert {slot["account"] for slot in placed} == places
+
+
+def waiting_handoff(numeric: dict[str, Any]) -> dict[str, str]:
+    predecessor = ("claude", "free")
+    rows = [capacity.Account(**row) for row in numeric["observations"]]
+
+    def reason(row: capacity.Account) -> str:
+        return quota_handoff.exclusion(row, quota_handoff.Thresholds(), predecessor)
+
+    return {"task": quota_handoff.refusal(predecessor, ("claude",), rows, reason)} if all(map(reason, rows)) else {}
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("reserved", [False, True])
+def test_a_reservation_that_changes_why_a_quota_handoff_waits_computes_once_more(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reserved: bool
+) -> None:
+    parent = retry_parent
+    seen: list[dict[str, str]] = []
+
+    def observe(taken: bool) -> None:
+        parent.snapshot["numeric"] = login_rows("OPEN", taken)
+        parent.snapshot["details"]["held"] = waiting_handoff(parent.snapshot["numeric"])
+        seen.append(parent.snapshot["details"]["held"])
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        observe(reserved)
+        return SimpleNamespace(value={"attempt": len(seen) - 1}, pid=1, cpu_s=0.1)
+
+    observe(not reserved)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
+    assert [bool(held) for held in seen] == [not reserved, reserved, reserved]
+    parent.applied.assert_called_once()
+    assert parent.applied.call_args.args[6]["decision"] == {"attempt": 2}
+    assert parent.runtime.quota_accept.call_args.args[1]["held"] == seen[-1]
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("reserved", [False, True])
+def test_a_login_that_closes_stops_quota_apply_even_beside_another_login_being_reserved(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reserved: bool
+) -> None:
+    parent = retry_parent
+    parent.snapshot["numeric"] = login_rows("OPEN", False)
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        parent.snapshot["numeric"] = login_rows("OPEN", reserved, free="CLOSED")
+        return SimpleNamespace(value={}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    with pytest.raises(RevisionConflict, match="claude free.state"):
+        quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline)
     parent.applied.assert_not_called()
 
 

@@ -1247,6 +1247,16 @@ The first command prints counts and writes nothing. What the second one gives an
 seven days are over. Until then `python -m scripts.inbox.closed_life --undo --apply` takes the end off again,
 and a later `--apply` gives it again.
 
+To end those messages sooner, name the time the `--apply` ran and the seconds they still get. Only a message whose
+seven days began in that time, and that had been closed for over seven days by then, is touched; its id leaves the
+mailbox lists as above.
+`--undo --apply` still works until they end.
+
+```bash
+python -m scripts.inbox.closed_life --given 2026-12-22T14:28Z 2026-12-22T14:30Z --end-in 600
+python -m scripts.inbox.closed_life --given 2026-12-22T14:28Z 2026-12-22T14:30Z --end-in 600 --apply
+```
+
 #### Intent grouping
 
 Intent grouping sends a pooled item to the master that recently handled related work, so a run of items about one

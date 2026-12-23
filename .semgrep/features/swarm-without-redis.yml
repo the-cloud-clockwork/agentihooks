@@ -1,0 +1,12 @@
+rules:
+  - id: feature-swarm-without-redis
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The operator ordered on 2026-12-23 that this swarm runs with no Redis. A hive's settings may require a Redis URL
+      only while the swarm's keys are not in records, never for every member.
+    pattern: "return (..., REDIS_URL_ENV) if $MEMBER else $REST"
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - swarm-without-redis.test.py

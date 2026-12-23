@@ -38,7 +38,7 @@ SLICE = 400
 SERVER = frozenset("connection_pool close get_connection_kwargs set_retry".split())
 GONE_S = 60.0
 NO_SERVER: dict[str, Any] = {
-    "acl_setuser": True, "acl_deluser": 0, "acl_save": True, "acl_whoami": "", "acl_getuser": None, "config_get": {},
+    "acl_setuser": True, "acl_deluser": None, "acl_save": None, "acl_whoami": "", "acl_getuser": None, "config_get": {},
 }  # fmt: skip
 
 
@@ -102,14 +102,16 @@ class StoreClient:
 
     def _on_the_server(self, name: str) -> Callable[..., Any]:
         """A command on Redis itself while the keys are in NATS. A Redis that is gone has no users and no settings, and
-        is asked again after GONE_S."""
+        is asked again after GONE_S. One that answers with a refusal, a wrong login, loading or full, is not gone."""
 
         def command(*args: Any, **kwargs: Any) -> Any:
             if self._gone_at.within(GONE_S):
                 return NO_SERVER[name]
             try:
                 return getattr(self.base, name)(*args, **kwargs)
-            except (RedisConnectionError, RedisTimeout):
+            except (RedisConnectionError, RedisTimeout) as error:
+                if type(error) not in (RedisConnectionError, RedisTimeout) or getattr(error, "status_code", None):
+                    raise
                 self._gone_at = Moment.now()
                 return NO_SERVER[name]
 

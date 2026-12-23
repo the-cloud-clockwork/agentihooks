@@ -606,6 +606,12 @@ def retire(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[
         problems.append(str(refused))
         found = False
     if problems:
-        ended = [f"the member {member_id} and its Redis user are revoked"] if found else []
+        left = auth.user_left(redis, member_id)
+        whole = (
+            f"the member {member_id} is revoked{left}"
+            if left
+            else f"the member {member_id} and its Redis user are revoked"
+        )
+        ended = [whole] if found else []
         raise auth.HiveError("; ".join([*problems, *ended]))
     return done, found
