@@ -282,6 +282,14 @@ class Admission:
             return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
         return ""
 
+    def refusal(self, slug: str, row: dict[str, Any], hive: str) -> str:
+        """Why the hive takes no launch of the task whatever seats it has free; empty when only seats can refuse it."""
+        return (
+            self._outdated(hive)
+            or self._unplaceable(row, hive)
+            or self._refusal_held(slug, {"task": row["id"], "hive": hive})
+        )
+
     def _seatless(self, slug: str, request: dict[str, Any], task: dict[str, Any]) -> str:
         from scripts.hive import registry
 
