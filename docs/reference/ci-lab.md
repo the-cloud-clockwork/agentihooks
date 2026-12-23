@@ -2618,8 +2618,8 @@ key; the builders are pure and read no file, clock or network.
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. A promotion head
-   also waits while its lane still grades another head. While a pull request
+   default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
+   also waits while the lab grades an earlier one. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window

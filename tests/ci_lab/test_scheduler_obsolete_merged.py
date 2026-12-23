@@ -189,7 +189,10 @@ def test_taking_the_development_lane_registers_an_existing_grade(tmp_path: Path)
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
-def test_historical_replacement_lookup_is_bounded_and_resumes_after_restart(tmp_path: Path) -> None:
+def test_historical_replacement_lookup_is_bounded_and_resumes_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scheduler.Scheduler, "_grades_another", lambda *_: False)
     run, expander, old = prepared(tmp_path)
     expander.ancestors.clear()
     heads = [f"{number + 100:040x}" for number in range(50)]

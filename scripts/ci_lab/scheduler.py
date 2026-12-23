@@ -8,7 +8,7 @@ the first unit, completed on the last. A grade's state is the hash at `agentihoo
 per unit, so a save writes only the fields that changed.
 
 A newer head of a lane drops the older head's pending units, carries its leased and finished jobs and cancels its
-checks, but a promotion head waits until its lane's live grade ends; a push grade of a tree a merge group grade
+checks, but a push to dev waits until the grade of the one before it ends; a push grade of a tree a merge group grade
 passed carries that grade's gates. A head or lane the control routes marked hotfix grades in the hotfix class, and a
 paused class holds its heads but the excepted ones until resume. A plant head grades in the pull request class on its
 merge base with dev, resolved at intake once its actor is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
@@ -1338,15 +1338,17 @@ class Scheduler:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
         waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
-        entry read and its request. A promotion head whose lane still grades another head is in neither."""
+        entry read and its request. A push to dev is in neither while the lab grades an earlier one."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
-            waits = request.tier == Priority.PROMOTION and self._grades_another(request, held["lane"])
-            if waits or control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]):
+            pushed = held["lane"] == DEV and request.tier == Priority.PROMOTION
+            if (pushed and self._grades_another(request, DEV)) or control.holds(
+                pauses, CLASSES[request.tier], request.head, held["lane"]
+            ):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if now_ms - held["since"] < quiet:
