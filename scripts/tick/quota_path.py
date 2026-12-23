@@ -32,6 +32,11 @@ def reservation_authority(store: Any, slug: str) -> list[Any]:
     return [waiting, store.redis.mget(keys)]
 
 
+def page_percent(value: float) -> int:
+    whole = floor(value)
+    return whole + int(value - whole >= 0.5)
+
+
 def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
@@ -42,7 +47,7 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     if "observations" in numeric:
         numeric["observations"] = [
             {
-                key: floor(value + 0.5) if key in {"five_left", "week_left"} and value is not None else value
+                key: page_percent(value) if key in {"five_left", "week_left"} and value is not None else value
                 for key, value in row.items()
                 if key != "observed_at"
             }
