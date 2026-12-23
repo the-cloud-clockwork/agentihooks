@@ -488,21 +488,6 @@ def change_with_archive(store: Any, slug: str, doc: dict[str, Any], change: Call
     return result
 
 
-def migrate_archive(store: Any, slug: str, *, writers_upgraded: bool = False) -> None:
-    """Enable external history only after every live writer has the dual reader."""
-    from scripts.swarm.store import SwarmError
-
-    if not writers_upgraded:
-        raise SwarmError("upgrade every live fencing writer before migrating the archive")
-
-    def migrate(doc: dict[str, Any]) -> None:
-        hydrate_archive(store, doc)
-        doc.setdefault("archive_ref", "")
-        _externalize_archive(store, slug, doc)
-
-    write(store, slug, migrate)
-
-
 def read(store: Any, slug: str) -> dict[str, Any]:
     doc = _decode(_entry(_states(store), store, slug).value)
     if MOVED in doc:

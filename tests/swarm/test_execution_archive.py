@@ -8,6 +8,7 @@ from scripts.events import state
 from scripts.swarm import fencing
 from scripts.swarm.execution import ExecutionRegistry
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from tests.swarm.external_archive import externalize
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def test_archive_prunes_intents_left_by_executions_archived_before_the_prune(sto
     with lease.fencing(held.epoch):
         first, second, third, other = history(store)
     if external:
-        fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+        externalize(store, "fixture")
     assert store.execution_registry.archive("fixture") == 3
     backlog = {
         row.execution_id: {
@@ -185,7 +186,7 @@ def test_fenced_archive_and_rows_written_in_the_old_layout_reach_old_readers(sto
 
     first, second, third, other = history(store)
     if external:
-        fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+        externalize(store, "fixture")
     held = lease.acquire(store, "fixture", "home")
     assert held is not None
     with lease.fencing(held.epoch):

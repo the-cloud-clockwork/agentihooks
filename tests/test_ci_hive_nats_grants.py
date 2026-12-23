@@ -450,7 +450,6 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     from scripts.events import nats, state
     from scripts.hive import buckets, execution_events, hive_state, presence
     from scripts.hub import hive_loss, lease, pulls, reconciler, runner, slots, timers
-    from scripts.inbox import migration
     from scripts.routing import settings
     from scripts.scheduler import core
     from scripts.swarm import metrics, metrics_fleet, name_state
@@ -476,9 +475,9 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
         timers.BUCKET,
         pulls.BUCKET,
         reconciler.BUCKET,
-        migration.BUCKET,
         "inbox",
         "inbox-wake",
+        "inbox_legacy",
     }
     assert set(nats_grant.CONTROLLER_BUCKETS) == opened
     publish = set(nats_grant.CONTROLLER_PUBLISH)

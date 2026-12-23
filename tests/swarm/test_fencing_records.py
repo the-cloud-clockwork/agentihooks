@@ -3,6 +3,8 @@ from typing import Any
 
 import pytest
 
+from tests.swarm.external_archive import externalize
+
 pytestmark = pytest.mark.unit
 
 
@@ -477,7 +479,7 @@ def test_a_whole_document_batch_keeps_the_external_archive(store: Any) -> None:
     from scripts.tick.ports.records import FencedBatch, RecordWrite
 
     fencing.write(store, "sw", lambda doc: doc["archive"].update(z=_row("z", "old", 0)))
-    fencing.migrate_archive(store, "sw", writers_upgraded=True)
+    externalize(store, "sw")
     port = fencing.WholeDocumentRecords(store)
     port.fenced_batch("sw", FencedBatch((RecordWrite("put", "grants", "g", 0, {"n": 1}),)))
     doc = fencing.read(store, "sw")
@@ -1027,7 +1029,7 @@ def test_a_whole_document_archive_batch_keeps_the_archive_external(store: Any) -
     from scripts.tick.ports.records import BLIND, FencedBatch, RecordWrite
 
     fencing.write(store, "sw", lambda doc: doc["archive"].update(z=_row("z", "old", 0)))
-    fencing.migrate_archive(store, "sw", writers_upgraded=True)
+    externalize(store, "sw")
     port = fencing.WholeDocumentRecords(store)
     port.fenced_batch("sw", FencedBatch((RecordWrite("put", "archive", "y", BLIND, _row("y", "old", 1)),)))
     stored = json.loads(_document(store).value)
