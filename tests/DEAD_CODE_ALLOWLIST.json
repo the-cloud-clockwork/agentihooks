@@ -106,7 +106,6 @@
  "scripts/swarm_v2/herdr/target.py": 2,
  "scripts/swarm_v2/herdr/viewer.py": 1,
  "scripts/swarm_v2/keyspace.py": 1,
- "scripts/swarm_v2/kubernetes/commands.py": 4,
  "scripts/swarm_v2/kubernetes/failures.py": 3,
  "scripts/swarm_v2/kubernetes/runtime.py": 1,
  "scripts/swarm_v2/kubernetes/spec.py": 1,
@@ -122,7 +121,6 @@
  "scripts/swarm_v2/runtime/observe.py": 3,
  "scripts/swarm_v2/runtime/operations.py": 1,
  "scripts/swarm_v2/startup_stages.py": 1,
- "scripts/swarm_v2/worker/control.py": 2,
  "scripts/swarm_v2/worker_health.py": 1,
  "scripts/swarm_v2/workspaces.py": 1,
  "scripts/workflows/schema.py": 1
