@@ -1,0 +1,13 @@
+rules:
+  - id: feature-record-step-unlinks-only-an-endless-list
+    languages: [python]
+    severity: ERROR
+    message: A record step unlinks a key only while it is a list without an end, checked and deleted in that one step.
+    paths:
+      include:
+        - /scripts/inbox/record_step.py
+    patterns:
+      - pattern: $CLIENT.unlink(...)
+      - pattern-not-inside: >-
+          step(..., lambda $CLIENT: $CLIENT.unlink($KEY)
+          if $CLIENT.type($KEY) == "list" and $CLIENT.ttl($KEY) == -1 else 0, ...)

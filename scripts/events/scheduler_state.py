@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
-from functools import lru_cache, partial
+from functools import lru_cache
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -14,7 +14,6 @@ from .bus import StateConflict, StateEntry, StateStore
 from .config import BusConfig
 
 if TYPE_CHECKING:
-    from scripts.inbox.record_store import Commands
     from scripts.scheduler.lease import Lease
 
     from .redis_state import RedisStateStore
@@ -23,14 +22,6 @@ BACKEND_ENV = "AGENTIHOOKS_SCHEDULER_STATE_BACKEND"
 MAX_DOCUMENT = 8 * 1024 * 1024
 _lock = Lock()
 RECOVERY = Lock()
-
-
-UNLINK_PERSISTENT = """
-if redis.call("TYPE", KEYS[1]).ok ~= "list" or redis.call("TTL", KEYS[1]) ~= -1 then
-    return 0
-end
-return redis.call("UNLINK", KEYS[1])
-"""
 
 
 @lru_cache
@@ -127,16 +118,12 @@ def read(state: StateStore, key: str, legacy_key: str) -> StateEntry | None:
     raise StateConflict(f"scheduler migration {key!r} kept changing")
 
 
-def _unlink_persistent(key: str, commands: "Commands") -> int:
-    return commands.unlink(key) if commands.type(key) == "list" and commands.ttl(key) == -1 else 0
-
-
 def unlink_wakes(
     state: "RedisStateStore", candidates: list[str], held: "Lease", references: Callable[[], set[str]]
 ) -> bool:
     from redis.exceptions import WatchError
 
-    from scripts.inbox.record_step import Script, step
+    from scripts.inbox.record_step import unlink_persistent
     from scripts.scheduler.lease import verify_lease
 
     from .redis_state import WRITE_TRIES
@@ -152,7 +139,7 @@ def unlink_wakes(
                     return True
                 pipe.multi()
                 for key in orphaned:
-                    step(pipe, partial(_unlink_persistent, key), Script(UNLINK_PERSISTENT, (key,)))
+                    unlink_persistent(pipe, key)
                 verify_lease(state, held)
                 pipe.execute()
                 return True
