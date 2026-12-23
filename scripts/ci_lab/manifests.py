@@ -42,7 +42,7 @@ TIMEOUT = 30
 OK = 200
 GONE = 410
 SERVER_ERROR = 500
-DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?event=push&branch=dev&head_sha="
+DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&head_sha="
 ARTIFACT = "dep-manifest-packed"
 ARTIFACTS_BY_NAME_QUERY = f"artifacts?name={ARTIFACT}"
 PACKED = "packed.json"

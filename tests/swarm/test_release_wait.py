@@ -274,7 +274,7 @@ RUN_URL = "https://github.com/owner/project/actions/runs/901"
 
 def released_item(tag: str, run_id: int) -> str:
     return (
-        f"Release {tag} is out from dev push run {run_id} of Tests: {RUN_URL}. "
+        f"Release {tag} is out from dev gate run {run_id} of Tests: {RUN_URL}. "
         f"Check that the hub, controller and hive images rolled out to {tag}."
     )
 
@@ -303,11 +303,11 @@ def test_a_failed_tag_lookup_tells_the_master_once_per_promotion_run(
 ) -> None:
     api(OSError("down"))
     mail = Mail(InboxStore(store.redis), store, "sw")
-    told = ["told the master to check the rollout of dev push run 901"]
+    told = ["told the master to check the rollout of dev gate run 901"]
     assert release_wait.announce(mail, config(), 901, RUN_URL) == told
     assert release_wait.announce(mail, config(), 901, RUN_URL) == []
     assert master_items(store) == [
-        f"Dev push run 901 of Tests promoted dev, but the release tag lookup failed: {RUN_URL}. "
+        f"Dev gate run 901 of Tests promoted dev, but the release tag lookup failed: {RUN_URL}. "
         "Check the newest release and that the hub, controller and hive images rolled out to it."
     ]
 

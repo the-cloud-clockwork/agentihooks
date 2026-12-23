@@ -61,10 +61,10 @@ RUNS = [
     run(6, "merge_group", "failure", spent_s=1230),
     run(7, "merge_group", "success", spent_s=300, status="in_progress"),
     run(14, "merge_group", "success", spent_s=915),
-    run(8, "push", "success"),
+    run(8, "workflow_dispatch", "success"),
     run(9, "pull_request", "success", offset_s=-60),
     run(10, "pull_request", "success", offset_s=4 * 3600),
-    run(11, "push", "success", offset_s=0, head_branch="dev"),
+    run(11, "workflow_dispatch", "success", offset_s=0, head_branch="dev"),
     run(12, "pull_request", "failure", head_branch="dev"),
     run(13, "pull_request", "cancelled", head_branch="promotion/abc"),
 ]
@@ -89,8 +89,8 @@ def test_counts_the_merge_path_inside_the_window_only():
         "hours": 4.0,
         "merges": 2,
         "merges_per_hour": 0.5,
-        "tests_runs": {"merge_group": 4, "pull_request": 4, "push": 2},
-        "tests_runs_per_merge": {"merge_group": 2.0, "pull_request": 2.0, "push": 1.0},
+        "tests_runs": {"merge_group": 4, "pull_request": 4, "workflow_dispatch": 2},
+        "tests_runs_per_merge": {"merge_group": 2.0, "pull_request": 2.0, "workflow_dispatch": 1.0},
         "cancelled_pull_request_runs": 1,
         "reruns": 1,
         "enqueues": 3,
@@ -203,7 +203,7 @@ def page(runs, total):
 
 
 def runs_path(event, page_number=1):
-    branch = "&branch=dev" if event == "push" else ""
+    branch = "&branch=dev" if event == "workflow_dispatch" else ""
     return (
         f"repos/{{owner}}/{{repo}}/actions/workflows/test.yml/runs?event={event}{branch}"
         f"&created={stamp(0)}..{stamp(4 * 3600)}&exclude_pull_requests=true&per_page=100&page={page_number}"
@@ -221,21 +221,21 @@ def test_runs_are_read_page_by_page_until_the_total_is_listed():
 
 def test_an_empty_listing_reads_one_page():
     gh = Gh([page([], 0)])
-    assert merge_path.read_runs("/repo", "push", WINDOW, gh) == []
-    assert gh.calls == [(["gh", "api", runs_path("push")], GH)]
+    assert merge_path.read_runs("/repo", "workflow_dispatch", WINDOW, gh) == []
+    assert gh.calls == [(["gh", "api", runs_path("workflow_dispatch")], GH)]
 
 
 def test_a_window_past_the_listing_cap_is_refused_not_undercounted():
-    full = [run(n, "push", "success") for n in range(100)]
+    full = [run(n, "workflow_dispatch", "success") for n in range(100)]
     gh = Gh([page(full, 1001)] * 10)
     with pytest.raises(SwarmError, match="^listed 1000 of 1001 push Tests runs; shorten the window$"):
-        merge_path.read_runs("/repo", "push", WINDOW, gh)
+        merge_path.read_runs("/repo", "workflow_dispatch", WINDOW, gh)
 
 
 @pytest.mark.parametrize(("stderr", "message"), [("", "GitHub API failed"), ("boom\n", "boom")])
 def test_a_failed_gh_is_a_swarm_error_with_its_reason(stderr, message):
     with pytest.raises(SwarmError, match=f"^{message}$"):
-        merge_path.read_runs("/repo", "push", WINDOW, Gh([(1, "", stderr)]))
+        merge_path.read_runs("/repo", "workflow_dispatch", WINDOW, Gh([(1, "", stderr)]))
 
 
 def test_a_missing_gh_is_a_swarm_error():
@@ -347,7 +347,7 @@ def test_collect_reads_runs_jobs_and_searches_with_these_calls():
         (["gh", "api", "repos/{owner}/{repo}", "--jq", ".full_name"], GH),
         (["gh", "api", runs_path("pull_request")], GH),
         (["gh", "api", runs_path("merge_group")], GH),
-        (["gh", "api", runs_path("push")], GH),
+        (["gh", "api", runs_path("workflow_dispatch")], GH),
         (["gh", "api", jobs.replace("{}", "5"), *labels], GH),
         (["gh", "api", jobs.replace("{}", "6"), *labels], GH),
         (["gh", "api", "graphql", "--paginate", *search, "-f", f"query={merge_path.PULLS}", "-f", updated], GH),

@@ -14,11 +14,11 @@ from pathlib import Path
 from scripts.swarm import ci_speed, github_reads
 from scripts.swarm.store import SwarmError
 
-EVENTS = ("pull_request", "merge_group", "push")
+EVENTS = ("pull_request", "merge_group", "workflow_dispatch")
 PAGE = 100
 LISTED_CAP = 1000
 STANDARD = frozenset(("anton-oss", "anton-oss-queue"))
-SHORT = {"pull_request": "head", "merge_group": "queue"}
+SHORT = {"pull_request": "head", "merge_group": "queue", "workflow_dispatch": "gate"}
 WORDS = 50
 QUEUE_EVENTS = "ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT"
 TIMELINE = 100
@@ -177,7 +177,7 @@ def read_runs(repo_dir: str, event: str, window: tuple[float, float], run: Calla
     for page in range(1, LISTED_CAP // PAGE + 1):
         path = (
             f"repos/{{owner}}/{{repo}}/actions/workflows/{ci_speed.WORKFLOW}/runs?event={event}"
-            f"{'&branch=dev' if event == 'push' else ''}&created={created}"
+            f"{'&branch=dev' if event == 'workflow_dispatch' else ''}&created={created}"
             f"&exclude_pull_requests=true&per_page={PAGE}&page={page}"
         )
         body = json.loads(_gh(["api", path], repo_dir, run))

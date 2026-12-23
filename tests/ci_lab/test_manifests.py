@@ -19,7 +19,7 @@ from scripts.ci_lab.manifests import Actions, Fetcher, FetchRefused, FetchUnansw
 
 COMMIT = "c" * 40
 OTHER = "d" * 40
-COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?event=push&branch=dev&head_sha={COMMIT}"
+COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?branch=dev&head_sha={COMMIT}"
 URL = "https://api.github.com/repos/example/repo/"
 HEADERS = {
     "Authorization": "Bearer fixture",

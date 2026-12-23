@@ -753,7 +753,7 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
 def test_tests_keep_dev_pull_request_and_integration_triggers():
     triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
     assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
-    assert triggers["push"]["branches"] == ["dev"]
+    assert "push" not in triggers
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
 
 
@@ -1267,9 +1267,11 @@ def test_promotion_shard_reports_use_the_pushed_grader_and_prs_keep_the_base():
     steps = _workflow()["jobs"]["shard-check"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     ref = checkout["with"]["ref"]
-    assert "github.event_name == 'push' && github.sha" in ref
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha" in ref
     assert "github.event_name == 'pull_request' && github.base_ref" in ref
-    assert ref.index("github.event_name == 'push' && github.sha") < ref.index("github.event.before")
+    assert ref.index(
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
+    ) < ref.index("github.event.before")
 
 
 def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports():
@@ -1521,7 +1523,9 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
     assert job["needs"] == ["unit"]
-    assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
+    assert (
+        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    )
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")

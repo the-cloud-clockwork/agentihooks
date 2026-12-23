@@ -52,7 +52,7 @@ def _github(
     fillers: Mapping[int, int] | None = None,
     copied: Mapping[int, str] | None = None,
 ) -> None:
-    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=10"
+    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&status=completed&per_page=10"
 
     def api(endpoint: str) -> bytes:
         if endpoint.startswith(listing):

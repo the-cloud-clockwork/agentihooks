@@ -22,11 +22,9 @@ NON_GATING: dict[str, str] = {
     "coverage-stability.yml": "compares the measured lines of the newest dev commit's finished runs",
     "gate-required.yml": "follows every Tests run and reports Gate Required only for pull request runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
-    "hive-worker.yml": "proves the worker hive chart and image in kind and publishes the image",
+    "dev-push.yml": "runs the short set, publishes the dev images and starts the gate, which grades the full suite",
     "runner-reachability.yml": "probes from each public runner pool that protected endpoints refuse it",
-    "swarm-image.yml": "builds and pushes the dev swarm image",
     "swarm-node-base.yml": "copies the locked worker base into the org registry",
-    "swarm-node-image.yml": "builds, qualifies and publishes the worker image and moves its dev tag; a release tags it",
     "vm-release.yml": "raises the automation VM pin in antoncore and merges its green raise pull requests",
 }
 
@@ -36,7 +34,7 @@ def test_promotion_requires_all_push_checks_and_never_runs_for_a_red_grade():
     promote = workflow["jobs"]["promote"]
     assert promote["uses"] == "./.github/workflows/promote.yml"
     assert {"gate-required", "refresh-durations", "coverage-baseline", "flake-budget"} <= set(promote["needs"])
-    assert "github.event_name == 'push'" in promote["if"]
+    assert "github.event_name == 'workflow_dispatch'" in promote["if"]
     assert "github.ref == 'refs/heads/dev'" in promote["if"]
     assert "needs.gate-required.result == 'success'" in promote["if"]
     assert "!contains(needs.*.result, 'failure')" in promote["if"]
@@ -94,8 +92,8 @@ def test_each_dev_push_runs_the_hierarchy_proof_before_promotion_and_never_on_pu
     assert hierarchy["uses"] == "./.github/workflows/hierarchy-cpu.yml"
     assert "hierarchy-cpu" in jobs["promote"]["needs"]
     assert "hierarchy-cpu" not in jobs["gate-required"]["needs"]
-    assert enabled(hierarchy["if"], "push", {})
-    for event in ("pull_request", "merge_group", "workflow_dispatch"):
+    assert enabled(hierarchy["if"], "workflow_dispatch", {})
+    for event in ("pull_request", "merge_group", "push"):
         assert not enabled(hierarchy["if"], event, {})
     callee = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())
     assert "workflow_call" in callee[True]
@@ -116,15 +114,15 @@ def test_each_dev_push_runs_the_tick_scale_gate_before_promotion_and_never_on_pu
     scale = jobs["tick-scale"]
     assert {"uses": "./.github/actions/tick-scale"} in scale["steps"]
     assert "tick-scale" not in jobs["gate-required"]["needs"]
-    assert enabled(scale["if"], "push", {})
-    for event in ("pull_request", "merge_group", "workflow_dispatch"):
+    assert enabled(scale["if"], "workflow_dispatch", {})
+    for event in ("pull_request", "merge_group", "push"):
         assert not enabled(scale["if"], event, {})
     for consumer in ("promotion-ready", "promote"):
         assert "tick-scale" in jobs[consumer]["needs"]
         for result in ("failure", "skipped", "cancelled"):
             needs = _graded_needs(jobs[consumer])
             needs["tick-scale"].result = result
-            assert not enabled(jobs[consumer]["if"], "push", needs)
+            assert not enabled(jobs[consumer]["if"], "workflow_dispatch", needs)
     action = yaml.safe_load((ROOT / ".github/actions/tick-scale/action.yml").read_text())
     steps = action["runs"]["steps"]
     assert any(str(step.get("run", "")).startswith("python -m tests.tick_scale.gate") for step in steps)
@@ -158,9 +156,9 @@ def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, Si
 def test_a_red_or_cancelled_promotion_dependency_prevents_all_promotion_writes(job, result):
     promote = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["promote"]
     needs = _graded_needs(promote)
-    assert enabled(promote["if"], "push", needs)
+    assert enabled(promote["if"], "workflow_dispatch", needs)
     needs[job].result = result
-    assert not enabled(promote["if"], "push", needs)
+    assert not enabled(promote["if"], "workflow_dispatch", needs)
 
 
 @pytest.mark.feature("launch-hotfix-promotion")
@@ -170,9 +168,9 @@ def test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode
     promote = jobs["promote"]
     needs = _graded_needs(promote)
     needs[job].result = "failure"
-    assert not enabled(promote["if"], "push", needs)
+    assert not enabled(promote["if"], "workflow_dispatch", needs)
     needs["launch-hotfix"].outputs.promote = "true"
-    assert enabled(promote["if"], "push", needs)
+    assert enabled(promote["if"], "workflow_dispatch", needs)
     assert not enabled(promote["if"], "pull_request", needs)
     assert "with" not in promote
 
@@ -183,8 +181,8 @@ def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> No
     grade = jobs["launch-hotfix"]
     assert grade["name"] == "Launch hotfix grade"
     assert set(grade["needs"]) == {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
-    assert enabled(grade["if"], "push", {})
-    for event in ("pull_request", "merge_group", "workflow_dispatch"):
+    assert enabled(grade["if"], "workflow_dispatch", {})
+    for event in ("pull_request", "merge_group", "push"):
         assert not enabled(grade["if"], event, {})
     assert "launch-hotfix" not in jobs["gate-required"]["needs"]
     assert grade["permissions"] == {"contents": "read"}
@@ -209,7 +207,7 @@ def test_promotion_requires_a_successful_hierarchy_proof(result):
     promote = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["promote"]
     needs = _graded_needs(promote)
     needs["hierarchy-cpu"].result = result
-    assert enabled(promote["if"], "push", needs) == (result == "success")
+    assert enabled(promote["if"], "workflow_dispatch", needs) == (result == "success")
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "skipped", "cancelled"])
@@ -217,14 +215,14 @@ def test_promotion_requires_a_clean_whole_tree_tick_pattern(result: str) -> None
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     tree = jobs["tick-pattern-tree"]
     assert any(step.get("run") == "python -m scripts.tick_pattern --tree" for step in tree["steps"])
-    assert enabled(tree["if"], "push", {})
-    for event in ("pull_request", "merge_group", "workflow_dispatch"):
+    assert enabled(tree["if"], "workflow_dispatch", {})
+    for event in ("pull_request", "merge_group", "push"):
         assert not enabled(tree["if"], event, {})
     assert "tick-pattern-tree" not in jobs["gate-required"]["needs"]
     for consumer in ("promotion-ready", "promote"):
         needs = _graded_needs(jobs[consumer])
         needs["tick-pattern-tree"].result = result
-        assert enabled(jobs[consumer]["if"], "push", needs) == (result == "success")
+        assert enabled(jobs[consumer]["if"], "workflow_dispatch", needs) == (result == "success")
 
 
 @pytest.mark.feature("type-gate-split-by-tier")
@@ -236,7 +234,7 @@ def test_promotion_requires_a_clean_whole_tree_type_check(result: str) -> None:
     for consumer in ("promotion-ready", "promote"):
         needs = _graded_needs(jobs[consumer])
         needs["type-gate-tree"].result = result
-        assert enabled(jobs[consumer]["if"], "push", needs) == (result == "success")
+        assert enabled(jobs[consumer]["if"], "workflow_dispatch", needs) == (result == "success")
 
 
 def test_a_revision_sonar_graded_promotes_from_its_own_analysis():
@@ -244,12 +242,12 @@ def test_a_revision_sonar_graded_promotes_from_its_own_analysis():
     promote = workflow["jobs"]["promote"]
     assert "sonar" in promote["needs"]
     assert workflow["jobs"]["sonar"]["outputs"] == {"analysis": "${{ steps.gate.outputs.analysis }}"}
-    assert enabled(promote["if"], "push", _graded_needs(promote))
+    assert enabled(promote["if"], "workflow_dispatch", _graded_needs(promote))
 
 
 def test_a_superseded_revision_sonar_never_graded_is_not_promoted():
     promote = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["promote"]
-    assert not enabled(promote["if"], "push", _graded_needs(promote, analysis=""))
+    assert not enabled(promote["if"], "workflow_dispatch", _graded_needs(promote, analysis=""))
 
 
 def test_promotion_reuses_the_release_environment_and_never_dispatches_or_publishes_to_pypi():

@@ -99,7 +99,7 @@ def test_no_queue_run_carries_a_baseline_from_the_latest_dev_run():
 def test_queue_has_no_coverage_baseline_publisher():
     jobs = _jobs()
     assert "queue-baseline" not in jobs
-    assert "github.event_name == 'push'" in jobs["coverage-baseline"]["if"]
+    assert "github.event_name == 'workflow_dispatch'" in jobs["coverage-baseline"]["if"]
     assert "merge_group" not in jobs["coverage-baseline"]["if"]
 
 
@@ -191,8 +191,7 @@ def test_the_lookup_asks_for_successful_dev_push_runs_of_the_tests_workflow(look
     assert "37847322607" in result.stdout
     assert args[:2] == [
         "api",
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs"
-        "?branch=dev&event=push&status=success&per_page=1",
+        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=1",
     ]
     assert "repos/the-cloud-clockwork/agentihooks/actions/runs/37847322607/artifacts?name=durations-merged" in args
     assert '[.artifacts[] | select(.expired | not) | .name] | join(" ")' in args
@@ -395,8 +394,7 @@ def test_dispatch_on_dev_restores_the_newest_passed_dev_push_run(dispatch_lookup
     assert output == f"id=222\nsha={'b' * 40}\n"
     assert not [arg for arg in args if "/commits/" in arg]
     assert (
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs"
-        "?branch=dev&event=push&status=completed&per_page=20"
+        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=completed&per_page=20"
     ) in args
     assert "from measured dev push run 222" in result.stdout
 
@@ -416,7 +414,7 @@ def test_dispatch_on_a_pinned_commit_restores_its_passed_dev_push_run(dispatch_l
     assert "repos/the-cloud-clockwork/agentihooks/commits/" + pinned in args
     assert (
         "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs"
-        "?branch=dev&event=push&status=completed&head_sha=" + pinned + "&per_page=20"
+        "?branch=dev&status=completed&head_sha=" + pinned + "&per_page=20"
     ) in args
 
 
