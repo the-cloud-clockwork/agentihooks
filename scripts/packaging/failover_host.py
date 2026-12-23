@@ -28,42 +28,42 @@ def live_names() -> set[str]:
     return set()
 
 
-class ObservedScheduler(Scheduler):
-    def dispatch(self, stale: lease.Lease | None = None) -> dict[str, Any]:
-        records = cast(Callable[[], list[dict[str, Any]]], self.records)
-        change = cast(Callable[..., int], self.change)
-        claim = cast(Callable[[dict[str, Any], float], int], self._claim)
-        document = cast(Callable[[], dict[str, Any]], self.document)
-        with lease.held(self.state, self.name("entries"), lease.LEASE_SECONDS + 5) as held:
-            if stale is not None:
-                lease.verify_lease(self.state, stale)
-            next_due = min(float(entry["due"]) for entry in records())
-            if next_due > time.time():
-                time.sleep(next_due - time.time() + 0.1)
-            lease.verify_lease(self.state, held)
+def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -> dict[str, Any]:
+    records = cast(Callable[[], list[dict[str, Any]]], scheduler.records)
+    change = cast(Callable[..., int], scheduler.change)
+    claim = cast(Callable[[dict[str, Any], float], int], getattr(scheduler, "_claim"))
+    deliver = cast(Callable[[str, float, lease.Lease], None], getattr(scheduler, "_deliver"))
+    document = cast(Callable[[], dict[str, Any]], scheduler.document)
+    with lease.held(scheduler.state, scheduler.name("entries"), lease.LEASE_SECONDS + 5) as held:
+        if stale is not None:
+            lease.verify_lease(scheduler.state, stale)
+        next_due = min(float(entry["due"]) for entry in records())
+        if next_due > time.time():
+            time.sleep(next_due - time.time() + 0.1)
+        lease.verify_lease(scheduler.state, held)
 
-            def claim_due(entry: dict[str, Any]) -> int:
-                return claim(entry, time.time())
+        def claim_due(entry: dict[str, Any]) -> int:
+            return claim(entry, time.time())
 
-            fired = change(claim_due, lease=held)
-            occurrences: dict[str, str] = {}
-            for entry_id, entry in document()["entries"].items():
-                if entry["state"] == "pending":
-                    occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
-                    self._deliver(entry_id, time.time(), held)
-            lease.verify_lease(self.state, held)
-            current = self.state.get(held.name)
-            if current is None:
-                raise RuntimeError("dispatch lease disappeared")
-            token = json.loads(current.value)["lease"]["token"]
-        return {"fired": fired, "occurrences": occurrences, "dispatch_token": held.token, "current_token": token}
+        fired = change(claim_due, lease=held)
+        occurrences: dict[str, str] = {}
+        for entry_id, entry in document()["entries"].items():
+            if entry["state"] == "pending":
+                occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
+                deliver(entry_id, time.time(), held)
+        lease.verify_lease(scheduler.state, held)
+        current = scheduler.state.get(held.name)
+        if current is None:
+            raise RuntimeError("dispatch lease disappeared")
+        token = json.loads(current.value)["lease"]["token"]
+    return {"fired": fired, "occurrences": occurrences, "dispatch_token": held.token, "current_token": token}
 
 
-def context() -> tuple[Any, RedisStore, ObservedScheduler, SwarmConfig]:
+def context() -> tuple[Any, RedisStore, Scheduler, SwarmConfig]:
     client = cast(Callable[..., Any], redis.Redis.from_url)(os.environ["FAILOVER_REDIS"], decode_responses=True)
     config = SwarmConfig("proof-failover", "/repo", 0, 0, max_plan=0, scratch=True, master_move_grace=1)
     state = RedisStateStore(client, "failover")
-    return client, RedisStore(client), ObservedScheduler(state, namespace="proof:failover"), config
+    return client, RedisStore(client), Scheduler(state, namespace="proof:failover"), config
 
 
 def beat(client: Any) -> None:
@@ -104,7 +104,7 @@ def occupants(store: RedisStore, config: SwarmConfig) -> list[dict[str, Any]]:
     return rows
 
 
-def seed(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
+def seed(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
     store.create(config)
     MasterSeats(client).set_count(config.slug, 2)
     masters = occupants(store, config)
@@ -122,7 +122,7 @@ def seed(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: S
     return {"masters": masters, "lease_seconds": lease.LEASE_SECONDS}
 
 
-def hold(client: Any, scheduler: ObservedScheduler) -> None:
+def hold(client: Any, scheduler: Scheduler) -> None:
     def terminate(signum: int, frame: Any) -> None:
         raise SystemExit(128 + signum)
 
@@ -139,7 +139,7 @@ def hold(client: Any, scheduler: ObservedScheduler) -> None:
 
 
 def dispatch(
-    client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig, masters: list[dict[str, Any]]
+    client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig, masters: list[dict[str, Any]]
 ) -> dict[str, Any]:
     inbox = InboxStore(client)
     for master in masters:
@@ -150,7 +150,7 @@ def dispatch(
     if os.environ.get("FAILOVER_FAULT") == "stale-lease":
         old = json.loads(client.get("proof:old-lease"))
         stale = lease.Lease(old["name"], old["token"])
-    return {"masters": masters, "holder": socket.gethostname(), **scheduler.dispatch(stale)}
+    return {"masters": masters, "holder": socket.gethostname(), **dispatch_scheduler(scheduler, stale)}
 
 
 def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
@@ -178,7 +178,7 @@ def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, A
     return {"receipts": receipts, "host_reachable": True}
 
 
-def recover(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
+def recover(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
     moved = master_move.fail_over(config.slug, config, store, sys.modules[__name__], int(time.time() * 1000))
     if len(moved) != 2:
         raise RuntimeError(f"expected both seats to move, got {moved}")
@@ -227,7 +227,7 @@ def seat_replies(client: Any, config: SwarmConfig) -> list[dict[str, str]]:
     return replies
 
 
-def returning(client: Any, store: RedisStore, scheduler: ObservedScheduler, config: SwarmConfig) -> dict[str, Any]:
+def returning(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig) -> dict[str, Any]:
     predecessors = json.loads(client.get("proof:predecessors"))
     if not all(master_move.superseded(store, config.slug, row["name"]) for row in predecessors):
         raise RuntimeError("returning predecessor was not fenced")
