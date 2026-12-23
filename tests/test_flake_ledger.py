@@ -294,11 +294,12 @@ def test_a_test_crashing_every_attempt_stops_after_its_reruns_and_every_other_te
     assert record["crashes"] == record["attempts"] == 3
 
 
-def test_a_crash_past_the_worker_restart_limit_stays_failed(tmp_path):
+def test_a_crash_past_the_worker_restart_limit_stays_failed(tmp_path: Path) -> None:
     ledger = FlakeLedger(tmp_path / "flakes.jsonl")
     sched = LoadScopeScheduling.__new__(LoadScopeScheduling)
     sched.config = SimpleNamespace(
-        option=SimpleNamespace(maxworkerrestart="2", numprocesses=1), getoption=lambda name, default=None: 2
+        option=SimpleNamespace(maxworkerrestart="2", numprocesses=1),
+        failures_db=SimpleNamespace(get_test_reruns=lambda test: 2),
     )
     outcomes = []
     for n in range(3):
