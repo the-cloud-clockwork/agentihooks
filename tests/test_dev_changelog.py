@@ -38,10 +38,11 @@ def _commit(repo: Path, subject: str, when: str, path: str, text: str = "") -> s
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _promote(repo: Path, graded: str, tag: str) -> None:
+def _promote(repo: Path, graded: str, tag: str, when: str) -> None:
     tree = _git(repo, "rev-parse", f"{graded}^{{tree}}")
     message = f"Promote green dev to main\n\nGraded dev revision: {graded}\n\nTests: x"
-    sha = _git(repo, "commit-tree", tree, "-p", graded, "-m", message)
+    env = {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+    sha = _git(repo, "commit-tree", tree, "-p", graded, "-m", message, env=env)
     _git(repo, "update-ref", f"refs/tags/{tag}", sha)
 
 
@@ -56,7 +57,7 @@ def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo
         "### Fixed\n\n- Fix the thing.\n",
     )
     third = _commit(repo, "Do the third thing; task slug, closes #12", "2026-12-01T12:00:00Z", "c.txt")
-    _promote(repo, second, "v1.0.0")
+    _promote(repo, second, "v1.0.0", "2026-12-02T09:00:00Z")
 
     entries = dc.build_entries(repo, dev_ref="dev", days=365)
 
@@ -65,6 +66,6 @@ def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo
     assert entries[0].release is None
     assert entries[1].title == "Add the note"
     assert entries[1].fragment == dc.Fragment("Fixed", "- Fix the thing.")
-    assert entries[1].release == "v1.0.0 (2026-12-01)"
+    assert entries[1].release == "v1.0.0 (2026-12-02)"
     assert entries[2].title == "Do the first thing"
-    assert entries[2].release == "v1.0.0 (2026-12-01)"
+    assert entries[2].release == "v1.0.0 (2026-12-02)"

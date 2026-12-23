@@ -153,7 +153,7 @@ def render_entry(entry: Entry, repository: str) -> str:
             line = BULLET.sub("", raw)
             prefix = label if position == 0 else ""
             lines.append(f"  {prefix}{line}" if line else "")
-    return "\n".join(lines)
+    return "<br>\n".join(lines)
 
 
 def render_page(entries: list[Entry], repository: str, days: int) -> str:
