@@ -615,7 +615,8 @@ def test_a_push_to_a_remote_outside_github_is_held_as_the_task_repo(tree, tmp_pa
     assert not gate(pull()).decide(bash("git push /srv/mirror.git task", tree), ME, state(tmp_path)).allowed
 
 
-def test_the_open_refusal_asks_for_one_reader_under_either_name():
+@pytest.mark.feature("review-reader-names")
+def test_the_open_refusal_asks_for_one_reader_under_either_name() -> None:
     assert open_refusal("demo", True, "") == (
         "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
         "says. In any other repository open the pull request once review closes, so one push carries it: launch one "
