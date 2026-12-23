@@ -905,15 +905,17 @@ def test_a_refused_read_in_the_start_probe_marks_the_lease_one_so_a_retry_can_st
 
 
 @pytest.mark.feature("hive-rollout-start-probe")
-def test_a_pod_replaced_in_the_start_probe_fails_it(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("later", [pod("worker-b"), pod("worker-a", ready="False")])
+def test_a_pod_replaced_in_the_start_probe_fails_it(monkeypatch: pytest.MonkeyPatch, later: dict[str, Any]) -> None:
     module = rollout()
     cluster = Cluster()
     clocked(monkeypatch, module)
-    cluster.pod_reads = [[pod("worker-a")], [pod("worker-b")]]
+    cluster.pod_reads = [[pod("worker-a")], [later]]
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     with pytest.raises(RuntimeError, match=PROBE_FAILED):
         module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
     assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.START_PROBE_FAILED_MARK
 
 
 @pytest.mark.feature("hive-rollout-start-probe")
@@ -938,7 +940,27 @@ def test_a_current_pod_that_is_not_running_and_ready_fails_the_start_probe_at_on
     with pytest.raises(RuntimeError, match=PROBE_FAILED):
         module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
     assert clock.sleeps == []
-    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.START_PROBE_FAILED_MARK
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_a_pod_not_ready_at_the_first_reading_leaves_the_lease_for_a_passing_retry_to_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    cluster.pod_reads = [[pod("worker-a", ready="False")], [pod("worker-a")]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert clock.sleeps == [5] * 24
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+    assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == "1120.0"
 
 
 @pytest.mark.feature("hive-rollout-start-probe")
