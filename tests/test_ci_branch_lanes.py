@@ -1332,7 +1332,7 @@ JOB_BOUND_GROUPS = sorted(set(DEDICATED_GROUPS) - {"focused_proof_group"})
 LANE_RULE_EXCEPTIONS = {
     "job unchanged since the merge base": (frozenset(), False),
     "dev push group": (frozenset({"dev_push_group"}), True),
-    "Tests workflow group": (frozenset({"TESTS_GROUPS", "GATE_CONCURRENCY"}), True),
+    "Tests workflow group": (frozenset({"TESTS_GROUPS", "gate_group"}), True),
     "trusted block kept": (frozenset(), True),
 }
 JOB_KEYS = (
