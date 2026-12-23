@@ -530,7 +530,7 @@ def test_run_captures_every_lane_before_send(
 
     monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
     caps = {"eng": 2, "ci": 2, "plan": 0, "review": 1}
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": caps}))
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": caps, "autoscale": {}}))
     for name, task, lane in (
         ("e1", "t1", "eng"),
         ("e2", "t2", "eng"),
@@ -555,7 +555,7 @@ def test_run_captures_every_lane_before_send(
         pytest.fail("Decision state was read after send")
 
     def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
-        store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 99}}))
+        store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 99}, "autoscale": {}}))
         store.put_agent(SLUG, holder("late", "t5"))
         monkeypatch.setattr(capacity, "read", forbidden)
         monkeypatch.setattr(store, "agents", forbidden)
@@ -571,6 +571,62 @@ def test_run_captures_every_lane_before_send(
         "review": {"held": 0, "cap": 1},
     }
     assert [json.loads(action.split(" decision=", 1)[1])["lanes"] for action in actions] == [expected] * len(waiting)
+
+
+AUTO_DECISION = {
+    "configured": {"eng": 2, "ci": 7, "plan": 1, "review": 0},
+    "effective": {"eng": 2, "ci": 7, "plan": 1, "review": 0},
+    "autoscale": {"ceilings": {"eng": 2, "ci": 7, "plan": 1}},
+}
+
+
+def lane_seats(waiting: dict[str, Any]) -> preempt.Seats:
+    rows = {**ROWS, waiting["id"]: waiting}
+    return preempt.Seats(rows, lambda *a: False, lambda *a: True, lambda *a: [waiting], preempt.Placement())
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_below_its_configured_cap_asks_nobody_to_hand_off_over_an_old_automatic_decision(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(AUTO_DECISION))
+    config = store.update(SLUG, scaling="manual", max_eng=30, max_ci=30, max_plan=2)
+    for row in HOLDERS:
+        store.put_agent(SLUG, row)
+    seats = lane_seats(ROWS["t3"])
+    assert [preempt.run(SLUG, config, store, doc(), now, seats) for now in (1, 2)] == [[], []]
+    assert asks(store, "e1") == asks(store, "e2") == []
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_at_its_configured_cap_asks_a_holder_whatever_an_old_automatic_decision_allowed(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    roomy = {**AUTO_DECISION, "effective": {"eng": 9, "ci": 9, "plan": 9, "review": 9}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(roomy))
+    config = store.update(SLUG, scaling="manual", max_eng=2, max_ci=30, max_plan=2)
+    for row in HOLDERS:
+        store.put_agent(SLUG, row)
+    seats = lane_seats(ROWS["t3"])
+    assert [len(preempt.run(SLUG, config, store, doc(), now, seats)) for now in (1, 2)] == [0, 1]
+    assert len(asks(store, "e2")) == 1
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_with_a_zero_plan_cap_preempts_on_the_one_plan_seat_its_open_plan_work_holds(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({**AUTO_DECISION, "effective": {"eng": 2}}))
+    config = store.update(SLUG, scaling="manual", max_plan=0)
+    store.put_agent(SLUG, holder("p1", "t2", lane="plan"))
+    waiting = {**ROWS["t3"], "lane": "plan"}
+    found = {**doc(), "tasks": [ROWS["t1"], ROWS["t2"], waiting]}
+    seats = lane_seats(waiting)
+    assert [len(preempt.run(SLUG, config, store, found, now, seats)) for now in (1, 2)] == [0, 1]
+    assert len(asks(store, "p1")) == 1
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")

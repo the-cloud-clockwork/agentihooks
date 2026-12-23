@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from typing import Any
 
 import pytest
 
@@ -367,6 +368,29 @@ def test_a_swarm_pass_measures_the_stages_of_the_ledger_tasks_and_reports_a_flee
     swarm = metrics.metrics_swarm.TickInput(store, doc, [], lambda url: None, None)
     assert metrics.record_pass("sw", NOW, 0, ON, swarm) == ["fleet metrics failed: registry down"]
     assert seen == [(tasks, [True, False, False], {"eng": 0, "ci": 0, "plan": 1, "review": 0})]
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_measures_its_seat_waits_against_the_configured_caps(
+    spool: Any, sent: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", 30, 20, max_plan=0, scaling="manual"))
+    store.redis.set(store.key("sw", "quota-capacity"), json.dumps({"effective": {"eng": 2}, "autoscale": {}}))
+    seen: list[Any] = []
+
+    def measured(*args: Any, ready: Any) -> None:
+        seen.append(ready.seats)
+
+    monkeypatch.setattr(metrics.metrics_swarm, "pull_rows", lambda box, now_ms, swarm: {})
+    monkeypatch.setattr(metrics.metrics_swarm, "record_pass", lambda *args: None)
+    monkeypatch.setattr(metrics.stage_detector, "record", measured)
+    doc = {"tasks": [{"id": "p", "lane": "plan", "state": "open"}]}
+    monkeypatch.setattr(metrics.freeze, "watched", lambda slug, store, ledger, doc: doc)
+    metrics.record_pass("sw", NOW, 0, ON, metrics.metrics_swarm.TickInput(store, doc, [], lambda url: None, None))
+    assert seen == [{"eng": 30, "ci": 20, "plan": 1, "review": 0}]
 
 
 @pytest.mark.parametrize("failure", ["RuntimeError", "StateConflict"])

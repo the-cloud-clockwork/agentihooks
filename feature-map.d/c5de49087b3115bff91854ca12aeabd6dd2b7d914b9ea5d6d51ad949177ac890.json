@@ -1,0 +1,17 @@
+{
+  "id": "swarm-caps-in-force",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "Under manual scaling the lane caps in force are the configured caps, with one plan seat over a stored zero plan cap while plan work is open, whatever caps the last stored quota decision held; under automatic scaling a decision computed under manual scaling is not in force either and the configured caps hold until the next automatic decision. Preemption, the dispatcher's claim queue heads, the stage metrics, swarm status and the autoscale preview of a manual swarm all read those caps.",
+  "seam": "scripts.swarm.capacity.caps and shown, read by scripts.swarm.preempt.run, scripts.swarm.dispatcher, scripts.swarm.metrics, agentihooks swarm status and agentihooks swarm autoscale",
+  "tests": [
+    "tests/swarm/test_preempt.py::test_a_manual_swarm_below_its_configured_cap_asks_nobody_to_hand_off_over_an_old_automatic_decision",
+    "tests/swarm/test_preempt.py::test_a_manual_swarm_at_its_configured_cap_asks_a_holder_whatever_an_old_automatic_decision_allowed",
+    "tests/swarm/test_preempt.py::test_a_manual_swarm_with_a_zero_plan_cap_preempts_on_the_one_plan_seat_its_open_plan_work_holds",
+    "tests/swarm/test_dispatcher.py::test_the_configured_caps_are_in_force_over_a_decision_of_another_mode_and_over_any_under_manual",
+    "tests/swarm/test_dispatcher.py::test_the_manual_queue_head_takes_the_configured_caps_and_the_plan_seat_of_claimable_plan_work",
+    "tests/swarm/test_metrics.py::test_a_manual_swarm_measures_its_seat_waits_against_the_configured_caps",
+    "tests/swarm/test_caps_in_force.py::test_status_prints_the_configured_caps_over_a_decision_of_the_other_scaling_mode",
+    "tests/swarm/test_caps_in_force.py::test_the_autoscale_preview_of_a_manual_swarm_leads_with_the_caps_in_force"
+  ]
+}

@@ -448,7 +448,7 @@ def test_at_delegate_the_queue_holds_only_focused_work_at_any_focus_weight(
     head: list[str],
 ) -> None:
     config = store.update(SLUG, autonomy="delegate", **fields)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": seats}))
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": seats, "autoscale": {}}))
     ledger = Ledger()
     rank_pass(SLUG, config, store, ledger, found(), NOW)
     assert [comment[0] for comment in ledger.comments] == head
@@ -607,7 +607,8 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
 
 def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store, home, shipped):
     store.update(SLUG, autonomy="delegate", max_eng=4, max_ci=1)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 1, "ci": 1, "plan": 0}}))
+    decision = {"effective": {"eng": 1, "ci": 1, "plan": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
     tasks = [*ladder(), task("k", lane="ci"), task("j", lane="ci", depends_on=["k"])]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, doc(tasks), NOW)
@@ -622,7 +623,8 @@ def test_a_lane_with_no_seats_keeps_its_head_and_writes_nothing(store, home, shi
     store.update(SLUG, autonomy="delegate", max_eng=2)
     found = doc(ladder())
     rank_pass(SLUG, store.config(SLUG), store, Ledger(), found, NOW)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 0, "ci": 0, "plan": 0}}))
+    decision = {"effective": {"eng": 0, "ci": 0, "plan": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
     ledger = Ledger()
     assert rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW + 60_000) == []
     assert ledger.comments == []
@@ -683,7 +685,37 @@ def test_a_head_task_whose_waiters_finish_leaves_the_head_naming_no_open_work(st
 def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision():
     config = SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=3, max_plan=2)
     assert capacity.caps({}, config) == {"eng": 5, "ci": 3, "plan": 2, "review": 0}
-    assert capacity.caps({"effective": {"eng": 1}}, config) == {"eng": 1}
+    assert capacity.caps({"effective": {"eng": 1}, "autoscale": {}}, config) == {"eng": 1}
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+@pytest.mark.parametrize(
+    ("scaling", "decision"),
+    [
+        ("manual", {"effective": {"eng": 1}, "autoscale": {}}),
+        ("manual", {"effective": {"eng": 1}}),
+        ("auto", {"effective": {"eng": 1}}),
+    ],
+    ids=["automatic decision under manual", "manual decision under manual", "manual decision under automatic"],
+)
+def test_the_configured_caps_are_in_force_over_a_decision_of_another_mode_and_over_any_under_manual(
+    scaling: str, decision: dict[str, Any]
+) -> None:
+    config = SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=3, max_plan=2, scaling=scaling)
+    assert capacity.caps(decision, config) == {"eng": 5, "ci": 3, "plan": 2, "review": 0}
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_the_manual_queue_head_takes_the_configured_caps_and_the_plan_seat_of_claimable_plan_work(
+    store: RedisStore, home: Any, shipped: Any
+) -> None:
+    config = store.update(SLUG, autonomy="delegate", scaling="manual", max_eng=2, max_plan=0)
+    decision = {"effective": {"eng": 1, "ci": 0, "plan": 0, "review": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
+    tasks = [*ladder(), task("p", lane="plan"), task("q", lane="plan", depends_on=["p"])]
+    rank_pass(SLUG, config, store, Ledger(), doc(tasks), NOW)
+    head = json.loads(store.redis.get(store.key(SLUG, "dispatch-head")))
+    assert head == {"eng": ["a", "b"], "ci": [], "plan": ["p"], "review": []}
 
 
 def test_a_rank_decision_takes_no_step_until_it_is_applied(store, home, shipped):

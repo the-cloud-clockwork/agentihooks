@@ -379,6 +379,7 @@ def test_effective_caps_are_exposed_in_status(monkeypatch):
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     decision = {"effective": {"eng": 0, "ci": 0, "plan": 0}, "reason": "accounts are closed", "accounts": []}
+    decision["autoscale"] = {}
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps(decision))
     assert status.status_report(store, "sw", {"tasks": []})["quota_capacity"] == {
         **decision,
@@ -802,7 +803,7 @@ def test_status_command_prints_the_capacity_reason(monkeypatch, capsys):
     store.redis.set(
         store.key("sw", "quota-capacity"),
         '{"configured":{"eng":2,"ci":1,"plan":1},"effective":{"eng":0,"ci":0,"plan":0},'
-        '"reason":"accounts are closed","accounts":[],"at":0}',
+        '"reason":"accounts are closed","accounts":[],"at":0,"autoscale":{}}',
     )
     monkeypatch.setattr(cli, "now_ms", lambda: 3 * 60_000)
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
