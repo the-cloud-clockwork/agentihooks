@@ -893,12 +893,10 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
     from redis import RedisError
 
     swarm = ports.swarm()
-    if swarm.change_class.classify(task) != swarm.change_class.FIX:
-        return ""
     try:
         return swarm.fresh_proof.require(swarm.store.connect().redis, slug, task)
     except (swarm.store.SwarmError, RedisError) as exc:
-        return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
+        return f"tasks/{task.get('id')} fresh session receipt could not be read: {exc}"
 
 
 def _apply_update(

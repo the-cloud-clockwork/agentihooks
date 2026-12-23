@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.swarm import fresh_checks, hash_pages
-from scripts.swarm.store import ROOT
+from scripts.swarm import fresh_checks, github_reads, hash_pages, merge_queue
+from scripts.swarm.store import ROOT, SwarmError
 
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
@@ -454,12 +454,56 @@ def passed(redis: Any, slug: str, task: dict[str, Any]) -> bool:
     )
 
 
+def _text_or_tests(name: str) -> bool:
+    path = Path(name)
+    if path.parts[0] in ("tests", "feature-map.d"):
+        return True
+    if name == "feature-map.json":
+        return True
+    prose = path.suffix.lower() in (".md", ".rst", ".txt", ".adoc")
+    if path.parts[0] in ("docs", "changelog.d"):
+        return prose
+    return len(path.parts) == 1 and prose and path.name not in ("AGENTS.md", "CLAUDE.md")
+
+
+def _landed_behavior(task: dict[str, Any]) -> bool:
+    url = task.get("pr_url") or ""
+    if not url:
+        return False
+    pull = PULL_RE.fullmatch(url)
+    commit = COMMIT_RE.fullmatch(url)
+    found = pull or commit
+    if not found:
+        raise SwarmError("the landing is not a GitHub commit or pull request link")
+    resource = f"pulls/{found[2]}/files" if pull else f"commits/{found[2]}"
+    with github_reads.calling("swarm.fresh_proof"):
+        for page in range(1, 31):
+            value = merge_queue.rest(f"repos/{found[1]}/{resource}?per_page=100&page={page}", subprocess.run)
+            rows = value if pull else value.get("files") if isinstance(value, dict) else None
+            if not isinstance(rows, list):
+                raise SwarmError("GitHub did not return the landed file list")
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get("filename"), str) or not row["filename"]:
+                    raise SwarmError("GitHub returned an incomplete landed file")
+                names = [row["filename"]]
+                if row.get("previous_filename"):
+                    names.append(row["previous_filename"])
+                if any(not _text_or_tests(name) for name in names):
+                    return True
+            if len(rows) < 100:
+                return False
+    raise SwarmError("GitHub's landed file list exceeded its pagination limit")
+
+
 def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
-    """Why the fix may not close yet, registering it as pending; empty when it is not a fix or its receipt passed."""
+    """Require a fresh session receipt for a fix or a landed runtime change."""
     from scripts.swarm import change_class
 
-    if change_class.classify(task) != change_class.FIX:
-        return ""
+    try:
+        if change_class.classify(task) != change_class.FIX and not _landed_behavior(task):
+            return ""
+    except SwarmError as exc:
+        return f"tasks/{task['id']} could not read landed changes for its fresh session check: {exc}"
     check = task.get(FIELD) or ""
     if check not in CHECKS:
         return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {', '.join(sorted(CHECKS))}"
