@@ -108,6 +108,21 @@ def test_hub_and_controller_get_the_ledgers_database_url() -> None:
     ) in controller
 
 
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_worker_hive_publishes_its_own_cpu_request_through_the_downward_api() -> None:
+    from scripts.hive import headroom
+
+    worker_hive = (CHART / "templates/worker-hive.yaml").read_text()
+    assert (
+        f"            - name: {headroom.CPU_REQUEST_ENV}\n"
+        "              valueFrom:\n"
+        "                resourceFieldRef:\n"
+        "                  containerName: worker-hive\n"
+        "                  resource: requests.cpu\n"
+        "                  divisor: 1m\n"
+    ) in worker_hive
+
+
 def test_worker_gets_the_database_url_and_worker_hive_skips_it_with_a_settings_secret() -> None:
     worker = (CHART / "templates/worker.yaml").read_text()
     worker_hive = (CHART / "templates/worker-hive.yaml").read_text()

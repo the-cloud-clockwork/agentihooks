@@ -1,0 +1,17 @@
+{
+  "id": "hive-admission-cpu-reservation-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-cpu-reservation-room",
+  "behaviour": "The host CPU line, its load average guard included, never gives a pod worker hive less room than its own published CPU reservation still holds: while the hive's own load has not reached the reservation it floors the room at HOST_PERCENT of what is left of it, divided by the CPU per agent, less pending launches, ahead of both the node-wide CPU used reading and the swarm-share guard; once the hive's own load reaches the reservation, or the reading carries none, the node line and the guard bind exactly as they did before, and the memory line still binds beneath either. The worker hive chart publishes the reservation through a downward API env naming the container's own requests.cpu, which headroom.measure reads into pod_cpu_request for admission.room to floor on.", "seam": "admission.room over a headroom reading with measured[\"pod_cpu_request\"], admission._host_cpu and admission._reserved_room, headroom.measure and headroom._reservation reading HIVE_CPU_REQUEST_MILLICPU, and the worker-hive chart's downward API env block for the worker-hive container",
+  "tests": [
+    "tests/hive/test_admission.py::test_a_published_cpu_reservation_floors_the_room_a_busy_node_closed",
+    "tests/hive/test_admission.py::test_a_cpu_reservation_already_spent_leaves_the_guarded_room_unchanged",
+    "tests/hive/test_admission.py::test_a_pod_reading_without_a_cpu_reservation_gets_no_floor",
+    "tests/hive/test_admission.py::test_a_bare_host_reading_without_a_cpu_reservation_gets_no_floor",
+    "tests/hive/test_admission.py::test_memory_still_binds_under_a_cpu_reservation_floor",
+    "tests/hive/test_headroom.py::test_measure_adds_the_pods_own_cpu_request_from_the_downward_api_env",
+    "tests/hive/test_headroom.py::test_measure_keeps_no_cpu_request_without_the_downward_api_env",
+    "tests/hive/test_headroom.py::test_measure_keeps_no_cpu_request_on_an_unusable_downward_api_env",
+    "tests/test_swarm_chart_api.py::test_worker_hive_publishes_its_own_cpu_request_through_the_downward_api"
+  ]
+}

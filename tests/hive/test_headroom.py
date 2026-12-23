@@ -369,6 +369,25 @@ def test_measure_rounds_pod_memory_down_to_whole_megabytes(proc, cgroup):
     assert (measured["pod_total_mb"], measured["pod_available_mb"]) == (6300, 5400)
 
 
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_measure_adds_the_pods_own_cpu_request_from_the_downward_api_env(proc, monkeypatch):
+    monkeypatch.setenv(headroom.CPU_REQUEST_ENV, "15000")
+    assert headroom.measure(0, 5, proc)["pod_cpu_request"] == 15.0
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_measure_keeps_no_cpu_request_without_the_downward_api_env(proc, monkeypatch):
+    monkeypatch.delenv(headroom.CPU_REQUEST_ENV, raising=False)
+    assert "pod_cpu_request" not in headroom.measure(0, 5, proc)
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+@pytest.mark.parametrize("value", ["0", "-50", "not-a-number", ""])
+def test_measure_keeps_no_cpu_request_on_an_unusable_downward_api_env(proc, monkeypatch, value):
+    monkeypatch.setenv(headroom.CPU_REQUEST_ENV, value)
+    assert "pod_cpu_request" not in headroom.measure(0, 5, proc)
+
+
 @pytest.mark.parametrize(
     ("files", "pod"),
     [

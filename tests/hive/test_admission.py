@@ -737,6 +737,62 @@ def test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_th
     assert admission.room(reading(cpus=16, load5=13.0, used_cpus=9.0, pod_cpus=16.0, pod_load=6.39)).room == 7
 
 
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_a_published_cpu_reservation_floors_the_room_a_busy_node_closed() -> None:
+    found = admission.room(reading(cpus=32, load5=29.0, used_cpus=28.9, pod_load=0.1, pod_cpu_request=15.0))
+    assert found == admission.Room(
+        23,
+        admission.CPU,
+        "28.90 of 32 CPUs used, five minute load 29.00 on 32 CPUs, kept to its 15 CPU reservation, "
+        "0.5 CPU per agent by default, fits 23 more under the 80 percent line",
+    )
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_a_cpu_reservation_already_spent_leaves_the_guarded_room_unchanged() -> None:
+    base = reading(cpus=32, load5=29.0, used_cpus=28.9, pod_load=15.0)
+    expected = admission.Room(
+        0,
+        admission.CPU,
+        "28.90 of 32 CPUs used, five minute load 29.00 on 32 CPUs with pod load 15.00 at or above the "
+        "40 percent swarm share, fits 0 more",
+    )
+    assert admission.room(base) == expected
+    assert admission.room({**base, "pod_cpu_request": 15.0}) == expected
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_a_pod_reading_without_a_cpu_reservation_gets_no_floor() -> None:
+    found = admission.room(reading(cpus=16, load5=13.5, used_cpus=9.0, pod_load=7.0))
+    assert found == admission.Room(
+        0,
+        admission.CPU,
+        "9.00 of 16 CPUs used, five minute load 13.50 on 16 CPUs with pod load 7.00 at or above the 40 percent "
+        "swarm share, fits 0 more",
+    )
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_a_bare_host_reading_without_a_cpu_reservation_gets_no_floor() -> None:
+    found = admission.room(reading(cpus=16, load5=13.5, used_cpus=9.0))
+    assert found == admission.Room(
+        0,
+        admission.CPU,
+        "9.00 of 16 CPUs used, five minute load 13.50 on 16 CPUs with CPU used at or above the 40 percent "
+        "swarm share, fits 0 more",
+    )
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_memory_still_binds_under_a_cpu_reservation_floor() -> None:
+    found = admission.room(
+        reading(
+            cpus=32, load5=29.0, used_cpus=28.9, pod_load=0.1, pod_cpu_request=15.0, available_mb=14000, total_mb=65536
+        )
+    )
+    assert (found.room, found.reason) == (1, admission.RAM)
+
+
 @pytest.mark.feature("hive-admission-measured-agent-cpu")
 def test_a_pod_reading_with_pod_load_and_no_agents_keeps_the_half_cpu_room() -> None:
     found = admission.room(reading(cpus=16, load5=0.0, pod_cpus=16.0, pod_load=6.7, agents={"claude": 0, "codex": 0}))
