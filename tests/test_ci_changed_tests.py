@@ -38,6 +38,7 @@ def _list(root: Path, base: str) -> tuple[subprocess.CompletedProcess[str], list
 
 
 @pytest.mark.parametrize("shallow", [False, True])
+@pytest.mark.feature("changed-tests-run-without-reruns")
 def test_listing_names_added_and_edited_functions(tmp_path: Path, shallow: bool) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -73,6 +74,7 @@ def test_listing_names_added_and_edited_functions(tmp_path: Path, shallow: bool)
 
 
 @pytest.mark.parametrize("broken", ["base", "syntax"])
+@pytest.mark.feature("changed-tests-run-without-reruns")
 def test_listing_unreadable_input_keeps_all_retries(tmp_path: Path, broken: str) -> None:
     _git(tmp_path, "init", "-b", "dev")
     base = _commit(tmp_path, "def test_before():\n    assert True\n")
@@ -82,6 +84,7 @@ def test_listing_unreadable_input_keeps_all_retries(tmp_path: Path, broken: str)
     assert "::warning::" in result.stdout
 
 
+@pytest.mark.feature("changed-tests-run-without-reruns")
 def test_both_legs_list_changed_tests_before_running_them() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     for job, test_name in (("unit", "Run tests"), ("unit-selected", "Run the selected tests")):
