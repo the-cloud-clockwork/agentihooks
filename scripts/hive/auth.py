@@ -248,8 +248,7 @@ def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
         _set_user(redis, member_id, password)
         if _ledger_member(redis, held, credential) != member_id:
             hive_state.indexed(redis, member_id, False)
-            redis_acl.drop(redis, f"hive-{member_id}")
-            redis_acl.save(redis)
+            redis_acl.end(redis, f"hive-{member_id}")
             raise HiveError("the ledger credential belongs to no hive member")
         redis_acl.save(redis)
     except _refusals() as exc:
@@ -332,7 +331,7 @@ def _forget(redis, member_id: str, digest: str) -> None:
         hive_state.amend(store, f"holder.{member_id}", lambda _: None)
         hive_state.amend(store, f"member.{member_id}", lambda _: None)
         hive_state.indexed(redis, member_id, False)
-        redis_acl.drop(redis, f"hive-{member_id}")
+        redis_acl.end(redis, f"hive-{member_id}")
     except _refusals():
         pass
 
@@ -645,7 +644,9 @@ def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None)
     found = _member(redis, held, member_id)
     if not found:
         with _revoking(member_id):
-            if _finished(store, f"member.{member_id}"):
+            if left := redis_acl.left(redis, f"hive-{member_id}"):
+                redis_acl.end(redis)
+            if _finished(store, f"member.{member_id}") or left:
                 return
         raise NoMember(f"no hive member {member_id}")
     bus_revocations.begin(redis, member_id, found["name"])
@@ -658,13 +659,34 @@ def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None)
         hive_state.amend(
             held, f"ledger.{digest}", lambda _: None, _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
         )
-        redis_acl.drop(redis, f"hive-{member_id}")
-        redis_acl.save(redis)
+        redis_acl.end(redis, f"hive-{member_id}")
         hive_state.indexed(redis, member_id, False)
         hive_state.amend(held, f"holder.{member_id}", lambda _: None)
         _finished(store, f"ledger.{digest}", f"holder.{member_id}")
         hive_state.amend(held, f"member.{member_id}", lambda _: None, _legacy(redis, _legacy_member(member_id)))
         _finished(store, f"member.{member_id}")
+
+
+def user_left(redis: Any, member_id: str) -> str:
+    """How a report of a revoked member goes on while its Redis user could not be dropped; empty once it is gone."""
+    user = f"hive-{member_id}"
+    if not redis_acl.left(redis, user):
+        return ""
+    return f" except its Redis user {user}: no Redis answered, and it may work until the hive endpoint reaches one"
+
+
+def end_left(redis: Any) -> None:
+    """Drop the Redis users of ended members that no Redis was there to drop before."""
+    try:
+        redis_acl.end(redis)
+    except _refusals() as exc:
+        print(f"the Redis users left of ended hives were not dropped: {exc}", file=sys.stderr, flush=True)
+
+
+def strays(redis: Any, source: Any) -> list[str]:
+    """The hive users on redis whose hive is not in the index source holds."""
+    kept = {f"hive-{member_id}" for member_id in hive_state.index(source)}
+    return sorted({user for user in map(str, redis.acl_users()) if user.startswith("hive-")} - kept)
 
 
 def _accessor(record: dict[str, object]) -> str:

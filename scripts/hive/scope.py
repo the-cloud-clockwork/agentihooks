@@ -5,7 +5,8 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
@@ -22,9 +23,10 @@ def member(environ: Mapping[str, str] | None = None) -> str:
 
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
-    urls = env.get("AGENTIHOOKS_HIVE_REDIS_URL") or env.get("AGENTIHOOKS_SWARM_REDIS_URL")
-    if env.get("AGENTIHOOKS_SWARM_STORE") == "records" and env.get("AGENTIHOOKS_HIVE_URL") and not urls:
-        env = {**env, "AGENTIHOOKS_HIVE_REDIS_URL": "records"}
+    if env.get("AGENTIHOOKS_SWARM_STORE") == "records":
+        ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
+        joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
+        return own if own and joined_as and not ledger_link.local_mode(env) else ""
     return own if own and redis_url(env) == env.get("AGENTIHOOKS_HIVE_REDIS_URL") else ""
 
 
