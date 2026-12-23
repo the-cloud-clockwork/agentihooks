@@ -76,6 +76,12 @@ AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
 SCALING = ("auto", "manual")
 AUTO_SCALING, MANUAL_SCALING = SCALING
+CAP_HOLDS = {
+    "max_eng": "caps_pinned",
+    "max_ci": "caps_pinned",
+    "max_plan": "plan_cap_held",
+    "max_review": "review_cap_held",
+}
 DEFAULT_LOAD_HIGH, DEFAULT_LOAD_LOW = 1.5, 1.0
 DEFAULT_MEMORY_PER_AGENT_MB = 700
 DEFAULT_SWAP_FULL_SHARE = 0.9
@@ -168,6 +174,8 @@ class SwarmConfig:
     max_agents: int = MAX_AGENTS
     slave_effort: str = effort_range.SLAVE[1]
     slave_harness: str = ""
+    plan_cap_held: bool = False
+    review_cap_held: bool = False
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -387,11 +395,19 @@ class RedisStore:
             int(raw.get("max_agents") or MAX_AGENTS),
             raw.get("slave_effort") or effort_range.SLAVE[1],
             raw.get("slave_harness", ""),
+            raw.get("plan_cap_held") == "True",
+            raw.get("review_cap_held") == "True",
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
+        return self.apply(slug, changes, {})
+
+    def apply(self, slug: str, changes: dict[str, Any], defaults: dict[str, Any]) -> SwarmConfig:
+        """Write the settings ``changes``, each lane cap with its hold, and the ``defaults`` no operator set, which
+        leave a hold as it is."""
         from scripts.swarm import model_catalog
 
+        changes = {**changes, **{CAP_HOLDS[cap]: True for cap in CAP_HOLDS.keys() & changes.keys()}, **defaults}
         if changes.get("state", STATES[0]) not in STATES:
             raise SwarmError(f"state must be one of {STATES}")
         if changes.get("autonomy", DELEGATE) not in AUTONOMY:

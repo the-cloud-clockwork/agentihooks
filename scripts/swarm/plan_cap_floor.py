@@ -5,7 +5,9 @@ from dataclasses import replace
 from typing import Any
 
 from scripts.swarm import autoscale, templates
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import CAP_HOLDS, RedisStore, SwarmConfig
+
+HOLD_FIELDS = {cap.removeprefix("max_"): hold for cap, hold in CAP_HOLDS.items()}
 
 
 def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
@@ -21,18 +23,23 @@ def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
     return {**caps, donor: max(0, caps[donor] - 1), "plan": 1}
 
 
+def lane_held(config: SwarmConfig, lane: str) -> bool:
+    """Whether the stored cap of ``lane`` is a ceiling: the operator set it, or set the eng or ci cap, which holds
+    every lane."""
+    return lane in HOLD_FIELDS and (config.caps_pinned or getattr(config, HOLD_FIELDS[lane]))
+
+
 def held(config: SwarmConfig, caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
-    """The autoscale ceilings, each at or under the stored cap once the operator pinned the caps; a stored zero plan
-    cap still yields the one plan seat ``ceilings`` grants while plan work is ready."""
-    if not config.caps_pinned:
-        return caps
-    stored = {
-        "eng": config.max_eng,
-        "ci": config.max_ci,
-        "plan": manual(config, demand).max_plan,
-        autoscale.REVIEW: config.max_review,
+    """The autoscale ceilings, each held lane at or under its stored cap; a stored zero plan cap still yields the one
+    plan seat ``ceilings`` grants while plan work is ready."""
+    return {
+        lane: min(value, _stored(config, lane, demand)) if lane_held(config, lane) else value
+        for lane, value in caps.items()
     }
-    return {lane: min(value, stored[lane]) if lane in stored else value for lane, value in caps.items()}
+
+
+def _stored(config: SwarmConfig, lane: str, demand: dict[str, int]) -> int:
+    return getattr(manual(config, demand) if lane == "plan" else config, f"max_{lane}")
 
 
 def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
@@ -58,4 +65,4 @@ def restored(config: SwarmConfig, changes: dict[str, Any] | None = None) -> dict
 
 def restore(store: RedisStore, slug: str) -> None:
     """Write the default plan cap over a stored zero as the swarm starts."""
-    store.update(slug, **restored(store.config(slug)))
+    store.apply(slug, {}, restored(store.config(slug)))

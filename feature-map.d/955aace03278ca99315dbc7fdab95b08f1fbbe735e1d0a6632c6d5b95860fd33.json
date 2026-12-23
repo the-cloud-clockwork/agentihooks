@@ -2,7 +2,7 @@
   "id": "swarm-settings-survive-concurrent-writes",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-tab-lost-update",
-  "behaviour": "A swarm config update writes only the fields its caller names, plus the effort edges when it normalises them, in one atomic hash write, so a Swarm tab setting stored between an update's read and its write survives, two updates on disjoint fields both keep their values, an update with no change writes nothing, and a Swarm tab write landing during swarm set still reads back after a tick.",
+  "behaviour": "A swarm config update writes only the fields its caller names, plus the hold of a lane cap it names and the effort edges when it normalises them, in one atomic hash write, so a Swarm tab setting stored between an update's read and its write survives, two updates on disjoint fields both keep their values, an update with no change writes nothing, and a Swarm tab write landing during swarm set still reads back after a tick.",
   "seam": "scripts.swarm.store.RedisStore.update, and swarm set followed by scripts.swarm.cli.run_tick",
   "tests": [
     "tests/swarm/test_config_field_writes.py::test_a_cap_set_during_a_tick_state_write_keeps_the_cap",

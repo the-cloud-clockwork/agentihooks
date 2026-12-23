@@ -10,7 +10,7 @@ def set_cap(store: RedisStore, slug: str) -> None:
 
 def default_cap(store: RedisStore, slug: str) -> None:
     # ok: feature-swarm-cap-hold-in-store
-    store.update(slug, automatic=("max_plan",), max_plan=1)
+    store.apply(slug, {}, {"max_plan": 1})
 
 
 def create_config(slug: str, repo: str, plan: int | None) -> SwarmConfig:

@@ -108,8 +108,9 @@ before review was added.
 Set the review cap of a running swarm with
 `agentihooks swarm <slug> set max-review-agents=N` (or the bare pair
 `agentihooks swarm <slug> max-review-agents=N`), a whole number stored as
-`max_review` beside the other lane caps; it applies at the next tick and does
-not pin the autoscaled caps. `swarm <slug> status` shows it as `review N`.
+`max_review` beside the other lane caps; it applies at the next tick and holds
+the review lane alone: autoscale keeps review at or under it and still sizes the
+other lanes. `swarm <slug> status` shows it as `review N`.
 No `--max-review-agents` creation flag exists: a new swarm takes its review cap
 from the template, and changing a template file does not change a running swarm.
 

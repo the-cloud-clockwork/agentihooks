@@ -78,10 +78,11 @@ def _redis(store: RedisStore) -> Any:
     return store.redis  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
 
-def store_settings(store: RedisStore, slug: str, changes: dict[str, Any]) -> SwarmConfig:
-    """Store the swarm settings ``changes``; when they set the focus push period to zero, move its off mark so a
-    running pass drops the push it holds, and drop the kept push with the off mark it was kept under at once."""
-    config = store.update(slug, **changes)
+def store_settings(store: RedisStore, slug: str, changes: dict[str, Any], defaults: dict[str, Any]) -> SwarmConfig:
+    """Store the swarm settings ``changes`` and the ``defaults`` no operator set; when the changes set the focus push
+    period to zero, move its off mark so a running pass drops the push it holds, and drop the kept push with the off
+    mark it was kept under at once."""
+    config = store.apply(slug, changes, defaults)
     if changes.get("focus_push_minutes") == 0:
         redis = _redis(store)
         redis.incr(store.key(slug, OFF))

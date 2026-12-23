@@ -3,8 +3,8 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The hold of a lane cap is recorded by RedisStore.update in the same write as the cap, so every client that sets
-      a cap holds it. Pass the cap alone, and name it in automatic when no operator set it. Only the swarm config that
+      The swarm store records the hold of a lane cap in the same write as the cap, so every client that sets a cap
+      holds it. Pass the cap alone, and as a default to RedisStore.apply when no operator set it. Only the swarm config that
       create_config builds states a hold itself.
     patterns:
       - pattern-either:

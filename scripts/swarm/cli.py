@@ -1016,6 +1016,7 @@ def create_config(args: argparse.Namespace) -> SwarmConfig:
         autonomy=template.autonomy or DELEGATE,
         scratch=not ledger_creator.shared(os.environ),
         caps_pinned=args.max_eng_agents is not None or args.max_ci_agents is not None,
+        plan_cap_held=args.max_plan_agents is not None,
         codex_inbox_transport=APP_SERVER_TRANSPORT,
         masters_step=DEFAULT_MASTERS_STEP,
         engine=EVENTS_ENGINE,
@@ -1411,10 +1412,6 @@ def _store_master_rules(store, slug, rules):
         master_scale.set_rule(store.redis, slug, rule)
 
 
-def _pinned(changes):
-    return {"caps_pinned": True} if {"max_eng", "max_ci"} & changes.keys() else {}
-
-
 def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
@@ -1476,7 +1473,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
     ledger_layers.set_active(store, LedgerClient(), args.slug, checks)
-    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, changes, restored)
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)

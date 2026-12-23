@@ -93,14 +93,14 @@ def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, Agen
 
 
 def _lane_cap(store: RedisStore, scope: Scope, config: SwarmConfig) -> int:
-    from scripts.swarm import capacity
+    from scripts.swarm import capacity, plan_cap_floor
 
     stored = int(getattr(config, f"max_{scope.lane}"))
     if getattr(config, "scaling", "manual") != "auto":
         return stored
     configured = capacity.read(store, scope.slug).get("configured", {})
-    effective = int(configured.get(scope.lane, stored))
-    return min(stored, effective) if getattr(config, "caps_pinned", False) else effective
+    effective = {scope.lane: int(configured.get(scope.lane, stored))}
+    return plan_cap_floor.held(config, effective, effective)[scope.lane]
 
 
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:

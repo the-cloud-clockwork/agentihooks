@@ -99,7 +99,7 @@ export function emptyRow(columns, text) {
 }
 
 export function laneCeilings(sw) {
-  const scaled = (sw.config.scaling === "auto" && ((sw.quota_capacity || {}).autoscale || {}).ceilings) || {};
+  const scaled = sw.config.lane_ceilings || {};
   return Object.fromEntries(LIVE_LANES.map(([lane, key]) => [key, scaled[lane] ?? sw.config[key] ?? 0]));
 }
 
