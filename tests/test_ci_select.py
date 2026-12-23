@@ -1302,6 +1302,15 @@ def test_the_record_of_a_short_run_leaves_out_the_harness_every_test_runs(
     assert tests == {"tests/test_sample.py", "tests/test_other.py"}
 
 
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_the_record_still_names_the_tests_that_read_a_changed_pyproject() -> None:
+    records = {
+        "tests/test_a.py::test_a": {"units": [], "files": ["pyproject.toml"]},
+        "tests/test_b.py::t": {"units": []},
+    }
+    assert ci_select.recorded_tests({"units": [], "tests": records}, ["pyproject.toml"]) == {"tests/test_a.py"}
+
+
 def test_the_fixed_set_of_the_short_run_exists_and_fits_one_leg() -> None:
     root = Path(__file__).parents[1]
     assert all((root / path).is_file() for path in ci_select.SHORT_TESTS)
