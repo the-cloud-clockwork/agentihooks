@@ -87,7 +87,7 @@ def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) ->
     return commands.answer(store, slug, commands.hive_id(), COMMAND, lambda row: execute(slug, row))
 
 
-def fresher(published: dict | None, probed: dict | None) -> dict | None:
+def fresher(published: dict[str, Any] | None, probed: dict[str, Any] | None) -> dict[str, Any] | None:
     """The page built last, when both hold rows and say when they were built. Otherwise the newer reading; a probed_at
     tie favours whichever carries more account rows, so a probe that observed nothing can never drop a published page's
     accounts for an equally timestamped, emptier one."""
@@ -103,8 +103,9 @@ def fresher(published: dict | None, probed: dict | None) -> dict | None:
     return probed if len(probed.get("rows") or []) >= len(published.get("rows") or []) else published
 
 
-def latest(store: RedisStore, slug: str, published: dict | None) -> dict | None:
-    raw = store.redis.get(page_key(store, slug))
+def latest(store: RedisStore, slug: str, published: dict[str, Any] | None) -> dict[str, Any] | None:
+    client: Any = store.redis
+    raw = client.get(page_key(store, slug))
     return fresher(published, json.loads(raw) if raw else None)
 
 
