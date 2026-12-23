@@ -49,6 +49,7 @@ runs:
         MUTATION_BASE: ${{ fromJSON(inputs.context).base }}
         MUTATION_PATHS: ${{ fromJSON(inputs.context).paths }}
       run: |
+        [[ "$MUTATION_PATHS" != *$'\n'* ]] || { echo '::error::Give every name to mutate on one line.'; exit 1; }
         read -r -a paths <<< "$MUTATION_PATHS"
         named=()
         [[ ${#paths[@]} -eq 0 ]] || named=(--paths "${paths[@]}")

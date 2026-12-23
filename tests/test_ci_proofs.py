@@ -99,6 +99,24 @@ def test_the_mutation_proof_mutates_the_named_paths_and_keeps_its_report(
     assert upload["with"]["if-no-files-found"] == "error"
 
 
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+@pytest.mark.parametrize("paths", ["hooks.config\nhooks.secrets", "\nhooks.config"])
+def test_the_mutation_proof_refuses_names_on_several_lines(tmp_path: Path, paths: str) -> None:
+    job = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["mutation"]
+    steps = composite(job)["runs"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Mutate the named paths or the changed lines")
+    (tmp_path / "python").write_text("#!/usr/bin/env bash\necho mutated\n")
+    (tmp_path / "python").chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", run["run"]],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "MUTATION_BASE": "dev", "MUTATION_PATHS": paths},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert result.stdout == "::error::Give every name to mutate on one line.\n"
+
+
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
 def test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict() -> None:
     jobs = _workflow()["jobs"]

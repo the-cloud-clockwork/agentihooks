@@ -14,7 +14,7 @@ on:
         required: true
         default: origin/dev
       tests:
-        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs
+        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs, or the files, directories or modules the mutation proof mutates
         required: false
         default: ''
       browser:
