@@ -94,3 +94,10 @@ def test_a_process_of_an_older_release_or_with_a_redis_connection_stands_in_the_
         for process in children.values():
             process.kill()
             process.wait(20)
+
+
+@pytest.mark.feature("records-live-processes")
+def test_a_process_that_ends_during_the_look_is_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "7").mkdir()
+    monkeypatch.setattr(live_processes, "PROC", tmp_path)
+    assert list(live_processes.rows({6379})) == []
