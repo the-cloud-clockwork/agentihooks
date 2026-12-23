@@ -14,13 +14,14 @@ def how_we_work_open() -> bool:
 
 
 def quota_refresh_answer() -> bool:
+    """A press stores the newest hive reading, however its account is spelled, and only a newer table replaces it."""
     from scripts import agents_quota
-    from scripts.swarm import capacity, command_runner, quota_refresh
+    from scripts.swarm import capacity, command_runner, quota_refresh, quota_view
 
-    pages: dict[str, Any] = {}
+    pages: dict[str, str] = {}
 
     def keep(key: str, value: str, ex: int) -> None:
-        pages[key] = json.loads(value)
+        pages[key] = value
 
     def key(slug: str, name: str) -> str:
         return f"{slug}:{name}"
@@ -28,20 +29,33 @@ def quota_refresh_answer() -> bool:
     def probe(read: Callable[[], str]) -> str:
         return read()
 
-    store = cast(Any, SimpleNamespace(key=key, redis=SimpleNamespace(set=keep)))
-    before = capacity.Account("codex", "fresh", "OPEN", 1, None, 60.0, observed_at=100.0)
-    after = capacity.Account("codex", "fresh", "OPEN", 1, None, 40.0, observed_at=200.0)
+    def accounts(environ: dict[str, str], now: float, refresh: bool = True, redis: Any = None) -> list[Any]:
+        return [] if redis is None else [after]
+
+    def left(page: dict[str, Any] | None) -> list[tuple[str, float]]:
+        return [(row["account"], row["seven_day_left"]) for row in (page or {}).get("rows", [])]
+
+    def shown(week_left: float, built_at: int) -> list[tuple[str, float]]:
+        table = {"accounts": [{**capacity.record(before), "week_left": week_left}], "observed_at": built_at}
+        return left(quota_refresh.latest(store, "probe", quota_view.legacy_page(table)))
+
+    store = cast(Any, SimpleNamespace(key=key, redis=SimpleNamespace(set=keep, get=pages.get)))
+    before = capacity.Account("codex", "fresh-one", "OPEN", 1, None, 60.0)
+    after = capacity.Account("codex", "fresh_one", "OPEN", 1, None, 40.0, observed_at=200.0)
+    decision = {"accounts": [capacity.record(before)], "observed_at": 1}
     with (
         patch.object(agents_quota, "refresh_page_quota", side_effect=probe),
         patch.object(command_runner, "run", return_value="") as refresh,
-        patch.object(capacity, "read", return_value={"accounts": [capacity.record(before)]}),
-        patch.object(capacity, "accounts", return_value=[after]),
+        patch.object(capacity, "read", return_value=decision),
+        patch.object(capacity, "accounts", side_effect=accounts),
     ):
         error = cast(Any, command_runner).execute(store, "probe", {"command": "quota", "argv": []})
-    rows = pages.get(quota_refresh.page_key(store, "probe"), {}).get("rows", [])
+    page = json.loads(pages.get(quota_refresh.page_key(store, "probe"), "{}"))
     return (
         not error
         and refresh.call_args is not None
         and refresh.call_args.args[0] == ["quota", "--refresh", "--json"]
-        and [(row["account"], row["seven_day_left"]) for row in rows] == [("fresh", 40.0)]
+        and left(page) == [("fresh_one", 40.0)]
+        and shown(60.0, 1) == [("fresh_one", 40.0)]
+        and shown(20.0, page["built_at"] + 1) == [("fresh_one", 20.0)]
     )

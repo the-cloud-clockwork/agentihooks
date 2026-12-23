@@ -136,7 +136,8 @@ def _legacy_row(row: dict[str, Any]) -> dict[str, Any]:
 
 def legacy_page(decision: dict[str, Any]) -> dict[str, Any]:
     """The quota panel's account rows from the live capacity decision, with no workstation reading involved: every
-    account the decision holds, under balance's own account spelling."""
+    account the decision holds, under balance's own account spelling, and when the decision was taken."""
     rows: list[dict[str, Any]] = decision["accounts"] if decision else []
     observed = [row["observed_at"] for row in rows if row.get("observed_at") is not None]
-    return {"probed_at": max(observed, default=None), "rows": [_legacy_row(row) for row in rows]}
+    built = {"built_at": decision["observed_at"]} if "observed_at" in decision else {}
+    return {"probed_at": max(observed, default=None), **built, "rows": [_legacy_row(row) for row in rows]}
