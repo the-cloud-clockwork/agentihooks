@@ -94,19 +94,21 @@ def test_a_direct_push_waits_for_the_operator_approval_line(level: str, lane: st
     text = build(level, lane, kind="ci" if lane == "ci" else "code")
     landing = next(line for line in text.splitlines() if line.startswith("5. "))
     assert landing == (
-        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch and read its checks green, "
+        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch once the prepush check passes, "
         f"then ask the operator to approve the landing: agentihooks api --slug sw --as sw-{lane}-1 comment tasks/t1 "
-        '"<plain words: what the change does, branch checks green, waiting for your approval to land it on dev>", '
+        '"<plain words: what the change does, waiting for your approval to land it on dev>", '
         'then agentihooks swarm sw wait 60 --reason "operator landing approval"; his answer reaches you as an inbox '
         "message. Only after an OPERATOR line on the ledger approves it, rebase on origin/dev and git push origin "
         "HEAD:dev, never a merge commit, a force push or main. Without that line nothing lands, and a change made "
-        "after it needs a new one. Then tell the front door master with the msg send command above: landed on dev as "
-        "<commit>, green runs <ids>, close this task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew "
-        f"with agentihooks api --slug sw --as sw-{lane}-1 leave and stop once the master answers. Any other "
+        "after it needs a new one. Then leave the crew with agentihooks api --slug sw --as "
+        f"sw-{lane}-1 leave and close the task: agentihooks swarm sw done --commit <full GitHub link of the commit on "
+        "dev>, whose message names the task or its issue; a task marked as a fix also needs its registered fresh "
+        "session check, so when done refuses for it, send the front door master that link with the msg send command "
+        "above and agentihooks swarm sw wait --on reply <id>. Any other "
         "repository keeps its own way in, and the next steps are for one that takes pull requests."
     )
     assert text.count("HEAD:dev") == 1
-    assert "Land it with no pull request" not in text
+    assert "land it with no pull request" not in text
 
 
 def test_manual_opens_a_draft_and_stops_for_the_operator():

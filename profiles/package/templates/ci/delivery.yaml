@@ -2,12 +2,18 @@ pull_request:
   - ./ci/lint
   - ./ci/format-check
   - ./ci/size
-  - ./ci/static-analysis
-  - ./ci/changed-line-ratchets
+  - ./ci/type-gate
   - ./ci/touched-tests
 queue:
-  - ./ci/unit
+  - ./ci/lint
+  - ./ci/format-check
+  - ./ci/size
+  - ./ci/type-gate
+  - ./ci/touched-tests
 promotion:
+  - ./ci/unit
+  - ./ci/static-analysis
+  - ./ci/changed-line-ratchets
   - ./ci/module-ratchets
   - ./ci/build-images
   - ./ci/smoke

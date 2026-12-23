@@ -202,6 +202,8 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
     for root, args in pushes:
         remote, branches = _branches(root, args)
         for branch in branches:
+            if branch == "dev":
+                continue
             last = _last_push(root, remote, branch)
             if last is not None and 0 <= now - last < spacing:
                 wait = int(last + spacing - now) + 1
@@ -214,33 +216,13 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
     return None
 
 
-def _source(args: list[str], branch: str) -> str:
-    for spec in args:
-        source, _, target = spec.removeprefix("+").partition(":")
-        if source and (target or source).removeprefix("refs/heads/") == branch:
-            return source
-    return "HEAD"
-
-
-def _ungraded(pushes: list[tuple[Path, list[str]]]) -> str | None:
-    from hooks.context import push_grade
-
-    for root, args in pushes:
-        remote, branches = _branches(root, args)
-        if push_grade.BRANCH in branches:
-            found = push_grade.held(root, remote, _source(args, push_grade.BRANCH))
-            if found:
-                return found
-    return None
-
-
 def check_prepush(payload: dict) -> None:
     import shlex
 
     try:
         pushes: list[tuple[Path, list[str]]] = []
         root = _unpassed(_pushes(payload), pushes)
-        refused = None if root else _crowded(pushes, time.time()) or _ungraded(pushes)
+        refused = None if root else _crowded(pushes, time.time())
     except BlockAction:
         raise
     except Exception as exc:

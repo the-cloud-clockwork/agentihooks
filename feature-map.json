@@ -1216,6 +1216,8 @@
         "tests/test_gate_protected_split.py::test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_the_job_lists",
         "tests/test_gate_protected_lab_queue.py::test_the_merge_group_job_and_the_queue_lab_aggregation_grade_green_together",
         "tests/test_gate_protected_lab_queue.py::test_a_hand_edited_queue_lab_aggregation_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_a_hand_edited_gate_lab_aggregation_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_the_gate_lab_aggregation_takes_lab_results_on_the_gate_run_and_never_on_a_push",
         "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_verdict_widens_only_the_substitution_event",
         "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_only_prefixes_the_reviewed_aggregation",
         "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_takes_authoritative_lab_results_on_merge_groups",
@@ -6544,7 +6546,7 @@
       "id": "swarm-health-finding-rows",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t278",
-      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome, marks rows doctrine or the task required, and the Swarm health row prints them; swarm status text prints only the counts per kind.",
+      "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome and marks rows doctrine or the task required; swarm status text prints only the counts per kind.",
       "seam": "agentihooks swarm status health findings",
       "tests": [
         "tests/swarm/test_health_rows.py::test_ceremony_stores_the_transitions_it_counted_and_the_last_outcome",
@@ -6556,8 +6558,7 @@
         "tests/swarm/test_health_rows.py::test_seat_rows_keep_the_agent_events_sorted_by_time_with_their_labels",
         "tests/swarm/test_health_rows.py::test_the_last_outcome_is_the_latest_done_task_with_an_outcome",
         "tests/swarm/test_health_rows.py::test_an_added_event_without_a_target_queues_nothing",
-        "tests/swarm/test_health_rows.py::test_the_verdict_record_stores_the_rows_and_the_last_outcome",
-        "tests/swarm_ledger/test_swarm_layout.py::test_alert_line_lists_each_open_finding_with_its_rows_and_required_marks"
+        "tests/swarm/test_health_rows.py::test_the_verdict_record_stores_the_rows_and_the_last_outcome"
       ]
     },
     {
@@ -11155,6 +11156,8 @@
         "tests/test_gate_protected_lab_queue.py::test_the_exact_merge_group_rendering_of_the_repository_lab_job_grades_green",
         "tests/test_gate_protected_lab_queue.py::test_a_pinned_base_takes_its_merge_group_rendering_and_keeps_its_pin",
         "tests/test_gate_protected_lab_queue.py::test_a_queued_base_keeps_its_merge_group_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_a_merge_group_base_takes_only_the_exact_gate_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_a_base_with_the_gate_rendering_keeps_it_exactly",
         "tests/test_gate_protected_lab_queue.py::test_a_partial_merge_group_rendering_is_red",
         "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_cannot_change_any_other_field",
         "tests/test_gate_protected_lab_queue.py::test_an_unreviewed_base_gains_no_merge_group_rendering",
@@ -14130,7 +14133,7 @@
       "id": "review-state-on-ledger",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-state-on-ledger",
-      "behaviour": "Review rounds and reader launches live on the ledger task, so a successor on another hive spends the rounds its predecessor left and is refused a fourth on the same pull request, and may open or mark ready the pull request whose standards and spec readers its predecessor ran; each round adds its own stamp under a guard on the rounds it read, so two rounds started at once both count; a reader launch lands on the task beside this machine's counter even when two readers race, and one the ledger cannot take is reported and stays counted on this machine; swarm status counts each task's rounds from its ledger row.",
+      "behaviour": "Review rounds and reader launches live on the ledger task, so a successor on another hive spends the rounds its predecessor left and is refused a fourth on the same pull request, and may open or mark ready the pull request whose reader its predecessor ran; each round adds its own stamp under a guard on the rounds it read, so two rounds started at once both count; a reader launch lands on the task beside this machine's counter even when two readers race, and one the ledger cannot take is reported and stays counted on this machine; swarm status counts each task's rounds from its ledger row.",
       "seam": "scripts.swarm.review_rounds start and record_reader over the ledger task fields review_rounds and review_readers that scripts.swarm_ledger.ledger_tasks accepts, validates and guards, read by scripts.gates.one_push.OnePush.opening, written by scripts.gates.subagents.SubagentBudget.decide and scripts.swarm.cli review, and counted by scripts.swarm.status findings",
       "tests": [
         "tests/swarm/test_review_rounds.py::test_a_successor_on_a_fresh_home_spends_the_rounds_its_predecessor_left_on_the_ledger",
@@ -18994,6 +18997,11 @@
   ],
   "retired": [
     {
+      "id": "engineer-grades-coverage-before-ready",
+      "reason": "The engineer skill no longer asks for a full Tests run on the head before ready: finished work goes to dev at once and the coverage ratchet and the tree type gate hold the release instead.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks"
+    },
+    {
       "id": "swarm-health-false-positives",
       "reason": "Swarm status no longer prints the false positives line of judged findings per kind; health findings show as counts per kind only and no finding gets a verdict of its own, covered by swarm-status-no-judged-line.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/item9-finding-counts"
@@ -19177,6 +19185,11 @@
       "id": "ledger-bin",
       "reason": "The operator ordered the life of a ledger on 22 December: a closed ledger leaves HOME by the clock like every other one and no longer goes to the bin when it closes. Covered by ledger-life-table.",
       "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked"
+    },
+    {
+      "id": "dev-push-needs-full-tests-grade",
+      "reason": "The operator ordered on 22 December that a push to dev goes with a minimum of checks and the full suite is the gate to main, so no push is held or logged for a missing full Tests run.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks"
     }
   ]
 }

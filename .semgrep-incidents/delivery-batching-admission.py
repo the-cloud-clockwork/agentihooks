@@ -64,13 +64,11 @@ def render(limit: int) -> str:
 
 
 # ok: delivery-summary-batching-bypass
-def render(limit: int, floor: int) -> str:
+def render(limit: int) -> str:
     return (
-        "Delivery requirements: related work goes to dev, no pull request, "
-        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
-        "without padding, never split. Fold siblings before claim with fenced ownership. "
-        "Small deliveries need checked isolation or outage evidence. "
-        "Above the cap, send the master the count. Deliver the source root fix."
+        "Delivery requirements: finished work goes to dev at once, no pull request, and never waits to reach a size. "
+        f"Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files; "
+        "above the cap, send the master the count. Deliver the source root fix."
     )
 
 

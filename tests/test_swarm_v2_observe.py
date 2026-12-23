@@ -381,7 +381,6 @@ def test_status_report_rows_keep_their_fields_and_add_the_observation(monkeypatc
 
     store, agent = fresh_store()
     Observer(store, "kubernetes", LIMITS).observe("fixture", agent, [beat(agent)], NOW)
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     [row] = status.status_report(store, "fixture", {"tasks": []})["agents"]
     assert set(row) == set(asdict(agent)) | {
         "status",

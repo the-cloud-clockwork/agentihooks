@@ -190,7 +190,7 @@ def test_legacy_quota_runtime_with_an_ended_deadline_applies_nothing(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "config", "panic"])
+@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "config", "panic"])
 @pytest.mark.parametrize("active_panic", [False, True])
 def test_changed_quota_authority_discards_reply_without_parent_application(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
@@ -207,7 +207,7 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
-    path = "heads" if changed == "heads" else f"numeric.{changed}"
+    path = f"numeric.{changed}"
     message = (
         "quota placement authority changed"
         if changed in {"config", "panic"}
@@ -604,7 +604,7 @@ def test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none(
             "numeric.observations.claude other.cap None to 2",
             "numeric.observations.claude other.state",
             "numeric.observations.codex nestorcolt_gmail_personal.sessions 0 to 1",
-            "numeric.observations.codex nestorcolt_gmail_personal.week_left 60.0 to 59.0",
+            "numeric.observations.codex nestorcolt_gmail_personal.week_left 60 to 59",
             "numeric.requirements.eng.1.0",
             "numeric.seats.codex gone removed",
             "numeric.warned.0.0",

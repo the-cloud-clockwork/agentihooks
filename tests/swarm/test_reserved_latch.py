@@ -24,7 +24,9 @@ def world(
         capacity, "_claude", lambda env, now, refresh=True, worker=False: [r for r in rows if r.harness == "claude"]
     )
     monkeypatch.setattr(capacity, "_codex", lambda env, now, refresh: [r for r in rows if r.harness == "codex"])
-    monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
+    from scripts.swarm import store
+
+    monkeypatch.setattr(store, "connect", Mock(side_effect=OSError("live seats unavailable")))
     return rows, {"AGENTIHOOKS_HOME": str(tmp_path)}, settings
 
 

@@ -975,6 +975,8 @@ agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the 
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
+agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
+agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
 agentihooks quick stop                    # remove the room and the registry; seat folders stay
 ```
 
@@ -1091,7 +1093,10 @@ beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one.
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
 archive in 8 hours`) and none near it orders work. Past the deadline the
 master's guard refuses a builder until an expert was started. The swarm comes from the
-session, or from `--slug`.
+session, or from `--slug`. The master of a quick swarm has the same command: its limits
+stay in the quick folder, the quick tick tells it at half the time and at the deadline,
+and `--slug` takes that folder. In a repository without `dev` its limits close on the
+default branch.
 
 ```bash
 agentihooks seat limits

@@ -33,8 +33,8 @@ does.
 
 `agentihooks swarm prober` runs the loop. The swarm timer install writes it as
 `~/.config/systemd/user/agentihooks-quota-prober.service`, with `Restart=always` and the environment from
-`~/.agentihooks/.env`. The service already answered quota refresh requests from the ledger page. Those requests
-still work the same way.
+`~/.agentihooks/.env`. The service also answers quota refresh requests from the ledger page, as described in
+[The refresh arrow on the ledger page](#the-refresh-arrow-on-the-ledger-page).
 
 Each round of the loop:
 
@@ -73,6 +73,20 @@ Codex's own files on every probe.
 systemctl --user restart agentihooks-quota-prober.service
 ```
 
+## The refresh arrow on the ledger page
+
+The arrow beside the Quota title queues a `quota` command. The swarm tick takes every pending command and the
+prober takes only `quota` commands, from the same queue, so either may run it. Whichever runs it stores the answer
+(`command_runner.execute`, which calls `quota_refresh.store_page`), and the page shows it for up to 300 seconds or
+until a newer reading is published.
+
+The answer starts from the stored capacity decision, the source of the published table, and replaces an account's
+row only when this process has a newer reading of it. A process that reads no account still answers with every
+account of the decision. A failed refresh stores nothing, and neither does a refresh before the first decision. When
+the answer cannot be built, the request is marked failed with the reason and the commands behind it still run.
+
+A `distributed` deployment runs no prober, so the tick answers there.
+
 ## Stale readings in the quota notice step
 
 The quota notice step (`quota_notice.refresh`, in the `placement notices` group) adds one action when the newest
@@ -109,6 +123,9 @@ The tick report's step actions and the pass log carry the line. Three minutes co
 | `tests/swarm/test_capacity.py::test_a_probe_refreshes_claude_and_codex_at_the_given_time` | `capacity.probe` calls the Claude and Codex readers with `refresh=True` at the given time |
 | `tests/swarm/test_quota_refresh.py::test_the_prober_probes_once_a_minute_between_wakes` | `probe_due` probes at once, then sixty seconds after each probe |
 | `tests/swarm/test_quota_refresh.py::test_main_runs_the_quota_prober_without_a_slug_on_the_hive_command_runner` | `swarm prober` hands the loop a probe over this process's environment and wall clock |
+| `tests/swarm/test_command_runner.py::test_the_tick_stores_the_answer_of_the_quota_request_it_takes` | A page request the tick runs leaves the stored answer the page shows |
+| `tests/swarm/test_quota_refresh.py::test_the_prober_stores_the_answer_of_the_quota_request_it_takes` | A page request the prober runs leaves the same stored answer |
+| `tests/swarm/test_quota_refresh.py::test_an_answer_lists_every_decided_account_and_takes_only_newer_readings` | The answer keeps every account of the decision whatever the process itself reads |
 | `tests/swarm/test_quota_refresh.py::test_the_quota_notice_names_a_reading_over_three_minutes_old` | The stale line appears at 181 seconds, not at 180, and never without readings |
 | `tests/swarm/test_quota_refresh.py::test_the_quota_notice_step_adds_the_reading_age` | The quota notice step appends the stale line after its other actions |
 
@@ -120,4 +137,4 @@ The tick report's step actions and the pass log carry the line. Three minutes co
 | The prober logs `quota probe read` but the stale line stays | Every probe failed to record a reading, for example every token expired | Run `agentihooks balance` and fix the accounts it reports; see [Refreshing tokens](../pillars/load-balancing.md#refreshing-tokens) |
 | An account shows its old state after a token change | The prober kept its old environment | Restart the prober service |
 | Spawns land on an account that ran out a minute ago | The pass read the last probe, taken before the account ran out | Expected inside one probe gap; the next probe closes the account |
-| Ledger page quota refresh never answers | The prober service is down; it answers page requests too | Restart the service and check its journal |
+| Ledger page quota refresh never answers | Neither the swarm tick nor the prober is running, or the refresh failed | Read the error on the page, then check that the swarm ticks |

@@ -280,6 +280,13 @@ jobs:
         with:
           pattern: hierarchy-pair-*
           path: hierarchy-evidence
+      - name: Refuse a missing or failed load shard
+        env:
+          LOAD_RESULT: ${{ needs.load.result }}
+        run: '[[ "$LOAD_RESULT" == success ]]'
+      - name: Grade the median of all five load shard ratios against the recorded bound
+        if: ${{ !cancelled() }}
+        run: python -m tests.ledger_load.median --pairs load-evidence/load-pair-{1,2,3,4,5}
       - name: Fail when the median head over base pair ratio exceeds the widest pair ratio of the recorded same code pairs
         run: |
           python -m tests.ledger_load.paired \

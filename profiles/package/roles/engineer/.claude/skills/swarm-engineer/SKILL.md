@@ -106,7 +106,7 @@ tick-step skill first and follows it for the step's artefacts and checks.
 2. Your own worktree off the base branch (the worktree skill). Commit the
    seam's failing test, push the branch at that first push with no pull
    request, and read the test red in CI in a Proofs run on the branch. Then
-   commit the least code to green, push and read it green in CI. Lint,
+   commit the least code to green, land it and read it green in CI on dev. Lint,
    format and size may run locally; tests and mutation run on this machine
    only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`.
 3. In agentihooks and agentihooks-bundle land it on dev yourself, with no pull
@@ -120,29 +120,23 @@ tick-step skill first and follows it for the step's artefacts and checks.
 
 ## Review
 
-One reader reads the committed diff once, launched with the exact name
-`standards-reader`, as the launch name or the sub-agent type. Fix what it finds
-and land; there is no second round. Where a pull request is demanded, launch
-`spec-reader` too: in Claude Code the `one-push` gate refuses `gh pr create` without `--draft` and `gh pr ready`
-until both are recorded, and a reader launched under any other name spends
-the budget without counting. A draft pull request stays
-allowed.
+One reader reads the landed diff once, launched with the exact name
+`standards-reader`, as the launch name or the sub-agent type. The landing never
+waits for it: fix what it finds in a next push, with no second round. Where a
+pull request is demanded, in Claude Code the `one-push` gate refuses `gh pr
+create` without `--draft` and `gh pr ready` until that one reader is recorded,
+as `standards-reader` or `spec-reader`; a reader launched under any other name
+spends the budget without counting. A draft pull request stays allowed.
 
 Every sub-agent you launch or continue in this task, whatever its name,
 counts against the task's sub-agent budget. When the `subagents` gate
-refuses, merge with the ruled findings, file the open Spec finding as a
+refuses, go on without more sub-agents, file each open finding as a
 follow-up through the api, or block the task.
 
 ## CI proofs
 
-Where the repository has a Proofs workflow, it grades your branch: the type
-gate, Semgrep and the focused tests. A repository without one runs its own
-Tests workflow on the branch. The dev push runs the whole unit suite, the
-coverage ratchet, the tree type gate and the image and scale jobs. It skips
-`lint`, `lint-actions`, `semgrep`, `type-gate`, `test-count` and `mutation`, so
-prove Semgrep, the types and every test folder you touched on the branch before
-you land.
-
+A Proofs run on your branch is a tool, never a condition of a landing. Use it to
+see a test red, or to check something the prepush check cannot:
 
 ```bash
 gh workflow run proofs.yml --ref <branch> -f proof=type-gate
@@ -152,37 +146,16 @@ gh workflow run proofs.yml --ref <branch> -f proof=tests -f tests='<test paths>'
 
 Give focused tests explicit paths under `tests/`; add `-f browser=true` for
 tests that drive Chromium and `-f full_history=true` for tests that read repository history.
+A repository without a Proofs workflow runs its own Tests workflow on the branch.
 
-Full Tests dispatch is for gate plant proofs. Declare that intent explicitly:
+Full Tests dispatch is for gate plant proofs only. Declare that intent explicitly:
 
 ```bash
 gh workflow run test.yml --ref <proof branch> -f gate_plant=true
 ```
 
-The admission job refuses an ordinary full dispatch and names Proofs; expensive
-jobs require successful admission on dispatch. Record the proof run and head, and its expected red or
-green result, before continuing.
-
-Full Tests dispatch is also the grade of every change that lands on dev, by a
-push or a pull request. The push guard writes down a push to dev without it; a
-repair whose commit message has the line `Repairs dev run <id>` needs none.
-Pull request Tests runs skip `coverage-ratchet` and `type-gate-tree`. The merge
-queue runs `coverage-ratchet` but not `type-gate-tree`; only a dev push or a
-dispatch runs `type-gate-tree`, and a red one on the dev push holds the release.
-Before `agentihooks swarm <slug> ready <doc>`, and before any manual merge or queue,
-bring the branch up to current origin/dev, push it, then grade that exact head:
-
-```bash
-gh workflow run test.yml --ref <branch> -f gate_plant=true -f base=origin/dev
-gh run list --workflow test.yml --branch <branch> --event workflow_dispatch --commit <head sha> --json databaseId,status,conclusion
-gh run view <run id> --json jobs --jq '.jobs[] | select(.name == "coverage-ratchet" or .name == "type-gate-tree (3.12)") | "\(.name) \(.conclusion)"'
-```
-
-Land only when `coverage-ratchet` and `type-gate-tree (3.12)` are both success
-on that head; the other jobs in the dispatch do not count. A new commit or an
-update from dev voids the grade: dispatch again. On a red `coverage-ratchet`,
-its `report.txt` artifact lists each lost `path:line`; fix the ones in your
-diff, and name any that come from dev itself to the master.
+The admission job refuses an ordinary full dispatch and names Proofs. Record the
+run and head of a proof you cite, and its red or green result.
 
 ## Waits
 
@@ -199,20 +172,23 @@ The swarm ends a checked wait when the thing resolves and tells you through the 
 
 ## Close with the proof
 
-In agentihooks and agentihooks-bundle land on dev with no pull request and no
-merge queue; any other repository keeps its own way in. Once the reader is
-answered and the type gate, Semgrep and the focused tests are green on your
-head, rebase on `origin/dev` and `git push origin HEAD:dev`; never a merge
-commit, never a force push, never main. A red dev after it is yours to fix
-forward at once. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close the task,
-because `swarm done` and `swarm ready` take only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as https://github.com/<owner>/<repo>/commit/<full sha>, green runs <ids>: close task <id> with that link as its pr_url"`,
-then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
-answers that it is closed.
+Fast to dev, gate at main (the delivery-tiers rule). In agentihooks and agentihooks-bundle land
+on dev with no pull request and no merge queue; any other repository keeps its
+own way in. When the local prepush check passes, rebase on `origin/dev` and
+`git push origin HEAD:dev`; never a merge commit, never a force push, never
+main. The type gate and the tests of what changed run on dev after it; a red
+one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
+`agentihooks api --slug <slug> --as <name> leave` and close the task yourself
+from a commit on dev whose message names the task or its issue:
+`agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
+A task marked as a fix also needs its registered fresh session
+check: when `done` refuses for it, send that link with
+`agentihooks msg send master@<slug> "<text>"`, then
+`agentihooks swarm <slug> wait --on reply <id>`.
 
 The rest of this section is for a repository that takes pull requests. A task with a pull request at delegate or full autonomy
 releases its seat at
-`agentihooks swarm <slug> ready <doc>` once both reviews closed and the
+`agentihooks swarm <slug> ready <doc>` once its review closed and the
 pull request is out of draft and holds the worktree head: leave the crew first,
 then ready writes the short Handoff v2 and ends your session. The tick watches
 the checks, queues the pull request on green, waits for the merge, closes the
@@ -240,7 +216,7 @@ your task kind needs. The ledger refuses `done` without it.
 
 | Kind | Close |
 |---|---|
-| code | `agentihooks swarm <slug> done --pr <url>` |
+| code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix` |
 | research | `agentihooks swarm <slug> done --finding <url>` |

@@ -391,7 +391,7 @@ class SeatMemory:
                         pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
                     for number, note, retired in retiring:
                         pipe.lset(key, number, json.dumps({**note, "retired": retired}))
-                    unindex_notes(self, pipe, address, (index + 1 for index, _, _ in retiring))
+                    unindex_notes(pipe, address, (index + 1 for index, _, _ in retiring))
                     pipe.execute()
                     return len(notes) if entry is not None else len(retiring)
                 except WatchError:
@@ -578,7 +578,7 @@ class SeatMemory:
                     pipe.multi()
                     pipe.lset(key, number - 1, json.dumps(entry))
                     if "retired" in entry and "retired" not in notes[number - 1]:
-                        unindex_notes(self, pipe, address, (number,))
+                        unindex_notes(pipe, address, (number,))
                     pipe.execute()
                     return entry
                 except WatchError:

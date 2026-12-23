@@ -5,7 +5,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import accounts
 
 
-def test_status_batches_account_discovery_without_losing_findings(monkeypatch):
+def test_status_batches_account_discovery_without_losing_findings():
     import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
@@ -18,7 +18,6 @@ def test_status_batches_account_discovery_without_losing_findings(monkeypatch):
         redis.hset(accounts.account_key(account), holder, accounts.encode(slot))
     foreign = accounts.Slot("foreign", "other/eng-1", "other-execution", 9, "reserved", expires_ms=1)
     redis.hset(accounts.account_key("foreign"), foreign.holder, accounts.encode(foreign))
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     from scripts.swarm import fencing
 
     fencing.read(store, "sw")

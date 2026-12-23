@@ -563,7 +563,6 @@ def test_status_reports_the_reconciliation_and_releases_nothing(world, monkeypat
 
     world.scene()
     world.clock[0] += TTL
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     monkeypatch.delenv(reconciliation.MODE, raising=False)
     before = world.rows()
 

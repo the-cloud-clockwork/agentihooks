@@ -985,7 +985,7 @@ class SQLiteLedgerRepository:
             with self.connect() as connection:
                 return self.summaries(connection)
         return [
-            {**json.loads(summary), "arrived_at": generation >> GENERATION_SHIFT}
+            {"created_at": None, **json.loads(summary), "arrived_at": generation >> GENERATION_SHIFT}
             for summary, generation in connection.execute(SUMMARIES)
         ]
 
@@ -1069,3 +1069,13 @@ class SQLiteLedgerRepository:
         with self.connect() as connection, connection:
             request_metrics.begin(connection, BEGIN_IMMEDIATE)
             connection.execute(DROP, (kind, slug))
+
+
+def old_row_without_created_at(folder: Path) -> list[dict[str, Any]]:
+    """Insert one ledger summary row with no ``created_at`` into a fresh database under ``folder`` and list every
+    stored summary, so a caller can prove an old row without it is still listed, with ``created_at`` None."""
+    summary = {key: None for key in SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
+    repository = SQLiteLedgerRepository(folder / DATABASE)
+    with repository.connect() as connection, connection:
+        connection.execute(INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
+    return repository.list_summaries()

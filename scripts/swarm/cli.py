@@ -2263,7 +2263,9 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     missing = ledger_kinds.unmet(proven)
     if missing:
         raise SwarmError(_unproven(ledger_kinds.kind(row), missing))
-    url = args.pr or row.get("pr_url")
+    if args.commit:
+        proof.setdefault("evidence", args.commit)
+    url = None if args.commit else args.pr or row.get("pr_url")
     pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
     if pull is not None and pull.state == "OPEN" and pull.queued:
         at = now_ms()
@@ -2277,7 +2279,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             on=waits.on("merge", url),
         )
         raise SwarmError(f"pull request {url} is in the merge queue; waiting for it to land before swarm done")
-    refused = done_gate.refusal(proven, url, _pull_reader(url, pull))
+    refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
     closing = enhance_review.close(args.slug, row, store.config(args.slug).autonomy)

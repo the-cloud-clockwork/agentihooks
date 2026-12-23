@@ -30,7 +30,6 @@ DOC = {
 }
 ROWS = [
     "swarm-head",
-    "swarm-alert",
     "capacity-box",
     "quota-box",
     "hives-box",
@@ -184,7 +183,7 @@ def open_page(browser):
         page.context.close()
 
 
-def test_rows_run_header_alert_capacity_quota_overlays_agents_handoffs_context_with_no_health_panel() -> None:
+def test_rows_run_header_capacity_quota_overlays_agents_handoffs_context_with_no_health_panel() -> None:
     page = page_source()
     box = page.split('<div id="swarm-box">', 1)[1].split('<aside id="stats-column"', 1)[0]
     positions = [box.index(f'id="{row}"') for row in ROWS]
@@ -203,6 +202,7 @@ def test_rows_run_header_alert_capacity_quota_overlays_agents_handoffs_context_w
         "swarm-row-accounts",
         "doctor-box",
         'id="health',
+        'id="swarm-alert',
         "<section",
     ):
         assert gone not in box, gone
@@ -259,51 +259,10 @@ def test_tick_label_distinguishes_recent_activity_from_completion(open_page, com
     assert page.text("#swarm-tick") == expected
 
 
-def test_alert_line_shows_only_while_a_finding_is_open_with_the_live_caps(open_page):
-    assert not open_page().tab.locator("#swarm-alert").is_visible()
-    finding = {
-        "id": "idle-claim/eng-58",
-        "kind": "idle claim",
-        "subject": "eng-58",
-        "evidence": ["3 idle ticks"],
-        "threshold": "3 ticks",
-        "seen_at": NOW_MS - 240_000,
-        "verdict": None,
-    }
-    judged = {
-        **finding,
-        "id": "ceremony/x",
-        "kind": "ceremony",
-        "verdict": {"value": "false-positive", "note": "pr open"},
-    }
-    page = open_page(status(findings=[finding, judged]))
-    assert page.tab.locator("#swarm-alert").is_visible()
-    assert page.text("#alert-count").lower() == "1 finding open"
-    assert page.text("#alert-kinds") == "idle claim"
-    assert page.text("#alert-live").split() == ["eng", "1/3", "ci", "0/1", "plan", "0/1"]
-
-
-def test_alert_line_names_each_open_stale_claim_with_its_claimant_and_last_nudge(open_page):
-    stale = {
-        "id": "stale-claim/pb10",
-        "kind": "stale claim",
-        "subject": "pb10",
-        "summary": "no progress for 44 minutes",
-        "evidence": ["task Build", "claimed by eng-58", "last stale nudge 3 minutes ago"],
-        "threshold": "30 minutes without progress",
-        "seen_at": NOW_MS - 240_000,
-        "verdict": None,
-    }
-    page = open_page(status(findings=[stale]), width=1920)
-    page.tab.set_viewport_size({"width": 1920, "height": 1080})
-    assert page.tab.locator("#alert-stale span").all_inner_texts() == [
-        "pb10 · claimed by eng-58 · last stale nudge 3 minutes ago"
-    ]
-    assert page.text("#alert-kinds") == "stale claim"
-
-
-@pytest.mark.feature("swarm-health-finding-rows")
-def test_alert_line_lists_each_open_finding_with_its_rows_and_required_marks(open_page: Callable[..., Any]) -> None:
+@pytest.mark.feature("swarm-findings-bar-removed")
+def test_swarm_tab_renders_no_finding_count_kind_or_ledger_row_while_findings_are_open(
+    open_page: Callable[..., Any],
+) -> None:
     at = NOW_MS - 300_000
     ceremony = {
         "id": "ceremony/eng-58",
@@ -319,20 +278,25 @@ def test_alert_line_lists_each_open_finding_with_its_rows_and_required_marks(ope
         "rows": [
             {"at": at, "kind": "comment edited", "target": "phases/p9", "text": "", "required": ""},
             {"at": at, "kind": "task pr", "target": "tasks/pb10", "text": "Build", "required": "doctrine"},
-            {"at": at, "kind": "comment added", "target": "tasks/pb10", "text": "Build", "required": "task"},
         ],
     }
-    page = open_page(status(findings=[ceremony]), width=1920)
+    stale = {
+        "id": "stale-claim/pb10",
+        "kind": "stale claim",
+        "subject": "pb10",
+        "summary": "no progress for 44 minutes",
+        "evidence": ["task Build", "claimed by eng-58", "last stale nudge 3 minutes ago"],
+        "threshold": "30 minutes without progress",
+        "seen_at": at,
+        "verdict": None,
+    }
+    page = open_page(status(findings=[ceremony, stale]), width=1920)
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
-    heads = page.tab.locator("#alert-findings > li > span").all_inner_texts()
-    assert heads == ["ceremony eng-58 · last outcome Earlier work at 2026-11-12 10:00 · latest 3 of 26 rows"]
-    rows = page.tab.locator("#alert-findings li li").all_inner_texts()
-    assert [row.split(" · ", 1)[1] for row in rows] == [
-        "comment edited · phases/p9",
-        "task pr · tasks/pb10 · Build · required by doctrine",
-        "comment added · tasks/pb10 · Build · required by the task",
-    ]
-    assert page.tab.locator("#alert-findings .sw-required").count() == 2
+    assert page.tab.locator("#swarm-alert").count() == 0
+    assert page.tab.get_by_text("finding open", exact=False).count() == 0
+    assert page.tab.get_by_text("ceremony", exact=False).count() == 0
+    assert page.tab.get_by_text("stale claim", exact=False).count() == 0
+    assert page.tab.get_by_text("comment edited", exact=False).count() == 0
 
 
 def test_capacity_fields_take_typed_values_and_apply_sends_one_set(open_page):

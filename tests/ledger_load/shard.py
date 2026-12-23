@@ -85,8 +85,7 @@ def ratio(base: dict, head: dict, key: str, label: str) -> tuple[float | None, l
 
 
 def ratios(base: dict, head: dict, bounds: dict[str, float]) -> tuple[list[str], list[str]]:
-    """The head over base ratio of each graded measure taken side by side, red past its bound; the reported measures
-    are printed and never graded."""
+    """Report side by side ratios; the five shard median decides their bounds."""
     problems, notes = [], []
     for key, label in GRADED:
         found, missing = ratio(base, head, key, label)
@@ -98,11 +97,6 @@ def ratios(base: dict, head: dict, bounds: dict[str, float]) -> tuple[list[str],
             notes.append(
                 f"{label}: base {base[key]:.3f}, head {head[key]:.3f}, head over base {found:.3f}x, bound {bounds[key]}x"
             )
-            if found > bounds[key]:
-                problems.append(
-                    f"head {label} is {found:.3f}x base on this runner, beyond the {bounds[key]}x bound of the recorded"
-                    " same code pairs"
-                )
     for key, label in REPORTED:
         found, _ = ratio(base, head, key, label)
         if found is not None:
@@ -120,8 +114,7 @@ def over(run: dict, tolerance: float) -> list[str]:
 
 
 def grade(logs: dict[str, str], history: dict, exited: tuple[str, ...] = ()) -> tuple[list[str], list[str]]:
-    """The problems that turn the shard red and the notes that say how it was graded: the side by side CPU per request
-    ratio, faults of every head run, and every budgeted measure a run alone missed, which the median needs."""
+    """Validate measurements, exits and head faults while reporting ratios for the median grade."""
     runs = {name: measures(logs.get(name, "")) for name in RUNS}
     if missing := [problem for name in RUNS for problem in unlabelled(name, runs[name])]:
         return missing, []

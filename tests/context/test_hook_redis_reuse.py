@@ -96,6 +96,13 @@ def test_one_hook_process_builds_one_redis_client_and_pings_it_once(
     assert built[0]["url"] == ENV["AGENTIHOOKS_SWARM_REDIS_URL"]
 
 
+@pytest.mark.feature("hooks-follow-the-records")
+def test_the_default_hook_client_keeps_the_raw_redis_identity(fake: Any) -> None:
+    first = hook_client(dict(ENV))
+    assert isinstance(first, Counted)
+    assert hook_client(dict(ENV)) is first
+
+
 @pytest.mark.feature("hook-redis-reuse")
 def test_the_hook_client_uses_short_timeouts(fake: Any, built: list[dict[str, Any]]) -> None:
     hook_redis.client(dict(ENV))

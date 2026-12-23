@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from scripts.agents_quota import page_quota
 from scripts.gates import catalog, lift, modes, progress
 from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
@@ -390,6 +389,7 @@ def status_report(
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
     worlds = InboxStore(store.redis).worlds()
+    quota_decision = capacity.read(store, slug)
     return {
         "config": {
             **config.__dict__,
@@ -438,8 +438,8 @@ def status_report(
         "compact_limit": compact_limit(config),
         "done_today": done_today(tasks, events, local_midnight_ms()),
         "doctor": doctor_report(store, slug),
-        "quota": page_quota(),
-        "quota_capacity": quota_view.page(capacity.read(store, slug)),
+        "quota": quota_view.legacy_page(quota_decision),
+        "quota_capacity": quota_view.page(quota_decision),
         "account_reconciliation": account_reconciliation.page(store, slug),
         "observability": telemetry.observability(store, slug),
         "execution_transition_latency_seconds": telemetry.Telemetry(store, slug).execution_transition_latency_seconds(),

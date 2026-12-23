@@ -270,15 +270,17 @@ def test_a_failed_record_clear_keeps_the_login(monkeypatch):
     assert login.home(2).exists()
 
 
-def test_listing_and_removal_name_an_unknown_account_and_each_holder(monkeypatch, capsys):
+def test_listing_and_removal_name_an_unknown_account_and_each_holder(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _stored(2)
     _stored(3, TWO)
     _held(3, "master@a-1", "master@b-1")
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (1.0, 2.0, now))
     assert claude_login.listing() == 0
     assert capsys.readouterr().out == (
-        "slot 2: unknown, free, 5h 1% used, 7d 2% used\n"
-        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used\n"
+        "slot 2: unknown, free, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown\n"
     )
     assert claude_login.removal(2, False, {}, claude_login.Deps(console=None)) == 0
     assert capsys.readouterr().out == "master login slot 2 (unknown) removed\n"

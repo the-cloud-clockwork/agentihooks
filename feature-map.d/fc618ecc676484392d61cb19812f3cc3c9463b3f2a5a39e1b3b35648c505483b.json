@@ -1,0 +1,13 @@
+{
+  "id": "branch-lanes-checkout-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-branch-lanes-crash",
+  "behaviour": "The Branch workflow lanes job checks out every repository file its grader imports, at the top of a module or inside a function, so a push that changes a workflow on a task branch is graded instead of dying on a missing module. A grader import that leaves the checkout list is named by a test and fails the fresh session check of the same name.",
+  "seam": "scripts.ci_checkout_imports.absent over the sparse checkout of .github/workflows/branch-lanes.yml",
+  "tests": [
+    "tests/test_ci_checkout_imports.py::test_the_branch_lane_checkout_holds_every_file_the_grader_imports",
+    "tests/test_ci_checkout_imports.py::test_the_protected_grader_admits_the_checkout_list_the_job_carries",
+    "tests/test_ci_checkout_imports.py::test_an_import_at_any_depth_that_leaves_the_checkout_list_is_named",
+    "tests/swarm/test_fresh_proof.py::test_the_branch_lanes_check_fails_once_a_module_the_grader_imports_leaves_the_checkout"
+  ]
+}

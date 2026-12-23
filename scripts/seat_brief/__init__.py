@@ -145,7 +145,7 @@ def checkpoint_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str
 
 def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
     prefix = checkpoint_prefix(brief, max_bytes)
-    return with_words(brief, prefix) + render(brief, max_bytes - len(prefix.encode("utf-8")))
+    return with_words(brief, prefix) + render(brief, max_bytes - len(prefix.encode("utf-8"))) + brief.limits
 
 
 def with_words(brief: sources.Brief, prefix: str) -> str:
@@ -166,10 +166,11 @@ def offline_words(environ: Mapping[str, str]) -> str:
 
 
 def limit_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
-    """The seat limits command for the swarm the session or the --slug option names."""
+    """The seat limits command for the swarm the session or the --slug option names, else for its quick swarm."""
+    from scripts.quick import member
     from scripts.swarm import limits
 
-    slug = args.slug or environ.get("AGENTIHOOKS_SWARM", "")
+    slug = args.slug or environ.get("AGENTIHOOKS_SWARM", "") or member.master_folder(environ)
     return limits.command(args, slug, Path.cwd()) if slug else NO_SEAT
 
 

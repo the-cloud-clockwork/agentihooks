@@ -1,0 +1,10 @@
+{
+  "id": "balance-table-notes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-views-regression",
+  "behaviour": "agentihooks balance prints the account table alone: no codex default login note, no identity duplicate warning and no appended reserved-reason line trail it, though a reserved or closed account still carries its mark inside the table.",
+  "seam": "scripts.agents_quota.balance_table and _render_live's notes argument",
+  "tests": [
+    "tests/test_agents_quota.py::test_balance_prints_the_account_table_only_without_note_lines"
+  ]
+}

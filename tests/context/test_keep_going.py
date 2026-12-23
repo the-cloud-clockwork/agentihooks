@@ -457,6 +457,24 @@ def test_a_boundary_older_than_the_event_or_only_quoted_closes_nothing(transcrip
     assert keep_going.held(SID)
 
 
+@pytest.mark.feature("master-keep-going")
+def test_an_unreadable_line_before_a_boundary_is_logged_and_does_not_hide_it(
+    transcript: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged = Mock()
+    monkeypatch.setattr("hooks.common.log", logged)
+    say("keep going")
+    start(transcript)
+    with transcript.open("a") as target:
+        target.write("private words compact_boundary\n")
+    boundary(transcript)
+    assert (context_recycle.directive(SID) or "").startswith("KEEP GOING HAS ENDED")
+    assert not keep_going.held(SID)
+    logged.assert_any_call(
+        "keep going transcript line unreadable", {"error": "Expecting value: line 1 column 1 (char 0)"}
+    )
+
+
 @pytest.mark.parametrize("source", ["resume", "startup", None])
 def test_a_restart_that_is_no_compaction_keeps_the_window_open(transcript: Path, source: str) -> None:
     say("keep going")

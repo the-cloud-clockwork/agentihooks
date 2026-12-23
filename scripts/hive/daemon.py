@@ -505,6 +505,7 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.retry import Retry
 
     from scripts.hive.redis_context import contextual
+    from scripts.swarm.store import following
 
     pool = source.connection_pool
     options = {
@@ -516,10 +517,12 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     }
     source.close()
     return tuple(
-        contextual(
-            Redis(
-                connection_pool=ConnectionPool(
-                    connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+        following(
+            contextual(
+                Redis(
+                    connection_pool=ConnectionPool(
+                        connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+                    )
                 )
             )
         )

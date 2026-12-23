@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import apply_wait, claim_hold, fleet_red, freeze, readiness, release_wait
+from scripts.swarm import apply_wait, change_class, claim_hold, fleet_red, freeze, readiness, release_wait
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -131,7 +131,9 @@ class Narrow:
         return View(self._snapshot(slug, rows), doc, self._held(slug))
 
     def waiting(self, slug: str, capabilities: Callable[[], Iterable[str]]) -> int:
-        """The swarm's open tasks only the root hive takes and can place that its claim gate would let start now."""
+        """The swarm's open tasks only the root hive takes and can place that its claim gate, read once for all
+        of them, would let start now. The swarm's own checks, one of which may ask GitHub for the release tags, judge
+        only the tasks that gate lets start."""
         pinned: list[dict[str, Any]] = self._ledger.tasks_where(
             slug, states=("open",), pinned=True, fields=WAITING_FIELDS
         )
@@ -140,13 +142,18 @@ class Narrow:
             return 0
         rows = self._related(slug, candidates)
         rows.update({each["id"]: each for each in candidates})
-        snapshot, held = self._snapshot(slug, rows), self._held(slug)
+        snapshot = self._snapshot(slug, rows)
         checks: Callable[[dict[str, Any]], bool] = snapshot.admits  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
-        def admitted(task: dict[str, Any]) -> bool:
-            return checks(task) and not held(task)
+        def unchecked(task: dict[str, Any]) -> bool:
+            return True
 
-        return readiness.root_waiting(replace(snapshot, admits=admitted), capabilities)
+        waiting = readiness.root_waiting(replace(snapshot, admits=unchecked), capabilities)
+        if not waiting:
+            return 0
+        target = f"tasks/{waiting[0]}" if len(waiting) == 1 else f"{focus_check.IDS}:{','.join(waiting)}"
+        found = self._ledger.focus_verdicts(slug, target)
+        return sum(not verdict(found, task_id) and checks(rows[task_id]) for task_id in waiting)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
@@ -169,9 +176,11 @@ class Narrow:
         return {"overview": overview, "tasks": list(rows.values()), "phases": [phase] if phase else []}
 
     def _snapshot(self, slug: str, rows: dict[str, Any]) -> readiness.Snapshot:
+        """The rows as the local checks judge them, marked trimmed so the feature hold, which needs the task's phase,
+        is left to the ledger's claim gate."""
         store = self._store()
         config = store.config(slug)
-        doc = {"tasks": list(rows.values()), "phases": [], "freezes": []}
+        doc = {"tasks": list(rows.values()), "phases": [], "freezes": [], change_class.TRIMMED: True}
         fix = freeze.fix_phase(config)
         return readiness.Snapshot(
             slug, rows, doc, {}, fix, self._claims(store, slug), self._admitting(store, slug, config, rows)

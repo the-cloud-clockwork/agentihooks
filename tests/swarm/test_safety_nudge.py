@@ -155,7 +155,8 @@ def test_install_registers_one_hourly_round_and_keeps_other_entries(tmp_path: Pa
     line = safety_nudge.install({"PATH": "/usr/bin"}, runner=cron)
     safety_nudge.install({"PATH": "/usr/bin"}, runner=cron)
 
-    assert cron.lines == ["5 4 * * * backup", line]
+    checks = line.replace("0 * * * * ", "*/5 * * * * ", 1).replace("safety-nudge round", "quick tick --checks")
+    assert cron.lines == ["5 4 * * * backup", line, checks]
     assert line.startswith("0 * * * * ")
     assert "safety-nudge round" in line and line.endswith(safety_nudge.MARKER)
 
@@ -166,7 +167,7 @@ def test_install_works_for_a_user_with_no_table(tmp_path: Path) -> None:
 
     line = safety_nudge.install({"PATH": "/usr/bin"}, runner=cron)
 
-    assert cron.lines == [line]
+    assert cron.lines == [line, safety_nudge.command({"PATH": "/usr/bin"}, "*/5 * * * *", "quick tick --checks")]
 
 
 @pytest.mark.feature("master-safety-nudge")
@@ -300,7 +301,7 @@ def test_cron_reads_and_writes_capture_text_output() -> None:
 
     line = safety_nudge.install({"PATH": "/usr/bin"}, runner=cron)
 
-    assert safety_nudge.table(cron) == ["5 4 * * * backup", line]
+    assert safety_nudge.table(cron)[:2] == ["5 4 * * * backup", line]
 
 
 @pytest.mark.feature("master-safety-nudge")

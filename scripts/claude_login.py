@@ -276,7 +276,10 @@ def listing() -> int:
     for number, account in found.items():
         held = ", ".join(sorted(login.holders(login.root(number)))) or "free"
         five, week, _ = master_logins.usage(account, time.time())
-        print(LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week))
+        model = master_logins.fable_usage(account, time.time())
+        print(
+            LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week) + f", {model}"
+        )
     return 0
 
 

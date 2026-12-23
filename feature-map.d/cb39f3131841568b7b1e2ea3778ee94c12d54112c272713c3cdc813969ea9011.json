@@ -1,7 +1,7 @@
 {
   "id": "master-keep-going",
   "origin": "inventory",
-  "behaviour": "The operator types keep going or keep pushing in a master's pane and the context limit no longer prepares, warns, blocks a tool call or makes the tick replace that session, its sub agents included, until he types continue with handoff, do the handoff now, handoff on or handoff now, which sets the limit again and orders the handoff at once, whatever the size. Only his typed words count, never a pasted block, a scheduled prompt, a delivery, a quoted mention or a denied phrase; the last order wins. The first compaction of the master's own conversation after it closes the window: the limit and its directives are back and one line tells the master, while the compaction of a sub agent, which arrives under the same session id, closes nothing. The state is one file per session, so it survives a restart, needs no Redis and is not inherited by a successor. Under 5 percent of the model's own window one line warns and nothing is blocked.",
+  "behaviour": "The operator types keep going or keep pushing in a master's pane and the context limit no longer prepares, warns, blocks a tool call or makes the tick replace that session, its sub agents included, until he types continue with handoff, do the handoff now, handoff on or handoff now, which sets the limit again and orders the handoff at once, whatever the size. Only his typed words count, never a pasted block, a scheduled prompt, a delivery, a quoted mention or a denied phrase; the last order wins. The first compaction of the master's own conversation after it closes the window: the limit and its directives are back and one line tells the master, while the compaction of a sub agent, which arrives under the same session id, closes nothing, and a transcript line that cannot be read is logged without its text and skipped. The state is one file per session, so it survives a restart, needs no Redis and is not inherited by a successor. Under 5 percent of the model's own window one line warns and nothing is blocked.",
   "seam": "hooks.context.keep_going.notice, order, held, compacted from SessionStart and closed; hooks.context.context_recycle directive, gate and unmarked_overrun; scripts.swarm.dead_resume; hook_manager._prompt_steps",
   "tests": [
     "tests/context/test_keep_going.py::test_typed_keep_going_lifts_the_limit",
@@ -12,6 +12,7 @@
     "tests/context/test_keep_going.py::test_the_first_compaction_closes_the_window_and_tells_the_master_once",
     "tests/context/test_keep_going.py::test_the_preparation_told_before_the_window_comes_again_after_it",
     "tests/context/test_keep_going.py::test_the_compaction_of_a_sub_agent_leaves_the_window_open",
+    "tests/context/test_keep_going.py::test_an_unreadable_line_before_a_boundary_is_logged_and_does_not_hide_it",
     "tests/context/test_keep_going.py::test_after_a_compaction_only_his_typed_phrase_opens_the_window_again",
     "tests/context/test_keep_going.py::test_a_nearly_full_model_window_is_told_once_and_blocks_nothing",
     "tests/context/test_keep_going.py::test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order",

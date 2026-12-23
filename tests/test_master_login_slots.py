@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -183,7 +184,9 @@ def test_a_new_login_takes_the_first_empty_slot_and_a_full_set_refuses(monkeypat
         login.empty()
 
 
-def test_listing_names_each_login_and_its_holder(monkeypatch, rendered, capsys):
+def test_listing_names_each_login_and_its_holder(
+    monkeypatch: pytest.MonkeyPatch, rendered: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert claude_login.main(["--list"], {}) == 0
     assert capsys.readouterr().out == "no master claude ai login is stored: run agentihooks claude login --master\n"
     _stored(1, "one@example.com")
@@ -194,8 +197,8 @@ def test_listing_names_each_login_and_its_holder(monkeypatch, rendered, capsys):
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], 0 * now))
     assert claude_login.main(["--list"], {}) == 0
     assert capsys.readouterr().out == (
-        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used\n"
-        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used\n"
+        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown\n"
     )
 
 

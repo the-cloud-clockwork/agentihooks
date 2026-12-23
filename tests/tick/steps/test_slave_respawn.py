@@ -42,7 +42,9 @@ class Ledger:
 class Runtime:
     """A runtime with a full session slot pool whose spawns fail or succeed in the given order."""
 
-    def __init__(self, outcomes: list[str]) -> None:
+    def __init__(self, outcomes: list[str], refusal: str = "") -> None:
+        self.refusal = refusal
+        self.refusals = 0
         self.outcomes = outcomes
         self.live = {"sw-master-1"}
         self.spawned: list[str] = []
@@ -50,6 +52,10 @@ class Runtime:
 
     def live_names(self) -> set[str]:
         return set(self.live)
+
+    def placement_refusal(self, lane: str, task: dict[str, Any]) -> str:
+        self.refusals += 1
+        return self.refusal
 
     def has_capacity(self, config: SwarmConfig) -> bool:
         return False
@@ -198,6 +204,54 @@ def test_a_live_slave_closes_the_alert_and_the_master_item_and_clears_the_record
     assert message.state != "pending"
     _pass(swarm, runtime, ledger, now + 2 * MINUTE_MS)
     assert len(ledger.closed) == 1
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_placement_refusals_back_off_alert_once_and_settle_on_recovery(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["ok"], "no live hive takes slave"), Ledger()
+    now = START_MS
+    for failures, minutes in enumerate((1, 2, 4), 1):
+        actions = _pass(swarm, runtime, ledger, now)
+        assert runtime.refusal in actions
+        record = _record(swarm)
+        assert record["failures"] == failures
+        assert record["since_ms"] == START_MS
+        assert record["next_ms"] == now + minutes * MINUTE_MS
+        assert record["error"] == runtime.refusal
+        assert runtime.spawned == []
+        assert len(ledger.raised) == (1 if failures == 3 else 0)
+        assert len(InboxStore(swarm.redis).inbox(FRONT)) == (1 if failures == 3 else 0)
+        _pass(swarm, runtime, ledger, record["next_ms"] - 1)
+        assert runtime.refusals == failures
+        assert _record(swarm) == record
+        now = record["next_ms"]
+    [(slug, source, text, item)] = ledger.raised
+    assert (slug, source, item) == (SLUG, slave_seats.ALERT_SOURCE, SLAVE_FRONT)
+    assert runtime.refusal in text and "failed to launch 3 times in a row" in text
+    inbox = InboxStore(swarm.redis)
+    [message] = inbox.inbox(FRONT)
+    assert message.state == "pending" and "first priority" in message.text
+    runtime.refusal = ""
+    _pass(swarm, runtime, ledger, now)
+    assert len(_slaves(swarm)) == 1
+    _pass(swarm, runtime, ledger, now + 1)
+    assert _record(swarm) == {}
+    assert len(ledger.closed) == 1 and ledger.closed[0][:2] == (SLUG, SLAVE_FRONT)
+    [settled] = inbox.inbox(FRONT)
+    assert settled.id == message.id and settled.state == "done"
+    _pass(swarm, runtime, ledger, now + 2)
+    assert len(ledger.raised) == len(ledger.closed) == len(inbox.inbox(FRONT)) == 1
+
+
+@pytest.mark.feature("slave-respawn-alert")
+@pytest.mark.parametrize("refusal", ["no hive for slave has room: full", "no listed master hive is live: root"])
+def test_placement_room_waits_keep_no_respawn_record(swarm: RedisStore, refusal: str) -> None:
+    runtime, ledger = Runtime(["ok"], refusal), Ledger()
+    for now in (START_MS, START_MS + 1):
+        assert refusal in _pass(swarm, runtime, ledger, now)
+        assert _record(swarm) == {}
+    assert runtime.refusals == 2 and runtime.spawned == []
+    assert ledger.raised == [] and InboxStore(swarm.redis).inbox(FRONT) == []
 
 
 @pytest.mark.feature("slave-placed-first")

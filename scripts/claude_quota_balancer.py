@@ -12,7 +12,7 @@ import tempfile
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import KW_ONLY, dataclass, field
+from dataclasses import KW_ONLY, dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -471,9 +471,11 @@ def probe_credential(
     elapsed_ms = round((time.monotonic() - started) * 1000)
     if auth_rejected(completed.stdout):
         return revoked_result(credential.account, elapsed_ms)
-    if completed.returncode != 0:
-        return _error_result(credential.account, f"claude exited {completed.returncode}", elapsed_ms)
     result = parse_probe(credential.account, completed.stdout, elapsed_ms, include_fable)
+    if completed.returncode != 0 and not (
+        include_fable and result.provider_status == "rejected" and result.fable.used == 100
+    ):
+        return _error_result(credential.account, f"claude exited {completed.returncode}", elapsed_ms)
     if result.state == "UNKNOWN":
         return ProbeResult(**cast("dict[str, Any]", {**result.__dict__, "error": "rate-limit windows unavailable"}))
     return result
@@ -1045,22 +1047,128 @@ def format_selection(decision: RouteDecision, include_fable: bool = False) -> st
     return "[agenti] " + " ".join(parts)
 
 
-def requested_model(extra_args: list[str], settings_path: Path | None = None) -> str:
-    for index, value in enumerate(extra_args):
-        if value == "--model" and index + 1 < len(extra_args):
-            return extra_args[index + 1]
-        if value.startswith("--model="):
-            return value.split("=", 1)[1]
-    path = settings_path or claude_home() / "settings.json"
+def _settings_model(source: str) -> str:
+    if not source:
+        return ""
     try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings = json.loads(source if source.lstrip().startswith("{") else Path(source).read_text(encoding="utf-8"))
         return str(cast("dict[str, Any]", settings).get("model") or "") if isinstance(settings, dict) else ""
     except (OSError, json.JSONDecodeError):
         return ""
 
 
+def requested_model(
+    extra_args: list[str], settings_path: Path | None = None, environ: Mapping[str, str] | None = None
+) -> str:
+    selected, settings = "", ""
+    flags = iter(extra_args)
+    for value in flags:
+        if value == "--model":
+            selected = next(flags, "")
+        elif value.startswith("--model="):
+            selected = value.split("=", 1)[1]
+        elif value == "--settings":
+            settings = next(flags, "")
+        elif value.startswith("--settings="):
+            settings = value.split("=", 1)[1]
+    active = os.environ if environ is None else environ
+    return (
+        selected
+        or active.get("ANTHROPIC_MODEL")
+        or _settings_model(settings)
+        or _settings_model(str(settings_path or claude_home(active) / "settings.json"))
+        or active.get("ANTHROPIC_DEFAULT_MODEL")
+        or ""
+    )
+
+
 def route_requires_fable(extra_args: list[str], settings_path: Path | None = None) -> bool:
     return "fable" in requested_model(extra_args, settings_path).lower()
+
+
+def model_eligibility(
+    account: str, model: str, environ: Mapping[str, str], *, now: float | None = None
+) -> tuple[bool, str]:
+    if account == API_ACCOUNT or "fable" not in model.lower():
+        return True, ""
+    timestamp = time.time() if now is None else now
+    readings = [
+        (observed, result)
+        for observed, result in cached_observations(include_fable=True, environ=environ)
+        if account_key(result.account) == account_key(account)
+    ]
+    if not readings:
+        return False, "Fable reading unknown; reset unknown"
+    observed, result = max(readings, key=lambda reading: reading[0])
+    reset = result.fable.resets_at
+    reset_text = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
+    left = session_bands.left(result.fable.used, reset, timestamp)
+    if result.fable.used == 100 and (reset is None or reset > timestamp):
+        return False, f"Fable week exhausted; reset {reset_text}"
+    if not session_bands.fresh(observed, timestamp):
+        return False, f"Fable reading stale; reset {reset_text}"
+    if result.fable.used is None or left is None:
+        return False, f"Fable reading unknown; reset {reset_text}"
+    reading = replace(result, provider_status="allowed") if result.fable.used == 100 else result
+    capacity = account_cap(reading, timestamp, include_fable=True, environ=environ)
+    if capacity is None or capacity <= 0:
+        return False, f"Fable account has no model capacity; reset {reset_text}"
+    return True, ""
+
+
+def model_launch_args(args: list[str], account: str, environ: Mapping[str, str]) -> list[str]:
+    selected = requested_model(args, claude_home(environ) / "settings.json", environ)
+    allowed, reason = model_eligibility(account, selected, environ)
+    if allowed:
+        return args
+    from scripts.swarm import default_models
+    from scripts.swarm.store import RedisStore, shared_client
+
+    slug = environ.get("AGENTIHOOKS_SWARM", "")
+    redis = shared_client() if slug else None
+    config = RedisStore(redis).config(slug) if redis is not None else None
+    fallback = default_models.model(config, HARNESS)
+    if not fallback or "fable" in fallback.lower():
+        fallback = default_models.DEFAULTS[HARNESS]
+    kept = list[str]()
+    flags = iter(args)
+    for flag in flags:
+        if flag == "--model":
+            next(flags, None)
+        elif not flag.startswith("--model="):
+            kept.append(flag)
+    print(f"[agenti] account={account} {reason}; launching {fallback}", file=sys.stderr, flush=True)
+    return [*kept, "--model", fallback]
+
+
+def record_model_refusal(
+    account: str, reset: int | None, limits: Mapping[str, Any], environ: Mapping[str, str]
+) -> None:
+    readings = [
+        (observed, result)
+        for mode in (False, True)
+        for observed, result in cached_observations(include_fable=mode, environ=environ)
+        if account_key(result.account) == account_key(account)
+    ]
+    previous = max(readings, key=lambda reading: reading[0])[1] if readings else None
+    windows = list[QuotaWindow]()
+    for name in ("five_hour", "seven_day"):
+        window = cast("dict[str, Any]", limits.get(name) or {})
+        fallback = getattr(previous, name, QuotaWindow())
+        windows.append(
+            QuotaWindow(window.get("used_percentage", fallback.used), window.get("resets_at", fallback.resets_at))
+        )
+    result = ProbeResult(
+        account, "rejected", "LIMIT", 0, windows[0], windows[1], QuotaWindow(100, reset), model="fable"
+    )
+    path = _cache_path(environ)
+    with _cache_lock(path) as locked:
+        if not locked:
+            return
+        cache = _read_cache(path)
+        entries = cache.setdefault("modes", {}).setdefault("fable", {}).setdefault("accounts", {})
+        entries[f"{TOKEN_PREFIX}{account}"] = {"observed_at": time.time(), "result": _result_data(result)}
+        _write_cache(path, cache)
 
 
 def _percent(value: float | None) -> str:

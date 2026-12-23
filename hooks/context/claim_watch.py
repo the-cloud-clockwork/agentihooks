@@ -33,8 +33,10 @@ def key(slug: str, task: str) -> str:
 def _client(environ: Mapping[str, str]) -> Any:
     import redis
 
-    from scripts.swarm import store
+    from scripts.swarm import hook_redis, store
 
+    if environ.get("AGENTIHOOKS_SWARM_STORE") == "records":
+        return hook_redis.client({**environ})
     url = store.redis_url(environ)
     return redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=READ_S, socket_timeout=READ_S)
 

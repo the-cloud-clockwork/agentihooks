@@ -252,7 +252,7 @@ def _limits(five: float, week: float) -> dict:
     }
 
 
-def test_an_interactive_session_snapshot_names_its_account(monkeypatch, tmp_path):
+def test_an_interactive_session_snapshot_names_its_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import hooks.context.quota_usage as quota_usage
 
     monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
@@ -264,7 +264,8 @@ def test_an_interactive_session_snapshot_names_its_account(monkeypatch, tmp_path
     quota_usage.record_rate_limits("four", _limits(10, 20), {"AH_ROUTE_INTERACTIVE_main": ""})
     saved = {path.stem: json.loads(path.read_text()) for path in (tmp_path / "quota_usage").glob("*.json")}
     assert saved["one"]["account"] == "main"
-    assert ["account" in saved[name] for name in ("two", "three", "four")] == [False, False, False]
+    assert saved["two"]["account"] == "main"
+    assert ["account" in saved[name] for name in ("two", "three", "four")] == [True, False, False]
 
 
 def test_account_snapshot_is_the_freshest_fresh_snapshot_of_that_account(monkeypatch, tmp_path):

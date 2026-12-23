@@ -1,7 +1,7 @@
 [
   {
     "query": "You are a CI engineer in swarm build-speed, fix the slow image build",
-    "expected_behavior": "Measures the build time first, fixes it in its own worktree, lands it on dev with no pull request, measures again, and asks the master to close the task with the commit and run ids."
+    "expected_behavior": "Measures the build time first, fixes it in its own worktree, lands it on dev with no pull request, measures again, and closes the task with swarm done and the commit link."
   },
   {
     "query": "the tune task asks to cut the test job time",

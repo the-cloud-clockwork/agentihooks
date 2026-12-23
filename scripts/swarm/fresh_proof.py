@@ -2,10 +2,11 @@
 
 A fix task names one check registered here. Closing it registers the fix as pending until a receipt exists. Only the
 session start path writes a receipt: a freshly started session whose start is strictly later than the moment its
-agentihooks source moved to the running revision, whose revision contains the fix's merge, runs the registered check
+agentihooks or loaded bundle checkout moved to the running revision, whose revision contains the fix's merge, runs the registered check
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
+import copy
 import json
 import math
 import re
@@ -15,9 +16,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from scripts.swarm import hash_pages
+from hooks.context import profile_chain
+from scripts.swarm import fresh_checks, hash_pages
 from scripts.swarm.store import ROOT
 
 FIELD = "fresh_check"
@@ -93,11 +95,237 @@ def _hold_expiry() -> bool:
     )
 
 
+def _root_slot_count() -> bool:
+    from types import SimpleNamespace
+
+    from scripts.swarm import admission_view, readiness
+    from scripts.swarm.health import focus_check
+    from scripts.swarm.store import SwarmConfig
+
+    rows: list[dict[str, Any]] = [
+        {"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)
+    ]
+    doc: dict[str, Any] = {
+        "tasks": rows,
+        "phases": [{"id": "p1"}],
+        "freezes": [{"verb": "freeze", "target": "tasks/w2"}],
+    }
+    reads: list[str] = []
+
+    def config(slug: str) -> SwarmConfig:
+        return SwarmConfig(slug, "/repo", 1, 1)
+
+    def tasks_where(slug: str, **filters: Any) -> list[dict[str, Any]]:
+        return rows if filters.get("pinned") else []
+
+    def judged(slug: str, target: str) -> Any:
+        reads.append(target)
+        return focus_check.read(doc, f"focus/{target}", "", 0, slug)
+
+    view = admission_view.Narrow(
+        lambda: cast(Any, SimpleNamespace(config=config)),
+        SimpleNamespace(tasks_where=tasks_where, focus_verdicts=judged),
+        cast(Any, None),
+        claims=lambda store, slug: lambda task_id: False,
+        admitting=lambda store, slug, config, found: lambda task: True,
+    )
+    return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
+
+
+def _hive_start_probe() -> bool:
+    """Whether a first start probe reading with a pod not ready leaves the scratch lease for a passing retry to free."""
+    from types import SimpleNamespace
+
+    from scripts.hive import rollout
+
+    labels = {"matchLabels": {"app": "probe"}}
+    owner = [{"uid": "set"}]
+    leases: list[dict[str, Any]] = [{"metadata": {}, "spec": {"holderIdentity": "probe"}}]
+    readings = ["False"]
+
+    def request(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if "/leases/" in path:
+            if body is not None:
+                leases.append(body)
+            return copy.deepcopy(leases[-1])
+        if "/replicasets" in path:
+            revision = {rollout.REVISION_ANNOTATION: "1"}
+            return {
+                "items": [{"metadata": {"uid": "set", "ownerReferences": [{"uid": "hive"}], "annotations": revision}}]
+            }
+        if "/pods" in path:
+            ready = readings.pop() if readings else "True"
+            status = {
+                "phase": "Running",
+                "conditions": [{"type": "Ready", "status": ready}],
+                "containerStatuses": [{"ready": True}],
+            }
+            return {"items": [{"metadata": {"name": "worker", "ownerReferences": owner}, "status": status}]}
+        counts = dict.fromkeys(("observedGeneration", "updatedReplicas", "readyReplicas", "availableReplicas"), 1)
+        metadata = {"uid": "hive", "generation": 1, "annotations": {rollout.REVISION_ANNOTATION: "1"}}
+        return {"metadata": metadata, "spec": {"replicas": 1, "selector": labels}, "status": counts}
+
+    def released() -> bool:
+        try:
+            rollout.release(cast(Any, SimpleNamespace(request=request)), "n", "l", "probe", "n", "w", 0.01)
+        except RuntimeError:
+            return False
+        return not leases[-1]["spec"]["holderIdentity"]
+
+    return not released() and released()
+
+
+def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
+    """Whether the shipped branch model holds the rule Fast to dev, gate at main and the tiers rule derives from it."""
+    title = "Fast to dev, gate at main"
+    model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
+    tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
+    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+
+
+def _branch_lanes_checkout() -> bool:
+    from scripts import ci_checkout_imports
+
+    return not ci_checkout_imports.absent(SOURCE)
+
+
+def _load_shard_median_ratio() -> bool:
+    from scripts import ci_load_ratio
+
+    noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
+    return (
+        all(not ci_load_ratio.grade(ratios, 1.1) for ratios in noisy)
+        and bool(ci_load_ratio.grade([1.15] * 5, 1.1))
+        and bool(ci_load_ratio.grade([1.0] * 4, 1.1))
+        and bool(ci_load_ratio.grade([1.0] * 4 + [None], 1.1))
+    )
+
+
+def _ledger_life_leftovers() -> bool:
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from hooks.context import keep_going
+    from scripts.swarm_ledger import storage
+
+    hook: Any = keep_going
+    boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
+    with TemporaryDirectory() as folder:
+        rows = storage.ledger_life_probe(Path(folder))
+        transcript = Path(folder) / "session.jsonl"
+        transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
+        with patch.object(hook.common, "log") as logged:
+            closes = hook._own_boundary(transcript, 0)
+        return [row["created_at"] for row in rows] == [None] and closes and logged.called
+
+
+def _quota_pass_recovery() -> bool:
+    from scripts.tick import quota_path
+
+    def snapshot(week: float, state: str, demand: int) -> dict[str, Any]:
+        return {
+            "numeric": {
+                "observations": [{"harness": "codex", "name": "probe", "state": state, "week_left": week}],
+                "demand": {"eng": demand},
+            },
+            "details": {},
+            "heads": None,
+            "reservations": [],
+        }
+
+    first = snapshot(43.00000000000001, "OPEN", 1)
+    rounded = snapshot(43.0, "OPEN", 1)
+    moved = snapshot(42.0, "OPEN", 2)
+    closed = snapshot(42.0, "CLOSED", 2)
+    return (
+        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
+        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
+        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
+        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
+    )
+
+
+def _slave_reply_route() -> bool:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.inbox.seats import Occupancy, SeatRegistry
+    from scripts.swarm.store import RedisStore
+    from scripts.swarm_v2 import slave_seats
+
+    name = "slave@abcdef-0001"
+
+    def routed(state: str) -> str:
+        agents = [SimpleNamespace(name=name, state=state)]
+        with (
+            patch.object(SeatRegistry, "known_seat", return_value="slave@probe-swarm"),
+            patch.object(SeatRegistry, "occupant", return_value=Occupancy(name, 1)),
+            patch.object(RedisStore, "agents", return_value=agents),
+        ):
+            return slave_seats.reroute_item(object(), "engineer@abcdef-0002", name)
+
+    return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
+
+
+def _slave_placement_refusal() -> bool:
+    from unittest.mock import Mock, patch
+
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_v2 import slave_seats
+
+    values: dict[str, str] = {}
+
+    def keep(key: str, seat: str, value: str) -> None:
+        values[seat] = value
+
+    master = AgentRecord("probe-master", "master", "master", harness="claude", model="model", effort="high")
+    replies: dict[str, Any] = {
+        "agents.return_value": [master],
+        "key.return_value": "slave-respawn",
+        "redis.hgetall.return_value": values,
+        "redis.hset.side_effect": keep,
+    }
+    store = cast(Any, Mock(**replies))
+    refusal = "no live hive takes slave"
+    room = "no hive for slave has room: full"
+
+    def answering(text: str) -> Mock:
+        return Mock(placement_refusal=Mock(return_value=text))
+
+    config = SwarmConfig("probe", "/repo", 1, 1)
+    payload = {"master": master.name}
+    with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
+        refused = slave_seats.launch("probe", config, store, answering(refusal), "slave", payload, 1)
+        before = dict(values)
+        waited = slave_seats.launch("probe", config, store, answering(room), "slave", payload, 2)
+    record = slave_seats.respawn_records(store, "probe").get("slave@probe", {})
+    return (
+        refused == refusal
+        and waited == room
+        and record.get("failures") == 1
+        and record.get("since_ms") == 1
+        and record.get("next_ms") == 60_001
+        and record.get("error") == refusal
+        and values == before
+    )
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
+    "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "delivery-week-median": _delivery_week,
+    "fast-to-dev-rule": _fast_to_dev,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
+    "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
+    "how-we-work-open": fresh_checks.how_we_work_open,
+    "quota-refresh-answer": fresh_checks.quota_refresh_answer,
+    "ledger-life-leftovers": _ledger_life_leftovers,
+    "root-slot-count-one-gate-read": _root_slot_count,
+    "quota-pass-recovery": _quota_pass_recovery,
+    "slave-reply-route": _slave_reply_route,
+    "slave-placement-refusal": _slave_placement_refusal,
+    "load-shard-median-ratio": _load_shard_median_ratio,
 }
 
 
@@ -129,10 +357,12 @@ def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess
     """Whether the runtime revision holds the fix: the landed commit its url names, not reverted since, or a pull
     request's squash merge into dev, with more commits whose subject ends with its number than reverts of them."""
     if commit := COMMIT_RE.match(pr_url or ""):
+        if commit.group(1).lower() != found.repo:
+            return False
         sha = commit.group(2)
         reverted = ["log", "-1", "--fixed-strings", f"--grep=This reverts commit {sha}", "--format=%H", found.revision]
         held = _git(source, ["merge-base", sha, found.revision], run) == sha
-        return commit.group(1).lower() == found.repo and held and not _git(source, reverted, run)
+        return held and not _git(source, reverted, run)
     pull = PULL_RE.match(pr_url or "")
     if pull is None or pull.group(1).lower() != found.repo:
         return False
@@ -192,16 +422,30 @@ def record(
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
-    found = runtime(source, run) if pending else None
-    if found is None or not admits(found, started_ms):
-        return []
+    roots = (
+        [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
+        if pending
+        else []
+    )
+    loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
     for key, raw in pending.items():
         entry = _load(raw)
-        if entry.get("check") not in CHECKS or not contains(source, found, entry.get("pr_url", ""), run):
+        if entry.get("check") not in CHECKS:
+            continue
+        found = next(
+            (
+                found
+                for root, found in loaded
+                if admits(found, started_ms) and contains(root, found, entry.get("pr_url", ""), run)
+            ),
+            None,
+        )
+        if found is None:
             continue
         receipt = {
             **entry,
+            "repo": found.repo,
             "revision": found.revision,
             "published_ms": found.published_ms,
             "session": session,

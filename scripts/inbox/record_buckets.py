@@ -11,14 +11,14 @@ from redis.exceptions import ResponseError
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET, bucket_of
 from scripts.inbox.record_layout import TWO_BUCKETS
-from scripts.inbox.record_store import WILDCARD, Answering, Call, RecordStore, keys_of
+from scripts.inbox.record_store import WILDCARD, BucketRecords, Call, RecordStore, keys_of
 from scripts.inbox.records import Step
 
 
 class Stores:
     """One RecordStore for both buckets. records is the bucket of the swarm's other keys, which holds the gate."""
 
-    def __init__(self, records: Answering) -> None:
+    def __init__(self, records: BucketRecords) -> None:
         self.records = records
         two = records.logins is not records
         self._main = RecordStore(records, BUCKET if two else "")
