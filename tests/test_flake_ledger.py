@@ -69,19 +69,37 @@ def test_teardown_always_fails(teardown_breaks):
 """
 
 
-def _run(tmp_path, *select, workers="0", probes=_PROBES, reruns="2", extra=()):
+def _run(
+    tmp_path: Path,
+    *select: str,
+    workers: str = "0",
+    probes: str = _PROBES,
+    reruns: str = "2",
+    extra: tuple[str, ...] = (),
+    changed: tuple[str, ...] = (),
+) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
     (tmp_path / "test_probes.py").write_text(probes)
     ledger = tmp_path / "flakes.jsonl"
     targets = [f"test_probes.py::{name}" for name in select] or ["test_probes.py"]
+    changed_path = tmp_path / "changed.json"
+    changed_path.write_text(json.dumps(changed))
     try:
-        result = _pytest(tmp_path, ledger, targets, workers, reruns, extra)
+        result = _pytest(tmp_path, ledger, targets, workers, reruns, extra, changed_path)
     except subprocess.TimeoutExpired as hung:
         pytest.fail(f"probe pytest hung:\n{hung.stdout}\n{hung.stderr}")
     lines = ledger.read_text().splitlines() if ledger.exists() else []
     return result, [json.loads(line) for line in lines]
 
 
-def _pytest(tmp_path, ledger, targets, workers, reruns, extra):
+def _pytest(
+    tmp_path: Path,
+    ledger: Path,
+    targets: list[str],
+    workers: str,
+    reruns: str,
+    extra: tuple[str, ...],
+    changed_path: Path,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "pytest", *targets, "-p", "xdist", "-p", "rerunfailures", "-p", "tests.flake_ledger"]
         + ["-p", "no:cacheprovider", "-n", workers, "--reruns", reruns, "-q", *extra],
@@ -95,6 +113,7 @@ def _pytest(tmp_path, ledger, targets, workers, reruns, extra):
             "PYTEST_ADDOPTS": "",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "CI_FLAKES": str(ledger),
+            "CI_CHANGED_TESTS": str(changed_path),
             "GITHUB_RUN_ID": "4242",
             "GITHUB_RUN_ATTEMPT": "1",
         },
@@ -230,8 +249,12 @@ def test_sibling(n):
 """
 
 
-def _run_crash(tmp_path, *names, reruns="2"):
-    return _run(tmp_path, *names, workers="2", probes=_CRASHES, reruns=reruns, extra=("--dist", "loadgroup"))
+def _run_crash(
+    tmp_path: Path, *names: str, reruns: str = "2", changed: tuple[str, ...] = ()
+) -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+    return _run(
+        tmp_path, *names, workers="2", probes=_CRASHES, reruns=reruns, extra=("--dist", "loadgroup"), changed=changed
+    )
 
 
 def test_a_worker_crash_that_passes_on_retry_is_green_and_reports_the_crash(tmp_path):
@@ -478,3 +501,56 @@ def test_every_absorbed_flake_raises_a_warning_on_the_run(tmp_path):
         "failed after 3 attempts: tests/test_b.py::test_always",
         "failed after 3 attempts: tests/test_c.py::test_crash",
     ]
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_changed_failures_run_once_beside_untouched_flakes(tmp_path: Path, workers: str) -> None:
+    probes = """
+from pathlib import Path
+import pytest
+
+@pytest.mark.xdist_group("expected")
+@pytest.mark.parametrize("value", [1, 2])
+@pytest.mark.flaky(reruns=1)
+def test_changed(value):
+    assert False
+
+class TestChanged:
+    def test_method(self):
+        assert False
+
+def test_untouched():
+    path = Path("retried")
+    if not path.exists():
+        path.touch()
+        assert False
+"""
+    result, records = _run(
+        tmp_path,
+        workers=workers,
+        probes=probes,
+        extra=("--dist", "loadgroup"),
+        changed=("test_probes.py::test_changed", "test_probes.py::TestChanged::test_method"),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    failed = [record for record in records if record["outcome"] == "failed"]
+    assert len(failed) == 3, records
+    assert all(record["attempts"] == 1 for record in failed), records
+    [flaky] = [record for record in records if record["outcome"] == "flaky"]
+    assert flaky["test"] == "test_probes.py::test_untouched"
+    assert flaky["attempts"] == 2
+
+
+@pytest.mark.feature("changed-tests-run-without-reruns")
+def test_changed_worker_crash_fails_after_one_attempt(tmp_path: Path) -> None:
+    result, records = _run_crash(
+        tmp_path,
+        "test_crashes_once",
+        changed=("test_probes.py::test_crashes_once",),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (tmp_path / "crashed-once").read_text() == "1"
+    [record] = records
+    assert record["outcome"] == "failed"
+    assert record["attempts"] == record["crashes"] == 1

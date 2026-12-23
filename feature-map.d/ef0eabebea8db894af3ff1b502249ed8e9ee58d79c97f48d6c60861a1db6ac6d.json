@@ -1,0 +1,15 @@
+{
+  "id": "changed-tests-run-without-reruns",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3017",
+  "behaviour": "Tests added or edited by a change run once, including worker crashes, while untouched tests keep two retries and passes on retry are recorded as flaky.",
+  "seam": "Changed test listing command, pytest collection and crash handling, and both Tests workflow legs",
+  "tests": [
+    "tests/test_flake_ledger.py::test_changed_failures_run_once_beside_untouched_flakes",
+    "tests/test_flake_ledger.py::test_changed_worker_crash_fails_after_one_attempt",
+    "tests/test_ci_changed_tests.py::test_listing_names_added_and_edited_functions",
+    "tests/test_ci_changed_tests.py::test_listing_unreadable_input_keeps_all_retries",
+    "tests/test_ci_changed_tests.py::test_both_legs_list_changed_tests_before_running_them"
+  ],
+  "rules": ["feature-crash-retry-reads-per-test-reruns"]
+}
