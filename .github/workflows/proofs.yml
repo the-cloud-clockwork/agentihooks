@@ -232,6 +232,9 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
+      - name: Report failover drill type diagnostics
+        if: failure()
+        run: basedpyright scripts/packaging/failover_drill.py scripts/packaging/failover_evidence.py scripts/packaging/failover_host.py scripts/packaging/failover_services.py
 
   worker-image:
     if: inputs.proof == 'worker-image'
