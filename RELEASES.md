@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1576 · 2026-12-23
+
+### 2026-12-23 · 7c6f03406dbf · direct commit · @Nestor Colt
+
+**Check a refused page leaves nothing behind and add the changelog note; refs #16091**
+
+This change adds a test to verify that when a page is refused, no residual data or artifacts are left behind in the system, closing a gap in our test coverage. It also updates the changelog to document this fix, ensuring the behavior is tracked for future reference. This matters because it confirms refused pages are cleanly handled without leaving orphaned records that could cause data inconsistencies or confusion later.
+
+### 2026-12-23 · d0930e8a200f · direct commit · @Nestor Colt
+
+**Keep the usage limits and render cases of the old page skill; closes #16091**
+
+This update preserves the usage limits and rendering behavior from the previous page skill implementation, ensuring compatibility and consistent output as the feature evolves. Without this fix, replacing the old logic risked breaking existing render cases or allowing usage beyond intended limits, which could cause inconsistent page behavior or unexpected resource consumption. The change closes out issue #16091 by keeping these safeguards in place across the affected files.
+
 ## v2.17.1575 · 2026-12-23
 
 ### 2026-12-23 · c1affc71bbf9 · direct commit · @Nestor Colt
