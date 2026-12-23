@@ -327,7 +327,9 @@ def test_every_session_start_carries_the_delivery_requirements_summary(
 ) -> None:
     context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
     assert "Delivery requirements: finished work goes to dev at once, no pull request," in context
-    assert "Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files;" in context
+    assert (
+        "Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files;" in context
+    )
     assert "above the cap, send the master the count. Deliver the source root fix." in context
 
 
