@@ -1,5 +1,6 @@
 """The master drain order tick step orders each master off a draining hive once, only while another hive takes it."""
 
+from dataclasses import replace
 from importlib import import_module
 from typing import Any
 
@@ -120,3 +121,37 @@ def test_a_hive_removal_reuses_the_drain_order_a_master_holds(store: RedisStore)
     remove._order(InboxStore(store.redis), ordered, [("sw", front)], handoff_order.ORDER, "home")
     [order] = _orders(store, front)
     assert ordered == {("sw", front.name): order.id}
+
+
+@pytest.mark.feature("master-drain-order")
+def test_the_order_of_a_master_that_left_never_reaches_its_successor(store: RedisStore) -> None:  # noqa: F811
+    hive(store, "home")
+    hive(store, "vm")
+    front = seated(store, on="home")
+    _drain(store, "home")
+    _pass(store)
+    store.put_agent("sw", replace(front, state="finished"))
+    assert _pass(store) == []
+    assert [item.state in CLOSED for item in _orders(store, front)] == [True]
+
+
+@pytest.mark.feature("master-drain-order")
+@pytest.mark.parametrize("text", [handoff_order.ORDER, handoff_order.ROLL, handoff_order.LEAVE])
+@pytest.mark.parametrize("taken", [True, False])
+def test_a_hive_order_ends_with_the_master_and_its_other_mail_stays(
+    store: RedisStore,  # noqa: F811
+    text: str,
+    taken: bool,
+) -> None:
+    from scripts.inbox import exits
+
+    hive(store, "home")
+    front = seated(store, on="home")
+    inbox = InboxStore(store.redis)
+    order = inbox.send(handoff_order.SENDER, front.name, text.format(hive="home", slug="sw"))
+    kept = inbox.send("operator", front.name, "Ship the release")
+    if taken:
+        inbox.read(order.id, front.name)
+    exits.settle(inbox, front.name, front.seat, "exited")
+    assert inbox.get(order.id).state in CLOSED
+    assert inbox.get(kept.id).state not in CLOSED

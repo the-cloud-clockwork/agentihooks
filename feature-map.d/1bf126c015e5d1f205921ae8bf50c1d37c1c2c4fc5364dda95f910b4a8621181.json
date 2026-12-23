@@ -11,6 +11,8 @@
     "tests/tick/steps/test_master_drain_order.py::test_a_login_master_is_not_ordered_off_while_no_other_hive_holds_a_login",
     "tests/tick/steps/test_master_drain_order.py::test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again",
     "tests/tick/steps/test_master_drain_order.py::test_a_master_a_hive_stop_already_ordered_off_gets_no_second_order",
-    "tests/tick/steps/test_master_drain_order.py::test_a_hive_removal_reuses_the_drain_order_a_master_holds"
+    "tests/tick/steps/test_master_drain_order.py::test_a_hive_removal_reuses_the_drain_order_a_master_holds",
+    "tests/tick/steps/test_master_drain_order.py::test_the_order_of_a_master_that_left_never_reaches_its_successor",
+    "tests/tick/steps/test_master_drain_order.py::test_a_hive_order_ends_with_the_master_and_its_other_mail_stays"
   ]
 }

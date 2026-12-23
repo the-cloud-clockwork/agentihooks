@@ -187,13 +187,14 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
 
 def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int) -> list[str]:
     """Order each working master on a draining hive to hand off, once per drain while another hive can take it, and
-    withdraw the order when the drain lifts first."""
-    key = store.key(slug, DRAIN_ORDERS)
+    withdraw the order when the drain lifts first. The order of a master that left ends, so its successor never
+    reads it."""
+    key, inbox, actions = store.key(slug, DRAIN_ORDERS), InboxStore(store.redis), list[str]()
     found: Any = store.redis.hgetall(key)
     working = {agent.name: agent for agent in store.agents(slug) if agent.lane == MASTER and agent.state == "working"}
-    if gone := sorted(found.keys() - working.keys()):
-        store.redis.hdel(key, *gone)
-    inbox, actions = InboxStore(store.redis), list[str]()
+    for name in sorted(found.keys() - working.keys()):
+        inbox.settle(found[name], handoff_order.SENDER, "done", f"{name} left its hive")
+        store.redis.hdel(key, name)
     for name, master in working.items():
         record = registry.show(store.redis, master.hive) if master.hive else None
         draining = (record or {}).get("draining") == placement.YES
