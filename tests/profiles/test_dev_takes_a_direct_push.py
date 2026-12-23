@@ -91,7 +91,7 @@ def test_the_role_texts_close_a_landed_task_from_its_commit(role: str) -> None:
     skill = _flat(next(folder.rglob("SKILL.md")))
 
     assert {file.name: hits for file in files if (hits := MASTER_CLOSES.findall(_flat(file)))} == {}
-    assert "swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full sha>" in skill
+    assert "swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>" in skill
     assert "registered fresh session check" in skill
 
 

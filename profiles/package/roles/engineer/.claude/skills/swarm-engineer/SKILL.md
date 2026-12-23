@@ -180,7 +180,7 @@ main. The type gate and the tests of what changed run on dev after it; a red
 one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
 `agentihooks api --slug <slug> --as <name> leave` and close the task yourself
 from a commit on dev whose message names the task or its issue:
-`agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full sha>`.
+`agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
 A task marked as a fix also needs its registered fresh session
 check: when `done` refuses for it, send that link with
 `agentihooks msg send master@<slug> "<text>"`, then
@@ -216,7 +216,7 @@ your task kind needs. The ledger refuses `done` without it.
 
 | Kind | Close |
 |---|---|
-| code | `agentihooks swarm <slug> done --commit <commit url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
+| code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix` |
 | research | `agentihooks swarm <slug> done --finding <url>` |
