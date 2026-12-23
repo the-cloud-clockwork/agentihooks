@@ -819,7 +819,7 @@ def test_a_failed_repository_publish_answers_503_after_the_lab_head_is_published
 @pytest.mark.parametrize("numbers", [(), (7,)], ids=["no-pull-request", "a-pull-request"])
 def test_a_finished_actions_suite_reaches_every_known_swarm(numbers: tuple[int, ...]) -> None:
     bus, ingress, _ = setup()
-    Pulls(bus, clock=lambda: 1000).know("solo")
+    Pulls(cast(Bus, bus), clock=lambda: 1000).know("solo")
     watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
     payload: Any = check_suite(numbers=numbers)
     payload["check_suite"]["updated_at"] = "2026-12-23T09:00:00Z"
@@ -832,7 +832,7 @@ def test_a_finished_actions_suite_reaches_every_known_swarm(numbers: tuple[int, 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
 def test_a_suite_of_another_app_or_not_completed_reaches_no_swarm_as_a_suite() -> None:
     bus, ingress, _ = setup()
-    Pulls(bus, clock=lambda: 1000).know("solo")
+    Pulls(cast(Bus, bus), clock=lambda: 1000).know("solo")
     watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
     other: Any = check_suite(numbers=())
     other["check_suite"]["app"] = {"slug": "sonarcloud"}
