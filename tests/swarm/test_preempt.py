@@ -656,3 +656,84 @@ def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -
         "holder_rank": None,
         "waiting_rank": "urgent",
     }
+
+
+MINUTE_MS = 60_000
+PUSHED_AT = 1_000
+
+
+def pushed_by(*names: str) -> preempt.Placement:
+    return preempt.Placement(pushed=lambda task, agent: PUSHED_AT if agent.name in names else None)
+
+
+def asked(
+    store: RedisStore,
+    placement: preempt.Placement,
+    at: int,
+    rows: dict[str, Any] = ROWS,
+    holders: list[AgentRecord] = HOLDERS,
+    document: dict[str, Any] | None = None,
+) -> list[str]:
+    ready = {"eng": ([rows["t3"]], holders)}
+    found = document or {**doc(), "tasks": list(rows.values())}
+    preempt.step(SLUG, store, rows, found, ready, at - 1, placement)
+    preempt.step(SLUG, store, rows, found, ready, at, placement)
+    return [agent.name for agent in holders if asks(store, agent.name)]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_holder_with_pushed_work_is_spared_for_45_minutes_even_as_the_only_lower_one(store: RedisStore) -> None:
+    only = [HOLDERS[1]]
+    last = PUSHED_AT + 45 * MINUTE_MS - 1
+    assert asked(store, pushed_by("e2"), last, holders=only) == []
+    assert asked(store, pushed_by("e2"), last + 1, holders=only) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_the_next_lower_holder_is_asked_in_place_of_the_one_with_pushed_work(store: RedisStore) -> None:
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2) == ["e1"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_deferred_follow_up_with_pushed_work_is_spared(store: RedisStore) -> None:
+    rows = {**ROWS, "t2": {**ROWS["t2"], "follow_up": True}}
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2, rows) == ["e1"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_focused_holder_is_asked_when_every_unfocused_one_has_pushed_work(store: RedisStore) -> None:
+    focused = doc({"verb": "focus", "target": "tasks/t1"})
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2, document=focused) == ["e1"]
+    assert asks(store, "e2") == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_focused_holder_with_pushed_work_is_spared(store: RedisStore) -> None:
+    focused = doc({"verb": "focus", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"})
+    assert asked(store, pushed_by("e1", "e2"), PUSHED_AT + 2, document=focused) == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_an_outage_task_still_moves_a_holder_with_pushed_work(store: RedisStore) -> None:
+    rows = {**ROWS, "t3": {**ROWS["t3"], "critical": True}}
+    assert asked(store, pushed_by("e1", "e2"), PUSHED_AT + 2, rows) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(
+    ("setting", "minutes"), [("10", 10), ("0", 0), ("", 45), ("soon", 45), ("-5", 45), ("2.5", 45)]
+)
+def test_the_setting_moves_the_time_and_a_bad_value_keeps_the_default(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, setting: str, minutes: int
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PREEMPT_PUSHED_MINUTES", setting)
+    only = [HOLDERS[1]]
+    if minutes:
+        assert asked(store, pushed_by("e2"), PUSHED_AT + minutes * MINUTE_MS - 1, holders=only) == []
+    assert asked(store, pushed_by("e2"), PUSHED_AT + minutes * MINUTE_MS + 1, holders=only) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_no_holder_is_asked_for_a_task_every_hive_refuses(store: RedisStore) -> None:
+    refused = preempt.Placement(probe=lambda lane, task: "no live hive takes it")
+    assert asked(store, refused, 2) == []

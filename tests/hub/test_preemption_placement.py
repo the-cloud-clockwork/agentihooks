@@ -1,7 +1,8 @@
 import json
 import os
+import subprocess
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -12,9 +13,17 @@ from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots, registry
-from scripts.hub import admission_seats, preemption
+from scripts.hub import admission, admission_seats, preemption
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, offer_quota, preempt, readiness
+from scripts.swarm import (
+    capacity,
+    dependency_branches,
+    effort_range,
+    github_reads,
+    offer_quota,
+    preempt,
+    readiness,
+)
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -49,10 +58,16 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         state=lambda slug: {"tasks": list(rows.values()), "phases": [], "freezes": []},
     )
     records: dict[str, dict[str, Any]] = {
-        hive: {"capabilities": ["python"], "slots": [{"harness": "claude", "account": "a", "cap": 1}]}
+        hive: {
+            "id": hive,
+            "heartbeat_at": 1_000,
+            "capabilities": ["python"],
+            "slots": [{"harness": "claude", "account": "a", "cap": 1}],
+        }
         for hive in (readiness.ROOT, "remote")
     }
     monkeypatch.setattr(registry, "show", lambda redis, hive: records.get(hive))
+    monkeypatch.setattr(registry, "hives", lambda redis: list(records.values()))
     quotas = [capacity.Account("claude", account, "OPEN", 0, 90, 90, cap=1) for account in ("a", "b")]
     now = SimpleNamespace(ms=1_000)
 
@@ -269,3 +284,128 @@ def test_open_account_bucket_checks_live_hive_occupancy(
 
     assert admission_seats.available(hive, slots, ("claude",), now, lambda: bucket) is free
     assert json.loads(bucket.get(key).value) == value
+
+
+def exclude(rig: SimpleNamespace, *hives: str) -> None:
+    for hive in hives:
+        rig.records[hive]["excluded"] = ["eng"]
+
+
+def hold(rig: SimpleNamespace, cap: int, *hives: str) -> None:
+    """A held spawn refusal of the waiting task on each hive, taken when its one account had this cap."""
+    efforts = list(effort_range.of(rig.store.config(SLUG)))
+    refusal = {"reason": "no room", "capacity": [[["claude", "a", cap]], [], [], efforts, None]}
+    for hive in hives:
+        rig.store.redis.set(rig.store.key(SLUG, admission.REFUSAL_HOLD, "urgent", hive), json.dumps(refusal))
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(
+    ("hives", "cap", "expected"),
+    [((readiness.ROOT, "remote"), 1, []), (("remote",), 1, ["lower"]), ((readiness.ROOT, "remote"), 2, ["lower"])],
+)
+def test_nobody_is_asked_while_every_live_hive_holds_a_spawn_refusal_of_the_waiting_task(
+    rig: SimpleNamespace, hives: tuple[str, ...], cap: int, expected: list[str]
+) -> None:
+    hold(rig, cap, *hives)
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(("hives", "expected"), [((readiness.ROOT, "remote"), []), ((readiness.ROOT,), ["lower"])])
+def test_nobody_is_asked_while_every_live_hive_excludes_the_waiting_lane(
+    rig: SimpleNamespace, hives: tuple[str, ...], expected: list[str]
+) -> None:
+    exclude(rig, *hives)
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(("version", "expected"), [("1.0.0", []), ("3.0.0", ["lower"])])
+def test_nobody_is_asked_while_every_live_hive_runs_an_older_release(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, version: str, expected: list[str]
+) -> None:
+    monkeypatch.setattr(admission.updater, "installed_version", lambda: "2.0.0")
+    for record in rig.records.values():
+        record["version"] = version
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_nobody_is_asked_while_no_hive_is_live(rig: SimpleNamespace) -> None:
+    for record in rig.records.values():
+        record["heartbeat_at"] = 0
+
+    assert asks(rig) == []
+
+
+@dataclass
+class Compare:
+    answer: subprocess.CompletedProcess[str] | Exception
+    reads: list[str]
+
+
+@pytest.fixture
+def compare(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Compare:
+    """The GitHub compare of dev and the holder's branch, whose one commit was written a second after the claim."""
+    dependency_branches.commits_ahead.cache_clear()
+    rig.rows["lower"].update(branch="work", branch_repo="https://github.com/fleet/repo.git")
+    rig.store.put_agent(SLUG, replace(rig.holder, started_at=1_000))
+    found = Compare(subprocess.CompletedProcess([], 0, json.dumps({"commits": [commit(2)]}), ""), [])
+
+    def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        found.reads.append(next(word for word in args if word.startswith("repos/")))
+        if isinstance(found.answer, Exception):
+            raise found.answer
+        return found.answer
+
+    monkeypatch.setattr(github_reads, "rest", read)
+    return found
+
+
+def commit(second: int) -> dict[str, Any]:
+    stamp = f"1970-01-01T00:00:{second:02}Z"
+    return {"commit": {"author": {"date": stamp}, "committer": {"date": "2026-12-23T00:00:00Z"}}}
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_the_hub_spares_a_holder_whose_branch_holds_commits_since_its_claim(
+    rig: SimpleNamespace, compare: Compare
+) -> None:
+    assert asks(rig) == []
+    assert set(compare.reads) == {"repos/fleet/repo/compare/dev...work"}
+    rig.now.ms = 2_000 + 45 * 60_000
+    for record in rig.records.values():
+        record["heartbeat_at"] = rig.now.ms
+    assert asks(rig) == ["lower"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_commits_an_earlier_holder_left_on_the_branch_spare_nobody(rig: SimpleNamespace, compare: Compare) -> None:
+    compare.answer = subprocess.CompletedProcess([], 0, json.dumps({"commits": [commit(0)]}), "")
+
+    assert asks(rig) == ["lower"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(("error", "expected"), [("HTTP 404", ["lower"]), ("HTTP 502", [])])
+def test_a_branch_off_origin_spares_nobody_and_an_unread_one_spares_its_holder(
+    rig: SimpleNamespace, compare: Compare, error: str, expected: list[str]
+) -> None:
+    compare.answer = subprocess.CalledProcessError(1, ["gh"], stderr=error)
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_holder_with_no_recorded_branch_is_read_on_its_own_branch_of_the_swarm_repository(
+    rig: SimpleNamespace, compare: Compare
+) -> None:
+    del rig.rows["lower"]["branch"], rig.rows["lower"]["branch_repo"]
+    rig.store.update(SLUG, repo_origin="github.com/fleet/swarm")
+
+    assert asks(rig) == []
+    assert set(compare.reads) == {f"repos/fleet/swarm/compare/dev...{rig.holder.name.replace('@', '-')}"}
