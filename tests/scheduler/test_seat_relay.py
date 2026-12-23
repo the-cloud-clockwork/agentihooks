@@ -171,18 +171,21 @@ def test_a_partly_delivered_seat_cron_moved_onto_its_pending_copy_doubles_no_tar
 ) -> None:
     redis, store, host = _world()
     swarm = seat_crons.document(store, SLUG)
-    seats = (SEAT, "master-2@sw")
+    second = "master-2@sw"
     for on in (swarm, host):
         made = commands.add_cron(on, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
-        on.get(made["id"]).timeout.connect(InboxSlot(seats[1]))
+        on.get(made["id"]).timeout.connect(InboxSlot(second))
         _claim_undelivered(on, made["due"], monkeypatch, reached=SEAT if on is host else "")
-        due = made["due"]
+    claimed = host.records()[0]["pending"]
+    due = claimed["scheduled_at"]
+    assert len(claimed["delivered"]) == 1
 
     seat_crons.serve(host, now=due)
     host.run_due(now=due)
     seat_crons.fire(store, SLUG, due + 1)
 
-    assert [[item.text for item in InboxStore(redis).inbox(seat)] for seat in seats] == [["doc check"], ["doc check"]]
+    items = [item.id for seat in (SEAT, second) for item in InboxStore(redis).inbox(seat)]
+    assert sorted(items) == sorted(f"{claimed['id']}:{slot['id']}" for slot in claimed["slots"])
     assert [view["state"] for view in commands.entries(swarm, "cron")] == ["active"]
 
 
