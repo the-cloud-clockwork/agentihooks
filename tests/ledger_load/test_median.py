@@ -67,4 +67,4 @@ def test_the_grade_job_refuses_failed_shards_and_grades_the_five_ratios() -> Non
     assert step["if"] == "${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}"
     assert "load-evidence/load-pair-{1,2,3,4,5}" in step["run"]
     failure = next(step for step in steps if step.get("env", {}).get("LOAD_RESULT") == "${{ needs.load.result }}")
-    assert '[[ "$LOAD_RESULT" == success ]]' in failure["run"]
+    assert '[[ "$LOAD_RESULT" == success && "$HIERARCHY_RESULT" == success ]]' in failure["run"]
