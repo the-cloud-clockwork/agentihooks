@@ -13,6 +13,8 @@
     "tests/swarm/test_deployed_host.py::test_hive_placement_does_not_change_which_host_room_a_deployed_swarm_reads",
     "tests/swarm/test_deployed_host.py::test_a_kubernetes_proof_swarm_still_reads_the_worker_pool",
     "tests/swarm/test_deployed_host.py::test_a_proof_named_swarm_not_pinned_by_the_env_still_reads_hive_room",
-    "tests/swarm/test_deployed_host.py::test_capacity_autoscaled_counts_hive_room_not_the_zero_worker_pool_for_a_deployed_swarm"
+    "tests/swarm/test_deployed_host.py::test_capacity_autoscaled_counts_hive_room_not_the_zero_worker_pool_for_a_deployed_swarm",
+    "tests/swarm/test_deployed_host.py::test_deployed_host_room_counts_hive_room_over_a_quota_exhausted_worker_pool",
+    "tests/swarm/test_deployed_host.py::test_deployed_host_room_reads_the_quota_exhausted_worker_pool_without_any_hive"
   ]
 }
