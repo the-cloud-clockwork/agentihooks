@@ -165,7 +165,7 @@ A behaviour change found during ops or troubleshooting is made in code through �
 |---|---|---|
 | Lint and format | the repo's linter or formatter reports anything | Integration: before the push |
 | Size and complexity | a new or changed unit breaks a §2 limit, or an allowlist entry grows | Integration: before the push |
-| Touched tests | any selected test fails, or the repo has no test runner | Integration: tests the change touches |
+| Touched tests | any selected test fails, or the repo has no test runner | Integration: after the push, the tests the change touches |
 | Unit suite | any test fails, or the repo has no test runner | Promotion |
 
 **Ratchet gates** — run where the repo holds a test suite and the tooling:
