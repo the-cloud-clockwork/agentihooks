@@ -2,6 +2,560 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1580 · 2026-12-23
+
+### 2026-12-23 · 7f69a8f55adb · direct commit · @Nestor Colt
+
+**Write the run link placeholder without a space so each documented checks wait parses; refs task t-agents-check-polling, refs #16138**
+
+This change fixes the run link placeholder in documentation by removing an extra space, since the "checks wait" command parses this string literally and fails if there's whitespace where it doesn't expect it. Without this fix, anyone copying the documented example for checks wait would hit a parsing error, so the correction ensures the example actually works as written and matches what the tool expects.
+
+### 2026-12-23 · 859c16780bc3 · direct commit · @agentihooks hive
+
+**Load the Redis error inside its test, give the ledger server tests their own clock, and hold the sampled workload until five samples are taken; refs task t-sampling-test-counts-by-event**
+
+This change tightens up test reliability and isolation: the Redis error used in tests is now loaded locally within the test itself rather than shared externally, preventing accidental cross-test contamination; the ledger server tests now use their own dedicated clock instance instead of relying on a shared one, avoiding timing interference between test runs; and the sampled workload test now waits until five samples have actually been collected before proceeding, ensuring the test reflects real sampling behavior rather than racing ahead on partial data. Together these fixes make the test suite more deterministic and trustworthy for validating event-based sampling counts.
+
+### 2026-12-23 · b62c42f075dc · direct commit · @agentihooks hive
+
+**Name the changelog line after its landing branch; task t-agents-check-polling, refs #16138**
+
+This change renames the changelog entry file so it matches the branch it will land on, keeping the changelog organized and traceable back to its source branch. No actual content was added, removed, or modified—just a rename—so the update carries zero risk while making it easier to track which branch introduced which change, which is especially helpful when reviewing history tied to task t-agents-check-polling and issue #16138.
+
+### 2026-12-23 · b8ce405cd8dc · direct commit · @agentihooks hive
+
+**Cast the memory bus of the suite webhook tests to the bus port; task t-agents-check-polling, refs #16138**
+
+This change updates the suite webhook tests so the in-memory event bus is explicitly cast to the bus port interface rather than relying on its concrete type. This keeps the tests aligned with the abstraction boundary the rest of the code depends on, avoiding type mismatches and making it easier to swap in alternate bus implementations without breaking the test suite. It's a small, low-risk fix tied to ongoing polling-check work under task t-agents-check-polling.
+
+### 2026-12-23 · a2975ba90504 · direct commit · @agentihooks hive
+
+**Type the check suite payload helper of the webhook tests; task t-agents-check-polling, refs #16138**
+
+This change adds proper type annotations to the check suite payload helper used in the webhook tests, as part of the agents check-polling work tied to issue #16138. By tightening the typing here, the test code becomes more self-documenting and less error-prone, catching mismatches at compile time rather than relying on implicit `any` behavior. It's a small, low-risk cleanup that improves maintainability of the test suite without altering runtime behavior, making future changes to webhook payload handling safer to reason about.
+
+### 2026-12-23 · 98ac71760f70 · direct commit · @agentihooks hive
+
+**Type the waited run read, the suite payload and the suite event at their untyped boundaries; task t-agents-check-polling, refs #16138**
+
+This change adds explicit type annotations at the points where data crosses from untyped sources into our code: the run object returned from the polling wait, the suite payload we build, and the suite event we emit. Previously these values flowed through as implicit any, which hid mistakes and made refactors risky. By pinning down their shapes right where they enter or leave our typed code, we get compiler checks and better editor support without changing any runtime behavior, reducing the chance of silent bugs creeping into the agents check polling logic going forward.
+
+### 2026-12-23 · 60e2d0940ce9 · direct commit · @agentihooks hive
+
+**Read the finished run past the cache in the suite id test; task t-agents-check-polling, refs #16138**
+
+This change updates the suite ID test for the agent polling task to read the completed run status directly, bypassing the cache instead of relying on potentially stale cached data. It matters because the cache could return outdated information about whether a run has finished, leading to flaky or incorrect test results; reading past the cache ensures the test accurately reflects the true, current state of the run.
+
+### 2026-12-23 · fd4578c06448 · direct commit · @agentihooks hive
+
+**End a run wait from its completed check suite, cover several runs with one wait, log reads of a waited run and count GitHub requests per machine; task t-agents-check-polling, refs #16138**
+
+This change makes a run's wait end as soon as its check suite completes rather than relying solely on polling, and lets a single wait cover multiple runs so one check keeps several agents moving instead of just one. It also adds logging whenever a waited run is read, giving visibility into how waits are being consumed, and introduces per-machine counters for GitHub API requests so we can track and bound usage. Together these changes reduce redundant polling, cut GitHub request volume, and improve observability into the check-polling workflow for task t-agents-check-polling, refs #16138.
+
+### 2026-12-23 · 4c9b46e2b92e · direct commit · @agentihooks hive
+
+**Test one wait over several runs, the logged read of a waited run and the request count per machine; task t-agents-check-polling, refs #16138**
+
+This change adds tests that verify a single wait can correctly span several agent runs, confirm that a waited run's output is properly logged when read back, and check that the number of requests made per machine stays within expected limits. These tests matter because they guard against regressions in how the polling and waiting logic behaves under realistic multi-run conditions, ensuring agents don't make excessive requests to machines while still reliably detecting and logging completed runs, which keeps the system both correct and efficient as task t-agents-check-polling evolves.
+
+### 2026-12-23 · 717fa309c27d · direct commit · @agentihooks hive
+
+**Publish a finished Actions check suite to every known swarm and keep the suite id on a run wait; task t-agents-check-polling, refs #16138**
+
+When an Actions check suite finishes, we now broadcast the completed suite to every swarm we know about instead of just the one that triggered it, and we keep the suite's id attached to the run so a wait on that run can be resolved correctly once results are in. This matters because runs can be observed or coordinated from multiple swarms, and without this fix those other swarms would never learn the check finished and any wait tied to that run could stall or report stale status.
+
+### 2026-12-23 · 0bf10e1461b7 · direct commit · @agentihooks hive
+
+**Test that a finished check suite ends a wait on its Actions run; task t-agents-check-polling, refs #16138**
+
+This change adds a test confirming that once a GitHub Actions check suite reports as finished, the system correctly stops waiting on that run instead of continuing to poll indefinitely. It matters because agents currently poll check suites to know when CI work completes, and without this safeguard verified by a test, a stuck or misread "in progress" state could cause the agent to wait forever or proceed too early, wasting resources or producing unreliable automation outcomes.
+
+### 2026-12-23 · d375b6b52e5b · direct commit · @agentihooks hive
+
+**Name the changelog line after its landing branch; task doc-module-groups-table, refs #16146**
+
+This change renames a changelog entry to match the branch it actually landed on, rather than the branch originally planned, keeping the changelog history accurate and traceable. It's a documentation-only update tied to the doc-module-groups-table task (refs #16146), with no code or functional impact, but it ensures future readers and release notes correctly reflect where this change was merged, avoiding confusion when cross-referencing branches or tracking down related work.
+
+### 2026-12-23 · c2922c6f47db · direct commit · @agentihooks hive
+
+**Give the module groups page its own menu position and a plainer line on callers; task doc-module-groups-table, refs #16146**
+
+This change moves the module groups page to its own dedicated position in the navigation menu instead of being nested under or grouped with another section, making it easier for users to find directly. It also simplifies the wording describing which pages or features call into this module, replacing a more technical or cluttered explanation with a clearer, plainer sentence so operators and readers can quickly understand the relationship without digging through jargon.
+
+### 2026-12-23 · 3cfe4e6c0830 · direct commit · @agentihooks hive
+
+**Name the corrected marks in the changelog; task doc-module-groups-table, refs #16146**
+
+This update adds a small note to the changelog that explicitly names the specific marks that were corrected, rather than leaving the fix described only in general terms. It's a documentation-only change tied to the module groups table task, making it easier for anyone reviewing the history to see exactly which marks were affected without having to dig through related commits or issue threads.
+
+### 2026-12-23 · 75e197187839 · direct commit · @agentihooks hive
+
+**Correct the marks a reader disproved on the coordination module groups page; task doc-module-groups-table, refs #16146**
+
+This change fixes incorrect checkmarks on the coordination module groups documentation page that a reader flagged as wrong, correcting which features or compatibility marks were mistakenly shown as supported when they weren't, or vice versa. It matters because inaccurate documentation can mislead users into assuming functionality works a certain way, causing confusion or wasted troubleshooting time; ensuring the table accurately reflects reality keeps the docs trustworthy and useful for anyone relying on them to understand module group behavior.
+
+### 2026-12-23 · 683f732476f8 · direct commit · @agentihooks hive
+
+**Read an unreadable transport record again in the reserved executions test, which coverage of account sessions needs; task t-master-revive-foreign-lease**
+
+This change fixes a flaky test in the reserved executions suite by re-reading a transport record that was previously treated as unreadable on the first attempt, which is necessary for proper coverage of account sessions. Without this retry, the test could fail or produce unreliable results due to timing or transient read issues, undermining confidence in the account session test coverage. The fix is minimal, touching only one file with a small addition, ensuring the test accurately reflects expected behavior going forward.
+
+### 2026-12-23 · 3107edb9e9ba · direct commit · @agentihooks hive
+
+**Name the changelog line after its landing branch; task t-codex-transport-ended-rows, refs #16150**
+
+This change simply renames the changelog entry file so its filename matches the branch it's landing from (t-codex-transport-ended-rows, tracked under #16150), with no actual content edits—0 insertions, 0 deletions. It's a housekeeping fix to keep our changelog fragments consistently named after their source branches, making it easier to trace entries back to the work that produced them and avoiding confusion during release note compilation.
+
+### 2026-12-23 · 09674a73e9d6 · direct commit · @agentihooks hive
+
+**Keep a committed drop when its transport row cannot be deleted; task t-codex-transport-ended-rows, refs #16150**
+
+We fixed an edge case where a drop had already been committed but its underlying transport row failed to delete afterward. Previously this could leave things in an inconsistent state or risk losing the committed drop; now the code keeps the committed drop intact even when the transport row deletion fails, logging or handling the failure separately. This makes the system more resilient to partial failures during transport cleanup, ensuring committed work isn't silently lost due to an unrelated row-deletion error.
+
+### 2026-12-23 · 533298d32503 · direct commit · @agentihooks hive
+
+**Give the ended rows test a typed stand-in for the runtime; task t-codex-transport-ended-rows, refs #16150**
+
+This change updates the ended rows test to use a typed stand-in for the runtime instead of a loosely typed or generic one, tightening type safety in the test suite. By ensuring the test accurately reflects the runtime's real interface, it reduces the risk of false positives or missed errors caused by mismatched types, making the test more reliable and easier to maintain going forward. It's a small but valuable improvement for long-term test quality under task t-codex-transport-ended-rows.
+
+### 2026-12-23 · ca089da5beb4 · direct commit · @agentihooks hive
+
+**Delete the transport row of a Codex launch once it has ended; task t-codex-transport-ended-rows**
+
+This change ensures that once a Codex launch finishes, its transport row is automatically removed instead of lingering in storage. Previously, ended launches could leave stale entries behind, risking confusion or incorrect state lookups later. Now cleanup happens as part of the normal lifecycle, keeping the transport table accurate and preventing accumulation of dead rows over time, which matters for reliability and reduces the chance of bugs tied to outdated launch data.
+
+### 2026-12-23 · c249fef61282 · direct commit · @agentihooks hive
+
+**Name the changelog line after its branch; task t-codex-transport-ended-rows, refs #16150**
+
+This change renames a changelog entry so its filename matches the branch it was introduced on, making it easier to trace which branch a given changelog line came from. It's a bookkeeping-only tweak with no code or behavior changes—just a rename for clarity and consistency, tied to tracking task t-codex-transport-ended-rows and issue #16150, so future audits of the changelog history are simpler.
+
+### 2026-12-23 · 1520c2fc2694 · direct commit · @agentihooks hive
+
+**Test that the rows of ended Codex launches leave the transport table; task t-codex-transport-ended-rows, refs #16150**
+
+This change adds a test that verifies rows for Codex launches get removed from the transport table once those launches have ended, rather than lingering behind. It matters because leftover rows from completed launches could cause stale data to be read or create confusion when checking transport state, so confirming the cleanup behavior protects against regressions in how launch lifecycle events are handled.
+
+### 2026-12-23 · 3ead8bee8a55 · direct commit · @agentihooks hive
+
+**Test that the rows of ended Codex launches leave the transport table; task t-codex-transport-ended-rows, refs #16150**
+
+This change adds a test confirming that once a Codex launch ends, its corresponding rows are properly removed from the transport table rather than lingering behind. This matters because stale entries in the transport table could cause confusion, incorrect status reporting, or resource leaks over time. By codifying this cleanup behavior in a test, we guard against future regressions where ended launches might not be fully cleared, ensuring the transport layer stays accurate and consistent with the actual state of Codex launches.
+
+### 2026-12-23 · dd9991d2feb1 · direct commit · @Nestor Colt
+
+**Give the floor tests the swarm store's client in place of a fake Redis module; task doc-redis-off, refs #16149**
+
+This change updates the floor tests to use the swarm store's actual Redis client instead of relying on a fake Redis module stand-in. By testing against the real client, we get more accurate coverage that reflects how the swarm store genuinely interacts with Redis, reducing the risk of tests passing against a mock while real integration issues slip through. It's a small cleanup tied to the doc-redis-off task, trimming unnecessary fake setup code and tightening confidence in the test suite ahead of further Redis-related work referenced in issue #16149.
+
+### 2026-12-23 · c8abbaf780f8 · direct commit · @Nestor Colt
+
+**Refuse only a new Redis client in the host guard test, not the fake one its scheduler runs on; task doc-redis-off, refs #16149**
+
+This change fixes a test that checks what happens when Redis access is disallowed on a host: it now only blocks creation of a brand-new Redis client, while still letting the scheduler use the fake in-memory client it was already running on. Previously the guard was too broad and interfered with the test's own internals, risking false failures. This keeps the test focused on verifying the intended restriction without breaking unrelated setup.
+
+### 2026-12-23 · 96ad2755b490 · direct commit · @Nestor Colt
+
+**Schedule the host guard and read the instruction register without opening a Redis of their own; task doc-redis-off, refs #16149**
+
+This change removes the separate Redis connections previously opened by the host guard scheduler and the instruction register reader, instead having them share the existing connection path already used elsewhere in the system. By doing this, we cut down on redundant resource usage and simplify connection management, reducing the risk of hitting connection limits or leaving idle handles open. It streamlines the codebase by trimming 75 lines while adding only 29, making the scheduling and instruction-reading logic easier to maintain and less error-prone going forward.
+
+### 2026-12-23 · 19c130e674b3 · direct commit · @Nestor Colt
+
+**Test that the host guard and the instructions command open no Redis of their own; task doc-redis-off, refs #16149**
+
+This change adds tests confirming that the host guard and the instructions command never open their own Redis connections, relying instead on whatever connection is already provided. This matters because stray or duplicate Redis connections can waste resources, cause inconsistent state, or mask configuration errors; verifying this behavior guards against future regressions where someone might accidentally introduce a new connection in these code paths, keeping Redis usage centralized and predictable across the documentation and guard-related tooling.
+
+### 2026-12-23 · ec4b936838aa · direct commit · @agentihooks hive
+
+**Mark every group of coordination modules works, fails or unknown; task doc-module-groups-table, refs #16146**
+
+This change adds a new task that documents the status of every group of coordination modules, clearly marking each as working, failing, or unknown. It introduces five new files totaling 639 lines, forming a structured reference table that gives a complete picture of module health across the system. This matters because it replaces guesswork with a clear, auditable status overview, making it easier to spot problem areas, prioritize fixes, and track progress over time without digging through logs or code.
+
+### 2026-12-23 · f36023394efb · direct commit · @Nestor Colt
+
+**Open the names store of each outbox test on the server it runs, and a new bucket per attempt; refs task doc-nats-send-queue**
+
+This change ensures each outbox test opens its own names store on the server it actually runs on, rather than relying on a shared or mismatched instance, and creates a fresh bucket for every attempt instead of reusing one across retries. This matters because it prevents stale or cross-test state from leaking between runs, making the outbox send-queue tests more isolated, reliable, and easier to debug when failures occur during repeated attempts.
+
+### 2026-12-23 · 4404e74cec00 · direct commit · @agentihooks hive
+
+**Start a login session without the account name of the shell that started it; task t-quota-reading-wrong-account, refs #16148**
+
+This change fixes a bug where starting a login session could incorrectly inherit the account name from the shell that initiated it, causing the system to read quota information for the wrong account. By ensuring the session starts cleanly without that inherited context, quota lookups now correctly reflect the actual logged-in account rather than mistakenly reporting data tied to the originating shell's account, which prevents confusing or inaccurate quota reporting for users.
+
+### 2026-12-23 · e21cc699ca48 · direct commit · @agentihooks hive
+
+**Show a login session storing its quota reading under another account; task t-quota-reading-wrong-account, refs #16148**
+
+This change adds a new maintenance task that detects when a login session has stored its quota reading under a different account than the one it belongs to, a data consistency bug that could cause users to see incorrect storage usage or quota enforcement tied to the wrong account. The task identifies these mismatched records so they can be surfaced and corrected, helping ensure billing and quota limits are applied accurately rather than silently misattributed between accounts.
+
+### 2026-12-23 · 761024fb4817 · direct commit · @agentihooks hive
+
+**Read the earlier answer under one guard; task t-checkpoint-records-answer, refs #16142**
+
+This change consolidates how the system reads a previously saved answer during the checkpoint-records task, now wrapping the read under a single guard condition instead of checking it in multiple places. It reduces the risk of race conditions or inconsistent reads where the answer might be checked once but read differently moments later, ensuring the logic is more predictable and easier to maintain going forward, tied to the ongoing work tracked in issue #16142.
+
+### 2026-12-23 · fbd26b8f664f · direct commit · @agentihooks hive
+
+**Keep cron answers and bad transcript lines out of the operator's checkpoint; task t-checkpoint-records-answer, refs #16142**
+
+This change updates the checkpoint logic so that automated cron-triggered answers and malformed or unparseable transcript lines are no longer recorded into the operator's checkpoint state. Previously these could pollute the checkpoint with irrelevant or invalid data, potentially causing incorrect resumption points or confusing history. By filtering them out before the checkpoint is written, the system ensures only genuine, valid operator interactions are tracked, keeping the checkpoint accurate and reliable for future reference.
+
+### 2026-12-23 · fb4a955022d1 · direct commit · @agentihooks hive
+
+**Prove two gaps the reading of the checkpoint change found; task t-checkpoint-records-answer, refs #16142**
+
+This change adds proof coverage for two gaps uncovered while reviewing how checkpoint records are read, closing out task t-checkpoint-records-answer under issue #16142. It strengthens confidence that checkpoint data is interpreted correctly by validating edge cases the prior logic hadn't accounted for. Catching these gaps now prevents subtle bugs in checkpoint handling from surfacing later, which matters because checkpoints underpin recovery and consistency guarantees elsewhere in the system.
+
+### 2026-12-23 · ab2f97df620a · direct commit · @agentihooks hive
+
+**Keep the answer shown in the middle of a turn in the master's checkpoint; task t-checkpoint-records-answer, refs #16142**
+
+This change updates the master's checkpoint mechanism so that an answer revealed partway through a turn is now properly retained if the game is saved or restored at that point. Previously, such mid-turn answers could be lost on checkpoint, leading to inconsistent state when resuming play. By capturing and restoring this information correctly, players will no longer encounter confusing situations where a previously shown answer disappears after reloading a checkpoint, making saved games more reliable and consistent with live play.
+
+### 2026-12-23 · 997da694eeae · direct commit · @agentihooks hive
+
+**Test that a checkpoint keeps the answer shown in the middle of a turn; task t-checkpoint-records-answer, refs #16142**
+
+This change adds a test to verify that when a checkpoint is created partway through a turn, it correctly preserves the answer that was being shown at that moment, rather than losing or resetting it. This matters because checkpoints are meant to let us restore conversation state reliably, and if the displayed answer isn't captured accurately mid-turn, restoring from that checkpoint could show stale or missing content, undermining trust in the checkpoint feature.
+
+### 2026-12-23 · 88de95a17055 · direct commit · @agentihooks hive
+
+**Test that a checkpoint keeps the answer shown in the middle of a turn; task t-checkpoint-records-answer, refs #16142**
+
+This change adds a test confirming that when a checkpoint is taken partway through a turn, it correctly preserves whatever answer was being displayed at that moment, rather than losing or resetting it. This matters because checkpoints are meant to capture the exact state of a session, and if an in-progress answer wasn't retained, resuming from that checkpoint could show incorrect or missing content to the user, undermining trust in the save/restore functionality.
+
+### 2026-12-23 · 86af19dbd5b5 · direct commit · @agentihooks hive
+
+**Retire the master loop and stall drive seat crons and put the stale texts right, t3041**
+
+This change removes the outdated master loop and stalled drive seat scheduled jobs, which were no longer needed and were just adding clutter and potential confusion to the system. It also corrects several stale or outdated text strings found across the codebase to ensure messaging stays accurate and consistent. Cleaning this up reduces maintenance overhead, lowers the risk of someone relying on dead cron jobs, and makes the user-facing and internal copy trustworthy again.
+
+### 2026-12-23 · 6291c55c90ed · direct commit · @agentihooks hive
+
+**Expect no master loop or stall drive seat cron, a crew order without max and one red run per delivery, t3041**
+
+This change updates the test suite to confirm that a crew order no longer requires a maximum limit, and that each delivery should produce exactly one red run. It also verifies that no master loop or stall-drive seat cron job gets triggered in this scenario. These additions tighten our validation coverage, ensuring the system behaves correctly under t3041's conditions and preventing regressions where unexpected background jobs or incorrect run counts could silently break delivery processing.
+
+### 2026-12-23 · 09fd2148b8d4 · direct commit · @agentihooks hive
+
+**Expect no master loop or stall drive seat cron, a crew order without max and one red run per delivery, t3041**
+
+This change removes the leftover master loop and stall-drive seat cron jobs that were no longer needed, simplifying scheduling logic and cutting down on wasted background processing. It also updates crew order handling so it no longer enforces a maximum limit, giving more flexibility when assigning crew, and ensures each delivery produces exactly one red run instead of potentially multiple, keeping test runs predictable and results easier to verify. Together these adjustments clean up stale automation, reduce test flakiness, and align behavior with the expected one-run-per-delivery contract across the fourteen touched files.
+
+### 2026-12-23 · 9ab11a64b9b5 · direct commit · @agentihooks hive
+
+**Swarm and worker images carry the official gh 2.103.3 release, so job log reads accept the escape sequence switch (t-image-gh-current)**
+
+This update bumps the GitHub CLI bundled in the swarm and worker images to the official 2.103.3 release, ensuring every job runner has a consistent, up-to-date `gh` binary. With this version, log reads now support the escape sequence switch, which matters because it lets log output containing control characters be read correctly instead of breaking or garbling display, improving reliability when inspecting job logs across the fleet.
+
+### 2026-12-23 · 3048079ae868 · direct commit · @agentihooks hive
+
+**Keep a master held for the operator from a handed over revive; refs #16137, task t-master-revive-foreign-lease**
+
+This change fixes a bug where a master could lose its held status after a revive operation handed over control from another process, causing the operator's lease to be dropped unexpectedly. Now, when a revive transfers ownership on behalf of the operator, the master remains correctly marked as held rather than reverting to an unheld state. This matters because losing the held flag could allow another process to claim the master prematurely, leading to unstable or contested ownership right after a revive.
+
+### 2026-12-23 · e23ed72b5cd0 · direct commit · @agentihooks hive
+
+**Mark the leader name test with its feature; refs #16137, task t-master-revive-foreign-lease**
+
+I added a feature tag to the leader name test so it's properly associated with the foreign lease revival work tracked under task t-master-revive-foreign-lease, referencing issue #16137. This is a small organizational change that doesn't alter test behavior but ensures the test suite correctly categorizes this test, making it easier to filter, report on, and trace test coverage back to the relevant feature during future maintenance or audits.
+
+### 2026-12-23 · 28fba5e118fe · direct commit · @agentihooks hive
+
+**Name the leading host from this host only and remember just the waiting revive requests; refs #16137, task t-master-revive-foreign-lease**
+
+This change renames the leading host reference so it's clearly scoped to this host only, avoiding confusion when multiple hosts are involved in lease negotiation, and narrows what we track for revive requests so only the ones actually waiting are remembered rather than all of them. It keeps internal state cleaner and prevents stale or irrelevant revive requests from lingering, which matters for correctly handling foreign lease revival logic going forward under task t-master-revive-foreign-lease.
+
+### 2026-12-23 · ecf42f8473f6 · direct commit · @agentihooks hive
+
+**Let the controller loop tests read one whole wait; refs #16137, task t-master-revive-foreign-lease**
+
+This change updates the controller loop tests so they wait for one complete cycle before asserting on behavior, instead of checking mid-cycle state. It's a small two-line addition that makes the tests more reliable by avoiding timing-related flakiness where assertions could run before the loop finished its work, ensuring test results accurately reflect the controller's intended end-to-end behavior rather than an incomplete intermediate state.
+
+### 2026-12-23 · f0d1d7ddcd62 · direct commit · @agentihooks hive
+
+**Hand a slave's master revive to the controller that leads the swarm from another host; refs #16137, task t-master-revive-foreign-lease**
+
+This change ensures that when a slave node's master needs to be revived, the task is properly handed off to the controller currently holding leadership from a different host, rather than attempting the revive locally or failing silently. This matters because in multi-host swarm setups, master recovery must be coordinated through the active leader to avoid split-brain scenarios or inconsistent state; previously, cross-host lease ownership wasn't accounted for during master revival, risking stalled recovery or conflicting revive attempts across nodes.
+
+### 2026-12-23 · 424f5e7764c0 · direct commit · @agentihooks hive
+
+**Test a master revive asked on a host that does not lead the swarm; refs #16137, task t-master-revive-foreign-lease**
+
+This change adds a test that verifies what happens when a master revive request is made on a host that isn't the swarm leader, ensuring that case is handled correctly rather than causing unexpected behavior. It matters because it closes a gap in test coverage around leadership-dependent operations, helping confirm the system properly validates or redirects revive requests when issued from non-leading nodes, reducing the risk of silent failures or inconsistent cluster state in production.
+
+### 2026-12-23 · 589f5e133883 · direct commit · @agentihooks hive
+
+**Test a master revive asked on a host that does not lead the swarm; refs #16137, task t-master-revive-foreign-lease**
+
+This change adds a test covering the scenario where a master revive is requested on a host that isn't currently leading the swarm, ensuring the system correctly handles or rejects such foreign-lease requests rather than causing unexpected behavior. It matters because it guards against edge cases in leadership coordination, helping prevent data inconsistency or crashes when revive commands arrive at the wrong node, and strengthens confidence in the cluster's failover and leadership-handling logic ahead of related work tracked under issue 16137.
+
+### 2026-12-23 · 8bc6cce1a2cb · direct commit · @agentihooks hive
+
+**Test that either reset time moving alone lets a closed account open without costing a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that a quota account which has been closed can reopen correctly when either the second or minute reset boundary passes on its own, without requiring a full tick cycle to elapse. It strengthens coverage around the quota reset logic referenced in issue #16098, ensuring that partial time resets behave correctly and preventing subtle bugs where accounts might stay closed longer than intended or incur unnecessary tick costs.
+
+### 2026-12-23 · 1393106a402a · direct commit · @Nestor Colt
+
+**Compute quota once more when a closed account opens together with a moved reset time, instead of losing the pass; refs #16098, task t-quota-reset-second**
+
+This fix addresses a case where an account that was closed re-opens at the same moment its quota reset time shifts, which previously caused the system to skip recalculating the quota entirely and silently drop the free pass the customer should have received. Now the recalculation runs again under these overlapping conditions, so reopened accounts correctly get their quota refreshed instead of losing it. It's a small, targeted change confined to one file, but it matters because it prevents customers from being shortchanged during this specific timing overlap.
+
+### 2026-12-23 · 95c484be2dac · direct commit · @Nestor Colt
+
+**Test that a spent account that opens with its new week does not cost a tick pass; refs #16098, task t-quota-reset-second**
+
+This change adds a test confirming that when an account that has already spent its quota rolls over into a new week, the reset itself doesn't consume an extra clock tick. It matters because without this guarantee, quota accounting could drift over time, silently penalizing accounts and causing confusing discrepancies between expected and actual usage windows as the system runs for extended periods.
+
+### 2026-12-23 · 181057b66c2f · direct commit · @Nestor Colt
+
+**Add the master drain order step to the interval and interval-slow tick golden records too (t2982)**
+
+This change adds the master drain order step to the interval and interval-slow tick golden records, matching the test coverage already applied elsewhere. It's a small two-line fix ensuring these golden records stay consistent with the expected tick sequence, so interval-based tests correctly validate the draining behavior rather than silently skipping that verification step.
+
+### 2026-12-23 · dc8b82e1bbd8 · direct commit · @Nestor Colt
+
+**Add the master drain order step to the tick golden records it already runs in (t2982)**
+
+This change updates the golden record fixtures so the master drain order step is now correctly reflected in the ticks it already executes in, aligning the test data with actual runtime behavior. Previously, the golden records were out of sync, which could mask regressions or cause confusing test failures. By fixing the recorded output to match reality, future changes to the drain order logic can be verified accurately against trustworthy baseline data, reducing the risk of false positives or negatives in testing.
+
+### 2026-12-23 · edd36676b3f4 · direct commit · @Nestor Colt
+
+**Name the changelog fragment of the NATS read flood repair after its landing branch**
+
+This change simply renames the changelog fragment file for the NATS read flood fix so its name reflects the branch it landed on, keeping no content changes—just a rename for clarity and consistency. It matters because changelog fragment naming conventions help track which branch or fix a note corresponds to, making it easier to audit release notes and trace fixes back to their originating work when reviewing history or preparing releases.
+
+### 2026-12-23 · 48bd84ad799a · direct commit · @Nestor Colt
+
+**Test that a process which ends during the look at the live processes is left out, which only chance covered**
+
+This change adds a test confirming that if a process terminates while the system is scanning the list of live processes, it gets correctly excluded from the results rather than causing an error or inconsistency. Previously this scenario was only incidentally exercised by chance rather than deliberately verified, so there was a gap in coverage for this edge case. Adding an explicit test ensures the behavior is intentional and guarded against future regressions, giving more confidence that process-ending timing issues are handled safely.
+
+### 2026-12-23 · 8a97aa308db0 · direct commit · @Nestor Colt
+
+**Read the transport records of held Codex endpoints, not of every launch that ever ran**
+
+This change fixes a bug where the system was reading transport records from every Codex launch that ever ran, instead of only the ones currently being held open. By filtering to just the active held endpoints, we avoid pulling in stale or irrelevant data from past runs, which prevents incorrect state or unnecessary processing. This matters because it ensures accuracy and efficiency when inspecting transport records, especially as the number of historical launches grows over time.
+
+### 2026-12-23 · 1c719a19004e · direct commit · @Nestor Colt
+
+**Test that a Codex slot count reads no record of an ended launch**
+
+This change adds a test confirming that once a launch has ended, its Codex slot count no longer shows any record of it, ensuring the slot accounting correctly reflects only active launches. It matters because without this check, ended launches could incorrectly linger in the slot count, leading to inaccurate capacity tracking and potential bugs in how available slots are calculated or displayed elsewhere in the system.
+
+### 2026-12-23 · 3c0f0411aad0 · direct commit · @agentihooks hive
+
+**Repair two master failover tests: compare same millisecond handoffs in seat order, and seat the stale master through its execution (t2982)**
+
+This change fixes two flaky master failover tests by addressing timing and sequencing issues that caused false failures. First, handoff timestamp comparisons now use values captured in the same millisecond and in proper seat order, avoiding spurious mismatches from clock drift or reordering. Second, the stale master is now seated through its full execution cycle before validation, rather than being checked prematurely, ensuring the test accurately reflects real failover behavior. Together these fixes make the test suite more reliable and prevent misleading failures in CI.
+
+### 2026-12-23 · d3b82e5fa0d5 · direct commit · @agentihooks hive
+
+**Name the changelog fragment of the master failover change after its landing branch (t2982)**
+
+This change simply renames the changelog fragment file for the master failover feature so its filename matches its landing branch, t2982, instead of a prior reference. No content was added or removed from the fragment itself, just a rename for consistency. This matters because keeping changelog fragment names aligned with their associated branch makes it easier to trace changes back to their origin and avoids confusion when reviewing release notes or auditing history.
+
+### 2026-12-23 · 534a418f338b · direct commit · @Nestor Colt
+
+**Keep the drain orders of a swarm in one record the pass reads whole (t2982)**
+
+We've updated how drain orders are stored for a swarm so they now live together in a single record that the pass reads in one pass, rather than being scattered or read piecemeal. This keeps related drain instructions consistent and avoids subtle ordering bugs when the pass processes them, making behavior more predictable and easier to reason about without changing the overall logic or external behavior.
+
+### 2026-12-23 · e05ef2ebb3cc · direct commit · @Nestor Colt
+
+**Take the front flag from the seat and read the target before the first write (t2982)**
+
+This change fixes an ordering issue where the front flag was being read from the wrong source and the target value was being read too late. Now the front flag is taken directly from the seat, and the target is read before the first write occurs, ensuring the logic operates on consistent, up-to-date state rather than stale or mismatched values. This matters because acting on outdated data could cause incorrect behavior or subtle bugs that are hard to trace, so correcting the read order improves reliability of this operation.
+
+### 2026-12-23 · 9153c38ffda3 · direct commit · @Nestor Colt
+
+**Look a superseded master up by name before adopting it (t2982)**
+
+When a master instance is superseded during adoption, the system now looks it up by name first rather than relying solely on an existing reference, ensuring we correctly identify the right record even if it was renamed or reassigned. This prevents adoption from silently attaching to a stale or mismatched master, which could cause data integrity issues or orphaned relationships down the line. The change is small but closes a subtle edge case (tracked as t2982) in the adoption workflow, making it more robust for environments where master records can be superseded before the adoption process completes.
+
+### 2026-12-23 · 0f371376a064 · direct commit · @Nestor Colt
+
+**End a hive hand off order with the master it was sent to (t2982)**
+
+This fix ensures that when a hive hand-off order completes, it properly ends with the specific master it was originally sent to, rather than potentially referencing the wrong master. Previously, the order could lose track of its intended recipient, leading to inconsistent state or incorrect behavior when the hand-off process finished. By tying the order's completion to the correct master, we prevent subtle bugs in hive coordination logic and improve reliability when multiple masters are involved in hand-off sequences.
+
+### 2026-12-23 · 11c53b8dd8cd · direct commit · @Nestor Colt
+
+**Read the orders a master holds in its seat mailbox (t2982)**
+
+This update ensures each master properly reads the orders waiting in its seat mailbox, fixing a gap where held messages weren't being picked up correctly. The fix is small but important: without it, masters could miss orders that had been queued for them, leading to stalled or incorrect processing. It touches four files with minimal, targeted changes, reducing risk while closing the issue described under t2982.
+
+### 2026-12-23 · 801fb12f0b12 · direct commit · @Nestor Colt
+
+**Move every master off a silent or draining hive to one that can take it (t2982)**
+
+This update adds automatic failover for hive masters: whenever a hive goes silent or is marked draining, every master it was running gets relocated to another hive that has the capacity to take it, instead of sitting idle or stuck. It matters because it removes a manual recovery step during hive outages or planned drains, keeping masters running continuously and reducing operator intervention and downtime during maintenance or failures.
+
+### 2026-12-23 · 0cf9a1d43241 · direct commit · @Nestor Colt
+
+**Add the changelog entry of the master failover change (t2982)**
+
+I added a changelog entry documenting the master failover change (t2982) so the behavior update is properly tracked and visible to anyone reviewing release history. This is purely documentation—no functional code was touched—but it matters because it keeps our changelog accurate and gives operators and developers a clear record of when and why the failover behavior changed, which is useful for troubleshooting and auditing future issues.
+
+### 2026-12-23 · eb00237f6302 · direct commit · @Nestor Colt
+
+**Name the tests of every master seat leaving a silent or draining hive (t2982)**
+
+I've added named tests covering every scenario where a master seat exits a hive that's gone silent or is draining, so we can see at a glance which exact conditions are verified instead of relying on generic or missing coverage. This matters because silent and draining hives are edge cases where seat departures are easy to mishandle, and clear, individually named tests make it much faster to spot regressions and understand failures when they happen.
+
+### 2026-12-23 · 0e3fe408913d · direct commit · @Nestor Colt
+
+**Give the listener test on both sides of the gate its own file, so it loads no Redis at import and runs on every worker**
+
+I moved the test that checks behavior on both sides of the gate into its own file, separate from the module that imports Redis. Previously, importing that test file triggered a Redis connection attempt at import time, which meant it could only run on workers with Redis available, silently skipping or failing elsewhere. Now the test has no Redis dependency at import, so it reliably runs on every worker in the suite, giving us consistent coverage of the gate logic regardless of environment and removing a hidden dependency that could mask failures.
+
+### 2026-12-23 · 660dc030b006 · direct commit · @Nestor Colt
+
+**Load the fake Redis of the admitted reap test inside the test, as every test file must**
+
+I moved the fake Redis setup for the admitted reap test so it's loaded inside the test file itself, following the convention every test file in the suite is expected to follow. Previously it was likely initialized elsewhere, which broke consistency and could cause tests to fail or behave unpredictably if run in isolation. This small fix ensures the test is self-contained, easier to maintain, and consistent with how other tests manage their dependencies.
+
+### 2026-12-23 · 9f02628521b2 · direct commit · @Nestor Colt
+
+**Run the two new tests on NATS on every worker, and let the guarded unlink answer what it deleted**
+
+This change updates the guarded unlink logic so it directly reports what it actually deleted, removing an unnecessary extra step that previously handled this separately. It also configures the two newly added tests to run against NATS on every worker rather than a limited subset, ensuring broader coverage and catching concurrency or environment-specific issues earlier. Together these tweaks simplify the code path and make test results more reliable and representative of real deployment conditions.
+
+### 2026-12-23 · c45d459df0d3 · direct commit · @Nestor Colt
+
+**Fold the changelog fragments of the landing into one under its branch name**
+
+This change consolidates the changelog fragments associated with the landing into a single entry, named after its branch, rather than keeping them split across separate files. Merging them reduces clutter in the changelog directory and makes it easier to track and review the history of changes tied to this specific branch, since there's now one clear record instead of multiple scattered fragments that described the same piece of work.
+
+### 2026-12-23 · 6137a45b34e6 · direct commit · @Nestor Colt
+
+**Name the ledger task of the send queue's feature, which the feature map check asks for; refs task doc-nats-send-queue**
+
+I added the required ledger task name entry for the send queue feature so it satisfies the feature map consistency check. Previously this feature was missing its documented task reference, which would cause the automated check that validates every feature is tied to a tracked task to fail or flag it as incomplete. This is a small bookkeeping fix with no functional or behavioral changes to the system, but it ensures our documentation and tracking tooling stay accurate and keeps the build or CI checks green going forward.
+
+### 2026-12-23 · 2348f5493d84 · direct commit · @Nestor Colt
+
+**Keep a message in the outbox when NATS does not answer its send, the reply tool's answer included; closes task doc-nats-send-queue**
+
+This update changes how the system handles messages sent through NATS when no reply comes back in time. Instead of discarding them, those messages—including ones generated by the reply tool—now stay in the outbox so they aren't silently lost. This matters because it prevents dropped communications during network hiccups or slow responses, making the messaging pipeline more reliable and easier to recover from when NATS fails to answer promptly.
+
+### 2026-12-23 · 2b3d4b2a6586 · direct commit · @Nestor Colt
+
+**Test a send while a real NATS server stops answering, and its replay; refs task doc-nats-send-queue**
+
+This change adds a new test that simulates a real NATS server going unresponsive during a send operation, then verifies the message is correctly replayed once the connection recovers. It matters because it confirms our send queue logic actually survives real-world network disruptions, not just mocked failures, giving us confidence that messages won't be silently lost if NATS becomes temporarily unreachable in production.
+
+### 2026-12-23 · e456561aef7c · direct commit · @Nestor Colt
+
+**Give the admitted reap test a store, since the reap reads the grace of a master there**
+
+This change fixes the admitted reap test by providing it with a proper store, since the reap operation needs to read the grace period from a master configured in that store. Without this, the test could fail or behave incorrectly because the grace value it relied on wasn't actually available. It's a small but important correctness fix that ensures the test accurately reflects real runtime behavior where a master's grace setting governs reap timing.
+
+### 2026-12-23 · 2b7e4df40181 · direct commit · @Nestor Colt
+
+**Read the grace in the master down notice only when no master lives, and mark the untyped store calls**
+
+This change fixes the logic that determines how long to wait before treating the master as down: the grace period is now only read from the notice when no master is currently alive, rather than being evaluated unconditionally, preventing unnecessary or incorrect lookups when a master is already present. Additionally, the untyped store calls have been explicitly marked, improving clarity and type-safety for future maintenance without altering their runtime behavior.
+
+### 2026-12-23 · 057b583475a8 · direct commit · @Nestor Colt
+
+**End the hold with the turn on hosts whose hooks do not write the answer mark yet**
+
+This update fixes a timing issue where the system could wait indefinitely for a response from certain hosts whose integration hooks haven't been updated to record the expected completion marker. Now, the turn ends automatically for these hosts instead of hanging, preventing stalled sessions and keeping interactions responsive even when a host's hook implementation lags behind the expected contract.
+
+### 2026-12-23 · f0ce744a604f · direct commit · @Nestor Colt
+
+**Count a seat whose master stays for the operator as held in the outage watches**
+
+This change ensures that a seat is still counted as occupied in outage monitoring when its master session remains active on behalf of the operator, even if the seat itself appears idle. Previously such seats could be mistakenly treated as vacated, leading to inaccurate outage tracking and potentially missed alerts. By correctly attributing these held seats to the operator, the system now reports more reliable occupancy data, improving the accuracy of outage watch decisions.
+
+### 2026-12-23 · 2f6d14609a2c · direct commit · @Nestor Colt
+
+**Ask the grace beside the reap's other early holds**
+
+This change refines the reap process by adjusting how grace periods are checked for other early holds, tightening the logic around ten added lines and removing six outdated ones. In practice, this ensures the system now waits appropriately for related holds before proceeding, avoiding premature cleanup that could disrupt in-progress operations. It's a small but important fix for keeping the reap's timing reliable and consistent with the other holds it depends on.
+
+### 2026-12-23 · 69a97e6cfbcf · direct commit · @Nestor Colt
+
+**Hold a live master until the operator is quiet and answered, on every path that ends or replaces it**
+
+This change makes sure that whenever a live master connection is about to be ended or replaced, the system first waits until the operator has gone quiet and received a response before proceeding. Previously, some code paths could tear down or swap out an active master connection prematurely, risking dropped or garbled interactions. Now this safeguard is applied consistently across every relevant path, reducing race conditions and ensuring operators always get a clean, completed exchange before the connection changes.
+
+### 2026-12-23 · d8383ca58d5c · direct commit · @Nestor Colt
+
+**Read the held handoff from its marker, keep _hand_off's two results**
+
+This change fixes how a held handoff is retrieved by reading it from its marker instead of some other reference point, ensuring we pick up the correct pending handoff data rather than stale or mismatched state. It also preserves both return values produced by `_hand_off` rather than discarding one, so downstream logic that depends on the second result continues to work correctly. Together these fixes prevent subtle bugs where handoffs could be misread or partially processed, improving reliability of the handoff mechanism without altering its overall public behavior.
+
+### 2026-12-23 · 140fda62b342 · direct commit · @Nestor Colt
+
+**Restore the round-1 pieces the rebase onto the revert dropped**
+
+This change restores functionality that was unintentionally lost when the branch was rebased on top of a revert commit, which had wiped out the original round-1 work. Across 13 files, it re-adds the missing logic, configuration, and supporting code so the project is back to where it should be before new work continues. Without this fix, later changes would be built on an incomplete foundation, risking subtle bugs or missing features that were already completed and merged earlier.
+
+### 2026-12-23 · af55eccdbed0 · direct commit · @Nestor Colt
+
+**Fix the test, not the code: call _hand_off directly, not the CLI**
+
+This change updates a test so that it calls the internal `_hand_off` function directly instead of going through the CLI entry point. The original code was working correctly, but the test was exercising it indirectly through the CLI, which made the test slower and more fragile. Calling the function directly makes the test more precise and isolates it from unrelated CLI parsing behavior, reducing the chance of unrelated failures while still verifying the correct logic.
+
+### 2026-12-23 · 49d777563132 · direct commit · @Nestor Colt
+
+**Declare the operator grace handoff step's reads, writes, effects and feature**
+
+This change adds an explicit declaration for the operator grace handoff step, specifying exactly what data it reads, what it writes, its side effects, and which feature it belongs to. This matters because it makes the step's behavior transparent and self-documenting, allowing the system to properly track dependencies, enforce ordering, and catch unintended interactions with other steps. Without this declaration, the handoff step's data access and effects would be implicit, increasing the risk of subtle bugs or conflicts as the codebase grows and more steps are added around the operator grace handoff logic.
+
+### 2026-12-23 · c61b7c2b3a67 · direct commit · @Nestor Colt
+
+**Drop the redundant seat-fill check: the live-process one already refuses**
+
+We removed the duplicate check that pre-emptively blocked filling a seat, since the live-process check already rejects that case correctly on its own. Keeping both was redundant and risked the two checks drifting out of sync over time. This simplifies the logic, reduces maintenance overhead, and ensures seat-fill decisions rely on a single, authoritative source of truth going forward.
+
+### 2026-12-23 · fa9c3c3e46fe · direct commit · @Nestor Colt
+
+**Pull the held-lead check out of _launch_master to hold its complexity**
+
+I refactored the launch logic so the check for whether a lead is already being held now lives in its own helper method instead of being buried inside _launch_master. This keeps _launch_master simpler and easier to follow, and makes the held-lead logic easier to test, reuse, or modify independently without touching the rest of the launch flow. No behavior should change for users; this is purely a code organization improvement to reduce complexity and ease future maintenance.
+
+### 2026-12-23 · 55530b932c24 · direct commit · @Nestor Colt
+
+**Hold a finished master's close too, and let it finish its turn first**
+
+This change updates the replication logic so that when a master connection finishes its work, its underlying socket close is held briefly rather than torn down immediately, giving it a chance to complete its current turn cleanly before shutdown proceeds. This prevents race conditions where a master is closed mid-operation, which could otherwise lead to inconsistent replication state, dropped data, or confusing errors for operators monitoring replication health during shutdown or failover events.
+
+### 2026-12-23 · 41d1893f7434 · direct commit · @Nestor Colt
+
+**Move the guarded unlink of an orphan wake key into the record step module under a rule of its own**
+
+This change refactors the cleanup logic that removes an orphaned wake key: instead of handling it inline elsewhere, it's now split into its own dedicated rule inside the record step module, with a guard condition controlling when it applies. This makes the behavior easier to trace, test, and reuse, keeping the record step module responsible for all related state transitions and reducing the risk of that cleanup logic drifting out of sync with the rest of the record-keeping flow.
+
+### 2026-12-23 · ff1938fa08df · direct commit · @Nestor Colt
+
+**Name both store fixes in the one changelog fragment of this branch**
+
+I've consolidated the two store-related fixes on this branch into a single changelog fragment, removing the duplicate entry and updating the remaining one to name both fixes clearly. This keeps the changelog clean and accurate, avoiding redundant entries for related fixes that belong together, making it easier for users and maintainers to understand what changed in this release without sifting through separate, overlapping notes.
+
+### 2026-12-23 · 06ee1edb8a56 · direct commit · @Nestor Colt
+
+**Close a store subscription at the end of a with statement**
+
+I fixed a resource leak where a store subscription opened inside a with-statement wasn't being released once the block finished. Now the subscription is explicitly closed when exiting the with statement, ensuring listeners are properly torn down instead of lingering in memory. This matters because leftover subscriptions can cause stale callbacks, unexpected state updates, or slow memory growth over time, especially in long-running processes that repeatedly enter and exit these blocks.
+
+### 2026-12-23 · 8593708479f3 · direct commit · @Nestor Colt
+
+**Read the saved root login only while the records are switched on, and test both openers**
+
+This change makes the app only read the saved root login setting when login records are actually enabled, instead of pulling it unconditionally. This prevents accidentally restoring a stale or stored login when the feature that tracks it is turned off, which could otherwise lead to unintended auto-logins. Alongside this fix, tests were added covering both opener paths to confirm the correct behavior under each configuration, giving more confidence that this logic won't regress silently in future updates.
+
+### 2026-12-23 · ff1418597576 · direct commit · @Nestor Colt
+
+**Open the swarm's keys with the saved root login in a process that has no NATS settings**
+
+This change updates the swarm key-opening process so it uses the previously saved root login credentials directly, running in a context that excludes any NATS configuration. This avoids unnecessary network messaging dependencies when unlocking keys, making the operation more reliable and self-contained, especially in situations where NATS might not be configured or reachable, reducing the risk of failures tied to unrelated infrastructure settings.
+
 ## v2.17.1579 · 2026-12-23
 
 ### 2026-12-23 · 99085aeceb65 · direct commit · @Nestor Colt
