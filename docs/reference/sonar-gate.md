@@ -134,7 +134,8 @@ scan database for that build would lose those associations.
 ### Taking coverage as shards land
 
 The `sonar` job needs `select`, `admission`, `lab-authority`, `unit`,
-`unit-selected` and `sonar-prepare`; `sonar-prepare` still needs `lab-verdict`. It requests a standard runner after both coverage
+`unit-selected` and `sonar-prepare`; `sonar-prepare` still needs
+`lab-verdict`. It requests a standard runner after both coverage
 producer job families finish. The inactive family may skip; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
 test plan artifacts before this point.

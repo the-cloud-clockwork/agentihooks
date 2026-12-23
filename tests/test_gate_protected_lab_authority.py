@@ -334,6 +334,18 @@ def test_a_wired_cut_may_gain_the_locks() -> None:
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", GATES)
+def test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_red(gate: str) -> None:
+    workflows: dict[str, Any] = ci_wiring.load(ROOT)
+    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    head = copy.deepcopy(workflows)
+    job = head["test.yml"]["jobs"][gate]
+    job["if"] = job["if"].replace(_clause(QUICK, gate), _clause(QUICK, "select"))
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_refused(gate)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
 def test_the_lab_verdict_job_itself_stays_whole() -> None:
     base, head, config, actors = _unwired()
     jobs = head["test.yml"]["jobs"]

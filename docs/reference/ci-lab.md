@@ -3979,7 +3979,7 @@ For a pull request or hotfix head, `MirrorExpander.expand`:
    the resolved test merge first parent when available, otherwise the delivered base (`authoritative_gates`).
    A head that edits the list changes nothing until it merges.
 2. Drops each gate whose job has a step in `tests/ci_lab/static_gate_exclusions.json` at the
-   grader revision (`static_exclusions.authority`). The authority step of `lab-verdict` drops the
+   grader revision (`static_exclusions.authority`). The authority step of `lab-authority` and `lab-verdict` drops the
    same gates, so an excluded gate stays on Actions on both sides.
 3. Hands the rest to `scheduler.frame`, which keeps every listed gate its frame gives no unit as the
    plan's `idle` set. The grade state stores it as `idle`, so a restarted scheduler posts the same

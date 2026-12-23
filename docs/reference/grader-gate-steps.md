@@ -445,8 +445,9 @@ is a wiring exemption rather than a need of `Gate — Required`, because
 
 `semgrep`, `writer-lock`, `test-count`, `shard-check`, `sonar`, `docs`, `lint`,
 `type-gate` and `mutation` read the quick job too. On five pull request runs of
-9 December 2026 with the lab on, `lab-verdict` ran 1139 to 1269 seconds and
-`semgrep` started a median 1266 seconds after it. `sonar-prepare` still reads
+9 December 2026 with the lab on (48424914009, 48428501482, 48432749703,
+48433283957 and 48435599612), `lab-verdict` ran 1139 to 1269 seconds and
+`semgrep` started a median 1266 seconds after `lab-verdict` started. `sonar-prepare` still reads
 `lab-verdict`: its clause carries the key `sonar`, and the grader builds the
 clause it accepts from the job name, so `sonar` waits through it. Once the base
 condition of a gate reads `lab-authority`, the grader refuses a changed read of
