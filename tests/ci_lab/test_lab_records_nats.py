@@ -96,7 +96,7 @@ def test_a_lab_on_records_starts_without_asking_for_a_redis(monkeypatch: pytest.
 
 @pytest.mark.feature("lab-records-store")
 def test_a_hub_that_cannot_create_the_bucket_names_it(capsys: pytest.CaptureFixture[str]) -> None:
-    lab_records.provision(memory.open_bus(BusConfig()), 1)
+    lab_records.provision(cast(Bus, memory.open_bus(BusConfig())), 1)
     assert capsys.readouterr().err.startswith(f"hub: the lab bucket {LAB_BUCKET} is not there (")
 
 
