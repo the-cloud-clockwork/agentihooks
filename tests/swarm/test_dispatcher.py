@@ -1020,7 +1020,7 @@ def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(
     back_ref = dispatcher.claim_order.deferred(found)
     fixed_ref = dispatcher._banded(found)
     guard_ref = dispatcher.guarded(found, fix)
-    lined_ref = dispatcher.queue(found, fix)
+    lined_ref = dispatcher.queue(found, fix, dispatcher.lane_caps(config, found), config.focus_weight)
     position_ref = {task_id: index for index, task_id in enumerate(lined_ref)}
     expected = sorted(
         ids,
