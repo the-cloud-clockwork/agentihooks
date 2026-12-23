@@ -13,6 +13,7 @@ from scripts.ci_lab import contract, delivery, evidence, shadow, shadow_report
 
 SERVICES = {contract.SCHEDULER.name: contract.SCHEDULER, contract.WORKER.name: contract.WORKER}
 SELF_TEST = "--self-test"
+NEED_STORE = frozenset({contract.SCHEDULER.name, "audit", "compact"})
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
@@ -57,4 +58,6 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
 
 
 if __name__ == "__main__":
+    if {*sys.argv[1:2]} & NEED_STORE and SELF_TEST not in sys.argv and contract.store_missing(os.environ):
+        raise SystemExit(1)
     raise SystemExit(main(sys.argv[1:], os.environ))

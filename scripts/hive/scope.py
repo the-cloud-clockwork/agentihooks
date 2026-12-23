@@ -17,11 +17,14 @@ PASS = ContextVar("hive_members_pass", default=None)
 
 
 def member(environ: Mapping[str, str] | None = None) -> str:
-    """This process's hive member id while it talks Redis as that member, '' otherwise."""
+    """This process's hive member id while it talks to the store as that member, '' otherwise."""
     from scripts.swarm.store import redis_url
 
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
+    urls = env.get("AGENTIHOOKS_HIVE_REDIS_URL") or env.get("AGENTIHOOKS_SWARM_REDIS_URL")
+    if env.get("AGENTIHOOKS_SWARM_STORE") == "records" and env.get("AGENTIHOOKS_HIVE_URL") and not urls:
+        env = {**env, "AGENTIHOOKS_HIVE_REDIS_URL": "records"}
     return own if own and redis_url(env) == env.get("AGENTIHOOKS_HIVE_REDIS_URL") else ""
 
 

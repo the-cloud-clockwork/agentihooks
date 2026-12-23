@@ -225,6 +225,10 @@ def test_the_scheduler_command_runs_the_service_and_keeps_the_self_test(
         return 4
 
     monkeypatch.setattr(scheduler, "main", main)
+    monkeypatch.delenv(contract.REDIS_URL, raising=False)
+    assert contract.scheduler([]) == 1 and seen == []
+    assert f"none answers at {contract.REDIS_URL}" in capsys.readouterr().err
+    monkeypatch.setattr(contract, "store_missing", lambda environ: False)
     assert contract.scheduler(["--passes", "1"]) == 4
     assert contract.scheduler([]) == 4
     assert seen == [(["--passes", "1"], os.environ), ([], os.environ)]
