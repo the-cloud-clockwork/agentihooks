@@ -7,7 +7,7 @@ import pytest
 from scripts.swarm import cli, command_runner, commands
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr
-from tests.swarm.test_quota_refresh import SIX, answered, decide, fake_quota, six_accounts
+from tests.swarm.test_quota_refresh import SIX, answered, decide, fake_quota, prober_round, six_accounts
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 pytestmark = pytest.mark.usefixtures("tick_github")
@@ -151,16 +151,37 @@ def test_quota_refresh_is_executed_on_the_hive(store, monkeypatch):
 def test_the_tick_stores_the_answer_of_the_quota_request_it_takes(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The pass answers from its last decision: a probe or an account read would outlast its step budget."""
     from scripts.swarm import quota_refresh
 
-    fake_quota(monkeypatch)
+    reader = fake_quota(monkeypatch)
     decide(store, six_accounts(100.0, 60.0))
     commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": {"probed_at": 100.0, "rows": []}}, {})
     quota_refresh.request(store, "sw")
     assert command_runner.consume(store, "sw") == ["control quota acknowledged"]
-    assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
+    assert answered(store) == [(name.replace("-", "_"), 60.0) for _, name in SIX]
     shown = commands.view(store, "sw")["quota"]
-    assert (shown["probed_at"], len(shown["rows"])) == (200.0, 6)
+    assert (shown["probed_at"], len(shown["rows"])) == (100.0, 6)
+    probe: Any = command_runner.run
+    probe.assert_not_called()
+    reader.assert_not_called()
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_an_answer_of_the_tick_never_replaces_a_newer_one(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import quota_refresh
+
+    fake_quota(monkeypatch)
+    decide(store, six_accounts(100.0, 60.0))
+    quota_refresh.request(store, "sw")
+    prober_round(store)
+    quota_refresh.request(store, "sw")
+    assert command_runner.consume(store, "sw") == ["control quota acknowledged"]
+    assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
+    decide(store, six_accounts(300.0, 20.0))
+    quota_refresh.request(store, "sw")
+    command_runner.consume(store, "sw")
+    assert answered(store) == [(name.replace("-", "_"), 20.0) for _, name in SIX]
 
 
 @pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
@@ -170,7 +191,7 @@ def test_a_failed_quota_refresh_stores_no_answer(store: RedisStore, monkeypatch:
     reader = fake_quota(monkeypatch, "quota failed")
     decide(store, six_accounts(100.0, 60.0))
     quota_refresh.request(store, "sw")
-    assert command_runner.consume(store, "sw") == ["control quota failed"]
+    assert prober_round(store) == ["sw: control quota failed"]
     client: Any = store.redis
     assert client.get(quota_refresh.page_key(store, "sw")) is None
     reader.assert_not_called()
@@ -180,10 +201,10 @@ def test_a_failed_quota_refresh_stores_no_answer(store: RedisStore, monkeypatch:
 def test_an_answer_that_cannot_be_built_fails_its_row_and_the_next_command_still_runs(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.swarm import quota_refresh
+    from scripts.swarm import capacity, quota_refresh
 
-    fake_quota(monkeypatch).side_effect = ValueError("unreadable reading")
-    decide(store, six_accounts(100.0, 60.0))
+    fake_quota(monkeypatch)
+    monkeypatch.setattr(capacity, "read", Mock(side_effect=ValueError("unreadable reading")))
     quota_refresh.request(store, "sw")
     commands.submit(store, "sw", "swarm", ["pause"])
     assert command_runner.consume(store, "sw") == ["control quota failed", "control swarm acknowledged"]

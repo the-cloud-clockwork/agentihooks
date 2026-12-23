@@ -45,8 +45,7 @@ def test_quota_refresh_wakes_the_hive_prober_the_moment_it_is_queued(store):
 def test_a_refresh_click_shows_the_new_probe_in_the_next_status_after_the_request_ran(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.swarm import command_runner
-    from tests.swarm.test_quota_refresh import decide, fake_quota, six_accounts
+    from tests.swarm.test_quota_refresh import decide, fake_quota, prober_round, six_accounts
 
     fake_quota(monkeypatch)
     decide(store, six_accounts(100.0, 60.0))
@@ -54,7 +53,7 @@ def test_a_refresh_click_shows_the_new_probe_in_the_next_status_after_the_reques
     status, _ = api_service.refresh_quota("sw")
     assert status is not None
     assert status["quota"]["rows"] == ["tick"]
-    assert command_runner.consume(store, "sw") == ["control quota acknowledged"]
+    assert prober_round(store) == ["sw: control quota acknowledged"]
     assert [row["seven_day_left"] for row in server.swarm_status("sw")["quota"]["rows"]] == [40.0] * 6
 
 

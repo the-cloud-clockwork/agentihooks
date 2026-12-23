@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import capacity, cli, commands, quota_refresh, timer
+from scripts.swarm import capacity, cli, commands, lease, quota_refresh, timer
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig, SwarmError
 
 
@@ -166,6 +166,62 @@ def test_answer_without_a_pending_quota_row_writes_nothing_and_takes_no_lease(st
     assert client.get(store.key("sw", "control-owner")) is None
 
 
+def led_elsewhere(store: RedisStore) -> lease.Lease:
+    """Record another host as the controller of the swarm and give it the lease."""
+    client: Any = store.redis
+    client.set(store.key("sw", "controller-host"), "cluster")
+    held = lease.acquire(store, "sw", "cluster")
+    assert held is not None
+    return held
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_a_request_is_answered_while_another_host_holds_the_lease(
+    store: RedisStore, quota_probe: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(commands, "hive_id", lambda: "hive-a")
+    held = led_elsewhere(store)
+    decide(store, six_accounts(100.0, 60.0))
+    assert quota_refresh.request(store, "sw")["owner"] == "cluster"
+    assert prober_round(store) == ["sw: control quota acknowledged"]
+    assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
+    assert [(row["state"], row["owner"]) for row in commands.rows(store, "sw")] == [("acknowledged", "hive-a")]
+    assert lease.current(store, "sw") == held
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_a_request_is_run_once_whoever_else_reads_the_queue(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(commands, "hive_id", lambda: "hive-a")
+    led_elsewhere(store)
+    request = quota_refresh.request(store, "sw")
+    ran: list[str] = []
+
+    def others() -> None:
+        assert quota_refresh.answer(store, "sw", execute) == []
+        assert commands.consume(store, "sw", "cluster", lambda row: pytest.fail("the pass ran it again")) == []
+
+    def execute(slug: str, row: dict[str, Any]) -> str:
+        ran.append(row["id"])
+        others()
+        return ""
+
+    assert quota_refresh.answer(store, "sw", execute) == ["control quota acknowledged"]
+    others()
+    assert ran == [request["id"]]
+    client: Any = store.redis
+    assert client.lrange(store.key("sw", "command-pending"), 0, -1) == []
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_every_other_command_still_needs_the_lease(store: RedisStore) -> None:
+    held = led_elsewhere(store)
+    commands.submit(store, "sw", "swarm", ["pause"])
+    assert commands.consume(store, "sw", "hive-a", lambda row: pytest.fail("ran without the lease")) == []
+    assert quota_refresh.answer(store, "sw", lambda slug, row: pytest.fail("ran another command")) == []
+    assert [(row["state"], row["owner"]) for row in commands.rows(store, "sw")] == [("pending", "cluster")]
+    assert commands.consume(store, "sw", held.owner, lambda row: "") == ["control swarm acknowledged"]
+
+
 def test_the_newer_probe_wins_and_a_missing_side_yields_the_other():
     old, new, bare = {"probed_at": 10}, {"probed_at": 20}, {}
     assert quota_refresh.fresher(old, None) is old
@@ -249,6 +305,34 @@ def test_a_row_another_process_accepts_mid_claim_is_left_to_it(store, monkeypatc
     assert commands.claim(store, records, row["id"], "hive-a", 1) is None
     assert fired == [row["id"]]
     assert json.loads(store.redis.hget(records, row["id"]))["owner"] == ""
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_a_claim_that_meets_an_unrelated_write_still_takes_its_row(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = quota_refresh.request(store, "sw")
+    records = store.key("sw", "commands")
+    client: Any = store.redis
+    real, written = client.pipeline, []
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = real(*args, **kwargs)
+        read = pipe.hget
+
+        def racing(name: str, key: str) -> Any:
+            value = read(name, key)
+            if not written:
+                written.append(client.hset(records, "other", json.dumps({"id": "other", "state": "failed"})))
+            return value
+
+        pipe.hget = racing
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", pipeline)
+    claimed = commands.claim(store, records, row["id"], "hive-a", 1)
+    assert claimed is not None
+    assert (claimed["state"], claimed["owner"], written) == ("accepted", "hive-a", [1])
 
 
 def test_consume_moves_past_a_row_another_process_claimed_to_the_next_one(store, monkeypatch):
@@ -343,6 +427,27 @@ def test_run_wakes_for_the_next_probe_a_minute_after_the_last_one_started(store,
     with pytest.raises(Stop):
         quota_refresh.run(store, lambda slug, row: "", 30, lambda: seen.append("probe"))
     assert seen == [("subscribe", quota_refresh.WAKE), "probe", ("wait", 10.0), "probe", ("wait", 0.0)]
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_the_prober_ends_once_its_checkout_moved_and_not_before(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readings = iter(["loaded", "loaded", "", "moved"])
+    rounds: list[int] = []
+
+    def answer_all(store_: RedisStore, execute: Any) -> None:
+        rounds.append(len(rounds))
+        if len(rounds) > 2:
+            raise Stop
+
+    monkeypatch.setattr(quota_refresh, "revision", lambda root: next(readings), raising=False)
+    monkeypatch.setattr(quota_refresh, "answer_all", answer_all)
+    quota_refresh.run(store, lambda slug, row: "", 0, lambda: None)
+    assert rounds == [0, 1]
+    assert (
+        "the quota prober restarts on the new code: the checkout moved from loaded to moved" in capsys.readouterr().err
+    )
 
 
 def test_timer_ensure_also_runs_the_quota_prober_service(tmp_path):
