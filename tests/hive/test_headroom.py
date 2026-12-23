@@ -370,22 +370,32 @@ def test_measure_rounds_pod_memory_down_to_whole_megabytes(proc, cgroup):
 
 
 @pytest.mark.feature("hive-admission-cpu-reservation-floor")
-def test_measure_adds_the_pods_own_cpu_request_from_the_downward_api_env(proc, monkeypatch):
+def test_measure_adds_the_pods_own_cpu_request_from_the_downward_api_env(
+    proc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv(headroom.CPU_REQUEST_ENV, "15000")
-    assert headroom.measure(0, 5, proc)["pod_cpu_request"] == 15.0
+    measured = headroom.measure(0, 5, proc)
+    assert measured is not None
+    assert measured["pod_cpu_request"] == 15.0
 
 
 @pytest.mark.feature("hive-admission-cpu-reservation-floor")
-def test_measure_keeps_no_cpu_request_without_the_downward_api_env(proc, monkeypatch):
+def test_measure_keeps_no_cpu_request_without_the_downward_api_env(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(headroom.CPU_REQUEST_ENV, raising=False)
-    assert "pod_cpu_request" not in headroom.measure(0, 5, proc)
+    measured = headroom.measure(0, 5, proc)
+    assert measured is not None
+    assert "pod_cpu_request" not in measured
 
 
 @pytest.mark.feature("hive-admission-cpu-reservation-floor")
 @pytest.mark.parametrize("value", ["0", "-50", "not-a-number", ""])
-def test_measure_keeps_no_cpu_request_on_an_unusable_downward_api_env(proc, monkeypatch, value):
+def test_measure_keeps_no_cpu_request_on_an_unusable_downward_api_env(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
     monkeypatch.setenv(headroom.CPU_REQUEST_ENV, value)
-    assert "pod_cpu_request" not in headroom.measure(0, 5, proc)
+    measured = headroom.measure(0, 5, proc)
+    assert measured is not None
+    assert "pod_cpu_request" not in measured
 
 
 @pytest.mark.parametrize(
