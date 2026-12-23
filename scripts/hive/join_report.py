@@ -81,10 +81,18 @@ def graded(report: dict[str, Any]) -> dict[str, Any]:
     return {**report, "grade": grade, "misses": misses}
 
 
-def miss_label(name: str, miss: dict) -> str:
+def reason_label(reason: dict[str, Any]) -> str:
+    """The error class, status, message and duration a failed check kept, those it has."""
+    parts = [str(part) for part in (reason["error"], reason["status"], reason["message"]) if part]
+    if "duration_ms" in reason:
+        parts.append(f"after {reason['duration_ms']} ms")
+    return " ".join(parts)
+
+
+def miss_label(name: str, miss: dict[str, Any]) -> str:
     kind = "required" if miss["required"] else "optional"
     if reason := miss.get("reason"):
-        kind += ": " + " ".join(str(part) for part in (reason["error"], reason["status"], reason["message"]) if part)
+        kind += f": {reason_label(reason)}"
     return f"{name} ({kind})"
 
 
@@ -160,7 +168,7 @@ def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, st
                 continue
 
 
-def cheap_checks(redis: "Redis", report: dict) -> dict[str, bool]:
+def cheap_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
     from scripts.hive.join_checks import cheap
 
     return cheap(redis, report)
@@ -206,10 +214,10 @@ def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) ->
                 return
             if current.get("status") != "running" or current.get("ledger_checked_at") != at:
                 return
-            errors = checks.get("errors", {})
+            errors = {**current["checks"].get("errors", {}), **checks.get("errors", {})}
             recovered = {name: current["checks"].get(name) is True or checks[name] for name in LEDGER_CHECKS}
             merged = {name: value for name, value in current["checks"].items() if name != "errors"} | recovered
-            if kept := {name: error for name, error in errors.items() if not recovered[name]}:
+            if kept := {name: error for name, error in errors.items() if merged.get(name) is not True}:
                 merged["errors"] = kept
             updated = graded({**current, "checks": merged, "ledger_checked_at": at})
             pipe.multi()
@@ -263,11 +271,14 @@ def end_restarted(redis: "Redis", hive: str, reports: list[dict], at: int) -> li
     return kept
 
 
-def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, bool]:
-    """A check that passed at join stays passed; a check still missing takes the fresh probe."""
+def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+    """A check that passed at join stays passed; a check still missing takes the fresh probe and its error."""
     stored: dict[str, Any] = report["checks"]
-    fresh = cheap_checks(redis, report)
-    return {name: stored.get(name) is True or passed for name, passed in fresh.items()}
+    fresh: dict[str, Any] = cheap_checks(redis, report)
+    held = {name: stored.get(name) is True or passed for name, passed in fresh.items() if name != "errors"}
+    errors = {**stored.get("errors", {}), **fresh.get("errors", {})}
+    kept = {name: error for name, error in errors.items() if {**stored, **held}.get(name) is not True}
+    return {**held, "errors": kept} if errors else held
 
 
 def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:

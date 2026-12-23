@@ -4102,6 +4102,14 @@ report grading for hive agents arrived after this change, in
 also names `kubectl` and `git_identity`; see
 [Headed hive checks](#headed-hive-checks-kubectl-and-git-identity).
 
+A failed store check (`redis_claim`, `redis_release`, `redis_status` or `redis_verdict`) keeps its error class, a
+scrubbed message and `duration_ms` under `checks.errors` in the join report, next to any ledger error, until the
+check passes. The hub names them when it stops the agent:
+
+```text
+its launch check failed on hive_redis_status (TimeoutError Timeout reading from socket after 5003 ms)
+```
+
 Check a fresh hive launch:
 
 ```bash

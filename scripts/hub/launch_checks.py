@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
-from scripts.hive import execution_events, execution_stop, reports
+from scripts.hive import execution_events, execution_stop, join_report, reports
 from scripts.hub import lease
 from scripts.hub.registry import Reactor
 from scripts.swarm.runtime import SPAWN_TIMEOUT_S
@@ -35,6 +35,14 @@ def hung(since: int, now: int) -> Misses:
         return {}
     window = f"a started execution within {HUNG_MS // 1000} seconds of the hive taking it"
     return {"launched": {"expected": window, "actual": "none started"}}
+
+
+def named(found: Misses) -> str:
+    """The failed checks, each with the error its report kept."""
+    return ", ".join(
+        f"{name} ({join_report.reason_label(miss['reason'])})" if "reason" in miss else name
+        for name, miss in found.items()
+    )
 
 
 def live(store: Any, agent: AgentRecord) -> bool:
@@ -145,7 +153,7 @@ class LaunchChecks:
             if not found:
                 return f"{agent.name} passed its launch check in {elapsed // 1000} seconds"
             return f"{agent.name} failed its launch check on {', '.join(found)}; reported only"
-        return self._halt(slug, agent, {**entry, REASON: f"its launch check failed on {', '.join(found)}"}, now)
+        return self._halt(slug, agent, {**entry, REASON: f"its launch check failed on {named(found)}"}, now)
 
     def _halt(self, slug: str, agent: AgentRecord, entry: dict[str, Any], now: int) -> str:
         """Stops the agent on its hive, keeping the check until its exit drops the agent; keeps an agent no hive

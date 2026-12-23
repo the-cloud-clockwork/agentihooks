@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import TYPE_CHECKING, Any, Callable
@@ -41,7 +42,7 @@ def error_class(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def failure(probe: Callable[[], object]) -> dict | None:
+def failure(probe: Callable[[], object]) -> dict[str, Any] | None:
     try:
         if probe():
             return None
@@ -53,6 +54,12 @@ def failure(probe: Callable[[], object]) -> dict | None:
             "message": scrubbed(str(exc)),
         }
     return {"error": "falsy result", "status": None, "message": ""}
+
+
+def timed_failure(probe: Callable[[], object]) -> dict[str, Any] | None:
+    began = time.monotonic()
+    error = failure(probe)
+    return error and {**error, "duration_ms": round((time.monotonic() - began) * 1000)}
 
 
 def github_ready() -> bool:
@@ -136,23 +143,24 @@ def _verdict(redis, store, slug, execution):
         redis.hdel(key, field)
 
 
-def redis_checks(redis: "Redis", slug: str, execution: str) -> dict:
+def redis_checks(redis: "Redis", slug: str, execution: str) -> dict[str, Any]:
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
     task = f"join-check-{execution}"
-    claimed = checked(lambda: store.claim(slug, task, execution, 60_000))
-    released = checked(lambda: store.release(slug, task, execution))
-    checked(lambda: redis.delete(store.key(slug, "claim", task, "generation")))
-    return {
-        "redis_claim": claimed,
-        "redis_release": released,
-        "redis_status": checked(lambda: _status(redis, store, slug)),
-        "redis_verdict": checked(lambda: _verdict(redis, store, slug, execution)),
+    found = {
+        "redis_claim": timed_failure(lambda: store.claim(slug, task, execution, 60_000)),
+        "redis_release": timed_failure(lambda: store.release(slug, task, execution)),
     }
+    checked(lambda: redis.delete(store.key(slug, "claim", task, "generation")))
+    found["redis_status"] = timed_failure(lambda: _status(redis, store, slug))
+    found["redis_verdict"] = timed_failure(lambda: _verdict(redis, store, slug, execution))
+    errors = {name: error for name, error in found.items() if error}
+    passed = {name: name not in errors for name in found}
+    return {**passed, "errors": errors} if errors else passed
 
 
-def cheap(redis: "Redis", report: dict) -> dict:
+def cheap(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
     from scripts.master_claude_login import rendered_chain, rendered_overlays
 
     context = report["context"]
@@ -167,7 +175,7 @@ def cheap(redis: "Redis", report: dict) -> dict:
     }
 
 
-def ledger_checks(report: dict) -> dict:
+def ledger_checks(report: dict[str, Any]) -> dict[str, Any]:
     from scripts.swarm.ledger_client import LedgerClient, _op
 
     ledger = LedgerClient()
@@ -185,4 +193,7 @@ def ledger_checks(report: dict) -> dict:
 
 
 def startup(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
-    return {**cheap(redis, report), **ledger_checks(report), "github": github_ready(), **headed_checks(report)}
+    local, ledger = cheap(redis, report), ledger_checks(report)
+    checks = {**local, **ledger, "github": github_ready(), **headed_checks(report)}
+    errors = {**local.get("errors", {}), **ledger.get("errors", {})}
+    return {**checks, "errors": errors} if errors else checks
