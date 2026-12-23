@@ -238,7 +238,7 @@ gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$RUN_ID/jobs" \
   --paginate \
   --jq '.jobs[] | select(.name == "sonar") | {id, started_at, conclusion, html_url}'
 JOB_ID=117479092946
-gh api "repos/the-cloud-clockwork/agentihooks/actions/jobs/$JOB_ID/logs"
+gh api --allow-escape-sequences "repos/the-cloud-clockwork/agentihooks/actions/jobs/$JOB_ID/logs"
 ```
 
 Replace the job id with the `id` returned for that run. Subtract the job's UTC
