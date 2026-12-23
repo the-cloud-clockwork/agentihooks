@@ -137,6 +137,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "delivery week": frozenset({"host"}),
         "hold expiry": frozenset({"host"}),
         "seat crons": frozenset({"coordination", "inbox"}),
+        "master drain order": frozenset({"coordination", "inbox"}),
     }
 
 
