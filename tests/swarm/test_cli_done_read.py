@@ -63,12 +63,12 @@ def test_done_closes_a_direct_landing_on_its_commit_and_reads_no_pull_request(
     seat_agent(store, ledger, SLUG, "t2")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     monkeypatch.setattr(cli.ledger_events, "view", None)
-    monkeypatch.setattr(cli.ledger_events, "on_dev", lambda url: False)
+    monkeypatch.setattr(cli.ledger_events, "landed", lambda url: "")
     capsys.readouterr()
     assert run("sw", "done", "--commit", commit) == 1
     assert f"commit {commit} is not on dev" in capsys.readouterr().err
     assert ledger.rows["t1"]["state"] == "claimed"
-    monkeypatch.setattr(cli.ledger_events, "on_dev", lambda url: url == commit)
+    monkeypatch.setattr(cli.ledger_events, "landed", lambda url: "Land t1" if url == commit else "")
     assert run("sw", "done", "--commit", commit) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["state"] == "done"
     assert ledger.rows["t1"]["state"] == "done"

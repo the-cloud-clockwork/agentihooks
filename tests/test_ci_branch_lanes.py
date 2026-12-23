@@ -981,7 +981,7 @@ def test_the_promotion_lanes_apply_only_to_dev_pushes():
 
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
 @pytest.mark.parametrize(
-    "change", [None, "group", "queue", "cancel", "name", "added-event", "other-push", "untrusted", "job"]
+    "change", [None, "group", "queue", "cancel", "name", "added-event", "kept-push", "other-push", "untrusted", "job"]
 )
 def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
     import copy
@@ -1003,6 +1003,8 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
         baseline["name"] = updated["name"] = "Other"
     elif change == "added-event":
         updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "kept-push":
+        updated[trigger]["push"] = {"branches": ["dev"]}
     elif change == "other-push":
         baseline[trigger]["push"] = {"branches": ["dev", "main"]}
     elif change == "untrusted":
@@ -1017,8 +1019,17 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
 
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
 def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> None:
-    group = lanes.GATE_CONCURRENCY["group"]
-    assert group.index("github.ref == 'refs/heads/dev' && 'promotion-dev' || ") < group.index("hosted-lane")
+    from tests.test_ci_hosted_lanes import _resolve
+
+    def resolved(event: str, ref: str) -> dict[str, Any]:
+        event_payload = {"pull_request": {"number": 7}}
+        return _resolve(dict(lanes.GATE_CONCURRENCY), event_name=event, ref=ref, run_id="42", event=event_payload)
+
+    gate = resolved("workflow_dispatch", "refs/heads/dev")
+    branch = resolved("workflow_dispatch", "refs/heads/task")
+    assert (gate["group"], gate["queue"]) == ("promotion-dev", "single")
+    assert (branch["group"], branch["queue"]) == ("hosted-lane-a", "max")
+    assert resolved("pull_request", "refs/pull/7/merge")["group"] == "tests-pull_request-7"
 
 
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])

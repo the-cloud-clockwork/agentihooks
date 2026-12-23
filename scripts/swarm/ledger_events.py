@@ -379,17 +379,20 @@ def head(url, run=subprocess.run):
         return ""
 
 
-def on_dev(url: str, run: Callable[..., Any] = subprocess.run) -> bool | None:
-    """Whether dev contains the commit a GitHub commit link names, or None when GitHub did not answer."""
+def landed(url: str, run: Callable[..., Any] = subprocess.run) -> str | None:
+    """The message of the commit a GitHub commit link names when dev contains it, '' when dev does not or the commit
+    cannot be found, or None when GitHub did not answer."""
     found = COMMIT_LINK.fullmatch(url)
     if not found:
-        return False
+        return ""
     try:
         with github_reads.calling("swarm.landed"):
             compared = merge_queue.rest(f"repos/{found[1]}/compare/{found[2]}...dev?per_page=1", run)
-        return compared["status"] in ("ahead", "identical")
+            if compared["status"] not in ("ahead", "identical"):
+                return ""
+            return str(merge_queue.rest(f"repos/{found[1]}/commits/{found[2]}", run)["commit"]["message"])
     except SwarmError as error:
-        return False if "HTTP 404" in str(error) else None
+        return "" if "HTTP 404" in str(error) else None
     except (KeyError, TypeError):
         return None
 

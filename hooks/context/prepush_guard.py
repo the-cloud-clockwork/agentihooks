@@ -8,7 +8,6 @@ from hooks.common import log
 from hooks.hook_manager import BlockAction
 
 _PASS_ARGS = frozenset({"--delete", "-d", "--dry-run", "-n"})
-INTEGRATION = "dev"
 _VALUE_OPTIONS = frozenset({"-o", "--push-option", "--exec", "--receive-pack", "--repo"})
 
 
@@ -203,7 +202,7 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
     for root, args in pushes:
         remote, branches = _branches(root, args)
         for branch in branches:
-            if branch == INTEGRATION:
+            if branch == "dev":
                 continue
             last = _last_push(root, remote, branch)
             if last is not None and 0 <= now - last < spacing:
