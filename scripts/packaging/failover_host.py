@@ -29,12 +29,14 @@ def live_names() -> set[str]:
 
 
 class ObservedScheduler(Scheduler):
-    def dispatch(self) -> dict[str, Any]:
+    def dispatch(self, stale: lease.Lease | None = None) -> dict[str, Any]:
         records = cast(Callable[[], list[dict[str, Any]]], self.records)
         change = cast(Callable[..., int], self.change)
         claim = cast(Callable[[dict[str, Any], float], int], self._claim)
         document = cast(Callable[[], dict[str, Any]], self.document)
         with lease.held(self.state, self.name("entries"), lease.LEASE_SECONDS + 5) as held:
+            if stale is not None:
+                lease.verify_lease(self.state, stale)
             next_due = min(float(entry["due"]) for entry in records())
             if next_due > time.time():
                 time.sleep(next_due - time.time() + 0.1)
@@ -144,10 +146,11 @@ def dispatch(
         master["probe"] = inbox.send(
             "failover-observer", f"{master['seat']}@{config.slug}", json.dumps({"probe": master["seat"]})
         ).id
+    stale = None
     if os.environ.get("FAILOVER_FAULT") == "stale-lease":
         old = json.loads(client.get("proof:old-lease"))
-        lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
-    return {"masters": masters, "holder": socket.gethostname(), **scheduler.dispatch()}
+        stale = lease.Lease(old["name"], old["token"])
+    return {"masters": masters, "holder": socket.gethostname(), **scheduler.dispatch(stale)}
 
 
 def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
