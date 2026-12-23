@@ -4536,7 +4536,7 @@ The heartbeat takes the hive's reports whose `status` is `running` and judges ea
 
 The first two checks run on every beat; only the refresh waits 180 seconds. A restarted hive therefore ends the
 reports it wrote before the restart on its first beat. An end is written only while the stored report still
-belongs to the same session. Ended reports stay in the hash.
+belongs to the same session. An ended report leaves the hash for its own key.
 
 The restart check sorts the running reports this way:
 
