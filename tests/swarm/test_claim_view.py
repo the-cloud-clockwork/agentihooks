@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import freeze, preempt, profile_first, seat_spawn, timing
+from scripts.swarm import claim_hold, freeze, preempt, profile_first, readiness, seat_spawn, timing
 from scripts.swarm import tick as tick_module
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import claims
@@ -136,3 +136,19 @@ def test_claim_view_asks_the_store_only_for_tasks_the_cheap_checks_do_not_alread
     assert asked == [{"ready1", "blocker"}]
     assert found.view.claimed("held0") is True
     assert found.view.claimed("ready1") is False
+
+
+def test_claim_view_still_reads_a_live_claim_once_a_verify_wait_turns_ready_mid_pass(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = FakeLedger([{"id": "verifying", "lane": "eng", "awaiting": "verify", "contract": {"after_at": 2_000}}])
+    doc = rows.state("sw")
+    assert store.claim("sw", "verifying", "someone", 60_000)
+
+    clock = iter([1.0, 3.0])
+    monkeypatch.setattr(claim_hold, "time", lambda: next(clock))
+
+    found = claims.claim_view("sw", store, rows.rows, doc)
+    assert found.view.claimed("verifying") is True
+    task = rows.rows["verifying"]
+    assert readiness.claimable(task, "eng", found.view) is False
