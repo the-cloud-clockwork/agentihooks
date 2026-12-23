@@ -24,7 +24,7 @@ from scripts.hive import (
     nats_grant,
     registry,
 )
-from scripts.hive.handoff_order import ORDER, ROLL, SENDER
+from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
 from scripts.hive.purge import recorded as _recorded
@@ -233,9 +233,11 @@ def _order(
     hive: str,
 ) -> None:
     for slug, agent in remaining:
-        if (slug, agent.name) not in ordered:
-            sent = inbox.send(SENDER, agent.name, text.format(hive=hive, slug=slug))
-            ordered[(slug, agent.name)] = sent.id
+        if (slug, agent.name) in ordered:
+            continue
+        held = next((item for item in inbox.open_items(agent.name) if is_drain_order(item)), None)
+        found = held or inbox.send(SENDER, agent.name, text.format(hive=hive, slug=slug))
+        ordered[(slug, agent.name)] = found.id
 
 
 def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str = "") -> str:

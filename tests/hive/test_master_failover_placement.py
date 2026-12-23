@@ -66,6 +66,15 @@ def test_a_recovered_front_door_passes_a_hive_without_a_login_for_one_that_holds
 
 
 @pytest.mark.feature("master-hive-failover")
+def test_a_recovered_front_door_passes_a_listed_hive_without_a_login(setup: Any) -> None:
+    root(setup, master_login={}, master_login_enabled="yes")
+    vm_with_master_swarms(setup)
+    config, task = listed(setup, "root", "vm"), front_door(setup)
+    assert setup.launcher.select(config, "master", {**task, "login_only": True}).hive == "vm"
+    assert setup.launcher.select(config, "master", task).hive == "root"
+
+
+@pytest.mark.feature("master-hive-failover")
 def test_a_forced_start_keeps_its_way_past_a_missing_login(setup: Any) -> None:
     from scripts.hive import placement
 

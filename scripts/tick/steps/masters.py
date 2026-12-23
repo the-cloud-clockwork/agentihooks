@@ -406,7 +406,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     live = runtime.live_names()
     if any(a.state != "finished" and a.name in live for a in agents):
         return []
-    finished = {a.name for a in recorded}
+    finished = {a.name for a in recorded} | tick.master_move.superseded(store, slug)
     seat = tick.seat_address(slug, tick.MASTER)
     occupant = store.seats.occupant(seat).occupant
     candidates = []
@@ -703,18 +703,20 @@ registry.register(
 )
 
 
-def _master_drain_order(tick: Any, get: Callable[[str], Any]) -> list[str]:
-    """Return the actions of the master drain order step, given the tick module and a reader of the pass state."""
-    return []
+def _master_drain_order(tick: Any, get: Get) -> list[str]:
+    """Order each master on a draining hive to hand off while another hive can take it, none while the swarm stops."""
+    if get("config").state in QUIET_STATES:
+        return []
+    return tick.master_move.drain_orders(get("slug"), get("config"), get("store"), get("now_ms"))
 
 
 registry.register(
     CallStep(
         "master drain order",
-        "masters",
-        _master_drain_order,
-        needs=frozenset(),
-        reads=frozenset(),
+        MASTERS,
+        _held(_master_drain_order),
+        needs=RESUMED,
+        reads=CONFIG,
         writes=frozenset(),
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox"}),

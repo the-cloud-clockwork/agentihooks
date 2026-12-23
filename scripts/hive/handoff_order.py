@@ -18,10 +18,25 @@ ROLL = (
     "run agentihooks swarm {slug} handoff <doc> --reason operator and stop. The runtime starts your successor on "
     "another hive."
 )
-ORDERS = tuple(
-    re.compile(re.escape(text).replace(r"\{hive\}", ".+").replace(r"\{slug\}", ".+")) for text in (ORDER, ROLL)
+LEAVE = (
+    "Hive {hive}, which runs you, is draining and takes no new agents. Finish the step you are on, then hand off with "
+    "the handoff skill: Handoff v2 carrying every pending decision and its asker, the messages you hold, what each "
+    "claimed task needs, your audit plan and every operator override still in force. Run agentihooks swarm {slug} "
+    "handoff <doc> --reason operator and stop. The runtime starts your successor in your seat on another hive."
 )
+
+
+def _pattern(text: str) -> re.Pattern[str]:
+    return re.compile(re.escape(text).replace(r"\{hive\}", ".+").replace(r"\{slug\}", ".+"))
+
+
+ORDERS = tuple(_pattern(text) for text in (ORDER, ROLL, LEAVE))
+DRAINED = _pattern(LEAVE)
 
 
 def is_order(item: "Item") -> bool:
     return item.sender == SENDER and any(pattern.fullmatch(item.text) for pattern in ORDERS)
+
+
+def is_drain_order(item: "Item") -> bool:
+    return item.sender == SENDER and DRAINED.fullmatch(item.text) is not None
