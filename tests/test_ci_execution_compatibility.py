@@ -283,7 +283,7 @@ def test_a_call_of_a_native_recipe_is_listed_without_a_composite() -> None:
     ],
 )
 def test_no_job_is_left_out_and_an_unknown_runner_is_a_problem(
-    job: dict[str, Any], kind: str, problems: tuple[str, ...]
+    job: dict[str, Any], kind: compatibility.Kind, problems: tuple[str, ...]
 ) -> None:
     assert grade(job) == compatibility.Requirement("a.yml/build", kind, problems=problems)
 
