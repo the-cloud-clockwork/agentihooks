@@ -72,7 +72,6 @@ class Runtime:
         return True
 
 
-
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     import fakeredis
