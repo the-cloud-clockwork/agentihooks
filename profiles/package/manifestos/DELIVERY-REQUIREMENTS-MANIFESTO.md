@@ -47,7 +47,7 @@ release source.
 
 | Tier | Runs on | Holds | Runs |
 |---|---|---|---|
-| Integration (on the pull request where the integration branch takes only pull requests) | The local prepush check before the push, the rest on the integration push | The next step of its author, who fixes a red forward; the merge where a pull request is the only way in | The minimum: lint, format, size, the type gate, the tests the change touches |
+| Integration (on the pull request where the integration branch takes only pull requests) | The local prepush check before the push, the rest on the integration push | Nothing: its author fixes a red forward at once; the merge where a pull request is the only way in | The minimum: lint, format, size, the type gate, the tests the change touches |
 | Queue, where one exists | The merge queue's merge group (the combined head), once per group; a lost worker retries once, a failed test never | The merge | The same minimum on the combined head, nothing else |
 | Promotion | The newest integration head; a running run finishes and the newest head replaces only the pending run; whatever already passed for the same tree is skipped | The release branch only | The full unit suite on every Python version, the test count floor, static analysis, changed-line and whole-module ratchets, images and their smoke, cluster install, service and load smokes, delivery checks, durations and baseline refresh, time budget reports; on green, the promotion app merges the head into the release branch through a PR, tags a version and publishes release artifacts |
 
