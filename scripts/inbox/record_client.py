@@ -17,6 +17,7 @@ from typing import Any
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import LockError, LockNotOwnedError, NoPermissionError, RedisError, ResponseError, WatchError
+from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
@@ -34,10 +35,11 @@ HELD_PAUSE_S = 0.25
 LOCK_PAUSE_S = 0.1
 WAIT_S = 1.0
 SLICE = 400
-SERVER = frozenset(
-    "connection_pool close get_connection_kwargs set_retry config_get acl_setuser acl_deluser acl_save acl_whoami "
-    "acl_getuser".split()
-)
+SERVER = frozenset("connection_pool close get_connection_kwargs set_retry".split())
+GONE_S = 60.0
+NO_SERVER: dict[str, Any] = {
+    "acl_setuser": True, "acl_deluser": None, "acl_save": None, "acl_whoami": "", "acl_getuser": None, "config_get": {},
+}  # fmt: skip
 
 
 def side_of(gate: bytes | None) -> str:
@@ -57,11 +59,14 @@ def open_records() -> Answering:
 
 
 class StoreClient:
+    needs_redis = False
+
     def __init__(self, redis: Any, records: Callable[[], BucketRecords], held_s: float | None = None) -> None:
         self.base = redis
         self._held_s = held_s
         self._records = records
         self._side, self._read_at = "", Moment()
+        self._gone_at = Moment()
 
     @cached_property
     def store(self) -> Stores:
@@ -91,11 +96,34 @@ class StoreClient:
             time.sleep(HELD_PAUSE_S)
         return side == ON_RECORDS
 
+    def answers(self) -> bool | None:
+        """Whether NATS answers for the keys now, whatever was read before; None while Redis holds them."""
+        return True if side_of(self.store.records.get(GATE).value) == ON_RECORDS else None
+
+    def _on_the_server(self, name: str) -> Callable[..., Any]:
+        """A command on Redis itself while the keys are in NATS. A Redis that is gone has no users and no settings, and
+        is asked again after GONE_S. One that answers with a refusal, a wrong login, loading or full, is not gone."""
+
+        def command(*args: Any, **kwargs: Any) -> Any:
+            if self._gone_at.within(GONE_S):
+                return NO_SERVER[name]
+            try:
+                return getattr(self.base, name)(*args, **kwargs)
+            except (RedisConnectionError, RedisTimeout) as error:
+                if type(error) not in (RedisConnectionError, RedisTimeout) or getattr(error, "status_code", None):
+                    raise
+                self._gone_at = Moment.now()
+                return NO_SERVER[name]
+
+        return command
+
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
         if name in SERVER or not self.on_records():
             return getattr(self.base, name)
+        if name in NO_SERVER:
+            return getattr(self.base, name) if self.needs_redis else self._on_the_server(name)
         if name not in record_commands.COMMANDS:
             raise NotImplementedError(f"the swarm's keys are in NATS, where {name} has no answer")
 

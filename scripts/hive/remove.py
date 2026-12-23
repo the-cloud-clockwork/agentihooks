@@ -391,7 +391,8 @@ def revoke(
         done, found = nats_grant.retire(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
     except auth.NoMember:
         return [gone]
-    return [*done, f"revoked member {hive} and its Redis user" if found else gone]
+    left = auth.user_left(redis, hive) or " and its Redis user"
+    return [*done, f"revoked member {hive}{left}" if found else gone]
 
 
 def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:

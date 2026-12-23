@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from scripts.swarm_ledger import ledger_ca, ledger_link
 LOCK_FILE = "hive.lock"
 RETIRES = ("revoke", "end-logins", "push-accounts", "remove", "drain", "holders", "prune-credentials", "settle-stores")
 START_PAUSE_CAP_S = 10.0
+LEFT_USERS_S = 60.0
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -186,6 +188,7 @@ def _scope(args: argparse.Namespace) -> str:
     from scripts.hive import member_swarms
 
     bao, path = _signer_record()
+    _sign_for_records()
     return member_swarms.backfill(redis_client(), bao, path, args.swarm, target=member_swarms.sync_target(os.environ))
 
 
@@ -288,7 +291,7 @@ def _retire(args: argparse.Namespace) -> str:
         member = _ending(redis, args.id)
         unlisted = _unlist(member)
         bus, _ = nats_grant.retire(redis, _signer(), member, lambda: _revoke_member(redis, member))
-        return "\n".join([*unlisted, *bus, f"revoked {member}"])
+        return "\n".join([*unlisted, *bus, f"revoked {member}{auth.user_left(redis, member)}"])
     if args.command == "end-logins":
         from scripts.hive import nats_grant
 
@@ -338,6 +341,7 @@ def _nats_trust(args: argparse.Namespace) -> str:
         )
     users, retired = nats_trust.load_users(args.users), nats_trust.load_retired(args.users)
     layout = nats_trust.load_layout(args.users)
+    _sign_for_records()
     values, lines = nats_trust.bootstrap(bao, redis_client(), users, args.url, retired, layout)
     Path(args.values).write_text(yaml.safe_dump(values, sort_keys=False))
     return "\n".join([*lines, f"wrote the public operator trust to {args.values}"])
@@ -406,6 +410,7 @@ def _serve(args: argparse.Namespace) -> int:
     if bool(args.tls_cert) != bool(args.tls_key):
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
+    _sign_for_records()
     redis = _reached_redis()
     signer = _signer()
     _open_hive_buckets(signer)
@@ -423,9 +428,16 @@ def _serve(args: argparse.Namespace) -> int:
     )
     scheme = "https" if tls else "http"
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
+    _end_left_users(redis)
     _sweep_logins()
     httpd.serve_forever()
     return 0
+
+
+def _end_left_users(redis: "Redis") -> None:
+    from scripts.scheduler import process_interval
+
+    process_interval.Interval(partial(auth.end_left, redis), every=LEFT_USERS_S).start()
 
 
 def _sweep_logins() -> None:
@@ -439,6 +451,14 @@ def _sweep_logins() -> None:
 
     sweeps = record_sweep.Sweeps(record_sweep.login_sweepers)
     process_interval.Interval(sweeps.run, every=record_sweep.EVERY_S).start()
+
+
+def _sign_for_records() -> None:
+    """Sign a command that holds the hub signer its own bus user before it opens the store, whose keys may be in NATS."""
+    from scripts.hive import nats_grant
+
+    if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" and (signer := _signer()) is not None:
+        os.environ.update(nats_grant.hive_join_env(signer))
 
 
 def _open_hive_buckets(signer: "Signer | None") -> None:

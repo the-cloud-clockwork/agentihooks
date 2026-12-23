@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from hooks.context import enforcement, profile_chain
+from scripts.hive import nats_grant, nats_layout, nats_trust
 from scripts.swarm import capacity, fresh_proof, quota_refresh
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -71,3 +72,20 @@ def test_the_quota_answer_check_fails_without_the_hive_reading_or_the_newer_tabl
     for broken in (answer_first, table_first):
         with patch.object(quota_refresh, "fresher", side_effect=broken):
             assert not check()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account() -> None:
+    sign = nats_trust.service_creds
+
+    def in_the_swarm_account(swarm: Any, entry: dict[str, Any], accounts: Any) -> str:
+        return sign(swarm, entry)
+
+    check = fresh_proof.CHECKS["nats-member-accounts"]
+    assert check()
+    with patch.object(nats_grant.nats_layout, "members", return_value=None):
+        assert not check()
+    with patch.object(nats_trust, "service_creds", side_effect=in_the_swarm_account):
+        assert not check()
+    with patch.object(nats_layout, "parse", return_value=()):
+        assert not check()

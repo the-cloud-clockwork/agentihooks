@@ -341,7 +341,10 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
 
     active = dict(os.environ if environ is None else environ)
     if backend(active) != "bus" and not (
-        active.get("REDIS_URL") or active.get("AGENTIHOOKS_HIVE_REDIS_URL") or active.get("AGENTIHOOKS_SWARM_REDIS_URL")
+        active.get("REDIS_URL")
+        or active.get("AGENTIHOOKS_HIVE_REDIS_URL")
+        or active.get("AGENTIHOOKS_SWARM_REDIS_URL")
+        or active.get("AGENTIHOOKS_SWARM_STORE") == "records"
     ):
         return False
     try:
