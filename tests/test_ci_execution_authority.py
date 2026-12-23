@@ -196,10 +196,6 @@ def test_the_secret_catalogue_names_the_public_job_secrets_and_existing_apps() -
             "CF_ACCESS_CLIENT_ID",
             "CF_ACCESS_CLIENT_SECRET",
             "CHANGELOG_LITELLM_KEY",
-            "CI_LAB_FLAKES_ACCESS_KEY",
-            "CI_LAB_FLAKES_BUCKET",
-            "CI_LAB_FLAKES_ENDPOINT",
-            "CI_LAB_FLAKES_SECRET_KEY",
             "DOCS_SANITY_KEYWORDS",
             "SONAR_HOST_URL",
             "SONAR_READ_TOKEN",
@@ -212,6 +208,22 @@ def test_the_secret_catalogue_names_the_public_job_secrets_and_existing_apps() -
         "TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY",
         "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY",
     }
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.parametrize("setting", ["ACCESS_KEY", "BUCKET", "ENDPOINT", "SECRET_KEY"])
+def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> None:
+    secret = f"CI_LAB_FLAKES_{setting}"
+    job = {
+        "runs-on": "anton-oss-light",
+        "permissions": {"contents": "read"},
+        "steps": [{"run": "make", "env": {"KEY": "${{ secrets." + secret + " }}"}}],
+    }
+    assert report.coverage_problems(report.inventory({"tests.yml": {"jobs": {"flake-budget": job}}})) == [
+        f"tests.yml/flake-budget: {secret} is outside the named secret catalogue"
+    ]
+    with pytest.raises(ValueError, match=secret):
+        authority.Authority("read", frozenset({secret}))
 
 
 @pytest.mark.feature("protected-execution-named-secrets")
