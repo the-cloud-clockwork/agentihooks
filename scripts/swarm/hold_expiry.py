@@ -41,9 +41,7 @@ class HoldSpec:
     read: str
 
 
-HOLDS: dict[str, HoldSpec] = {
-    "lab_behind": HoldSpec("lab_behind", "median_hours_open", DOWN, GITHUB),
-}
+HOLDS: dict[str, HoldSpec] = {}
 Measure = Callable[[str, int, int], float | None]
 
 

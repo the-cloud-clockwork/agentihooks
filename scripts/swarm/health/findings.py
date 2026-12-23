@@ -104,7 +104,7 @@ def limits(environ=None):
 
 
 def ci_behind_minutes(environ: Mapping[str, str] | None = None) -> int:
-    """Whole minutes the lab may run behind on pull request grading before eng claims wait, from its environment
+    """Whole minutes the lab may run behind on pull request grading before the Doctor reports it, from its environment
     variable when that holds a positive whole number."""
     raw = (os.environ if environ is None else environ).get(ENV["ci_behind_minutes"])
     return int(raw) if raw and raw.isdigit() and int(raw) > 0 else CI_BEHIND_MINUTES

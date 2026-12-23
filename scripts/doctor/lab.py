@@ -1,5 +1,5 @@
 """Lab health for the Doctor: an unreachable lab, mismatches on an authoritative gate, a predicted pull request
-grading wait above the claim hold limit and a verdict cache hit ratio under its floor."""
+grading wait above its limit and a verdict cache hit ratio under its floor."""
 
 import re
 from collections.abc import Mapping, Sequence
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ci_lab import delivery, shadow, shadow_report
-from scripts.swarm import claim_hold, lab_capacity, release_wait
+from scripts.swarm import lab_capacity, release_wait
 from scripts.swarm.health.findings import CI_BEHIND_MINUTES, MINUTE_MS, Finding, ci_behind_minutes
 
 HIT_FLOOR_ENV = "AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR"
@@ -52,14 +52,14 @@ def _unreachable(slug: str, block: dict[str, Any], now_ms: int) -> Finding:
 
 def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[Finding]:
     """The fresh reading's pull request grading wait as a finding when it runs past the limit."""
-    minutes = claim_hold.lab_minutes(block, now_ms)
+    minutes = lab_capacity.behind(block, now_ms)
     if minutes <= limit:
         return []
     return [
         Finding(
             BEHIND,
             slug,
-            claim_hold.LAB_BEHIND.format(minutes=minutes),
+            lab_capacity.BEHIND.format(minutes=minutes),
             (f"pull request grading predicted wait {minutes} minutes", f"capacity read at {block['at']}"),
             f"a predicted pull request grading wait above {limit} minutes",
             minutes,
@@ -69,7 +69,7 @@ def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[F
 
 def _hit_ratios(block: dict[str, Any], now_ms: int, floor: float) -> list[Finding]:
     """One finding per class of a fresh reading whose verdict cache answers under the floor."""
-    if now_ms - block["at"] > claim_hold.LAB_FRESH_MS:
+    if now_ms - block["at"] > lab_capacity.FRESH_MS:
         return []
     found: list[Finding] = []
     for name, entry in sorted(block["capacity"]["classes"].items()):
