@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_week.py:scripts.swarm.delivery_week.x__pushes_in:3084c253fd8f0795479bdef67a34d5c9f9c1eef1f4051e19f4335249e344432f": {
+    "reader": "standards_reader",
+    "reason": "the next() default is read only by the immediately following if not period check, which raises before period is used again; empty string and None are both falsy, so the raise fires identically and the default's value is never otherwise observed."
+  }
+}

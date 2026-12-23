@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/change_class.py:scripts.swarm.change_class.x_ordered:47832f5df301fac33dfc1b6733be0571deb2b4a6e0f32d1e69368994accbc402": {
+    "reader": "standards_reader",
+    "reason": "the or fallback only replaces a falsy phase, None or empty string; DOC_PHASES is the non-empty prefix p-doc-, which neither empty string nor the fallback literal starts with, so ordered returns the same verdict for every falsy phase regardless of the fallback chosen."
+  }
+}

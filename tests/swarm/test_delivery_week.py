@@ -58,6 +58,7 @@ def test_the_median_counts_runs_per_pull_request_not_the_window_ratio() -> None:
     report = delivery_week.compute(pulls, runs, WEEK)
     assert (report["merged"], report["median_runs_per_merge"], report["median_hours_open"]) == (3, 1, 2.0)
     assert report["complete"] is True
+    assert report["until"] == "2026-12-14"
     assert "distinct Tests pull_request run ids" in report["convention"]
 
 
@@ -337,3 +338,141 @@ def test_render_names_the_three_numbers_and_completeness() -> None:
     line = delivery_week.render(delivery_week.compute([pull(1)], [run(1, "s1")], WEEK))
     assert "1 merged pull requests" in line and "median 2.0 hours open" in line and "median 1 Tests runs" in line
     assert line.endswith("complete")
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_adds_note_reads_the_exact_compare_api_call_and_requires_more_than_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], str, Any]] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        calls.append((args, repo_dir, runner))
+        return "0" if "zero" in args[1] else "1"
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    runner = object()
+    assert delivery_week._adds_note("repo-dir", runner, {"before": "b1", "after": "zero1"}) is False
+    assert delivery_week._adds_note("repo-dir", runner, {"before": "b2", "after": "one2"}) is True
+    assert calls[0] == (
+        ["api", "repos/{owner}/{repo}/compare/b1...zero1", "--jq", delivery_week.NEW_NOTES],
+        "repo-dir",
+        runner,
+    )
+    assert calls[1][1:] == ("repo-dir", runner)
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_pushes_in_reads_the_exact_activity_api_call_and_filters_by_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], str, Any]] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        calls.append((args, repo_dir, runner))
+        return "\n".join(json.dumps(landing(n)) for n in (1,))
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return datetime(2026, 12, 20, tzinfo=UTC)
+
+    monkeypatch.setattr(delivery_week, "datetime", Clock)
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    runner = object()
+    since = datetime(2026, 12, 7, tzinfo=UTC)
+    until = datetime(2026, 12, 14, tzinfo=UTC)
+    found = delivery_week._pushes_in("repo-dir", since, until, runner)
+    path = "repos/{owner}/{repo}/activity?ref=refs/heads/dev&time_period=month&per_page=100"
+    assert calls == [(["api", path, "--paginate", "--jq", delivery_week.PUSHES], "repo-dir", runner)]
+    assert found == [landing(1)]
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_the_push_period_widens_only_past_its_exact_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return datetime(2026, 12, 21, tzinfo=UTC)
+
+    monkeypatch.setattr(delivery_week, "datetime", Clock)
+    calls: list[str] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        calls.append(args[1])
+        return ""
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    since = datetime(2026, 11, 21, tzinfo=UTC)
+    delivery_week._pushes_in("repo-dir", since, Clock.now(), lambda *_: None)
+    assert "time_period=quarter" in calls[0]
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_push_window_older_than_a_year_names_dev_and_github_exactly(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return datetime(2026, 12, 21, tzinfo=UTC)
+
+    monkeypatch.setattr(delivery_week, "datetime", Clock)
+    since = datetime(2025, 1, 1, tzinfo=UTC)
+    with pytest.raises(SwarmError) as excinfo:
+        delivery_week._pushes_in("repo-dir", since, Clock.now(), lambda *_: None)
+    assert str(excinfo.value) == "GitHub keeps no push of dev from more than a year ago"
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_collect_passes_its_own_repo_dir_and_runner_into_the_landing_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = object()
+    calls: list[tuple[str, Any]] = []
+
+    def answer(args: list[str], repo_dir: str, run: Any) -> str:
+        calls.append((repo_dir, run))
+        return answers([], [], (landing(1),))(args, repo_dir, run)
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    report = delivery_week.collect("repo-dir-xyz", WEEK, runner, now=datetime(2026, 12, 15, tzinfo=UTC))
+    assert report["repo"] == "o/r"
+    assert calls
+    assert all(repo_dir == "repo-dir-xyz" and run is runner for repo_dir, run in calls)
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_known_skips_an_earlier_report_that_never_settled() -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    delivery_week.save(
+        redis, {"week": "2026-11-30", "complete": False, "landings": None, "landing_weeks": {"2026-11-30": 5}}
+    )
+    delivery_week.save(
+        redis, {"week": "2026-11-23", "complete": True, "landings": 2, "landing_weeks": {"2026-11-23": 2}}
+    )
+    assert delivery_week._known(redis, WEEK) == {"2026-11-23": 2}
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    captured: dict[str, Any] = {}
+
+    def fake_collect(repo_dir: str, week: datetime, run: Any, now: datetime, known: dict[str, int]) -> dict[str, Any]:
+        captured.update(repo_dir=repo_dir, run=run, now=now)
+        return {"week": "2026-12-07", "merged": 0, "landings": 0, "complete": True, "landing_weeks": {}}
+
+    monkeypatch.setattr(delivery_week, "collect", fake_collect)
+    runner = object()
+    now = datetime(2026, 12, 16, 12, tzinfo=UTC)
+    delivery_week.finalize(redis, "repo-dir-xyz", now, runner)
+    assert captured == {"repo_dir": "repo-dir-xyz", "run": runner, "now": now}
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_render_names_no_weeks_counted_when_none_landed() -> None:
+    line = delivery_week.render(delivery_week.compute([], [], WEEK))
+    assert "last weeks: none counted;" in line
