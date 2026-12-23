@@ -43,11 +43,15 @@ def _texts(redis: Any) -> list[str]:
     return [item.text for item in InboxStore(redis).inbox(SEAT)]
 
 
-def _claim_undelivered(on: Scheduler, now: float, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Claim the due rows of the document while the inbox is down, as a runner that dies before its delivery does."""
+def _claim_undelivered(on: Scheduler, now: float, monkeypatch: pytest.MonkeyPatch, reached: str = "") -> None:
+    """Claim the due rows of the document while every inbox but the reached one is down, as a runner that dies before
+    its delivery ends does."""
+    deliver = InboxSlot.deliver
 
     def down(slot: InboxSlot, event: dict[str, Any], delivery_id: str, state: Any) -> None:
-        raise OSError("inbox down")
+        if slot.address != reached:
+            raise OSError("inbox down")
+        deliver(slot, event, delivery_id, state)
 
     with monkeypatch.context() as patched:
         patched.setattr(InboxSlot, "deliver", down)
@@ -159,6 +163,27 @@ def test_a_pending_seat_cron_moved_onto_its_copy_is_delivered_once(monkeypatch: 
     seat_crons.fire(store, SLUG, due + 600)
 
     assert _texts(redis) == ["doc check", "doc check"]
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_partly_delivered_seat_cron_moved_onto_its_pending_copy_doubles_no_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis, store, host = _world()
+    swarm = seat_crons.document(store, SLUG)
+    seats = (SEAT, "master-2@sw")
+    for on in (swarm, host):
+        made = commands.add_cron(on, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
+        on.get(made["id"]).timeout.connect(InboxSlot(seats[1]))
+        _claim_undelivered(on, made["due"], monkeypatch, reached=SEAT if on is host else "")
+        due = made["due"]
+
+    seat_crons.serve(host, now=due)
+    host.run_due(now=due)
+    seat_crons.fire(store, SLUG, due + 1)
+
+    assert [[item.text for item in InboxStore(redis).inbox(seat)] for seat in seats] == [["doc check"], ["doc check"]]
+    assert [view["state"] for view in commands.entries(swarm, "cron")] == ["active"]
 
 
 @pytest.mark.feature("seat-crons-swarm-document")
