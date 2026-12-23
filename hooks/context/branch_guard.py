@@ -15,28 +15,18 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from hooks._redis import get_redis, redis_key
+from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.hook_manager import BlockAction
 
-_BRANCH_SIGNAL_TYPE = "branch_create_signal"
-_PR_SIGNAL_TYPE = "pr_create_signal"
 _BRANCH_SIGNAL_TTL = 300
 _PR_SIGNAL_TTL = 14400
 _PR_SIGNAL_MAX_COUNT = 3
 
 
-def _branch_signal_key(session_id: str) -> str:
-    return redis_key(_BRANCH_SIGNAL_TYPE, session_id)
-
-
 def _branch_signal_flag(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "prod_bypass" / f"{session_id}.branch"
-
-
-def _pr_signal_key(session_id: str) -> str:
-    return redis_key(_PR_SIGNAL_TYPE, session_id)
 
 
 def _pr_signal_flag(session_id: str) -> Path:
@@ -44,12 +34,6 @@ def _pr_signal_flag(session_id: str) -> Path:
 
 
 def set_branch_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_branch_signal_key(session_id), _BRANCH_SIGNAL_TTL, "1")
-        except Exception as e:
-            log("branch_guard.set_branch_signal redis failed", {"error": str(e)})
     try:
         f = _branch_signal_flag(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -59,12 +43,6 @@ def set_branch_signal(session_id: str) -> None:
 
 
 def clear_branch_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_branch_signal_key(session_id))
-        except Exception:
-            pass
     try:
         _branch_signal_flag(session_id).unlink(missing_ok=True)
     except Exception:
@@ -81,23 +59,11 @@ def _has_branch_signal(session_id: str) -> bool:
         pass
     if not session_id:
         return False
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(_branch_signal_key(session_id)))
-        except Exception:
-            pass
-    return _branch_signal_flag(session_id).exists()
+    return state_file.live(_branch_signal_flag(session_id), _BRANCH_SIGNAL_TTL)
 
 
 def set_pr_signal(session_id: str) -> None:
     """Arm the PR signal; a re-signal resets the PR counter, as the limit message promises."""
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_pr_signal_key(session_id), _PR_SIGNAL_TTL, "1")
-        except Exception as e:
-            log("branch_guard.set_pr_signal redis failed", {"error": str(e)})
     try:
         f = _pr_signal_flag(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -108,12 +74,6 @@ def set_pr_signal(session_id: str) -> None:
 
 
 def clear_pr_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_pr_signal_key(session_id))
-        except Exception:
-            pass
     try:
         _pr_signal_flag(session_id).unlink(missing_ok=True)
     except Exception:
@@ -121,28 +81,15 @@ def clear_pr_signal(session_id: str) -> None:
     clear_pr_counter(session_id)
 
 
-def _pr_counter_key(session_id: str) -> str:
-    return redis_key("pr_create_count", session_id)
-
-
 def _pr_counter_flag(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "prod_bypass" / f"{session_id}.pr_count"
 
 
 def increment_pr_counter(session_id: str) -> int:
-    r = get_redis()
-    if r:
-        try:
-            count = int(r.incr(_pr_counter_key(session_id)))
-            r.expire(_pr_counter_key(session_id), _PR_SIGNAL_TTL)
-            return count
-        except Exception as e:
-            log("branch_guard.increment_pr_counter redis failed", {"error": str(e)})
     try:
         f = _pr_counter_flag(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
-        existing = int(f.read_text().strip()) if f.exists() else 0
-        count = existing + 1
+        count = _get_pr_counter(session_id) + 1
         f.write_text(str(count))
         return count
     except Exception as e:
@@ -151,27 +98,14 @@ def increment_pr_counter(session_id: str) -> int:
 
 
 def _get_pr_counter(session_id: str) -> int:
-    r = get_redis()
-    if r:
-        try:
-            v = r.get(_pr_counter_key(session_id))
-            return int(v) if v else 0
-        except Exception:
-            pass
     try:
         f = _pr_counter_flag(session_id)
-        return int(f.read_text().strip()) if f.exists() else 0
+        return int(f.read_text().strip()) if state_file.live(f, _PR_SIGNAL_TTL) else 0
     except Exception:
         return 0
 
 
 def clear_pr_counter(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_pr_counter_key(session_id))
-        except Exception:
-            pass
     try:
         _pr_counter_flag(session_id).unlink(missing_ok=True)
     except Exception:
@@ -181,13 +115,7 @@ def clear_pr_counter(session_id: str) -> None:
 def _has_pr_signal(session_id: str) -> bool:
     if not session_id:
         return False
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(_pr_signal_key(session_id)))
-        except Exception:
-            pass
-    return _pr_signal_flag(session_id).exists()
+    return state_file.live(_pr_signal_flag(session_id), _PR_SIGNAL_TTL)
 
 
 _PR_CREATE_PATTERN = re.compile(r"\bgh\b[^|&;\n]*?\bpr\s+create\b")

@@ -4,21 +4,16 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock, patch
+from typing import Any
 
 import pytest
 
 import hooks.context.serena_binding as serena_binding
 import hooks.hook_manager as hm
-from hooks._redis import redis_key
+from hooks import config
 from hooks.serena_router.binding import ROOT_ARG
 from hooks.targets import emitter
-
-if TYPE_CHECKING:
-    import fakeredis
 
 pytestmark = pytest.mark.unit
 
@@ -40,13 +35,10 @@ def repo(tmp_path: Path) -> dict[str, Path]:
     return {"primary": primary, "a": (tmp_path / "wt-a").resolve(), "b": (tmp_path / "wt-b").resolve()}
 
 
-@pytest.fixture
-def store() -> Iterator[fakeredis.FakeRedis]:
-    import fakeredis
-
-    client = fakeredis.FakeRedis(decode_responses=True)
-    with patch("hooks._redis.get_redis", return_value=client):
-        yield client
+def kept_roots() -> set[str]:
+    """The roots every agent activated, as the hook keeps them on disk."""
+    folder = config.AGENTIHOOKS_HOME / serena_binding.ROOT_FOLDER
+    return {path.read_text(encoding="utf-8") for path in folder.glob("*.root")}
 
 
 @pytest.fixture
@@ -77,9 +69,7 @@ def _activate(project: Path | str, agent_id: str = "") -> dict[str, str] | None:
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_a_sub_agent_activation_leaves_the_parent_root_unchanged(
-    store: fakeredis.FakeRedis, repo: dict[str, Path]
-) -> None:
+def test_a_sub_agent_activation_leaves_the_parent_root_unchanged(repo: dict[str, Path]) -> None:
     assert _activate(repo["a"]) is None
     assert _activate(repo["b"], agent_id="sub-1") is None
     assert serena_binding.rewrite(_payload("replace_content", {"relative_path": "f.txt"})) == {ROOT_ARG: str(repo["a"])}
@@ -87,16 +77,14 @@ def test_a_sub_agent_activation_leaves_the_parent_root_unchanged(
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_a_sub_agent_without_its_own_activation_carries_the_parent_root(
-    store: fakeredis.FakeRedis, repo: dict[str, Path]
-) -> None:
+def test_a_sub_agent_without_its_own_activation_carries_the_parent_root(repo: dict[str, Path]) -> None:
     _activate(repo["a"])
     _activate(repo["b"], agent_id="sibling")
     assert serena_binding.rewrite(_payload("find_symbol", {}, agent_id="sub-2")) == {ROOT_ARG: str(repo["a"])}
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_an_activated_subfolder_records_its_checkout_root(store: fakeredis.FakeRedis, repo: dict[str, Path]) -> None:
+def test_an_activated_subfolder_records_its_checkout_root(repo: dict[str, Path]) -> None:
     folder = repo["a"] / "pkg"
     folder.mkdir()
     _activate(folder)
@@ -104,9 +92,7 @@ def test_an_activated_subfolder_records_its_checkout_root(store: fakeredis.FakeR
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_an_activation_outside_a_checkout_keeps_the_previous_root(
-    store: fakeredis.FakeRedis, repo: dict[str, Path], tmp_path: Path
-) -> None:
+def test_an_activation_outside_a_checkout_keeps_the_previous_root(repo: dict[str, Path], tmp_path: Path) -> None:
     _activate(repo["a"])
     for project in ("relative/path", "", str(tmp_path / "missing"), str(tmp_path)):
         assert _activate(project) is None
@@ -114,9 +100,7 @@ def test_an_activation_outside_a_checkout_keeps_the_previous_root(
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_calls_carry_nothing_without_an_activation_or_outside_serena(
-    store: fakeredis.FakeRedis, repo: dict[str, Path]
-) -> None:
+def test_calls_carry_nothing_without_an_activation_or_outside_serena(repo: dict[str, Path]) -> None:
     assert serena_binding.rewrite(_payload("find_symbol", {})) is None
     _activate(repo["a"])
     assert serena_binding.rewrite({**_payload("find_symbol", {}), "tool_name": "Read"}) is None
@@ -125,45 +109,12 @@ def test_calls_carry_nothing_without_an_activation_or_outside_serena(
     unkeyed = {**_payload("activate_project", {"project": str(repo["b"])}), "session_id": ""}
     assert serena_binding.rewrite(unkeyed) is None
     assert serena_binding.rewrite({**unkeyed, "session_id": SESSION, "tool_name": "activate_project"}) is None
-    assert store.keys("*") == [redis_key("serena_root", SESSION)]
-
-
-@pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_roots_live_in_one_session_hash_that_expires(store: fakeredis.FakeRedis, repo: dict[str, Path]) -> None:
-    _activate(repo["a"])
-    _activate(repo["b"], agent_id="sub-3")
-    key = redis_key("serena_root", SESSION)
-    assert store.hgetall(key) == {"": str(repo["a"]), "sub-3": str(repo["b"])}
-    assert serena_binding.TTL_SECONDS == 7 * 24 * 3600
-    assert serena_binding.TTL_SECONDS - 5 <= store.ttl(key) <= serena_binding.TTL_SECONDS
-
-
-@pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_without_redis_the_root_kept_on_disk_is_carried(repo: dict[str, Path]) -> None:
-    with patch("hooks._redis.get_redis", return_value=None):
-        assert _activate(repo["a"]) is None
-        assert serena_binding.rewrite(_payload("find_symbol", {})) == {ROOT_ARG: str(repo["a"])}
-        assert serena_binding.rewrite({**_payload("find_symbol", {}), "session_id": "another-session"}) is None
-
-
-@pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
-def test_a_redis_error_carries_the_root_kept_on_disk(repo: dict[str, Path]) -> None:
-    from redis import RedisError
-
-    broken = MagicMock()
-    broken.hset.side_effect = RedisError("down")
-    broken.hgetall.side_effect = RedisError("down")
-    with patch("hooks._redis.get_redis", return_value=broken):
-        assert _activate(repo["a"]) is None
-        assert serena_binding.rewrite(_payload("find_symbol", {})) == {ROOT_ARG: str(repo["a"])}
-    broken.hset.assert_called_once_with(redis_key("serena_root", SESSION), "", str(repo["a"]))
-    broken.hgetall.assert_called_once_with(redis_key("serena_root", SESSION))
+    assert kept_roots() == {str(repo["a"])}
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-root-without-a-decision")
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"])
 def test_pre_tool_use_carries_each_agent_root_without_a_permission_decision(
-    store: fakeredis.FakeRedis,
     repo: dict[str, Path],
     forced_claude: None,
     capsys: pytest.CaptureFixture[str],
@@ -190,7 +141,6 @@ def test_pre_tool_use_carries_each_agent_root_without_a_permission_decision(
 
 @pytest.mark.feature("serena-hook-carries-each-agent-root-without-a-decision")
 def test_pre_tool_use_carries_no_root_in_auto_mode_or_on_other_targets(
-    store: fakeredis.FakeRedis,
     repo: dict[str, Path],
     forced_claude: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -203,13 +153,12 @@ def test_pre_tool_use_carries_no_root_in_auto_mode_or_on_other_targets(
     hm.on_pre_tool_use(_payload("find_symbol", {}, mode="default"))
     assert ROOT_ARG not in capsys.readouterr().out
     assert hm._input_rewrite(_payload("find_symbol", {}, mode="default"), "mcp__serena__find_symbol") is None
-    assert store.hgetall(redis_key("serena_root", SESSION)) == {"": str(repo["a"])}
+    assert kept_roots() == {str(repo["a"])}
 
 
 @pytest.mark.feature("serena-hook-carries-each-agent-root-without-a-decision")
 @pytest.mark.parametrize("decision", ["allow", "ask"])
 def test_a_condition_decision_carries_the_root_on_its_own_decision(
-    store: fakeredis.FakeRedis,
     repo: dict[str, Path],
     forced_claude: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -233,7 +182,6 @@ def test_a_condition_decision_carries_the_root_on_its_own_decision(
 
 @pytest.mark.feature("serena-hook-carries-each-agent-activated-root")
 def test_the_serena_off_switch_records_and_carries_nothing(
-    store: fakeredis.FakeRedis,
     repo: dict[str, Path],
     forced_claude: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -243,11 +191,10 @@ def test_the_serena_off_switch_records_and_carries_nothing(
     hm.on_pre_tool_use(_payload("activate_project", {"project": str(repo["a"])}))
     hm.on_pre_tool_use(_payload("find_symbol", {}))
     assert ROOT_ARG not in capsys.readouterr().out
-    assert store.hgetall(redis_key("serena_root", SESSION)) == {}
+    assert kept_roots() == set()
 
 
 def test_a_condition_allow_without_an_input_patch_emits_no_reason_or_input(
-    store: fakeredis.FakeRedis,
     forced_claude: None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

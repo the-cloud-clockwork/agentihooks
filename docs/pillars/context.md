@@ -247,7 +247,7 @@ Deduplication: memory is injected **once per tool per session** — the same too
 
 ### What it tracks
 
-On every `PostToolUse`, agentihooks records the **byte size of the tool output** against the tool name in a per-session Redis hash (with in-process fallback). By session end, you have a complete picture of what ate your context budget.
+On every `PostToolUse`, agentihooks records the **byte size of the tool output** against the tool name in a per-session file. By session end, you have a complete picture of what ate your context budget.
 
 At `Stop`, if context fill exceeds `CONTEXT_AUDIT_THRESHOLD_PCT` (default 70%), the audit report is emitted:
 

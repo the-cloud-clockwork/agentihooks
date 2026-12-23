@@ -81,16 +81,14 @@ class TestTokenMonitor:
         """fill_pct=50 (< 60) → (False, '')."""
         from hooks.observability.token_monitor import should_warn_context
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            result = should_warn_context(50.0, "sess-below")
+        result = should_warn_context(50.0, "sess-below")
         assert result == (False, "")
 
     def test_at_warn_threshold(self):
         """fill_pct=60 → (True, 'warning')."""
         from hooks.observability.token_monitor import should_warn_context
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            warn, level = should_warn_context(60.0, "sess-warn")
+        warn, level = should_warn_context(60.0, "sess-warn")
         assert warn is True
         assert level == "warning"
 
@@ -98,8 +96,7 @@ class TestTokenMonitor:
         """fill_pct=70 → (True, 'warning')."""
         from hooks.observability.token_monitor import should_warn_context
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            warn, level = should_warn_context(70.0, "sess-70")
+        warn, level = should_warn_context(70.0, "sess-70")
         assert warn is True
         assert level == "warning"
 
@@ -107,8 +104,7 @@ class TestTokenMonitor:
         """fill_pct=80 → (True, 'critical')."""
         from hooks.observability.token_monitor import should_warn_context
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            warn, level = should_warn_context(80.0, "sess-crit")
+        warn, level = should_warn_context(80.0, "sess-crit")
         assert warn is True
         assert level == "critical"
 
@@ -117,8 +113,7 @@ class TestTokenMonitor:
         from hooks.observability.token_monitor import update_context_metrics
 
         p = _payload(234000, 766000, model="sonnet-4.6")
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            result = update_context_metrics(p)
+        result = update_context_metrics(p)
         assert "ctx:" in result
         assert "%" in result
         assert "sonnet-4.6" in result
@@ -128,36 +123,22 @@ class TestTokenMonitor:
         from hooks.observability.token_monitor import update_context_metrics
 
         p = _payload(50_000, 950_000)
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            result = update_context_metrics(p)
+        result = update_context_metrics(p)
         assert "50K" in result
-
-    def test_no_redis_graceful_fallback(self):
-        """Redis unavailable → update_context_metrics still returns valid string."""
-        from hooks.observability.token_monitor import update_context_metrics
-
-        p = _payload(100_000, 900_000)
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            result = update_context_metrics(p)
-        assert isinstance(result, str)
-        assert len(result) > 0
-        assert "ctx:" in result
 
     def test_empty_payload_graceful(self):
         """Empty payload → returns placeholder string without raising."""
         from hooks.observability.token_monitor import update_context_metrics
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            result = update_context_metrics({})
+        result = update_context_metrics({})
         assert isinstance(result, str)
         assert len(result) > 0
 
     def test_should_warn_no_session_id(self):
-        """Empty session_id with Redis unavailable → still warns."""
+        """Empty session_id → still warns."""
         from hooks.observability.token_monitor import should_warn_context
 
-        with patch("hooks.observability.token_monitor.get_redis", return_value=None):
-            warn, level = should_warn_context(65.0, "")
+        warn, level = should_warn_context(65.0, "")
         assert warn is True
         assert level == "warning"
 
@@ -180,7 +161,6 @@ def test_native_statusline_writes_its_fill_into_the_seen_record_without_otel(
     }
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     with (
-        patch("hooks.observability.token_monitor.get_redis", return_value=None),
         patch("hooks.observability.otel.record_gauge") as gauge,
         patch("hooks.observability.otel.flush") as flush,
     ):
@@ -290,7 +270,6 @@ def test_lifecycle_reads_the_current_session_rollout(monkeypatch, tmp_path, wind
         + "\n"
     )
     with (
-        patch("hooks.observability.token_monitor.get_redis", return_value=None),
         patch("hooks.observability.otel.record_gauge") as gauge,
     ):
         record_lifecycle_context({"session_id": "current-session", "hook_event_name": "PostToolUse"})

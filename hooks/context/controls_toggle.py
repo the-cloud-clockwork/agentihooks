@@ -24,18 +24,11 @@ from __future__ import annotations
 import os
 import re
 
-from hooks._redis import get_redis, redis_key
 from hooks.common import log
-
-CONTROLS_TYPE = "controls_disabled"
 from hooks.config import AGENTIHOOKS_HOME
 
 _FLAG_DIR = AGENTIHOOKS_HOME / "controls_flags"
 _GLOBAL_FLAG = _FLAG_DIR / "active.flag"
-
-
-def _global_key() -> str:
-    return redis_key(CONTROLS_TYPE, "_global")
 
 
 _RE_DISABLE = re.compile(
@@ -59,12 +52,6 @@ def contains_enable_signal(text: str) -> bool:
 def set_controls_disabled(session_id: str) -> None:
     """Activate bypass mode globally; record session_id as owner."""
     owner = session_id or "unknown"
-    r = get_redis()
-    if r:
-        try:
-            r.set(_global_key(), owner)
-        except Exception as e:
-            log("controls_toggle.set redis failed", {"error": str(e)})
     try:
         _FLAG_DIR.mkdir(parents=True, exist_ok=True)
         _GLOBAL_FLAG.write_text(owner)
@@ -73,14 +60,6 @@ def set_controls_disabled(session_id: str) -> None:
 
 
 def _read_owner() -> str | None:
-    r = get_redis()
-    if r:
-        try:
-            v = r.get(_global_key())
-            if v:
-                return v.decode() if isinstance(v, bytes) else str(v)
-        except Exception:
-            pass
     try:
         if _GLOBAL_FLAG.exists():
             return _GLOBAL_FLAG.read_text().strip()
@@ -99,12 +78,6 @@ def clear_controls_disabled(session_id: str | None = None, force: bool = False) 
     owner = _read_owner()
     if not force and session_id and owner and owner != session_id:
         return
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_global_key())
-        except Exception:
-            pass
     try:
         _GLOBAL_FLAG.unlink(missing_ok=True)
     except Exception:
@@ -118,9 +91,8 @@ def is_controls_disabled(session_id: str | None = None) -> bool:
     but is intentionally ignored: bypass is now a global flag.
 
     Test escape hatch: set ``AGENTIHOOKS_DISABLE_BYPASS_LOOKUP=1`` to force
-    this check to return False regardless of redis/file state. Used by tests
-    that share a redis instance with an operator session that may have an
-    active bypass.
+    this check to return False regardless of the flag file. Used by tests
+    that share a home with an operator session that may have an active bypass.
     """
     del session_id
     if os.getenv("AGENTIHOOKS_DISABLE_BYPASS_LOOKUP") == "1":

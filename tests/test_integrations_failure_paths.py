@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -17,19 +16,6 @@ lambda_invoke = importlib.import_module("hooks.integrations.lambda_invoke")
 pytestmark = pytest.mark.unit
 
 POSTGRES_ENV = ("POSTGRES_HOST", "POSTGRES_NAME", "POSTGRES_USERNAME", "POSTGRES_PASSWORD")
-
-
-class _Failing:
-    """Object whose every attribute call raises."""
-
-    def __getattr__(self, name: str) -> Any:
-        """Return a callable that raises RuntimeError."""
-
-        def fail(*args: Any, **kwargs: Any) -> Any:
-            """Raise RuntimeError."""
-            raise RuntimeError(name)
-
-        return fail
 
 
 class _BrokenConnection:
@@ -136,15 +122,14 @@ def test_postgres_failures_never_raise() -> None:
     assert postgres.PostgresClient._instance is None
 
 
-def test_session_state_falls_back_to_file_when_redis_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Redis errors fall back to the session map file, and deleting an absent session succeeds."""
+def test_session_state_keeps_and_deletes_a_session_in_its_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stored session is read back, and deleting an absent one succeeds."""
     monkeypatch.setattr(session_state, "SESSION_MAP_FILE", tmp_path / "conversation_map.json")
-    with patch("hooks._redis.get_redis", return_value=_Failing()):
-        assert session_state.enrich_session("s1", {"k": "v"}) is True
-        assert session_state.get_session("s1") == {"k": "v"}
-        assert session_state.delete_session("s1") is True
-    with patch("hooks._redis.get_redis", return_value=None):
-        assert session_state.delete_session("absent") is True
+    assert session_state.enrich_session("s1", {"k": "v"}) is True
+    assert session_state.get_session("s1") == {"k": "v"}
+    assert session_state.delete_session("s1") is True
+    assert session_state.get_session("s1") is None
+    assert session_state.delete_session("absent") is True
 
 
 def test_storage_directory_upload_keys_under_base_prefix(tmp_path: Path) -> None:

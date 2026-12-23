@@ -5,10 +5,7 @@ instructions telling Claude to launch error-researcher agents for web
 search before retrying. A hard block (BlockAction) activates at
 RETRY_BREAKER_HARD_MAX.
 
-State tracked per session via Redis and in a file, which alone holds it on a host with no Redis.
-
-Redis keys:
-    agenticore:retry_breaker:{session_id} — Hash of op_key → JSON state
+State is kept per session in a file, one entry per operation.
 
 Public API:
     on_post_tool_result(payload)   — called from on_post_tool_use
@@ -16,12 +13,10 @@ Public API:
     clear_session_state(session_id) — called from on_session_end
 """
 
-import json
 import re
 from typing import Any
 
 from hooks import state_file
-from hooks._redis import get_redis, redis_key
 from hooks.common import log
 
 KEPT = "retry_breaker"
@@ -124,10 +119,6 @@ def _compute_error_key(error_text: str) -> str:
     return normalized[:80]
 
 
-def _redis_hash_key(session_id: str) -> str:
-    return redis_key("retry_breaker", session_id)
-
-
 def _default_state() -> dict:
     return {"count": 0, "last_error_key": "", "last_error_text": "", "last_input": ""}
 
@@ -135,43 +126,17 @@ def _default_state() -> dict:
 def _get_state(session_id: str, op_key: str) -> dict[str, Any]:
     from hooks.config import RETRY_BREAKER_TTL
 
-    r = get_redis()
-    if r is not None:
-        try:
-            raw = r.hget(_redis_hash_key(session_id), op_key)
-            if raw:
-                return json.loads(raw)
-        except Exception as e:
-            log("retry_breaker: Redis read error", {"error": str(e)})
-
     return state_file.read(KEPT, session_id, RETRY_BREAKER_TTL).get(op_key) or _default_state()
 
 
 def _set_state(session_id: str, op_key: str, state: dict[str, Any]) -> None:
-    """Store breaker state in Redis and always in the file, so a Redis drop mid-session keeps it consistent."""
     from hooks.config import RETRY_BREAKER_TTL
-
-    r = get_redis()
-    if r is not None:
-        try:
-            hk = _redis_hash_key(session_id)
-            r.hset(hk, op_key, json.dumps(state, separators=(",", ":")))
-            r.expire(hk, RETRY_BREAKER_TTL)
-        except Exception as e:
-            log("retry_breaker: Redis write error", {"error": str(e)})
 
     state_file.update(KEPT, session_id, RETRY_BREAKER_TTL, lambda kept: kept.update({op_key: state}))
 
 
 def _reset_state(session_id: str, op_key: str) -> None:
     from hooks.config import RETRY_BREAKER_TTL
-
-    r = get_redis()
-    if r is not None:
-        try:
-            r.hdel(_redis_hash_key(session_id), op_key)
-        except Exception:
-            pass
 
     def forget(kept: dict[str, Any]) -> None:
         kept.pop(op_key, None)
@@ -335,11 +300,4 @@ def check_hard_block(payload: dict) -> None:
 
 def clear_session_state(session_id: str) -> None:
     """Delete all breaker state for a session. Called from on_session_end."""
-    r = get_redis()
-    if r is not None:
-        try:
-            r.delete(_redis_hash_key(session_id))
-        except Exception as e:
-            log("retry_breaker: Redis delete error", {"error": str(e)})
-
     state_file.drop(KEPT, session_id)

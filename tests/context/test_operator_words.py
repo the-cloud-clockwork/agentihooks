@@ -24,7 +24,6 @@ def signal_state(tmp_path, monkeypatch):
 
     for module in (branch_guard, prod_lockdown):
         monkeypatch.setattr(module, "AGENTIHOOKS_HOME", tmp_path)
-        monkeypatch.setattr(module, "get_redis", lambda: None)
 
 
 def test_a_typed_prompt_is_found_by_a_quote_in_any_case_and_spacing():

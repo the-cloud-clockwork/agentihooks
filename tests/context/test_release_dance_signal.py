@@ -18,7 +18,6 @@ def gh(argv, base="dev", queue=None):
 @pytest.fixture
 def session(tmp_path, monkeypatch):
     for module in (branch_guard, prod_lockdown):
-        monkeypatch.setattr(module, "get_redis", lambda: None)
         monkeypatch.setattr(module, "AGENTIHOOKS_HOME", tmp_path)
     import subprocess
 

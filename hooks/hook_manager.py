@@ -2702,6 +2702,9 @@ def on_pre_compact(payload: dict) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
+    from hooks.context.file_read_cache import clear_session_cache
+
+    clear_session_cache(session_id)
     try:
         from hooks.context.swarm_refocus import mark_compacted
 

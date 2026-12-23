@@ -33,8 +33,8 @@ out.write(json.dumps(results))
 
 
 @pytest.fixture(autouse=True)
-def _disable_redis():
-    with patch("hooks.context.claude_md_sanity.get_redis", return_value=None):
+def _limits_in_the_test_folder(tmp_path):
+    with patch("hooks.context.claude_md_sanity._LIMIT_DIR", tmp_path):
         yield
 
 
@@ -123,10 +123,7 @@ class TestClaudeMdSanity:
     def test_message_signal_raises_session_limit(self, tmp_path):
         from hooks.context import claude_md_sanity
 
-        with (
-            patch.object(claude_md_sanity, "_LIMIT_DIR", tmp_path),
-            patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200),
-        ):
+        with patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200):
             requested = claude_md_sanity.parse_max_lines_signal(
                 "Update the project claude-md-max-lines=600 and continue"
             )
@@ -147,20 +144,14 @@ class TestClaudeMdSanity:
     def test_signal_only_raises_baseline(self, tmp_path):
         from hooks.context import claude_md_sanity
 
-        with (
-            patch.object(claude_md_sanity, "_LIMIT_DIR", tmp_path),
-            patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200),
-        ):
+        with patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200):
             assert claude_md_sanity.set_session_max_lines("session-1", 100) is None
             assert claude_md_sanity.get_max_lines("session-1") == 200
 
     def test_last_message_signal_wins_and_session_end_clears_it(self, tmp_path):
         from hooks.context import claude_md_sanity
 
-        with (
-            patch.object(claude_md_sanity, "_LIMIT_DIR", tmp_path),
-            patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200),
-        ):
+        with patch.object(claude_md_sanity, "CLAUDE_MD_MAXLINES", 200):
             requested = claude_md_sanity.parse_max_lines_signal("claude-md-max-lines=400 then claude-md-max-lines=750")
             assert requested == 750
             claude_md_sanity.set_session_max_lines("session-1", requested)

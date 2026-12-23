@@ -35,7 +35,8 @@ counts again on every read until a refresh rewrites it.
 | Deferred project context | `pending`, session ID | installation, brain |
 | Last published feed hash | `publish-hash` (single file, stamped) | installation, brain |
 | Brain marker idempotency key | uuid5 of format, namespace, session ID, type, task and content | installation, brain, project |
-| Hook session state in Redis (`redis_key`: file read cache, retry breaker, branch and PR signals, controls switch, transcript positions, token counters) | `<REDIS_KEY_PREFIX>:<installation>:<type>:<id>` | installation |
+| Scheduler keys (`redis_key`) | `<REDIS_KEY_PREFIX>:<installation>:<type>:<id>` | installation |
+| Hook session state (file read cache, retry breaker, signals, controls switch, transcript positions, token counters) | one file per kind and session under the agentihooks home | installation |
 
 ## Marker keys and live sessions
 
@@ -75,8 +76,7 @@ whichever brain is configured at replay; an outbox file without one replays with
 
 ## Not covered
 
-- Durable Redis records keep their keys: the memory store (`<prefix>:memory:*`) and the event relay streams are
-  authoritative data or shared contracts, not caches.
+- The event relay streams keep their key: they are a shared contract, not a cache.
 - Kernel outbox drains (`agentibrain sync`, brain-ops `outbox_drain`) send the recorded key from the matching
   agentibrain-kernel change; a kernel release before it recomputes the legacy key.
 - A session without a scope log (no SV2-IDN-03 transitions) gives its markers an empty project and task in the
