@@ -24,12 +24,35 @@ _PINNED = (
     "--constraint grader/.github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1"
 )
 _WIDENED = ('if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .')
+_GATE_EVENTS = f"{_EVENTS} || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 Workflows = dict[str, dict[str, Any]]
+
+
+def _on_gate(revision: str) -> str:
+    """Return the event's revision expression that falls back to the gate run's own dev head."""
+    return revision.removesuffix(" }}") + " || github.sha }}"
+
+
+def _gated(job: dict[str, Any]) -> dict[str, Any]:
+    """Render the merge group lab verdict job for the gate run on dev by hand."""
+    rendering = copy.deepcopy(job)
+    rendering["if"] = _GATE_EVENTS
+    _step(rendering, "actions/checkout@v4")["with"]["ref"] = _on_gate(_BASE)
+    _step(rendering, "verdict")["env"]["HEAD"] = _on_gate(_HEAD)
+    return rendering
 
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     workflows = copy.deepcopy(ci_wiring.load(_ROOT))
     job = _lab(workflows)
+    if job["if"] == _GATE_EVENTS:
+        job["if"] = _EVENTS
+        for options, key, queue in (
+            (_step(job, "actions/checkout@v4")["with"], "ref", _BASE),
+            (_step(job, "verdict")["env"], "HEAD", _HEAD),
+        ):
+            assert options[key] == _on_gate(queue)
+            options[key] = queue
     if job["if"] == _EVENTS:
         queued = copy.deepcopy(job)
         job["if"] = "github.event_name == 'pull_request'"
@@ -52,7 +75,8 @@ def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     if install["run"] == _PINNED:
         install["run"] = gate_protected.LAB_INSTALL["run"]
     summary = _summary(workflows)
-    summary["run"] = summary["run"].replace(ci_reuse.QUEUE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
+    for form in (ci_reuse.GATE_LAB_VERDICT, ci_reuse.QUEUE_LAB_VERDICT):
+        summary["run"] = summary["run"].replace(form, ci_reuse.LAB_VERDICT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     legacy_lab_wiring(workflows, config)
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
@@ -138,6 +162,71 @@ def test_a_queued_base_keeps_its_merge_group_rendering() -> None:
     assert gate_protected.grade(workflows, config, head, config, actors) == []
     head["test.yml"]["jobs"]["lab-verdict"] = _lab(_forms()[0])
     assert gate_protected.grade(workflows, config, head, config, actors) == [_REFUSED]
+
+
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_the_repository_lab_job_is_the_gate_rendering_of_the_merge_group_job() -> None:
+    assert _lab(ci_wiring.load(_ROOT)) == _gated(_queued(_lab(_forms()[0])))
+
+
+@pytest.mark.parametrize("part", ["condition", "checkout", "head", "command"])
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_a_base_with_the_gate_rendering_keeps_it_exactly(part: str) -> None:
+    workflows, head, config, actors = _forms()
+    gated = _gated(_queued(_lab(workflows)))
+    workflows["test.yml"]["jobs"]["lab-verdict"] = gated
+    job = copy.deepcopy(gated)
+    head["test.yml"]["jobs"]["lab-verdict"] = job
+    assert gate_protected.grade(workflows, config, head, config, actors) == []
+    if part == "condition":
+        job["if"] = _EVENTS
+    elif part == "checkout":
+        _step(job, "actions/checkout@v4")["with"]["ref"] = "${{ github.sha }}"
+    elif part == "head":
+        _step(job, "verdict")["env"]["HEAD"] = "${{ github.sha }}"
+    else:
+        _step(job, "verdict")["run"] = "true"
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_REFUSED]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        ('and $event != "workflow_dispatch" then .', 'or $event != "workflow_dispatch" then .'),
+        ('and $event != "workflow_dispatch" then .', 'and $event != "push" then .'),
+        ('($verdict.outputs["lab_" + .key] // "") != ""', "true"),
+    ],
+)
+@pytest.mark.feature("gate-required-split-jobs")
+def test_a_hand_edited_gate_lab_aggregation_is_red(edit: tuple[str, str]) -> None:
+    workflows, head, config, actors = _forms()
+    summary = _summary(head)
+    plain = summary["run"]
+    summary["run"] = plain.replace(ci_reuse.LAB_VERDICT, ci_reuse.GATE_LAB_VERDICT)
+    assert gate_protected.grade(workflows, config, head, config, actors) == []
+    assert ci_reuse.GATE_LAB_VERDICT.count(edit[0]) == 1
+    summary["run"] = plain.replace(ci_reuse.LAB_VERDICT, ci_reuse.GATE_LAB_VERDICT.replace(*edit))
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_STEPS]
+
+
+@pytest.mark.parametrize(
+    ("verdict", "event", "passed"),
+    [
+        ("success", "workflow_dispatch", True),
+        ("failure", "workflow_dispatch", False),
+        ("success", "merge_group", True),
+        ("success", "pull_request", True),
+        ("success", "push", False),
+    ],
+)
+@pytest.mark.feature("gate-required-split-jobs")
+def test_the_gate_lab_aggregation_takes_lab_results_on_the_gate_run_and_never_on_a_push(
+    verdict: str, event: str, passed: bool
+) -> None:
+    [step] = ci_reuse.gate_lab_verdict(ci_reuse.gate_steps())
+    needs = _lab_needs("skipped", "success", {"authoritative": '{"lint": true}', "lab_lint": verdict})
+    result = _gate(step["run"], needs, event)
+    assert (result.returncode == 0) == passed, result.stdout + result.stderr
 
 
 def _revert(part: str) -> Callable[[dict[str, Any], dict[str, Any]], None]:

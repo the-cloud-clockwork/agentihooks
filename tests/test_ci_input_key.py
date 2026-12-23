@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from scripts import ci_input_key
+from tests.carried_jobs import carried
 
 _ROOT = Path(__file__).resolve().parents[1]
 _KEY = "./.github/actions/input-key"
@@ -191,7 +192,7 @@ def test_main_needs_the_job_and_an_explicit_base(repo, args):
 
 _RECIPES = {
     "tick-scale": ".github/actions/tick-scale",
-    "type-gate-tree": ".github/workflows/dev-push.yml",
+    "type-gate-tree": ".github/jobs/dev-push/type-gate-tree",
 }
 
 
@@ -251,7 +252,7 @@ def _keyed() -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize(("job", "home"), _keyed())
 def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_they_pass(job: str, home: str) -> None:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows" / home).read_text())["jobs"]
+    jobs = carried(yaml.safe_load((_ROOT / ".github/workflows" / home).read_text()))["jobs"]
     [(name, keyed)] = [
         (name, job_def)
         for name, job_def in jobs.items()

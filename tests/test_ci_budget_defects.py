@@ -393,8 +393,8 @@ def _metered_run(run_id, event, branch, conclusion, updated):
 
 METERED_RUNS = [
     _metered_run(21, "pull_request", "eng-1", "failure", "12:00"),
-    _metered_run(22, "push", "dev", "success", "08:00"),
-    _metered_run(23, "push", "eng-2", "success", "08:00"),
+    _metered_run(22, "workflow_dispatch", "dev", "success", "08:00"),
+    _metered_run(23, "workflow_dispatch", "eng-2", "success", "08:00"),
 ]
 METERED_JOBS = {
     21: [
@@ -443,7 +443,7 @@ def test_with_the_sink_set_each_finished_pull_request_and_dev_push_run_is_metere
     calls = []
     assert defects.refresh("sw", config, store, NOW_MS, run=_metered_gh(calls), environ=SINK) == []
     assert [(r["run_id"], r["event"], r["run_s"]) for r in _inserted(sink, "ci_runs")] == [
-        (22, "push", 420.0),
+        (22, "workflow_dispatch", 420.0),
         (21, "pull_request", 600.0),
     ]
     stages = [(r["run_id"], r["stage"]) for r in _inserted(sink, "ci_stages")]
@@ -466,7 +466,7 @@ def test_a_run_over_budget_reads_its_jobs_once_for_the_defect_and_the_rows(swarm
     assert _job_reads(calls).count("repos/{owner}/{repo}/actions/runs/1/jobs?per_page=100") == 1
     assert actions == ["updated the standing ci overrun finding for a pull request Tests run over fifteen minutes"]
     since_s = NOW_MS / 1000 - defects.WINDOW_S
-    assert [read for read in listing if read[2] == "push"] == [("/repo", since_s, "push")]
+    assert [read for read in listing if read[2] == "workflow_dispatch"] == [("/repo", since_s, "workflow_dispatch")]
 
 
 def test_without_the_sink_no_push_runs_or_logs_are_read(swarm, listing):
@@ -525,9 +525,9 @@ def test_a_failed_job_log_is_read_from_the_repository(swarm, sink):
 
 def test_dev_push_runs_that_cannot_be_read_leave_pull_request_runs_metered(swarm, sink, capsys):
     store, config = swarm
-    LISTED["broken"]["push"] = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
+    LISTED["broken"]["workflow_dispatch"] = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 503")
     defects.refresh("sw", config, store, NOW_MS, run=_metered_gh([]), environ=SINK)
-    assert "ci budget skipped reading dev push Tests runs: HTTP 503" in capsys.readouterr().err
+    assert "ci budget skipped reading dev gate Tests runs: HTTP 503" in capsys.readouterr().err
     assert [r["run_id"] for r in _inserted(sink, "ci_runs")] == [21]
 
 
