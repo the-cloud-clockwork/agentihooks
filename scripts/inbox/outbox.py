@@ -191,13 +191,28 @@ def append(entry: dict) -> None:
         )
 
 
-def submit(store, entry: dict, apply) -> dict:
+def away() -> tuple[type[BaseException], ...]:
+    """The errors of a store that does not answer: Redis, or NATS, which also holds the names a send looks up."""
     from redis.exceptions import RedisError
 
+    from scripts.events import state
+
+    found = (RedisError, Contended, ConnectionError, TimeoutError)
+    if state.backend(bucket="names") == "redis" and os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+        return found
+    from nats.errors import ConnectionClosedError, NoRespondersError, NoServersError
+    from nats.js.errors import ServiceUnavailableError
+
+    from scripts.events.bus import BusClosed
+
+    return (*found, ConnectionClosedError, NoRespondersError, NoServersError, ServiceUnavailableError, BusClosed)
+
+
+def submit(store, entry: dict, apply) -> dict:
     if store is not None and not waiting("redis"):
         try:
             return apply(store, entry)
-        except (RedisError, Contended):
+        except away():
             pass
     append(entry)
     print(QUEUED, file=sys.stderr)
@@ -218,8 +233,6 @@ def flush(store) -> Report:
 
 
 def _replay(store, report: Report) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.inbox.cli import apply
 
     kept, down, held = [], {"redis"} if store is None else set(), set()
@@ -246,7 +259,7 @@ def _replay(store, report: Report) -> None:
             reason = f"{exc} for over {busy_age()} seconds ({BUSY_AGE_ENV})"
             _set_aside(line, reason)
             report.rejected.append((entry["item"], reason))
-        except (RedisError, Contended, LedgerDown):
+        except (*away(), LedgerDown):
             down.add(lane(entry))
             kept.append(line)
         except (InboxError, KeyError, TypeError, ValueError) as exc:
