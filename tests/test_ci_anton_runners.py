@@ -32,6 +32,7 @@ def pool(label):
 
 
 MOVED = {
+    ("proofs.yml", "lab-plants"): LIGHT,
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,

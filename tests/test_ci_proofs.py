@@ -5,11 +5,13 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
 
 from tests.carried_jobs import carried, composite, context
+from tests.contracts.test_lab_check_installs import LOCAL, missing_installs
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,55 @@ def test_every_listed_proof_choice_has_a_job() -> None:
     conditions = [job["if"] for job in workflow["jobs"].values()]
     options = workflow[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
     assert [option for option in options if not any(f"inputs.proof == '{option}'" in held for held in conditions)] == []
+
+
+def _lab_plants() -> dict[str, Any]:
+    job: dict[str, Any] = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["lab-plants"]
+    return job
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
+    job = _lab_plants()
+    assert job["if"] == "inputs.proof == 'lab-plants'"
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"plant": ["lint", "gate-script"]}}
+    grade = job["steps"][-1]
+    assert grade["env"] == {
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "PLANT": "${{ matrix.plant }}",
+        "LAB_BASE": "${{ inputs.base }}",
+        "LAB_REPOSITORY": "${{ github.server_url }}/${{ github.repository }}",
+    }
+    command = 'python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY"'
+    assert grade["run"].splitlines()[-1] == f"{command} --timeout 1500"
+    assert job["timeout-minutes"] * 60 > 2 * 1500
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_writes_only_through_its_minted_token_and_holds_no_notice_secret() -> None:
+    job = _lab_plants()
+    assert job["permissions"] == {"contents": "read"}
+    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
+    mint = next(step for step in job["steps"] if step.get("id") == "app-token")
+    assert mint["with"] == {
+        "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+        "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+        "owner": "${{ github.repository_owner }}",
+        "repositories": "${{ github.event.repository.name }}",
+        "permission-contents": "write",
+        "permission-checks": "read",
+    }
+    text = yaml.safe_dump(job)
+    assert text.count("secrets.") == 2
+    assert "NOTICE" not in text
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_installs_every_distribution_the_grade_command_imports(tmp_path: Path) -> None:
+    alone = tmp_path / "proofs.yml"
+    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": _lab_plants()}}))
+    assert missing_installs(alone, _ROOT, LOCAL) == {}
 
 
 @pytest.mark.feature("every-proof-choice-runs-a-job")
