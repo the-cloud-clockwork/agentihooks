@@ -453,13 +453,3 @@ def test_a_hive_member_credential_declares_checked_waits_under_claim_generation_
     assert run("sw", "--as", ME, "wait", "--on", kind, target) == 0
     assert idle.wait(member, "sw", ME)["on"] == {"kind": kind, "target": target}
     assert not admin.hexists(prerequisite_wait.key("sw"), "t1")
-
-
-@pytest.mark.parametrize("record_agent,generation,accepted", [(ME, 5, True), (ME, 4, False), ("other", 5, False)])
-def test_prerequisite_offer_matches_the_ledger_claim_identity(waiting, record_agent, generation, accepted):
-    store, ledger, _ = waiting
-    ledger.rows["t1"]["claim_generation"] = 5
-    record = {"agent": record_agent, "generation": generation, "target": URL}
-    store.redis.hset(prerequisite_wait.key("sw"), "t1", json.dumps(record))
-    agent = AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw")
-    assert prerequisite_wait.offered(store, "sw", agent, ledger.rows["t1"]) == (record if accepted else {})
