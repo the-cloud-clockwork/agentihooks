@@ -2,6 +2,44 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1581 · 2026-12-23
+
+### 2026-12-23 · 9195c347d1be · direct commit · @agentihooks hive
+
+**List the store's error names in their module group; task t2065, refs #16151**
+
+This change updates how the store's error names are organized in the documentation, grouping them under their module instead of listing them separately. It makes the error reference easier to navigate for anyone looking up store-related errors, since related names now appear together under a consistent module heading rather than being scattered or duplicated elsewhere. This is a small documentation housekeeping fix tied to task t2065 and issue #16151, with no functional code impact.
+
+### 2026-12-23 · 2d993169d255 · direct commit · @agentihooks hive
+
+**Type the kept state a hook reads; task t2065, refs #16151**
+
+I've added explicit type annotations to the state object that this hook retrieves from kept/cached data, rather than leaving it loosely typed. This makes the code safer to work with going forward, since the compiler can now catch mismatches if something tries to read a property that doesn't exist or has the wrong shape, reducing the risk of runtime bugs in this area. It's a small, low-risk cleanup tied to the ongoing typing effort tracked under task t2065 and issue 16151, with no behavior change intended—just improved type safety and clearer contracts for anyone touching this code later.
+
+### 2026-12-23 · 76f606346146 · direct commit · @agentihooks hive
+
+**Give the breaker test its fixture back; task t2065, refs #16151**
+
+I restored the fixture dependency that had gone missing from the breaker test, so it now properly sets up its required test environment before running. Without this fixture, the test could behave unpredictably or fail to validate the circuit breaker logic correctly, since it wouldn't have the expected preconditions in place. This is a small but important correction to keep our test suite reliable and catching real issues rather than false positives or negatives.
+
+### 2026-12-23 · 677dd2a5b8f7 · direct commit · @agentihooks hive
+
+**Take the store and its errors from the swarm store in the inbox and the hooks, and keep hook state in a file where no Redis is; task t2065, refs #16151**
+
+This change updates the inbox and hooks to pull both the data store and its error handling directly from the swarm store, rather than managing them separately, which tightens consistency and reduces duplicated error-handling logic. It also introduces a file-based persistence layer for hook state in environments without Redis, so hooks keep working reliably even when Redis isn't available. Together these updates make hook behavior more predictable across deployment setups and simplify how errors propagate from the underlying store.
+
+### 2026-12-23 · c6b8ccd23314 · direct commit · @agentihooks hive
+
+**Test that the inbox store and the hooks import no Redis and that hook state outlives a process; task t2065, refs #16151**
+
+This change adds a guard test confirming that the inbox store and its related hooks don't pull in any Redis dependencies, keeping that part of the system decoupled from a specific cache backend. It also verifies that hook state persists across process restarts, ensuring reliability when the service is redeployed or crashes. Together these checks catch accidental regressions early, protecting both architectural boundaries and data durability guarantees tied to task t2065 and issue #16151.
+
+### 2026-12-23 · a82b88f197d5 · direct commit · @agentihooks hive
+
+**Test that the inbox store and the hooks import no Redis and that hook state outlives a process; task t2065, refs #16151**
+
+This change adds tests confirming that the inbox store and its related hooks don't accidentally pull in Redis as a dependency, keeping that layer lightweight and storage-agnostic. It also verifies that hook state persists correctly across process restarts, which matters because losing that state between runs could cause missed or duplicate processing. Together these checks guard against regressions as the inbox system evolves, giving confidence that both the import boundaries and durability guarantees stay intact going forward.
+
 ## v2.17.1580 · 2026-12-23
 
 ### 2026-12-23 · 7f69a8f55adb · direct commit · @Nestor Colt
