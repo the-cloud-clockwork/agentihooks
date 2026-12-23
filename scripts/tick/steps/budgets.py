@@ -96,7 +96,6 @@ FLOORS: dict[str, Timing] = {
     "lost runner": Timing(LIGHT_S, CRITICAL_S),
     "time left": Timing(LIGHT_S, CRITICAL_S),
     "run window": Timing(LIGHT_S, CRITICAL_S),
-    "verification notices": Timing(LIGHT_S, CRITICAL_S),
     "size pass": Timing(LIGHT_S, CRITICAL_S),
     "grouping release": Timing(LIGHT_S, CRITICAL_S),
     "dispatcher group": Timing(LIGHT_S, CRITICAL_S),

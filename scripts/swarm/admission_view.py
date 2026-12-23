@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import apply_wait, change_class, claim_hold, fleet_red, freeze, readiness, release_wait
+from scripts.swarm import apply_wait, change_class, fleet_red, freeze, readiness, release_wait
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -70,14 +70,11 @@ def claimed(store: Any, slug: str) -> Callable[[str], bool]:
 
 
 def admits(store: RedisStore, slug: str, config: SwarmConfig, rows: dict[str, Any]) -> Callable[[dict[str, Any]], bool]:
-    """The running swarm's release, apply, fleet red and lab checks on one task."""
+    """The running swarm's release, apply and fleet red checks on one task."""
     released = release_wait.checker(config)
     applied: Callable[[dict[str, Any]], bool] = apply_wait.checker(config, rows)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     unshared = fleet_red.checker(fleet_red.saved_reader(store, slug))
-    lab = claim_hold.lab_reason(store, slug, freeze.fix_phase(config))
-    return lambda task: (
-        config.state == "running" and released(task) and applied(task) and unshared(task) and not lab(task)
-    )
+    return lambda task: config.state == "running" and released(task) and applied(task) and unshared(task)
 
 
 def verdict(found: dict[str, Any] | None, task_id: str) -> str:

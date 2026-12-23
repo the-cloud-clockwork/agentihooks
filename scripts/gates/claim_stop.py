@@ -100,36 +100,6 @@ def accepted_handoff(store: "RedisStore", who: Who) -> bool:
     )
 
 
-def release_verification(task, store, ledger, who, now):
-    from dataclasses import replace
-
-    if task.get("awaiting") != "verify":
-        return False
-    at = (task.get("contract") or {}).get("after_at")
-    if not at or int(at) <= now:
-        return False
-    expected = {key: task.get(key, "") for key in ("claimed_by", "pr_url", "awaiting")}
-    expected["claim_generation"] = task.get("claim_generation", 0)
-    released = ledger.update_task(
-        who.swarm,
-        who.task,
-        {"state": "open", "claimed_by": ""},
-        if_state=ACTIVE,
-        if_match=expected,
-    )
-    if (
-        released.get("state") != "open"
-        or released.get("claimed_by")
-        or released.get("claim_generation") != expected["claim_generation"] + 1
-    ):
-        return False
-    store.release(who.swarm, who.task, who.name)
-    for agent in store.agents(who.swarm):
-        if agent.name == who.name:
-            store.put_agent(who.swarm, replace(agent, state="finished"))
-    return True
-
-
 def refusal(owed, slug, task, pull):
     url, block = task.get("pr_url"), f'agentihooks swarm {slug} block "<why>"'
     name_wait = (
@@ -194,9 +164,6 @@ class ClaimStop:
                 and lift.agent_lifted(who.swarm, who.name, self.name, state.home)
             )
         ):
-            streak.clear()
-            return Decision()
-        if release_verification(task, store, ledger, who, now):
             streak.clear()
             return Decision()
         if parked_by(store, who, task) or ready.awaiting(task):
