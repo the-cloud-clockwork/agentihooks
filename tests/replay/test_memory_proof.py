@@ -36,7 +36,7 @@ def free_port() -> int:
 
 @pytest.mark.timeout(WINDOW_S + 300)
 def test_memory_proof(tmp_path: Path) -> None:
-    binary()  # skips if nats-server is not on PATH
+    binary()
     root = tmp_path / "run"
     port, home = free_port(), root / "home"
     home.mkdir(parents=True)
@@ -70,7 +70,7 @@ def test_memory_proof(tmp_path: Path) -> None:
     text = out.read_text().splitlines()
     rows = [line for line in text if line.startswith("REPLAY ")]
     mem_rows = [line for line in text if line.startswith("REPLAYMEM")]
-    thinned = mem_rows[::15]  # one sample every ~15s per server; the full per-second trace stays in the raw log
+    thinned = mem_rows[::15]
     pytest.fail(
         "\n".join(
             [
