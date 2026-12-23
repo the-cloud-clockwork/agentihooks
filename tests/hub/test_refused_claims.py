@@ -80,9 +80,9 @@ def test_a_refused_claim_is_forgotten_once_a_field_it_is_judged_by_changed(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
     refuse_once(rig, monkeypatch)
-    assert rig.store.redis.pttl(rig.store.key(SLUG, "claim-refused", "t1")) > 23 * 60 * 60_000
+    assert 59 * 60_000 < rig.store.redis.pttl(rig.store.key(SLUG, "claim-refused", "t1")) <= 60 * 60_000
     assert rig.admitter.refusal(SLUG, {**rig.rows["t1"], "comments_count": 3}, "hive-a") == NAMED
-    assert rig.admitter.refusal(SLUG, {**rig.rows["t1"], field: ["changed"]}, "hive-a") == ""
+    assert rig.admitter.refusal(SLUG, {**rig.rows["t1"], field: "changed"}, "hive-a") == ""
 
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")
@@ -92,6 +92,16 @@ def test_a_claim_that_lands_forgets_the_refused_one(rig: SimpleNamespace, monkey
     before = dict(rig.rows["t1"])
     assert rig.admitter.admit(SLUG, ask()) is not None
     assert rig.admitter.refusal(SLUG, before, "hive-a") == ""
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(("since_ms", "expected"), [(60 * 60_000 - 1, NAMED), (60 * 60_000, "")])
+def test_a_refused_claim_nobody_tried_again_is_forgotten_after_an_hour(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, since_ms: int, expected: str
+) -> None:
+    refuse_once(rig, monkeypatch)
+    rig.admitter.clock = lambda: 7_000 + since_ms
+    assert rig.admitter.refusal(SLUG, rig.rows["t1"], "hive-a") == expected
 
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")

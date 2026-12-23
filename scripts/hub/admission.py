@@ -39,6 +39,7 @@ HOLD_MS = 24 * 60 * 60 * 1000
 CLAIM_REFUSED = "claim-refused"
 CLAIM_REFUSAL = "the ledger refused its last claim"
 CLAIM_RETRY_MS = 10 * 60 * 1000
+CLAIM_REFUSED_MS = 60 * 60 * 1000
 CLAIM_FIELDS = (
     "phase",
     "lane",
@@ -308,7 +309,7 @@ class Admission:
             self._outdated(hive)
             or self._unplaceable(row, hive)
             or self._refusal_held(slug, {"task": row["id"], "hive": hive})
-            or self._claim_refused(slug, row, HOLD_MS)
+            or self._claim_refused(slug, row, CLAIM_REFUSED_MS)
         )
 
     def _claim_refused(self, slug: str, row: dict[str, Any], within_ms: int) -> str:
@@ -594,7 +595,7 @@ class Admission:
             if isinstance(exc, LedgerRefused) and str(exc).startswith(f"ledger {slug} refused: "):
                 judged = [row.get(field) or None for field in CLAIM_FIELDS]
                 refusal = {"reason": str(exc), "judged": judged, "at": self.clock()}
-                redis.set(refused_key, json.dumps(refusal), px=HOLD_MS)
+                redis.set(refused_key, json.dumps(refusal), px=CLAIM_REFUSED_MS)
             raise
         if live.get("claimed_by") != name:
             self._unclaim(slug, task_id, name)

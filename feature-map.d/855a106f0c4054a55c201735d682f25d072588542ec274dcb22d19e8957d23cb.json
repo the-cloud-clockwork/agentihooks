@@ -2,7 +2,7 @@
   "id": "swarm-preempt-spares-pushed-work",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-spares-pushed-work",
-  "behaviour": "Preemption never asks a holder whose task branch holds commits written since its claim that dev lacks until 45 minutes after the first of them, a time AGENTIHOOKS_PREEMPT_PUSHED_MINUTES sets, and takes the next holder in order instead. A waiting task marked critical, the outage mark, still moves such a holder; urgent alone does not. A branch GitHub gave no answer for spares its holder for that pass. Nobody is asked for a task every live hive refuses for its release, its draining state, an excluded lane, the task's placement or a held spawn refusal. Nor is anybody asked for a task whose last claim the ledger refused, until a claim of it lands or a field the claim is judged by changes; the hub tries such a claim again after ten minutes.",
+  "behaviour": "Preemption never asks a holder whose task branch holds commits written since its claim that dev lacks until 45 minutes after the first of them, a time AGENTIHOOKS_PREEMPT_PUSHED_MINUTES sets, and takes the next holder in order instead. A waiting task marked critical, the outage mark, still moves such a holder; urgent alone does not. A branch GitHub gave no answer for spares its holder for that pass. Nobody is asked for a task every live hive refuses for its release, its draining state, an excluded lane, the task's placement or a held spawn refusal. Nor is anybody asked for a task whose last claim the ledger refused, until a claim of it lands, a field the claim is judged by changes or an hour passes with no new refusal; the hub tries such a claim again after ten minutes.",
   "seam": "preempt.step through Placement, and Preemption.poll handoff inbox delivery through the hub placement with the GitHub compare stubbed at github_reads.rest",
   "tests": [
     "tests/swarm/test_preempt.py::test_a_holder_with_pushed_work_is_spared_for_45_minutes_even_as_the_only_lower_one",
@@ -28,6 +28,7 @@
     "tests/hub/test_refused_claims.py::test_a_claim_the_ledger_refused_is_left_alone_for_ten_minutes_and_named_to_every_hive",
     "tests/hub/test_refused_claims.py::test_a_refused_claim_is_forgotten_once_a_field_it_is_judged_by_changed",
     "tests/hub/test_refused_claims.py::test_a_claim_that_lands_forgets_the_refused_one",
-    "tests/hub/test_refused_claims.py::test_a_ledger_that_could_not_answer_the_claim_holds_nothing"
+    "tests/hub/test_refused_claims.py::test_a_ledger_that_could_not_answer_the_claim_holds_nothing",
+    "tests/hub/test_refused_claims.py::test_a_refused_claim_nobody_tried_again_is_forgotten_after_an_hour"
   ]
 }

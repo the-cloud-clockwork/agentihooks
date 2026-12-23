@@ -354,7 +354,7 @@ def test_nobody_is_asked_for_a_task_whose_last_claim_the_ledger_refused(
 
     ledger: Any = SimpleNamespace(update_task=refused)
     source: Any = SimpleNamespace()
-    admitter = admission.Admission(rig.store, ledger, source, clock=lambda: 1_000)
+    admitter = admission.Admission(rig.store, ledger, source)
     request = {"task": "urgent", "lane": "eng", "generation": 0, "hive": "remote"}
     with pytest.raises(LedgerRefused):
         admitter._mark(SLUG, request, rig.rows["urgent"], "engineer@abc123-0009")
