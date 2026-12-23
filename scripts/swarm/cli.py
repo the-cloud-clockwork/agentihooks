@@ -2279,10 +2279,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             on=waits.on("merge", url),
         )
         raise SwarmError(f"pull request {url} is in the merge queue; waiting for it to land before swarm done")
-    if args.commit:
-        refused = done_gate.off_dev(row, args.commit, ledger_events.landed)
-    else:
-        refused = done_gate.refusal(proven, url, _pull_reader(url, pull))
+    refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
     closing = enhance_review.close(args.slug, row, store.config(args.slug).autonomy)
