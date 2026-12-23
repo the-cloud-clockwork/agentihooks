@@ -72,7 +72,7 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
 
 def refuse(
     task: dict[str, Any],
-    proven: dict,
+    proven: dict[str, Any],
     url: str | None,
     commit: str,
     pull_reader: Callable[[str], Any],
