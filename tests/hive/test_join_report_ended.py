@@ -77,6 +77,62 @@ def test_a_later_end_of_the_same_session_replaces_the_reason(redis: Any) -> None
 
 
 @pytest.mark.feature("hive-beat-reads-open-join-reports")
+def test_an_end_watches_the_table_and_the_ended_report_it_writes(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    join_report.start(redis, "sw", _agent("one"), "session", passing(), {}, AT)
+    watched: list[tuple[str, ...]] = []
+    opened = redis.pipeline
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = opened(*args, **kwargs)
+        watch = pipe.watch
+
+        def seen(*names: str) -> Any:
+            watched.append(names)
+            return watch(*names)
+
+        pipe.watch = seen
+        return pipe
+
+    monkeypatch.setattr(redis, "pipeline", pipeline)
+    join_report.end(redis, HIVE, "one", "session", "logout", 0, AT + 1)
+    assert watched == [(join_report.key(HIVE), join_report.ended_key(HIVE, "one"))]
+
+
+class _Pipe:
+    def __init__(self) -> None:
+        self.transactions: list[Any] = []
+        self.sets: list[tuple[Any, ...]] = []
+
+    def pipeline(self, transaction: Any = True) -> "_Pipe":
+        self.transactions.append(transaction)
+        return self
+
+    def __enter__(self) -> "_Pipe":
+        return self
+
+    def __exit__(self, *error: object) -> None:
+        pass
+
+    def set(self, name: str, value: str, px: int, nx: Any = None) -> None:
+        self.sets.append((name, value, px, nx))
+
+    def execute(self) -> None:
+        self.sets.append(("executed",))
+
+
+@pytest.mark.feature("hive-beat-reads-open-join-reports")
+def test_a_moved_report_keeps_its_last_millisecond_and_never_replaces_a_newer_one() -> None:
+    pipe: Any = _Pipe()
+    rows = {"last": "row of last", "over": "row of over", "open": "row of open"}
+
+    join_report.keep_ended(pipe, HIVE, rows, {"last": AT - DAY + 1, "over": AT - DAY, "open": None}, AT)
+
+    assert pipe.sets == [(join_report.ended_key(HIVE, "last"), "row of last", 1, True), ("executed",)]
+    [transaction] = pipe.transactions
+    assert transaction is False
+
+
+@pytest.mark.feature("hive-beat-reads-open-join-reports")
 def test_a_beat_clears_the_ended_rows_an_older_release_left_in_the_table(redis: Any) -> None:
     started = join_report.start(redis, "sw", _agent("open"), "session", passing(), {}, AT)
     recent = _left(redis, "recent", AT - DAY + 60_000)
