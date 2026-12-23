@@ -9124,8 +9124,8 @@ nothing; a focus stays the hold for "only this runs".
   preempts a task, and while a focus has open work an ordered task outside it waits like every other.
 - **Reading it.** The orders read above lists every open order with the verdict on each unfinished task under it.
 - **Across a master seat change.** A master's handoff envelope lists one line per open order and the successor's
-  opening prompt shows them, the master refocus block lists the phases under an order first, and the master loop
-  seat cron reads the orders every loop.
+  opening prompt shows them, the master refocus block lists the phases under an order first, and the swarm-master
+  skill tells the master to read the orders every loop.
 - **Order waiting finding.** Every ten minutes the slow lane `order waiting` step notes each open order whose
   unfinished tasks have nothing claimed or in a pull request. Once it has seen an order in that state for more
   than thirty minutes, forty at that cadence, an `order waiting` health finding names the order, its unfinished and

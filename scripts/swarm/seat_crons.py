@@ -44,21 +44,18 @@ class Place:
 
     slug: str
     email: Path
-    stall: Path
-    readings: Path
     resources: Path
 
 
 @dataclass(frozen=True)
 class SeatCron:
     """One standing master seat cron: its schedule, the prompt it delivers, what this host lacks to run it (None when
-    the swarm wants none), the executables it declares and whether a cron a master made by hand stands in for it."""
+    the swarm wants none), the executables it declares and whether it stays at the master's own seat."""
 
     expression: str
     prompt: str
     lacks: Callable[[Place], list[str] | None]
     tools: tuple[str, ...] = ()
-    adopts: bool = False
     master: bool = False
 
 
@@ -68,10 +65,6 @@ def _always(place: Place) -> list[str]:
 
 def _file(path: Path) -> list[str]:
     return [] if path.is_file() else [str(path)]
-
-
-def _stall(place: Place) -> list[str]:
-    return _file(place.stall)
 
 
 def _resources(place: Place) -> list[str]:
@@ -88,21 +81,9 @@ def _email(place: Place) -> list[str] | None:
     return [] if enabled is True else [f"an enabled {place.email}"]
 
 
-RETIRED = ("7,37 * * * *", "11,41 * * * *")
+RETIRED = ("7,37 * * * *", "11,41 * * * *", "3,23,53 * * * *", "5,35 * * * *")
 SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
-    SeatCron(
-        "3,23,53 * * * *",
-        "Master loop (seat cron): read agentihooks swarm {slug} status, read agentihooks api --slug {slug} get orders "
-        "and act on each order with nothing claimed or in a pull request, clear every focus whose tasks are claimed, "
-        "in a pull request or done, except an operator ordered focus, never cleared without his words, "
-        "list the urgent tasks and each open pull request of a focused task with what "
-        "blocks it and what can run in parallel, put a pull request first in the queue only for an outage fix, "
-        "reopen pull request tasks whose "
-        "owner is gone and decide every follow up. Act on each. Only the operator's words clear an order. " + QUIET,
-        _always,
-        adopts=True,
-    ),
     SeatCron(
         "13,43 * * * *",
         "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
@@ -116,14 +97,6 @@ CRONS = (
         "held, host room and the front door seat, and act on whatever it finds stalled, crashed or stale. " + QUIET,
         _always,
         master=True,
-    ),
-    SeatCron(
-        "5,35 * * * *",
-        "Progress stall drive (seat cron): read the stall plan {stall} and execute its next unfinished step now; "
-        "measure done tasks against tasks added since the last run, active agents and open quota seats, append the "
-        "reading to {readings}, and act on whichever plan step the reading shows behind. Never answer with an excuse: "
-        "every reading names the blocker and the action taken. " + QUIET,
-        _stall,
     ),
     SeatCron(
         "27,57 * * * *",
@@ -175,15 +148,13 @@ CRONS = (
 
 
 def place(config: SwarmConfig, home: Path) -> Place:
-    """The payload files a swarm's duty crons need on this host: the stall plan and readings and resource readings in
-    the master duty folder of the swarm under the agentihooks home, and the progress email skill's own state folder
-    under the home and the swarm repo name."""
+    """The payload files a swarm's duty crons need on this host: the resource readings in the master duty folder of the
+    swarm under the agentihooks home, and the progress email skill's own state folder under the home and the swarm repo
+    name."""
     duties = home / ".agentihooks" / "swarm" / config.slug / "master"
     return Place(
         config.slug,
         home / EMAIL_ROOT / Path(config.repo).name / "state.json",
-        duties / "stall-plan.md",
-        duties / "stall-readings.log",
         duties / "resource-check.log",
     )
 
@@ -379,8 +350,6 @@ def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
         email=where.email.parent,
-        stall=where.stall,
-        readings=where.readings,
         resources=where.resources,
         master=front_door.seat(where.slug),
     )
@@ -388,11 +357,9 @@ def _text(cron: SeatCron, where: Place) -> str:
 
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
     owner = SAFETY_OWNER if cron.master else OWNER
-    by_hand = [view for view in found if cron.adopts and view["owner"] not in CODE_OWNERS]
-    current = [view for view in found if view["owner"] == owner and view["payload"] == text]
-    adopted = next(iter(by_hand + current), None)
-    _drop(on, [view for view in found if view is not adopted])
-    if adopted is None:
+    current = next((view for view in found if view["owner"] == owner and view["payload"] == text), None)
+    _drop(on, [view for view in found if view is not current])
+    if current is None:
         commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
 
 
@@ -401,12 +368,12 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     safety nudge stays aimed at the front door seat, the master's one timer, and replaces one made by hand, so its
     deliveries always stay with the master; every other cron is aimed at the front
     door's slave seat, and its copy on the front door seat is cancelled once the slave seat holds it. A ready cron
-    keeps, on its schedule, the first live cron a master made by hand on its seat when it adopts those, else the first
-    the code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
-    lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
-    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check or progress sheet cron
-    on either seat and the retired slave report cron the code aimed at the slave seat are cancelled. The folder of the
-    task completion check is made with an empty list when it is missing."""
+    keeps, on its schedule, the first live cron the code owns whose text is still the code's; the rest, one a master
+    made by hand included, are cancelled and a missing one is added. A cron this host lacks a payload file or
+    executable for keeps every live cron on its schedule and adds none. A cron the swarm does not want, and every cron
+    of a stopping or stopped swarm, is cancelled. A cron on a retired schedule on either seat, whoever made it, and the
+    retired slave report cron the code aimed at the slave seat are cancelled. The folder of the task completion check
+    is made with an empty list when it is missing."""
     where = place(config, home)
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
