@@ -36,7 +36,7 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     if now_ms - last < GRACE_MS:
         return True
     answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
-    if beat is None or (answered is not None and answered >= last):
+    if beat is None or beat["state"] == idle.IDLE or (answered is not None and answered >= last):
         return False
     quiet: int = findings.limits().stalled_minutes  # pyright: ignore[reportUnknownMemberType]
     return now_ms - beat["at"] < quiet * findings.MINUTE_MS

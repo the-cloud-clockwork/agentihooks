@@ -375,9 +375,8 @@ def run(
         return []
     actions = seat_launch.results(store, slug, SLAVE)
     live_names = runtime.live_names()
-    live_masters = operator_grace.seats(store, slug, live_names, now_ms) | masters.held(
-        store.redis, slug, store.agents(slug)
-    )  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    live_masters = operator_grace.seats(store, slug, live_names, now_ms) | live_masters
     actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
     actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
