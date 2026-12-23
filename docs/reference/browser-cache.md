@@ -6,7 +6,7 @@ nav_order: 6
 
 # Browser cache
 
-Browser jobs use the **Verified Chromium cache** action to prepare Chromium and its OS dependencies. The save step still checks for a `push` event on `dev`; since the Tests workflow, the action's only caller on `dev`, no longer dispatches on `push`, nothing today satisfies that condition, so no step saves a new browser cache. Pull requests, merge groups and manual dispatches can restore an accessible entry, or install Chromium for that job without saving another copy.
+Browser jobs use the **Verified Chromium cache** action to prepare Chromium and its OS dependencies. Only a push to `dev` can save a new browser cache. Pull requests, merge groups and manual dispatches can restore an accessible entry, or install Chromium for that job without saving another copy.
 
 This keeps large browser downloads from crowding out smaller CI caches. Before [the change](https://github.com/the-cloud-clockwork/agentihooks/pull/3515), 21 ref-scoped copies of about 287 MB occupied roughly 6 GB of the repository's 10 GB cache allowance, evicting mutation statistics within forty minutes. Browser caches store tools; [CI result caching](ci-result-cache.md) separately decides whether a check can reuse a passed result.
 
@@ -68,7 +68,7 @@ gh workflow run proofs.yml \
   -f browser=true
 ```
 
-Replace the test path with the browser tests being investigated. A dispatch can restore or install Chromium but cannot seed the shared cache, and neither can a `dev` push today: the Tests workflow no longer dispatches on `push`, so the save step's condition is never met.
+Replace the test path with the browser tests being investigated. A dispatch can restore or install Chromium but cannot seed the shared cache. A qualifying `dev` push seeds it only when the job actually needs installation after a miss; a runner with a working baked browser does not create an entry.
 
 ## Inspect caches and troubleshoot
 
