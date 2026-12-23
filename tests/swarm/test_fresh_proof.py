@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -140,7 +141,7 @@ def test_the_slave_reply_check_fails_once_a_session_name_is_read_as_a_seat(monke
 
     check = fresh_proof.CHECKS["slave-reply-route"]
     assert check()
-    monkeypatch.setattr(naming, "parse", lambda name: None)
+    monkeypatch.setattr(naming, "NAME_RE", re.compile("(?!)"))
     assert not check()
 
 
