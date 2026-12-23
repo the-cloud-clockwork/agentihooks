@@ -12550,7 +12550,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -18971,6 +18971,27 @@
       "seam": "the bundled adopt compose override, swarm and api volumes",
       "tests": [
         "tests/swarm/test_stack_init.py::test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver"
+      ]
+    },
+    {
+      "id": "hierarchy-cost-cached-pass",
+      "origin": "operator",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers",
+      "behaviour": "The hierarchy cost proof reuses only a passed key over both compared revisions, measured harness, dependencies and grader. Missing keys run every shard and failed grading never saves a pass. Documentation alone reuses the key while measured changes invalidate it.",
+      "seam": "Hierarchy proof reusable workflow and declared input key",
+      "tests": [
+        "tests/test_ci_hierarchy_cache.py::test_a_cached_cost_pass_skips_both_matrices_but_keeps_a_successful_grade",
+        "tests/test_ci_hierarchy_cache.py::test_docs_reuse_but_every_measured_input_invalidates_the_pass"
+      ]
+    },
+    {
+      "id": "gate-removes-unreachable-push-reuse",
+      "origin": "operator",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers",
+      "behaviour": "The Tests gate has no push trigger and carries no push only preparation or transitively unreachable queue unit copy path or unused copy helper.",
+      "seam": "Tests workflow event admission and unit preparation",
+      "tests": [
+        "tests/test_ci_gate_leftovers.py::test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths"
       ]
     }
   ],
