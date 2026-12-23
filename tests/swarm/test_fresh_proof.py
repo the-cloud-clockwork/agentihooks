@@ -59,6 +59,18 @@ def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("fault", ["unrecorded", "room-counted"])
+def test_slave_placement_check_rejects_broken_refusal_recording(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.swarm_v2 import slave_seats
+
+    if fault == "unrecorded":
+        monkeypatch.setattr(slave_seats, "launch", lambda *args: "no live hive takes slave")
+    else:
+        monkeypatch.setattr(slave_seats.seat_spawn, "room_refused", lambda error: False)
+    assert not fresh_proof.CHECKS["slave-placement-refusal"]()
+
+
 @pytest.mark.feature("hive-rollout-start-probe")
 def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good(
     monkeypatch: pytest.MonkeyPatch,
