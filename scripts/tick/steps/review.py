@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, cast
@@ -60,6 +60,7 @@ class ReviewState:
 class ReviewReads:
     state: ReviewState | None
     group_of: Callable[[str], record.Group | None]
+    groups_of: Callable[[Sequence[str]], None]
 
 
 @cache
@@ -165,19 +166,25 @@ def _link(task: dict[str, Any]) -> str:
 
 def _pull_of(
     task: dict[str, Any],
-    store: RedisStore,
-    slug: str,
-    group_of: Callable[[str], record.Group | None] | None = None,
+    group_of: Callable[[str], record.Group | None],
 ) -> str:
     link = _link(task)
     if task["id"].startswith("review-pr-"):
         return link
     if task["id"].startswith("review-mq-") and "/commit/" in link:
         head = link.rsplit("/", 1)[1]
-        group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
+        group = group_of(head)
         if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
             return f"{group.repository}/pull/{group.number}"
     return ""
+
+
+def _group_heads(tasks: Sequence[dict[str, Any]]) -> list[str]:
+    return [
+        link.rsplit("/", 1)[1]
+        for task in tasks
+        if task["id"].startswith("review-mq-") and "/commit/" in (link := _link(task))
+    ]
 
 
 def _scope_out(ledger: Any, slug: str, task_id: str, reason: str, closed: set[str]) -> list[str]:
@@ -211,39 +218,42 @@ def _close_pull(
     slug: str,
     doc: dict[str, Any],
     ledger: Any,
-    store: RedisStore,
     closed: set[str],
-    group_of: Callable[[str], record.Group | None],
+    reads: ReviewReads,
 ) -> list[str]:
+    tasks = _open_reviews(doc)
+    reads.groups_of(_group_heads(tasks))
     actions: list[str] = []
-    for task in _open_reviews(doc):
-        if _pull_of(task, store, slug, group_of).lower() == data["url"].lower():
+    for task in tasks:
+        if _pull_of(task, reads.group_of).lower() == data["url"].lower():
             actions += _scope_out(ledger, slug, task["id"], "The pull request has merged or closed.", closed)
     return actions
 
 
 def _superseded_groups(
     doc: dict[str, Any],
-    store: RedisStore,
-    slug: str,
-    group_of: Callable[[str], record.Group | None],
+    reads: ReviewReads,
 ) -> dict[str, str]:
-    """Return each open, unclaimed merge group review that a later merge group review of the same pull request follows
-    in ledger order, with that pull request link."""
     eligible = {task["id"] for task in _open_reviews(doc) if task["id"].startswith("review-mq-")}
     if not eligible:
         return {}
+    remaining = eligible.copy()
+    window: list[dict[str, Any]] = []
+    for task in reversed(doc["tasks"]):
+        if task["id"].startswith("review-mq-"):
+            window.append(task)
+        remaining.discard(task["id"])
+        if not remaining:
+            break
+    reads.groups_of(_group_heads(window))
     seen: set[str] = set()
     superseded: dict[str, str] = {}
-    for task in reversed(doc["tasks"]):
-        pull = _pull_of(task, store, slug, group_of).lower() if task["id"].startswith("review-mq-") else ""
+    for task in window:
+        pull = _pull_of(task, reads.group_of).lower()
         if pull in seen and task["id"] in eligible:
             superseded[task["id"]] = pull
         if pull:
             seen.add(pull)
-        eligible.discard(task["id"])
-        if not eligible:
-            break
     return superseded
 
 
@@ -252,13 +262,12 @@ def _close_group(
     slug: str,
     doc: dict[str, Any],
     ledger: Any,
-    store: RedisStore,
     closed: set[str],
-    group_of: Callable[[str], record.Group | None],
+    reads: ReviewReads,
 ) -> list[str]:
     pull = _change("mq", data)[2].lower()
     actions: list[str] = []
-    for task_id, superseded in _superseded_groups(doc, store, slug, group_of).items():
+    for task_id, superseded in _superseded_groups(doc, reads).items():
         if superseded == pull:
             actions += _scope_out(ledger, slug, task_id, GROUP_REASON, closed)
     return actions
@@ -337,7 +346,8 @@ def _backfill(
         bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60)
     )
     batch = _backfill_batch(state, candidates)
-    linked = [(task, _pull_of(task, store, slug, reads.group_of)) for task in batch]
+    groups = _superseded_groups(doc, reads)
+    linked = [(task, _pull_of(task, reads.group_of)) for task in batch]
     urls = list(dict.fromkeys(url for _, url in linked if url))
     entries = state.snapshots.get_many([pulls.key(url) for url in urls]) if urls else []
     terminal = {
@@ -345,7 +355,6 @@ def _backfill(
         for url, entry in zip(urls, entries, strict=True)
         if entry is not None and json.loads(entry.value).get("state") in pulls.TERMINAL
     }
-    groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []
     for task, url in linked:
         if task["id"] in superseded:
@@ -369,11 +378,16 @@ def review_pass(
     store: RedisStore,
     state: ReviewState | None = None,
 ) -> list[str]:
-    @cache
-    def group_of(head: str) -> record.Group | None:
-        return record.group_of(store, slug, head)
+    groups: dict[str, record.Group | None] = {}
 
-    reads = ReviewReads(state, group_of)
+    def groups_of(heads: Sequence[str]) -> None:
+        missing = [head for head in dict.fromkeys(heads) if head not in groups]
+        groups.update(record.groups_of(store, slug, missing))
+
+    def group_of(head: str) -> record.Group | None:
+        return groups[head]
+
+    reads = ReviewReads(state, group_of, groups_of)
     doc = {**doc, "tasks": list(doc["tasks"])}
     known = {str(t["id"]) for t in doc["tasks"]}
     closed: set[str] = set()
@@ -386,14 +400,14 @@ def review_pass(
             if delivery.event.time >= oldest:
                 data = cast(dict[str, Any], delivery.event.data)  # pragma: no mutate
                 if kind in ("pull.merged", "pull.closed"):
-                    actions += _close_pull(data, slug, doc, ledger, store, closed, group_of)
+                    actions += _close_pull(data, slug, doc, ledger, closed, reads)
                 else:
                     _remember(store, slug, short, data)
                     actions += _queue(delivery, short, slug, doc, ledger, known)
                     if short == "rel":
                         actions += _close_release(data, slug, doc, ledger, closed)
                     elif short == "mq":
-                        actions += _close_group(data, slug, doc, ledger, store, closed, group_of)
+                        actions += _close_group(data, slug, doc, ledger, closed, reads)
             delivery.ack()
     return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 
