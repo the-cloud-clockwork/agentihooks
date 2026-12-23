@@ -5,7 +5,7 @@ import pytest
 
 from scripts.tick.steps import agents
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-tick-events-orphans")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize(
@@ -18,6 +18,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-tick-events-orphans")
         (False, None, "", False, "state-changed"),
     ],
 )
+@pytest.mark.feature("swarm-tick-events-orphans")
 def test_each_pull_request_orphan_decision_is_logged_without_changing_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -54,6 +55,7 @@ def test_each_pull_request_orphan_decision_is_logged_without_changing_recovery(
 
 
 @pytest.mark.parametrize("state", ["open", "claimed", "done"])
+@pytest.mark.feature("swarm-tick-events-orphans")
 def test_orphan_decision_diagnostics_are_limited_to_pull_request_rows(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
 ) -> None:
@@ -69,6 +71,7 @@ def test_orphan_decision_diagnostics_are_limited_to_pull_request_rows(
     assert reopen.call_count == int(state == "claimed")
 
 
+@pytest.mark.feature("swarm-tick-events-orphans")
 def test_pull_request_diagnostics_keep_the_inputs_read_before_reopening(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
