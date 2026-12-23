@@ -287,22 +287,6 @@ def test_a_published_message_reaches_a_listener(client: StoreClient) -> None:
 
 
 @pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize("side", [ON_REDIS, ON_RECORDS])
-def test_a_listener_in_a_with_statement_is_closed_at_its_end(records: Answering, side: str) -> None:
-    import fakeredis
-
-    gate(records, side)
-    client = StoreClient(fakeredis.FakeRedis(decode_responses=True), lambda: records)
-    with client.pubsub() as listener:
-        listener.subscribe("bell")
-        assert listener.get_message(timeout=5)["type"] == "subscribe"
-        client.publish("bell", "eng-1@sw")
-        assert listener.get_message(timeout=5)["data"] == "eng-1@sw"
-        assert listener.subscribed
-    assert not listener.subscribed
-
-
-@pytest.mark.feature("swarm-record-store")
 def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
     records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:

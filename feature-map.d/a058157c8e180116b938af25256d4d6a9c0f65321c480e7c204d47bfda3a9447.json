@@ -16,7 +16,7 @@
     "tests/inbox/test_record_client_nats.py::test_a_scan_lists_live_keys_by_pattern_and_type",
     "tests/inbox/test_record_client_nats.py::test_a_lock_is_held_by_one_and_ends_by_itself",
     "tests/inbox/test_record_client_nats.py::test_a_published_message_reaches_a_listener",
-    "tests/inbox/test_record_client_nats.py::test_a_listener_in_a_with_statement_is_closed_at_its_end",
+    "tests/inbox/test_record_listener_nats.py::test_a_listener_in_a_with_statement_is_closed_at_its_end",
     "tests/inbox/test_record_client_nats.py::test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are",
     "tests/inbox/test_record_client_nats.py::test_a_command_without_an_answer_on_records_is_refused_by_name",
     "tests/inbox/test_record_commands.py::test_random_commands_answer_as_redis_does",
