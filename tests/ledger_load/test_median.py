@@ -8,14 +8,13 @@ from scripts import ci_load_ratio
 from tests.ledger_load import median, shard
 from tests.ledger_load.test_shard import log, measure
 
-FEATURE = "ledger-load-shard-ratio-grade"
 RECORDED = [
     [1.000, 0.994, 0.907, 0.999, 1.264],
     [1.113, 0.982, 0.995, 1.013, 1.005],
 ]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 @pytest.mark.parametrize("ratios", RECORDED)
 def test_recorded_noisy_shards_pass_the_unchanged_bound(ratios: list[float]) -> None:
     history = json.loads(shard.HISTORY.read_text())
@@ -23,19 +22,19 @@ def test_recorded_noisy_shards_pass_the_unchanged_bound(ratios: list[float]) -> 
     assert ci_load_ratio.grade(ratios, 1.1) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_a_real_slowdown_of_all_five_shards_is_red() -> None:
     assert ci_load_ratio.grade([1.15] * 5, 1.1) == ["median head over base ratio 1.150x exceeds the 1.1x bound"]
     assert ci_load_ratio.grade([1.1] * 5, 1.1) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 @pytest.mark.parametrize("ratios", [[1.0] * 4, [1.0] * 6, [1.0] * 4 + [None], [1.0] * 4 + [float("nan")]])
 def test_missing_extra_or_unmeasured_shards_are_red(ratios: list[float | None]) -> None:
     assert ci_load_ratio.grade(ratios, 1.1)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_command_grades_first_side_by_side_measurements_and_requires_every_shard(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -59,7 +58,7 @@ def test_the_command_grades_first_side_by_side_measurements_and_requires_every_s
     assert median.main(argv) == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_grade_job_refuses_failed_shards_and_grades_the_five_ratios() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/hierarchy-cpu.yml").read_text())
     assert workflow["jobs"]["load"]["strategy"]["matrix"]["pair"] == [1, 2, 3, 4, 5]
