@@ -18,18 +18,6 @@ inputs:
   CHANGELOG_LITELLM_KEY:
     required: false
     default: ''
-  CI_LAB_FLAKES_ACCESS_KEY:
-    required: false
-    default: ''
-  CI_LAB_FLAKES_BUCKET:
-    required: false
-    default: ''
-  CI_LAB_FLAKES_ENDPOINT:
-    required: false
-    default: ''
-  CI_LAB_FLAKES_SECRET_KEY:
-    required: false
-    default: ''
   DOCS_SANITY_KEYWORDS:
     required: false
     default: ''
