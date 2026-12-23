@@ -231,6 +231,28 @@ def _quota_pass_recovery() -> bool:
     )
 
 
+def _slave_reply_route() -> bool:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.inbox.seats import Occupancy, SeatRegistry
+    from scripts.swarm.store import RedisStore
+    from scripts.swarm_v2 import slave_seats
+
+    name = "slave@abcdef-0001"
+
+    def routed(state: str) -> str:
+        agents = [SimpleNamespace(name=name, state=state)]
+        with (
+            patch.object(SeatRegistry, "known_seat", return_value="slave@probe-swarm"),
+            patch.object(SeatRegistry, "occupant", return_value=Occupancy(name, 1)),
+            patch.object(RedisStore, "agents", return_value=agents),
+        ):
+            return slave_seats.reroute_item(object(), "engineer@abcdef-0002", name)
+
+    return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
@@ -241,6 +263,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
+    "slave-reply-route": _slave_reply_route,
 }
 
 

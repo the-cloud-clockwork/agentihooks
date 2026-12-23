@@ -16,7 +16,7 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, reaper, seat_spawn
+from scripts.swarm import default_models, effort_range, naming, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -260,13 +260,21 @@ def _is_bare(bare: str, lane: str) -> bool:
 def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
     """The live slave receives master seat items except operator, slave and ordinary master messages and the safety
     nudge, the master's own timer; a slave seat item from anyone but the operator, a master or a slave goes to its
-    master seat while no slave is live there."""
+    master seat while no slave is live there. A slave session name is no seat: while the session is live or has never
+    held a seat it keeps the item, and once it is gone the item goes by the seat it held."""
     bare, at, slug = address.partition("@")
     sender_bare = sender.partition("@")[0]
     if at and _is_bare(bare, SLAVE):
         agent = sender == "operator" or _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE)
-        kept = agent or _seated(redis, slug, address)
-        return address if kept else seat_address(slug, master_of_slave(bare))
+        if agent:
+            return address
+        if naming.parse(address):
+            held = SeatRegistry(redis).known_seat(address)
+            if not held or _live(redis, held.partition("@")[2], address):
+                return address
+            address = held
+            bare, _, slug = held.partition("@")
+        return address if _seated(redis, slug, address) else seat_address(slug, master_of_slave(bare))
     if not at or not _is_bare(bare, MASTER):
         return address
     if sender == "operator" or ref.startswith("inbox-escalation:"):
@@ -284,8 +292,13 @@ def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool 
 def _seated(redis: Any, slug: str, seat: str) -> bool:
     """Whether a live agent occupies the seat."""
     occupant = SeatRegistry(redis).occupant(seat).occupant  # pyright: ignore[reportUnknownMemberType]
+    return _live(redis, slug, occupant)
+
+
+def _live(redis: Any, slug: str, name: str) -> bool:
+    """Whether the swarm holds a record of the agent that is neither finished nor ended."""
     return any(
-        agent.name == occupant and agent.state not in ("finished", "ended")
+        agent.name == name and agent.state not in ("finished", "ended")
         for agent in RedisStore(redis).agents(slug)  # pyright: ignore[reportUnknownMemberType]
     )
 
