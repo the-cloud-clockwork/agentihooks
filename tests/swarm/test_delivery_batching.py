@@ -1047,9 +1047,8 @@ def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
 
 
 @pytest.mark.feature("delivery-queue-admission")
-def test_the_file_cap_and_floor_come_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_file_cap_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 7)
-    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 3)
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     over = SizedGitHub(8)
     with pytest.raises(
@@ -1059,9 +1058,7 @@ def test_the_file_cap_and_floor_come_from_settings(monkeypatch: pytest.MonkeyPat
     ):
         merge_queue.operate("queue", URL, over)
     assert over.enqueued == []
-    with pytest.raises(SwarmError, match="^small delivery needs checked sibling evidence or an evidenced outage$"):
-        merge_queue.operate("queue", URL, SizedGitHub(2))
-    for count in (3, 7):
+    for count in (1, 7):
         assert merge_queue.operate("queue", URL, SizedGitHub(count))["queued"]
     lead, member = related("lead"), related("member")
     lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(4)]
@@ -1074,12 +1071,15 @@ def test_the_file_cap_and_floor_come_from_settings(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.parametrize("count", [1, 9])
 @pytest.mark.feature("delivery-queue-admission")
-def test_a_small_delivery_without_a_swarm_is_refused(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_small_delivery_is_queued_without_sibling_evidence(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     github = SizedGitHub(count)
-    with pytest.raises(SwarmError, match="^small delivery needs checked sibling evidence or an evidenced outage$"):
-        merge_queue.operate("queue", URL, github)
-    assert github.enqueued == []
+    assert merge_queue.operate("queue", URL, github)["queued"]
+    assert len(github.enqueued) == 1
+    over = SizedGitHub(21)
+    with pytest.raises(SwarmError, match=OVER_CAP):
+        merge_queue.operate("queue", URL, over)
+    assert over.enqueued == []
 
 
 @pytest.mark.feature("delivery-queue-admission")
@@ -1113,12 +1113,13 @@ def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.feature("delivery-queue-admission")
 def test_delivery_context_and_installed_planner_agree() -> None:
-    context = delivery_requirements.render(20, 10)
+    context = delivery_requirements.render(20)
     planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
-    for term in ("AGENTIHOOKS_DELIVERY_MIN_FILES", "AGENTIHOOKS_CODEREVIEW_FILELIMIT", "sibling", "outage", "padding"):
-        assert term in context
+    assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT" in context
+    for term in ("AGENTIHOOKS_CODEREVIEW_FILELIMIT", "sibling"):
         assert term in planner
     for text in (context, planner):
+        assert "MIN_FILES" not in text
         assert text.lower().count("split") == text.lower().count("never split")
         assert "divide" not in text.lower()
         assert "twenty" not in text.lower()
@@ -1470,22 +1471,18 @@ def test_a_hotfix_squash_records_its_exemption(monkeypatch: pytest.MonkeyPatch, 
     assert journal.context == {"exempt": "hotfix", "batching": {"head": "abc", "files": 2, "exempt": "hotfix"}}
 
 
-@pytest.mark.parametrize(("head", "outcome"), [("abc", "queued"), ("older", "refused")])
+@pytest.mark.parametrize(("head", "kept"), [("abc", {"exempt": "admitted"}), ("older", {})])
 @pytest.mark.feature("delivery-queue-admission")
 def test_the_requeue_sweep_keeps_an_admission_only_on_the_same_head(
-    head: str, outcome: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    head: str, kept: dict[str, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     seed(tmp_path, admitted_record(head))
     monkeypatch.setattr(ci_requeue, "candidates", lambda repo, run: [{"url": URL, "number": 7, "createdAt": "now"}])
     github = SizedGitHub(3)
     [row] = list(ci_requeue.sweep("o/r", github, journal=lambda url, run: recorded(tmp_path, url)))
-    if outcome == "queued":
-        assert row["outcome"] == "queued"
-        assert journal_lines(tmp_path)[-1]["batching"] == {"head": "abc", "files": 3, "exempt": "admitted"}
-    else:
-        assert row["outcome"] == "refused: small delivery needs checked sibling evidence or an evidenced outage"
-        assert not github.enqueued
+    assert row["outcome"] == "queued"
+    assert journal_lines(tmp_path)[-1]["batching"] == {"head": "abc", "files": 3, **kept}
 
 
 @pytest.mark.parametrize(

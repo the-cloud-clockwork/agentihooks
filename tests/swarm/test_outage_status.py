@@ -15,7 +15,6 @@ def test_status_report_carries_only_open_outages_with_their_evidence(store, tmp_
     outage.observe("sw", "redis", ["Redis connect check failed"], 1000)
     outage.observe("sw", "ledger", ["Ledger health probe failed"], 2000)
     outage.observe("sw", "ledger", [], 3000)
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     assert status.status_report(store, "sw", {"tasks": []})["outages"] == [
         {
             "kind": "redis",

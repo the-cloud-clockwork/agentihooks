@@ -1,9 +1,12 @@
 """A fix is done only when a session started after its release shows its registered check, recorded by code."""
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -53,6 +56,92 @@ def published(root: Path) -> int:
 def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
     assert fresh_proof.CHECKS
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import rollout
+
+    check = fresh_proof.CHECKS["hive-rollout-start-probe"]
+    assert check() is True
+
+    def lasting(*args: Any) -> None:
+        raise rollout.ProbeFailed(rollout.PROBE_FAILED)
+
+    monkeypatch.setattr(rollout, "start_probe", lasting)
+    assert check() is False
+
+
+@pytest.mark.feature("fast-to-dev-gate-at-main")
+@pytest.mark.parametrize("text", ["manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"])
+def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp_path: Path, text: str) -> None:
+    shipped = fresh_proof.SOURCE / "profiles" / "package"
+    for name in ("manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text((shipped / name).read_text())
+    assert fresh_proof._fast_to_dev(tmp_path) is True
+
+    (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
+    assert fresh_proof._fast_to_dev(tmp_path) is False
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("broken", ["rounding", "retry", "state"])
+def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.tick import quota_path
+
+    check = fresh_proof.CHECKS["quota-pass-recovery"]
+    assert check()
+    if broken == "rounding":
+        monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
+    elif broken == "retry":
+        monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
+    else:
+        monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
+    assert not check()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) -> None:
+    code = "from scripts.swarm import fresh_proof; print(fresh_proof.CHECKS['ledger-life-leftovers']())"
+    env = {**os.environ, "HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "LEDGER_DIR": str(tmp_path / "real")}
+    done = subprocess.run([sys.executable, "-c", code], cwd=fresh_proof.SOURCE, env=env, capture_output=True, text=True)
+    assert done.stdout.splitlines()[-1:] == ["True"], done.stderr
+    assert not (tmp_path / "real").exists()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_live_log_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hooks.context import keep_going
+    from scripts.swarm_ledger.repository import sqlite
+
+    live = Mock()
+    monkeypatch.setattr("hooks.common.log", live)
+    assert fresh_proof._observe("ledger-life-leftovers") is True
+    live.assert_not_called()
+
+    old = {key: None for key in sqlite.SUMMARY_KEYS if key != "created_at"}
+    with monkeypatch.context() as reverted:
+        reverted.setattr(sqlite.SQLiteLedgerRepository, "summaries", lambda self: [old])
+        assert fresh_proof._observe("ledger-life-leftovers") is False
+    monkeypatch.setattr(keep_going, "_own_boundary", lambda transcript, offset: True)
+    assert fresh_proof._observe("ledger-life-leftovers") is False
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_the_slave_reply_check_fails_once_a_session_name_is_read_as_a_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import naming
+
+    check = fresh_proof.CHECKS["slave-reply-route"]
+    assert check()
+    monkeypatch.setattr(naming, "parse", lambda name: None)
+    assert not check()
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

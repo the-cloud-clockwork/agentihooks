@@ -8,6 +8,7 @@ import shutil
 import sys
 import time
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.quick import guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
@@ -74,7 +75,12 @@ def parser() -> argparse.ArgumentParser:
     send.add_argument("to")
     send.add_argument("text")
     sub.add_parser("room", help="Print the room messages sent to this seat since it last read")
-    sub.add_parser("tick", help="Run one quick tick over every live quick swarm")
+    ticked = sub.add_parser("tick", help="Run one quick tick over every live quick swarm")
+    ticked.add_argument(
+        "--checks", action="store_true", help="Only the masters' time limits and task completion rounds that are due"
+    )
+    checked = sub.add_parser("review", help="Run one task completion round now and post what is not finished")
+    checked.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
     sub.add_parser("stop", help="Stop this session's quick swarm, keeping its seat folders")
     return root
 
@@ -234,6 +240,17 @@ def _room(environ: Mapping[str, str]) -> int:
     return 0
 
 
+def _review(folder: Path, environ: dict[str, str]) -> int:
+    from scripts.quick import completion, reviewer
+
+    print(completion.review(folder, reviewer.judge(folder, environ), datetime.now(UTC)))
+    swarm = registry.load(folder)
+    master = swarm.seat(layout.MASTER) if swarm else None
+    if master and master.state == registry.READY:
+        tick.tell(folder, master, tick.LiveHerdr(environ))
+    return 0
+
+
 def _stop(environ: dict[str, str]) -> int:
     found = _member(environ)
     with paths.host_locked(environ):
@@ -256,8 +273,10 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
     if args.command == "send":
         return _send(args.to, args.text, environ)
     if args.command == "tick":
-        print(json.dumps(tick.run_round(environ)))
+        print(json.dumps(tick.checks(environ) if args.checks else tick.run_round(environ)))
         return 0
+    if args.command == "review":
+        return _review(Path(args.folder) if args.folder else _member(environ).folder, environ)
     commands = {"status": _status, "room": _room, "stop": _stop}
     return commands[args.command](environ)
 

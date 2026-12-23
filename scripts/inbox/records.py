@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
-from typing import Any
+from typing import Any, Protocol
 
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
@@ -77,9 +77,27 @@ class Write:
     notes: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
+class RecordReader(Protocol):
+    def get(self, key: str) -> Record: ...
+
+    def many(self, keys: list[str]) -> dict[str, Record]: ...
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]: ...
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]: ...
+
+    def now_ms(self) -> int: ...
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]: ...
+
+    def verify(self, step: "Step", keys: list[str]) -> None: ...
+
+    def commit(self, step: "Step") -> None: ...
+
+
 @dataclass
 class Step:
-    records: "Records"
+    records: RecordReader
     read: dict[str, Record] = field(default_factory=dict[str, Record])
     writes: dict[str, Write] = field(default_factory=dict[str, Write])
     unchecked: dict[str, Write] = field(default_factory=dict[str, Write])
@@ -173,8 +191,9 @@ def parts_of(key: str) -> list[str]:
 
 
 class Records:
-    def __init__(self, bus: Any, bucket: str) -> None:
+    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None) -> None:
         self._bus = bus
+        self._run_call = run
         self.bucket = bucket
         self._stream = f"KV_{bucket}"
         self._prefix = f"$KV.{bucket}."
@@ -203,7 +222,7 @@ class Records:
     def _run(self, call: Any) -> Any:
         since = time.monotonic()
         try:
-            return self._bus._loop.run(call)
+            return (self._run_call or self._bus._loop.run)(call)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise

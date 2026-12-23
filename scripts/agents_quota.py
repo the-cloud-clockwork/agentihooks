@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from scripts import codex_router, quota_freshness, quota_state, session_bands
 from scripts.claude_quota_balancer import (
@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     from scripts.routing.reservation import SlotGate
     from scripts.routing.slots import SlotSource
 
-PAGE_TTL_S = 60
-RETIRED_AFTER_S = session_bands.FRESH_SECONDS
 STALE = "STALE"
 CLOSED = "CLOSED"
 DUPLICATE = "DUPLICATE"
@@ -66,7 +64,6 @@ COLUMNS = [
     "AGE",
 ]
 REFRESH_MIN_S = 60
-_page_cache: dict[str, Any] = {}
 _last_refresh: dict[str, float] = {}
 _refresh_lock = threading.Lock()
 
@@ -515,21 +512,28 @@ def _codex(now: float, force: bool = False) -> list[QuotaRow]:
 
 
 def _render_live(
-    rows: list[QuotaRow], sessions: dict[str, int], now: float, fable: bool = False, current: str = NO_CURRENT
+    rows: list[QuotaRow],
+    sessions: dict[str, int],
+    now: float,
+    fable: bool = False,
+    current: str = NO_CURRENT,
+    notes: bool = True,
 ) -> str:
     from hooks.context.account_sessions import codex_sessions_by_account
 
     live = {"claude": sessions, **({} if fable else {"codex": codex_sessions_by_account()})}
     table = render(rows, int(now), unlisted_sessions(rows, live), fable, current)
+    if not notes:
+        return table
     environ = router_environ(dict(os.environ))
-    notes = [] if fable else [*codex_router.identity_warnings(environ), codex_router.default_distinction(environ)]
-    return "\n".join([table, *(note for note in notes if note)])
+    found = [] if fable else [*codex_router.identity_warnings(environ), codex_router.default_distinction(environ)]
+    return "\n".join([table, *(note for note in found if note)])
 
 
 def tokenless_table(master: "MasterAccount | None", sessions: dict[str, int]) -> str:
     now = time.time()
     claude = [_interactive_row(master, sessions)] if master is not None and master.kind == INTERACTIVE else []
-    return _render_live(claude + _codex(now), sessions, now)
+    return _render_live(claude + _codex(now), sessions, now, notes=False)
 
 
 def current_table(
@@ -592,50 +596,7 @@ def balance_table(
     claude = with_master_routes(claude, _master_routes())
     gates = {harness: reservation.slot_gate(harness, os.environ) for harness in (("claude",) if fable else HARNESSES)}
     rows = with_slot_gate(claude + ([] if fable else _codex(now)), gates, now)
-    table = _render_live(rows, sessions, now, fable, current)
-    return "\n".join([table, *(f"{row.agent} {row.account}: {row.reserved}" for row in rows if row.reserved)])
-
-
-def current_observations(cached: list[tuple[float, ProbeResult]]) -> list[tuple[float, ProbeResult]]:
-    if not cached:
-        return []
-    newest = max(at for at, _ in cached)
-    return [(at, result) for at, result in cached if newest - at <= RETIRED_AFTER_S]
-
-
-def _page_quota(now: float) -> dict[str, Any]:
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer, codex_router
-    from scripts.routing.claude_api import ClaudeApiSource
-    from scripts.routing.codex_api import CodexApiSource
-
-    tokens = {
-        credential.account
-        for credential in claude_quota_balancer.discover_credentials(router_environ(dict(os.environ)))
-    }
-    cached = current_observations(
-        [(at, r) for at, r in claude_quota_balancer.cached_observations() if not tokens or r.account in tokens]
-    )
-    observed = {result.account: at for at, result in cached}
-    pool = codex_router.CodexAccountSource().pool(os.environ)
-    live = account_sessions.sessions_by_account()
-    codex_live = account_sessions.codex_sessions_by_account()
-    elsewhere = codex_router.routed_live(pool, codex_live, os.environ)
-    quotas = codex_router.quotas(pool + elsewhere, os.environ)
-    claude = claude_rows([result for _, result in cached], live, "cached", observed, now)
-    claude += api_rows(ClaudeApiSource(live), "claude", now)
-    codex = codex_rows(pool + elsewhere, quotas, codex_live, now, identities=fingerprints(pool + elsewhere, os.environ))
-    rows = claude + with_unrouted(without_routing(codex, elsewhere), os.environ, codex_live, now)
-    rows += api_rows(CodexApiSource(codex_live), "codex", now)
-    rows = with_masters(rows, _masters(), live)
-    return {"probed_at": max(observed.values(), default=None), "rows": [asdict(row) for row in rows]}
-
-
-def page_quota(now: float | None = None) -> dict[str, Any]:
-    now = time.time() if now is None else now
-    if not _page_cache or now - _page_cache["at"] >= PAGE_TTL_S:
-        _page_cache.update(at=now, quota=_page_quota(now))
-    return _page_cache["quota"]
+    return _render_live(rows, sessions, now, fable, current, notes=False)
 
 
 def refresh_page_quota(probe: Callable[[], str], now: float | None = None) -> str:
@@ -646,7 +607,6 @@ def refresh_page_quota(probe: Callable[[], str], now: float | None = None) -> st
         error = probe()
         if not error:
             _last_refresh["at"] = now
-            _page_cache.clear()
         return error
 
 

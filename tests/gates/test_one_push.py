@@ -146,16 +146,23 @@ def test_drafts_dry_runs_deletes_and_mentions_are_no_action(command):
     assert list(actions(command, "/x")) == []
 
 
-def test_an_open_before_both_reviews_is_refused(tree, tmp_path):
-    reviewed(tmp_path, "standards-reader")
+def test_an_open_before_any_reader_ran_is_refused(tree, tmp_path):
     decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
     assert not decision.allowed
-    assert decision.reason == open_refusal("demo", ["spec-reader"], "") + f". Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", True, "") + f". Checked worktree: {tree}"
 
 
-def test_an_open_after_both_reviews_with_the_work_on_origin_passes(tree, tmp_path):
-    reviewed(tmp_path, "standards-reader", "spec-reader")
-    assert gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path)).allowed
+@pytest.mark.feature("review-reader-names")
+@pytest.mark.parametrize("reader", ["standards-reader", "spec-reader"])
+@pytest.mark.parametrize("command", ["gh pr create --base dev", "gh pr ready 7"])
+def test_one_reader_of_either_name_opens_the_pull_request(
+    tree: Path, tmp_path: Path, command: str, reader: str
+) -> None:
+    on_ledger = gate(readers=[reader]).decide(bash(command, tree), ME, state(tmp_path))
+    reviewed(tmp_path, reader)
+    counted_here = gate().decide(bash(command, tree), ME, state(tmp_path))
+    assert (on_ledger.reason, counted_here.reason) == ("", "")
+    assert on_ledger.allowed and counted_here.allowed
 
 
 @pytest.mark.parametrize("folder", ["cd", "workdir", "relative-workdir", "workdir-cd"])
@@ -178,14 +185,14 @@ def test_ready_counts_the_command_checkout_instead_of_the_session_checkout(tree,
     decision = gate(target="codex").decide(call, ME, state(tmp_path))
     assert decision.allowed is not unpushed_command, decision.reason
     if unpushed_command:
-        assert decision.reason == open_refusal("demo", [], "commits not on origin") + f". Checked worktree: {work}"
+        assert decision.reason == open_refusal("demo", False, "commits not on origin") + f". Checked worktree: {work}"
 
 
 def test_ready_without_a_command_folder_counts_the_session_checkout(tree, tmp_path):
     (tree / "a.txt").write_text("unpublished\n")
     git(tree, "commit", "-q", "-am", "unpublished")
     decision = gate(target="codex").decide(bash("gh pr ready 1", tree), ME, state(tmp_path))
-    assert decision.reason == open_refusal("demo", [], "commits not on origin") + f". Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", False, "commits not on origin") + f". Checked worktree: {tree}"
 
 
 def codex_rollout(tmp_path, *programs, filler=0):
@@ -243,7 +250,7 @@ def test_ready_counts_the_codex_exec_workdir_from_the_rollout(monkeypatch, tree,
     decision = gate(target="codex").decide(codex_call(monkeypatch, rollout, command, tree), ME, state(tmp_path))
     assert decision.allowed is not unpushed_command, decision.reason
     if unpushed_command:
-        assert decision.reason == open_refusal("demo", [], "commits not on origin") + f". Checked worktree: {work}"
+        assert decision.reason == open_refusal("demo", False, "commits not on origin") + f". Checked worktree: {work}"
 
 
 def test_ready_reads_the_latest_codex_exec_program(monkeypatch, tree, tmp_path):
@@ -280,7 +287,7 @@ def test_ready_without_a_codex_exec_workdir_counts_the_session_checkout(monkeypa
     call = codex_call(monkeypatch, rollouts[program](), "gh pr ready 1", tree)
     assert "workdir" not in call.tool_input
     decision = gate(target="codex").decide(call, ME, state(tmp_path))
-    assert decision.reason == open_refusal("demo", [], "commits not on origin") + f". Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", False, "commits not on origin") + f". Checked worktree: {tree}"
 
 
 def test_a_codex_payload_workdir_wins_over_the_rollout(monkeypatch, tree, tmp_path):
@@ -298,9 +305,8 @@ def test_a_claude_payload_never_reads_a_codex_rollout(monkeypatch, tree, tmp_pat
 
 
 def test_a_reader_named_by_its_sub_agent_type_counts(tree, tmp_path):
-    budget = SubagentBudget()
-    for reader in ("standards-reader", "spec-reader"):
-        budget.decide(Call("Task", {"subagent_type": reader}), ME, Verdicts("demo", "subagents", tmp_path))
+    call = Call("Task", {"subagent_type": "standards-reader"})
+    SubagentBudget().decide(call, ME, Verdicts("demo", "subagents", tmp_path))
     assert gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path)).allowed
 
 
@@ -308,10 +314,10 @@ def test_an_open_over_uncommitted_or_unpushed_work_is_refused(tree, tmp_path):
     reviewed(tmp_path, "standards-reader", "spec-reader")
     (tree / "a.txt").write_text("b\n")
     decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
-    assert decision.reason == open_refusal("demo", [], "uncommitted changes") + f". Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", False, "uncommitted changes") + f". Checked worktree: {tree}"
     git(tree, "commit", "-q", "-am", "b")
     decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
-    assert decision.reason == open_refusal("demo", [], "commits not on origin") + f". Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", False, "commits not on origin") + f". Checked worktree: {tree}"
 
 
 def test_a_draft_open_passes_before_any_review(tree, tmp_path):
@@ -332,23 +338,18 @@ def test_a_successor_opens_the_pull_request_its_predecessor_reviewed_on_another_
 
 @pytest.mark.feature("review-state-on-ledger")
 def test_a_reader_neither_this_machine_nor_the_ledger_task_records_still_refuses_the_open(tree, tmp_path):
-    reviewed(tmp_path, "standards-reader")
-    decision = gate(readers=["standards-reader"]).decide(bash("gh pr ready 7", tree), ME, state(tmp_path))
-    assert decision.reason == open_refusal("demo", ["spec-reader"], "") + f". Checked worktree: {tree}"
-
-
-def test_this_machine_and_the_ledger_task_each_supply_one_reader(tree, tmp_path):
-    reviewed(tmp_path, "standards-reader")
-    assert gate(readers=["spec-reader"]).decide(bash("gh pr ready 7", tree), ME, state(tmp_path)).allowed
+    reviewed(tmp_path, "scouter")
+    decision = gate(readers=["helper"]).decide(bash("gh pr ready 7", tree), ME, state(tmp_path))
+    assert decision.reason == open_refusal("demo", True, "") + f". Checked worktree: {tree}"
 
 
 class Unread(Ledger):
     def task(self, slug, task_id):
-        raise AssertionError("read the ledger although this machine counted both readers")
+        raise AssertionError("read the ledger although this machine counted a reader")
 
 
-def test_both_readers_counted_on_this_machine_never_read_the_ledger(tree, tmp_path):
-    reviewed(tmp_path, "standards-reader", "spec-reader")
+def test_a_reader_counted_on_this_machine_never_reads_the_ledger(tree, tmp_path):
+    reviewed(tmp_path, "standards-reader")
     assert OnePush(ledger=Unread, target="claude").decide(bash("gh pr ready 7", tree), ME, state(tmp_path)).allowed
 
 
@@ -359,8 +360,7 @@ def test_an_unreadable_ledger_keeps_the_refusal_for_readers_missing_here(tree, t
             raise failure
 
     decision = OnePush(ledger=Down, target="claude").decide(bash("gh pr ready 7", tree), ME, state(tmp_path))
-    missing = open_refusal("demo", ["standards-reader", "spec-reader"], "")
-    assert decision.reason == f"{missing}. Checked worktree: {tree}"
+    assert decision.reason == open_refusal("demo", True, "") + f". Checked worktree: {tree}"
 
 
 def test_a_push_while_checks_run_and_none_is_red_is_refused(tree, tmp_path):
@@ -441,11 +441,11 @@ def test_sessions_outside_a_worker_task_are_never_held(tree, tmp_path):
 
 
 def test_the_refusals_name_what_is_owed_and_the_way_out():
-    assert open_refusal("demo", ["spec-reader"], "commits not on origin") == (
+    assert open_refusal("demo", True, "commits not on origin") == (
         "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
-        "says. In any other repository open the pull request once review closes, so one push carries it: launch the "
-        "spec-reader sub-agent on the committed diff and close its findings; commit and push the commits not on "
-        "origin. A draft pull request for "
+        "says. In any other repository open the pull request once review closes, so one push carries it: launch one "
+        "reader sub-agent, named standards-reader or spec-reader, on the committed diff and close its findings; commit "
+        "and push the commits not on origin. A draft pull request for "
         'a block stays allowed there: gh pr create --draft, then agentihooks swarm demo block "<why>"'
     )
     assert push_refusal("demo", URL) == (
@@ -553,10 +553,8 @@ def test_a_conflicting_head_lets_the_push_pass_while_its_suite_runs(tree, tmp_pa
 
 
 def test_a_reader_counts_when_either_its_name_or_its_type_names_it(tree, tmp_path):
-    budget = SubagentBudget()
-    for reader in ("standards-reader", "spec-reader"):
-        call = Call("Agent", {"name": f"{reader}-2", "subagent_type": reader})
-        budget.decide(call, ME, Verdicts("demo", "subagents", tmp_path))
+    call = Call("Agent", {"name": "spec-reader-2", "subagent_type": "spec-reader"})
+    SubagentBudget().decide(call, ME, Verdicts("demo", "subagents", tmp_path))
     assert gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path)).allowed
 
 
@@ -617,12 +615,13 @@ def test_a_push_to_a_remote_outside_github_is_held_as_the_task_repo(tree, tmp_pa
     assert not gate(pull()).decide(bash("git push /srv/mirror.git task", tree), ME, state(tmp_path)).allowed
 
 
-def test_the_open_refusal_names_both_readers_when_neither_ran():
-    assert open_refusal("demo", ["standards-reader", "spec-reader"], "") == (
+@pytest.mark.feature("review-reader-names")
+def test_the_open_refusal_asks_for_one_reader_under_either_name() -> None:
+    assert open_refusal("demo", True, "") == (
         "agentihooks and agentihooks-bundle take no pull request into dev: land the branch as your opening prompt "
-        "says. In any other repository open the pull request once review closes, so one push carries it: launch the "
-        "standards-reader and "
-        "spec-reader sub-agents on the committed diff and close its findings. A draft pull request for a block stays "
+        "says. In any other repository open the pull request once review closes, so one push carries it: launch one "
+        "reader sub-agent, named standards-reader or spec-reader, on the committed diff and close its findings. A "
+        "draft pull request for a block stays "
         'allowed there: gh pr create --draft, then agentihooks swarm demo block "<why>"'
     )
 

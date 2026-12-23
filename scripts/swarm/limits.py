@@ -2,6 +2,7 @@
 when he types, told to the master, refused past the deadline until an expert runs, closed only on a commit on dev."""
 
 import json
+import re
 from argparse import Namespace
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -30,6 +31,11 @@ REFUSAL = (
     "builder (agentihooks swarm {slug} expert start MISSION, or agentihooks init-agent with the expert profile); "
     f"close it with {COMMAND} close, or drop a wrong catch with {COMMAND} drop."
 )
+QUICK_REFUSAL = (
+    "BLOCKED: a time limit has passed or a task is held, and nobody is on it. Put somebody on it before any other "
+    'builder: hand it to an engineer with agentihooks quick send SEAT "ID and what to do", or start a sub agent with '
+    f'expert in its name. A wrong one ends with {COMMAND} drop ID "<reason>" --slug {{folder}}'
+)
 CLOSING = (
     "a limit closes with --commit SHA, a commit on dev made after the limit was set, "
     'and --seen "<one line on what was seen live>"'
@@ -51,7 +57,13 @@ class Kept:
     note: str = ""
 
 
+def quick(slug: str) -> bool:
+    """Whether the slug is the folder of a quick swarm, which keeps its limits itself and has no scheduler."""
+    return Path(slug).is_absolute()
+
+
 def directory(slug: str) -> Path:
+    """The limits beside the swarm's checkpoints; for the absolute folder of a quick swarm, inside that folder."""
     return checkpoints.directory(slug).parent / "limits"
 
 
@@ -113,14 +125,37 @@ def fresh(slug: str, start: datetime) -> str:
 
 
 def hold(slug: str, words: str, due: datetime, now: datetime, phrase: str = "") -> Kept:
-    """Keep a limit on the given words and wake the master seat at half its time and at its deadline."""
+    """Keep a limit on the given words and wake the master seat at half its time and at its deadline; the quick tick
+    tells a quick master instead."""
     start, end = now.astimezone(UTC), due.astimezone(UTC)
     stamps = (start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"))
     limit = save(slug, Kept(fresh(slug, start), words, phrase, *stamps))
-    if end > start:
+    if end > start and not quick(slug):
         wake(slug, start + (end - start) / 2, HALF + line(limit, start + (end - start) / 2) + STILL)
         wake(slug, end, PASSED + line(limit, end) + STILL)
     return limit
+
+
+def notices(slug: str, now: datetime) -> list[str]:
+    """The half time and deadline messages of the open limits that were not given yet; a limit due at once has none."""
+    found: list[str] = []
+    for limit in opened(slug):
+        start, end = datetime.fromisoformat(limit.set_at), datetime.fromisoformat(limit.due)
+        if end <= start or now < start + (end - start) / 2:
+            continue
+        stage, text = ("passed", PASSED) if now >= end else ("half", HALF)
+        given = directory(slug) / f"{limit.id}.{stage}"
+        if not given.exists():
+            given.touch()
+            found.append(text + line(limit, now) + STILL)
+    return found
+
+
+def assign(slug: str, words: str, now: datetime) -> None:
+    """Mark each passed limit whose id the words name as worked on, which opens the builders."""
+    for limit in late(slug, now):
+        if limit.id in re.findall(r"[\w-]+", words):
+            save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
 
 
 def catch(slug: str, words: str, now: datetime) -> Kept | None:
@@ -143,7 +178,8 @@ def refusal(slug: str, now: datetime, expert: bool = False) -> str:
         for limit in found:
             save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
         return ""
-    return "\n".join((REFUSAL.format(slug=slug), *(line(limit, now) for limit in found))) if found else ""
+    head = QUICK_REFUSAL.format(folder=slug) if quick(slug) else REFUSAL.format(slug=slug)
+    return "\n".join((head, *(line(limit, now) for limit in found))) if found else ""
 
 
 def status(slug: str, now: datetime) -> str:
@@ -175,6 +211,12 @@ def one(slug: str, ident: str) -> Kept:
     return found[0]
 
 
+def landing(slug: str, git: list[str]) -> str:
+    """The branch a commit must be on: dev, or for a quick swarm in a repository without dev its default branch."""
+    has_dev = run([*git, "rev-parse", "--verify", "--quiet", DEV], capture_output=True).returncode == 0
+    return DEV if has_dev or not quick(slug) else "origin/HEAD"
+
+
 def close(slug: str, ident: str, commit: str, seen: str, repo: Path) -> Kept:
     """Close a limit on a commit on dev that was made after the limit was set and one line on what was seen live;
     anything less is refused."""
@@ -182,10 +224,11 @@ def close(slug: str, ident: str, commit: str, seen: str, repo: Path) -> Kept:
     if not (commit and seen.strip()):
         raise ValueError(CLOSING)
     git = ["git", "-C", str(repo)]
-    on_dev = run([*git, "merge-base", "--is-ancestor", commit, DEV], capture_output=True).returncode == 0
+    branch = landing(slug, git)
+    on_dev = run([*git, "merge-base", "--is-ancestor", commit, branch], capture_output=True).returncode == 0
     made = run([*git, "show", "-s", "--format=%cI", commit], capture_output=True, text=True).stdout.strip()
     if not (on_dev and made and datetime.fromisoformat(made) >= datetime.fromisoformat(limit.set_at)):
-        raise ValueError(f"commit {commit} is not on {DEV} in {repo} or is older than the limit; {CLOSING}")
+        raise ValueError(f"commit {commit} is not on {branch} in {repo} or is older than the limit; {CLOSING}")
     return save(slug, replace(limit, state=CLOSED, commit=commit, note=seen.strip()))
 
 

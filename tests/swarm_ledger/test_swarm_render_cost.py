@@ -104,12 +104,6 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
             receiveSwarm(independent);
             attentionFrames.push(view());
           }
-          independent.findings = [{kind: 'stale claim', subject: 'eng-58', evidence: []}];
-          receiveSwarm(independent);
-          attentionFrames.push(view());
-          independent.findings = [];
-          receiveSwarm(independent);
-          attentionFrames.push(view());
           const tab = document.getElementById('tab-swarm');
           const label = tab.firstChild;
           const badge = tab.querySelector('.sw-state');
@@ -125,20 +119,20 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
           receiveSwarm(changed);
           const paused = view();
           changed.config.state = 'running';
-          changed.findings = [{kind: 'stale claim', subject: 'eng-58', evidence: []}];
+          changed.tasks.blocked = 1;
           receiveSwarm(changed);
-          const finding = view();
+          const blockedAgain = view();
           receiveSwarm(null);
           const lost = view();
           renderSwarm(null);
           const unavailable = view();
           receiveSwarm(structuredClone(payload));
-          return {attentionFrames, renamed, retained, paused, finding, lost, unavailable, recovered: view()};
+          return {attentionFrames, renamed, retained, paused, blockedAgain, lost, unavailable, recovered: view()};
         }""",
         page.payload,
     )
     assert result["attentionFrames"] == [
-        {**result["recovered"], "attention": attention} for attention in [False, True, False, True, False]
+        {**result["recovered"], "attention": attention} for attention in [False, True, False]
     ]
     assert result["renamed"] == {**result["recovered"], "name": "name changed alone", "attention": False}
     assert result["retained"] == {"label": True, "badge": True}
@@ -149,8 +143,8 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
         "tick": "tick not recorded",
         "attention": False,
     }
-    assert result["finding"] == {**result["paused"], "state": "running", "tabState": "running", "attention": True}
-    assert result["lost"] == result["finding"]
+    assert result["blockedAgain"] == {**result["paused"], "state": "running", "tabState": "running", "attention": True}
+    assert result["lost"] == result["blockedAgain"]
     assert result["unavailable"]["state"] == result["unavailable"]["tabState"] == "unavailable"
     assert result["unavailable"]["tick"] == ""
     assert result["unavailable"]["attention"] is False
@@ -458,7 +452,6 @@ def test_context_revocation_settles_without_a_second_replacement(open_page: Call
         ("quota", "swarm-quota"),
         ("recovery", "swarm-handoffs"),
         ("context", "context-box"),
-        ("findings", "swarm-alert"),
     ],
 )
 @pytest.mark.feature("ledger-swarm-render-cost")
@@ -483,7 +476,7 @@ def test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state(
           const noticeKept = notice === document.querySelector(`[data-read-error="${name}"]`);
           await resourceRead(name, () => Promise.resolve(null), () => {}, redraw);
           const recovered = !document.querySelector(`[data-read-error="${name}"]`) &&
-            (['context', 'findings'].includes(part) ? parent.hidden : !!parent.children.length);
+            (part === 'context' ? parent.hidden : !!parent.children.length);
           observer.takeRecords();
           redraw();
           const successChanges = observer.takeRecords().length;

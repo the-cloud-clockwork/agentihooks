@@ -28,15 +28,14 @@ REVIEWER = re.compile(r"reader|critic")
 
 def refusal(slug: str, task: str, counter: str, cap: int) -> str:
     reader_hint = (
-        "One fresh launch remains allowed for each still-owed review reader named standards-reader or spec-reader; "
-        "launch each reader separately. "
+        "One review reader, named standards-reader or spec-reader, may still launch if it has not run. "
         if counter == "continuations"
         else ""
     )
     return (
         f"the sub-agent budget for task {task} is spent: {cap} of {cap} {counter}. {reader_hint}"
-        "Merge with the ruled findings, "
-        f'file the spec finding as a follow-up, or block with agentihooks swarm {slug} block "<why>"'
+        "Go on without more sub-agents, "
+        f'file each open finding as a follow-up, or block with agentihooks swarm {slug} block "<why>"'
     )
 
 
@@ -61,7 +60,7 @@ def review_refusal(slug: str, task: str, cap: int) -> str:
     """The refusal of a reader or critic launch past the task's review limit."""
     return (
         f"the review limit for task {task} is spent: {cap} of {cap} reader or critic launches "
-        f"(AGENTIHOOKS_REVIEW_READERS). Merge with the ruled findings, file the spec finding as a follow-up, "
+        f"(AGENTIHOOKS_REVIEW_READERS). Go on without another reader, file each open finding as a follow-up, "
         f'or block with agentihooks swarm {slug} block "<why>"'
     )
 

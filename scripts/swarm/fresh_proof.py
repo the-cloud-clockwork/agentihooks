@@ -6,6 +6,7 @@ agentihooks source moved to the running revision, whose revision contains the fi
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
+import copy
 import json
 import math
 import re
@@ -15,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import hash_pages
 from scripts.swarm.store import ROOT
@@ -93,11 +94,176 @@ def _hold_expiry() -> bool:
     )
 
 
+def _root_slot_count() -> bool:
+    from types import SimpleNamespace
+
+    from scripts.swarm import admission_view, readiness
+    from scripts.swarm.health import focus_check
+    from scripts.swarm.store import SwarmConfig
+
+    rows: list[dict[str, Any]] = [
+        {"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)
+    ]
+    doc: dict[str, Any] = {
+        "tasks": rows,
+        "phases": [{"id": "p1"}],
+        "freezes": [{"verb": "freeze", "target": "tasks/w2"}],
+    }
+    reads: list[str] = []
+
+    def config(slug: str) -> SwarmConfig:
+        return SwarmConfig(slug, "/repo", 1, 1)
+
+    def tasks_where(slug: str, **filters: Any) -> list[dict[str, Any]]:
+        return rows if filters.get("pinned") else []
+
+    def judged(slug: str, target: str) -> Any:
+        reads.append(target)
+        return focus_check.read(doc, f"focus/{target}", "", 0, slug)
+
+    view = admission_view.Narrow(
+        lambda: cast(Any, SimpleNamespace(config=config)),
+        SimpleNamespace(tasks_where=tasks_where, focus_verdicts=judged),
+        cast(Any, None),
+        claims=lambda store, slug: lambda task_id: False,
+        admitting=lambda store, slug, config, found: lambda task: True,
+    )
+    return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
+
+
+def _hive_start_probe() -> bool:
+    """Whether a first start probe reading with a pod not ready leaves the scratch lease for a passing retry to free."""
+    from types import SimpleNamespace
+
+    from scripts.hive import rollout
+
+    labels = {"matchLabels": {"app": "probe"}}
+    owner = [{"uid": "set"}]
+    leases: list[dict[str, Any]] = [{"metadata": {}, "spec": {"holderIdentity": "probe"}}]
+    readings = ["False"]
+
+    def request(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if "/leases/" in path:
+            if body is not None:
+                leases.append(body)
+            return copy.deepcopy(leases[-1])
+        if "/replicasets" in path:
+            revision = {rollout.REVISION_ANNOTATION: "1"}
+            return {
+                "items": [{"metadata": {"uid": "set", "ownerReferences": [{"uid": "hive"}], "annotations": revision}}]
+            }
+        if "/pods" in path:
+            ready = readings.pop() if readings else "True"
+            status = {
+                "phase": "Running",
+                "conditions": [{"type": "Ready", "status": ready}],
+                "containerStatuses": [{"ready": True}],
+            }
+            return {"items": [{"metadata": {"name": "worker", "ownerReferences": owner}, "status": status}]}
+        counts = dict.fromkeys(("observedGeneration", "updatedReplicas", "readyReplicas", "availableReplicas"), 1)
+        metadata = {"uid": "hive", "generation": 1, "annotations": {rollout.REVISION_ANNOTATION: "1"}}
+        return {"metadata": metadata, "spec": {"replicas": 1, "selector": labels}, "status": counts}
+
+    def released() -> bool:
+        try:
+            rollout.release(cast(Any, SimpleNamespace(request=request)), "n", "l", "probe", "n", "w", 0.01)
+        except RuntimeError:
+            return False
+        return not leases[-1]["spec"]["holderIdentity"]
+
+    return not released() and released()
+
+
+def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
+    """Whether the shipped branch model holds the rule Fast to dev, gate at main and the tiers rule derives from it."""
+    title = "Fast to dev, gate at main"
+    model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
+    tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
+    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+
+
+def _ledger_life_leftovers() -> bool:
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from hooks.context import keep_going
+    from scripts.swarm_ledger.repository import sqlite
+
+    stores: Any = sqlite
+    hook: Any = keep_going
+    summary = {key: None for key in stores.SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
+    boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
+    with TemporaryDirectory() as folder:
+        ledgers = stores.SQLiteLedgerRepository(Path(folder) / stores.DATABASE)
+        with ledgers.connect() as connection, connection:
+            connection.execute(stores.INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
+        rows = ledgers.list_summaries()
+        transcript = Path(folder) / "session.jsonl"
+        transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
+        with patch.object(hook.common, "log") as logged:
+            closes = hook._own_boundary(transcript, 0)
+        return [row["created_at"] for row in rows] == [None] and closes and logged.called
+
+
+def _quota_pass_recovery() -> bool:
+    from scripts.tick import quota_path
+
+    def snapshot(week: float, state: str, demand: int) -> dict[str, Any]:
+        return {
+            "numeric": {
+                "observations": [{"harness": "codex", "name": "probe", "state": state, "week_left": week}],
+                "demand": {"eng": demand},
+            },
+            "details": {},
+            "heads": None,
+            "reservations": [],
+        }
+
+    first = snapshot(43.00000000000001, "OPEN", 1)
+    rounded = snapshot(43.0, "OPEN", 1)
+    moved = snapshot(42.0, "OPEN", 2)
+    closed = snapshot(42.0, "CLOSED", 2)
+    return (
+        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
+        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
+        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
+        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
+    )
+
+
+def _slave_reply_route() -> bool:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.inbox.seats import Occupancy, SeatRegistry
+    from scripts.swarm.store import RedisStore
+    from scripts.swarm_v2 import slave_seats
+
+    name = "slave@abcdef-0001"
+
+    def routed(state: str) -> str:
+        agents = [SimpleNamespace(name=name, state=state)]
+        with (
+            patch.object(SeatRegistry, "known_seat", return_value="slave@probe-swarm"),
+            patch.object(SeatRegistry, "occupant", return_value=Occupancy(name, 1)),
+            patch.object(RedisStore, "agents", return_value=agents),
+        ):
+            return slave_seats.reroute_item(object(), "engineer@abcdef-0002", name)
+
+    return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
+    "fast-to-dev-rule": _fast_to_dev,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
+    "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
+    "ledger-life-leftovers": _ledger_life_leftovers,
+    "root-slot-count-one-gate-read": _root_slot_count,
+    "quota-pass-recovery": _quota_pass_recovery,
+    "slave-reply-route": _slave_reply_route,
 }
 
 

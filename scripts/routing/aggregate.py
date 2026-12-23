@@ -85,9 +85,9 @@ def sessions(redis: "Redis", now: float) -> dict[str, int]:
 
 
 def current(now: float) -> dict[str, dict]:
-    from hooks._redis import get_redis
+    from scripts.swarm.store import shared_client
 
-    redis = get_redis()
+    redis = shared_client()
     return {} if redis is None else read(redis, now)
 
 

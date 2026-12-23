@@ -1,0 +1,10 @@
+{
+  "id": "quota-refresh-never-empties-the-page",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-views-regression",
+  "behaviour": "The ledger quota refresh merge (scripts.swarm.quota_refresh.fresher, read by commands.view and commands.stored_part) never lets a probed page with fewer account rows replace a published page's rows when the two carry the same probed_at, so a broken refresh answer can never empty an already correct Quota panel.",
+  "seam": "scripts.swarm.quota_refresh.fresher",
+  "tests": [
+    "tests/swarm/test_quota_refresh.py::test_an_empty_probe_never_drops_a_published_pages_accounts_on_a_timestamp_tie"
+  ]
+}

@@ -21,6 +21,11 @@ OLD_PATH = re.compile(
     r"|one task per pull request|change per (?:PR|pull request)|its own PR|GitHub (?:rule [^.]{0,30})?demand)s?\b",
     re.IGNORECASE,
 )
+MASTER_CLOSES = re.compile(
+    r"closed by the master|the master closes them|have the master close|asks? the master to close|: close task <id>"
+    r"|, close this task|takes? only a (?:merged )?pull request for code",
+    re.IGNORECASE,
+)
 DIRECT = (
     "rules/worktrees.md",
     "skills/worktree/SKILL.md",
@@ -67,13 +72,27 @@ def test_a_landed_branch_is_torn_down_with_the_option_that_needs_no_pull_request
 
 @pytest.mark.feature("dev-takes-a-direct-push")
 @pytest.mark.parametrize("kind", ["code", "ci"])
-def test_a_worker_is_told_to_push_to_dev_and_have_the_master_close_its_task(kind: str) -> None:
+def test_a_worker_is_told_to_push_to_dev_and_close_its_task_from_the_commit(kind: str) -> None:
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "kind": kind})
     steps = [line for line in text.splitlines() if line.startswith(("5. ", "6. "))]
 
     assert "no merge queue in agentihooks and agentihooks-bundle" in steps[0] and "origin HEAD:dev" in steps[0]
     assert "Any other repository keeps its own way in" in steps[0] and "GitHub rule" not in text
-    assert "A landed task is closed by the master" in steps[1]
+    assert "agentihooks swarm sw done --commit <full GitHub link of the commit on dev>" in steps[1]
+    assert "a task marked as a fix also needs its registered fresh session check" in steps[1]
+    assert MASTER_CLOSES.findall(text) == []
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+@pytest.mark.parametrize("role", ["engineer", "cicd"])
+def test_the_role_texts_close_a_landed_task_from_its_commit(role: str) -> None:
+    folder = PACKAGE / "roles" / role
+    files = [file for kind in ("*.md", "evals.json") for file in folder.rglob(kind)]
+    skill = _flat(next(folder.rglob("SKILL.md")))
+
+    assert {file.name: hits for file in files if (hits := MASTER_CLOSES.findall(_flat(file)))} == {}
+    assert "swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>" in skill
+    assert "registered fresh session check" in skill
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")

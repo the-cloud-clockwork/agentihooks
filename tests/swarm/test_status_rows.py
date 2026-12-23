@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -177,11 +178,10 @@ def test_compact_limit_is_the_swarm_setting_else_the_environment_else_six_hundre
     assert status.compact_limit(SwarmConfig("sw", "/r", 1, 1, compact_limit=300)) == 300
 
 
-def test_status_report_carries_the_page_rows_without_handoff_text(store, monkeypatch):
+def test_status_report_carries_the_page_rows_without_handoff_text(store):
     store.create(SwarmConfig("sw", "/repo", 1, 1, compact_limit=250))
     store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", seat="eng-1@sw"))
     store.redis.hset(store.key("sw", "transfers"), "r1", json.dumps({**transfer("eng-1@sw", 5), "id": "r1"}))
-    monkeypatch.setattr(status, "page_quota", lambda: {"cap": 3, "rows": [{"account": "a"}]})
     now = status.local_midnight_ms() + 1
     state = {
         "tasks": [{"id": "t1", "state": "done"}],
@@ -191,10 +191,51 @@ def test_status_report_carries_the_page_rows_without_handoff_text(store, monkeyp
     assert report["compact_limit"] == 250
     assert report["transfers"][0]["seat"] == "eng-1@sw"
     assert report["done_today"] == 1
-    assert report["quota"] == {"cap": 3, "rows": [{"account": "a"}]}
+    assert report["quota"] == {"probed_at": None, "rows": []}
     assert report["doctor"]["state"] == "not running"
     assert report["handoffs"][0]["seat"] == "eng-1@sw"
     assert "long text" not in json.dumps(report["handoffs"])
+
+
+@pytest.mark.feature("ledger-quota-panel-accounts")
+def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache(store, monkeypatch):
+    """The published quota table reads the live capacity decision alone: even where the process has no account
+    token and no local quota cache, as on a cluster controller, every account the decision holds still lists, with
+    its week left and reset, under balance's own account spelling."""
+    for name in [n for n in os.environ if n.startswith(("AH_CC_TOKEN_", "AH_CX_TOKEN_"))]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    store.create(SwarmConfig("sw", "/repo", 1, 1))
+    decision = {
+        "accounts": [
+            {
+                "harness": "claude",
+                "name": "home",
+                "state": "OPEN",
+                "sessions": 2,
+                "five_left": 40.0,
+                "week_left": 60.0,
+                "cap": 4,
+                "five_resets_at": 2_000,
+                "week_resets_at": 3_000,
+                "observed_at": 900.0,
+            },
+            {
+                "harness": "codex",
+                "name": "nestorcoltathotmail-com",
+                "state": "UNKNOWN",
+                "sessions": 0,
+                "five_left": None,
+                "week_left": None,
+            },
+        ],
+    }
+    store.redis.set(store.key("sw", "quota-capacity"), json.dumps(decision))
+    report = status.status_report(store, "sw", {"tasks": []})
+    assert [row["account"] for row in report["quota"]["rows"]] == ["home", "nestorcoltathotmail_com"]
+    assert report["quota"]["rows"][0]["seven_day_left"] == 60.0
+    assert report["quota"]["rows"][0]["seven_day_resets_at"] == 3_000
+    assert report["quota"]["probed_at"] == 900.0
 
 
 def test_status_agent_list_omits_gone_processes_and_keeps_live_processes(store, monkeypatch):
@@ -250,26 +291,24 @@ def test_status_keeps_a_hub_admitted_agent_on_a_remote_hive_without_a_runtime_ta
     assert {agent.name for agent in store.agents("sw")} == set(names)
 
 
-def test_status_raises_a_base_miss_as_a_finding(store, monkeypatch):
+def test_status_raises_a_base_miss_as_a_finding(store):
     from scripts.swarm import launch_check
 
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     found = {"base": {"expected": "package:engineer", "actual": "engineer"}}
     saved = launch_check.record(store, "sw", agent, found, 10, 60_000)
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     report = status.status_report(store, "sw", {"tasks": []})
     assert report["launch_checks"] == [saved]
     assert [f["id"].split("/")[1] for f in report["findings"]] == ["base"]
     assert report["findings"][0]["evidence"][0] == "agents engineer@a1b2c3-0001"
 
 
-def test_status_reports_each_closed_failed_launch_pane_with_its_lines(store, monkeypatch):
+def test_status_reports_each_closed_failed_launch_pane_with_its_lines(store):
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1", started_at=10, pane_id="w1:p9")
     store_seed.record_launch(store, "sw", agent, "failed", "account not found")
     store.note_launch_pane("sw", agent.name, ["account not found", "$"])
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     report = status.status_report(store, "sw", {"tasks": []})
     assert report["failed_launch_panes"] == [
         {

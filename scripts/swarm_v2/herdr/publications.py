@@ -3,7 +3,7 @@ import socket
 from collections.abc import Callable, Mapping
 from urllib.parse import parse_qsl, urlsplit
 
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.store import RedisStore, SwarmError, following
 from scripts.swarm_v2.herdr.attach import Lookup
 from scripts.swarm_v2.kubernetes.terminal import HostKeys
 
@@ -63,7 +63,7 @@ def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: C
 
     url = private_url(environ, lookup)
     try:
-        client = (factory or Redis.from_url)(url, **OPTIONS)
+        client = following((factory or Redis.from_url)(url, **OPTIONS))
         client.ping()
     except RedisError as error:
         host = urlsplit(url).hostname

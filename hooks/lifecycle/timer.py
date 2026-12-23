@@ -101,9 +101,12 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
         return "lifecycle timer and host guard: not used on Windows"
     from hooks.lifecycle import reinstall
     from scripts.host_guard.sync import reconcile
+    from scripts.lifecycle.html_service import install as install_html_pages
 
+    pages = install_html_pages(python, root)
     schedule = install_timer(python, root) if enabled else remove_timer()
-    return f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
+    result = f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
+    return f"{result}\n  {pages}" if pages else result
 
 
 def sweep(event: dict, delivery_id: str, state: "StateStore") -> None:

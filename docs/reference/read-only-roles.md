@@ -54,7 +54,9 @@ limit the operator typed has passed and is not closed, it refuses a master's sta
 builder, a sub agent that is no plain reader or an `agentihooks init-agent` session, until
 the master has started an expert; the refusal repeats his words and how late the limit is.
 A call that starts an expert passes and opens the builders again. When the limits cannot be
-read, the call passes and the guard says so.
+read, the call passes and the guard says so. The package layer carries the same file for every
+session, because a quick swarm master runs any profile: there it judges only that master and
+ends at once in a session that is no master.
 
 Each shim of the table runs `main(role)` from `profiles/package/roles/_guards/no_code_edits.py`,
 with the role taken from the name of the folder the shim sits in.

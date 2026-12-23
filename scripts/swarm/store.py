@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
-from scripts.swarm import default_models, effort_range, restore_parts, timing
+from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
@@ -1255,9 +1255,15 @@ def _hive_recovered(redis, environ, refused):
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    client = factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10))
+
+
+def following(client: Any) -> Any:
+    """client, or one that follows the swarm's keys to NATS in a process that has the records switched on."""
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
         return client
+    if hook_process.active:
+        return hook_process.follow(client)
     from scripts.inbox import record_client
 
     return record_client.StoreClient(client, record_client.open_records)
@@ -1267,6 +1273,21 @@ def _pinged(redis, url):
     client = _pooled_client(redis.Redis.from_url, url, os.getpid())
     client.ping()
     return client
+
+
+def shared_client() -> Any:
+    """The client of a reader that goes on without the swarm's keys: the one at REDIS_URL, or the store's own, which
+    follows the keys to NATS, in a process that has the records switched on. None when nothing answers."""
+    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+        from hooks._redis import get_redis
+
+        return get_redis()
+    import redis
+
+    try:
+        return redis_client()
+    except redis.RedisError:
+        return None
 
 
 def connect(environ=None):

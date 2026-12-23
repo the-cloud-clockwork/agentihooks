@@ -1,0 +1,21 @@
+{
+  "id": "durable-html-pages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-html-pages",
+  "behaviour": "Generated HTML pages retain stable machine local addresses and repository and seat discovery after source cleanup and service restart.",
+  "seam": "Packaged HTML renderer, permanent page catalog, HTTP retrieval and install service registration",
+  "tests": [
+    "tests/lifecycle/test_html_pages.py::test_bookmark_survives_source_removal_and_server_restart",
+    "tests/lifecycle/test_html_pages.py::test_fresh_agent_finds_repository_and_seat_learning",
+    "tests/lifecycle/test_html_pages.py::test_render_cli_keeps_pages_with_or_without_an_output_path",
+    "tests/lifecycle/test_html_pages.py::test_concurrent_pages_keep_distinct_addresses_and_repository_groups",
+    "tests/lifecycle/test_html_pages.py::test_import_is_idempotent_and_preserves_unmarked_pages",
+    "tests/lifecycle/test_html_pages.py::test_asset_only_change_preserves_both_imported_versions",
+    "tests/lifecycle/test_html_pages.py::test_server_refuses_traversal_and_escaping_symlinks",
+    "tests/lifecycle/test_html_pages.py::test_plain_install_registers_a_fixed_port_boot_service",
+    "tests/lifecycle/test_html_pages.py::test_service_refuses_another_listener_on_its_fixed_port",
+    "tests/lifecycle/test_html_renderer.py::test_skill_reference_uses_the_permanent_service_contract",
+    "tests/lifecycle/test_html_renderer.py::test_table_rendering_preserves_escaping_and_grid",
+    "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal"
+  ]
+}

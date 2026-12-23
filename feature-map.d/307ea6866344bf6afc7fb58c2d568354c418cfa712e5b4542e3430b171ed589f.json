@@ -1,10 +1,11 @@
 {
   "id": "ledger-life-first-run",
   "origin": "inventory",
-  "behaviour": "The first turn of the ledger clock moves nothing, starts the 8 hours of every ledger that is there and gives rig-grade-swarm the active check once.",
+  "behaviour": "The first turn of the ledger clock moves nothing, starts the 8 hours of every ledger that is there and gives rig-grade-swarm the active check once. An old stored summary without a created time remains readable and counts from the first clock turn or its arrival.",
   "seam": "scripts.swarm_ledger.repository.bin_storage.begin",
   "tests": [
     "tests/swarm_ledger/test_ledger_life.py::test_ledgers_older_than_the_clock_count_from_its_first_turn",
-    "tests/swarm_ledger/test_ledger_life.py::test_the_first_turn_gives_the_check_once"
+    "tests/swarm_ledger/test_ledger_life.py::test_the_first_turn_gives_the_check_once",
+    "tests/swarm_ledger/test_ledger_life.py::test_an_old_stored_summary_without_created_time_keeps_home_readable"
   ]
 }

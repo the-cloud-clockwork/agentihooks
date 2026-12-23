@@ -1,6 +1,10 @@
 import base64
 import json
 import time
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
 
 from scripts import agents_quota, codex_router
 from scripts import claude_quota_balancer as balancer
@@ -49,20 +53,19 @@ def test_the_hives_table_and_the_quota_table_list_the_same_deduplicated_codex_ac
     assert sorted(key for key in quota if key.startswith("codex:")) == ["codex:gamma", f"codex:{KEPT}"]
 
 
-def test_the_page_quota_table_shows_a_duplicate_as_its_own_row_with_a_duplicate_state(tmp_path, monkeypatch):
+def test_the_quota_table_shows_a_duplicate_as_its_own_row_with_a_duplicate_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from hooks.context import account_sessions
 
     expired = jwt({"exp": 100 - 4 * DAY, codex_router.OPENAI_AUTH_CLAIM: {"chatgpt_account_id": "acct-3"}})
     environ = {**_environ(tmp_path), "AH_CX_TOKEN_delta": _jwt("acct-1") + "y", "AH_CX_TOKEN_old": expired}
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
-    agents_quota._page_cache.clear()
-    monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [])
-    monkeypatch.setattr(balancer, "discover_credentials", lambda environ: [])
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kw: {})
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda **kw: {"alpha": 2})
     monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
-    rows = agents_quota.page_quota(now=100.0)["rows"]
+    monkeypatch.setattr(codex_router, "fresh_quotas", lambda pool, environ, now, force=False: {})
+    rows = [asdict(row) for row in agents_quota._codex(100.0)]
     codex = [row for row in rows if row["agent"] == "codex" and row["kind"] != "api"]
     assert [row["account"] for row in codex[:2]] == ["gamma", KEPT]
     assert agents_quota.DUPLICATE not in {row["state"] for row in codex[:2]}

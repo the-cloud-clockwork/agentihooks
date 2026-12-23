@@ -495,5 +495,4 @@ def test_the_status_report_feeds_the_bottleneck_to_its_readers(store, monkeypatc
 
     found = bottleneck.report(ci_heavy(), [TASK], NOW)
     store.redis.set(store.key(SLUG, "bottleneck"), json.dumps(found))
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     assert status.status_report(store, SLUG, {"tasks": []})["bottleneck"] == found

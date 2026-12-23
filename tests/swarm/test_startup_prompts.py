@@ -347,7 +347,7 @@ def _step(lines, number):
 def test_the_code_steps_push_and_record_the_branch_at_the_first_commit(kind):
     step = _step(_steps({"kind": kind}), 4)
     assert 'publish --message "<commit message>" -- <explicit touched files>' in step
-    assert "Then review per the dev-cycle skill" in step
+    assert "The review per the dev-cycle skill never holds the landing" in step
     assert "Tests run in CI." in step
     if kind == "ci":
         assert "2. Prepare your task worktree: agentihooks swarm sw prepare" in _step(_steps({"kind": kind}), 2)
@@ -357,7 +357,7 @@ def test_the_code_steps_push_and_record_the_branch_at_the_first_commit(kind):
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_the_code_steps_start_each_review_round_with_the_review_command(kind):
     assert _step(_steps({"kind": kind}), 4).endswith(
-        "the Claude Code gate that opens it counts both names. Start the review with agentihooks swarm sw review."
+        "asks for one reader, named standards-reader or spec-reader. Start the review with agentihooks swarm sw review."
     )
 
 
@@ -516,7 +516,7 @@ def test_a_stacked_claim_on_two_dependencies_reads_exactly():
         "Merge each other open dependency into it: git merge origin/eng-two.",
         "3. Build what you can on top of the dependency: red test, least code to green. Leave what needs the "
         "dependency finished and name it in your handoff.",
-        "4. Gates green on what you built, commit with the issue in the message (Refs #<n>) so the branch points "
+        "4. Pass the prepush check on what you built, commit with the issue in the message (Refs #<n>) so the branch points "
         "at the issue, push the branch (git push -u origin HEAD) and record it: agentihooks swarm sw branch.",
         "5. Write a Handoff v2 document with the handoff skill whose Stopped at names the open dependency and what "
         "waits on it. Leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0003 leave, then park: "

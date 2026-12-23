@@ -7,9 +7,10 @@ roles: [cicd, master]
 **Status**: Doctrine (source of truth for delivery guards), shipped with agentihooks. A bundle manifesto of the same file stem replaces it.
 **Scope**: Every project, in any language, on any harness. A bundle adds its own platform setup (rulesets, runners, scanners, dashboards) and the lessons behind these rules.
 
-> This document defines what a project must prove before code reaches its
-> integration branch and before it is promoted to its release branch, in four
-> cumulative levels and three tiers. A project declares its level;
+> This document defines the minimum a change passes on its way to the
+> integration branch and what a project must prove before promotion to its
+> release branch, in four cumulative levels and three tiers. The CI manifesto
+> §3, Fast to dev, gate at main, decides what each tier may hold. A project declares its level;
 > agents and CI derive the configuration from this file. If a project's gates
 > and this document disagree, this document wins and the gates are corrected.
 
@@ -41,18 +42,14 @@ Levels are cumulative. Level N includes every control of levels 1 to N-1.
 
 Every control has one home tier; a level row names any other tier where it
 also runs. The integration branch (`dev`) takes
-merges fast; the release branch (`main`) moves only by promotion and is the only
-deploy and release source.
+work at once; the release branch (`main`) moves only by promotion and is the only
+release source.
 
 | Tier | Runs on | Holds | Runs |
 |---|---|---|---|
-| Pull request (also the tier of a pushed branch) | Each pushed branch or pull request head, graded by the lab from content addressed units with cached verdicts, before it lands or enters a queue; never rerun in the queue | The landing | Branch rules, lint, format, size, static analysis, the tests the change touches, the test count floor, changed-line ratchets |
-| Queue | The merge queue's merge group (the combined head), once per group, from the lab's verdict cache: only the units the merge invalidates run, the whole suite under the interaction rule; a lost worker retries once, a failed test never | The merge | The unit suite on one Python version (property and oracle tests included) and the test count floor, nothing else; the other Python versions run at promotion |
-| Promotion | Each push to the integration branch; a running run finishes and the newest head replaces only the pending run | The release branch, never the queue | The unit suite on the other Python versions, whole-module ratchets, images and their smoke, cluster install, service and load smokes, delivery checks, durations and baseline refresh, time budget reports, an uncached full suite audit of the dev head compared with the cached verdicts; on green, the promotion app merges the head into the release branch through a PR, tags a version and publishes release artifacts |
-
-A repo without a merge queue runs the queue tier on the integration push. Work
-into the integration branch opens no pull request: its branch is graded, then
-pushed.
+| Integration (on the pull request where the integration branch takes only pull requests) | The local prepush check before the push, the rest on the integration push | Nothing: its author fixes a red forward at once; the merge where a pull request is the only way in | The minimum: lint, format, size, the type gate, the tests the change touches |
+| Queue, where one exists | The merge queue's merge group (the combined head), once per group; a lost worker retries once, a failed test never | The merge | The same minimum on the combined head, nothing else |
+| Promotion | The newest integration head; a running run finishes and the newest head replaces only the pending run; whatever already passed for the same tree is skipped | The release branch only | The full unit suite on every Python version, the test count floor, static analysis, changed-line and whole-module ratchets, images and their smoke, cluster install, service and load smokes, delivery checks, durations and baseline refresh, time budget reports; on green, the promotion app merges the head into the release branch through a PR, tags a version and publishes release artifacts |
 
 ---
 
@@ -62,7 +59,7 @@ These rules apply from Level 1. They are what makes a check a gate.
 
 ### 1.1 Merge rules
 
-- **Red never merges.** A red pull request or queue group does not merge: no
+- **Red never merges where a pull request is the way in.** A red pull request or queue group does not merge: no
   bypass except the queue jump the platform setup allows, no human approval in
   place of a check, no `--admin`, no "merge and fix later". The queue jump
   skips only the queue; the integration branch's unbypassable history ruleset
@@ -82,13 +79,13 @@ These rules apply from Level 1. They are what makes a check a gate.
   run leaves the release branch where it is. Each failing check files one fixer
   task in the CI lane, ranked urgent, titled by the check and carrying the run id
   and SHA, one open task per check, and raises a swarm alert. The fix lands
-  forward by its own direct push once its branch checks are green; the next green
+  forward by its own direct push; the next green
   promotion run promotes the head.
 - **The release branch moves only by promotion.** The promotion app opens and
   merges the integration-to-release PR for a green head; no agent or human
   opens or merges a PR into it.
-- **A merge into the integration branch voids open exception proofs.** Re-run
-  them on the new head before merging.
+- **A landing on the integration branch voids open exception proofs.** Re-run
+  them on the new head before the release.
 - **Gate and exception changes are proven in parallel on their own heads, then
   landed back to back.**
 
@@ -149,8 +146,8 @@ control.
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| G1 | Protected integration and release branches | Direct push, force push, deletion or non-linear history is possible | GitHub org rulesets, as JSON in git |
-| G2 | PR-only path with required checks | A merge is possible with a required check missing, pending or red | Ruleset `required_status_checks` pointing at one aggregator check (M1) |
+| G1 | Protected integration and release branches | A direct push to the release branch, or a force push, deletion or non-linear history on either, is possible | GitHub org rulesets, as JSON in git |
+| G2 | Checked path into the release branch | A promotion, or a merge where a pull request is the only way in, is possible with a required check missing, pending or red | Ruleset `required_status_checks` pointing at one aggregator check (M1) |
 | G3 | No bypass actors | Any role can bypass the ruleset or merge with `--admin`, outside the one queue jump the platform setup allows | Ruleset with empty bypass list; the platform setup names any queue jump or recovery actor |
 | G4 | Secrets never in git | A credential pattern appears in any commit | gitleaks in CI, push protection, agent-side secret guard |
 | G5 | Gate files owned | A PR touching workflows, gate scripts, rule files or manifests lacks owner review | `CODEOWNERS` on gate paths |
@@ -163,7 +160,7 @@ control.
 |---|---|---|---|
 | T1 | Lint and format | The linter or formatter reports anything | ruff, eslint, golangci-lint, clippy, clang-tidy |
 | T2 | Unit tests | Any test fails, or the repo has no test runner | pytest, vitest, go test, cargo test |
-| T3 | Sharded suite in budget | The queue suite exceeds the queue tier's budget (§4) | Shards by stored durations; one job per shard |
+| T3 | Sharded suite in budget | The suite exceeds its time budget | Shards by stored durations; one job per shard |
 | T4 | Test count floor | The number of collected tests drops below the base branch floor | Registry file with computed floor per suite |
 | T5 | Coverage ratchet per module | A module loses covered lines or branches against the stored baseline | Per-module baseline file plus ratchet script; artifact lists every missed line and branch |
 | T6 | Coverage on new code | New or changed lines fall below the level threshold (§4) | SonarQube quality gate `new_coverage` |
@@ -186,13 +183,13 @@ control.
 | S3 | Generic security rules | A Semgrep registry finding (secrets, injection, CI misuse) is new | Semgrep `p/ci`, `p/secrets`, `p/<language>` |
 | S4 | Domain rules as code | A domain invariant rule finds a match, or a rule's red fixture passes | Repo Semgrep rule file; each rule has a fixture that must go red; floors per rule; findings imported to Sonar |
 | S5 | Size and complexity | A new or changed unit breaks a limit (§4), or a shrink-only allowlist grows | Linter rules per language plus a length gate |
-| S6 | Unused code | Dead code is merged, or deleted without call-site evidence and a second reader | vulture, knip, deadcode, plus a reader; deletion in its own landing |
+| S6 | Unused code | Dead code is merged, or deleted without call-site evidence | vulture, knip, deadcode; deletion in its own landing |
 | S7 | Silent failures | A swallowed exception, empty catch or ignored error return is new | Custom check or Semgrep rule |
 | S8 | Dependency vulnerabilities | A dependency with a known high or critical vulnerability is new | pip-audit, npm audit, govulncheck, Trivy fs; Renovate or Dependabot for updates |
 | S9 | Image vulnerabilities | A built image carries a fixable high or critical CVE | Trivy image scan |
 | S10 | Supply chain provenance | An image ships without SBOM and signature | Syft SBOM, cosign signing, verified at deploy |
 | S11 | No comments | A comment, a tool directive with prose after it, or a prose string other than a docstring or the file header is on a changed line, or a file on the comment free list gains one | Comment gate on changed lines plus a grow-only comment free list; the rule has a T12 catalog entry naming its locked tests |
-| S12 | Strict typing | A new or changed function lacks a full annotation; or a file's strict checker error count grows against its shrink-only baseline, graded among the changed files and their direct importers on a pull request and in every file of the tree at promotion | Annotation rule on every new or changed function; basedpyright strict with a per-file baseline, run over the changed files and their direct importers on a pull request and over the whole tree at promotion; the rule has a T12 catalog entry naming its locked tests |
+| S12 | Strict typing | A new or changed function lacks a full annotation; or a file's strict checker error count grows against its shrink-only baseline, graded among the changed files and their direct importers at integration and in every file of the tree at promotion | Annotation rule on every new or changed function; basedpyright strict with a per-file baseline, run over the changed files and their direct importers at integration and over the whole tree at promotion; the rule has a T12 catalog entry naming its locked tests |
 
 ### 2.4 Meta-gates (M) — gates that guard the gates
 
@@ -208,7 +205,7 @@ control.
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| D1 | Deploy from the release branch only | An artifact deploys from any source other than a promoted release | Promotion builds from `main`, tags `<version>` and floating `:release`; `:dev` images serve development only |
+| D1 | Deploy to others from the release branch only | An artifact that serves others deploys from any source other than a promoted release | Promotion builds from `main`, tags `<version>` and floating `:release`; `:dev` images serve the user's own system |
 | D2 | GitOps deploy | A running system differs from git, or was mutated live | ArgoCD plus image updater; no live patches |
 | D3 | Post-deploy smoke | The deployed target fails one command that exercises the changed behaviour | Smoke job against the deployed pod |
 | D4 | Rollback by revert | Rollback happens by editing values or pinning a digest | `git revert` of the bad commit |
@@ -226,24 +223,24 @@ control.
 
 ## 3. Levels
 
-Every level table names each control's tier (§0): `pull request`, `queue` or
+Every level table names each control's tier (§0): `integration`, `queue` or
 `promotion`. A control runs in its tier and holds only what that tier holds.
 
 ### Level 1 — Baseline
 
-**Goal**: nothing reaches the integration branch without passing tests, and no
-secret ever enters git.
+**Goal**: nothing is released without passing tests, and no secret ever enters
+git.
 
 | Area | Control | Tier |
 |---|---|---|
-| Governance | G1 | pull request |
-| Governance | G2 | pull request |
-| Governance | G3 | pull request |
-| Governance | G4 | pull request |
-| Build and test | T1 | pull request |
-| Build and test | T2 (the tests the change touches on the pull request; the unit suite on one Python version in the queue; the other versions at promotion) | queue |
-| Static analysis | S1 (scan runs on every PR, report only; the default gate; the push scan runs at promotion) | pull request |
-| Meta | M1 (the same aggregator judges each tier's own jobs) | pull request |
+| Governance | G1 | integration |
+| Governance | G2 | integration |
+| Governance | G3 | integration |
+| Governance | G4 | integration |
+| Build and test | T1 | integration |
+| Build and test | T2 (the tests the change touches at integration; the unit suite at promotion) | promotion |
+| Static analysis | S1 (report only; the default gate) | promotion |
+| Meta | M1 (the same aggregator judges each tier's own jobs) | integration |
 | Delivery | D1 | promotion |
 | Delivery | D2 (when deployed) | promotion |
 
@@ -251,7 +248,7 @@ secret ever enters git.
 required; a planted failing test turned it red; a planted fake credential was
 blocked; the Sonar project exists and receives PR analyses.
 
-**Budgets** (§4): pull request 10 minutes, queue 10 minutes.
+**Budgets** (§4): integration 10 minutes, queue 10 minutes.
 
 ### Level 2 — Standard
 
@@ -259,18 +256,18 @@ blocked; the Sonar project exists and receives PR analyses.
 
 | Area | Adds | Tier |
 |---|---|---|
-| Governance | G5 | pull request |
-| Build and test | T3 | queue |
-| Build and test | T4 (also on the pull request head) | queue |
+| Governance | G5 | integration |
+| Build and test | T3 | promotion |
+| Build and test | T4 | promotion |
 | Build and test | T5 | promotion |
-| Build and test | T6 (threshold §4) | pull request |
-| Static analysis | S1 enforcing its quality gate | pull request |
-| Static analysis | S2 | pull request |
-| Static analysis | S3 | pull request |
-| Static analysis | S5 | pull request |
-| Static analysis | S8 | pull request |
+| Build and test | T6 (threshold §4) | promotion |
+| Static analysis | S1 enforcing its quality gate | promotion |
+| Static analysis | S2 | promotion |
+| Static analysis | S3 | promotion |
+| Static analysis | S5 | integration |
+| Static analysis | S8 | promotion |
 | Static analysis | S9 (when an image is built) | promotion |
-| Meta | M2 | pull request |
+| Meta | M2 | integration |
 | Delivery | D3 | promotion |
 | Delivery | D4 | promotion |
 | Observability | O1 (outside the merge path; holds nothing) | promotion |
@@ -280,7 +277,7 @@ blocked; the Sonar project exists and receives PR analyses.
 test floor files exist and were generated by script; the Sonar gate blocks on a
 planted bug; the CI dashboard shows the repo.
 
-**Budgets** (§4): pull request 15 minutes, queue 15 minutes.
+**Budgets** (§4): integration 15 minutes, queue 15 minutes.
 
 ### Level 3 — Hardened
 
@@ -289,29 +286,29 @@ quietly.
 
 | Area | Adds | Tier |
 |---|---|---|
-| Governance | G6 | pull request |
-| Governance | G7 | pull request |
-| Build and test | T6 at 100 % | pull request |
-| Build and test | T7 | queue |
-| Build and test | T8 | queue |
-| Build and test | T9 | pull request |
-| Static analysis | S4 | pull request |
-| Static analysis | S6 | pull request |
-| Static analysis | S7 | pull request |
+| Governance | G6 | integration |
+| Governance | G7 | integration |
+| Build and test | T6 at 100 % | promotion |
+| Build and test | T7 | promotion |
+| Build and test | T8 | promotion |
+| Build and test | T9 | promotion |
+| Static analysis | S4 | promotion |
+| Static analysis | S6 | promotion |
+| Static analysis | S7 | promotion |
 | Static analysis | S10 | promotion |
-| Static analysis | S11 | pull request |
-| Static analysis | S12 | pull request for the changed files and their direct importers, promotion for the whole tree |
-| Meta | M3 | pull request |
-| Meta | M4 | pull request |
+| Static analysis | S11 | integration |
+| Static analysis | S12 | integration for the changed files and their direct importers, promotion for the whole tree |
+| Meta | M3 | integration |
+| Meta | M4 | integration |
 | Meta | M5 | promotion |
 | Observability | O3 (outside the merge path; holds nothing) | promotion |
 
-**Certified when**: mutation on changed lines runs on every PR and was turned red
+**Certified when**: mutation on changed lines runs in every release gate and was turned red
 by a planted weak test; every domain rule in S4 has a red fixture; gate files are
 frozen and a planted edit to one went red; images are signed and verified at
 deploy.
 
-**Budgets** (§4): pull request 15 minutes, queue 15 minutes.
+**Budgets** (§4): integration 15 minutes, queue 15 minutes.
 
 ### Level 4 — Assured
 
@@ -321,22 +318,22 @@ proven equivalent, and outputs are audited independently.
 | Area | Adds | Tier |
 |---|---|---|
 | Build and test | T10 (on schedule; never holds promotion) | promotion |
-| Build and test | T11 | pull request |
-| Build and test | T12 | pull request |
-| Build and test | T13 (refactor PRs) | pull request |
+| Build and test | T11 | promotion |
+| Build and test | T12 | promotion |
+| Build and test | T13 (refactors) | promotion |
 | Build and test | T14 (on schedule; never holds promotion) | promotion |
-| Build and test | T15 | pull request |
+| Build and test | T15 | integration |
 | Observability | O4 (outside the merge path; holds nothing) | promotion |
-| Process | §5.3 in full | pull request |
+| Process | §5.3 in full | integration |
 
 **Certified when**: every scoped module is mutation-clean (all survivors signed,
 zero "no tests" mutants); the rule catalog covers every domain rule with a locked
 test; a planted one-unit change in a core file failed the differential gate; the
 audit card closes every group at its confidence target.
 
-**Budgets** (§4): pull request 15 minutes, queue 15 minutes. Full-module mutation
-sweeps, audit cards and long replays run on schedule, never on the pull request
-or queue path.
+**Budgets** (§4): integration 15 minutes, queue 15 minutes. Full-module mutation
+sweeps, audit cards and long replays run on schedule, never on the way to the
+integration branch.
 
 ---
 
@@ -358,7 +355,7 @@ or queue path.
 | Refactor glue per PR | — | — | — | ≤ ~50 statements, each killed by a test |
 | Audit card confidence | — | — | — | every group closed at 99 %: mutant-backed code test, independent recompute, full audit with 0 hard-rule breaks, random sample with 0 disagreements, reproducible and read twice |
 | Dependency and image CVEs | — | no new high or critical | no new high or critical | no new medium or above |
-| Pull request tier wall time | 10 min | 15 min | 15 min | 15 min |
+| Integration tier wall time | 10 min | 15 min | 15 min | 15 min |
 | Queue tier wall time, per merge group | 10 min | 15 min | 15 min | 15 min |
 | Promotion tier wall time | reported | reported | reported | reported |
 
@@ -378,7 +375,7 @@ budget reports it runs feed O1 and O2 without holding anything.
 ### 5.1 All levels
 
 - In agentihooks and agentihooks-bundle a change lands on `dev` by direct push
-  from its own branch, with no PR, once that branch's checks are green. Any other
+  from its own branch, with no PR, after the minimum (CI manifesto §3). Any other
   repository keeps its own way in.
 - One logical change per landing.
 - A red integration branch keeps merging; promotion waits for a green run, and
@@ -389,7 +386,8 @@ budget reports it runs feed O1 and O2 without holding anything.
 - A change starts from a spec naming its seams: a GitHub issue, the ledger task or the commit message.
 - Red before green: one failing test seen red per seam, then the least code that
   turns it green.
-- Review after the commit by a reader that did not write the change.
+- One reader that did not write the change reads the landed commit; the landing
+  never waits for it.
 
 ### 5.3 Level 3 and above
 
@@ -397,8 +395,7 @@ budget reports it runs feed O1 and O2 without holding anything.
   by the author. Each clearance is recorded with its verdict file and the mutant
   identity.
 - **False positives** (Sonar, Semgrep) need two readers.
-- **Dead code** is deleted, not tested: call-site evidence, a second reader, its
-  own landing. Deleting a class member needs an instance-attribute scan.
+- **Dead code** is deleted, not tested: call-site evidence, its own landing. Deleting a class member needs an instance-attribute scan.
 - **Refactors** declare their kind: move or extract verbatim, rename with a
   declared rename map, comment removal and annotations only, or simplify. One
   kind per landing. Tests keep their assertions.

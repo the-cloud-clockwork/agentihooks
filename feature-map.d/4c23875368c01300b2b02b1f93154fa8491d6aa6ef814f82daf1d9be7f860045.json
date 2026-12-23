@@ -1,0 +1,10 @@
+{
+  "id": "protected-grader-admits-lane-grader-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-branch-lanes-crash",
+  "behaviour": "The protected grader admits the Branch workflow lanes checkout list that holds exactly the files its grader imports, and still admits the shorter list of branches cut earlier. A wider list, a shorter one or another history depth is refused.",
+  "seam": "gate_protected._preflight_problems through _checkout_forms and _pinned_tool_form",
+  "tests": [
+    "tests/test_gate_protected_lane_checkout.py::test_the_required_grader_admits_the_checkout_of_exactly_the_lane_grader_imports"
+  ]
+}

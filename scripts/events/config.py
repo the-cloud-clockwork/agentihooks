@@ -61,6 +61,8 @@ class BusConfig:
     scoped: bool = False
     reconnect: bool = False
     replicas: int = 1
+    connect_s: float | None = None
+    tls_first: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.backend, str) or not self.backend:

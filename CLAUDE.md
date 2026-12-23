@@ -20,17 +20,17 @@ agentihooks init --profile anton                                       # global 
 ```
 
 `ruff check` and `ruff format --check` fail independently — CI runs both, so run
-both. Tests and mutation runs execute in CI: push the branch and run
-`gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="PATHS"` to observe red
-and green there, with no pull request. Local test runs are blocked by default;
+both. Tests and mutation runs execute in CI. To observe red or green on a branch, with no
+pull request, run `gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="PATHS"`;
+no landing waits for it. Local test runs are blocked by default;
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` explicitly opts in and adds touched tests
 to the prepush gate; troubleshooting mode does not open them. CI runs the whole
 suite, not `-m unit`.
 
 ## Release dance
 
-Worktree branches land on `dev` by direct push: type gate, Semgrep and focused
-tests green in Proofs, rebase on `origin/dev`, `git push origin HEAD:dev`. No pull
+Fast to dev, gate at main: a worktree branch that passes the prepush check is
+rebased on `origin/dev` and lands at once with `git push origin HEAD:dev`. No pull
 request, no merge queue. Green promotion checks let CI promote
 the graded head to `main`, tag a release and publish versioned and `:release`
 images. CI opens and merges promotion pull requests. An agent may open a pull

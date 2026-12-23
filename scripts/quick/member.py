@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.quick import paths, registry
+from scripts.quick.layout import MASTER
 
 QUICK_ENV = "AGENTIHOOKS_QUICK_SWARM"
 SEAT_ENV = "AGENTIHOOKS_QUICK_SEAT"
@@ -42,6 +43,12 @@ def _by_pane(environ: Mapping[str, str]) -> Member | None:
 def find(environ: Mapping[str, str]) -> Member | None:
     """This session's quick seat: by its launch variables, else by its herdr pane in a registered quick swarm."""
     return _by_variables(environ) or _by_pane(environ)
+
+
+def master_folder(environ: Mapping[str, str]) -> str:
+    """The quick folder of the swarm this session is the master of; empty for every other session."""
+    found = find(environ)
+    return str(found.folder) if found and found.seat.seat == MASTER else ""
 
 
 def bind(environ: Mapping[str, str], session_id: str) -> Member | None:

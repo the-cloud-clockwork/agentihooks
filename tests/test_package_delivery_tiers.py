@@ -16,6 +16,8 @@ def _body(path: Path) -> str:
 @pytest.mark.parametrize(
     "statement",
     [
+        "Fast to dev, gate at main",
+        "**Integration**",
         "**Pull request**",
         "**Queue**",
         "**Promotion**",

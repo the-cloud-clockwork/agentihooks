@@ -365,7 +365,6 @@ def test_the_swarm_view_carries_the_published_task_revision(store):
 def test_the_status_report_publishes_each_task_state_revision(store, monkeypatch):
     from scripts.swarm import status
 
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     stamps = {"tasks/t1/state": {"rev": 5}, "tasks/t1/text": {"rev": 8}}
     report = status.status_report(store, SLUG, {"tasks": [{"id": "t1", "state": "open"}], "_meta": {"stamps": stamps}})
     assert report["task_revisions"] == {"t1": 5}
@@ -414,7 +413,6 @@ def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_o
 ) -> None:
     from scripts.swarm import status
 
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     finished, current = kube(store, "eng-1@life", "t-done"), kube(store, "eng-3@life", "t-open")
     stamps = {"tasks/t-done/state": {"rev": 7}, "tasks/t-open/state": {"rev": 3}}
     tasks = [{"id": "t-done", **dropped}, {"id": "t-open", "state": "claimed"}]

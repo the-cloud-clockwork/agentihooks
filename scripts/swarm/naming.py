@@ -272,12 +272,12 @@ def _unless_held(value):
     return lambda found: KEEP if found is not None else value
 
 
-def registry():
+def registry() -> "NameRegistry | None":
     if state.backend(bucket=NAMES_BUCKET) != "redis":
         return NameRegistry(None)
-    from hooks._redis import get_redis
+    from scripts.swarm.store import shared_client
 
-    redis = get_redis()
+    redis = shared_client()
     return NameRegistry(redis) if redis is not None else None
 
 

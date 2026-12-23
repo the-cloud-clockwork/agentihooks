@@ -36,17 +36,28 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
             checkpoints.begin(slug, session, words, payload.get("transcript_path") or "")
 
 
+def quick_folder(words: str) -> str:
+    """The folder of the quick swarm this session is the master of; empty for any other session, and for the opening
+    prompt of a successor, which holds a handoff and is not the operator's."""
+    from scripts.quick import layout, member, paths
+
+    folder = member.master_folder(os.environ)
+    if folder and words.strip() == paths.read_text(paths.opening(Path(folder), layout.MASTER)).strip():
+        return ""
+    return folder
+
+
 def limits(payload: Mapping[str, Any], typed: bool) -> str:
-    """What a master reads of the operator's time limits when he types: a limit caught in this message, then every
-    open one with how late it is; empty for any other session or prompt."""
+    """What a master, of a ledger or of a quick swarm, reads of the operator's time limits when he types: a limit
+    caught in this message, then every open one with how late it is; empty for any other session or prompt."""
     session = payload.get("session_id")
-    slug = slug_for(session) if session and typed else ""
+    words = payload.get("prompt") or ""
+    slug = (slug_for(session) or quick_folder(words)) if session and typed else ""
     if not slug:
         return ""
     from scripts.swarm import limits as kept
 
     now = datetime.now().astimezone()
-    words = payload.get("prompt") or ""
     caught = None if scan(words, mode="strict") else kept.catch(slug, words, now)
     return kept.told(slug, caught, now)
 

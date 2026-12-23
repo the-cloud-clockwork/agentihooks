@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+import argparse
+import html
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from scripts.lifecycle import html_pages, html_service
+from scripts.lifecycle.html_spec import TYPES as TYPES
+from scripts.lifecycle.html_spec import number as number
+from scripts.lifecycle.html_spec import validate as validate
+
+
+def render(spec: dict[str, Any], output: str | Path, repository: Path | None = None) -> Path:
+    validate(spec)
+    assets = Path(__file__).resolve().parent.parent / "assets"
+    payload = (
+        json.dumps(spec, ensure_ascii=False, allow_nan=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    page = assets.joinpath("page.html").read_text()
+    page = page.replace("__TITLE__", html.escape(spec["title"]))
+    page = page.replace("__PALETTE__", assets.joinpath("palette.css").read_text())
+    page = page.replace("__SPEC__", payload)
+    if all(panel["type"] in {"table", "stat", "heatmap"} for panel in spec["panels"]):
+        page = page.replace(
+            '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>',
+            "",
+        )
+        page = page.replace(
+            '<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>',
+            "",
+        )
+    elif not any(panel["type"] == "candlestick" for panel in spec["panels"]):
+        page = page.replace(
+            '<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>',
+            "",
+        )
+    if len(page.encode("utf-8")) > 16 * 1024 * 1024:
+        raise ValueError("Rendered HTML exceeds the 16 MiB artifact limit; reduce the dataset")
+    output = Path(output).expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page)
+    saved = html_pages.save(output, repository or Path.cwd(), title=spec["title"])
+    return Path(saved["file"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Render and retain ten HTML primitives at a permanent local address")
+    parser.add_argument("--spec", required=True)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--repository", type=Path, default=Path.cwd())
+    parser.add_argument("--save-only", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        spec = json.loads(Path(args.spec).expanduser().read_text())
+        html_pages.root().mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".render-", dir=html_pages.root()) as staging:
+            output = render(spec, args.output or Path(staging) / "index.html", args.repository)
+        saved = next(page for page in html_pages.list_pages(args.repository) if page["file"] == str(output))
+        print(
+            json.dumps(
+                saved | {"panels": len(spec["panels"]), "scope": "opens only on this machine"}, ensure_ascii=False
+            )
+        )
+        if not args.save_only:
+            html_service.ensure_running()
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"Render failed: {exc}. Saved pages remain in the permanent catalog.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

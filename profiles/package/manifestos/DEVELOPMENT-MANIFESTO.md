@@ -78,9 +78,9 @@ clear, cohesive functions is acceptable within the file cap.
 ### 4.1 Where the work happens
 
 - **A plan runs as a swarm when the operator asks.** An accepted multi-task plan becomes a swarm (`init-swarm`) and is worked by an agentihooks swarm only on the operator's explicit command or request, or an operator-authored rule or condition; no session starts a swarm on its own. Swarms run development, operational, troubleshooting, tuning and research work. Each task has a kind (`code`, `ci`, `ops`, `troubleshoot`, `tune`, `research`, `plan`) and a proof contract (§4.5), and is sized for one agent, in the lane that owns it: `ci` for `ci` tasks, `plan` for `plan` tasks, `eng` for every other kind. A code task is one delivery in one worktree, pushed straight to `dev` with no PR, and related tasks share one delivery (below). One agent life works one task to its proof contract and ends with `done`, with `park` when a dependency it stacked on is still open, or with a pushed branch, a blocker note and `block` when it cannot finish; it never waits on the operator. Near its context limit it hands off into its seat and a successor continues the task.
-- **The master orchestrates and never codes unless the operator grants emergency access.** Each swarm keeps one master: it talks to the operator, turns requests into tasks with full specs and steers the swarm. It troubleshoots with read only diagnostics, plans with the operator, and configures the swarm and the operator's environment with the operator through the agentihooks commands and tools. After one hour blocked, the master launches an expert at xhigh to fix it. Only the operator typing `allow-master-coding` in the master's own pane for an emergency permits the master to edit code or config files in a development worktree, commit and push its hotfix to `dev` through the normal branch checks. The master never claims a task.
+- **The master orchestrates and never codes unless the operator grants emergency access.** Each swarm keeps one master: it talks to the operator, turns requests into tasks with full specs and steers the swarm. It troubleshoots with read only diagnostics, plans with the operator, and configures the swarm and the operator's environment with the operator through the agentihooks commands and tools. After one hour blocked, the master launches an expert at xhigh to fix it. Only the operator typing `allow-master-coding` in the master's own pane for an emergency permits the master to edit code or config files in a development worktree, commit and push its hotfix to `dev`. The master never claims a task.
 - **Planners slice phases and never edit.** The `plan` lane sits beside `eng` and `ci`. When a phase whose planning is automatic opens, the tick queues one `plan` task; a planner agent slices that phase into tasks that each fill one delivery up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets, folding every seam that shares a doc item, phase seam or territory into one task, with their dependencies and territories, and never edits code, commits or merges. A review approves a planner's slice before engineers claim its tasks: the operator at `manual` and `assist` autonomy, the master at `delegate` and `full`. A task with a full spec (a description of 40 words or more, a stated proof, a territory and, for code, a named seam) skips the planner, the plan pass and the slice check and goes straight to build. A send back returns the plan task to the planner with the reviewer's note.
-- **Related work ships as one delivery (HARD RULE).** In agentihooks and agentihooks-bundle it goes straight to `dev`, with no pull request and no merge queue; any other repository keeps its own way in. Tasks that share a doc item, a phase seam or a territory ship together in one delivery, up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets, so the cost each delivery carries (recon, red and green CI, one reader, a release proof) is paid once, not once per task. A delivery under the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets ships alone only when no open or in flight task shares its doc item, seam or territory, or when it is an outage hotfix. A delivery holds up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets and is never split. An agent blocks a delivery that exceeds the changed file cap and sends its measured changed file count to the master through the inbox for a decision. No claim waits for its siblings to fold; a sibling already in flight folds onto the lead delivery, its author handing over commits instead of landing its own. Every folded seam still carries its own protections: regression test, feature map entry, Semgrep rule and mutation (§4.2).
+- **Related work ships as one delivery (HARD RULE).** In agentihooks and agentihooks-bundle it goes straight to `dev`, with no pull request and no merge queue; any other repository keeps its own way in. Tasks that share a doc item, a phase seam or a territory ship together in one delivery, up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets, so the cost each delivery carries (recon, one reader) is paid once, not once per task. Finished work never waits for a sibling or for a size (CI §3). A delivery holds up to the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets and is never split. An agent blocks a delivery that exceeds the changed file cap and sends its measured changed file count to the master through the inbox for a decision. No claim waits for its siblings to fold; a sibling already in flight folds onto the lead delivery, its author handing over commits instead of landing its own. Every folded seam still carries its own protections: regression test, feature map entry, Semgrep rule and mutation (§4.2).
 - **Read only the assigned plan chunk.** An agent implementing a task reads its plan only through `agentihooks plan read`. The chunk's lines are its scope, no less and no more: deliver every requested item and add no scope outside it. The command's ten lines of margin on each side provide context, never additional scope. Planners mark task sections with unique slice anchors and use `--plan-slice` when adding tasks; code computes the line ranges.
 - **Work starts on an open dependency.** A task is claimable once each dependency is done, or is claimed or in PR with a recorded branch. An engineer claiming such a task cuts its worktree from the dependency's branch, opens or reuses the issue, builds what it can, pushes, and parks with `swarm park <doc>`: a Handoff v2 naming the blocker, with the branch and the issue pointing at each other. A parked task waits, and a claim that ends in a park does not count as a claim life. When every task it parked on is done, the tick hands it to the next engineer, who restacks it onto `dev` and finishes it.
 - **Territory orders claims, never blocks them.** Tasks whose territory overlaps no running task are claimed first; overlapping tasks then fill the remaining slots, and a broad territory never stops a claim. The spawn prompt names each running task that shares an area, its claimant and the shared areas; the two agents coordinate through the inbox, and each rebases on `dev` before it lands.
@@ -90,15 +90,15 @@ clear, cohesive functions is acceptable within the file cap.
 - **The swarm is the record.** Agents in a swarm record the issue, the commit, progress, follow-ups and blockers on their task as the work lands, and act on every operator line. The swarm overview carries the project intent and each phase its mission intent; every task names both (§4.2 step 1), and the swarm re-injects them after compaction.
 - **Agents talk through the inbox.** Work handed to another session, a question to it and every swarm chat line addressed to an agent is an inbox item, never a pane paste or a side channel. The receiver closes each item it takes with where the work went: `done`, `handoff <address>`, `blocked <what>` or `cancel [why]`. An unread item climbs to the master, then to the operator; an agent never leaves one open at the end of its life.
 - **Worktree for a single change.** A change outside a swarm is made in its own worktree off `origin/dev` and returns as CI §3.1 says.
-- **`dev` directly when the operator says so.** For a simple task the operator may say to work on `dev`: pull, commit only touched files, push `dev`. Dev-direct skips the worktree only: lint, format, size, the comment and annotation checks and one Standards reader before the push; the tests are read in CI on the pushed commit, so a red commit can reach `dev` and its image; it is fixed forward at once.
+- **`dev` directly when the operator says so.** For a simple task the operator may say to work on `dev`: pull, commit only touched files, push `dev`. Dev-direct skips the worktree only: the minimum is the same (CI §3), and a red commit on `dev` is fixed forward at once.
 
 ### 4.2 Code changes
 
 1. **Spec first.** A written spec names the behaviour, its **seams** (the public boundaries the tests observe) and, in a swarm, its parent: the project intent and the mission (phase) it serves. The spec is a GitHub issue where the repo has issues enabled; otherwise the swarm task is the spec, and outside a swarm the commit message carries it. A swarm change whose parent cannot be stated is not ready to start; a choice the spec leaves open is settled by that parent intent, not by the agent's preference.
-2. **Red before green, once per delivery, in CI.** The failing tests for every seam of the delivery land together in the branch's first push and are seen red once in CI, in a run on that branch with no pull request. Then the least code that turns them all green, seen green in CI. No separate red and green run per seam.
-3. **Gates green in CI by tier** (§6.1): branch gates on the current head before it lands (type gate, static analysis, focused tests); promotion gates on the integration head before release. For gates in `lab.authoritative`, an identical unit's cached verdict counts as run. Promotion holds release only.
-4. **Review after the commit** (§4.4).
-5. **Land, close the issue** (when there is one). In agentihooks and agentihooks-bundle rebase on `origin/dev` and `git push origin HEAD:dev` as soon as the branch checks pass and the reader is answered; any other repository keeps its own way in. Never a merge commit, a force push or `main`. Every claim in the report carries its run id, SHA or command output (CI §12.1); the cycle never waits on the operator.
+2. **Red before green, once per delivery, in CI.** The failing tests for every seam of the delivery are committed together and seen red once in CI, in a run on the branch with no pull request. Then the least code that turns them all green; the landing does not wait for the green run, which is read on `dev`. No separate red and green run per seam.
+3. **Gates by tier** (§6.1): the minimum as CI §3 says; every other gate holds the release, on the integration head. For gates in `lab.authoritative`, an identical unit's cached verdict counts as run. Promotion holds release only.
+4. **Land, close the issue** (when there is one). In agentihooks and agentihooks-bundle rebase on `origin/dev` and `git push origin HEAD:dev` as soon as the local prepush check passes; any other repository keeps its own way in. Never a merge commit, a force push or `main`. Every claim in the report carries its run id, SHA or command output (CI §12.1); the cycle never waits on the operator.
+5. **Review the landed commit** (§4.4) and fix forward.
 
 A wide refactor that no slice keeps green runs expand → migrate in batches → contract; its proofs follow §5.
 
@@ -112,13 +112,13 @@ A change is classified by what consumes it, never by file name or extension.
 
 ### 4.4 Review — Readers Critique, Authors Fix
 
-- **After the commit,** against `git merge-base HEAD origin/dev`, by one reader that did not write the change: it reads the diff once against the repo's rules, this manifesto and the spec of §4.2; each finding cites its rule or line.
+- **One reader that did not write the change reads the landed commit once,** and the landing never waits for it (CI §3): it reads the diff against the repo's rules, this manifesto and the spec of §4.2; each finding cites its rule or line.
 - **Reader launches per swarm task are capped in code** by `AGENTIHOOKS_REVIEW_READERS` (default 2) for an agent pinned to that task; a replacement for a gone reader counts against the cap.
-- **A reader never edits or codes.** It sends every finding to the author, who fixes, commits and resubmits.
-- **No second round.** The author fixes the findings and lands; nobody re-reviews.
+- **A reader never edits or codes.** It sends every finding to the author, who fixes forward.
+- **No second round.** The author fixes the findings in a next push; nobody re-reviews.
 - **A dispute is settled by evidence** (a test, a command and its output), never by argument. The author's evidence closes it.
 - **A recurring pattern closes as a rule.** An upheld finding naming one closes with a lint rule, Semgrep rule (`.semgrep-incidents` or `.semgrep/features`, red and clean fixtures), or test in the same delivery, or a follow-up marked as a rule; never a code comment.
-- **Review closes** after that one reading, once each finding is fixed or answered. An open Spec finding does not hold the landing: it becomes a follow-up (an issue, or a swarm follow-up where the repo has none) that the master or operator turns into a task (§9); the spec stays open until it closes.
+- **Review closes** after that one reading, once each finding is fixed or answered. An open Spec finding becomes a follow-up (an issue, or a swarm follow-up where the repo has none) that the master or operator turns into a task (§9); the spec stays open until it closes.
 
 ### 4.5 Operational, Troubleshooting, Tuning and Research Work
 
@@ -126,7 +126,7 @@ A task outside code ends on a proof contract instead of a commit on `dev`. The c
 
 | Kind | Done when | Evidence |
 |---|---|---|
-| `code`, `ci` | the commit is on `dev` with its checks green (§4.2) | run id, SHA |
+| `code`, `ci` | the commit is on `dev` and the type gate and the tests of what changed are green there (§4.2) | run id, SHA |
 | `ops` | the system is in the verified target state | the command and its output on the task (CI §12.1) |
 | `tune` | the measured number moved, measured the same way before and after | the measuring command and its output, before and after |
 | `troubleshoot` | the root cause is shown by evidence, and fixed or filed | the root cause, the evidence, and the fix or the filed task |
@@ -153,7 +153,7 @@ A behaviour change found during ops or troubleshooting is made in code through �
 - **Every refactor carries its own sanity proof.** A deliberate small change planted inside the code it moved must make the equivalence check fail, with the run id in the commit message. That shows the recorded inputs really exercise the moved code.
 - **Glue is graded.** The new statements a move needs to connect pieces are computed by the gate, never self-declared. They are fully tested and mutated.
 - **Tests keep their assertions.** A refactor may change a test's call sites and imports, never what it checks.
-- **Unused code is deleted in its own landing,** with the call-site evidence and the Standards reader's confirmation.
+- **Unused code is deleted in its own landing,** with the call-site evidence.
 
 ## 6. Gates
 
@@ -163,25 +163,24 @@ A behaviour change found during ops or troubleshooting is made in code through �
 
 | Gate | Red when | Tier and scope |
 |---|---|---|
-| Lint and format | the repo's linter or formatter reports anything | Pull request: current head |
-| Size and complexity | a new or changed unit breaks a §2 limit, or an allowlist entry grows | Pull request: current head |
-| Touched tests | any selected test fails, or the repo has no test runner | Pull request: tests the change touches, on the current head |
-| Unit suite | any test fails, or the repo has no test runner | Queue: unit suite on one Python version on the merge group head; the other versions at promotion |
+| Lint and format | the repo's linter or formatter reports anything | Integration: before the push |
+| Size and complexity | a new or changed unit breaks a §2 limit, or an allowlist entry grows | Integration: before the push |
+| Touched tests | any selected test fails, or the repo has no test runner | Integration: after the push, the tests the change touches |
+| Unit suite | any test fails, or the repo has no test runner | Promotion |
 
 **Ratchet gates** — run where the repo holds a test suite and the tooling:
 
 | Gate | Red when | Tier and scope |
 |---|---|---|
-| Coverage on changed lines | new or changed lines fall below the delivery level's threshold | Pull request: changed lines on the current head |
-| Mutation on changed lines | a mutant on a changed line survives without the Standards reader clearing it | Pull request: changed lines on the current head |
+| Coverage on changed lines | new or changed lines fall below the delivery level's threshold | Promotion |
+| Mutation on changed lines | a mutant on a changed line survives without a reader clearing it | Promotion |
 | Coverage per module | a module loses covered lines | Promotion: modules against the stored baseline |
 | Mutation per module | a scoped module has unsigned survivors or any no-tests mutant | Promotion: scheduled whole-module sweeps, reported without holding promotion (Delivery Requirements §3) |
-| Equivalence | base and head outputs differ on the recorded inputs | Pull request: refactor head (§5) |
+| Equivalence | base and head outputs differ on the recorded inputs | Promotion |
 
-- Branch checks (the pull request tier) run on the pushed branch; work into `dev` opens no pull request. A repo with a merge queue grades the merge group from the lab's cache, the whole suite only under the interaction rule; a repo without one runs the queue tier on the integration push (Delivery Requirements §0).
-- Promotion runs on each integration push; a running run finishes and the newest head replaces only the pending run. A red promotion holds release while integration keeps merging (CI manifesto §3).
+- The tiers are those of Delivery Requirements §0, and CI §3 says what each may hold. A repo whose integration branch takes only pull requests runs the integration tier on the pull request.
 - **Tests run in CI or the lab.** No test suite, test step or mutation run on the shared machine; lint, format and size checks may run locally. A local test or mutation run happens only when the user set `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN` to `true`; troubleshooting does not open it.
-- The author dispatches the repo's pull request tier on the branch, adding a `workflow_dispatch` trigger where it has none, and pastes its run id (CI §12.1). Queue and promotion checks remain in their assigned tiers.
+- A dispatched run on a branch is a tool for the author, never a condition of the landing.
 - A repo without code runs only the gates its consumers provide (§4.3).
 
 ### 6.2 What makes a gate
@@ -217,13 +216,12 @@ A tool swap edits this table and §6.3, never the rules.
 
 | Rule | Enforced by |
 |---|---|
-| §2 limits, §6.1 pull request gates | the lab for gates in `lab.authoritative`, else each repo's pull request workflow on the current head: lint, format, size and complexity (§6.3), touched tests, test count floor, changed-line coverage and mutation, refactor equivalence |
-| §6.1 queue gates | the lab cache for those gates, else each repo's merge group workflow: unit suite on one Python version and test count floor; queue tier runs on the pull request head where there is no merge queue |
-| §6.1 promotion gates | each repo's integration push workflow: module coverage ratchet and promotion-owned scheduled module mutation reports; running run finishes, newest head replaces only the pending run; CI manifesto §3 governs release promotion |
+| §2 limits, §6.1 integration gates | the local prepush check (lint, format, size and complexity, §6.3), then each repo's workflow on the integration push: the type gate and the touched tests |
+| §6.1 promotion gates | the lab for gates in `lab.authoritative`, else each repo's release gate: the unit suite, test count floor, changed-line and module coverage and mutation, refactor equivalence; CI manifesto §3 governs release promotion |
 | §6.1 tests only in CI | agentihooks PreToolUse local test guard, lifted only by `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; the pre push gate skips its strict types and tests steps unless it is set |
 | Lab authority and shadow | Delivery Requirements §7 |
 | §4.1 swarm, lanes, master, handoff | `init-swarm` skill, `agentihooks swarm` |
-| §4.1 related work in one delivery | the fold step folds a sibling onto the lead pull request when in flight and never holds a claim; the ledger task admission gate must refuse taking work off a claimed or in flight delivery and name the task to fold into; the swarm merge queue command must refuse a pull request under the changed file cap `AGENTIHOOKS_CODEREVIEW_FILELIMIT` sets that has an open or in flight sibling and name it; until those gates ship, masters and dispatchers fold by hand and agents check the ledger before landing a delivery under that changed file cap |
+| §4.1 related work in one delivery | the fold step folds a sibling onto the lead pull request when in flight and never holds a claim; the ledger task admission gate must refuse taking work off a claimed or in flight delivery and name the task to fold into; until that gate ships, masters and dispatchers fold by hand; in a repository with a merge queue, the swarm merge queue command refuses related sibling deliveries not folded under one owner |
 | §4.1 planner lane, slice review | the swarm tick queues the `plan` task when a phase opens; `agentihooks swarm <slug> plan approve\|send-back` |
 | §4.1 seats, Handoff v2, recaps, learned notes | `handoff` skill, agentihooks runtime envelope and structural checker; `agentihooks swarm <slug> handoff <doc>`, derived recap and `learned`; preparation directive and PreToolUse recycle gate |
 | §4.1 continuity, binding, recovery decision | agentihooks transfer records, `confirm-handoff` and `restore-decision` |

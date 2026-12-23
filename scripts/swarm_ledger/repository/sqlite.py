@@ -985,7 +985,7 @@ class SQLiteLedgerRepository:
             with self.connect() as connection:
                 return self.summaries(connection)
         return [
-            {**json.loads(summary), "arrived_at": generation >> GENERATION_SHIFT}
+            {"created_at": None, **json.loads(summary), "arrived_at": generation >> GENERATION_SHIFT}
             for summary, generation in connection.execute(SUMMARIES)
         ]
 
