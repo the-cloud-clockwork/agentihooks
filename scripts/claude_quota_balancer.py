@@ -1121,12 +1121,11 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     allowed, reason = model_eligibility(account, selected, environ)
     if allowed:
         return args
-    from scripts.swarm import default_models
-    from scripts.swarm.store import connect
+    from scripts.swarm import default_models, store
 
     slug = environ.get("AGENTIHOOKS_SWARM", "")
     try:
-        config = connect(environ).config(slug) if slug else None
+        config = cast(Any, store).connect(environ).config(slug) if slug else None
         fallback = default_models.model(config, HARNESS)
     except Exception:
         fallback = default_models.DEFAULTS[HARNESS]

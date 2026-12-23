@@ -1,0 +1,12 @@
+{
+  "id": "quota-refresh-newest-table-wins",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-quota-arrow-fresh-figures",
+  "behaviour": "Every quota page carries when it was built: the start of the pass that took its decision, or the time of the press that answered with it. The ledger page shows the one built last, so an answer to the refresh arrow never hides a newer table, with or without reading times, and a table from before the press never hides the answer. A press writes nothing to the stored capacity decision, so the notice about old readings stays as it was.",
+  "seam": "scripts.swarm.quota_view.legacy_page and scripts.swarm.quota_refresh.fresher",
+  "tests": [
+    "tests/swarm/test_quota_refresh.py::test_a_table_built_after_a_press_replaces_the_answer_at_once",
+    "tests/swarm/test_quota_refresh.py::test_a_table_built_before_a_press_never_replaces_the_answer",
+    "tests/swarm/test_quota_refresh.py::test_a_press_leaves_the_stored_decision_and_the_stale_notice_alone"
+  ]
+}

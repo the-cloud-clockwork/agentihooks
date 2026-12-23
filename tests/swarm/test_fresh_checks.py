@@ -1,11 +1,12 @@
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from hooks.context import enforcement, profile_chain
-from scripts.swarm import fresh_proof, quota_refresh
+from scripts.swarm import capacity, fresh_proof, quota_refresh
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -52,3 +53,21 @@ def test_the_quota_answer_check_fails_if_the_runner_does_not_store_its_answer() 
         assert not check()
     with patch.object(quota_refresh, "store_page", side_effect=RuntimeError("write failed")):
         assert not check()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_quota_answer_check_fails_without_the_hive_reading_or_the_newer_table() -> None:
+    def answer_first(published: dict[str, Any], probed: dict[str, Any]) -> dict[str, Any]:
+        return probed
+
+    def table_first(published: dict[str, Any], probed: dict[str, Any]) -> dict[str, Any]:
+        return published
+
+    check = fresh_proof.CHECKS["quota-refresh-answer"]
+    with patch.object(capacity, "hive_accounts", return_value=lambda environ, now, refresh: []):
+        assert not check()
+    with patch.object(quota_refresh, "account_key", side_effect=str):
+        assert not check()
+    for broken in (answer_first, table_first):
+        with patch.object(quota_refresh, "fresher", side_effect=broken):
+            assert not check()

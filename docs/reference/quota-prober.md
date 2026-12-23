@@ -92,9 +92,17 @@ A refresh changes nothing in the swarm, so it needs no controller lease, only th
 (`commands.answer`). One request is claimed once and runs once. Every other command still needs the lease and runs in
 the pass (`commands.consume`).
 
-An answer that probed starts from the stored capacity decision, the source of the published table, and replaces an
-account's row only when this process has a newer reading of it. A process that reads no account still answers with every
-account of the decision. The page shows the answer for up to 300 seconds or until a newer reading is published. A failed
+An answer that probed starts from the stored capacity decision, the source of the published table, and puts the newest
+reading of each account on it: the hive quota reports in the store (`capacity.hive_accounts`) and this process's own
+caches, matched by `account_key`, since a hosted decision spells an account with hyphens and a reader with underscores.
+Only the figures, their resets and the reading time are taken; the state, cap and sessions stay the decision's. A process
+that reads no account still answers with every account of the decision. The stored decision itself is never changed, so
+the notice about stale readings is not affected by a refresh.
+
+Every quota page carries `built_at` in milliseconds: the start of the pass that took its decision, or the time of the
+press. The ledger page shows the one built last (`quota_refresh.fresher`), so a table of a pass that started after the
+press replaces the answer at once, and an answer lives 300 seconds at most. A page with no rows never replaces one with
+rows. Pages without `built_at` compare by reading time, then by their number of rows. A failed
 refresh stores nothing, and neither does a refresh before the first decision. When the answer cannot be built, the
 request is marked failed with the reason and the commands behind it still run.
 
@@ -146,6 +154,9 @@ The tick report's step actions and the pass log carry the line. Three minutes co
 | `tests/swarm/test_quota_refresh.py::test_the_prober_ends_once_its_checkout_moved_and_not_before` | The prober ends once its checkout moved |
 | `tests/swarm/test_quota_refresh.py::test_the_prober_stores_the_answer_of_the_quota_request_it_takes` | A page request the prober runs leaves the same stored answer |
 | `tests/swarm/test_quota_refresh.py::test_an_answer_lists_every_decided_account_and_takes_only_newer_readings` | The answer keeps every account of the decision whatever the process itself reads |
+| `tests/swarm/test_quota_refresh.py::test_a_press_in_a_process_with_no_cache_takes_the_hive_reports_of_the_store` | A process with no cache answers with the hive reports, whichever way an account is spelled |
+| `tests/swarm/test_quota_refresh.py::test_a_table_built_after_a_press_replaces_the_answer_at_once` | A newer table wins with as many rows and no reading time |
+| `tests/swarm/test_quota_refresh.py::test_a_press_leaves_the_stored_decision_and_the_stale_notice_alone` | A press starts no stale readings notice |
 | `tests/swarm/test_quota_refresh.py::test_the_quota_notice_names_a_reading_over_three_minutes_old` | The stale line appears at 181 seconds, not at 180, and never without readings |
 | `tests/swarm/test_quota_refresh.py::test_the_quota_notice_step_adds_the_reading_age` | The quota notice step appends the stale line after its other actions |
 

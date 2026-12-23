@@ -1,7 +1,7 @@
 {
   "id": "swarm-fix-fresh-session-proof",
   "origin": "inventory",
-  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass. The effective how we work instruction must say the swarm is open, and quota refresh execution must store its answer. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable.",
+  "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its matching agentihooks or loaded bundle checkout went live, whose revision holds the unreverted fix commit or squash merge, runs the registered check and records its repository, revision and live time. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass. The effective how we work instruction must say the swarm is open, and quota refresh execution must store the newest hive reading as its answer until a newer table replaces it. A landed fix without a check may receive its first one from a planning seat; an assigned check and the fix class remain immutable.",
   "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart",
   "tests": [
     "tests/swarm/test_fresh_proof.py::test_fable_swarm_check_rejects_broken_fallback",
@@ -13,6 +13,7 @@
     "tests/swarm/test_fresh_checks.py::test_the_how_we_work_check_reads_the_effective_loaded_text",
     "tests/swarm/test_fresh_checks.py::test_the_how_we_work_check_refuses_an_expired_instruction",
     "tests/swarm/test_fresh_checks.py::test_the_quota_answer_check_fails_if_the_runner_does_not_store_its_answer",
+    "tests/swarm/test_fresh_checks.py::test_the_quota_answer_check_fails_without_the_hive_reading_or_the_newer_table",
     "tests/swarm/test_fresh_proof.py::test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted",
     "tests/swarm/test_fresh_proof.py::test_every_registered_check_passes_on_the_code_that_registers_it",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_life_check_passes_in_a_bare_session_process",
