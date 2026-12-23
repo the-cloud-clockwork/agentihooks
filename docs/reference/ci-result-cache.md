@@ -57,7 +57,7 @@ These two tests stay unfixed until slice 1 lands, so they keep proving the retry
 | Mutation reuse of graded commits: `own_bases` and `graded_green` in `scripts/ci_mutation/scope.py` | mutation scope | ancestor commit whose pull request Tests run graded every mutation shard | per commit, not per input |
 | Helm kind chart proof: `kind-due` and `helm-kind` | one job | job input key | none: `kind-due` looks up the `helm-kind` key |
 | Pull request branch reuse: `tests/branch_record.py` on each 3.12 leg, `scripts/ci_branch_plan.py` in `collect` | test | the earlier run's commit, its per test dependency manifest, the venv cache key | same-repo pull requests into dev only; a dev change to `.github/` or `pyproject.toml` between pushes voids every record |
-| Dev push | whole run | none | always runs everything; `ci_reuse.py` decides reuse only for `merge_group`, so the dev push reuse named in the task does not exist yet |
+| Gate run | whole run | none | always runs everything; `ci_reuse.py` decides reuse only for `merge_group`, so the gate run reuse named in the task does not exist yet |
 
 Before slice 1 nothing retried. A failed test failed its shard, the shard failed `Gate — Required`, and the only recovery was a rerun of failed jobs on a pull request or a new queue entry.
 
@@ -88,16 +88,16 @@ The pytest adapter therefore fingerprints what a test actually executed:
 - **Executed code.** The 3.12 shards already measure coverage with the sysmon core. With per test contexts on, each test gets the set of functions it executed. Its fingerprint is the hash of those functions' source plus the module level code of every file it touched. A change to a function the test never ran does not invalidate it. This is the pytest-testmon algorithm.
 - **Files read.** An audit hook records every repository file the test opens in process. Each is hashed whole.
 - **Escapes.** A test that starts a subprocess or drives a browser cannot be traced into the child. Its fingerprint is the hash of every source tree the child can load: `hooks/`, `scripts/` and the page assets for browser tests. Such a test is reused only when all of those are unchanged.
-- **Hidden inputs.** Wall clock, randomness and network are not inputs. Records expire after seven days, and dev runs every test again on every push, so a hidden dependency shows up within one dev push.
+- **Hidden inputs.** Wall clock, randomness and network are not inputs. Records expire after seven days, and dev runs every test again on the gate run, so a hidden dependency shows up within one gate run.
 
 Other languages plug in an adapter with the same contract: list units, compute a fingerprint per unit, run a chosen set with retry, write one result line per unit.
 
 ### The store
 
-- **Writers.** Only runs of protected code write records. The save step sits in a job that needs `Gate — Required` to succeed and runs only when `github.event_name == 'push' && github.ref == 'refs/heads/dev'`, or on the scheduled full run on dev. GitHub scopes every cache entry to the ref that saved it, so an entry a pull request or queue run saves is visible only to later runs of that same ref and never to dev or to other pull requests. The planner runs from the protected grader checkout, as the `reuse` job does, and accepts a record only when its `run` field names a successful dev push or scheduled run of the Tests workflow, checked with one API call. A pull request can at most mislead its own runs, which already run its own code.
-- **Readers.** Pull request runs read the newest dev record through the Actions cache, which a `pull_request` run can restore from its base branch scope without Actions API quota. Queue runs execute on a `gh-readonly-queue/dev/...` ref, and GitHub does not document that ref restoring from dev's scope; the default branch here is `main`. Queue runs therefore fetch the record as an artifact of the newest dev push run with the App token, the path the `reuse` job already uses. Slice 4 starts with a planted cache read on a real queue run and moves queue runs to the cache only if it resolves. Each record holds the dependency manifest of every test: functions, files, environment key.
+- **Writers.** Only runs of protected code write records. The save step sits in a job that needs `Gate — Required` to succeed and runs only when `github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'`, or on the scheduled full run on dev. GitHub scopes every cache entry to the ref that saved it, so an entry a pull request or queue run saves is visible only to later runs of that same ref and never to dev or to other pull requests. The planner runs from the protected grader checkout, as the `reuse` job does, and accepts a record only when its `run` field names a successful gate run or scheduled run of the Tests workflow, checked with one API call. A pull request can at most mislead its own runs, which already run its own code.
+- **Readers.** Pull request runs read the newest dev record through the Actions cache, which a `pull_request` run can restore from its base branch scope without Actions API quota. Queue runs execute on a `gh-readonly-queue/dev/...` ref, and GitHub does not document that ref restoring from dev's scope; the default branch here is `main`. Queue runs therefore fetch the record as an artifact of the newest gate run with the App token, the path the `reuse` job already uses. Slice 4 starts with a planted cache read on a real queue run and moves queue runs to the cache only if it resolves. Each record holds the dependency manifest of every test: functions, files, environment key.
 - **Queue.** The queue runs every test whose fingerprint differs from the dev record, which always includes the pull request's own tests. The whole tree reuse in `ci_reuse.py` stays as the faster path when the tree is identical.
-- **Dev.** A dev push runs everything and writes the next record. It is the freshness backstop for the cache and the source of truth for coverage.
+- **Dev.** The gate run runs everything and writes the next record. It is the freshness backstop for the cache and the source of truth for coverage.
 
 ### Coverage and Sonar
 
@@ -111,8 +111,8 @@ Each slice is one pull request with its own before and after number and a both w
 |---|---|---|---|---|
 | 1 | In place test retry and flake ledger | the `unit` job's Run tests step; a pytest plugin; `pytest-rerunfailures`; a Record flaky tests step and a `flakes-<python>-<shard>` artifact; flake counts in `Gate — Required` | queue runs failed by a test flake: 32 a week, 194 min | planted first attempt failure on both canaries absorbed with the shard green; a consistent failure stays red after three attempts |
 | 2 | Idempotent step retry | a `retry` wrapper for declared steps; first user is the durations download in `split` and `unit` | queue runs failed by the download race: 10 a week, 120 min | planted first attempt download failure absorbed; a missing artifact still red |
-| 3 | Flake budget | dev push gathers the flake artifacts into a cached history; a follow up is raised for any test flaky twice in seven days | flaky test ids a week, today unknown | a planted repeat flake raises one follow up |
-| 4 | Test dependency manifests | per test coverage contexts on the 3.12 shards; a manifest builder after the coverage merge in `sonar`; the manifest saved to the Actions cache on dev pushes | the measured reusable share over the last 40 merges with real manifests, against 30 to 35 % for static imports | a planted change to one executed function invalidates exactly the tests that ran it |
+| 3 | Flake budget | the gate run gathers the flake artifacts into a cached history; a follow up is raised for any test flaky twice in seven days | flaky test ids a week, today unknown | a planted repeat flake raises one follow up |
+| 4 | Test dependency manifests | per test coverage contexts on the 3.12 shards; a manifest builder after the coverage merge in `sonar`; the manifest saved to the Actions cache on gate runs | the measured reusable share over the last 40 merges with real manifests, against 30 to 35 % for static imports | a planted change to one executed function invalidates exactly the tests that ran it |
 | 5 | Planner | collection time deselection of reused tests in pull request and queue runs; shards split on the remaining tests; reused, ran and flaky counts in the gate summary; coverage combined from the dev record | pull request and queue unit wall time; queue median today 8 m 23 s | a planted change re-runs its tests and reuses the rest; a missing record falls back to a full run |
 | 6 | Job input keys | generalize `ci_reuse.py` and `kind-due`: each job declares its input paths and tools, and a passed key skips its heavy steps at step scope | wall time of jobs whose inputs did not change | a planted change to a declared input runs the job |
 | 7 | Fleet adoption | the plugin, the retry wrapper and the key action move to the organization's reusable workflows; other repos adopt per Delivery Requirements | repos on the shared mechanism | each repo's own both ways proof |
@@ -164,7 +164,7 @@ Cost: nothing when the first attempt succeeds; 30 s plus the attempts when an ar
 
 ## Slice 3 as delivered
 
-The `flake-budget` job runs on every dev push after `unit`. It restores the newest `flake-history-` cache, downloads the run's `flakes-3.*` reports and runs `python -m tests.flake_budget`. That keeps one line per test and run for every `flaky` outcome, folds parameters into the test function, drops lines older than seven days, and writes `flake-budget.json`: the count of flaky test ids in the window, the number this slice moves, every test flaky in two or more separate runs (`over_budget`), and every test with any retry pass in the window with its exact run count and runs (`retried`). The job prints the count and each retried test to its step summary, raises a `Flake budget` warning per test over budget, uploads the `flake-budget` artifact and saves the history under `flake-history-<run>-<attempt>`. A job that cannot count or publish is red.
+The `flake-budget` job runs on every gate run after `unit`. It restores the newest `flake-history-` cache, downloads the run's `flakes-3.*` reports and runs `python -m tests.flake_budget`. That keeps one line per test and run for every `flaky` outcome, folds parameters into the test function, drops lines older than seven days, and writes `flake-budget.json`: the count of flaky test ids in the window, the number this slice moves, every test flaky in two or more separate runs (`over_budget`), and every test with any retry pass in the window with its exact run count and runs (`retried`). The job prints the count and each retried test to its step summary, raises a `Flake budget` warning per test over budget, uploads the `flake-budget` artifact and saves the history under `flake-history-<run>-<attempt>`. A job that cannot count or publish is red.
 
 CI runners cannot reach the ledger, so the follow up is filed by the swarm's tick, beside the CI budget defects pass. `scripts.ci_budget.flakes.refresh` reads the newest dev `flake-budget` artifact every five minutes and adds one follow up per test over budget, in plain words naming the test, its folder and the number of runs. A test that has been raised is not raised again for seven days; a test still flaky twice in a later window gets a new follow up. A ledger that cannot be reached skips that test until the next pass.
 
@@ -178,13 +178,13 @@ Lab flakes are not counted: public CI runners do not reach the lab store, and th
 
 The proof branch ran the job on dispatch instead of push; everything else is the delivered code.
 
-Known limits: two dev pushes whose `flake-budget` jobs overlap restore the same history, and the later save drops the earlier run's lines, so the count can undercount. A job concurrency group would instead cancel a pending dev push run, so it is not used. A follow up whose write lands but whose reply times out is filed again on the next pass.
+Known limits: two gate runs whose `flake-budget` jobs overlap restore the same history, and the later save drops the earlier run's lines, so the count can undercount. A job concurrency group would instead cancel a pending gate run, so it is not used. A follow up whose write lands but whose reply times out is filed again on the next pass.
 
 ## Slice 4 as delivered
 
 The 3.12 unit shards run with `--cov-context=test` and `-p tests.dep_inputs`. The plugin's audit hook records every repository file opened for reading (Python sources excluded; coverage covers them) and whether a test starts a process (`subprocess.Popen`, `os.posix_spawn`, `os.spawn`, `os.system`, `os.exec`, `os.fork`). A read made outside any test, during collection for instance, counts for every test of that worker. Each shard ships its `dep-inputs/` lines in its `coverage-3.12-<shard>` artifact.
 
-After the coverage merge, `sonar` runs `python -m scripts.dep_manifest build` on full scope runs and uploads `dep-manifest`; a build with no input reports is red. Each executed line maps to the innermost function whose body holds it; every other line, def and decorator lines included, is the file's module level unit, and every test that ran a line of a file also depends on that file's module level unit. A function's fingerprint is its source from the def line to its end, so a nested function's change also moves its parent. The module level fingerprint skips blank lines and comment tokens, so adding a function moves nothing a test ran. `coverage-baseline`, which runs only on dev pushes, saves the run's manifest to the Actions cache as `dep-manifest-<sha>` once `Gate — Required` passed; the sonar job itself never names the dev head.
+After the coverage merge, `sonar` runs `python -m scripts.dep_manifest build` on full scope runs and uploads `dep-manifest`; a build with no input reports is red. Each executed line maps to the innermost function whose body holds it; every other line, def and decorator lines included, is the file's module level unit, and every test that ran a line of a file also depends on that file's module level unit. A function's fingerprint is its source from the def line to its end, so a nested function's change also moves its parent. The module level fingerprint skips blank lines and comment tokens, so adding a function moves nothing a test ran. `coverage-baseline`, which runs only on the gate run, saves the run's manifest to the Actions cache as `dep-manifest-<sha>` once `Gate — Required` passed; the sonar job itself never names the dev head.
 
 `python -m scripts.dep_manifest invalidated` lists the tests a diff invalidates, from the manifest's commit to a head:
 
@@ -194,7 +194,7 @@ After the coverage merge, `sonar` runs `python -m scripts.dep_manifest build` on
 - any other file invalidates the tests that opened it;
 - any change under `hooks/`, `scripts/` or `tests/` invalidates every test that started a process.
 
-A test that only reads a module constant runs no line of that module, so no context names the dependency; the dev push full run is the backstop for it, as for every hidden input.
+A test that only reads a module constant runs no line of that module, so no context names the dependency; the gate run's full run is the backstop for it, as for every hidden input.
 
 Manifest from run [38958729422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38958729422): 32389 tests, 9385 units, 5062 tests that start a process.
 
@@ -216,13 +216,13 @@ Not done here: the queue run's read of the dev cache entry, which slice 5 needs,
 
 ## Slice 5 as delivered
 
-Merge queue runs, and gate plant dispatches, skip every test whose manifest inputs did not change since a dev push in which it passed.
+Merge queue runs, and gate plant dispatches, skip every test whose manifest inputs did not change since a gate run in which it passed.
 
-- **Record.** `scripts/ci_test_plan.py` reads the last 10 completed dev push Tests runs and takes the newest one whose 18 unit shards passed and that kept a `dep-manifest` artifact whose commit is the run's head. Both interpreter legs ignore dev runs that changed after their own run started, so they pick the same record. It does not require the whole run to pass, because promotion checks such as `helm-kind` fail dev pushes without touching the unit results. No such run is a missing record: the planner raises a `No test record` notice and every test runs.
+- **Record.** `scripts/ci_test_plan.py` reads the last 10 completed gate runs and takes the newest one whose 18 unit shards passed and that kept a `dep-manifest` artifact whose commit is the run's head. Both interpreter legs ignore dev runs that changed after their own run started, so they pick the same record. It does not require the whole run to pass, because promotion checks such as `helm-kind` fail gate runs without touching the unit results. No such run is a missing record: the planner raises a `No test record` notice and every test runs.
 - **Plan.** Each `split` leg adds the protected grader as a worktree. For a queue run the grader is the merge group base; for a dispatch it is the head. The leg runs the planner from that worktree with the interpreter outside the test venv. Every manifest test that the diff from the record commit to the head leaves valid is reused, keyed without its xdist group suffix. The leg publishes the plan as `reused-tests-<python>`. The protected gate freezes the durations job's outputs, so the plan cannot live there.
 - **Deselect.** `scripts.dep_manifest deselect`, run from the same grader worktree with the same interpreter (`tests.dep_manifest` when the grader predates the move into `scripts`), intersects the plan with the head collection and also lists the test files whose collected tests are all reused. It publishes `reused-<python>`. Each unit shard downloads that list into `CI_REUSED`. `conftest` leaves the wholly reused files uncollected and drops reused nodes from the duration split, so shards balance on the tests that remain, and then deselects the remaining reused items. A shard that has nothing left passes.
 - **Grade.** `shard-check` runs from the base and passes the grader's plan to `shard_check --reused`. Collected tests the plan does not reuse must each run exactly once, and reused tests must not run at all. Its step summary prints the counts of tests ran, tests reused (naming the dev run that recorded them) and flaky tests for each Python version.
-- **Dev push.** `ci_dev_reuse` refuses a queue run that published a plan, so a dev push runs the full suite and records the next manifest.
+- **Gate run.** `ci_dev_reuse` refuses a queue run that published a plan, so the gate run runs the full suite and records the next manifest.
 
 Coverage: merge group runs feed no coverage consumer, since `sonar` and the ratchet do not run there. The only reader of queue coverage is dev unit reuse, and it is refused for partial runs, so no combine is needed on this path. Pull request full scope runs stay on the full suite. `select` sends a pull request to full scope only for changes that the manifest rule also treats as global, such as `.github/` and `pyproject.toml`.
 
@@ -232,7 +232,7 @@ What the queue can reuse, measured with the planner's own rule: the manifest of 
 
 Pull request runs and the coverage combine are not in this slice. `select` already narrows a pull request to the tests its change reaches. It falls back to the full suite only for a harness or `conftest.py` change, which the manifest rule also treats as global, for a change with no selected tests, or when the selected tests exceed three legs. A full scope pull request run feeds `sonar` and the coverage ratchet, so reusing tests there needs coverage combined from the dev record. That is proposed as its own follow up.
 
-Known limits. Each is detected only after the merge, by the next dev push, which runs every test; a red dev push does not hold the queue:
+Known limits. Each is detected only after the merge, by the next gate run, which runs every test; a red gate run does not hold the queue:
 
 - The manifest is measured on 3.12, the only Python the suite runs.
 - A test that reads a Python source as text, or lists a directory, depends only on what it executed or opened.
@@ -257,7 +257,7 @@ Known limits: the day in the key forces one full run per job per UTC day, which 
 
 ## Helm kind proof input keys
 
-The Helm chart proof uses the same job input key in both `kind-due` in Tests and the reusable Helm chart in kind workflow. The former hand written path rule is removed. On a dev push, `kind-due` checks out the graded head and looks up `helm-kind`; `due` is true only when the key misses. Both jobs use the same runner pool so the runner fields in their keys match.
+The Helm chart proof uses the same job input key in both `kind-due` in Tests and the reusable Helm chart in kind workflow. The former hand written path rule is removed. On the gate run, `kind-due` checks out the graded head and looks up `helm-kind`; `due` is true only when the key misses. Both jobs use the same runner pool so the runner fields in their keys match.
 
 | Decision | Tests workflow | Direct Helm workflow or Proofs dispatch |
 |---|---|---|
@@ -336,7 +336,7 @@ The planner runs from the grader, never from the head, so a pull request cannot 
 
 ### Record
 
-`scripts/ci_test_plan.py` keeps the slice 5 rule and adds one condition: the dev push run must also keep all twenty `coverage-3.12-1` to `coverage-3.12-20` artifacts unexpired, beside its `dep-manifest`. A run missing any of them is skipped and the next older candidate is tried, up to 10. It lists every artifact page of a candidate run, 100 artifacts a page and at most two pages, so a run whose shards are listed past its first 100 artifacts still counts, and a run that fills both pages without them is named in the plan log. A page of ten candidates reserves 41 of the planner's 100 GitHub requests, the run listing plus two artifact pages, the jobs and the download for each candidate, so a search with no usable record covers at most 60 dev push runs. With no record the planner raises the `No test record` notice and every test runs.
+`scripts/ci_test_plan.py` keeps the slice 5 rule and adds one condition: the gate run must also keep all twenty `coverage-3.12-1` to `coverage-3.12-20` artifacts unexpired, beside its `dep-manifest`. A run missing any of them is skipped and the next older candidate is tried, up to 10. It lists every artifact page of a candidate run, 100 artifacts a page and at most two pages, so a run whose shards are listed past its first 100 artifacts still counts, and a run that fills both pages without them is named in the plan log. A page of ten candidates reserves 41 of the planner's 100 GitHub requests, the run listing plus two artifact pages, the jobs and the download for each candidate, so a search with no usable record covers at most 60 gate runs. With no record the planner raises the `No test record` notice and every test runs.
 
 Besides `reused`, the planner writes `run` and `commit` to the step output: the dev run that holds the record and the commit its manifest was measured on. `split` passes both to `unit`.
 
