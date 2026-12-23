@@ -1345,10 +1345,9 @@ class Scheduler:
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
-            pushed = held["lane"] == DEV and request.tier == Priority.PROMOTION
-            if (pushed and self._grades_another(request, DEV)) or control.holds(
-                pauses, CLASSES[request.tier], request.head, held["lane"]
-            ):
+            lane, tier = held["lane"], request.tier
+            waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
+            if waits or control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if now_ms - held["since"] < quiet:
