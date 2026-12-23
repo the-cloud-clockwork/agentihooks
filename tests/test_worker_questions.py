@@ -7,7 +7,7 @@ import pytest
 from hooks import hook_manager
 from hooks.context import operator_mode
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("worker-no-typed-pane-waits")]
+pytestmark = pytest.mark.unit
 
 SID = "worker-session"
 
@@ -32,7 +32,8 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         "Reply with your approval and I will continue.",
     ],
 )
-def test_unattended_worker_gets_one_stop_correction(worker: dict[str, str], text: str) -> None:
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1unattended_worker_gets_one_stop_correction(worker: dict[str, str], text: str) -> None:
     payload = {**worker, "last_assistant_message": text}
     correction = hook_manager._stop_block_for(payload)
     assert correction and "agentihooks msg send master@demo" in correction
@@ -52,23 +53,27 @@ def test_unattended_worker_gets_one_stop_correction(worker: dict[str, str], text
         "Example:\n```text\nShould I continue?\n```",
     ],
 )
-def test_worker_reports_and_questions_routed_to_master_pass(worker: dict[str, str], text: str) -> None:
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1worker_reports_and_questions_routed_to_master_pass(worker: dict[str, str], text: str) -> None:
     assert hook_manager._stop_block_for({**worker, "last_assistant_message": text}) is None
 
 
-def test_present_operator_pane_keeps_its_question(worker: dict[str, str]) -> None:
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1present_operator_pane_keeps_its_question(worker: dict[str, str]) -> None:
     operator_mode.observe(SID, "operator on", True)
     assert hook_manager._stop_block_for({**worker, "last_assistant_message": "Should I continue?"}) is None
     assert operator_mode.question_block("AskUserQuestion", SID) == ""
 
 
-def test_standalone_pane_keeps_its_question(worker: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1standalone_pane_keeps_its_question(worker: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     for key in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM_TASK"):
         monkeypatch.delenv(key)
     assert hook_manager._stop_block_for({**worker, "last_assistant_message": "Should I continue?"}) is None
 
 
-def test_master_pane_keeps_its_existing_question_policy(
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1master_pane_keeps_its_existing_question_policy(
     worker: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@123456-0001")
@@ -76,7 +81,8 @@ def test_master_pane_keeps_its_existing_question_policy(
     assert hook_manager._stop_block_for({**worker, "last_assistant_message": "Should I continue?"}) is None
 
 
-def test_ledger_bound_worker_without_swarm_environment_is_corrected(
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1ledger_bound_worker_without_swarm_environment_is_corrected(
     worker: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sessions = tmp_path / "ledgers" / ".sessions"
@@ -104,7 +110,8 @@ def test_ledger_bound_worker_without_swarm_environment_is_corrected(
         {"type": "assistant.message", "data": {"content": "Proceed?"}},
     ],
 )
-def test_stop_reads_final_answer_when_harness_supplies_only_a_transcript(
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1stop_reads_final_answer_when_harness_supplies_only_a_transcript(
     worker: dict[str, str], tmp_path: Path, record: dict[str, object]
 ) -> None:
     transcript = tmp_path / "transcript.jsonl"
@@ -113,7 +120,8 @@ def test_stop_reads_final_answer_when_harness_supplies_only_a_transcript(
     assert correction and "master@demo" in correction
 
 
-def test_stop_correction_runs_before_marking_worker_idle(
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1stop_correction_runs_before_marking_worker_idle(
     worker: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     heartbeat = Mock()
@@ -123,7 +131,8 @@ def test_stop_correction_runs_before_marking_worker_idle(
     heartbeat.assert_not_called()
 
 
-def test_worker_start_receives_inbox_and_verified_relay_guidance(
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1worker_start_receives_inbox_and_verified_relay_guidance(
     worker: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     injected = Mock()
@@ -138,7 +147,8 @@ def test_worker_start_receives_inbox_and_verified_relay_guidance(
     assert "independent work" in text
 
 
-def test_worker_tool_refusal_does_not_request_a_presence_phrase(worker: dict[str, str]) -> None:
+@pytest.mark.feature("worker-no-typed-pane-waits")
+def \1worker_tool_refusal_does_not_request_a_presence_phrase(worker: dict[str, str]) -> None:
     refusal = hook_manager._operator_question({**worker, "tool_name": "AskUserQuestion"})
     assert "master@demo" in refusal
     assert "operator on" not in refusal
