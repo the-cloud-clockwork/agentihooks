@@ -7,7 +7,7 @@ import pytest
 from hooks import hook_manager
 from hooks.context import operator_mode
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.feature("worker-no-typed-pane-waits")]
 
 SID = "worker-session"
 
