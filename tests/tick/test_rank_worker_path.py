@@ -61,7 +61,7 @@ def test_a_rank_pass_whose_autonomy_focus_or_seats_changed_is_dropped_with_no_wr
 def test_a_rank_pass_whose_capacity_decision_moved_its_seats_is_dropped_with_no_write(store: RedisStore) -> None:
     store.update(pinned.SLUG, autonomy="delegate", max_eng=2)
     ranking = _decided(store)
-    decision = {"effective": {"eng": 1, "ci": 0, "plan": 0, "review": 0}}
+    decision = {"effective": {"eng": 1, "ci": 0, "plan": 0, "review": 0}, "autoscale": {}}
     store.redis.set(store.key(pinned.SLUG, "quota-capacity"), json.dumps(decision))
     with pytest.raises(RevisionConflict, match="lane seats"):
         tasks.rank_writer(store)(_write(ranking))

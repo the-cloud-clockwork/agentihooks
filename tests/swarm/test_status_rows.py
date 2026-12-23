@@ -207,6 +207,7 @@ def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cach
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     decision = {
+        "autoscale": {},
         "accounts": [
             {
                 "harness": "claude",
