@@ -265,7 +265,7 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
         **status["value"],
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
-    full["config"] = {**full["config"], "scaling": "auto", "max_eng": 1}
+    full["config"] = {**full["config"], "scaling": "auto", "max_eng": 1, "lane_ceilings": {"eng": 7}}
     full["quota_capacity"] = {"autoscale": {"ceilings": {"eng": 7}}}
     partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"], "quota": []}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})

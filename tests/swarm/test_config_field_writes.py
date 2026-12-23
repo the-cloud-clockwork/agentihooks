@@ -61,7 +61,7 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
     monkeypatch.setattr(store.redis, "hset", recorded)
     store.update("sw", max_eng=3)
     store.update("sw")
-    assert written == [{"max_eng": "3"}]
+    assert written == [{"max_eng": "3", "caps_pinned": "True"}]
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")
