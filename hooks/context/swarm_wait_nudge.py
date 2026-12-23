@@ -138,6 +138,9 @@ def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -
     read = {number for tokens in found for number in _runs_read(tokens)}
     if not read:
         return
+    from scripts.swarm.store import SwarmError
+    from scripts.swarm.store_faults import StoreError
+
     try:
         wait: Any = declared_wait(slug, name)
         on: dict[str, Any] = (wait or {}).get("on") or {}
@@ -147,7 +150,7 @@ def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -
         for number in sorted(read & waited):
             reason = f"read the status of run {number}, which its own declared wait covers"
             log.append(slug, log.Row.of(WAITED_READ, "observe", who, tool, reason))
-    except Exception as error:
+    except (SwarmError, StoreError, OSError, ValueError) as error:
         print(f"waited run read not logged: {error}", file=sys.stderr)
 
 

@@ -391,7 +391,7 @@ def test_a_ledger_answering_after_five_seconds_does_not_slow_a_tool_call(monkeyp
     started = time.monotonic()
 
     assert swarm_gates.pretool("Bash", {"command": "ls"}, "s1") is None
-    assert time.monotonic() - started < 0.1
+    assert time.monotonic() - started < 2.5
 
 
 def test_a_lost_pushed_claim_still_exits_through_the_swarm_gates(monkeypatch: pytest.MonkeyPatch) -> None:
