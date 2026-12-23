@@ -1,4 +1,5 @@
 import importlib
+import json
 import re
 import threading
 from collections.abc import Iterable, Iterator
@@ -282,6 +283,22 @@ def test_ledgers_older_than_the_clock_count_from_its_first_turn(capsys: pytest.C
     assert turn(host, T0 + 8 * HOUR - 1) == []
     assert turn(host, T0 + 8 * HOUR) == [("old-one", "home", "archive")]
     assert where("rig-grade-swarm") == "home"
+
+
+@pytest.mark.feature("ledger-life-first-run")
+def test_an_old_stored_summary_without_created_time_keeps_home_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    slug = made("old-summary", at=T0 - 100 * DAY)
+    with repository.connect() as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        summary = json.loads(connection.execute("SELECT summary FROM ledgers WHERE slug=?", (slug,)).fetchone()[0])
+        del summary["created_at"]
+        connection.execute("UPDATE ledgers SET summary=? WHERE slug=?", (json.dumps(summary), slug))
+    monkeypatch.setattr(server, "swarm_state", lambda name: None)
+    row = server.home_summaries()[0]
+    assert row["slug"] == slug
+    assert row["created_at"] is None
+    assert row["leaves_at"] == T0 + 8 * HOUR
+    assert turn(Host(), T0 + 8 * HOUR) == [(slug, "home", "archive")]
 
 
 @pytest.mark.feature("ledger-life-first-run")
