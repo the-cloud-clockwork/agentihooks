@@ -140,6 +140,7 @@ def test_a_finished_master_still_alive_blocks_its_replacement(store):
     assert [a.name for a in masters(store)] == ["master@a1b2c3-0002"] and runtime.live == {"master@a1b2c3-0002"}
 
 
+@pytest.mark.feature("master-operator-grace-window")
 def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes(store, tmp_path, monkeypatch):
     from scripts.swarm import idle
 

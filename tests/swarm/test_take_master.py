@@ -291,6 +291,7 @@ def test_replace_retires_the_live_master_first(taker):
     assert store.seats.occupant("master@sw").occupant == "master@a1b2c3-0002"
 
 
+@pytest.mark.feature("master-operator-grace-window")
 def test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last_300_seconds(
     taker, monkeypatch, capsys
 ):
@@ -306,6 +307,7 @@ def test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last
     assert rt.killed == [] and named == []
 
 
+@pytest.mark.feature("master-operator-grace-window")
 def test_replace_proceeds_301_seconds_after_the_operator_messaged_the_live_master(taker, monkeypatch):
     from scripts.swarm import idle
 

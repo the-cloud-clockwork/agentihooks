@@ -69,6 +69,7 @@ def test_master_just_under_limit_stays(store, state):
     assert rt.killed == []
 
 
+@pytest.mark.feature("master-operator-grace-window")
 def test_an_idle_master_messaged_by_the_operator_in_the_last_300_seconds_stays(store):
     from scripts.swarm import idle
 

@@ -86,6 +86,7 @@ def test_stalled_master_is_asked_for_a_handoff_then_recycled_in_its_seat(store: 
     assert run(store, runtime, START + 16 * MINUTE) == []
 
 
+@pytest.mark.feature("master-operator-grace-window")
 def test_a_stalled_master_is_held_while_the_operator_messaged_it_in_the_last_300_seconds(store: RedisStore) -> None:
     agent, runtime = master(store)
     prompt_at = START + 15 * MINUTE - 299_000
