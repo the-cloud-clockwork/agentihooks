@@ -314,7 +314,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             and name in (trusted.get("jobs") or cast(dict[Any, Any], {}))
             and (
                 block == GATE_CONCURRENCY
-                and "push" not in mapping(on)
+                and not any("push" in mapping(found_on) for found_on in found_events)
                 or any(
                     block
                     == {
