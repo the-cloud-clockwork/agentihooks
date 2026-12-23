@@ -812,8 +812,22 @@ def read(store: Any, slug: str) -> dict[str, Any]:
     return json.loads(value) if value else {}
 
 
-def caps(decision: dict, config: SwarmConfig) -> dict[str, int]:
-    return decision.get("effective", _configured(config))
+def _current(decision: dict[str, Any], config: SwarmConfig) -> bool:
+    return config.scaling == AUTO_SCALING and "autoscale" in decision
+
+
+def caps(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int] | None = None) -> dict[str, int]:
+    if _current(decision, config):
+        return decision["effective"]
+    return _configured(plan_cap_floor.manual(config, demand or {}))
+
+
+def shown(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int]) -> dict[str, Any]:
+    if not decision or _current(decision, config):
+        return decision
+    held = caps(decision, config, demand)
+    reason = f"the configured caps are in force under {config.scaling} scaling; {decision['reason']}"
+    return {**decision, "configured": held, "effective": held, "reason": reason}
 
 
 def status_line(decision: dict) -> str:

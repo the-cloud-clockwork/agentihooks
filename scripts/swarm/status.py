@@ -32,6 +32,7 @@ from scripts.swarm import (
     master_critical,
     outage,
     overlays,
+    plan_cap_floor,
     quota_view,
     remote_control,
     retire_watch,
@@ -389,7 +390,7 @@ def status_report(
     active = lift.current(slug, now_ms())
     promotion = tick_master.read(store, slug)
     worlds = InboxStore(store.redis).worlds()
-    quota_decision = capacity.read(store, slug)
+    quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
     return {
         "config": {
             **config.__dict__,

@@ -15,6 +15,7 @@ from scripts.swarm import (
     metrics_outbox,
     metrics_service,
     metrics_swarm,
+    plan_cap_floor,
     stage_detector,
     stages,
     timing,
@@ -44,7 +45,8 @@ def _collect(
     metrics_swarm.record_pass(box, slug, now_ms, swarm.store, watched, swarm.findings, pulls)
     bottleneck.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []))
     config = swarm.store.config(slug)
-    seats = capacity.caps(capacity.read(swarm.store, slug), config)
+    demand = plan_cap_floor.open_plans(watched.get("tasks", []))
+    seats = capacity.caps(capacity.read(swarm.store, slug), config, demand)
     ready = stages.claimable(watched, freeze.fix_phase(config), seats, slug)
     stage_detector.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), environ, ready=ready)
     from scripts.swarm_v2 import deployed

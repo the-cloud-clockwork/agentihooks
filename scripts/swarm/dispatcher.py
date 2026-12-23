@@ -36,6 +36,7 @@ from scripts.swarm import (
     grouping,
     metrics_outbox,
     orders,
+    plan_cap_floor,
     priority_sweep,
     release_wait,
     timing,
@@ -469,7 +470,7 @@ def _claimable(
 def _heads(
     decision: dict[str, Any], config: SwarmConfig, lined: list[str], known: dict[str, Any], before: dict[str, list[str]]
 ) -> dict[str, list[str]]:
-    seats = capacity.caps(decision, config)
+    seats = capacity.caps(decision, config, plan_cap_floor.open_plans(known[t] for t in lined))
     return {
         lane: [t for t in lined if known[t].get("lane") == lane][:cap] if cap else before.get(lane, [])
         for lane, cap in seats.items()
