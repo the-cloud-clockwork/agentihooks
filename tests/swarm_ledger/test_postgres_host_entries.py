@@ -266,10 +266,13 @@ def test_a_purge_behind_a_running_save_leaves_no_host_copy(
     repository, connection, _ = connected
     release, copy = held_save
     monkeypatch.setattr(sqlite.outbox, "write", lambda *args: None)
+    monkeypatch.setattr(repository.copies, "adopt", lambda slug, generation: None)
+    host_entries.write(copy, 90, '{"older":true}')
     with warm_writer.saving_behind(repository.copies):
         with connection:
             connection.execute(sqlite.BEGIN_IMMEDIATE)
             repository.purge("copy", connection)
+        assert not copy.exists()
         release.set()
     assert repository.copies.generations == {"copy": 100}
     assert not copy.exists()

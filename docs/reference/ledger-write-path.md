@@ -61,8 +61,8 @@ that the writer answers therefore loads none of them. jsonschema and jwt still l
 `ResourceClient`'s request schemas and the ledger command's authority module.
 
 The writer saves this host's copy of a ledger behind its reply. `warm_writer.saving_behind` gives the store's
-`host_entries.Copies` one worker thread, which runs saves and drops in the order their commits queued them. The writer
-finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
+`host_entries.Copies` one worker thread, which runs the saves in the order their commits queued them. A purge deletes
+the copy at once, and again behind the queued saves. The writer finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
 would end before a worker did.
 
 ### Where the time of a warm write goes

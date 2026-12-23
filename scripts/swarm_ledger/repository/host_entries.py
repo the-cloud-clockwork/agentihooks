@@ -111,3 +111,9 @@ class Copies:
 
     def drop(self, slug: str) -> None:
         path(self.held, (self.database, slug)).unlink(missing_ok=True)
+
+    def purge(self, slug: str) -> None:
+        """Drop the copy now, and again behind the queued saves, one of which could write it back."""
+        self.drop(slug)
+        if self.worker is not None:
+            self.run(self.drop, slug)
