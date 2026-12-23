@@ -170,22 +170,30 @@ def claim_view(
     graph, fix = tick.hierarchy.project(doc)[0], tick.freeze.fix_phase(config)
     classes = tick.claim_order.priority(doc)
     queue = tick.readiness.admitted_queue(doc, graph, rows, classes)
-    candidates = [
+    candidates = {
         task_id
         for task_id, t in rows.items()
         if t.get("state") == "open" and tick.readiness.ready(t, rows, doc, graph, fix, admitted_queue=queue, slug=slug)
-    ]
-    claimed = store.claimed(slug, candidates)
+    }
+    claimed = store.claimed(slug, list(candidates))
     released, applied = tick.release_wait.checker(config), tick.apply_wait.checker(config, rows)
     unshared = tick.fleet_red.checker(tick.fleet_red.saved_reader(store, slug))
     lab = tick.claim_hold.lab_reason(store, slug, fix)
+
+    def is_claimed(task_id: str) -> bool:
+        """Every candidate's claim came from the one store round trip above; a task the cheap checks already hold
+        back was never asked for, so its claim is read fresh, on demand, here instead."""
+        if task_id in awaiting or task_id in claimed:
+            return True
+        return task_id not in candidates and store.claimant(slug, task_id) is not None
+
     view = tick.readiness.Snapshot(
         slug,
         rows,
         doc,
         graph,
         fix,
-        lambda task_id: task_id in awaiting or task_id in claimed,  # pyright: ignore[reportUnknownLambdaType]
+        is_claimed,
         lambda task: released(task) and applied(task) and unshared(task) and not lab(task),  # pyright: ignore[reportUnknownLambdaType]
     )
     return tick.Claims(view, held, sorted(rows.values(), key=dispatched or tick.claim_order.key(rows, fix, doc)))
