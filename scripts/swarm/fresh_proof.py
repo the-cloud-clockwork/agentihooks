@@ -253,6 +253,46 @@ def _slave_reply_route() -> bool:
     return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
 
 
+def _slave_placement_refusal() -> bool:
+    from unittest.mock import Mock, patch
+
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_v2 import slave_seats
+
+    values: dict[str, str] = {}
+
+    def keep(key: str, seat: str, value: str) -> None:
+        values[seat] = value
+
+    master = AgentRecord("probe-master", "master", "master", harness="claude", model="model", effort="high")
+    store = cast(Any, Mock())
+    store.agents.return_value = [master]
+    store.key.return_value = "slave-respawn"
+    store.redis.hgetall.return_value = values
+    store.redis.hset.side_effect = keep
+    runtime = Mock()
+    refusal = "no live hive takes slave"
+    room = "no hive for slave has room: full"
+    runtime.placement_refusal.return_value = refusal
+    config = SwarmConfig("probe", "/repo")
+    payload = {"master": master.name}
+    with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
+        refused = slave_seats.launch("probe", config, store, runtime, "slave", payload, 1)
+        before = dict(values)
+        runtime.placement_refusal.return_value = room
+        waited = slave_seats.launch("probe", config, store, runtime, "slave", payload, 2)
+    record = slave_seats.respawn_records(store, "probe").get("slave@probe", {})
+    return (
+        refused == refusal
+        and waited == room
+        and record.get("failures") == 1
+        and record.get("since_ms") == 1
+        and record.get("next_ms") == 60_001
+        and record.get("error") == refusal
+        and values == before
+    )
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
@@ -264,6 +304,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
+    "slave-placement-refusal": _slave_placement_refusal,
 }
 
 
