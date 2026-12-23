@@ -2713,8 +2713,16 @@ key; the builders are pure and read no file, clock or network.
    for pull request and hotfix grades and `lab.queue.authoritative` for merge group grades, read
    from the base, so a head never widens either list. Every other gate and `required` post as
    `lab-shadow/<gate>`, the runs the shadow comparison reads, and promotion and backfill grades
-   list no gate. The grade state keeps the list, so a restarted scheduler names each check run as
-   it did before. A refused post ends nothing: the pass records
+   list no gate. One head differs: the promotion pull request into `main`, which the promotion App
+   opens from `promotion/<graded dev revision>`. When its tree is that revision's tree and its own
+   `delivery.yaml` sets the optional `lab.gate_required: true`, its `required` posts as
+   `Gate — Required`, the check `main` requires from the App the lab posts with. The flag is read
+   from that head, so one push to `dev` turns the gate on or off for the next promotion. A head by
+   another author, from another branch, or with a commit on top of the graded tree keeps
+   `lab-shadow/required`, and a `lab-check` repository dispatch naming the gate is refused. A
+   promotion pull request builds no mutation units, since the gate run on `dev` grades mutation for
+   that tree. The grade state keeps the list and the name, so a restarted scheduler names each
+   check run as it did before. A refused post ends nothing: the pass records
    `held <check> <status> on <head> for a later pass: <error>` and goes on grading, and the first
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
    token (`GitAuthRefused`) or of the network (`OSError`) holds the grade posts of that repository;

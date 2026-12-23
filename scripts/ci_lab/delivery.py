@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -11,6 +11,7 @@ import jsonschema
 import yaml
 
 from scripts.ci_lab import static_exclusions
+from scripts.ci_lab.units import Priority
 
 DELIVERY = "delivery.yaml"
 WORKFLOWS = ".github/workflows"
@@ -39,6 +40,7 @@ LAB_SCHEMA = {
             },
         },
         "check_prefix": {"type": "string", "minLength": 1},
+        "gate_required": {"type": "boolean"},
         "retry": {
             "type": "object",
             "additionalProperties": False,
@@ -105,6 +107,29 @@ def lab(root: Path) -> Mapping[str, Any]:
         if unknown:
             raise DeliveryError(f"{key} names unknown gates: {', '.join(unknown)}")
     return block
+
+
+def lab_block(document: str) -> Mapping[str, Any]:
+    """Return the lab block of a delivery.yaml document, validated against its schema."""
+    data = yaml.safe_load(document)
+    jsonschema.validate(data, DELIVERY_SCHEMA)
+    return data["lab"]
+
+
+def authoritative_gates(block: Mapping[str, Any], tier: Priority) -> frozenset[str]:
+    """Return the gates a delivery.yaml lab block lists as authoritative for a hotfix, pull request or merge group
+    grade: lab.queue.authoritative for a merge group grade and lab.authoritative for the others."""
+    if tier == Priority.QUEUE:
+        queue: Mapping[str, Any] = block.get("queue", {})
+        return frozenset(queue.get("authoritative", ()))
+    return frozenset(block["authoritative"])
+
+
+def posts_gate(git: Callable[..., str], head: str, graded: str) -> bool:
+    """Return whether the lab posts `Gate — Required` on a promotion head: it carries the tree of the graded dev
+    revision its branch names, and its own delivery.yaml sets lab.gate_required."""
+    trees = set(git("rev-parse", f"{head}^{{tree}}", f"{graded}^{{tree}}").split())
+    return len(trees) == 1 and bool(lab_block(git("show", f"{head}:{DELIVERY}")).get("gate_required"))
 
 
 def _eligible(grader_root: Path, gates: Sequence[str]) -> tuple[str, ...]:

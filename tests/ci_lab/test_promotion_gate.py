@@ -1,10 +1,11 @@
 import json
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+import requests
 
 from scripts.ci_lab import checks, delivery, scheduler
 from scripts.ci_lab.digests import Toolchain
@@ -15,17 +16,26 @@ from scripts.dep_manifest import _git
 from tests.ci_lab.test_delivery import block, tree
 from tests.ci_lab.test_scheduler import (
     ACTOR,
+    CHECK_RUNS,
     DELIVERY,
+    HEAD_A,
+    SLUG,
     FakeKube,
+    FixtureToken,
     Inbox,
     Poster,
+    Run,
     _commit,
     _gate,
     _no_tests,
     _unknown,
     fake_redis,
+    github,
+    plan,
+    restarted,
     unit,
 )
+from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import origin as origin
 
 GATE = "Gate — Required"
@@ -202,6 +212,24 @@ def test_a_promotion_graded_again_under_new_rules_keeps_the_required_gate(engine
     again.tick(2000)
     again.tick(3000)
     assert engine.required() == [GATE, GATE]
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+def test_a_restarted_scheduler_advances_the_required_gate_it_opened(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(requests, "request", github(calls))
+    gated = replace(plan({"lint": (unit(1),)}), posts_gate=True)
+    first = restarted(lab({HEAD_A: gated}), checks.Checks(SLUG, FixtureToken()))
+    first.push(HEAD_A, event="pull_request", action="opened")
+    first.tick(1000)
+    poster = checks.Checks(SLUG, FixtureToken())
+    again = restarted(first, poster)
+    again.lease()
+    again.tick(1100)
+    assert poster.runs[(HEAD_A, checks.GATE_REQUIRED, first.grade(HEAD_A).run)] == (2, "in_progress")
+    assert calls[-1] == ("PATCH", f"{CHECK_RUNS}/2")
 
 
 @pytest.mark.feature("lab-posts-gate-required")

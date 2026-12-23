@@ -41,6 +41,7 @@ __all__ = [
     "DISPATCH_BUDGET",
     "DISPATCH_TEXT",
     "EVENT",
+    "GATE_REQUIRED",
     "PERMISSIONS",
     "SHADOW",
     "STATUSES",
@@ -65,6 +66,7 @@ __all__ = [
 API = "https://api.github.com"
 AUTHORITATIVE = CHECK_PREFIX
 SHADOW = f"{CHECK_PREFIX}-shadow"
+GATE_REQUIRED = "Gate — Required"
 PERMISSIONS = {"checks": "write"}
 EVENT = "lab-check"
 DISPATCHED = 0
@@ -177,8 +179,9 @@ def external(head: str) -> str:
 
 
 def name(gate: str, shadow: bool) -> str:
-    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade."""
-    return f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
+    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade. The required gate of
+    main keeps its own name either way."""
+    return gate if gate == GATE_REQUIRED else f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
 
 
 def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:

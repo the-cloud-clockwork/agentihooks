@@ -12,6 +12,7 @@
     "tests/ci_lab/test_promotion_gate.py::test_a_promotion_builds_no_mutation_unit_and_an_ordinary_pull_request_still_does",
     "tests/ci_lab/test_promotion_gate.py::test_a_scheduler_restarted_in_the_quiet_window_still_posts_the_required_gate",
     "tests/ci_lab/test_promotion_gate.py::test_a_promotion_graded_again_under_new_rules_keeps_the_required_gate",
+    "tests/ci_lab/test_promotion_gate.py::test_a_restarted_scheduler_advances_the_required_gate_it_opened",
     "tests/ci_lab/test_promotion_gate.py::test_a_repository_dispatch_cannot_post_the_required_gate",
     "tests/ci_lab/test_promotion_gate.py::test_the_lab_block_accepts_a_boolean_gate_flag",
     "tests/ci_lab/test_promotion_gate.py::test_the_lab_block_refuses_a_gate_flag_that_is_no_boolean"

@@ -67,8 +67,8 @@ from scripts.ci_lab import (
     verdict_bus,
 )
 from scripts.ci_lab.capacity import Load
-from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
-from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
+from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostRefused, Token
+from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime, posts_gate
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import UNIT_FIELD, closed_fields, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
@@ -380,8 +380,8 @@ class Plan:
     units are keyed on, empty when it keys none, the authoritative gates a hotfix or pull request grade runs no unit
     of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
     class, the merge base of the head and its base that its static units diff against, empty when the base is
-    that merge base, and the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved."""
+    that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
+    named none or none was resolved, and whether its required check posts as `Gate — Required`."""
 
     tree: str
     grader: str
@@ -395,6 +395,7 @@ class Plan:
     merge_base: str = ""
     graded_commit: str = ""
     required: tuple[str, ...] = ()
+    posts_gate: bool = False
 
 
 class Inbox(Protocol):
@@ -514,8 +515,9 @@ class State:
     one of its posts, the merge base of its head and base that a worker checks out as its base, empty when the
     base is that merge base, the test merge GitHub built for a pull request grade, empty when it named none or none
     was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
-    instead, its pull request number, 0 for every other grade, and how many tries of its own merge resolution a
-    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves."""
+    instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
+    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
+    promotion to main carries, and whether its required check posts as `Gate — Required`."""
 
     run: str
     repo: str
@@ -545,6 +547,8 @@ class State:
     required: list[str] = field(default_factory=list[str])
     pull_number: int = 0
     unmerged: int = 0
+    promotion: str = ""
+    posts_gate: bool = False
 
 
 StoredGrade = str | bytes | Mapping[str, str]
@@ -689,6 +693,7 @@ def _request(data: Mapping[str, Any]) -> GradeRequest:
         bypass_negative=bool(data["bypass_negative"]),
         plant=bool(data.get("plant", False)),
         pull_number=int(data.get("pull_number", 0)),
+        promotion=str(data.get("promotion", "")),
     )
 
 
@@ -1130,7 +1135,7 @@ class Scheduler:
             if head.event.action == CLOSED:
                 actions.append(self._close(head.event, head.lane))
                 continue
-            request = admit(head.event, self.settings.trusted)
+            request = admit(head.event, self.settings.trusted, head.lane)
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
@@ -1712,6 +1717,8 @@ class Scheduler:
             merge_fallback=fallback,
             required=list(plan.required),
             pull_number=request.pull_number,
+            promotion=request.promotion,
+            posts_gate=plan.posts_gate,
         )
         source = self._merge_group(request, plan.tree)
         misses: list[Unit] = []
@@ -1919,6 +1926,7 @@ class Scheduler:
                 False,
                 plant=scope == "full",
                 pull_number=state.pull_number,
+                promotion=state.promotion,
             )
             return self._regrade(state, request, now_ms)
         actions = self._post(state, now_ms)
@@ -2002,12 +2010,12 @@ class Scheduler:
 
     def _post(self, state: State, now_ms: int) -> list[str]:
         """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
-        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>. A check run
-        the grade already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade
-        holds no id of is forgotten by the poster first, so a grade started again under the run name of a grade the
-        scheduler forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a
-        head pushed to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the
-        head before the relay pushes it. A post the App token or the network refuses holds every post of the
+        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
+        required check of a plan that posts the gate of main, which posts as `Gate — Required`. A check run the grade
+        already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade holds no id
+        of is forgotten by the poster first, so a grade started again under the run name of a grade the scheduler
+        forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a head pushed
+        to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before the relay pushes it. A post the App token or the network refuses holds every post of the
         repository for POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is
         recorded and its check run waits for the first pass after the hold."""
         moved = _moved(state)
@@ -2023,13 +2031,14 @@ class Scheduler:
         actions: list[str] = []
         for check, status, conclusion in moved:
             shadow = check not in state.authoritative
+            gate = GATE_REQUIRED if check == REQUIRED and state.posts_gate else check
             if check in state.runs:
-                poster.seed(state.head, check, state.run, state.runs[check], str(state.posted[check][0]), shadow)
+                poster.seed(state.head, gate, state.run, state.runs[check], str(state.posted[check][0]), shadow)
             else:
-                poster.forget(state.head, check, state.run, shadow)
+                poster.forget(state.head, gate, state.run, shadow)
             output = self._output(state, check, status)
             try:
-                state.runs[check] = poster.post(state.head, check, status, conclusion, output, shadow)
+                state.runs[check] = poster.post(state.head, gate, status, conclusion, output, shadow)
             except (GitAuthRefused, PostRefused, OSError) as error:
                 until = now_ms + POST_HOLD_MS
                 if isinstance(error, PostRefused):
@@ -2147,22 +2156,6 @@ def _within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
         return dict(files)
     folders = tuple(path.removesuffix("/") + "/" for path in paths)
     return {path: blob for path, blob in files.items() if path in paths or path.startswith(folders)}
-
-
-def _lab_block(document: str) -> Mapping[str, Any]:
-    """Return the lab block of a delivery.yaml document, validated against its schema."""
-    data = yaml.safe_load(document)
-    jsonschema.validate(data, DELIVERY_SCHEMA)
-    return data["lab"]
-
-
-def authoritative_gates(block: Mapping[str, Any], tier: Priority) -> frozenset[str]:
-    """Return the gates a delivery.yaml lab block lists as authoritative for a hotfix, pull request or merge group
-    grade: lab.queue.authoritative for a merge group grade and lab.authoritative for the others."""
-    if tier == Priority.QUEUE:
-        queue: Mapping[str, Any] = block.get("queue", {})
-        return frozenset(queue.get("authoritative", ()))
-    return frozenset(block["authoritative"])
 
 
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
@@ -2446,7 +2439,7 @@ class MirrorExpander:
 
     def retries(self, repo: str) -> Policy:
         """Return the retry policy of the lab block of delivery.yaml on the repository's dev branch."""
-        return policy(_lab_block(self._on_dev(repo, DELIVERY)))
+        return policy(lab_block(self._on_dev(repo, DELIVERY)))
 
     def static_jobs(self, repo: str) -> frozenset[str]:
         """Return the gate id of every static job of the workflow on the repository's dev branch whose steps gate,
@@ -2479,7 +2472,8 @@ class MirrorExpander:
         request head, with the dev commit of the manifest its test units are keyed on. The plan names
         the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
         tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
-        first parent instead of the merge base of head and base.
+        first parent instead of the merge base of head and base. A promotion to main builds no mutation unit, since the
+        gate run on dev grades mutation for that tree, and its plan says whether it posts the gate of main.
         """
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base
@@ -2518,11 +2512,11 @@ class MirrorExpander:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
-        elif request.tier < Priority.QUEUE:
+        elif request.tier < Priority.QUEUE and not request.promotion:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
         if request.tier < Priority.PROMOTION:
-            listed = authoritative_gates(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
+            listed = authoritative_gates(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
             listed = frozenset(static_exclusions.authority(listed, excluded))
         tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
@@ -2533,7 +2527,11 @@ class MirrorExpander:
             sorted(listed),
             request.plant,
         )
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        merged = replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        if not request.promotion:
+            return merged
+        mirror.fetch(request.promotion)
+        return replace(merged, posts_gate=posts_gate(partial(self._git, mirror), request.head, request.promotion))
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
@@ -2616,7 +2614,7 @@ class MirrorExpander:
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
         cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
-        limit = interaction.entry_limit(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
+        limit = interaction.entry_limit(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         chosen = interaction.decide(group, manifest, cached, limit)
         changed = (path for entry in group.entries for path, _, _ in entry)
         unlisted = expand_tests.unlisted_units(manifest, contents, changed, toolchain)
