@@ -41,6 +41,7 @@ def finding(store: Any, url: str = COMMIT, readers: tuple[str, ...] = (), by: st
     record._write(store, SLUG, url, head, lambda found: found._replace(findings=(item,)), "r1")
 
 
+@pytest.mark.feature("author-read-landed-findings")
 def test_author_close_records_the_unread_commit_before_releasing_its_claim(
     env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -55,6 +56,7 @@ def test_author_close_records_the_unread_commit_before_releasing_its_claim(
     assert ledger.rows["t1"]["state"] == "done"
 
 
+@pytest.mark.feature("author-read-landed-findings")
 def test_author_close_requires_its_own_read_on_the_exact_landed_commit_when_enforced(
     env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -76,6 +78,7 @@ def test_author_close_requires_its_own_read_on_the_exact_landed_commit_when_enfo
 
 
 @pytest.mark.parametrize("own", [False, True])
+@pytest.mark.feature("author-read-landed-findings")
 def test_author_close_allows_no_independent_finding_on_its_commit(
     env: Any, monkeypatch: pytest.MonkeyPatch, own: bool
 ) -> None:
@@ -89,6 +92,7 @@ def test_author_close_allows_no_independent_finding_on_its_commit(
     assert not [row for row in gate_log.recent(SLUG) if row.gate == "author-read"]
 
 
+@pytest.mark.feature("author-read-landed-findings")
 def test_the_review_commands_post_and_read_a_real_commit_without_a_merge_group(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
