@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from scripts.swarm import commands, lifecycle, quota_refresh
@@ -35,13 +36,7 @@ def execute(store: RedisStore, slug: str, row: dict) -> str:
         from scripts import agents_quota
 
         error = agents_quota.refresh_page_quota(lambda: run(["quota", "--refresh", "--json"], env))
-        if error:
-            return error
-        try:
-            quota_refresh.store_page(store, slug, time.time())
-        except Exception as exc:
-            return f"the quota answer was not stored: {exc}"
-        return ""
+        return error or _stored(partial(quota_refresh.store_page, store, slug, time.time()))
     if command == "swarm" and argv[0] == "terminate":
         if not any(agent.name == argv[1] for agent in store.agents(slug)):
             return "agent is not in this swarm"
@@ -55,7 +50,22 @@ def execute(store: RedisStore, slug: str, row: dict) -> str:
 
 
 def consume(store: RedisStore, slug: str) -> list[str]:
-    return commands.consume(store, slug, commands.hive_id(), lambda row: execute(store, slug, row))
+    """Run the queue inside a controller pass, which answers a quota request nobody took without probing an account."""
+
+    def run_row(row: dict[str, Any]) -> str:
+        if row["command"] != quota_refresh.COMMAND:
+            return execute(store, slug, row)
+        return _stored(partial(quota_refresh.store_decided_page, store, slug))
+
+    return commands.consume(store, slug, commands.hive_id(), run_row)
+
+
+def _stored(store_answer: Callable[[], None]) -> str:
+    try:
+        store_answer()
+    except Exception as exc:
+        return f"the quota answer was not stored: {exc}"
+    return ""
 
 
 def publish(
