@@ -1854,7 +1854,7 @@ jobs:
       # including every ownership-scope test guarding what uninstall and prune
       # are allowed to delete — never ran in CI at all.
       - name: List the tests this change adds or edits
-        if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
+        if: steps.requeued.outputs.complete != 'true'
         env:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha || github.event.before || inputs.base }}
           CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
