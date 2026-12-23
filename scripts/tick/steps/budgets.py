@@ -74,6 +74,7 @@ FLOORS: dict[str, Timing] = {
     "handoff transfers": Timing(LIGHT_S, CRITICAL_S),
     "master wake": Timing(LIGHT_S, CRITICAL_S),
     "retire idle master": Timing(LIGHT_S, CRITICAL_S),
+    "operator grace handoff": Timing(LIGHT_S, CRITICAL_S),
     "master stall": Timing(LIGHT_S, CRITICAL_S),
     "prompt stall": Timing(LIGHT_S, CRITICAL_S),
     "master down": Timing(LIGHT_S, CRITICAL_S),
