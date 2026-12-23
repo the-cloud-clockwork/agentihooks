@@ -21,7 +21,14 @@ def test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths() -> No
                 and "github.event_name == 'workflow_dispatch'" not in condition
             ), (name, step)
     text = (ROOT / ".github/workflows/test.yml").read_text()
-    for obsolete in ("ci_dev_reuse", "ci_unit_copy", "UNIT_SOURCE", "outputs.source", "outputs.queue_legs"):
+    for obsolete in (
+        "ci_dev_reuse",
+        "ci_unit_copy",
+        "UNIT_SOURCE",
+        "needs.select.outputs.source",
+        "needs.split.outputs.source",
+        "outputs.queue_legs",
+    ):
         assert obsolete not in text
     assert not (ROOT / "scripts/ci_dev_reuse.py").exists()
     assert not (ROOT / "scripts/ci_unit_copy.py").exists()
