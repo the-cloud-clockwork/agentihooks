@@ -83,6 +83,10 @@ def test_only_the_named_files_are_graded_with_the_whole_head_read_for_their_base
         1,
         [_inherits("scripts/disk.py::Disk", "scripts.store.Store")],
     )
+    assert design_rules.grade(base, head, {"scripts/x.py"}) == (
+        1,
+        ["untyped: scripts/x.py::load lacks type hints on path, return"],
+    )
     assert design_rules.grade(base, head, set()) == (0, [])
 
 

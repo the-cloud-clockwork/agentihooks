@@ -4,10 +4,11 @@ A check that cannot run says so and lets the push through; the gate still runs i
 
 import argparse
 from collections.abc import Collection
+from importlib.metadata import version
 from pathlib import Path
 
 from scripts import design_rules, swallowed_exceptions
-from scripts.size_limits import RUFF_VERSION, GradeError, _ruff_version
+from scripts.size_limits import RUFF_VERSION, GradeError
 
 
 def _design(base: Path, head: Path, names: Collection[str]) -> list[str]:
@@ -15,8 +16,8 @@ def _design(base: Path, head: Path, names: Collection[str]) -> list[str]:
 
 
 def _swallowed(base: Path, head: Path, names: Collection[str]) -> list[str]:
-    if (version := _ruff_version()) != RUFF_VERSION:
-        raise GradeError(f"it needs ruff {RUFF_VERSION}, found {version or 'none'}")
+    if (found := version("ruff")) != RUFF_VERSION:
+        raise GradeError(f"it needs ruff {RUFF_VERSION}, found {found}")
     allowed, recorded = swallowed_exceptions.load(base), swallowed_exceptions.load(head)
     if allowed is None or recorded is None:
         raise GradeError(f"the release or the push has no {swallowed_exceptions.ALLOWLIST}")
@@ -34,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head", type=Path, required=True)
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
-    refused = False
+    refusals: list[str] = []
     for label, check in CHECKS.items():
         try:
             errors = check(args.base, args.head, frozenset(args.names))
@@ -44,8 +45,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{label}: {len(errors)} errors in {len(args.names)} pushed files")
         for error in errors:
             print(f"::error::{error}")
-        refused = refused or bool(errors)
-    return 1 if refused else 0
+        refusals += errors
+    return 1 if refusals else 0
 
 
 if __name__ == "__main__":

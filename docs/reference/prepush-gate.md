@@ -269,7 +269,8 @@ python -m scripts.ci_prepush.gate_lint --base <grade>/release --head <repo root>
 
 It compares with the `Graded dev revision` named in the commit message of
 `origin/main`, which the gate fetches together with `dev`, and grades only files
-the push changes; errors in other files stay with the gate.
+the push changes; errors in other files, and a call contract a pushed class shares
+only with a class the push leaves alone, stay with the gate.
 A check that cannot run prints
 `<check> could not run, so only the gate holds them: <reason>` and lets the push
 through. The stage is left out silently for a push without Python files and in a
