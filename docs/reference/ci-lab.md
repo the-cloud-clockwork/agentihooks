@@ -6276,7 +6276,7 @@ gate must carry its expected diagnostic in the trusted check output text: Ruff `
 
 Dispatch both plants with
 `gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. Each plant runs in its own
-job, which mints an App token that writes contents and reads checks. The base must be a dev commit whose own
+job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 
 Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row

@@ -110,6 +110,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+          permission-workflows: write
           permission-checks: read
       - name: Grade the clean twin, then the plant, on the deployed lab
         env:
