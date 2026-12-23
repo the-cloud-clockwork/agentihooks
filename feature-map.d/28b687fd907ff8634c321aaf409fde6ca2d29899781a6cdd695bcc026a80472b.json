@@ -1,0 +1,18 @@
+{
+  "id": "fast-to-dev-gate-at-main",
+  "origin": "operator",
+  "operator_words": "We need to set up our manifesto and bundle info like this. Agenrihooks out of the box should follow this filosofy.",
+  "ordered_at": "2026-12-22",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-rules",
+  "behaviour": "The package CI manifesto holds the rule Fast to dev, gate at main in its Branch Model section: finished work goes to the integration branch at once after lint, format, the type gate and the tests of what changed, the user's own system runs that branch, the release branch is the gate for the full suite, the lab and CI validation, and a red full suite holds the release only. No shipped manifesto, rule, role text, skill, CI template readme, opening prompt or session notice asks for a review, a full suite, a coverage grade or a size before finished work lands. The floors stay: no push to main, promotion by CI alone, no live patching, no tests on the workstation and no secrets in code.",
+  "seam": "the package manifestos, rules, role profiles, skills and templates, scripts.swarm.prompt.build and hooks.context.delivery_requirements.render",
+  "tests": [
+    "tests/profiles/test_fast_to_dev.py::test_the_scan_finds_each_old_demand",
+    "tests/profiles/test_fast_to_dev.py::test_no_shipped_text_holds_finished_work_back_from_dev",
+    "tests/profiles/test_fast_to_dev.py::test_no_opening_prompt_holds_finished_work_back_from_dev",
+    "tests/profiles/test_fast_to_dev.py::test_the_session_notice_asks_for_no_minimum_size",
+    "tests/profiles/test_fast_to_dev.py::test_the_branch_model_states_the_rule",
+    "tests/profiles/test_fast_to_dev.py::test_the_floors_stay",
+    "tests/profiles/test_fast_to_dev.py::test_the_texts_that_repeat_the_rule_point_at_it"
+  ]
+}
