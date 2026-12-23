@@ -38,7 +38,7 @@ def recorded_branch(dependency: dict[str, Any], origin: str) -> str:
     return dependency.get("branch") or ""
 
 
-def _comparison(origin: str, branch: str) -> dict[str, Any]:
+def _comparison(origin: str, branch: str) -> Any:
     remote = parse(origin)
     response = github_reads.rest(
         "stacked-dependency-branch",
@@ -48,8 +48,7 @@ def _comparison(origin: str, branch: str) -> dict[str, Any]:
         check=True,
         timeout=READ_SECONDS,
     )
-    comparison = json.loads(response.stdout)
-    return cast(dict[str, Any], comparison) if isinstance(comparison, dict) else {}
+    return json.loads(response.stdout)
 
 
 @lru_cache(maxsize=256)
@@ -57,7 +56,7 @@ def ahead(origin: str, branch: str, window: int) -> bool:
     try:
         count = _comparison(origin, branch).get("ahead_by")
         return type(count) is int and count > 0
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
         return False
 
 

@@ -91,7 +91,7 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             hive, credited, tuple(slot["harness"] for slot in credited), now, slots
         )
 
-    admitter = admission.Admission(store, clock=lambda: now)
+    admitter = admission.Admission(store)
     live: list[dict[str, Any]] | None = None
     origin: str | None = None
 
@@ -100,7 +100,7 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
         if live is None:
             live = [record for record in registry.hives(store.redis) if registry.live(record, now)]
         refusals = [admitter.refusal(config.slug, task, record["id"]) for record in live]
-        return "" if "" in refusals else "; ".join(refusals) or f"no live hive takes {lane}"
+        return "" if "" in refusals else f"no live hive takes {lane}"
 
     def pushed(task: dict[str, Any], holder: AgentRecord) -> int | None:
         nonlocal origin

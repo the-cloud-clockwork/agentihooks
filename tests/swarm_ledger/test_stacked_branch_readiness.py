@@ -212,6 +212,19 @@ def test_remote_comparison_requires_a_positive_integer_commit_count(branches: Br
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
+@pytest.mark.parametrize("answer", ["[]", "null", '"text"'])
+def test_a_comparison_that_is_no_object_keeps_the_dependent_waiting(
+    branches: Branches, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, answer, "")
+
+    monkeypatch.setattr(github_reads, "rest", read)
+    work, dependency = tasks(branches)
+    assert not claimable("shared", work, dependency)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
 def test_branch_names_are_encoded_in_the_dependent_repository_comparison(branches: Branches) -> None:
     work, dependency = tasks(branches)
     dependency["branch"] = "feature/topic"

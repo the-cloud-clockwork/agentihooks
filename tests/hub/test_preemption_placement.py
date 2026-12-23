@@ -377,10 +377,35 @@ def test_the_hub_spares_a_holder_whose_branch_holds_commits_since_its_claim(
 ) -> None:
     assert asks(rig) == []
     assert set(compare.reads) == {"repos/fleet/repo/compare/dev...work"}
-    rig.now.ms = 2_000 + 45 * 60_000
+    rig.now.ms = 2_000 + 45 * 60_000 - preemption.INTERVAL_MS
     for record in rig.records.values():
         record["heartbeat_at"] = rig.now.ms
     assert asks(rig) == ["lower"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_every_pass_reads_the_holders_branch_again(rig: SimpleNamespace, compare: Compare) -> None:
+    assert asks(rig) == []
+    compare.answer = subprocess.CompletedProcess([], 0, json.dumps({"commits": []}), "")
+    assert asks(rig) == ["lower"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_commit_written_at_the_moment_of_the_claim_spares_its_holder(rig: SimpleNamespace, compare: Compare) -> None:
+    compare.answer = subprocess.CompletedProcess([], 0, json.dumps({"commits": [commit(1)]}), "")
+
+    assert asks(rig) == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_recorded_branch_with_no_repository_is_read_on_the_swarm_repository(
+    rig: SimpleNamespace, compare: Compare
+) -> None:
+    del rig.rows["lower"]["branch_repo"]
+    rig.store.update(SLUG, repo_origin="github.com/fleet/swarm")
+
+    assert asks(rig) == []
+    assert set(compare.reads) == {"repos/fleet/swarm/compare/dev...work"}
 
 
 @pytest.mark.feature("swarm-preempt-spares-pushed-work")

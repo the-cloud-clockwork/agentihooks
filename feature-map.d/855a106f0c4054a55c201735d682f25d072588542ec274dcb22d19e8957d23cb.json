@@ -20,6 +20,9 @@
     "tests/hub/test_preemption_placement.py::test_the_hub_spares_a_holder_whose_branch_holds_commits_since_its_claim",
     "tests/hub/test_preemption_placement.py::test_commits_an_earlier_holder_left_on_the_branch_spare_nobody",
     "tests/hub/test_preemption_placement.py::test_a_branch_off_origin_spares_nobody_and_an_unread_one_spares_its_holder",
-    "tests/hub/test_preemption_placement.py::test_a_holder_with_no_recorded_branch_is_read_on_its_own_branch_of_the_swarm_repository"
+    "tests/hub/test_preemption_placement.py::test_a_holder_with_no_recorded_branch_is_read_on_its_own_branch_of_the_swarm_repository",
+    "tests/hub/test_preemption_placement.py::test_every_pass_reads_the_holders_branch_again",
+    "tests/hub/test_preemption_placement.py::test_a_commit_written_at_the_moment_of_the_claim_spares_its_holder",
+    "tests/hub/test_preemption_placement.py::test_a_recorded_branch_with_no_repository_is_read_on_the_swarm_repository"
   ]
 }
