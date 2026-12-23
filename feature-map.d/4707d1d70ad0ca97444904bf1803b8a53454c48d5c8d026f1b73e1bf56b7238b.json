@@ -2,7 +2,7 @@
   "id": "dev-takes-a-direct-push",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "Every text the package gives an agent sends a finished change in agentihooks and agentihooks-bundle straight to dev: branch checks green, rebase, git push origin HEAD:dev, no pull request and no merge queue. The texts that ship a change name those two repositories and leave any other its own way in. A landed branch is torn down with wt.sh done --pushed, which needs no merged pull request, and a landed code or ci task is closed by the master. Merging into main, master and v1 stays with CI.",
+  "behaviour": "Every text the package gives an agent sends a finished change in agentihooks and agentihooks-bundle straight to dev: the prepush check, rebase, git push origin HEAD:dev, no pull request and no merge queue. The texts that ship a change name those two repositories and leave any other its own way in. A landed branch is torn down with wt.sh done --pushed, which needs no merged pull request, and a landed code or ci task is closed by the master. Merging into main, master and v1 stays with CI.",
   "seam": "the package manifestos, rules, role profiles and skills, and scripts.swarm.prompt.build",
   "tests": [
     "tests/profiles/test_dev_takes_a_direct_push.py::test_no_package_text_sends_a_dev_change_through_a_pull_request",

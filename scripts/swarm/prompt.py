@@ -38,7 +38,7 @@ OPERATOR_PULL = (
 )
 THROUGH_CODE = (
     "Reach that state through code: any change to what runs goes through a worktree (wt.sh new {name}), "
-    "green branch checks and a landing on dev, never a live patch."
+    "the prepush check and a landing on dev, never a live patch."
 )
 SERENA = (
     "mcp__serena__activate_project with its absolute path. Python is read and edited through Serena "
@@ -281,9 +281,9 @@ def build_operator(slug, repo, name, role, profile):
 def operator_work_steps(led, leave):
     return [
         "Work with the operator on what he asks in this pane. Make any code change in your own worktree (wt.sh new, "
-        "the worktree skill). In agentihooks and agentihooks-bundle push it straight to dev on green branch checks, no "
-        "pull request; any other repository keeps its own way in. Never join the ledger crew or claim a task. Propose "
-        "other "
+        "the worktree skill). In agentihooks and agentihooks-bundle push it straight to dev once the prepush check "
+        "passes, no pull request; any other repository keeps its own way in. Never join the ledger crew or claim a "
+        "task. Propose other "
         f'work with {led} followup add "<plain words>".',
         f"When he says you are done, {leave}",
     ]
@@ -352,8 +352,9 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "no workaround, no excuse. A problem you meet is solved at its root, inside the mission.",
         *priming_lines(task),
         "",
-        "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev on green "
-        "branch checks as the worktrees rule says, and a decision the mission leaves open goes to the master, never "
+        "Your loop is the swarm-expert skill: every change goes through the dev cycle and lands on dev as soon "
+        "as the prepush check passes, as the worktrees rule says, and a decision the mission leaves open goes to the "
+        "master, never "
         f'to the operator: agentihooks msg send {MASTER}@{slug} "<plain words>".',
         f"Your stop is refused while your lineage runs. While you wait on something, declare it: {me} wait --on "
         f'checks <url>, {me} wait --on merge <url>, {me} wait --on reply <id>, or {me} wait 30 --reason "<what>".',
@@ -665,20 +666,21 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         issue_step(me, "the seams"),
         f"2. Create your worktree: wt.sh new {name} (never edit the primary checkout), then call {SERENA}",
         "3. Red test, least code to green.",
-        f'4. Gates green in CI. Publish each change with {me} publish --message "<commit message>" -- <explicit touched files>. '
+        f'4. Publish each change with {me} publish --message "<commit message>" -- <explicit touched files>. '
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
         "pushes and records the branch; fix failures and repeat the same command. Tests run in CI. "
-        "Then review per the "
-        "dev-cycle skill: one critic sub agent, launched with the exact name standards-reader, reads the diff once; it "
-        "never edits and sends every finding back to you; fix each finding, with no second round. "
+        "The review per the dev-cycle skill never holds the landing: one critic sub agent, launched with the exact "
+        "name standards-reader, reads the diff once; it never edits and sends every finding back to you; fix each "
+        "finding in a next push, with no second round. "
         "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
         f"Start the review with {me} review.",
-        "5. Land it with no pull request and no merge queue in agentihooks and agentihooks-bundle: when the branch "
-        "checks are green (the Proofs workflow's type gate, Semgrep and focused tests where the repo has it), rebase "
-        "on origin/dev and git push origin HEAD:dev. Never a merge commit, a force push or main. Any other repository "
-        "keeps its own way in.",
+        "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
+        "agentihooks-bundle as soon as the prepush gate passes: rebase on origin/dev and git push origin HEAD:dev. "
+        "No review, full suite or coverage grade holds it; the type gate and the tests of what changed run on dev, "
+        "and a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
+        "repository keeps its own way in.",
         "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the front "
-        "door master with the msg send command above: landed on dev as <commit>, green runs <ids>, close this task. "
+        "door master with the msg send command above: landed on dev as <commit>, dev run <id>, close this task. "
         f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. In "
         f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "
         f"Handoff v2 document once both reviews closed, then release your seat: {me} ready <handoff doc>. The swarm "
@@ -916,13 +918,13 @@ STEPS = {
 
 def approved_landing(me: str, led: str, task_id: str) -> str:
     return (
-        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch and read its checks green, then "
-        f'ask the operator to approve the landing: {led} comment tasks/{task_id} "<plain words: what the change does, '
-        f'branch checks green, waiting for your approval to land it on dev>", then {me} wait 60 --reason "operator '
+        "5. In agentihooks and agentihooks-bundle open no pull request: push the branch once the prepush check "
+        f'passes, then ask the operator to approve the landing: {led} comment tasks/{task_id} "<plain words: what the '
+        f'change does, waiting for your approval to land it on dev>", then {me} wait 60 --reason "operator '
         'landing approval"; his answer reaches you as an inbox message. Only after an OPERATOR line on the ledger '
         "approves it, rebase on origin/dev and git push origin HEAD:dev, never a merge commit, a force push or main. "
         "Without that line nothing lands, and a change made after it needs a new one. Then tell the front door master "
-        "with the msg send command above: landed on dev as <commit>, green runs <ids>, close this task. "
+        "with the msg send command above: landed on dev as <commit>, dev run <id>, close this task. "
         f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. Any other "
         "repository keeps its own way in, and the next steps are for one that takes pull requests."
     )

@@ -52,9 +52,9 @@ this step.
 Work the open deliverables in order.
 
 - Every change goes through the dev-cycle skill: recon before the first edit,
-  a spec naming the seams, red then green per seam in CI, the gates, one
-  reader, then, in agentihooks and agentihooks-bundle, the green head pushed
-  straight to dev with no pull request. Any other repository keeps its own way
+  a spec naming the seams, a test red in CI, the least code to green, then, in
+  agentihooks and agentihooks-bundle, a push straight to dev with no pull
+  request as soon as the prepush check passes; one reader reads it there. Any other repository keeps its own way
   in; where that is a pull request, queue it on green checks with
   `agentihooks swarm <slug> merge queue <url>`.
 - A problem is solved at its root. A patch around a cause, a workaround, a
@@ -77,10 +77,10 @@ mission that is delivered, validated, smoke tested and regression tested, and
 held by a Semgrep rule and a feature map entry. Each of these is a section of
 the mission proof, so collect its evidence while you work.
 
-- Validation: wait for the release that carries your change to reach where it
-  runs, then run the changed behaviour against the deployed target and keep the
+- Validation: run the changed behaviour against the deployed target, the system
+  that runs dev, and keep the
   command and its output. A local run or a green check is not validation.
-- Smoke tests: run the smoke check of the released build and keep its run.
+- Smoke tests: run the smoke check of the build that carries your change and keep its run.
 - Regression tests: each behaviour you touched is held by a test that fails
   without your change; keep the run it is green in.
 - Semgrep rules: the fault you fixed is refused by a rule with a failing and a
@@ -152,7 +152,7 @@ The mission line.
 ## Validation
 - What you ran against the deployed result and what it printed.
 ## Smoke tests
-- The smoke check on the released build, with its run or output.
+- The smoke check on the build that carries the change, with its run or output.
 ## Regression tests
 - The tests that hold the behaviour, with the run they are green in.
 ## Semgrep rules

@@ -86,11 +86,10 @@ empty.
 ## Close with the proof
 
 In agentihooks and agentihooks-bundle land on dev with no pull request; any
-other repository keeps its own way in. Push the branch, read its checks green there
-(the Proofs workflow where the repository has one), rebase on `origin/dev` and
-`git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close
+other repository keeps its own way in. As soon as the local
+prepush check passes, rebase on `origin/dev` and `git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close
 the task, because `swarm done` takes only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as <commit>, green runs <ids>: close task <id>"`,
+`agentihooks msg send master@<slug> "landed on dev as <commit>, dev run <id>: close task <id>"`,
 then `agentihooks swarm <slug> wait --on reply <id>`, and stop when it answers.
 
 In a repository that takes pull requests: record it with

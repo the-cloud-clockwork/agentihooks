@@ -31,7 +31,7 @@ def test_the_engineer_spawn_review_step_names_every_counted_reader(kind: str) ->
     assert [reader for reader in READERS if reader not in step] == []
     assert (
         "one critic sub agent, launched with the exact name standards-reader, reads the diff once; it never edits and "
-        "sends every finding back to you; fix each finding, with no second round. Only a pull request needs "
+        "sends every finding back to you; fix each finding in a next push, with no second round. Only a pull request needs "
         "spec-reader too: the Claude Code gate that opens it counts both names. "
     ) in step
 

@@ -21,10 +21,9 @@ GRAPHQL_BASE = re.compile(r"baseRefName\s*:\s*\\?[\"'](?:refs/heads/)?dev\\?[\"'
 PLACEHOLDER = "{owner}/{repo}"
 FIELDS = ("-f", "--raw-field", "-F", "--field")
 REASON = (
-    'BLOCKED: the operator ruled "No pull request, no merge queue" for work on dev. Push the branch, run its checks '
-    "with gh workflow run proofs.yml --ref BRANCH -f proof=type-gate, then the same with -f proof=semgrep and "
-    "-f proof=tests; in a repository without proofs.yml its own checks. When they are green on that head, rebase on "
-    "origin/dev and git push origin HEAD:dev. A pull request into main, master or v1 stays open to you."
+    'BLOCKED: the operator ruled "No pull request, no merge queue" for work on dev. As soon as the '
+    "local prepush check passes, rebase on origin/dev and git push origin HEAD:dev; no branch run holds it. A pull "
+    "request into main, master or v1 stays open to you."
 )
 
 

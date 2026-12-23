@@ -77,7 +77,7 @@ def test_a_master_is_refused_a_pull_request_into_dev(repo: Path, command: str) -
     reason = guard.deny_reason(bash(command, repo))
 
     assert '"No pull request, no merge queue"' in reason
-    assert "gh workflow run proofs.yml --ref BRANCH -f proof=type-gate" in reason
+    assert "As soon as the local prepush check passes" in reason and "proofs.yml" not in reason
     assert "git push origin HEAD:dev" in reason
 
 
