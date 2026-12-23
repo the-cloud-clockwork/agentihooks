@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -66,3 +67,23 @@ def test_a_static_plant_and_its_twin_need_no_manifest(repository: Path, name: st
     for head in (pair.green, pair.red):
         git(repository, "checkout", "-q", "--detach", head)
         assert not expand_mutation.needs_manifest(nullcontext(repository), pair.base, head)
+
+
+@pytest.mark.feature("lab-plant-manifest-wait")
+@pytest.mark.usefixtures("staticless")
+def test_the_manifest_question_reads_each_changed_source_under_its_own_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "plant", suite.base)
+    commit = fixtures._commit(suite.repo, MODULE_LINE)
+    read: list[tuple[str, str]] = []
+    changed_functions = expand_mutation.changed_functions
+
+    def record(path: str, source: str, changed: set[int]) -> Any:
+        read.append((path, source))
+        return changed_functions(path, source, changed)
+
+    monkeypatch.setattr(expand_mutation, "changed_functions", record)
+    assert not expand_mutation.needs_manifest(nullcontext(suite.repo), suite.base, commit)
+    assert read == list(MODULE_LINE.items())

@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_lab/test_plant_manifest_wait.py::test_a_plant_that_keys_no_unit_on_the_manifest_expands_without_waiting_for_one",
     "tests/ci_lab/test_plant_manifest_wait.py::test_a_plant_that_changes_a_test_module_or_a_mutated_function_still_waits",
-    "tests/ci_lab/test_plant_manifest_wait.py::test_a_static_plant_and_its_twin_need_no_manifest"
+    "tests/ci_lab/test_plant_manifest_wait.py::test_a_static_plant_and_its_twin_need_no_manifest",
+    "tests/ci_lab/test_plant_manifest_wait.py::test_the_manifest_question_reads_each_changed_source_under_its_own_path"
   ]
 }
