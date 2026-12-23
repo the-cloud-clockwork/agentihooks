@@ -512,16 +512,12 @@ def test_finalize_holds_an_exclusive_lock_that_expires(monkeypatch: pytest.Monke
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime(2026, 12, 16, 12, tzinfo=UTC)
-    redis.set(delivery_week.LOCK, "held")
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> bool:
+        calls.append((args, kwargs))
+        return False
+
+    monkeypatch.setattr(redis, "set", capture)
     assert delivery_week.finalize(redis, ".", now) is None
-
-    redis.delete(delivery_week.LOCK)
-    ttls: list[int | None] = []
-
-    def fake_collect(repo_dir: str, week: datetime, run: Any, now: datetime, known: dict[str, int]) -> dict[str, Any]:
-        ttls.append(redis.ttl(delivery_week.LOCK))
-        return {"week": "2026-12-07", "merged": 0, "landings": 0, "complete": True, "landing_weeks": {}}
-
-    monkeypatch.setattr(delivery_week, "collect", fake_collect)
-    assert delivery_week.finalize(redis, ".", now) is not None
-    assert ttls and ttls[0] is not None and ttls[0] > 0
+    assert calls == [((delivery_week.LOCK, now.isoformat()), {"nx": True, "ex": delivery_week.LOCK_S})]
