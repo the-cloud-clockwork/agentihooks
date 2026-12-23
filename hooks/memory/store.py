@@ -104,10 +104,6 @@ class MemoryStore:
     def list_all(self, limit: int = 20, offset: int = 0) -> List[Memory]:
         return self._file_list(limit, offset)
 
-    # ------------------------------------------------------------------
-    # File implementation
-    # ------------------------------------------------------------------
-
     def _file_read_all(self) -> List[dict]:
         if not self._file_path.exists():
             return []
@@ -137,7 +133,7 @@ class MemoryStore:
         query_lower = query.lower()
         entries = self._file_read_all()
         results = []
-        for entry in reversed(entries):  # newest first
+        for entry in reversed(entries):
             searchable = (
                 f"{entry.get('content', '')} {entry.get('summary', '')} {json.dumps(entry.get('tags', []))}".lower()
             )
