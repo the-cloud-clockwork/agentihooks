@@ -93,6 +93,79 @@ def test_rounding_only_quota_drift_applies_without_second_computation(
     parent.applied.assert_called_once()
 
 
+def reset_rows(week: int, five: int) -> dict[str, Any]:
+    reading = capacity.Account("codex", "pool", "OPEN", 0, 80.0, 60.0, week_resets_at=week, five_resets_at=five)
+    return {
+        "observations": [capacity.record(reading)],
+        "seats": [{"harness": "codex", "account": "pool", "sessions": 0, "spend_before": week}],
+    }
+
+
+def refresh_with_moved_reset(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: int, after: int
+) -> list[dict[str, Any]]:
+    parent.snapshot["numeric"].update(reset_rows(before, before))
+    calls: list[dict[str, Any]] = []
+
+    def run(job: str, numeric: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        calls.append(copy.deepcopy(numeric))
+        parent.snapshot["numeric"].update(reset_rows(after, after))
+        value = {"attempt": len(calls), "accounts": numeric["observations"]}
+        return SimpleNamespace(value=value, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    assert quota_path.refresh("sw", "same", parent.store, object(), parent.runtime, 1000, parent.deadline) == [
+        "applied",
+        "notice",
+    ]
+    parent.applied.assert_called_once()
+    assert parent.applied.call_args.args[6]["decision"] == {
+        "attempt": len(calls),
+        "accounts": reset_rows(after, after)["observations"],
+    }
+    return calls
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("moved", [1, -1, 60])
+def test_reset_time_jitter_applies_the_exact_fresh_time_without_second_computation(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, moved: int
+) -> None:
+    assert len(refresh_with_moved_reset(retry_parent, monkeypatch, 1798329613, 1798329613 + moved)) == 1
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("before,after", [(1798329599, 1798329600), (1798329600, 1798329599)])
+def test_reset_time_jitter_across_the_edge_of_a_minute_applies_without_second_computation(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, before: int, after: int
+) -> None:
+    assert before // 60 != after // 60
+    assert len(refresh_with_moved_reset(retry_parent, monkeypatch, before, after)) == 1
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("moved", [61, 7 * 24 * 3600])
+def test_a_new_week_reset_computes_once_more_and_applies(
+    retry_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, moved: int
+) -> None:
+    calls = refresh_with_moved_reset(retry_parent, monkeypatch, 1798329613, 1798329613 + moved)
+    assert len(calls) == 2
+    assert calls[1] == retry_parent.snapshot["numeric"]
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_a_missing_reset_time_and_a_seat_order_stay_changes_beside_a_jitter() -> None:
+    def seats(first: int | None, second: int) -> dict[str, Any]:
+        rows = (("one", first), ("two", second))
+        return {"seats": [{"harness": "codex", "account": name, "spend_before": reset} for name, reset in rows]}
+
+    found = seats(1798329613, 1798500000)
+    jittered = seats(1798329614, 1798500001)
+    assert quota_path.differing(found, jittered) == []
+    assert quota_path.differing(found, {"seats": jittered["seats"][::-1]}) == ["seats order"]
+    assert quota_path.differing(found, seats(None, 1798500000)) == ["seats.codex one.spend_before 1798329613 to None"]
+
+
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
 @pytest.mark.parametrize("changed", ["demand", "ceilings", "week_left", "sessions", "reservations", "shared", "heads"])
 def test_changed_quota_inputs_recompute_once_from_fresh_snapshot(
