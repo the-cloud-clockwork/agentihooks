@@ -1428,12 +1428,8 @@ def test_restack_after_a_conflict_keeps_only_the_pull_request_branch_it_started_
     _git(repo, "switch", "finisher")
     assert restack() == 1
     if advanced:
-        other = repo.parent / "other"
-        _git(repo.parent, "clone", "--branch", "parked", str(repo.parent / "origin.git"), str(other))
-        (other / "late.txt").write_text("late work\n")
-        _git(other, "add", "late.txt")
-        _git(other, "-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-m", "Late work")
-        _git(other, "push", "origin", "parked")
+        late = _git(repo, "commit-tree", "parked^{tree}", "-p", "parked", "-m", "Late work")
+        _git(repo, "push", "origin", f"{late}:parked")
     (repo / "shared.txt").write_text("resolved task work\n")
     _git(repo, "add", "shared.txt")
     _git(repo, "-c", "core.editor=true", "rebase", "--continue")
@@ -1529,7 +1525,11 @@ def test_restack_conflict_lists_files_and_keeps_parked_state(stacked_repo, capsy
     assert ledger.rows["t1"]["stacked_base"] == base
     assert ledger.updates == []
     saved = json.loads((repo / _git(repo, "rev-parse", "--git-path", "agentihooks-restack.json")).read_text())
-    assert saved == {"context": ["sw", "t1", "finisher", base], "onto": _git(repo, "rev-parse", "origin/dev")}
+    assert saved == {
+        "context": ["sw", "t1", "finisher", base],
+        "onto": _git(repo, "rev-parse", "origin/dev"),
+        "parked": _git(repo, "rev-parse", "origin/parked"),
+    }
 
 
 def _task_repo(tmp_path, monkeypatch):
