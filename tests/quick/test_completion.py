@@ -214,7 +214,7 @@ def test_the_checks_start_a_round_every_thirty_minutes_through_a_handoff_and_tel
     assert herdr.prompts == [("w1:p1", tick.ROOM.format(count=1))]
     [(command, options)] = started
     assert command == [sys.executable, "-m", "scripts.quick.cli", "review", "--folder", str(folder)]
-    assert options["cwd"] == str(tmp_path) and options["start_new_session"] is True
+    assert options["cwd"] == folder and options["start_new_session"] is True
     registry.set_state(folder, MASTER, registry.PENDING)
     assert tick.checks(environ, herdr, at + 1500)[0]["check"] == "waiting"
     assert tick.checks(environ, herdr, at + 1795)[0] == {

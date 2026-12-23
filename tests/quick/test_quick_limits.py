@@ -94,6 +94,10 @@ def test_past_the_deadline_a_quick_master_starts_no_builder_until_somebody_is_on
     assert refused.startswith(limits.QUICK_REFUSAL.format(folder=folder)) and f"\n{held.id}: due " in refused
     assert "agentihooks swarm" not in refused
     assert _call("Bash", command="agentihooks init-agent --profile engineer") == refused
+    hidden = f"agentihooks init-agent --prompt 'use agentihooks quick send for {held.id}'"
+    assert _call("Bash", command=hidden) == refused
+    assert _call("Bash", command=f"echo agentihooks quick send {held.id}") == ""
+    assert _call("Agent", subagent_type="general-purpose") == refused
     assert _call("Agent", subagent_type="Explore") == ""
     assert _call("Bash", command='agentihooks quick send eng-1 "carry on"') == ""
     assert _call("Agent", subagent_type="general-purpose") == refused

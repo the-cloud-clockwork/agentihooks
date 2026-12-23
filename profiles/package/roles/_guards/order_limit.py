@@ -54,6 +54,12 @@ def starts_builder(payload: dict[str, Any]) -> bool:
     return LAUNCH in found and not any(word.startswith(HANDOFF) for word in found)
 
 
+def sends_to_seat(payload: dict[str, Any]) -> bool:
+    """Whether the command is one message of a quick seat to another; the words inside another command never count."""
+    found = command_words(payload)
+    return found[1:3] == ["quick", "send"] and found[0].endswith("agentihooks") and LAUNCH not in found
+
+
 def ledger_slug(session: str) -> str:
     """The swarm this session is the ledger master of, empty for every other session."""
     from hooks.context import master_coding
@@ -78,19 +84,18 @@ def deny_reason(payload: dict[str, Any]) -> str:
     """The refusal with the operator's words and how late the limit is, empty for every call that passes. A quick
     master's message to a seat that names the id of a late limit counts as somebody put on it. It runs in every
     session, so a call that starts nobody and a session that is no master end before the limits are loaded."""
-    found = command_words(payload)
-    expert, assigns = starts_expert(payload), {"quick", "send"} <= set(found)
-    if not (expert or assigns or starts_builder(payload)):
+    sends, expert = sends_to_seat(payload), starts_expert(payload)
+    if not (sends or expert or starts_builder(payload)):
         return ""
-    slug = "" if assigns else ledger_slug(str(payload.get("session_id") or ""))
+    slug = "" if sends else ledger_slug(str(payload.get("session_id") or ""))
     folder = quick_folder()
     if not (slug or folder):
         return ""
     from scripts.swarm import limits
 
     now = datetime.now(UTC)
-    if assigns:
-        limits.assign(folder, " ".join(found), now)
+    if sends:
+        limits.assign(folder, " ".join(command_words(payload)), now)
         return ""
     return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in (slug, folder) if key)))
 

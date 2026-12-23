@@ -239,7 +239,7 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
             continue
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
-        check = completion.start(folder, swarm.directory, environ, at)
+        check = completion.start(folder, environ, at)
         outcome = tell(folder, master, live) if master.state == registry.READY else master.state
         rows.append({"folder": str(folder), "seat": MASTER, "check": check, "outcome": outcome})
     return rows

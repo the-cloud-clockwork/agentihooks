@@ -103,10 +103,11 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A task completion round (`agentihooks quick review`) is a process of its own. It gives the lines of the quick folder's
   `completion/list.md` and the last report to a headless session on the master's harness, with the text of the
   `task-completion-reviewer` agent: Claude with the shell write guard of the `reviewer` role, Codex in a sandbox that
-  writes only its run folder. Every task that is not done or half done goes to the master as one room message with
+  writes only its run and temp folders. The [limits of that guard](../reference/read-only-roles.md#limitations) apply. Every task that is not done or half done goes to the master as one room message with
   what is missing. One that has not moved by the next round, with nobody on it, is held as a passed time limit: the
   master starts no builder until an expert is started or a `quick send` names the held id. The hold ends when somebody
-  is on the task, it moves, it is finished or it leaves the list. An empty list is told once and starts no session.
+  is on the task, it moves, it is finished or it leaves the list; a hold
+  the master drops comes back while the line stands. An empty list is told once and starts no session.
 - A time limit the operator types to the master is kept in the quick folder and works as
   [for a ledger master](../reference/cli-commands.md), without Redis. A successor reads the open ones in its brief.
 - A relaunched seat's agent records its herdr pane and session id in the seat at its first hook, while the seat

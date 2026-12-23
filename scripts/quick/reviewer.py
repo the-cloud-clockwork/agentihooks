@@ -86,7 +86,8 @@ def _claude(run: profile_run.ProfileRun, model: str) -> list[str]:
 
 
 def _codex(run: profile_run.ProfileRun, model: str) -> list[str]:
-    """Codex keeps its writes in the run folder with its own sandbox, which leaves the network open for the forge."""
+    """Codex keeps its writes in the run and temp folders with its own sandbox; its read only one closes the network,
+    which the reviewer needs for the forge."""
     command, *rest = profile_run.codex_args(run)
     return [
         *(command, "--model", model, "--sandbox", "workspace-write", "--cd", str(run.run_dir)),
@@ -124,9 +125,9 @@ def judge(folder: Path, environ: Mapping[str, str]) -> Judge:
         master = swarm.seat(MASTER)
         harness = "codex" if master and master.harness == "codex" else "claude"
         _fetch(swarm.directory)
-        asked = _asked(swarm, listed, before)
-        run = profile_run.ProfileRun("", harness, asked, SCHEMA, TIER, EFFORT, TIMEOUT_S, work)
         try:
+            asked = _asked(swarm, listed, before)
+            run = profile_run.ProfileRun("", harness, asked, SCHEMA, TIER, EFFORT, TIMEOUT_S, work)
             answer = _run(run, environ)
             verdict: dict[str, Any] = runner.validated(answer, SCHEMA)  # pyright: ignore[reportUnknownMemberType]
         except (OSError, ValueError, jsonschema.ValidationError):

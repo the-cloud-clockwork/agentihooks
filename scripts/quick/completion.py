@@ -43,7 +43,8 @@ TAIL = "Put somebody on each one. The list is {path}."
 HELD = (
     "A HELD task has not moved since the last check, so you start no other builder until somebody is on it: hand it to "
     'an engineer with `agentihooks quick send <seat> "<id> <what to do>"`, or start a sub agent with expert in its '
-    'name. A wrong hold ends with `agentihooks seat limits drop <id> "<reason>" --slug {folder}`.'
+    "name. When a task does not belong here, take its line out of the list and end the hold with "
+    '`agentihooks seat limits drop <id> "<reason>" --slug {folder}`; while the line stands the next round holds it again.'
 )
 
 
@@ -168,8 +169,9 @@ def review(folder: Path, judge: Judge, now: datetime) -> str:
     return outcome
 
 
-def start(folder: Path, directory: str, environ: Mapping[str, str], now: float) -> str:
-    """Start a round in a process of its own when the last one began 30 minutes ago."""
+def start(folder: Path, environ: Mapping[str, str], now: float) -> str:
+    """Start a round in a process of its own when the last one began 30 minutes ago; it works from the quick folder,
+    away from the project settings of the master's repository, which may be gone."""
     paths.create_completion(folder)
     stamp = paths.completion(folder) / "started.at"
     if now - float(paths.read_text(stamp) or 0) < EVERY_S - SLACK_S:
@@ -177,7 +179,7 @@ def start(folder: Path, directory: str, environ: Mapping[str, str], now: float) 
     stamp.write_text(str(now))
     Popen(
         [sys.executable, "-m", "scripts.quick.cli", "review", "--folder", str(folder)],
-        cwd=directory,
+        cwd=folder,
         env=dict(environ),
         stdin=DEVNULL,
         stdout=DEVNULL,

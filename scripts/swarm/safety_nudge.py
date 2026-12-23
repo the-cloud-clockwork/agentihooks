@@ -221,7 +221,7 @@ def install(
     environ: Mapping[str, str], runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> str:
     """Register the hourly round and the quick swarm checks every five minutes in the user's cron table, replacing
-    earlier entries of this job; the hourly line."""
+    earlier entries of this job, and return the hourly line."""
     line = command(environ)
     lines = [kept for kept in table(runner) if MARKER not in kept] + [
         line,
