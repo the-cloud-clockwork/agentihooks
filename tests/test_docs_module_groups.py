@@ -51,7 +51,9 @@ def faults(page: str, found: set[str]) -> list[str]:
     groups, marked = members(page), marks(page)
     listed = Counter(path for paths in groups.values() for path in paths)
     failing = {line.removeprefix("- ") for line in section(page, "Failing groups") if line.startswith("- ")}
+    lines = [line for line in section(page, "Members") if line and not line.startswith("### ")]
     return [
+        *(f"member line cannot be read: {line}" for line in lines if not MEMBERS.fullmatch(line)),
         *(f"{path} stands in no group" for path in sorted(found - listed.keys())),
         *(f"{path} is listed but gone" for path in sorted(listed.keys() - found)),
         *(f"{path} is listed {count} times" for path, count in sorted(listed.items()) if count > 1),
@@ -98,6 +100,12 @@ PLANTED_MODULES = {"scripts/hub/lease.py", "scripts/hub/runner.py", "scripts/inb
         ("", "", {"scripts/hub/new.py"}, ["scripts/hub/new.py stands in no group"]),
         ("`lease`, ", "`lease`, `gone`, ", set(), ["scripts/hub/gone.py is listed but gone"]),
         ("`lease`, ", "`lease`, `lease`, ", set(), ["scripts/hub/lease.py is listed 2 times"]),
+        (
+            "### Old moves\n",
+            "- `scripts/hub`: `gone`.\n\n### Old moves\n",
+            set(),
+            ["member line cannot be read: - `scripts/hub`: `gone`."],
+        ),
         ("| 2 | works |", "| 2 | broken |", set(), ["Hub has the mark broken"]),
         ("| 2 | works |", "| 2 | fails |", set(), ["Hub differs between its mark and the failing list"]),
         ("| Hub | 2 | works |\n", "", set(), ["Hub has no members or no table row"]),
