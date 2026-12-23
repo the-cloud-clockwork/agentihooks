@@ -27,12 +27,21 @@ jobs:
       - name: Fetch dev
         run: git fetch origin dev:refs/remotes/origin/dev
 
+      - name: Fetch the dev log script from dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: .devlog-tool
+          sparse-checkout: scripts/dev_changelog.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Render the dev log page
-        run: python3 -m scripts.dev_changelog --repository "$GITHUB_REPOSITORY" --out docs/devlog.md
+        run: python3 .devlog-tool/scripts/dev_changelog.py --repository "$GITHUB_REPOSITORY" --out docs/devlog.md
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
