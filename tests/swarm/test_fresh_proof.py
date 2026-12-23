@@ -54,7 +54,14 @@ def published(root: Path) -> int:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
+def test_every_registered_check_passes_on_the_code_that_registers_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import enforcement
+
+    monkeypatch.setattr(
+        enforcement,
+        "load_all_enforcements",
+        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open."}],
+    )
     assert fresh_proof.CHECKS
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
 

@@ -30,6 +30,7 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     store.set("master-account-claude", "first", "operator", 1.0)
     store.set("master-account-claude-3", "third", "operator", 1.0)
     monkeypatch.setattr(place, "_client", lambda env: None)
+    monkeypatch.setattr(swarm_store, "connect", Mock(side_effect=OSError("live seats unavailable")))
     return {"AGENTIHOOKS_HOME": str(tmp_path), "AH_CC_TOKEN_third": "three"}
 
 

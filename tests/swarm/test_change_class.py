@@ -162,6 +162,23 @@ def test_a_fix_with_a_pull_request_keeps_its_class_and_check() -> None:
     assert change_class.write_refusal({**pending, "pr_url": ""}, {"change": "diagnostic"}, by, lane_of) == ""
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("landing", [{"pr_url": "u"}, {"awaiting": "fresh"}])
+@pytest.mark.parametrize("initial", [{}, {"fresh_check": ""}])
+def test_a_landed_fix_takes_its_first_check_then_keeps_it(landing: dict[str, str], initial: dict[str, str]) -> None:
+    pending = {"change": "fix", "repairs": "x", **landing, **initial}
+    first = {"fresh_check": "fresh-receipt-rule"}
+    by = "master@abcdef-0001"
+    assert "only a master, planner or dispatcher" in change_class.write_refusal(
+        pending, first, "engineer@abcdef-0001", lane_of
+    )
+    assert change_class.write_refusal(pending, first, by, lane_of) == ""
+    assigned = {**pending, **first}
+    for fields in ({"fresh_check": "feature-restriction"}, {"fresh_check": ""}, {"change": "feature"}):
+        assert "keeps its class" in change_class.write_refusal(assigned, fields, by, lane_of)
+    assert "keeps its class" in change_class.write_refusal(pending, {"change": "feature"}, by, lane_of)
+
+
 @pytest.mark.feature("swarm-feature-freeze-throughput")
 def test_only_a_planning_seat_names_the_fresh_check() -> None:
     refusal = change_class.write_refusal({}, {"fresh_check": "fresh-receipt-rule"}, "engineer@abcdef-0001", lane_of)

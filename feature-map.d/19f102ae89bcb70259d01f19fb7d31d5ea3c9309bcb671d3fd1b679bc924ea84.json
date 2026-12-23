@@ -2,7 +2,7 @@
   "id": "worker-refused-on-master-login-past-reservation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "Claude and Codex workers may use every declared master slot at seventy one percent week left and are refused at seventy percent, with zero one or three live masters. Non slot accounts keep ordinary worker quotas.",
+  "behaviour": "Workers stop at seventy percent weekly quota left on accounts occupied by live masters, or on all declared master logins when live seats cannot be read. Master routing and the weekly threshold remain unchanged.",
   "seam": "claude_quota_balancer.select_credential and codex_router.select",
   "rules": [
     "worker-routing-without-slot-gate"

@@ -2,7 +2,7 @@
   "id": "master-login-reservation-every-slot",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "The slot gate enumerates every master login account without counting masters or reading fleet master rows; slot one and Claude slots two to five close at seventy percent week left.",
+  "behaviour": "Every declared master login remains held at seventy percent week left when live master seats cannot be read. A readable live census reserves only occupied accounts, including an account outside the declared slots.",
   "seam": "master_account.load_logins, reservation.slot_gate and capacity.reserved_accounts",
   "tests": [
     "tests/routing/test_master_login_ceiling.py::test_the_reader_returns_every_declared_master_login_account",

@@ -8,6 +8,13 @@ from scripts.routing import reservation
 from scripts.routing.master_account import MasterAccount
 
 
+@pytest.fixture(autouse=True)
+def unavailable_live_masters(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import store
+
+    monkeypatch.setattr(store, "connect", Mock(side_effect=OSError("live seats unavailable")))
+
+
 @pytest.mark.feature("worker-master-slot-gate")
 @pytest.mark.parametrize(("week_left", "closed"), [(71.0, False), (70.0, True), (0.0, True), (None, False)])
 def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
@@ -23,7 +30,7 @@ def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slot_gate_keeps_all_login_slots_when_live_seats_are_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
     accounts = (
         MasterAccount("claude", "first"),
         MasterAccount("claude", "next_slot", slot=2),

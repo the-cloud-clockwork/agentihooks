@@ -2,7 +2,7 @@
 
 A fix task names one check registered here. Closing it registers the fix as pending until a receipt exists. Only the
 session start path writes a receipt: a freshly started session whose start is strictly later than the moment its
-agentihooks source moved to the running revision, whose revision contains the fix's merge, runs the registered check
+agentihooks or loaded bundle checkout moved to the running revision, whose revision contains the fix's merge, runs the registered check
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from scripts.swarm import hash_pages
+from hooks.context import profile_chain
+from scripts.swarm import fresh_checks, hash_pages
 from scripts.swarm.store import ROOT
 
 FIELD = "fresh_check"
@@ -278,22 +279,25 @@ def _slave_placement_refusal() -> bool:
         values[seat] = value
 
     master = AgentRecord("probe-master", "master", "master", harness="claude", model="model", effort="high")
-    store = cast(Any, Mock())
-    store.agents.return_value = [master]
-    store.key.return_value = "slave-respawn"
-    store.redis.hgetall.return_value = values
-    store.redis.hset.side_effect = keep
-    runtime = Mock()
+    replies: dict[str, Any] = {
+        "agents.return_value": [master],
+        "key.return_value": "slave-respawn",
+        "redis.hgetall.return_value": values,
+        "redis.hset.side_effect": keep,
+    }
+    store = cast(Any, Mock(**replies))
     refusal = "no live hive takes slave"
     room = "no hive for slave has room: full"
-    runtime.placement_refusal.return_value = refusal
+
+    def answering(text: str) -> Mock:
+        return Mock(placement_refusal=Mock(return_value=text))
+
     config = SwarmConfig("probe", "/repo", 1, 1)
     payload = {"master": master.name}
     with patch.object(slave_seats.masters, "held", return_value={"master@probe": master.name}):
-        refused = slave_seats.launch("probe", config, store, runtime, "slave", payload, 1)
+        refused = slave_seats.launch("probe", config, store, answering(refusal), "slave", payload, 1)
         before = dict(values)
-        runtime.placement_refusal.return_value = room
-        waited = slave_seats.launch("probe", config, store, runtime, "slave", payload, 2)
+        waited = slave_seats.launch("probe", config, store, answering(room), "slave", payload, 2)
     record = slave_seats.respawn_records(store, "probe").get("slave@probe", {})
     return (
         refused == refusal
@@ -314,6 +318,8 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
+    "how-we-work-open": fresh_checks.how_we_work_open,
+    "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
@@ -351,10 +357,12 @@ def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess
     """Whether the runtime revision holds the fix: the landed commit its url names, not reverted since, or a pull
     request's squash merge into dev, with more commits whose subject ends with its number than reverts of them."""
     if commit := COMMIT_RE.match(pr_url or ""):
+        if commit.group(1).lower() != found.repo:
+            return False
         sha = commit.group(2)
         reverted = ["log", "-1", "--fixed-strings", f"--grep=This reverts commit {sha}", "--format=%H", found.revision]
         held = _git(source, ["merge-base", sha, found.revision], run) == sha
-        return commit.group(1).lower() == found.repo and held and not _git(source, reverted, run)
+        return held and not _git(source, reverted, run)
     pull = PULL_RE.match(pr_url or "")
     if pull is None or pull.group(1).lower() != found.repo:
         return False
@@ -414,16 +422,30 @@ def record(
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
-    found = runtime(source, run) if pending else None
-    if found is None or not admits(found, started_ms):
-        return []
+    roots = (
+        [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
+        if pending
+        else []
+    )
+    loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
     for key, raw in pending.items():
         entry = _load(raw)
-        if entry.get("check") not in CHECKS or not contains(source, found, entry.get("pr_url", ""), run):
+        if entry.get("check") not in CHECKS:
+            continue
+        found = next(
+            (
+                found
+                for root, found in loaded
+                if admits(found, started_ms) and contains(root, found, entry.get("pr_url", ""), run)
+            ),
+            None,
+        )
+        if found is None:
             continue
         receipt = {
             **entry,
+            "repo": found.repo,
             "revision": found.revision,
             "published_ms": found.published_ms,
             "session": session,
