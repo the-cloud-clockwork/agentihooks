@@ -45,6 +45,8 @@ def number(value: Any, label: str) -> float:
 
 
 def validate_details(duty: str, details: dict[str, Any], host: str) -> None:
+    if duty.startswith("service:") and not details.get("receipt"):
+        raise EvidenceError(f"{duty}: missing service receipt")
     if duty == "scheduler":
         if not details.get("dispatch_token") or details.get("dispatch_token") != details.get("current_token"):
             raise EvidenceError("scheduler: stale lease dispatch")
@@ -81,6 +83,39 @@ def validate_row(row: dict[str, Any], *, live: bool) -> None:
     validate_details(duty, details, row["host"])
 
 
+def validate_isolation(record: dict[str, Any]) -> None:
+    isolation = record.get("isolation", {})
+    shared = isolation.get("shared")
+    if isolation.get("writable_mounts") != [] or shared != ["redis", "nats", "cluster"]:
+        raise EvidenceError("isolation: undeclared shared dependency or writable mount")
+    expected = "reachable" if record["scenario"] in ("drain", "scheduler-death") else "killed and disconnected"
+    if isolation.get("workstation") != expected:
+        raise EvidenceError("isolation: contradictory workstation reachability")
+    replies = record.get("seat_replies", [])
+    if {reply.get("seat") for reply in replies} != {"master", "master-2"} or len(replies) != 2:
+        raise EvidenceError("missing both seat replies")
+    if any(not reply.get("receipt") or not reply.get("probe") for reply in replies):
+        raise EvidenceError("missing seat reply receipt")
+
+
+def validate_scenario(record: dict[str, Any]) -> None:
+    validate_isolation(record)
+    if record["scenario"] == "drain":
+        drain = record.get("drain", {})
+        if not drain.get("source_reachable") or not drain.get("host_reachable"):
+            raise EvidenceError("drain: source must remain reachable")
+        if len(drain.get("receipts", [])) != 2 or len(drain.get("orders", [])) != 2:
+            raise EvidenceError("drain: missing orderly handoff receipts")
+    if record["scenario"] == "scheduler-death":
+        death = record.get("death", {})
+        if death.get("running") is not False or not death.get("container") or not death.get("lease", {}).get("pid"):
+            raise EvidenceError("scheduler death: missing killed holder receipt")
+    if record["scenario"] == "stale-return":
+        returned = record.get("return", {})
+        if len(returned.get("fenced", [])) != 2 or returned.get("stale_lease") != "refused":
+            raise EvidenceError("stale return: missing fence and lease refusal")
+
+
 def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
     if record.get("scenario") not in SCENARIOS:
         raise EvidenceError("unknown scenario")
@@ -95,6 +130,8 @@ def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
         raise EvidenceError("missing, duplicate or unknown inventory row")
     for row in rows:
         validate_row(row, live=live)
+    if any(row["status"] == "passed" for row in rows):
+        validate_scenario(record)
     unproven = sorted(row["duty"] for row in rows if row["status"] == "unproven")
     if live and unproven:
         raise EvidenceError(f"unproven: {', '.join(unproven)}")
