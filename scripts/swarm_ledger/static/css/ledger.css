@@ -490,7 +490,6 @@ input, textarea { caret-color: var(--accent-2); }
 #life-when { color: var(--text-2); }
 #life-when.soon { color: var(--warn); }
 #life-when:empty { display: none; }
-#life-rule { flex: 1 1 100%; }
 .sw-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; font-size: var(--fs-item); font-weight: 700; letter-spacing: .04em; color: var(--text); }
 .sw-word { letter-spacing: .16em; text-transform: uppercase; color: var(--accent-2); }
 .sw-sep { color: var(--muted); font-weight: 400; }

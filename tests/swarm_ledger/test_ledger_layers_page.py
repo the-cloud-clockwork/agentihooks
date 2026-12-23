@@ -120,10 +120,7 @@ def test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays(open_hom
         expect(home.check(slug)).to_be_checked(checked=slug in ("work", "rest"))
         expect(home.check(slug)).to_have_accessible_description(text)
     expect(home.page.locator("label.soon")).to_have_count(1)
-    expect(home.page.locator("#life-rule")).to_have_text(
-        "Check Active and a ledger stays here until it has been paused or untouched for 30 days. "
-        "Without the check it goes to the archive after 8 hours and its swarm stops."
-    )
+    expect(home.page.locator("#life-rule")).to_have_count(0)
 
 
 @pytest.mark.feature("ledger-layers-page")
@@ -135,10 +132,7 @@ def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home
     expect(home.row("old").locator(".deleted")).to_have_text(since)
     expect(home.row("old").locator(".leaves")).to_have_text("to the bin in 6 d", use_inner_text=True)
     expect(home.row("kept").locator(".leaves")).to_have_text("stays: active", use_inner_text=True)
-    expect(home.page.locator("#life-rule")).to_have_text(
-        "Without the Active check a ledger goes to the bin after 7 days. "
-        "With it, the ledger stays here until you move it."
-    )
+    expect(home.page.locator("#life-rule")).to_have_count(0)
     home.page.get_by_role("button", name="Restore Ledger old to HOME", exact=True).click()
     expect(home.page.get_by_role("status")).to_contain_text("restored to HOME")
     expect(home.page.get_by_role("status")).to_contain_text("Check Active there within 8 hours to keep it.")
@@ -151,9 +145,7 @@ def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home
 @pytest.mark.feature("ledger-layers-page")
 def test_the_bin_says_it_deletes_for_good(open_home: Callable[..., Home]) -> None:
     home = open_home("bin")
-    expect(home.page.locator("#life-rule")).to_have_text(
-        "Everything here is deleted for good after 30 days. Restore brings a ledger back to HOME."
-    )
+    expect(home.page.locator("#life-rule")).to_have_count(0)
     expect(home.page.get_by_role("checkbox")).to_have_count(0)
 
 
@@ -261,7 +253,6 @@ def test_a_restore_names_no_hours_an_older_server_does_not_tell(open_home: Calla
     home = open_home("archive")
     home.page.route("**/api/v1/tips", lambda route: route.fulfill(json={"data": {"bin_days": 30}}))
     home.page.reload()
-    expect(home.page.locator("#life-rule")).to_contain_text("a ledger goes to the bin. With it")
     home.page.get_by_role("button", name="Restore Ledger old to HOME", exact=True).click()
     expect(home.page.get_by_role("status")).to_have_text("Ledger restored to HOME. Its swarm remains stopped.")
 
@@ -270,8 +261,8 @@ def test_an_empty_archive_says_what_comes_here(open_home: Callable[..., Home]) -
     home = open_home()
     home.lists["archive"] = []
     home.page.goto(VIEWS["archive"])
-    expect(home.page.locator("li.empty")).to_contain_text("The archive is empty.")
-    expect(home.page.locator("#life-rule")).to_be_empty()
+    expect(home.page.locator("li.empty")).to_have_text("The archive is empty. Go to HOME")
+    expect(home.page.locator("#life-rule")).to_have_count(0)
     home.page.get_by_role("link", name="Go to HOME").click()
     expect(home.page.get_by_role("heading", level=1)).to_have_text("HOME")
 
@@ -371,8 +362,7 @@ def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callabl
     check, leaves = page.tab.get_by_role("checkbox", name="Active", exact=True), page.tab.locator("#life-when")
     expect(leaves).to_have_text("archive in 5 h")
     expect(check).not_to_be_checked()
-    expect(page.tab.locator("#life-rule")).to_contain_text("Checked, this swarm stays")
-    expect(page.tab.locator("#life-rule")).to_contain_text("Unchecked, it goes to the archive")
+    expect(page.tab.locator("#life-rule")).to_have_count(0)
     check.focus()
     page.tab.keyboard.press("Space")
     expect(leaves).to_have_text("stays: active")
@@ -410,18 +400,18 @@ def test_the_swarm_tab_names_an_unreachable_server(open_life: Callable[..., Life
 
 
 @pytest.mark.parametrize(
-    ("life", "rule", "leaves", "enabled"),
+    ("life", "leaves", "enabled"),
     [
-        (life_of("archive", False, NOW_MS + 6 * DAY), "In the archive.", "to the bin in 6 d", True),
-        (life_of("archive", True), "In the archive.", "stays: active", True),
-        (life_of("trash", False, NOW_MS + 29 * DAY), "In the bin: deleted for good", "deleted in 29 d", False),
+        (life_of("archive", False, NOW_MS + 6 * DAY), "to the bin in 6 d", True),
+        (life_of("archive", True), "stays: active", True),
+        (life_of("trash", False, NOW_MS + 29 * DAY), "deleted in 29 d", False),
     ],
 )
 def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
-    open_life: Callable[..., LifePage], life: dict[str, Any], rule: str, leaves: str, enabled: bool
+    open_life: Callable[..., LifePage], life: dict[str, Any], leaves: str, enabled: bool
 ) -> None:
     page = open_life(life)
-    expect(page.tab.locator("#life-rule")).to_contain_text(rule)
+    expect(page.tab.locator("#life-rule")).to_have_count(0)
     expect(page.tab.locator("#life-when")).to_have_text(leaves)
     expect(page.tab.locator("#life-active")).to_be_enabled(enabled=enabled)
 
@@ -469,18 +459,6 @@ def test_the_time_left_reads_in_its_largest_plain_unit() -> None:
         30 * DAY: "in 30 d",
     }
     assert life_js(f"{json.dumps(list(cases))}.map(within)") == list(cases.values())
-
-
-def test_the_rules_take_their_numbers_from_the_server_and_leave_them_out_without() -> None:
-    values = json.dumps({"home_hours": 3, "archive_days": 4, "paused_days": 5, "bin_days": 6})
-    rules = "[...['home', 'archive', 'bin'].map((p) => lifeRule(p, V)), ...['home', 'archive', 'trash'].map((p) => swarmRule(p, V))]"
-    told = life_js(rules.replace("V", values))
-    for text, number in zip(told, ("3 hours", "4 days", "6 days") * 2, strict=True):
-        assert number in text
-    assert "5 days" in told[0] and "5 days" in told[3]
-    bare = life_js(rules.replace("V", "null"))
-    assert not any(character.isdigit() for text in bare for character in text)
-    assert not any("undefined" in text for text in bare)
 
 
 def test_the_shell_and_the_scripts_hold_no_number_of_a_rule() -> None:

@@ -2,8 +2,7 @@ import { SLUG } from "./config.js";
 import { $, setText } from "./dom.js";
 import { readLife, writeBin } from "./api.js";
 import { showNote } from "./controls.js";
-import { leavesSoon, lifeText, swarmRule } from "./life_text.js";
-import { tips } from "./state.js";
+import { leavesSoon, lifeText } from "./life_text.js";
 
 const READ_MS = 60000;
 let life = null;
@@ -17,7 +16,6 @@ export function renderLife() {
   $("life-active").disabled = sending || life.where === "trash";
   setText($("life-when"), lifeText(life, life.where, now));
   $("life-when").classList.toggle("soon", leavesSoon(life, now));
-  setText($("life-rule"), swarmRule(life.where, tips));
 }
 
 async function loadLife() {

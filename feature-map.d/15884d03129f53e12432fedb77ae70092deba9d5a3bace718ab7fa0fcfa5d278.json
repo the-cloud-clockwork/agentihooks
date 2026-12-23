@@ -1,7 +1,7 @@
 {
   "id": "ledger-layers-page",
   "origin": "inventory",
-  "behaviour": "HOME, the archive and the bin are three views of one page, with the archive button and its count directly above the bin button on each. A HOME or archive row shows the Active check and beside it when the ledger leaves, or stays: active; mouse or keyboard sets and clears it, a refused check goes back with a Retry, and the archive restores a ledger to HOME or moves it to the bin with a way back. The empty check carries an outline that reads on the dark page. The Swarm tab carries the same check with one line saying what it does, and the bin says it deletes for good.",
+  "behaviour": "HOME, the archive and the bin are three views of one page, with the archive button and its count directly above the bin button on each. A HOME or archive row shows the Active check and beside it when the ledger leaves, or stays: active; mouse or keyboard sets and clears it, a refused check goes back with a Retry, and the archive restores a ledger to HOME or moves it to the bin with a way back. The empty check carries an outline that reads on the dark page. The Swarm tab carries the same check.",
   "seam": "static/home/home.js views home, archive and bin, static/js/life.js in the Swarm tab, static/js/life_text.js for both, over GET /api/v1/ledgers, /api/v1/archive, /api/v1/bin, /api/v1/ledgers/SLUG/life and POST /api/v1/bin/actions",
   "tests": [
     "tests/swarm_ledger/test_ledger_layers_page.py::test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays",
