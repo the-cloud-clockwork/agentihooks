@@ -979,6 +979,47 @@ def test_the_promotion_lanes_apply_only_to_dev_pushes():
     assert "github.event_name == 'push' && format('promotion-dev-{0}', " in lanes.TESTS_GROUPS[1]
 
 
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    "change", [None, "group", "queue", "cancel", "name", "added-event", "other-push", "untrusted", "job"]
+)
+def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["push"] = {"branches": ["dev"]}
+    updated = copy.deepcopy(baseline)
+    del updated[trigger]["push"]
+    block = updated["concurrency"] = dict(lanes.GATE_CONCURRENCY)
+    if change == "group":
+        block["group"] = block["group"].replace("'promotion-dev'", "github.run_id")
+    elif change == "queue":
+        block["queue"] = "max"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "added-event":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "other-push":
+        baseline[trigger]["push"] = {"branches": ["dev", "main"]}
+    elif change == "untrusted":
+        baseline = None
+    elif change == "job":
+        updated["jobs"]["untrusted"] = copy.deepcopy(updated["jobs"]["admission"])
+    found = lanes.problems(updated, baseline)
+    assert bool(found) == (change is not None)
+    if change == "job":
+        assert found == ["job untrusted has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> None:
+    group = lanes.GATE_CONCURRENCY["group"]
+    assert group.index("github.ref == 'refs/heads/dev' && 'promotion-dev' || ") < group.index("hosted-lane")
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:
