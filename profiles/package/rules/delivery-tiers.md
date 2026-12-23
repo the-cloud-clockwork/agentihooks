@@ -5,7 +5,7 @@ description: Fast to dev, gate at main; the minimum runs on the way to the integ
 
 # Delivery Tiers
 
-**Fast to dev, gate at main** (CI manifesto §3) decides what holds a landing and what holds a release. Every check belongs to exactly one tier and runs where its answer is needed, never earlier.
+**Fast to dev, gate at main**, the branch model rule, decides what holds a landing and what holds a release. Every check belongs to exactly one tier and runs where its answer is needed, never earlier.
 
 | Tier | Runs on | Checks | Blocks |
 |---|---|---|---|
