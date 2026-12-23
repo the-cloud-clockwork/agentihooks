@@ -357,7 +357,7 @@ def test_the_code_steps_push_and_record_the_branch_at_the_first_commit(kind):
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_the_code_steps_start_each_review_round_with_the_review_command(kind):
     assert _step(_steps({"kind": kind}), 4).endswith(
-        "the Claude Code gate that opens it counts both names. Start the review with agentihooks swarm sw review."
+        "asks for one reader, named standards-reader or spec-reader. Start the review with agentihooks swarm sw review."
     )
 
 

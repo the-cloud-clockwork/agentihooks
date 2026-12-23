@@ -18,7 +18,7 @@ OVERLAP_LINE = (
 )
 GROUP_LINE = (
     "Your task leads a group: deliver these grouped tasks too, in the same worktree and one landing, and name "
-    "each in its commit message. When it is on dev, the master closes them all with your task:"
+    "each in its commit message. When it is on dev, done closes them all with your task:"
 )
 PUBLISHED = "It opens a GitHub issue where the repo has issues, else a ledger artifact"
 PULLED_KINDS = ("ops", "tune", "troubleshoot", "research")
@@ -660,6 +660,15 @@ def issue_step(me, what):
     )
 
 
+def close_landed(me: str, led: str) -> str:
+    return (
+        f"leave the crew with {led} leave and close the task: {me} done --commit <full GitHub link of the commit on "
+        "dev>, whose message names the task or its issue; a task marked as a fix also needs its registered fresh "
+        "session check, so when done refuses for it, send the front door master that link with the msg send command "
+        f"above and {me} wait --on reply <id>"
+    )
+
+
 def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end with the dev-cycle skill, then stop:",
@@ -672,18 +681,16 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "The review per the dev-cycle skill never holds the landing: one critic sub agent, launched with the exact "
         "name standards-reader, reads the diff once; it never edits and sends every finding back to you; fix each "
         "finding in a next push, with no second round. "
-        "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
+        "The Claude Code gate that opens a pull request asks for one reader, named standards-reader or spec-reader. "
         f"Start the review with {me} review.",
         "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
         "agentihooks-bundle as soon as the prepush check passes: rebase on origin/dev and git push origin HEAD:dev. "
         "No review, full suite or coverage grade holds it; the type gate and the tests of what changed run on dev, "
         "and a red one is yours to fix forward at once. Never a merge commit, a force push or main. Any other "
         "repository keeps its own way in.",
-        "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the front "
-        "door master with the msg send command above: landed on dev as <commit>, dev run <id>, close this task. "
-        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. In "
+        f"6. Once it is on dev, {close_landed(me, led)}. In "
         f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "
-        f"Handoff v2 document once both reviews closed, then release your seat: {me} ready <handoff doc>. The swarm "
+        f"Handoff v2 document once its review closed, then release your seat: {me} ready <handoff doc>. The swarm "
         "queues it on green and closes the task; red checks reopen the task for the next engineer with your handoff. "
         f"{CLOSES}",
     ]
@@ -923,9 +930,8 @@ def approved_landing(me: str, led: str, task_id: str) -> str:
         f'change does, waiting for your approval to land it on dev>", then {me} wait 60 --reason "operator '
         'landing approval"; his answer reaches you as an inbox message. Only after an OPERATOR line on the ledger '
         "approves it, rebase on origin/dev and git push origin HEAD:dev, never a merge commit, a force push or main. "
-        "Without that line nothing lands, and a change made after it needs a new one. Then tell the front door master "
-        "with the msg send command above: landed on dev as <commit>, dev run <id>, close this task. "
-        f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. Any other "
+        "Without that line nothing lands, and a change made after it needs a new one. "
+        f"Then {close_landed(me, led)}. Any other "
         "repository keeps its own way in, and the next steps are for one that takes pull requests."
     )
 

@@ -87,10 +87,14 @@ empty.
 
 In agentihooks and agentihooks-bundle land on dev with no pull request; any
 other repository keeps its own way in. As soon as the local
-prepush check passes, rebase on `origin/dev` and `git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close
-the task, because `swarm done` takes only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as <commit>, dev run <id>: close task <id>"`,
-then `agentihooks swarm <slug> wait --on reply <id>`, and stop when it answers.
+prepush check passes, rebase on `origin/dev` and `git push origin HEAD:dev`. Then remove the worktree with `wt.sh done <name> --pushed`, run
+`agentihooks api --slug <slug> --as <name> leave` and close the task from a
+commit on dev whose message names the task or its issue:
+`agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
+A task marked as a fix also needs its registered fresh session
+check: when `done` refuses for it, send that link with
+`agentihooks msg send master@<slug> "<text>"`, then
+`agentihooks swarm <slug> wait --on reply <id>`.
 
 In a repository that takes pull requests: record it with
 `agentihooks swarm <slug> pr <url>` and queue it on green checks with `agentihooks swarm <slug> merge queue <url>`, which goes through the GitHub API and works with any gh; a base branch with a merge
@@ -100,7 +104,7 @@ direct merge there. Once it merges, remove the worktree, then
 
 | Kind | Close |
 |---|---|
-| ci, code | `agentihooks swarm <slug> done --pr <url>` |
+| ci, code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
 | tune | `agentihooks swarm <slug> done --command "<measuring command>" --output "<before and after>"` |
 

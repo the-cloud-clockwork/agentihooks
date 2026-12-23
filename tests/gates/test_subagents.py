@@ -206,8 +206,8 @@ def test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted(tmp_path: 
 
 def test_the_refusal_names_the_spend_the_cap_and_the_way_out():
     assert refusal("demo", "t1", "launches", 8) == (
-        "the sub-agent budget for task t1 is spent: 8 of 8 launches. Merge with the ruled findings, file the spec "
-        'finding as a follow-up, or block with agentihooks swarm demo block "<why>"'
+        "the sub-agent budget for task t1 is spent: 8 of 8 launches. Go on without more sub-agents, file "
+        'each open finding as a follow-up, or block with agentihooks swarm demo block "<why>"'
     )
 
 
@@ -220,8 +220,8 @@ def test_a_continuation_refusal_names_each_owed_readers_fresh_launch(tmp_path: P
     assert not decision.allowed
     assert decision.reason == (
         "the sub-agent budget for task t1 is spent: 1 of 1 continuations. "
-        "One fresh launch remains allowed for each still-owed review reader named standards-reader or spec-reader; "
-        "launch each reader separately. Merge with the ruled findings, file the spec finding as a follow-up, "
+        "One review reader, named standards-reader or spec-reader, may still launch if it has not run. "
+        "Go on without more sub-agents, file each open finding as a follow-up, "
         'or block with agentihooks swarm demo block "<why>"'
     )
 

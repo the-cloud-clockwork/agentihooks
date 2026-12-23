@@ -212,7 +212,7 @@ takes the claude ai login and Remote Control.
   add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
   `delivery-week-median`,
   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-  `hive-rollout-start-probe`, `hold-expiry-verdict` or
+  `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers`, `quota-pass-recovery` or
   `root-slot-count-one-gate-read`. A feature takes
   `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects

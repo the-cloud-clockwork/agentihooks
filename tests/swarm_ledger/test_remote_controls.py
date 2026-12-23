@@ -42,16 +42,20 @@ def test_quota_refresh_wakes_the_hive_prober_the_moment_it_is_queued(store):
     assert pubsub.get_message(timeout=1)["data"] == "sw"
 
 
-def test_a_refresh_click_shows_the_new_probe_in_the_next_status_after_one_prober_round(store, monkeypatch):
-    from scripts import agents_quota
-    from scripts.swarm import quota_refresh
+def test_a_refresh_click_shows_the_new_probe_in_the_next_status_after_the_request_ran(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import command_runner
+    from tests.swarm.test_quota_refresh import decide, fake_quota, six_accounts
 
-    probed = {"probed_at": 50, "rows": ["probed"]}
-    monkeypatch.setattr(agents_quota, "page_quota", lambda: probed)
+    fake_quota(monkeypatch)
+    decide(store, six_accounts(100.0, 60.0))
     commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": {"probed_at": 10, "rows": ["tick"]}}, {})
-    assert api_service.refresh_quota("sw")[0]["quota"]["rows"] == ["tick"]
-    assert quota_refresh.answer_all(store, lambda slug, row: "") == ["sw: control quota acknowledged"]
-    assert server.swarm_status("sw")["quota"] == probed
+    status, _ = api_service.refresh_quota("sw")
+    assert status is not None
+    assert status["quota"]["rows"] == ["tick"]
+    assert command_runner.consume(store, "sw") == ["control quota acknowledged"]
+    assert [row["seven_day_left"] for row in server.swarm_status("sw")["quota"]["rows"]] == [40.0] * 6
 
 
 def test_terminate_checks_membership_then_queues_an_exact_name(store):

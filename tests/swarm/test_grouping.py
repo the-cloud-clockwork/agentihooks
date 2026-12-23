@@ -73,7 +73,6 @@ class GroupLedger(FakeLedger):
 @pytest.fixture(autouse=True)
 def delivery_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 20)
-    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 10)
 
 
 @pytest.fixture
@@ -668,7 +667,7 @@ def test_the_lead_prompt_lists_every_member_spec():
     lines = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0003", lead).splitlines()
     start = lines.index(prompt.GROUP_LINE)
     assert lines[start + 1 : start + 3] == ["Task b: title b. spec b", "Task c: title c."]
-    assert "one landing" in prompt.GROUP_LINE and "the master closes them all" in prompt.GROUP_LINE
+    assert "one landing" in prompt.GROUP_LINE and "done closes them all" in prompt.GROUP_LINE
 
 
 def test_a_prompt_without_a_group_says_nothing_about_members():

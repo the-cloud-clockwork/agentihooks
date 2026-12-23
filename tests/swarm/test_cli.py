@@ -1797,12 +1797,13 @@ def test_agent_prompt_ends_at_swarm_ready():
     text = prompt.build("sw", "/repo", "eng", "engineer@a1b2c3-0001", {"id": "t1", "title": "x", "phase": "p1"})
     merge = next(line for line in text.splitlines() if line.startswith("6. "))
     assert merge == (
-        "6. A landed task is closed by the master, since done takes only a merged pull request for code. Tell the "
-        "front door master with the msg send command above: landed on dev as <commit>, dev run <id>, close this "
-        "task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew with agentihooks api --slug sw --as "
-        "engineer@a1b2c3-0001 leave and stop once the master answers. In another repository that takes pull requests: "
+        "6. Once it is on dev, leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0001 leave and close "
+        "the task: agentihooks swarm sw done --commit <full GitHub link of the commit on dev>, whose message names the "
+        "task or its issue; a task marked as a fix also needs its registered fresh session check, so when done refuses "
+        "for it, send the front door master that link with the msg send command above and agentihooks swarm sw wait "
+        "--on reply <id>. In another repository that takes pull requests: "
         "open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
-        "both reviews closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
+        "its review closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
         "green and closes the task; red checks reopen the task for the next engineer with your handoff. The swarm then "
         "closes this session; stop working."
     )

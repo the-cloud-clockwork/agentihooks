@@ -39,6 +39,22 @@ OLD = (
     "when the branch checks are green (the Proofs workflow's type gate",
     "Every push to the integration branch runs the promotion tier",
 )
+SLOWED = re.compile(
+    r"both (?:reviews|reviewers|readers)|counts both names|spec-reader too|standards-reader and spec-reader"
+    r"|ruling from the other reader|ruled findings|DELIVERY_MIN_FILES|small delivery (?:floor|needs)",
+    re.IGNORECASE,
+)
+SLOW = (
+    "The gate refuses it until the `standards-reader` and `spec-reader` sub-agents ran for its task",
+    "Only a pull request needs spec-reader too",
+    "the Claude Code gate that opens it counts both names",
+    "write a short Handoff v2 document once both reviews closed",
+    "**Both reviewers ran for the task.**",
+    "any finding still open gets one ruling from the other reader",
+    "Merge with the ruled findings, file the spec finding as a follow-up",
+    "`AGENTIHOOKS_DELIVERY_MIN_FILES`",
+    "small delivery needs checked sibling evidence or an evidenced outage",
+)
 POINTS = (
     "goes to the integration branch at once",
     "by direct push where the repository allows it",
@@ -73,6 +89,18 @@ def _shipped() -> list[Path]:
     return [ROOT / "CLAUDE.md", ROOT / "docs" / "reference" / "delivery-tiers.md", *package]
 
 
+def _spoken() -> list[Path]:
+    apart = {"research", "sonar-gate.md"}
+    docs = [page for page in (ROOT / "docs").rglob("*.md") if not apart.intersection(page.relative_to(ROOT).parts)]
+    code = [file for folder in ("scripts/swarm", "scripts/gates") for file in (ROOT / folder).rglob("*.py")]
+    page = ROOT / "scripts" / "swarm_ledger" / "tooltips.js"
+    return [*_shipped(), *docs, *code, page, ROOT / "hooks" / "config.py"]
+
+
+def _slowed(text: str) -> list[str]:
+    return SLOWED.findall(_flat(text).replace("`", ""))
+
+
 def _section() -> str:
     text = CI.read_text()
     assert f"### {TITLE}\n" in text
@@ -91,6 +119,21 @@ def test_no_shipped_text_holds_finished_work_back_from_dev() -> None:
     found = {str(file.relative_to(ROOT)): hits for file in files if (hits := _held(file.read_text()))}
 
     assert len(files) > 50
+    assert found == {}
+
+
+@pytest.mark.feature("fast-to-dev-gate-at-main")
+@pytest.mark.parametrize("sentence", SLOW)
+def test_the_scan_finds_each_two_reader_and_size_floor_demand(sentence: str) -> None:
+    assert _slowed(sentence)
+
+
+@pytest.mark.feature("fast-to-dev-gate-at-main")
+def test_no_text_asks_for_two_readers_or_a_smallest_size() -> None:
+    files = _spoken()
+    found = {str(file.relative_to(ROOT)): hits for file in files if (hits := _slowed(file.read_text()))}
+
+    assert len(files) > 200
     assert found == {}
 
 

@@ -1,6 +1,6 @@
 # AgentiHooks — Mandatory Runtime Actions (HARD RULE)
 
-`agentihooks-toolbelt` lists all tools, commands, skills and controls;
+The `agentihooks-toolbelt` skill lists all tools, commands, skills and controls;
 load it before using one omitted here.
 
 - Use `create-html-artifact` to keep and find every HTML page.

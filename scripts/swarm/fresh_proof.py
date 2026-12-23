@@ -188,6 +188,55 @@ def _branch_lanes_checkout() -> bool:
     return not ci_checkout_imports.absent(SOURCE)
 
 
+def _ledger_life_leftovers() -> bool:
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from hooks.context import keep_going
+    from scripts.swarm_ledger.repository import sqlite
+
+    stores: Any = sqlite
+    hook: Any = keep_going
+    summary = {key: None for key in stores.SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
+    boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
+    with TemporaryDirectory() as folder:
+        ledgers = stores.SQLiteLedgerRepository(Path(folder) / stores.DATABASE)
+        with ledgers.connect() as connection, connection:
+            connection.execute(stores.INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
+        rows = ledgers.list_summaries()
+        transcript = Path(folder) / "session.jsonl"
+        transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
+        with patch.object(hook.common, "log") as logged:
+            closes = hook._own_boundary(transcript, 0)
+        return [row["created_at"] for row in rows] == [None] and closes and logged.called
+
+
+def _quota_pass_recovery() -> bool:
+    from scripts.tick import quota_path
+
+    def snapshot(week: float, state: str, demand: int) -> dict[str, Any]:
+        return {
+            "numeric": {
+                "observations": [{"harness": "codex", "name": "probe", "state": state, "week_left": week}],
+                "demand": {"eng": demand},
+            },
+            "details": {},
+            "heads": None,
+            "reservations": [],
+        }
+
+    first = snapshot(43.00000000000001, "OPEN", 1)
+    rounded = snapshot(43.0, "OPEN", 1)
+    moved = snapshot(42.0, "OPEN", 2)
+    closed = snapshot(42.0, "CLOSED", 2)
+    return (
+        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
+        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
+        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
+        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
+    )
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "delivery-week-median": _delivery_week,
@@ -196,7 +245,9 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
+    "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
+    "quota-pass-recovery": _quota_pass_recovery,
 }
 
 

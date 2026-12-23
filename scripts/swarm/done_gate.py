@@ -70,6 +70,18 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     return ""
 
 
+def refuse(
+    task: dict[str, Any],
+    proven: dict[str, Any],
+    url: str | None,
+    commit: str,
+    pull_reader: Callable[[str], Any],
+    landed: Callable[[str], str | None],
+) -> str:
+    """Why `swarm done` must refuse: `off_dev` for a direct landing's commit, else `refusal` for its pull request."""
+    return off_dev(task, commit, landed) if commit else refusal(proven, url, pull_reader)
+
+
 def gated(task):
     return ledger_kinds.kind(task) in GATED or not str((task.get("proof") or {}).get("filed", "")).strip()
 
