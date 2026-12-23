@@ -5,8 +5,8 @@ import time
 from collections.abc import Iterator
 from dataclasses import asdict, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -36,7 +36,7 @@ from tests.inbox.records_backend import opened
 
 SLUG = launches.SLUG
 DAY_MS = 86_400_000
-IDLE = SimpleNamespace(live_names=lambda: set[str]())
+IDLE = Mock(live_names=Mock(return_value=set[str]()))
 
 
 @pytest.fixture(params=["redis", "records"])
