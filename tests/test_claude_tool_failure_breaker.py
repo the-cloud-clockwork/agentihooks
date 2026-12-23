@@ -30,6 +30,7 @@ def _failure(session_id: str, call: int) -> dict:
     }
 
 
+@pytest.fixture
 def file_breaker() -> Iterator[None]:
     """The breaker on a host with no Redis, its state in the test's own agentihooks home."""
     with patch.object(breaker, "get_redis", return_value=None):
