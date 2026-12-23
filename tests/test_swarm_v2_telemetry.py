@@ -418,7 +418,6 @@ def test_observability_of_an_untouched_swarm_reads_disabled(store):
 def test_the_status_report_carries_observability_latency_and_each_agents_timeline(store, monkeypatch):
     from scripts.swarm import status
 
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     controller = Controller(store, SLUG, [Transport()], lambda: True)
     assert controller.acquire()
     attempt = controller.admit(_agent(store))

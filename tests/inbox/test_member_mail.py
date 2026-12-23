@@ -352,7 +352,6 @@ class Live:
 def test_swarm_status_lists_a_member_agents_pending_mail(store, agent, mail, monkeypatch):
     from scripts.swarm import status
 
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     report = status.status_report(store, "sw", {"tasks": []}, Live(agent.name))
     [row] = [a for a in report["agents"] if a["name"] == agent.name]
     assert [m["text"] for m in row["inbox"]] == ["contract"]

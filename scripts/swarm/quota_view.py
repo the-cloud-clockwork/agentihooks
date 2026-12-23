@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from scripts import quota_freshness, quota_state
-from scripts.routing.slots import API
+from scripts.routing.slots import API, API_UNBOUNDED
 from scripts.swarm import capacity
 from scripts.swarm.health import harness_pin
 from scripts.swarm.health.findings import MINUTE_MS
@@ -109,3 +109,34 @@ def page(decision: dict) -> dict:
         for row in rows
     ]
     return {**decision, "lanes": list(capacity.LANES), "accounts": accounts}
+
+
+def _legacy_cap(cap: int | None) -> int | None:
+    """A free seat (no per account session cap) prints as unset, never as its huge sentinel number."""
+    return None if cap is None or cap >= API_UNBOUNDED else cap
+
+
+def _legacy_row(row: dict) -> dict:
+    """One capacity account row as the ledger quota panel's older shape, balance's account spelling included."""
+    return {
+        "account": row["name"].replace("-", "_"),
+        "agent": row["harness"],
+        "kind": row.get("kind", capacity.SUBSCRIPTION),
+        "state": row["state"],
+        "routing_left": routing_left(row),
+        "five_hour_left": row.get("five_left"),
+        "five_hour_resets_at": row.get("five_resets_at"),
+        "seven_day_left": row.get("week_left"),
+        "seven_day_resets_at": row.get("week_resets_at"),
+        "sessions": row["sessions"],
+        "cap": _legacy_cap(row.get("cap")),
+        "weight": row.get("weight"),
+    }
+
+
+def legacy_page(decision: dict) -> dict:
+    """The quota panel's account rows from the live capacity decision, with no workstation reading involved: every
+    account the decision holds, under balance's own account spelling."""
+    rows = decision["accounts"] if decision else []
+    observed = [row["observed_at"] for row in rows if row.get("observed_at") is not None]
+    return {"probed_at": max(observed, default=None), "rows": [_legacy_row(row) for row in rows]}

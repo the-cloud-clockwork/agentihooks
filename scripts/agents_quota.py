@@ -515,21 +515,28 @@ def _codex(now: float, force: bool = False) -> list[QuotaRow]:
 
 
 def _render_live(
-    rows: list[QuotaRow], sessions: dict[str, int], now: float, fable: bool = False, current: str = NO_CURRENT
+    rows: list[QuotaRow],
+    sessions: dict[str, int],
+    now: float,
+    fable: bool = False,
+    current: str = NO_CURRENT,
+    notes: bool = True,
 ) -> str:
     from hooks.context.account_sessions import codex_sessions_by_account
 
     live = {"claude": sessions, **({} if fable else {"codex": codex_sessions_by_account()})}
     table = render(rows, int(now), unlisted_sessions(rows, live), fable, current)
+    if not notes:
+        return table
     environ = router_environ(dict(os.environ))
-    notes = [] if fable else [*codex_router.identity_warnings(environ), codex_router.default_distinction(environ)]
-    return "\n".join([table, *(note for note in notes if note)])
+    found = [] if fable else [*codex_router.identity_warnings(environ), codex_router.default_distinction(environ)]
+    return "\n".join([table, *(note for note in found if note)])
 
 
 def tokenless_table(master: "MasterAccount | None", sessions: dict[str, int]) -> str:
     now = time.time()
     claude = [_interactive_row(master, sessions)] if master is not None and master.kind == INTERACTIVE else []
-    return _render_live(claude + _codex(now), sessions, now)
+    return _render_live(claude + _codex(now), sessions, now, notes=False)
 
 
 def current_table(
@@ -592,8 +599,7 @@ def balance_table(
     claude = with_master_routes(claude, _master_routes())
     gates = {harness: reservation.slot_gate(harness, os.environ) for harness in (("claude",) if fable else HARNESSES)}
     rows = with_slot_gate(claude + ([] if fable else _codex(now)), gates, now)
-    table = _render_live(rows, sessions, now, fable, current)
-    return "\n".join([table, *(f"{row.agent} {row.account}: {row.reserved}" for row in rows if row.reserved)])
+    return _render_live(rows, sessions, now, fable, current, notes=False)
 
 
 def current_observations(cached: list[tuple[float, ProbeResult]]) -> list[tuple[float, ProbeResult]]:

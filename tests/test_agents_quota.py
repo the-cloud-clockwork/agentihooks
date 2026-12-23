@@ -1303,8 +1303,26 @@ def test_the_balance_table_marks_each_slot_account_with_the_70_percent_line(
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
     monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
     lines = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0}).splitlines()
-    marked = [f"claude home: {gates['claude'].reason}", *([] if fable else [f"codex default: {gates['codex'].reason}"])]
-    assert lines[-len(marked) :] == marked
     rows = [["home", "(reserved)"], *([] if fable else [["default", "(reserved)"]])]
     assert [line.split()[2:4] for line in lines if "(reserved)" in line] == rows
     assert not any(line.startswith(("codex spare:", "claude spare:")) for line in lines)
+    assert not any(line.startswith(("claude home:", "codex default:")) for line in lines)
+
+
+@pytest.mark.feature("balance-table-notes")
+def test_balance_prints_the_account_table_only_without_note_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Operator order, 9 November: ``agentihooks balance`` shows only the account table, never the reserved
+    reason or the codex identity notes that used to trail it."""
+    from hooks.context import account_sessions
+    from scripts.routing import reservation
+
+    gates = _slot_gates()
+    home = ProbeResult("home", "allowed", "NORMAL", 30.0, QuotaWindow(10.0, 10**10), QuotaWindow(40.0, 10**10))
+    monkeypatch.setattr(agents_quota, "_codex", lambda now, force=False: [])
+    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
+    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
+    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
+    lines = agents_quota.balance_table([home], {}, 20_000.0, observed={"home": 20_000.0}).splitlines()
+    assert len(lines) == 3
+    assert "(reserved)" in lines[2]

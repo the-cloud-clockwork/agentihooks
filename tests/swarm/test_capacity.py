@@ -380,7 +380,6 @@ def test_effective_caps_are_exposed_in_status(monkeypatch):
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     decision = {"effective": {"eng": 0, "ci": 0, "plan": 0}, "reason": "accounts are closed", "accounts": []}
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps(decision))
-    monkeypatch.setattr(status, "page_quota", lambda: {})
     assert status.status_report(store, "sw", {"tasks": []})["quota_capacity"] == {
         **decision,
         "lanes": ["eng", "ci", "plan", "review"],
