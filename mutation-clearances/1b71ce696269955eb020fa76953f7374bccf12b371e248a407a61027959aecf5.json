@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x__comparison:f278558820c3de88ab8bf4e83ae19cc8b7b93c6e32531d24832ca4cd959da5ed": {
+    "reader": "master, 23 December 2026",
+    "reason": "dependency_branches._comparison, quote safe '' to 'XXXX': quote never escapes letters, so the letter X in safe changes no output. I compared both over the first 591 characters and the results are the same."
+  }
+}
