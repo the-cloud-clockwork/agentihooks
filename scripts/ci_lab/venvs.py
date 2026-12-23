@@ -1,6 +1,6 @@
 """Venv selection for the lab worker: the baked image venv when its lockfile matches, else one venv per lockfile,
 built by uv from the head's tracked test requirements lock inside the lab sandbox with only its whitelisted
-environment."""
+environment. A test unit attempt runs on its own writable view of the venv, made of links to its entries."""
 
 import fcntl
 import os
@@ -13,11 +13,12 @@ from pathlib import Path
 from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
-__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "Build", "venv_for"]
+__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "venv_for", "view"]
 
 BAKED = Path("/opt/agentihooks-venv")
 MARKER = "lockfile.sha256"
 BUILDS = "builds"
+VIEWED = ("bin", "lib/python*/site-packages")
 
 
 @dataclass(frozen=True)
@@ -75,3 +76,24 @@ def venv_for(lockfile_digest: str, tree: Path, root: Path, build: Build, baked: 
             _sync(tree, venv, root, build)
             (venv / MARKER).write_text(f"{lockfile_digest}\n")
     return venv, built
+
+
+def _mirror(source: Path, target: Path, kept: frozenset[Path]) -> None:
+    """Make target a real folder holding a link to each entry of source that keeps a link's own text, mirroring again
+    each real folder in kept or on the way to one."""
+    target.mkdir()
+    for entry in source.iterdir():
+        if not entry.is_symlink() and any(entry == path or entry in path.parents for path in kept):
+            _mirror(entry, target / entry.name, kept)
+        else:
+            (target / entry.name).symlink_to(entry.readlink() if entry.is_symlink() else entry)
+
+
+def view(venv: Path, folder: Path) -> Path:
+    """Return a writable view of venv at folder/venv: real folders only on the way to bin and every site packages
+    folder, every other entry a link, so the view's python runs with the view as its prefix and a new file written
+    directly into its bin or site packages folder never reaches venv."""
+    kept = frozenset(path for name in VIEWED for path in venv.glob(name) if path.is_dir() and not path.is_symlink())
+    target = folder / "venv"
+    _mirror(venv, target, kept)
+    return target
