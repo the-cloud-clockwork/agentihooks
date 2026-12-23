@@ -104,8 +104,12 @@ def test_the_lab_plants_proof_writes_only_through_its_minted_token_and_holds_no_
 @pytest.mark.feature("lab-plants-proof-job")
 def test_the_lab_plants_proof_installs_every_distribution_the_grade_command_imports(tmp_path: Path) -> None:
     alone = tmp_path / "proofs.yml"
-    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": _lab_plants()}}))
+    job = _lab_plants()
+    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": job}}))
     assert missing_installs(alone, _ROOT, LOCAL) == {}
+    job["steps"] = [step for step in job["steps"] if "pip install" not in step.get("run", "")]
+    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": job}}))
+    assert set(missing_installs(alone, _ROOT, LOCAL)) == {"jsonschema", "orjson", "yaml"}
 
 
 @pytest.mark.feature("every-proof-choice-runs-a-job")

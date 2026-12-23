@@ -81,12 +81,14 @@ def _targets(node: ast.Import | ast.ImportFrom, module: str, package: bool) -> l
 
 
 def third_party_imports(root: Path, entry: str, local: frozenset[str]) -> dict[str, str]:
-    """Map each third party top level module that importing entry runs to a local module importing it."""
-    if _source(root, entry)[0] is None:
+    """Map each third party top level module that running entry with python -m imports to a local module importing it;
+    a package runs its __main__ module."""
+    started = f"{entry}.__main__" if _source(root, entry)[1] else entry
+    if _source(root, started)[0] is None:
         raise LookupError(f"{entry} has no source under {root}")
     seen: set[str] = set()
     found: dict[str, str] = {}
-    pending = [entry]
+    pending = [started]
     while pending:
         name = pending.pop()
         if name in seen:
