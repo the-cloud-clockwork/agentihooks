@@ -134,13 +134,13 @@ def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecor
     task = MASTER if front else master.task
     text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
     text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
+    chosen = target(store, config, master, now_ms) if front else ""
     built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
     store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
     transfers.record(store, slug, master, LOST, text, now_ms)
     generation = store.seats.occupy(master.seat, master.name, now_ms)
     _fence(slug, store, master, generation, now_ms)
     if front:
-        chosen = target(store, config, master, now_ms)
         to = chosen if isinstance(chosen, str) else ""
         found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
         login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
@@ -177,10 +177,10 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
     if isinstance(hives, placement.Wait):
         return ""
     others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)
-    login = master.route_kind in placement.LOGIN_ROUTES
-    if login:
+    front = masters.is_lead(config.slug, master)
+    if front and master.route_kind in placement.LOGIN_ROUTES:
         others = [hive for hive in others if placement.hosts_login(hive)]
-    placed = placement.place_master(master.harness, "", config.repo, others, now_ms, login)
+    placed = placement.place_master(master.harness, "", config.repo, others, now_ms, front)
     return placed.hive if isinstance(placed, placement.MasterPlacement) else ""
 
 
