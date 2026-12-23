@@ -7,7 +7,6 @@ import pytest
 
 from scripts.lifecycle.html_spec import validate
 
-pytestmark = pytest.mark.feature("durable-html-pages")
 P = "Panel 1"
 TABLE = "Panel 1: table needs columns and rows arrays"
 COLUMNS = "Panel 1: columns need text key and label"
@@ -63,6 +62,7 @@ def candle(**changes: Any) -> dict[str, Any]:
         {"type": "stat", "title": "S", "value": 0.5},
     ],
 )
+@pytest.mark.feature("durable-html-pages")
 def test_valid_data_is_returned_unchanged(panel: dict[str, Any]) -> None:
     spec = page(panel, notes=["n"], sources=[{"label": "l", "url": "https://a.b"}])
     assert validate(spec) is spec
@@ -132,6 +132,7 @@ def test_valid_data_is_returned_unchanged(panel: dict[str, Any]) -> None:
         (candle(h=2.5), CANDLE),
     ],
 )
+@pytest.mark.feature("durable-html-pages")
 def test_a_wrong_panel_is_refused_with_its_reason(panel: Any, message: str) -> None:
     with pytest.raises(ValueError) as refused:
         validate(page(panel))
@@ -159,12 +160,14 @@ def test_a_wrong_panel_is_refused_with_its_reason(panel: Any, message: str) -> N
         (page({"type": "stat", "title": "S", "value": 1}, sources=[{"label": "l", "url": "http://a.b"}]), SOURCE),
     ],
 )
+@pytest.mark.feature("durable-html-pages")
 def test_a_wrong_page_is_refused_with_its_reason(spec: Any, message: str) -> None:
     with pytest.raises(ValueError) as refused:
         validate(spec)
     assert str(refused.value) == message
 
 
+@pytest.mark.feature("durable-html-pages")
 def test_notes_and_sources_may_be_left_out() -> None:
     spec = page({"type": "stat", "title": "S", "value": 1})
     assert validate(spec) is spec
