@@ -278,7 +278,7 @@ def build_operator(slug, repo, name, role, profile):
     return "\n".join([*lines, *steps])
 
 
-def operator_work_steps(led, leave):
+def operator_work_steps(led: str, leave: str) -> list[str]:
     return [
         "Work with the operator on what he asks in this pane. Make any code change in your own worktree (wt.sh new, "
         "the worktree skill). In agentihooks and agentihooks-bundle push it straight to dev once the prepush check "
@@ -702,7 +702,7 @@ def reuse_issue_step(me, task):
     return issue_step(me, "the seams")
 
 
-def stacked_steps(me, led, name, task):
+def stacked_steps(me: str, led: str, name: str, task: dict[str, Any]) -> list[str]:
     deps = task["stack_base"]
     return [
         "Your task depends on work still open. Build on top of it, push and park; the next engineer finishes it "

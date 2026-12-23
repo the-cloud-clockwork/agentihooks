@@ -1,0 +1,21 @@
+{
+  "id": "html-notes-journal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-html-notes-mutation",
+  "behaviour": "Recording a saved HTML page journals one deduplicated learning entry to the repository's dated file and the seat's quoted file, and reports it to the swarm only when a slug and seat are both known, raising if the swarm refuses it.",
+  "seam": "scripts.lifecycle.html_notes.record, current_seat, seat_learnings",
+  "tests": [
+    "tests/lifecycle/test_html_notes.py::test_current_seat_skips_the_subprocess_call_outside_a_swarm",
+    "tests/lifecycle/test_html_notes.py::test_current_seat_asks_agentihooks_inside_a_swarm",
+    "tests/lifecycle/test_html_notes.py::test_current_seat_raises_when_the_seat_lookup_fails",
+    "tests/lifecycle/test_html_notes.py::test_seat_learnings_falls_back_to_standalone_and_quotes_the_seat",
+    "tests/lifecycle/test_html_notes.py::test_record_writes_the_dated_repository_journal_and_seat_journal",
+    "tests/lifecycle/test_html_notes.py::test_record_caps_the_summary_at_twenty_words_and_folds_quotes",
+    "tests/lifecycle/test_html_notes.py::test_record_is_idempotent_for_the_same_address",
+    "tests/lifecycle/test_html_notes.py::test_record_appends_a_second_entry_for_a_different_address",
+    "tests/lifecycle/test_html_notes.py::test_record_skips_the_swarm_note_outside_a_swarm",
+    "tests/lifecycle/test_html_notes.py::test_record_skips_the_swarm_note_without_a_seat",
+    "tests/lifecycle/test_html_notes.py::test_record_sends_the_swarm_a_learned_note",
+    "tests/lifecycle/test_html_notes.py::test_record_raises_when_the_swarm_refuses_the_learned_note"
+  ]
+}

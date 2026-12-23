@@ -5,6 +5,7 @@
   "behaviour": "A verified Fable refusal preserves its account window, reports once and prevents another request until the model changes or its reset passes. Login slots expose Fable availability and reading age.",
   "seam": "Claude refusal transcript and slot listing",
   "tests": [
+    "tests/test_fable_runtime.py::test_a_long_transcript_and_an_unset_model_marker_warn_about_nothing_and_a_broken_line_does",
     "tests/test_fable_runtime.py::test_refusal_is_cached_reported_once_and_blocks_repeated_requests",
     "tests/test_fable_runtime.py::test_a_changed_model_or_elapsed_reset_allows_work",
     "tests/test_fable_runtime.py::test_standalone_model_switch_releases_the_refusal_without_swarm_reports",
