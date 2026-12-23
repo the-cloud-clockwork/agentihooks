@@ -2015,9 +2015,10 @@ class Scheduler:
         already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade holds no id
         of is forgotten by the poster first, so a grade started again under the run name of a grade the scheduler
         forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a head pushed
-        to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before the relay pushes it. A post the App token or the network refuses holds every post of the
-        repository for POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is
-        recorded and its check run waits for the first pass after the hold."""
+        to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before
+        the relay pushes it. A post the App token or the network refuses holds every post of the repository for
+        POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
+        check run waits for the first pass after the hold."""
         moved = _moved(state)
         if not moved:
             return []
