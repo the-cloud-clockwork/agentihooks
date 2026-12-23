@@ -27,7 +27,7 @@ RECHECK_MS = 24 * 60 * 60_000
 SEEN_TTL_S = 2 * 24 * 3600
 REOPENED = (
     "Reopened by the swarm: its pull request {url} is {state}, not merged. "
-    "A code task is done only with its merged pull request or its commit on dev."
+    "A code task that records a pull request stays done only once that pull request merges."
 )
 
 
