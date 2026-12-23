@@ -1,18 +1,20 @@
 """The quick tick: the round, run by the hourly safety nudge, that nudges idle engineers, tells seats of room lines,
 relaunches pending seats and starts again an engineer whose agent exited or is signed out; it never types into a bare
-shell."""
+shell. Its checks run every five minutes from the same cron job, for the master alone: time limits and task completion."""
 
 import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from scripts import herdr_host
-from scripts.quick import paths, recipe, registry, room, seeds
+from scripts.quick import completion, paths, recipe, registry, room, seeds
 from scripts.quick.layout import MASTER
+from scripts.swarm import limits
 from scripts.swarm.pane import INPUT_RULE
 
 NUDGE = "Quick swarm nudge: continue the next open stage of your plan, or tell the master what blocks you."
@@ -221,4 +223,23 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
     rows: list[Row] = []
     for folder in paths.folders(environ):
         rows += [{"folder": str(folder), **row} for row in round_for(folder, live, relaunch, now, force)]
+    return rows
+
+
+def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | None = None) -> list[Row]:
+    """The step between the hourly rounds, for the master of every live quick swarm on this host: its time limits at
+    half the time and at the deadline, the task completion round when one is due, and the word that room lines wait."""
+    live = herdr or LiveHerdr(dict(environ))
+    at = time.time() if now is None else now
+    rows: list[Row] = []
+    for folder in paths.folders(environ):
+        swarm = registry.load(folder)
+        master = swarm.seat(MASTER) if swarm else None
+        if swarm is None or master is None:
+            continue
+        for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
+            room.post(folder, "time-limits", MASTER, text, int(at))
+        check = completion.start(folder, swarm.directory, environ, at)
+        outcome = tell(folder, master, live) if master.state == registry.READY else master.state
+        rows.append({"folder": str(folder), "seat": MASTER, "check": check, "outcome": outcome})
     return rows

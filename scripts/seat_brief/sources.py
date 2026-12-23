@@ -4,6 +4,7 @@ import re
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -11,6 +12,7 @@ from scripts.gates.base import Who
 from scripts.handoff import check, transfers
 from scripts.inbox import note_age, warrant
 from scripts.quick import member, paths
+from scripts.quick.layout import MASTER
 from scripts.swarm import naming, priming_trace
 from scripts.swarm import store as swarm_store
 
@@ -39,7 +41,7 @@ class Reads:
 
 @dataclass(frozen=True)
 class Brief:
-    """One seat's continuity and atomic learned notes."""
+    """One seat's continuity and atomic learned notes, with the open time limits of a quick master."""
 
     seat: str
     handoff: str
@@ -47,6 +49,7 @@ class Brief:
     recap: str
     learned: Learned
     reads: Reads
+    limits: str = ""
 
 
 class SeatSource(Protocol):
@@ -158,8 +161,11 @@ class QuickSeat:
     found: member.Member
 
     def brief(self) -> Brief:
+        from scripts.swarm import limits
+
         folder, seat = self.found.folder, self.found.seat.seat
         handoff = read_file(paths.handoff(folder, seat))
+        held = limits.status(str(folder), datetime.now(UTC)) if seat == MASTER else ""
         return Brief(
             seat=f"{seat} of quick swarm {self.found.swarm.quick_id}",
             handoff=handoff,
@@ -169,6 +175,7 @@ class QuickSeat:
             reads=Reads(
                 f"cat {shlex.quote(str(paths.culture(folder)))}", f"cat {shlex.quote(str(paths.handoff(folder, seat)))}"
             ),
+            limits=f"\n{held}" if held else "",
         )
 
 

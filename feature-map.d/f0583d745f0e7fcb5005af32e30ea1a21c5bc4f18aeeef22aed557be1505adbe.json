@@ -1,0 +1,20 @@
+{
+  "id": "quick-completion-check",
+  "origin": "inventory",
+  "behaviour": "Every 30 minutes a session other than the master looks whether the tasks in a quick swarm's completion/list.md are really finished. The five minute checks of the quick tick start the round as a process of its own; it runs the task-completion-reviewer text headless on the master's harness with shell writes refused, and code compares its answer with the last report. Every unfinished task reaches the master as one room message with what is missing; one that has not moved by the next round, with nobody on it, is held as a passed time limit until somebody is on it, it moves, it is finished or it leaves the list. An empty list is told once and only logged as no task pending, a failed reviewer changes no hold and is told once, two rounds never run on one folder, and list, report, log and holds stay in the quick folder through a handoff. It asks no Redis, scheduler or ledger.",
+  "seam": "scripts.quick.tick.checks, scripts.quick.completion.review, scripts.quick.reviewer.judge, agentihooks quick review, scripts.swarm.safety_nudge.install",
+  "tests": [
+    "tests/quick/test_completion.py::test_the_round_names_only_the_half_done_task_and_holds_it_one_round_later",
+    "tests/quick/test_completion.py::test_a_hold_ends_when_the_task_moves_has_somebody_on_it_or_leaves_the_list",
+    "tests/quick/test_completion.py::test_a_task_an_expert_was_started_on_is_held_again_when_it_still_does_not_move",
+    "tests/quick/test_completion.py::test_a_task_the_reviewer_could_not_look_at_is_told_once_and_keeps_its_hold",
+    "tests/quick/test_completion.py::test_an_empty_list_is_told_once_costs_no_reviewer_and_still_logs_each_round",
+    "tests/quick/test_completion.py::test_a_round_with_every_task_finished_sends_nothing",
+    "tests/quick/test_completion.py::test_a_reviewer_that_fails_changes_no_hold_and_is_told_once_until_it_works_again",
+    "tests/quick/test_completion.py::test_two_rounds_never_run_on_one_folder_and_a_stopped_swarm_gets_none",
+    "tests/quick/test_completion.py::test_the_checks_start_a_round_every_thirty_minutes_through_a_handoff_and_tell_the_idle_master",
+    "tests/quick/test_completion.py::test_the_commands_run_the_checks_and_one_round_and_tell_the_master",
+    "tests/quick/test_completion.py::test_the_reviewer_is_a_read_only_session_of_its_own_on_the_harness_of_the_master",
+    "tests/quick/test_completion.py::test_a_reviewer_that_ran_out_of_time_failed_or_answered_nonsense_gives_no_verdict"
+  ]
+}

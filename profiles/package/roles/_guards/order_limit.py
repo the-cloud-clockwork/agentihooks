@@ -1,8 +1,10 @@
-"""Refuses a swarm master's start of a builder while a time limit the operator typed has passed, is not closed and has
-no expert started on it. A call that starts an expert passes and opens the other builders again. Every other session
-passes, and a clock that cannot be read lets the call through and says so in the session's context."""
+"""Refuses a master's start of a builder, in a ledger or a quick swarm, while a time limit the operator typed has
+passed, is not closed and has no expert started on it. A call that starts an expert passes and opens the other builders
+again. Every other session passes, and a clock that cannot be read lets the call through and says so in the session's
+context."""
 
 import json
+import os
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -23,6 +25,7 @@ READERS = frozenset(
 SUB_AGENTS = frozenset({"agent", "task"})
 LAUNCH = "init-agent"
 HANDOFF = "--handoff"
+QUICK_SIGNS = ("HERDR_PANE_ID", "AGENTIHOOKS_QUICK_DIR")
 BROKEN = "order limit guard: the operator's time limits could not be read ({error}); this call passes unchecked."
 
 
@@ -51,19 +54,45 @@ def starts_builder(payload: dict[str, Any]) -> bool:
     return LAUNCH in found and not any(word.startswith(HANDOFF) for word in found)
 
 
+def ledger_slug(session: str) -> str:
+    """The swarm this session is the ledger master of, empty for every other session."""
+    from hooks.context import master_coding
+
+    if not master_coding.is_master(session):
+        return ""
+    from hooks.context import master_checkpoints
+
+    return master_checkpoints.slug_for(session)
+
+
+def quick_folder() -> str:
+    """The folder of the quick swarm this session is the master of; a session outside herdr is none and loads nothing."""
+    if not any(os.environ.get(name) for name in QUICK_SIGNS):
+        return ""
+    from scripts.quick import member
+
+    return member.master_folder(os.environ)
+
+
 def deny_reason(payload: dict[str, Any]) -> str:
-    """The refusal with the operator's words and how late the limit is, empty for every call that passes."""
-    from hooks.context import master_checkpoints, master_coding
+    """The refusal with the operator's words and how late the limit is, empty for every call that passes. A quick
+    master's message to a seat that names the id of a late limit counts as somebody put on it. It runs in every
+    session, so a call that starts nobody and a session that is no master end before the limits are loaded."""
+    found = command_words(payload)
+    expert, assigns = starts_expert(payload), {"quick", "send"} <= set(found)
+    if not (expert or assigns or starts_builder(payload)):
+        return ""
+    slug = "" if assigns else ledger_slug(str(payload.get("session_id") or ""))
+    folder = quick_folder()
+    if not (slug or folder):
+        return ""
     from scripts.swarm import limits
 
-    session = str(payload.get("session_id") or "")
-    slug = master_checkpoints.slug_for(session) if master_coding.is_master(session) else ""
-    if not slug:
-        return ""
     now = datetime.now(UTC)
-    if starts_expert(payload):
-        return limits.refusal(slug, now, expert=True)
-    return limits.refusal(slug, now) if starts_builder(payload) else ""
+    if assigns:
+        limits.assign(folder, " ".join(found), now)
+        return ""
+    return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in (slug, folder) if key)))
 
 
 def main() -> int:

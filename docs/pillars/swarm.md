@@ -96,6 +96,19 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   never types into a pane at a bare shell, where herdr
   can still report the exited agent idle and the shell would run the text as a command, nor into a busy pane or
   one holding typed text. It never nudges the master and retries a prompt herdr did not take on the next round.
+- A second line of the same cron job runs `agentihooks quick tick --checks` every five minutes, for the master alone.
+  It tells an idle master of waiting room lines, tells it of a typed time limit at half the time and at the deadline,
+  and starts a task completion round when the last one began 30 minutes ago. A quick swarm started before this line
+  existed gets it with `agentihooks safety-nudge install`.
+- A task completion round (`agentihooks quick review`) is a process of its own. It gives the lines of the quick folder's
+  `completion/list.md` and the last report to a headless session on the master's harness, with the text of the
+  `task-completion-reviewer` agent: Claude with the shell write guard of the `reviewer` role, Codex in a sandbox that
+  writes only its run folder. Every task that is not done or half done goes to the master as one room message with
+  what is missing. One that has not moved by the next round, with nobody on it, is held as a passed time limit: the
+  master starts no builder until an expert is started or a `quick send` names the held id. The hold ends when somebody
+  is on the task, it moves, it is finished or it leaves the list. An empty list is told once and starts no session.
+- A time limit the operator types to the master is kept in the quick folder and works as
+  [for a ledger master](../reference/cli-commands.md), without Redis. A successor reads the open ones in its brief.
 - A relaunched seat's agent records its herdr pane and session id in the seat at its first hook, while the seat
   reads launching, so it stays a member without its seat variables. A relaunch whose agent never records itself
   leaves the seat pending and fails loudly. `agentihooks quick relaunch <seat> --folder <folder> --adopt`, run

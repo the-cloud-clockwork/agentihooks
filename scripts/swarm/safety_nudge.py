@@ -26,6 +26,7 @@ REGISTRY = "master-registry.json"
 LOG = "safety-nudge.log"
 MARKER = "# agentihooks-safety-nudge"
 SCHEDULE = "0 * * * *"
+CHECKS = "*/5 * * * *"
 CRON = "crontab"
 PROC = Path("/proc")
 BASE_PATH = ("/usr/local/bin", "/usr/bin", "/bin")
@@ -200,14 +201,14 @@ def run_round(
     return results + quick
 
 
-def command(environ: Mapping[str, str]) -> str:
-    """The cron line: PATH reaches agentihooks and herdr, and the round's output goes to the log."""
+def command(environ: Mapping[str, str], schedule: str = SCHEDULE, action: str = "safety-nudge round") -> str:
+    """One cron line of this job: PATH reaches agentihooks and herdr, and the round's output goes to the log."""
     exe = shutil.which("agentihooks", path=environ.get("PATH")) or "agentihooks"
     found = [shutil.which(tool, path=environ.get("PATH")) for tool in ("agentihooks", "herdr")]
     dirs = dict.fromkeys([*(str(Path(tool).parent) for tool in found if tool), *BASE_PATH])
     socket = environ.get("HERDR_SOCKET_PATH")
     prefix = f"HERDR_SOCKET_PATH={socket} " if socket else ""
-    return f"{SCHEDULE} PATH={':'.join(dirs)} {prefix}{exe} safety-nudge round >/dev/null 2>&1 {MARKER}"
+    return f"{schedule} PATH={':'.join(dirs)} {prefix}{exe} {action} >/dev/null 2>&1 {MARKER}"
 
 
 def table(runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run) -> list[str]:
@@ -219,9 +220,13 @@ def table(runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.r
 def install(
     environ: Mapping[str, str], runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> str:
-    """Register the hourly round in the user's cron table, replacing an earlier entry of this job."""
+    """Register the hourly round and the quick swarm checks every five minutes in the user's cron table, replacing
+    earlier entries of this job; the hourly line."""
     line = command(environ)
-    lines = [kept for kept in table(runner) if MARKER not in kept] + [line]
+    lines = [kept for kept in table(runner) if MARKER not in kept] + [
+        line,
+        command(environ, CHECKS, "quick tick --checks"),
+    ]
     done = runner([CRON, "-"], input="\n".join(lines) + "\n", capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError(f"{CRON} refused the entry: {done.stderr.strip()}")
