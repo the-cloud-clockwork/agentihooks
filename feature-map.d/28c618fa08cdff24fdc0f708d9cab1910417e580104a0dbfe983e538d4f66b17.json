@@ -17,6 +17,8 @@
     "tests/lifecycle/test_html_renderer.py::test_a_page_applies_its_palette_and_loads_only_the_pinned_scripts_it_needs",
     "tests/lifecycle/test_html_renderer.py::test_skill_reference_uses_the_permanent_service_contract",
     "tests/lifecycle/test_html_renderer.py::test_table_rendering_preserves_escaping_and_grid",
-    "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal"
+    "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal",
+    "tests/lifecycle/test_html_renderer.py::test_one_page_renders_all_ten_primitives_together",
+    "tests/lifecycle/test_html_renderer.py::test_a_javascript_source_address_is_refused"
   ]
 }
