@@ -16,12 +16,12 @@ from tests.drills.test_work_ledger import seed
 
 
 @pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("live", ["records"], indirect=True)
 def test_live_capture_reads_nats_records_without_redis(
     live: tuple[NatsBus, Any, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bus, client, url = live
-    if not isinstance(client, StoreClient):
-        pytest.skip("real records case")
+    assert isinstance(client, StoreClient)
     seed(bus, client)
     client.hset(f"{store.PREFIX}:drill:agents", "engineer-one", "{}")
     client.hset(
