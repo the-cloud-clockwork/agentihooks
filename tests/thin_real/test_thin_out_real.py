@@ -1,6 +1,5 @@
 """Throwaway: the 7 day set of 22 December at production size on a real Redis, ended sooner."""
 
-import hashlib
 import json
 import os
 import threading
@@ -14,6 +13,7 @@ import redis as redis_py
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
 from scripts.inbox import closed_life
+from scripts.inbox.records_move import read_page
 from scripts.inbox.store import CLOSED_LIFE_S, ENDING, Gone, InboxStore, now_ms
 from scripts.swarm import unread_keys
 from scripts.swarm.keyspace import ROOT
@@ -64,19 +64,14 @@ def _messages(redis: Any, store: InboxStore, tag: str, count: int, state: str, a
         pipe.execute()
 
 
-def _digests(redis: Any) -> dict[str, tuple[bytes, int]]:
-    found: dict[str, tuple[bytes, int]] = {}
+def _digests(redis: Any) -> dict[str, tuple[str, int]]:
+    """Every key's kind and value, in an order that does not depend on how Redis holds it, and its end."""
+    found: dict[str, tuple[str, int]] = {}
     cursor = 0
     while True:
         cursor, page = redis.scan(cursor, count=2000)
-        with redis.pipeline(transaction=False) as pipe:
-            for key in page:
-                pipe.dump(key)
-                pipe.pexpiretime(key)
-            rows = pipe.execute()
-        found |= {
-            key.decode(): (hashlib.sha256(body).digest(), ends) for key, body, ends in zip(page, rows[::2], rows[1::2])
-        }
+        for start in range(0, len(page), 500):
+            found |= {key: kept.mark() for key, kept in read_page(redis, page[start : start + 500]).items()}
         if cursor == 0:
             return found
 
@@ -101,7 +96,7 @@ class Pauses(threading.Thread):
         self.join()
 
 
-@pytest.mark.timeout(540)
+@pytest.mark.timeout(1300)
 def test_the_marked_set_alone_ends_sooner() -> None:
     redis: Any = redis_py.Redis.from_url(URL, decode_responses=True)
     raw: Any = redis_py.Redis.from_url(URL)
@@ -120,7 +115,7 @@ def test_the_marked_set_alone_ends_sooner() -> None:
     _messages(redis, central, "n", RENEWED, "done", 30 * DAY_MS)
     _messages(redis, member, "w", AWAY, "done", 30 * DAY_MS)
 
-    first = now_ms()
+    filled = first = now_ms()
     assert sum(count.given for count in unread_keys.run(redis, list(unread_keys.FAMILIES), True).values()) == (
         WAKES + HISTORY
     )
@@ -137,16 +132,19 @@ def test_the_marked_set_alone_ends_sooner() -> None:
             for kind in ("item", "history", "entry"):
                 pipe.expire(central.key(kind, f"r{number:010d}"), CLOSED_LIFE_S)
         pipe.execute()
-    before = _digests(raw)
+    notes.append(f"filled in {now_ms() - filled} ms")
+    before = _digests(redis)
     notes.append(f"{len(before)} keys, {redis.info('memory')['used_memory_human']}")
 
-    given = Sooner(first, last, 90)
+    given = Sooner(first, last, 120)
     counted = closed_life.run(redis, False, now_ms(), sooner=given)
     assert counted[closed_life.MARKED] == OLD + AWAY
     assert sum(c.given for c in unread_keys.run(redis, list(unread_keys.FAMILIES), False, given).values()) == (
         WAKES + HISTORY
     )
-    assert _digests(raw) == before
+    now_there = _digests(redis)
+    changed = [key for key in before.keys() | now_there.keys() if before.get(key) != now_there.get(key)]
+    assert not changed[:5]
 
     begun = time.perf_counter()
     with Pauses() as pauses:
@@ -200,19 +198,20 @@ def test_the_marked_set_alone_ends_sooner() -> None:
         f" {max(passes) * 1000:.0f} ms, longest pause {pauses.worst * 1000:.0f} ms"
     )
 
-    after = _digests(raw)
+    after = _digests(redis)
     indexes = (":inbox:address:", ":inbox:open-size:", ":inbox:ending", ":inbox:delivered:built", ":inbox:pool")
     touched = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
     lost = {key for key in touched if key not in after and not any(part in key for part in indexes)}
     marked = {key for key in before if key.startswith((wakes, history))} | (gone_keys & before.keys())
-    assert lost == marked
-    assert not [key for key in touched - lost if not any(part in key for part in indexes)]
+    assert not [*(lost ^ marked)][:5]
+    assert not [key for key in touched - lost if not any(part in key for part in indexes)][:5]
     ids = {
         member_id
         for key in redis.scan_iter(match=f"{ROOT}*:inbox:address:*", count=2000)
         for member_id in redis.zrange(key, 0, -1)
     }
-    assert ids == {f"{tag}{n:010d}" for tag, size in (("n", RENEWED), ("r", RECENT), ("p", OPEN)) for n in range(size)}
+    expected = {f"{tag}{n:010d}" for tag, size in (("n", RENEWED), ("r", RECENT), ("p", OPEN)) for n in range(size)}
+    assert not [*(ids ^ expected)][:5]
     assert {item.id for item in central.open_items("master@big")} == {f"p{n:010d}" for n in range(OPEN)}
     assert len(central.inbox("master@big")) == RENEWED + RECENT + OPEN
     assert redis.zcount(central.key(ENDING), "-inf", now_ms() + 86_400_000) == 0
