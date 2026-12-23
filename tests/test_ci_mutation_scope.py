@@ -541,6 +541,34 @@ def test_a_branch_that_merged_dev_and_edited_a_test_grades_only_its_own_lines_fr
     assert discover_changes(tmp_path, bases, "HEAD") == {"hooks/own.py": {1, 2}}
 
 
+@pytest.mark.feature("gate-grades-since-the-last-promotion")
+@pytest.mark.parametrize("dev_moved", [False, True])
+def test_a_head_on_dev_grades_every_line_since_the_given_base(tmp_path: Path, dev_moved: bool) -> None:
+    from scripts.ci_mutation.scope import discover_changes, own_bases
+
+    git, commit = _repo(tmp_path)
+    released = commit("dev.py", "a = 1\n")
+    git("checkout", "-q", "-b", "pushed")
+    commit("one.py", "def f():\n    return 1\n")
+    git("update-ref", "refs/remotes/origin/pushed", "HEAD")
+    git("checkout", "-q", "dev")
+    git("merge", "-q", "--ff-only", "pushed")
+    head = commit("two.py", "def g():\n    return 2\n")
+    if dev_moved:
+        commit("three.py", "def h():\n    return 3\n")
+    git("update-ref", "refs/remotes/origin/dev", "HEAD")
+    asked: list[str] = []
+
+    def graded(sha: str) -> bool:
+        asked.append(sha)
+        return True
+
+    bases = own_bases(tmp_path, released, head, graded)
+    assert bases == [released]
+    assert asked == []
+    assert discover_changes(tmp_path, bases, head) == {"hooks/one.py": {1, 2}, "hooks/two.py": {1, 2}}
+
+
 def test_resolved_bases_are_graded_without_looking_up_branches_again(tmp_path):
     from scripts.ci_mutation.scope import discover_changes
 

@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -32,7 +32,9 @@ def changed_lines(diff: str) -> set[int]:
     return lines
 
 
-def own_bases(root: Path, base: str, head: str, graded=lambda sha: False) -> list[str]:
+def own_bases(root: Path, base: str, head: str, graded: Callable[[str], bool] = lambda sha: False) -> list[str]:
+    """Return the bases whose changes the head owns; a head already on dev owns everything since the given one."""
+
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=root).decode().strip()
 
@@ -40,7 +42,10 @@ def own_bases(root: Path, base: str, head: str, graded=lambda sha: False) -> lis
     given = git("merge-base", base, head)
     bases = {given}
     if git("for-each-ref", INTEGRATION):
-        bases.add(git("merge-base", INTEGRATION, head))
+        shared = git("merge-base", INTEGRATION, head)
+        if shared == tip:
+            return [given]
+        bases.add(shared)
     unmerged = [f"--no-merged={own}" for own in bases]
     pushed = git("for-each-ref", "--merged", head, *unmerged, "--format=%(objectname)", "refs/remotes/origin").split()
     bases.update(sha for sha in set(pushed) - {tip} if graded(sha))
