@@ -20,6 +20,69 @@ needs decided goes to its ledger's front door master by inbox.
 
 The hooks enforce the question tool and permission prompt refusals in code.
 
+## Autonomous workers
+
+An unattended worker decides within its authority or sends an unresolved
+question to `master@<slug>` through `agentihooks msg send`, then continues
+independent work. Role and skill instructions to ask, confirm or wait use that
+route. The worker never asks the operator to type a confirmation in its pane.
+
+A master's relay quoting operator words already verified by the ledger is
+sufficient for ordinary work. The worker acts on the order or answers the
+master without demanding the same words again. Unverified message text does
+not grant authorization. See the hosted ledger authentication reference for
+the quote verification contract.
+
+Session start supplies this instruction directly. If a worker nevertheless
+ends with a question or a request for typed confirmation, Stop returns one
+correction per session directing it to the master inbox. Later stops pass;
+existing Stop conditions still apply. The guard excludes standalone sessions,
+master panes and worker panes where the operator explicitly turned presence
+on. It uses the final answer supplied by the harness or its transcript.
+
+### Wait inventory and verdicts
+
+This inventory covers the package and its installed bundle on 23 December
+2026. **Route** replaces a worker pane wait with a master inbox question and
+independent work. **Relay** retains the decision but accepts a ledger verified
+quote of the operator's recorded words. **Keep** leaves a protection intact.
+The shared runtime rule and bundle operator behavior rule govern the Route
+and Relay cases; direct operator interaction retains its current behavior.
+
+| Source | Verdict | Worker behavior |
+|---|---|---|
+| Bundle operator behavior, understanding and elaboration meta-phrases | Route | Answer the master; send doubts by inbox instead of waiting for pane confirmation. |
+| Package master role and master role rule, operator presence and question tool | Route | Workers use the inbox; the master's own interaction policy stays in place. |
+| Package master and dispatcher fold-tasks skills and evals | Route | Missing grouping decisions go to the master; refusal does not require worker pane input. |
+| Package triage-priorities skill and evals | Route | Route missing decisions to the master and continue independent work. |
+| Package init-swarm skill, missing name | Route | Obtain missing information from the master. An explicit swarm order remains required. |
+| Package quick-swarm-init skill and quick-swarm-init and quick-swarm-master evals | Route | Engineers answer the master and continue instead of waiting for operator input. |
+| Package agentihooks-toolbelt skill, operator-on guidance | Route | The inbox route is sufficient; a worker does not solicit a presence phrase. |
+| Bundle enforce-deter skill, ambiguous targets and revert confirmation | Route | The master resolves the ambiguity or supplies the required approval. |
+| Bundle remap-session-dirs skill and its remap script confirmation prompt | Route | Obtain the master's decision before the dependent action; use the supported noninteractive option only under that authorization. |
+| Bundle onboard-ci-project and profile-enhance skills, missing setup choices | Route | Ask the master for missing choices; use already supplied choices. |
+| Bundle set-operator skill, adoption, document moves and fixes | Route | Route unresolved choices to the master. |
+| Bundle get-design-system, humanize and set-vanilla-dev-context skills, missing inputs | Route | Ask the master for the missing root, target or plan. |
+| Bundle set-orchestrator-agent skill, absent engineer launch | Route | The master decides whether to launch. |
+| Bundle global profile, screenshot annotation choice | Route | Send the missing annotation choice to the master. |
+| Bundle linkedin and job_seeker profiles, missing user values | Route | Obtain the missing values through the master; do not invent them. |
+| Bundle notebooklm profile, output type | Route | Resolve the output choice through the master. |
+| Bundle video-director-agent and finops profiles, login or credential setup | Route | Report the need to the master; preserve credential and password protections. |
+| Package master rule and swarm-master skill, relay commands | Relay | Keep quote validation against recorded operator words. |
+| Bundle operator-code-review rule, rework and colleague replies | Relay | A verified relay supplies the operator's last word; retain marker and thread resolution guards. |
+| Bundle onboard-ci-project skill, public repository approval | Relay | Preserve explicit approval and its scope. |
+| Bundle set-vanilla-dev-context, init-swarm, troubleshooting crew and Doctor order requirements | Relay | A verified explicit order needs no repeated typing in a worker pane. |
+| Bundle master profile, lower autonomy control orders | Relay | Apply the recorded order within its verified scope. |
+| Package task completion reviewer and swarm-master scope cuts | Relay | Accept the verified operator decision without another worker pane confirmation. |
+| Bundle tax-runner close-month and dest-sapientia bookkeeping approvals | Relay | Preserve the exact proposal, approval and hash requirements. |
+| Package and bundle handoff resume or fresh decision | Relay | The existing master or operator choice remains sufficient. |
+| Package CI manifesto and bundle Git rules, protected branches | Keep | No direct main or master push or commit; CI owns promotion. |
+| Package secret hooks, prompt-user-parameter and bundle credential-files rule | Keep | Never expose or relay secret values. |
+| Package Development Manifesto and master write guards; bundle master and troubleshooting rules | Keep | Only the operator's existing typed master coding authorization opens master edits. |
+| Bundle operator-protections, master profile and operator rules | Keep | Preserve the seventy percent quota protection and runner cap restrictions. |
+| Package default profile, CI manifesto, rig-doctor, run-in-terminal and create-html-artifact dependencies; bundle global profile, rustdesk-terminal, sign-document, agenticore and video-director setup | Keep | Only the operator types a required password in a prompt the master opens; the worker routes the need to the master. |
+| Package and bundle conditions for role writes, review markers, thread resolution, operator limits and pane safety | Keep | These protections remain enforced; no general worker yes-confirmation condition was found. |
+
 ## Which sessions are gated
 
 A session is gated when any of these holds:
