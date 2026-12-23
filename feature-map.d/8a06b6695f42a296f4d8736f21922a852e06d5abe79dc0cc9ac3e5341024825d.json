@@ -10,6 +10,7 @@
     "tests/routing/test_live_master_reservation.py::test_finished_and_api_masters_do_not_reserve_worker_subscriptions",
     "tests/routing/test_live_master_reservation.py::test_an_empty_live_census_reserves_no_declared_logins",
     "tests/routing/test_live_master_reservation.py::test_an_unreadable_live_census_keeps_every_declared_login_held",
-    "tests/routing/test_live_master_reservation.py::test_a_live_master_without_an_account_keeps_the_wider_hold"
+    "tests/routing/test_live_master_reservation.py::test_a_live_master_without_an_account_keeps_the_wider_hold",
+    "tests/routing/test_live_master_reservation.py::test_quota_policy_worker_handoff_follows_the_live_master_account"
   ]
 }

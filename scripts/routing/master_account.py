@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from hooks.context.account_sessions import CODEX_DEFAULT, CODEX_TOKEN_PREFIX, TOKEN_PREFIX
 from scripts.routing.settings import SettingsStore
-from scripts.routing.slots import INTERACTIVE, SUBSCRIPTION
+from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION
 
 if TYPE_CHECKING:
     from scripts.claude_quota_balancer import RowMarks
@@ -103,6 +103,27 @@ def load_logins(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
     from scripts.routing.settings import open_store
 
     return logins(open_store(place._client(environ), environ), environ)
+
+
+def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
+    from scripts.swarm.store import Unreachable, connect
+    from scripts.swarm_v2 import masters
+
+    store = connect(environ)
+    found: dict[tuple[str, str], MasterAccount] = {}
+    for slug in store.slugs():
+        agents = store.agents(slug)
+        records = {agent.name: agent for agent in agents}
+        for name in masters.held(store.redis, slug, agents).values():
+            agent = records.get(name)
+            if agent is None or agent.harness not in HARNESSES or not agent.account:
+                raise Unreachable("A live master account cannot be read")
+            if agent.route_kind != API:
+                found.setdefault(
+                    (agent.harness, agent.account),
+                    MasterAccount(agent.harness, agent.account, kind=agent.route_kind),
+                )
+    return tuple(found.values())
 
 
 def row_marks(current: str = "", environ: Mapping[str, str] = os.environ) -> "RowMarks":

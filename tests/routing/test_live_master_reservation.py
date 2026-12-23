@@ -103,3 +103,35 @@ def test_a_live_master_without_an_account_keeps_the_wider_hold(
     _, records = fleet
     records["crew"] = [AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude")]
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})
+
+
+@pytest.mark.feature("worker-live-master-reservation")
+def test_quota_policy_worker_handoff_follows_the_live_master_account(
+    fleet: tuple[Mock, dict[str, list[AgentRecord]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import account_sessions, quota_policy
+    from scripts.quick import member
+    from scripts.swarm_v2 import quota
+
+    _, records = fleet
+    master = AgentRecord("master@123456-1", "master", "", seat="master@crew", harness="claude", account="second")
+    records["crew"] = [master]
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@123456-2")
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.delenv("AH_ROUTE_API", raising=False)
+    monkeypatch.setattr(member, "explicit_authentication", lambda session_id, environ: False)
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 30.0, None, None))
+    monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: "first")
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kwargs: {})
+    monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
+    spare = quota_policy.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
+    monkeypatch.setattr(quota_policy, "_other_accounts", lambda sessions, observed: [spare])
+    monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
+    monkeypatch.setattr(quota_policy, "_login_accounts", lambda environ: [])
+    monkeypatch.setattr(quota_policy, "push_active", lambda session_id: False)
+    assert quota_policy.evaluate("worker") is None
+    records["crew"] = [replace(master, account="first")]
+    decision = quota_policy.evaluate("worker")
+    assert decision is not None and decision.target is not None
+    assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")

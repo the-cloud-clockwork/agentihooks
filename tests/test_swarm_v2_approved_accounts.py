@@ -622,11 +622,20 @@ def test_harness_routes_pass_the_clock_the_planned_account_and_the_quota_predece
     assert routes.choose(2, None, ("claude", "akey"), "claude") != "akey"
 
 
+@pytest.fixture
+def unavailable_live_masters(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from scripts.swarm import store
+
+    monkeypatch.setattr(store, "connect", Mock(side_effect=OSError("live seats unavailable")))
+
+
 @pytest.mark.feature("fleet-master-login-reservation")
-@pytest.mark.parametrize("masters", [0, 1, 3])
+@pytest.mark.usefixtures("unavailable_live_masters")
 @pytest.mark.parametrize("at_ceiling", [False, True])
 def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
-    monkeypatch: pytest.MonkeyPatch, masters: int, at_ceiling: bool
+    monkeypatch: pytest.MonkeyPatch, at_ceiling: bool
 ) -> None:
     from scripts.routing import reservation
     from scripts.routing.master_account import MasterAccount
@@ -638,7 +647,6 @@ def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
     monkeypatch.setattr(
         reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "reserved-key"),)
     )
-    monkeypatch.setattr(reservation, "interactive_sessions", lambda *args: masters)
     rows = approved.FleetAccounts(route, 2)({}, NOW_MS / 1000, refresh=False)
     own = next(row for row in rows if row.name == "reserved-key")
     other = next(row for row in rows if row.name == "other-key")
@@ -650,6 +658,7 @@ def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
 
 
 @pytest.mark.feature("fleet-master-login-reservation")
+@pytest.mark.usefixtures("unavailable_live_masters")
 @pytest.mark.parametrize("lane", ["dispatch", "eng", "ci", "plan"])
 def test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its_refusal(
     monkeypatch: pytest.MonkeyPatch, lane: str
@@ -679,6 +688,7 @@ def test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its
 
 
 @pytest.mark.feature("fleet-master-login-reservation")
+@pytest.mark.usefixtures("unavailable_live_masters")
 def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -698,6 +708,7 @@ def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
 
 
 @pytest.mark.feature("fleet-master-login-reservation")
+@pytest.mark.usefixtures("unavailable_live_masters")
 def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
