@@ -340,7 +340,6 @@ def test_render_names_the_three_numbers_and_completeness() -> None:
     assert line.endswith("complete")
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_adds_note_reads_the_exact_compare_api_call_and_requires_more_than_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -362,7 +361,6 @@ def test_adds_note_reads_the_exact_compare_api_call_and_requires_more_than_zero(
     assert calls[1][1:] == ("repo-dir", runner)
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_pushes_in_reads_the_exact_activity_api_call_and_filters_by_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -388,7 +386,6 @@ def test_pushes_in_reads_the_exact_activity_api_call_and_filters_by_window(
     assert found == [landing(1)]
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_push_period_widens_only_past_its_exact_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     class Clock(datetime):
         @classmethod
@@ -408,7 +405,6 @@ def test_the_push_period_widens_only_past_its_exact_boundary(monkeypatch: pytest
     assert "time_period=quarter" in calls[0]
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_a_push_window_older_than_a_year_names_dev_and_github_exactly(monkeypatch: pytest.MonkeyPatch) -> None:
     class Clock(datetime):
         @classmethod
@@ -422,7 +418,6 @@ def test_a_push_window_older_than_a_year_names_dev_and_github_exactly(monkeypatc
     assert str(excinfo.value) == "GitHub keeps no push of dev from more than a year ago"
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_collect_passes_its_own_repo_dir_and_runner_into_the_landing_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -440,7 +435,6 @@ def test_collect_passes_its_own_repo_dir_and_runner_into_the_landing_count(
     assert all(repo_dir == "repo-dir-xyz" and run is runner for repo_dir, run in calls)
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_known_skips_an_earlier_report_that_never_settled() -> None:
     import fakeredis
 
@@ -454,7 +448,6 @@ def test_known_skips_an_earlier_report_that_never_settled() -> None:
     assert delivery_week._known(redis, WEEK) == {"2026-11-23": 2}
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
@@ -472,7 +465,6 @@ def test_finalize_passes_its_own_repo_dir_runner_and_now_into_collect(monkeypatc
     assert captured == {"repo_dir": "repo-dir-xyz", "run": runner, "now": now}
 
 
-@pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_render_names_no_weeks_counted_when_none_landed() -> None:
     line = delivery_week.render(delivery_week.compute([], [], WEEK))
     assert "last weeks: none counted;" in line
