@@ -1,6 +1,7 @@
 import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any, cast
 
 from scripts.swarm_ledger.ledger import resource
@@ -10,9 +11,9 @@ DISPATCHER = "dispatcher"
 READERS = 8
 
 
-def _block_note(slug: str, task: str) -> str:
+def _block_note(slug: str, task: dict[str, Any]) -> str:
     """The newest comment on a task that an agent wrote: `swarm block` leaves its reason there."""
-    rows = cast(list[dict[str, Any]], resource(slug, f"tasks/{task}/comments", collection=True))
+    rows = cast(list[dict[str, Any]], resource(slug, f"tasks/{task['id']}/comments", collection=True))
     return next((row["text"] for row in reversed(rows) if row.get("by") != DISPATCHER), "")
 
 
@@ -22,7 +23,7 @@ def read(slug: str) -> dict[str, list[dict[str, Any]]]:
     open_phases = {phase["id"] for phase in found["phases"] if not phase.get("done")}
     held = [task for task in found["tasks"] if task.get("state") == "blocked" and task.get("phase") in open_phases]
     with ThreadPoolExecutor(READERS) as pool:
-        notes = pool.map(lambda task: _block_note(slug, task["id"]), held)
+        notes = pool.map(partial(_block_note, slug), held)
         for task, note in zip(held, notes):
             task["block_note"] = note
     return found
