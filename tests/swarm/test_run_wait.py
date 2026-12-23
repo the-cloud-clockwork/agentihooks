@@ -513,3 +513,107 @@ def test_a_held_run_wait_learns_the_check_suite_of_its_run(actions: dict[str, An
     actions["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
     assert run_wait.run_resolution(RUN, held) == f"checks on {RUN}, now green"
     assert held["suite"] == "9"
+
+
+SECOND = "https://github.com/org/repo/actions/runs/456"
+THIRD = "https://github.com/org/repo/actions/runs/789"
+
+
+@pytest.fixture
+def several(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The state GitHub holds of each run by number, read past the run cache, and the numbers asked for."""
+    state: dict[str, Any] = {"asked": [], "green": set()}
+
+    def read(repo: str, number: str, caller: str) -> dict[str, Any]:
+        state["asked"].append(number)
+        done = number in state["green"]
+        ended = {"status": "completed", "conclusion": "success"} if done else {"status": "in_progress"}
+        return {**ended, "check_suite_id": int(number) + 1}
+
+    monkeypatch.setattr(run_wait, "_run", read)
+    return state
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_a_wait_on_several_runs_moves_on_and_ends_once_each_has_finished(several: dict[str, Any]) -> None:
+    held: dict[str, Any] = {"kind": "checks", "target": RUN, "next": [SECOND, THIRD]}
+    several["green"] = {"456"}
+    assert run_wait.runs_resolution(held) == ""
+    assert held == {"kind": "checks", "target": RUN, "next": [SECOND, THIRD], "suite": "124"}
+    several["green"] = {"123", "456"}
+    assert run_wait.runs_resolution(held) == ""
+    done = [f"checks on {RUN}, now green", f"checks on {SECOND}, now green"]
+    assert held == {"kind": "checks", "target": THIRD, "next": [], "suite": "790", "finished": done}
+    several["green"] = {"789"}
+    several["asked"].clear()
+    assert run_wait.runs_resolution(held) == "; ".join([*done, f"checks on {THIRD}, now green"])
+    assert several["asked"] == ["789"]
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_a_run_that_cannot_be_read_never_carries_the_suite_of_the_run_before_it(
+    several: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = run_wait._run
+
+    def unreadable(repo: str, number: str, caller: str) -> dict[str, Any]:
+        if number == "456":
+            raise run_wait.Unreachable("HTTP 502")
+        return read(repo, number, caller)
+
+    monkeypatch.setattr(run_wait, "_run", unreadable)
+    several["green"] = {"123"}
+    held: dict[str, Any] = {"kind": "checks", "target": RUN, "next": [SECOND]}
+    assert run_wait.runs_resolution(held) == ""
+    assert held["target"] == SECOND
+    assert "suite" not in held
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_one_wait_is_declared_over_several_runs_naming_each_once(
+    started: Any,  # noqa: F811
+) -> None:
+    store, _ = started
+    names = ["--on", "checks", RUN, "--on", "checks", SECOND, "--on", "checks", RUN]
+    assert run("sw", "--as", ME, "wait", *names) == 0
+    assert held(store)["on"] == {"kind": "checks", "target": RUN, "next": [SECOND]}
+
+
+@pytest.mark.feature("run-wait-several-runs")
+@pytest.mark.parametrize(
+    "other",
+    [
+        ("checks", "https://github.com/org/repo/pull/7"),
+        ("task", "t2"),
+        ("merge", SECOND),
+        ("checks", f"{SECOND}/jobs/7"),
+    ],
+    ids=["pull-request", "task", "merge", "job"],
+)
+@pytest.mark.parametrize("first", [True, False])
+def test_a_wait_over_several_targets_takes_only_runs(
+    started: Any,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    other: tuple[str, str],
+    first: bool,
+) -> None:
+    store, _ = started
+    pairs = [other, ("checks", RUN)] if first else [("checks", RUN), other]
+    assert run("sw", "--as", ME, "wait", *(word for pair in pairs for word in ("--on", *pair))) == 1
+    assert (
+        "one wait covers several targets only when each is a checks wait on an Actions run" in capsys.readouterr().err
+    )
+    assert held(store) is None
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_the_wait_pass_tells_the_holder_of_several_runs_once_with_every_outcome(
+    tick: Any,  # noqa: F811
+    several: dict[str, Any],
+) -> None:
+    on = waits.on_all([["checks", RUN], ["checks", SECOND]], "t1")
+    idle.declare_wait(tick.store.redis, "sw", ME, 10_000_000, "", 1, on=on)
+    several["green"] = {"123"}
+    assert tick.end() == []
+    several["green"] = {"123", "456"}
+    assert tick.end() == [f"ended the wait of {ME}: checks on {RUN}, now green; checks on {SECOND}, now green"]

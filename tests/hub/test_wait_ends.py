@@ -255,3 +255,16 @@ def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it
     rig.react.handle(_suite(at=5_000 - wait_ends.SUITE_RETRY_MS))
     assert idle.wait(rig.store.redis, "sw", ME) is not None
     assert rig.told() == []
+
+
+@pytest.mark.feature("run-wait-several-runs")
+def test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read(
+    rig: SimpleNamespace, run: dict[str, Any]
+) -> None:
+    second = RUN.replace("123", "456")
+    assert waits.run_wait.run_resolution(second) == ""
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9", "next": [second]})
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    rig.react.handle(_suite())
+    assert idle.wait(rig.store.redis, "sw", ME) is None
+    assert rig.told() == [_ended(f"checks on {RUN}, now green; checks on {second}, now green")]
