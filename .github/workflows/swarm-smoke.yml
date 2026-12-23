@@ -101,7 +101,7 @@ jobs:
           scripts/packaging/master-reservation-smoke.sh
           scripts/packaging/workstation-failover-drill.sh
       - name: Retain independent host failover evidence
-        if: always()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: ./.github/actions/retry-upload
         with:
           name: workstation-failover-evidence
