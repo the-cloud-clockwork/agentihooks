@@ -16,6 +16,10 @@
     "tests/lifecycle/test_html_pages.py::test_service_refuses_another_listener_on_its_fixed_port",
     "tests/lifecycle/test_html_renderer.py::test_skill_reference_uses_the_permanent_service_contract",
     "tests/lifecycle/test_html_renderer.py::test_table_rendering_preserves_escaping_and_grid",
-    "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal"
+    "tests/lifecycle/test_html_renderer.py::test_renderer_preserves_invalid_data_refusal",
+    "tests/lifecycle/test_html_spec.py::test_valid_data_is_returned_unchanged",
+    "tests/lifecycle/test_html_spec.py::test_a_wrong_panel_is_refused_with_its_reason",
+    "tests/lifecycle/test_html_spec.py::test_a_wrong_page_is_refused_with_its_reason",
+    "tests/lifecycle/test_html_spec.py::test_notes_and_sources_may_be_left_out"
   ]
 }
