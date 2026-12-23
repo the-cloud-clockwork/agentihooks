@@ -10,9 +10,7 @@ pytestmark = pytest.mark.unit
 
 
 def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True, text=True, env=env
-    ).stdout.strip()
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, env=env).stdout.strip()
 
 
 @pytest.fixture
@@ -47,6 +45,7 @@ def _promote(repo: Path, graded: str, tag: str) -> None:
     _git(repo, "update-ref", f"refs/tags/{tag}", sha)
 
 
+@pytest.mark.feature("dev-log-page")
 def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo: Path) -> None:
     first = _commit(repo, "Do the first thing; refs #11", "2026-12-01T10:00:00Z", "a.txt")
     second = _commit(
