@@ -4024,7 +4024,7 @@ lab:
 
 a pull request into `dev` runs as follows:
 
-1. The authority step of `lab-verdict` prints `authoritative={"lint": true, "unit": true}`, and the
+1. The authority step of `lab-authority` and `lab-verdict` prints `authoritative={"lint": true, "unit": true}`, and the
    Actions `lint` and `unit` jobs are skipped.
 2. The lab grades the `lint` static units and posts `lab/lint` through to its conclusion. It frames
    no `unit` unit, so on its first pass it posts `lab/unit` completed `skipped`.
@@ -4094,7 +4094,7 @@ them `pull request lab skipped for an authoritative gate the head does not run` 
 - `Gate — Required` reads a lab result only for the gates `lab-verdict` declares an output for:
   `lint`, `type-gate`, `docs`, `semgrep`, `writer-lock`, `test-count`, `unit-selected`, `unit`,
   `shard-check`, `sonar` and `mutation`. Another listed gate keeps its Actions job's result.
-- `AGENTIHOOKS_LAB_OFF=true` empties the list `lab-verdict` publishes, so every Actions job runs
+- `AGENTIHOOKS_LAB_OFF=true` empties the list `lab-authority` and `lab-verdict` publish, so every Actions job runs
   again. The scheduler does not read it and still posts the skipped checks, which nothing reads.
 - A skipped check stands for a gate the lab does not run. Listing a gate the head requires keeps
   that head red until the lab grades the gate's units on pull requests.
