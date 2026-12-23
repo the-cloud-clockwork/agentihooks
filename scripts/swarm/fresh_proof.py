@@ -320,8 +320,10 @@ def _fable_swarm_launch() -> bool:
     from scripts.swarm import default_models, store
 
     raw = {"slug": "probe", "repo": "/repo", "max_eng": "1", "max_ci": "1", "state": "open", "claude_model": "sonnet"}
-    client = Mock(**{"hgetall.return_value": raw})
-    general = Mock(**{"hgetall.return_value": {}})
+    replies: dict[str, Any] = {"hgetall.return_value": raw}
+    client = Mock(**replies)
+    empty: dict[str, Any] = {"hgetall.return_value": {}}
+    general = Mock(**empty)
     fallback = default_models.DEFAULTS["claude"]
     with TemporaryDirectory() as home:
         environment = {"CLAUDE_CONFIG_DIR": home, "AGENTIHOOKS_SWARM": "probe"}
