@@ -26,15 +26,25 @@ def event(kind: str, key: str, **data: Any) -> Envelope:
     return Envelope(f"{kind}:{key}", kind, "drill", "execution", key, 1, 100, "hive-one", data)
 
 
-@pytest.fixture
-def live(tmp_path: Path) -> Iterator[tuple[NatsBus, Any, str]]:
+@pytest.fixture(params=["redis", "records"])
+def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[NatsBus, Any, str]]:
     import fakeredis
+
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
 
     with running(tmp_path / "jetstream") as url:
         bus = open_bus(BusConfig(backend="nats", url=url, scoped=True))
         bus.for_swarm("drill")
+        if request.param == "records":
+            records = Answering(bus, "drill-records")
+            records.provision()
+            records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+            client = StoreClient(None, lambda: records)
+        else:
+            client = fakeredis.FakeRedis(decode_responses=True)
         try:
-            yield bus, fakeredis.FakeRedis(decode_responses=True), url
+            yield bus, client, url
         finally:
             bus.close()
 
@@ -249,7 +259,7 @@ def test_snapshot_cli_writes_new_file_and_compare_passes(
             "scripts.drills.work_ledger.BusConfig.from_environ",
             return_value=BusConfig(backend="nats", url=url, scoped=True),
         ),
-        patch("redis.Redis.from_url", return_value=redis),
+        patch("scripts.drills.work_ledger.store.redis_client", return_value=redis),
         patch("scripts.drills.work_ledger.ledger.resource", return_value=[]),
     ):
         assert main(["snapshot", "--swarm", "drill", "--out", str(first)]) == 0
