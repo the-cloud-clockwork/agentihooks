@@ -120,7 +120,7 @@ stays held from claims until it turns planned or skipped:
    `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
    `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers`, `quota-pass-recovery`,
-   `root-slot-count-one-gate-read`, `slave-placement-refusal` or `slave-reply-route`. A feature takes
+   `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:

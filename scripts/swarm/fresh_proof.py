@@ -188,6 +188,18 @@ def _branch_lanes_checkout() -> bool:
     return not ci_checkout_imports.absent(SOURCE)
 
 
+def _load_shard_median_ratio() -> bool:
+    from scripts import ci_load_ratio
+
+    noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
+    return (
+        all(not ci_load_ratio.grade(ratios, 1.1) for ratios in noisy)
+        and bool(ci_load_ratio.grade([1.15] * 5, 1.1))
+        and bool(ci_load_ratio.grade([1.0] * 4, 1.1))
+        and bool(ci_load_ratio.grade([1.0] * 4 + [None], 1.1))
+    )
+
+
 def _ledger_life_leftovers() -> bool:
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
@@ -307,6 +319,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
     "slave-placement-refusal": _slave_placement_refusal,
+    "load-shard-median-ratio": _load_shard_median_ratio,
 }
 
 
