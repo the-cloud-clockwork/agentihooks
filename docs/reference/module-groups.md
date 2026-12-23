@@ -12,11 +12,11 @@ Every Python module of `scripts/swarm`, `scripts/swarm_v2`, `scripts/swarm_ledge
 group carries one mark. A failing group is deleted, not repaired. Hooks and
 conditions are not part of this page.
 
-Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 867 modules, 166336 lines and 69 groups.
+Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 868 modules, 166344 lines and 69 groups.
 
 | Mark | Meaning | Groups | Modules |
 |---|---|---|---|
-| works | Live evidence dated 16 to 23 December 2026 | 40 | 677 |
+| works | Live evidence dated 16 to 23 December 2026 | 40 | 678 |
 | fails | A failure that stops the feature, or proof that nothing calls it | 0 | 0 |
 | unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 190 |
 
@@ -79,7 +79,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Tick engine | Runs the registered steps of one swarm pass, each with its budget and ports | 48 | 9243 | `scripts/swarm/cli.py`, `scripts/tick/steps/tasks.py`, `scripts/tick/steps/masters.py` and 119 more | Tick report of 23 December 13:33 UTC: 100 recorded passes, last tick 86 runs | works |
 | Tick timer and stale tick watcher | Fires the tick from the scheduler on a single machine and alerts when it goes stale | 5 | 1249 | `scripts/swarm/cli.py`, `scripts/doctor/tick_delivery.py`, `scripts/tick/engine.py` and 5 more | None seen: the controller runs the tick, and the scheduler list of 23 December holds no tick cron | unknown |
 | Swarm controller service | The process that leads the swarms, runs their passes and serves the control API | 31 | 6137 | `scripts/swarm/cli.py`, `scripts/swarm/lifecycle.py`, `scripts/swarm_ledger/adapters/swarm.py` and 99 more | Prometheus, 7 days: 223 controller pods over 74 revisions; `FencedRuntime.runtime_spawn` in the tick report | works |
-| Swarm state store and fencing | Holds swarm config, claims and agent rows, and fences every write with the lease | 12 | 3115 | `hooks/context/claim_watch.py`, `scripts/swarm/naming.py`, `scripts/swarm/restore_parts.py` and 440 more | Tick report: `RedisStore.put_agent` 659 runs, `RedisStore.agents` 86 | works |
+| Swarm state store and fencing | Holds swarm config, claims and agent rows, and fences every write with the lease | 13 | 3123 | `hooks/context/claim_watch.py`, `scripts/swarm/naming.py`, `scripts/swarm/restore_parts.py` and 440 more | Tick report: `RedisStore.put_agent` 659 runs, `RedisStore.agents` 86 | works |
 | Swarm command line and setup | The `agentihooks swarm` command, agent names, status, templates and first setup | 18 | 5780 | `scripts/swarm_ledger/adapters/swarm.py`, `scripts/swarm_v2/slave_seats.py`, `profiles/package/classifiers/phase-slice.corpus.yaml` and 117 more | `swarm rig-grade-swarm status` and `swarm list` answered on 23 December; `NameRegistry.resolve` 9086 runs | works |
 | Snapshot, restore and reboot recovery | Saves a swarm to documents and puts it back after a loss or reboot | 5 | 1043 | `scripts/swarm/cli.py`, `scripts/swarm/refresh_job.py`, `hooks/context/master_checkpoints.py` and 15 more | `snapshot_job.start` 85 runs and `reboot.boot_pass` 85, but no written snapshot or restore was seen | unknown |
 | Agent launch and runtime | Picks profile, model and effort, opens the agent session and checks that it joined | 44 | 8079 | `scripts/swarm/cli.py`, `scripts/hive/orders.py`, `scripts/swarm/status.py` and 116 more | `swarm launches`, 23 December: ten lane agents with an acknowledged start | works |
