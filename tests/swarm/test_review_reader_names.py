@@ -4,7 +4,7 @@ import pytest
 
 from scripts.gates.subagents import READERS
 from scripts.swarm import prompt
-from tests.gates.test_one_push import ME, bash, gate, reviewed, state
+from tests.gates.test_one_push import ME, bash, gate, state
 from tests.gates.test_one_push import tree as one_push_tree
 
 tree = one_push_tree
@@ -31,20 +31,17 @@ def test_the_engineer_spawn_review_step_names_every_counted_reader(kind: str) ->
     assert [reader for reader in READERS if reader not in step] == []
     assert (
         "one critic sub agent, launched with the exact name standards-reader, reads the diff once; it never edits and "
-        "sends every finding back to you; fix each finding in a next push, with no second round. Only a pull request needs "
-        "spec-reader too: the Claude Code gate that opens it counts both names. "
+        "sends every finding back to you; fix each finding in a next push, with no second round. "
+        "The Claude Code gate that opens a pull request asks for one reader, named standards-reader or spec-reader. "
     ) in step
 
 
 @pytest.mark.feature("review-reader-names")
-@pytest.mark.parametrize("ran", [(), ("standards-reader",), ("spec-reader",)])
-def test_the_one_push_refusal_names_every_reader_still_owed(tree: Path, tmp_path: Path, ran: tuple[str, ...]) -> None:
-    reviewed(tmp_path, *ran)
+def test_the_one_push_refusal_names_every_reader_it_accepts(tree: Path, tmp_path: Path) -> None:
     decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
 
     assert not decision.allowed
-    assert [reader for reader in READERS if reader not in ran and reader not in decision.reason] == []
-    assert [reader for reader in ran if reader in decision.reason] == []
+    assert [reader for reader in READERS if reader not in decision.reason] == []
 
 
 @pytest.mark.feature("review-reader-names")
