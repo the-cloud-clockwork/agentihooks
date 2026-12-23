@@ -32,7 +32,7 @@
     "expected_behavior": "Writes the Handoff v2 body with the handoff skill, submits it with swarm handoff, and stops."
   },
   {
-    "query": "the pull request checks are green and both reviews are closed; mark the task ready",
+    "query": "the pull request checks are green and its review is closed; mark the task ready",
     "expected_behavior": "Writes the short Handoff v2 document, leaves the crew and runs swarm ready with it, with no full Tests dispatch and no coverage grade first."
   }
 ]

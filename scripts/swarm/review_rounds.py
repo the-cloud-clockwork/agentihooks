@@ -11,7 +11,7 @@ from scripts.swarm.store import SwarmError
 ROUNDS = 3
 WRITES = 5
 CLOSED = (
-    "Review is closed after three rounds: any finding still open gets one ruling from the other reader, "
+    "Review is closed after three rounds: any finding still open is fixed in a next push or filed as a follow up, "
     "then the merge proceeds."
 )
 

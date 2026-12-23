@@ -1,4 +1,4 @@
-"""The one push gate: a swarm worker opens its pull request once both reviews close and its work is on origin, and does
+"""The one push gate: a swarm worker opens its pull request once one reader ran and its work is on origin, and does
 not push while that pull request's checks run unless one has already failed or the pull request conflicts with its
 base, since a push cancels the running checks."""
 
@@ -120,11 +120,11 @@ def written(path: Path, args: list[str]) -> set[str]:
     return destinations(path, args)
 
 
-def open_refusal(slug: str, missing: list[str], held: str) -> str:
+def open_refusal(slug: str, unread: bool, held: str) -> str:
     owed: list[str] = []
-    if missing:
-        agents = "sub-agent" if len(missing) == 1 else "sub-agents"
-        owed.append(f"launch the {' and '.join(missing)} {agents} on the committed diff and close its findings")
+    if unread:
+        names = " or ".join(READERS)
+        owed.append(f"launch one reader sub-agent, named {names}, on the committed diff and close its findings")
     if held:
         owed.append(f"commit and push the {held}")
     return (
@@ -181,27 +181,24 @@ class OnePush:
         return Decision()
 
     def opening(self, who: Who, state: "Verdicts", where: Path) -> str:
-        missing = self.unread(who, state) if self.target() == "claude" else []
+        unread = self.target() == "claude" and self.unread(who, state)
         held = unsaved(where)
-        return (
-            f"{open_refusal(who.swarm, missing, held)}. Checked worktree: {where.resolve()}" if missing or held else ""
-        )
+        return f"{open_refusal(who.swarm, unread, held)}. Checked worktree: {where.resolve()}" if unread or held else ""
 
-    def unread(self, who: Who, state: "Verdicts") -> list[str]:
-        """The readers neither this machine's launch counters nor the task's review readers on the ledger hold; the
-        ledger is read only when a counter here is missing, and an unreadable ledger leaves those readers missing."""
+    def unread(self, who: Who, state: "Verdicts") -> bool:
+        """Whether neither this machine's launch counters nor the task's review readers on the ledger hold a reader;
+        the ledger is read only when no counter here does, and an unreadable ledger leaves the task unread."""
         from scripts.swarm import review_rounds
         from scripts.swarm.store import SwarmError
 
         budget = Budget(state.slug, SubagentBudget.name, state.home)
-        missing = [name for name in READERS if not budget.spent(who.task, name)]
-        if not missing:
-            return missing
+        if any(budget.spent(who.task, name) for name in READERS):
+            return False
         try:
             ran = review_rounds.readers(self.ledger().task(who.swarm, who.task) or {})
         except (SwarmError, OSError):
-            return missing
-        return [name for name in missing if name not in ran]
+            return True
+        return not any(name in ran for name in READERS)
 
     def pushing(self, who: Who, where: Path, args: list[str]) -> str:
         task = self.ledger().task(who.swarm, who.task) or {}

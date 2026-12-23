@@ -123,10 +123,10 @@ tick-step skill first and follows it for the step's artefacts and checks.
 One reader reads the landed diff once, launched with the exact name
 `standards-reader`, as the launch name or the sub-agent type. The landing never
 waits for it: fix what it finds in a next push, with no second round. Where a
-pull request is demanded, launch `spec-reader` too: in Claude Code the `one-push`
-gate refuses `gh pr create` without `--draft` and `gh pr ready` until both are
-recorded, and a reader launched under any other name spends the budget without
-counting. A draft pull request stays allowed.
+pull request is demanded, in Claude Code the `one-push` gate refuses `gh pr
+create` without `--draft` and `gh pr ready` until that one reader is recorded,
+as `standards-reader` or `spec-reader`; a reader launched under any other name
+spends the budget without counting. A draft pull request stays allowed.
 
 Every sub-agent you launch or continue in this task, whatever its name,
 counts against the task's sub-agent budget. When the `subagents` gate
@@ -185,7 +185,7 @@ answers that it is closed.
 
 The rest of this section is for a repository that takes pull requests. A task with a pull request at delegate or full autonomy
 releases its seat at
-`agentihooks swarm <slug> ready <doc>` once both reviews closed and the
+`agentihooks swarm <slug> ready <doc>` once its review closed and the
 pull request is out of draft and holds the worktree head: leave the crew first,
 then ready writes the short Handoff v2 and ends your session. The tick watches
 the checks, queues the pull request on green, waits for the merge, closes the
