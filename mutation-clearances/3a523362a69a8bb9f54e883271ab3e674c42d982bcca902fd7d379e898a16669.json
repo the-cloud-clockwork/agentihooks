@@ -1,6 +1,0 @@
-{
-  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x__comparison:f7f2eb2c08bf8a3b3003a218be1eec92f3faf2c7a1d89bf75788b77cdcad4791": {
-    "reader": "standards_reader",
-    "reason": "typing.cast returns its value argument unchanged at runtime regardless of the type argument given, so this changes no runtime output; both modules import cast from typing with no shadowing."
-  }
-}
