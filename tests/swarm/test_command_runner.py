@@ -1,4 +1,5 @@
 import subprocess
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from scripts.swarm import cli, command_runner, commands
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr
+from tests.swarm.test_quota_refresh import SIX, answered, decide, fake_quota, six_accounts
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 pytestmark = pytest.mark.usefixtures("tick_github")
@@ -143,6 +145,35 @@ def test_quota_refresh_is_executed_on_the_hive(store, monkeypatch):
     monkeypatch.setattr(command_runner, "run", run)
     assert command_runner.execute(store, "sw", {"command": "quota", "argv": []}) == "quota failed"
     assert run.call_args.args[0] == ["quota", "--refresh", "--json"]
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_the_tick_stores_the_answer_of_the_quota_request_it_takes(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import quota_refresh
+
+    fake_quota(monkeypatch)
+    decide(store, six_accounts(100.0, 60.0))
+    commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": {"probed_at": 100.0, "rows": []}}, {})
+    quota_refresh.request(store, "sw")
+    assert command_runner.consume(store, "sw") == ["control quota acknowledged"]
+    assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
+    shown = commands.view(store, "sw")["quota"]
+    assert (shown["probed_at"], len(shown["rows"])) == (200.0, 6)
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_a_failed_quota_refresh_stores_no_answer(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import quota_refresh
+
+    reader = fake_quota(monkeypatch, "quota failed")
+    decide(store, six_accounts(100.0, 60.0))
+    quota_refresh.request(store, "sw")
+    assert command_runner.consume(store, "sw") == ["control quota failed"]
+    client: Any = store.redis
+    assert client.get(quota_refresh.page_key(store, "sw")) is None
+    reader.assert_not_called()
 
 
 def test_tool_failure_is_acknowledged_without_retrying(store, monkeypatch):

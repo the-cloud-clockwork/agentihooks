@@ -2,10 +2,11 @@ import json
 import subprocess
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import cli, commands, quota_refresh, timer
+from scripts.swarm import capacity, cli, commands, quota_refresh, timer
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig, SwarmError
 
 
@@ -18,13 +19,106 @@ def store():
     return saved
 
 
-@pytest.fixture
-def fresh(monkeypatch):
-    from scripts import agents_quota
+SIX = [
+    ("claude", "alpha-one"),
+    ("claude", "beta"),
+    ("claude", "gamma"),
+    ("claude", "delta"),
+    ("claude", "epsilon"),
+    ("codex", "zeta"),
+]
 
-    page = {"probed_at": 50, "rows": ["fresh"]}
-    monkeypatch.setattr(agents_quota, "page_quota", lambda: page)
-    return page
+
+def six_accounts(observed_at: float, week_left: float) -> list[capacity.Account]:
+    """The six accounts of one capacity reading taken at ``observed_at``."""
+    return [
+        capacity.Account(harness, name, "OPEN", 1, None, week_left, 4, observed_at=observed_at) for harness, name in SIX
+    ]
+
+
+def decide(store: RedisStore, rows: list[capacity.Account]) -> None:
+    """Store ``rows`` as the capacity decision the last tick took."""
+    client: Any = store.redis
+    client.set(store.key("sw", "quota-capacity"), json.dumps({"accounts": [capacity.record(row) for row in rows]}))
+
+
+def answered(store: RedisStore) -> list[tuple[str, float]]:
+    """The account and week left of every row the stored answer page lists."""
+    client: Any = store.redis
+    page: dict[str, Any] = json.loads(client.get(quota_refresh.page_key(store, "sw")))
+    return [(row["account"], row["seven_day_left"]) for row in page["rows"]]
+
+
+def fake_quota(monkeypatch: pytest.MonkeyPatch, error: str = "") -> Mock:
+    """Fake the refresh command, which answers ``error``, and return the faked account reader, which reads 40 left."""
+    from scripts import agents_quota
+    from scripts.swarm import command_runner
+
+    monkeypatch.setattr(agents_quota, "refresh_page_quota", lambda probe: probe())
+    monkeypatch.setattr(command_runner, "run", Mock(return_value=error))
+    reader = Mock(return_value=six_accounts(200.0, 40.0))
+    monkeypatch.setattr(capacity, "accounts", reader)
+    return reader
+
+
+@pytest.fixture
+def quota_probe(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    return fake_quota(monkeypatch)
+
+
+def prober_round(store: RedisStore) -> list[str]:
+    from scripts.swarm import command_runner
+
+    return quota_refresh.answer_all(store, lambda slug, row: command_runner.execute(store, slug, row))
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_the_prober_stores_the_answer_of_the_quota_request_it_takes(store: RedisStore, quota_probe: Mock) -> None:
+    decide(store, six_accounts(100.0, 60.0))
+    quota_refresh.request(store, "sw")
+    assert prober_round(store) == ["sw: control quota acknowledged"]
+    assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
+    client: Any = store.redis
+    assert quota_refresh.page_key(store, "sw") == f"{PREFIX}:sw:quota-page"
+    assert 299 <= client.ttl(quota_refresh.page_key(store, "sw")) <= 300
+    assert quota_probe.call_args.kwargs == {"refresh": False}
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+@pytest.mark.parametrize(
+    "read", [[], six_accounts(200.0, 40.0)[5:], six_accounts(100.0, 40.0), six_accounts(99.0, 40.0)]
+)
+def test_an_answer_lists_every_decided_account_and_takes_only_newer_readings(
+    store: RedisStore, quota_probe: Mock, read: list[capacity.Account]
+) -> None:
+    """A service that reads no account, one account or nothing newer never shrinks or ages the answer."""
+    quota_probe.return_value = read
+    decide(store, six_accounts(100.0, 60.0))
+    quota_refresh.request(store, "sw")
+    prober_round(store)
+    newer = {row.name for row in read if row.observed_at == 200.0}
+    assert answered(store) == [(name.replace("-", "_"), 40.0 if name in newer else 60.0) for _, name in SIX]
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+def test_a_decided_account_with_no_reading_time_takes_the_first_one(store: RedisStore, quota_probe: Mock) -> None:
+    unread = [capacity.Account("claude", "beta", "UNKNOWN", 1, None, None)]
+    decide(store, unread)
+    quota_refresh.store_page(store, "sw", 300.0)
+    assert answered(store) == [("beta", 40.0)]
+    quota_probe.return_value = unread
+    decide(store, [capacity.Account("claude", "beta", "OPEN", 1, None, 60.0)])
+    quota_refresh.store_page(store, "sw", 300.0)
+    assert answered(store) == [("beta", 60.0)]
+    assert quota_probe.call_args.args[1] == 300.0
+
+
+def test_a_quota_request_before_the_first_decision_stores_no_page(store: RedisStore, quota_probe: Mock) -> None:
+    quota_refresh.request(store, "sw")
+    assert prober_round(store) == ["sw: control quota acknowledged"]
+    client: Any = store.redis
+    assert client.get(quota_refresh.page_key(store, "sw")) is None
+    quota_probe.assert_not_called()
 
 
 def test_the_wake_channel_and_page_lifetime():
@@ -44,11 +138,11 @@ def test_a_request_queues_one_quota_row_and_wakes_the_prober_at_once(store):
     assert (message["channel"], message["data"]) == (quota_refresh.WAKE, "sw")
 
 
-def test_answer_probes_only_the_quota_rows_and_writes_the_fresh_page_quota(store, fresh, monkeypatch):
+def test_answer_runs_only_the_quota_rows(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands, "hive_id", lambda: "hive-a")
     commands.submit(store, "sw", "swarm", ["pause"])
     quota_refresh.request(store, "sw")
-    ran = []
+    ran: list[tuple[str, str]] = []
     actions = quota_refresh.answer(store, "sw", lambda slug, row: ran.append((slug, row["command"])) or "")
     assert actions == ["control quota acknowledged"]
     assert ran == [("sw", "quota")]
@@ -56,24 +150,20 @@ def test_answer_probes_only_the_quota_rows_and_writes_the_fresh_page_quota(store
         ("swarm", "pending", ""),
         ("quota", "acknowledged", "hive-a"),
     ]
-    key = quota_refresh.page_key(store, "sw")
-    assert key == f"{PREFIX}:sw:quota-page"
-    assert json.loads(store.redis.get(key)) == fresh
-    assert 299 <= store.redis.ttl(key) <= 300
 
 
-def test_a_failed_probe_is_recorded_and_leaves_the_page_quota_alone(store, fresh):
+def test_a_failed_probe_is_recorded(store: RedisStore) -> None:
     quota_refresh.request(store, "sw")
     assert quota_refresh.answer(store, "sw", lambda slug, row: "probe failed") == ["control quota failed"]
     assert commands.rows(store, "sw")[0]["error"] == "probe failed"
-    assert store.redis.get(quota_refresh.page_key(store, "sw")) is None
 
 
-def test_answer_without_a_pending_quota_row_writes_nothing_and_takes_no_lease(store, fresh):
+def test_answer_without_a_pending_quota_row_writes_nothing_and_takes_no_lease(store: RedisStore) -> None:
     commands.submit(store, "sw", "swarm", ["pause"])
     assert quota_refresh.answer(store, "sw", lambda slug, row: pytest.fail("ran a row")) == []
-    assert store.redis.get(quota_refresh.page_key(store, "sw")) is None
-    assert store.redis.get(store.key("sw", "control-owner")) is None
+    client: Any = store.redis
+    assert client.get(quota_refresh.page_key(store, "sw")) is None
+    assert client.get(store.key("sw", "control-owner")) is None
 
 
 def test_the_newer_probe_wins_and_a_missing_side_yields_the_other():
@@ -119,11 +209,12 @@ def test_the_status_view_without_any_quota_adds_none(store):
     assert "quota" not in commands.view(store, "sw")
 
 
-def test_a_page_request_reaches_the_status_view_after_one_prober_round(store, fresh):
+def test_a_page_request_reaches_the_status_view_after_one_prober_round(store: RedisStore, quota_probe: Mock) -> None:
     commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": {"probed_at": 10, "rows": ["tick"]}}, {})
+    decide(store, six_accounts(100.0, 60.0))
     quota_refresh.request(store, "sw")
-    assert quota_refresh.answer_all(store, lambda slug, row: "") == ["sw: control quota acknowledged"]
-    assert commands.view(store, "sw")["quota"] == fresh
+    assert prober_round(store) == ["sw: control quota acknowledged"]
+    assert [row["seven_day_left"] for row in commands.view(store, "sw")["quota"]["rows"]] == [40.0] * 6
 
 
 def test_claim_accepts_a_pending_row_once(store):
