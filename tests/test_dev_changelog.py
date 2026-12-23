@@ -64,7 +64,7 @@ def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo
     assert entries[0].title == "Do the third thing"
     assert entries[0].release is None
     assert entries[1].title == "Add the note"
-    assert entries[1].fragment == dc.Fragment("Fixed", "Fix the thing.")
+    assert entries[1].fragment == dc.Fragment("Fixed", "- Fix the thing.")
     assert entries[1].release == "v1.0.0 (2026-12-01)"
     assert entries[2].title == "Do the first thing"
     assert entries[2].release == "v1.0.0 (2026-12-01)"
