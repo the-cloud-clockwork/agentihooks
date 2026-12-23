@@ -511,6 +511,7 @@ def test_a_held_run_wait_learns_the_check_suite_of_its_run(actions: dict[str, An
     assert run_wait.run_resolution(RUN, held) == ""
     assert "suite" not in held
     actions["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    run_wait.forget(RUN)
     assert run_wait.run_resolution(RUN, held) == f"checks on {RUN}, now green"
     assert held["suite"] == "9"
 
