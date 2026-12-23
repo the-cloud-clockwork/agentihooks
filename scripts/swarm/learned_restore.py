@@ -23,7 +23,7 @@ from scripts.instruction_register import gateway, vectors
 from scripts.instruction_register.model import Instruction, Vector
 from scripts.instruction_register.ports import EmbeddingRefusal
 from scripts.instruction_register.redis_store import RedisVectorStore
-from scripts.instruction_register.swarm_sources import NoteSource
+from scripts.instruction_register.swarm_sources import note_namespace
 from scripts.swarm import clearance, store
 from scripts.swarm.store import SwarmError
 
@@ -149,7 +149,7 @@ def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int)
 
     seat, number = item.note["seat"], item.note["number"]
     reason = REASON.format(successor=item.successor, cosine=item.cosine, floor=floor)
-    store, namespace = RedisVectorStore(memory.redis), NoteSource(memory, seat).namespace
+    store, namespace = RedisVectorStore(memory.redis), note_namespace(seat)
     store.put(namespace, Instruction(str(number), item.note["text"]), item.vector)
     try:
         memory.restore(seat, number, by, reason, at, item.note["retired"])
