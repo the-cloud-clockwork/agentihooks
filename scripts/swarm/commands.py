@@ -71,38 +71,73 @@ def rows(store: RedisStore, slug: str) -> list[dict[str, Any]]:
     ]
 
 
-def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> dict | None:
-    """Accept a pending row once, though the tick and the quota prober read the same queue."""
+def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> dict[str, Any] | None:
+    """Accept a pending row once, however many processes read the queue; a write to another row only asks again."""
     from redis.exceptions import WatchError
 
-    with store.redis.pipeline() as pipe:
+    client: Any = store.redis
+    while True:
+        with client.pipeline() as pipe:
+            try:
+                pipe.watch(records)
+                row: dict[str, Any] = json.loads(pipe.hget(records, key))
+                if row["state"] != "pending":
+                    return None
+                row.update(owner=owner, epoch=epoch, state="accepted", accepted_at=time.time_ns() // 1_000_000)
+                pipe.multi()
+                pipe.hset(records, key, json.dumps(row))
+                pipe.execute()
+                return row
+            except WatchError:
+                continue
+
+
+def answer(
+    store: RedisStore, slug: str, owner: str, command: str, execute: Callable[[dict[str, Any]], str]
+) -> list[str]:
+    """Run the pending rows of ``command`` on their own claim, whoever holds the controller lease. Only for a command
+    that changes nothing in the swarm."""
+    records = store.key(slug, "commands")
+    actions: list[str] = []
+    for row in rows(store, slug):
+        if row["command"] != command or row["state"] != "pending":
+            continue
+        claimed = claim(store, records, row["id"], owner, row.get("epoch", 0))
+        if claimed is None:
+            continue
         try:
-            pipe.watch(records)
-            row = json.loads(pipe.hget(records, key))
-            if row["state"] != "pending":
-                return None
-            row.update(owner=owner, epoch=epoch, state="accepted", accepted_at=time.time_ns() // 1_000_000)
-            pipe.multi()
-            pipe.hset(records, key, json.dumps(row))
-            pipe.execute()
-        except WatchError:
-            return None
-    return row
+            error = execute(claimed)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+        actions.append(finish(store, slug, claimed, error))
+    return actions
 
 
-def consume(store: RedisStore, slug: str, owner: str, execute: Callable[[dict], str], only: str = "") -> list[str]:
+def finish(store: RedisStore, slug: str, row: dict[str, Any], error: str) -> str:
+    """Record how a claimed row ended, take it off the queue and say so."""
+    row.update(state="failed" if error else "acknowledged", error=error, acknowledged_at=time.time_ns() // 1_000_000)
+    client: Any = store.redis
+    with client.pipeline() as pipe:
+        pipe.hset(store.key(slug, "commands"), row["id"], json.dumps(row))
+        pipe.lrem(store.key(slug, "command-pending"), 1, row["id"])
+        pipe.execute()
+    return f"control {row['command']} {row['state']}"
+
+
+def consume(store: RedisStore, slug: str, owner: str, execute: Callable[[dict[str, Any]], str]) -> list[str]:
     held = lease.acquire(store, slug, owner)
     if held is None:
         return []
     pending, records = store.key(slug, "command-pending"), store.key(slug, "commands")
-    actions = []
-    for key in store.redis.lrange(pending, 0, -1):
+    client: Any = store.redis
+    actions: list[str] = []
+    for key in client.lrange(pending, 0, -1):
         lease.require(store, slug, held)
-        row = json.loads(store.redis.hgetall(records)[key])
+        row = json.loads(client.hgetall(records)[key])
         if row["state"] != "pending":
-            store.redis.lrem(pending, 1, key)
+            client.lrem(pending, 1, key)
             continue
-        if (row["owner"] and row["owner"] != owner) or (only and row["command"] != only):
+        if row["owner"] and row["owner"] != owner:
             continue
         stale = row.get("epoch", 0) not in (0, held.epoch)
         row = claim(store, records, key, owner, held.epoch)
@@ -110,15 +145,8 @@ def consume(store: RedisStore, slug: str, owner: str, execute: Callable[[dict], 
             continue
         lease.require(store, slug, held)
         error = "the controller lease is stale" if stale else execute(row)
-        row.update(
-            state="failed" if error else "acknowledged", error=error, acknowledged_at=time.time_ns() // 1_000_000
-        )
         lease.require(store, slug, held)
-        with store.redis.pipeline() as pipe:
-            pipe.hset(records, key, json.dumps(row))
-            pipe.lrem(pending, 1, key)
-            pipe.execute()
-        actions.append(f"control {row['command']} {row['state']}")
+        actions.append(finish(store, slug, row, error))
     return actions
 
 

@@ -791,6 +791,16 @@ def _keep_credential(environ: Mapping[str, str], store: RedisStore) -> threading
     return replica.keep(keeping, STOPPING, replica.KEEP_S)  # pyright: ignore[reportUnknownArgumentType]
 
 
+def _answer_quota(store: RedisStore) -> None:
+    """Answer the ledger page's quota refresh requests beside the passes, in every replica that runs or stands by."""
+    from scripts.swarm import command_runner, quota_refresh
+
+    execute = partial(command_runner.execute, store)
+    threading.Thread(
+        target=quota_refresh.listen, args=(store, execute, STOPPING), name="quota-refresh", daemon=True
+    ).start()
+
+
 def _passes(
     store: RedisStore,
     service: "ControlService | None",
@@ -879,6 +889,8 @@ def main(argv: list[str]) -> int:
     try:
         cpu_worker.WORKER.start()
         _keep_credential(os.environ, store)
+        if not args.once:
+            _answer_quota(store)
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
             _lead(store, os.environ, lock)
