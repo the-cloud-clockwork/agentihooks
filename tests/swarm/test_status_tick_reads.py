@@ -206,7 +206,8 @@ def _kinds(output: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
         return [row["kind"] for row in _findings(capsys)]
     assert run("sw", "status") == 0
     lines = capsys.readouterr().out.splitlines()
-    return [line.split("  ")[1] for line in lines if line.startswith("finding  ")]
+    counts = [line.split("  ")[1:] for line in lines if line.startswith("findings  ")]
+    return [count.rsplit(" ", 1)[0] for row in counts for count in row]
 
 
 @pytest.mark.feature("swarm-status-pull-view-no-live-checks")
@@ -276,17 +277,19 @@ def test_status_findings_from_the_pull_request_view_match_the_live_reads(
 
 
 @pytest.mark.feature("swarm-status-pull-view-matches-live")
+@pytest.mark.parametrize("ignored", ["SKIPPED", "NEUTRAL"])
 def test_status_under_approval_counts_passed_checks_with_a_skipped_one_as_waiting_like_the_tick(
     env: tuple[RedisStore, Any, Any],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    ignored: str,
 ) -> None:
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     run("sw", "set", "autonomy=assist")
     ledger.rows["t1"].update(state="pr", pr_url=PULL)
-    results: list[str | None] = ["SUCCESS", "SKIPPED"]
+    results: list[str | None] = ["SUCCESS", ignored]
     ledger.pulls[PULL] = _snapshot(results)
     live = tuple(_check_state(i, result) for i, result in enumerate(results))
     _batched(ledger, monkeypatch)
