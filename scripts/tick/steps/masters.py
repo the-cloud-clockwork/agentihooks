@@ -19,6 +19,7 @@ from scripts.swarm import (
     master_refusals,
     master_stall,
     master_wake,
+    operator_grace,
     tick_master,
 )
 from scripts.swarm.ledger_client import LedgerOffline
@@ -59,6 +60,7 @@ SEAT: Any = SimpleNamespace(
     master_seat_alarm=master_seat_alarm,
     master_stall=master_stall,
     master_wake=master_wake,
+    operator_grace=operator_grace,
     tick_master=tick_master,
 )
 
@@ -95,6 +97,10 @@ def _retire_idle_master(tick: Any, get: Get) -> Any:
         get("rows"),
         get("now_ms"),
     )
+
+
+def _finish_operator_grace(tick: Any, get: Get) -> Any:
+    return tick.skip_refused(SEAT.operator_grace.finish_held_handoffs, get("slug"), get("store"), get("now_ms"))
 
 
 def _master_stall(tick: Any, get: Get) -> Any:

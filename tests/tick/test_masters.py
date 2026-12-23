@@ -14,6 +14,7 @@ from scripts.swarm import (
     master_prompt_stall,
     master_stall,
     master_wake,
+    operator_grace,
     tick_master,
 )
 from scripts.swarm_v2 import master_scale, master_seat_alarm
@@ -82,6 +83,7 @@ def test_the_steps_sit_at_their_sites_in_todays_order() -> None:
     assert sites == [
         ("master wake", "masters"),
         ("retire idle master", "masters"),
+        ("operator grace handoff", "masters"),
         ("master stall", "masters"),
         ("prompt stall", "masters"),
         ("master down", "master seats"),
@@ -101,6 +103,7 @@ def test_the_steps_sit_at_their_sites_in_todays_order() -> None:
     [
         ("master wake", (master_wake.run, "sw", "store", "runtime", "doc", 7)),
         ("retire idle master", (lifetime.retire_idle_master, "sw", "store", "ledger", "runtime", "rows", 7)),
+        ("operator grace handoff", (operator_grace.finish_held_handoffs, "sw", "store", 7)),
         ("master stall", (master_stall.stalls, "sw", "CONFIG", "store", "ledger", "runtime", 7)),
         ("prompt stall", (master_prompt_stall.run, "sw", "CONFIG", "store", "ledger", "runtime", 7)),
         ("master down", ("master down", "sw", "CONFIG", "store", "ledger", "runtime", 7)),
