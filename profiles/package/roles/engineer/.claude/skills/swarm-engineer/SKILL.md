@@ -177,11 +177,14 @@ on dev with no pull request and no merge queue; any other repository keeps its
 own way in. When the local prepush check passes, rebase on `origin/dev` and
 `git push origin HEAD:dev`; never a merge commit, never a force push, never
 main. The type gate and the tests of what changed run on dev after it; a red
-one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed` and have the master close the task,
-because `swarm done` and `swarm ready` take only a pull request for code and ci:
-`agentihooks msg send master@<slug> "landed on dev as https://github.com/<owner>/<repo>/commit/<full sha>, dev run <id>: close task <id> with that link as its pr_url"`,
-then `agentihooks swarm <slug> wait --on reply <id>`, and stop when the master
-answers that it is closed.
+one is yours to fix forward at once. Then remove the worktree with `wt.sh done <name> --pushed`, run
+`agentihooks api --slug <slug> --as <name> leave` and close the task yourself
+from a commit on dev whose message names the task or its issue:
+`agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full sha>`.
+A task marked as a fix also needs its registered fresh session
+check: when `done` refuses for it, send that link with
+`agentihooks msg send master@<slug> "<text>"`, then
+`agentihooks swarm <slug> wait --on reply <id>`.
 
 The rest of this section is for a repository that takes pull requests. A task with a pull request at delegate or full autonomy
 releases its seat at
@@ -213,7 +216,7 @@ your task kind needs. The ledger refuses `done` without it.
 
 | Kind | Close |
 |---|---|
-| code | `agentihooks swarm <slug> done --pr <url>` |
+| code | `agentihooks swarm <slug> done --commit <commit url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix` |
 | research | `agentihooks swarm <slug> done --finding <url>` |
