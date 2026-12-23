@@ -57,7 +57,9 @@ def retry_parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
 @pytest.mark.parametrize("field", ["five_left", "week_left"])
-@pytest.mark.parametrize("before,after", [(43.00000000000001, 43.0), (42.5, 43.0), (0.49999999999999994, 0.0), (None, None)])
+@pytest.mark.parametrize(
+    "before,after", [(43.00000000000001, 43.0), (42.5, 43.0), (0.49999999999999994, 0.0), (None, None)]
+)
 def test_quota_authority_uses_page_whole_percent_without_mutation(
     retry_parent: SimpleNamespace, field: str, before: float | None, after: float | None
 ) -> None:
