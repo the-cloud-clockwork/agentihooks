@@ -15,10 +15,11 @@ from tests.ci_lab.test_plant_proofs import repository as repository
 from tests.ci_lab.test_scheduler import staticless as staticless
 from tests.ci_lab.test_scheduler_pull_mutation import Waiting
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("lab-plant-manifest-wait")]
+pytestmark = pytest.mark.unit
 MODULE_LINE = {"scripts/alpha.py": f"{fixtures.ALPHA}\n\nLIMIT = 1\n"}
 
 
+@pytest.mark.feature("lab-plant-manifest-wait")
 @pytest.mark.usefixtures("staticless")
 @pytest.mark.parametrize("edits", [{"docs/c.md": "e\n"}, MODULE_LINE], ids=["no code", "module level line"])
 @pytest.mark.parametrize(
@@ -35,6 +36,7 @@ def test_a_plant_that_keys_no_unit_on_the_manifest_expands_without_waiting_for_o
     assert found == scheduler.frame(Priority.PULL_REQUEST, fixtures._tree(suite, commit), suite.base, {}, plant=True)
 
 
+@pytest.mark.feature("lab-plant-manifest-wait")
 @pytest.mark.usefixtures("staticless")
 @pytest.mark.parametrize(
     "edits",
@@ -42,8 +44,9 @@ def test_a_plant_that_keys_no_unit_on_the_manifest_expands_without_waiting_for_o
         {"tests/test_alpha.py": "def test_first():\n    assert True\n"},
         {fixtures.GAMMA: "def test_third():\n    pass\n"},
         {"scripts/alpha.py": fixtures.ALPHA.replace("return 2", "return 7")},
+        {"scripts/alpha.py": "def first(:\n"},
     ],
-    ids=["changed test", "added test", "changed function"],
+    ids=["changed test", "added test", "changed function", "unparsable file"],
 )
 def test_a_plant_that_changes_a_test_module_or_a_mutated_function_still_waits(
     tmp_path: Path, edits: dict[str, str]
@@ -56,6 +59,7 @@ def test_a_plant_that_changes_a_test_module_or_a_mutated_function_still_waits(
         Waiting(error=FetchPending("still fetching")).expander(tmp_path).expand(request)
 
 
+@pytest.mark.feature("lab-plant-manifest-wait")
 @pytest.mark.parametrize("name", ["lint", "gate-script"])
 def test_a_static_plant_and_its_twin_need_no_manifest(repository: Path, name: str) -> None:
     pair = plant_proofs.prepare(repository, name, "HEAD")
