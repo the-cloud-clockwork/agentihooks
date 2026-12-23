@@ -22,7 +22,7 @@ from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.feature_checks import swarm_without_redis
 from scripts.hive import nats_grant
-from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient
+from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, ON_REDIS, StoreClient, open_records
 from scripts.inbox.record_store import Answering
 from scripts.swarm_v2.api import health
 from scripts.swarm_v2.standby import Standby
@@ -313,7 +313,8 @@ def test_the_live_check_reads_the_keys_with_no_redis(
 ) -> None:
     assert swarm_without_redis.main() == 0
     assert "read from NATS with no Redis" in capsys.readouterr().out
-    swarm.store.records.run(lambda step: step.put(GATE, b"redis"))
+    records: Answering = open_records()
+    records.run(lambda step: step.put(GATE, ON_REDIS.encode()))
     assert swarm_without_redis.main() == 0
     assert "still needs one" in capsys.readouterr().out
     monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
