@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from scripts.swarm_ledger import ledger_ca, ledger_link
 LOCK_FILE = "hive.lock"
 RETIRES = ("revoke", "end-logins", "push-accounts", "remove", "drain", "holders", "prune-credentials", "settle-stores")
 START_PAUSE_CAP_S = 10.0
+LEFT_USERS_S = 60.0
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -288,7 +290,7 @@ def _retire(args: argparse.Namespace) -> str:
         member = _ending(redis, args.id)
         unlisted = _unlist(member)
         bus, _ = nats_grant.retire(redis, _signer(), member, lambda: _revoke_member(redis, member))
-        return "\n".join([*unlisted, *bus, f"revoked {member}"])
+        return "\n".join([*unlisted, *bus, f"revoked {member}{auth.user_left(redis, member)}"])
     if args.command == "end-logins":
         from scripts.hive import nats_grant
 
@@ -424,9 +426,16 @@ def _serve(args: argparse.Namespace) -> int:
     )
     scheme = "https" if tls else "http"
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
+    _end_left_users(redis)
     _sweep_logins()
     httpd.serve_forever()
     return 0
+
+
+def _end_left_users(redis: "Redis") -> None:
+    from scripts.scheduler import process_interval
+
+    process_interval.Interval(partial(auth.end_left, redis), every=LEFT_USERS_S).start()
 
 
 def _sweep_logins() -> None:
