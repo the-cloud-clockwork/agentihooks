@@ -1,6 +1,8 @@
 """A push to dev runs a short set, publishes the dev images and starts the gate; the gate alone runs the full suite and
 promotes."""
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -148,3 +150,35 @@ def test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor()
     assert {name for name, job in jobs.items() if "runs-on" in job} == {"base", "short-set", "gate"}
     assert {jobs[name]["runs-on"] for name in ("base", "short-set", "gate")} == {"ubuntu-latest"}
     assert lanes.problems(_workflow("dev-push.yml")) == []
+
+
+@pytest.mark.feature("dev-push-runs-the-short-set")
+@pytest.mark.parametrize("job", ["docs", "lint", "select"])
+@pytest.mark.parametrize(("age", "reached"), [(1, 3), (4, 6)])
+def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_base(
+    tmp_path: Path, job: str, age: int, reached: int
+) -> None:
+    steps = yaml.safe_load((ROOT / f".github/jobs/dev-push/{job}/action.yml").read_text())["runs"]["steps"]
+    assert steps[0]["with"] == {"ref": "${{ github.sha }}", "fetch-depth": 300, "persist-credentials": False}
+    assert steps[1]["env"] == {"BASE": "${{ fromJSON(inputs.context).base }}"}
+
+    def git(folder: Path, *args: str) -> str:
+        return subprocess.check_output(["git", "-C", str(folder), *args], text=True).strip()
+
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    git(tmp_path, "init", "-q", "-b", "dev", str(remote))
+    git(remote, "config", "user.email", "test@example.com")
+    git(remote, "config", "user.name", "test")
+    for number in range(6):
+        git(remote, "commit", "-q", "--allow-empty", "-m", str(number))
+    git(remote, "branch", "other")
+    head, base = git(remote, "rev-parse", "HEAD"), git(remote, "rev-parse", f"HEAD~{age}")
+    git(tmp_path, "init", "-q", str(clone))
+    git(clone, "remote", "add", "origin", remote.as_uri())
+    git(clone, "fetch", "-q", "--no-tags", "--depth=3", "origin", f"+{head}:refs/remotes/origin/dev")
+    git(clone, "checkout", "-q", head)
+    environment = {**os.environ, "BASE": base, "GITHUB_SHA": head}
+    subprocess.run(["bash", "-e", "-c", steps[1]["run"]], cwd=clone, env=environment, check=True)
+    assert git(clone, "merge-base", base, "HEAD") == base
+    assert git(clone, "rev-list", "--count", "HEAD") == str(reached)
+    assert git(clone, "for-each-ref", "--format=%(refname)") == "refs/remotes/origin/dev"
