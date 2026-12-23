@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,6 +10,7 @@ LIMITED = re.compile(r"rate limit", re.IGNORECASE)
 SECONDARY_WAIT = 60
 MAX_WAIT = 900
 WAITS = 4
+SINCE = "CI_BUDGET_WAIT_SINCE"
 calls = 0
 # One budget per process, so nested retries and polling loops cannot outwait the queue check timeout.
 slept = 0.0
@@ -23,6 +25,12 @@ def reset_wait() -> float:
     except (subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return SECONDARY_WAIT
     return min(MAX_WAIT, max(1.0, reset - time.time() + 1))
+
+
+def shared_left() -> float | None:
+    if since := os.environ.get(SINCE):
+        return float(since) + MAX_WAIT - time.time()
+    return None
 
 
 def _run(args: list[str], timeout: float, text: bool) -> subprocess.CompletedProcess:
@@ -45,6 +53,8 @@ def gh_api(args: list[str], *, timeout: float, text: bool = False) -> subprocess
         except subprocess.CalledProcessError as error:
             stderr = str(error.stderr)
             left = MAX_WAIT - slept if deadline is None else min(MAX_WAIT - slept, deadline - time.monotonic())
+            if (shared := shared_left()) is not None:
+                left = min(left, shared)
             if left <= 0 or not LIMITED.search(stderr):
                 raise
             wait = min(left, SECONDARY_WAIT if "secondary" in stderr.lower() else reset_wait())

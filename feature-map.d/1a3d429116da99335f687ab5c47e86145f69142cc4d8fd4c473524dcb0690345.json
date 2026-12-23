@@ -1,0 +1,11 @@
+{
+  "id": "collect-planner-shares-one-rate-limit-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-collect-rate-limit-wait",
+  "behaviour": "The Tests collect job's test planner processes share one GitHub API rate limit wait budget that the plan step starts before its first call, so their waits together stay within the rate limit helper's MAX_WAIT.",
+  "seam": "Rate limit helper gh_api wait bound and the collect plan step's CI_BUDGET_WAIT_SINCE export",
+  "tests": [
+    "tests/test_ci_rate_limit.py::test_a_wait_spends_only_what_the_planner_processes_left_of_their_shared_budget",
+    "tests/test_ci_workflow.py::test_the_collect_planner_starts_its_shared_rate_limit_budget_before_its_first_call"
+  ]
+}

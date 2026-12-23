@@ -1,0 +1,10 @@
+{
+  "id": "collect-outlasts-a-full-rate-limit-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-collect-rate-limit-wait",
+  "behaviour": "The Tests collect job's timeout leaves at least three minutes after the test planner's full GitHub API rate limit wait, so a collect job that waits out a rate limit reset finishes instead of failing the required gate at its cap.",
+  "seam": "Tests workflow collect job timeout-minutes against the rate limit helper's MAX_WAIT",
+  "tests": [
+    "tests/test_ci_workflow.py::test_the_collect_job_keeps_three_minutes_after_a_full_rate_limit_wait"
+  ]
+}
