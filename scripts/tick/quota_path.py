@@ -88,7 +88,6 @@ def placement_authority(found: dict[str, Any]) -> dict[str, Any]:
         ]
     return {
         "numeric": fixed,
-        "heads": snapshot["heads"],
         "details": {key: value for key, value in snapshot["details"].items() if key != "autoscale"},
     }
 
