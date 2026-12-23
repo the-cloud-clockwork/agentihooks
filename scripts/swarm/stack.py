@@ -380,7 +380,20 @@ def _restack_branch() -> str:
     return branch
 
 
+def _drop_join(saved: dict[str, Any], context: list[str]) -> None:
+    """Undo the pull request join of a restack that failed after it, so the retry replays no predecessor commit."""
+    if saved.get("context") != context:
+        return
+    parents = _out(["git", "rev-list", "--parents", "--max-count=1", "HEAD"], "cannot read the head commit").split()[1:]
+    joined = len(parents) == 2 and parents[1] == saved.get("parked")
+    if joined and shell(["git", "diff", "--quiet", "HEAD^1", "HEAD"]).returncode == 0:
+        _out(["git", "reset", "--keep", "HEAD^1"], "cannot undo the pull request join")
+
+
 def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
+    path = Path(_out(["git", "rev-parse", "--git-path", "agentihooks-restack.json"], "cannot locate restack state"))
+    saved = json.loads(path.read_text()) if path.exists() else {}
+    _drop_join(saved, context)
     ref = f"refs/remotes/origin/{row.get('branch', '')}"
     if shell(["git", "show-ref", "--verify", "--quiet", ref]).returncode != 0:
         ref = f"refs/heads/{row.get('branch', '')}"
@@ -389,7 +402,6 @@ def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
         "cannot resolve the stacked base",
     )
     base = _completed(base)
-    path = Path(_out(["git", "rev-parse", "--git-path", "agentihooks-restack.json"], "cannot locate restack state"))
     if (
         shell(["git", "merge-base", "--is-ancestor", base, "HEAD"]).returncode == 0
         and row.get("branch")
@@ -399,13 +411,11 @@ def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
         parked = _out(["git", "rev-parse", ref], "cannot resolve the parked branch")
         path.write_text(json.dumps({"context": context, "onto": onto, "parked": parked}))
         return base, path
-    if path.exists():
-        saved = json.loads(path.read_text())
-        if (
-            saved["context"] == context
-            and shell(["git", "merge-base", "--is-ancestor", saved["onto"], "HEAD"]).returncode == 0
-        ):
-            return saved["onto"], path
+    if (
+        saved.get("context") == context
+        and shell(["git", "merge-base", "--is-ancestor", saved["onto"], "HEAD"]).returncode == 0
+    ):
+        return saved["onto"], path
     raise SwarmError("the stacked base is not in this branch; use a worktree cut from the parked branch")
 
 

@@ -9,6 +9,7 @@
     "tests/swarm/test_stack.py::test_restack_without_a_pull_request_on_the_recorded_branch_records_the_successor_branch",
     "tests/swarm/test_stack.py::test_restack_reports_a_pull_request_branch_it_cannot_keep",
     "tests/swarm/test_stack.py::test_restack_after_a_conflict_keeps_only_the_pull_request_branch_it_started_from",
+    "tests/swarm/test_stack.py::test_restack_retried_after_a_failed_ledger_write_keeps_the_resolved_conflict",
     "tests/swarm/test_publish_restack.py::test_parked_successor_with_an_open_pull_request_grades_and_pushes_its_branch"
   ]
 }

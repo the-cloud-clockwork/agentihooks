@@ -1452,6 +1452,42 @@ def test_restack_after_a_conflict_keeps_only_the_pull_request_branch_it_started_
         assert ledger.rows["t1"]["parked_on"] == []
 
 
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+def test_restack_retried_after_a_failed_ledger_write_keeps_the_resolved_conflict(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    _git(repo, "switch", "dev")
+    (repo / "shared.txt").write_text("integration work\n")
+    _git(repo, "commit", "-am", "Integration work")
+    _git(repo, "push", "origin", "dev")
+    _git(repo, "switch", "finisher")
+    assert restack() == 1
+    (repo / "shared.txt").write_text("resolved task work\n")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "-c", "core.editor=true", "rebase", "--continue")
+    resolved = _git(repo, "rev-parse", "HEAD")
+    write = ledger.update_task
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise SwarmError("ledger refused the write")
+
+    monkeypatch.setattr(ledger, "update_task", refused)
+    assert restack() == 1
+    assert ledger.rows["t1"]["parked_on"] == ["a"]
+    monkeypatch.setattr(ledger, "update_task", write)
+
+    assert restack() == 0
+
+    assert _git(repo, "rev-parse", "HEAD^1") == resolved
+    assert _git(repo, "rev-parse", "HEAD^2") == _git(repo, "rev-parse", "origin/parked")
+    assert (repo / "shared.txt").read_text() == "resolved task work\n"
+    assert ledger.rows["t1"]["branch"] == "parked"
+    assert ledger.rows["t1"]["parked_on"] == []
+
+
 def test_restack_finds_a_parked_branch_kept_only_in_the_local_checkout(stacked_repo):
     _, ledger, repo, _ = stacked_repo
     _git(repo, "push", "origin", "--delete", "parked")
