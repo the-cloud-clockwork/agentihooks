@@ -1,0 +1,12 @@
+{
+  "id": "master-loop-stall-drive-crons-retired",
+  "origin": "regression",
+  "ordered_at": "2026-12-14",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3041",
+  "behaviour": "The stall drive and the seat cron copy of the master loop are retired: swarm start and the front door master's orchestrator join never add them, even while a stall plan exists in the swarm's master duty folder, and cancel a live cron on either schedule aimed at the front door or slave seat, whoever made it. The tick keeps sending the master loop duties, the swarm-master skill says how to act on them, and no text an agent reads names either cron.",
+  "seam": "agentihooks swarm <slug> start and agentihooks api join --role orchestrator, observed through the open crons aimed at master@<slug> and slave@<slug>; the rule texts under README, CLAUDE.md, docs, profiles, scripts and hooks",
+  "tests": [
+    "tests/swarm/test_seat_crons.py::test_a_running_swarm_gets_no_master_loop_or_stall_drive_cron_and_loses_a_live_one",
+    "tests/test_rule_contradictions.py::test_no_text_names_the_retired_master_loop_or_stall_drive_cron"
+  ]
+}

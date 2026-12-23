@@ -2,6 +2,7 @@ from copy import copy, deepcopy
 from math import floor
 from typing import Any, cast
 
+from scripts import quota_state
 from scripts.swarm import capacity, dispatcher, preempt, quota_notice, timing
 from scripts.tick import cpu_worker, quota_compute
 from scripts.tick.deadline import Deadline
@@ -134,18 +135,30 @@ def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[
     return found
 
 
+def new_window(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether a closed account opened together with a moved reset time, as a spent account does at its new week."""
+    return (before.get("state"), after.get("state")) == (quota_state.CLOSED, quota_state.OPEN) and any(
+        None not in (before.get(field), after.get(field)) and not same_reset(field, before[field], after[field])
+        for field in ("week_resets_at", "five_resets_at")
+    )
+
+
 def placement_change(found: dict[str, Any], fresh: dict[str, Any]) -> list[str]:
     """The placement authority that differs between two snapshots, less the reservation and state of an account whose
-    reservation appeared or went, since a reservation closes the account by itself."""
+    reservation appeared or went, since a reservation closes the account by itself, and less the state of an account
+    that opened with a new window."""
     before, after = placement_authority(found), placement_authority(fresh)
-    old, new = (
-        children("observations", side.get("numeric", {}).get("observations", [])) or {} for side in (before, after)
+    old, new, read, reread = (
+        children("observations", side.get("numeric", {}).get("observations", [])) or {}
+        for side in (before, after, found, fresh)
     )
     for key in old.keys() & new.keys():
-        if bool(old[key].get("reserved")) != bool(new[key].get("reserved")):
+        reserved = bool(old[key].get("reserved")) != bool(new[key].get("reserved"))
+        if reserved or new_window(read[key], reread[key]):
             for row in (old[key], new[key]):
-                row.pop("reserved", None)
                 row.pop("state", None)
+                if reserved:
+                    row.pop("reserved", None)
     return differing(before, after)
 
 

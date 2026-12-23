@@ -1,0 +1,39 @@
+{
+  "id": "master-operator-grace-window",
+  "origin": "operator",
+  "operator_words": "Masters very often, when I talk to them and their handoff has been accepted, just disappear and leave me in the middle of the conversation with no answer. This is wrong. This cannot happen. We need a grace period of 5 minutes after it received the last message from the operator. Every time the operator sends a message, we have a background counter. If that counter is greater than 5 minutes, then the handoff has been submitted and accepted and the master can get replaced. 300 seconds, then the handoff cannot happen again until that counter is greater than 300 seconds.",
+  "ordered_at": "2026-12-23",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-stays-while-operator-talks",
+  "behaviour": "A live swarm master keeps its seat and its pane while the operator typed to it inside the last 300 seconds (scripts.swarm.operator_grace.GRACE_MS), and past them until the turn his message started ends (idle.answered, written at the Stop hook), unless its session shows no beat for the stall check's stalled_minutes. The counter is idle.last_prompt, which only words he typed restart. An accepted handoff inside that time is stored and marked, the command answers handoff-held, and the tick's reap ends the master once nothing holds it; a message typed after a handoff ended the record keeps the pane open and the successor waits for it. The same question is asked by the stall, idle limit, stopping and failed launch retires, take-master --replace, master up --replace and --forced, exit, and a close without --now. A master that is not live is never held. stop --now, close --now and terminate-agent act at once, and a login limit or a revoked token is replaced at once because no turn can run there.",
+  "seam": "scripts.swarm.operator_grace.keeps, asked by scripts.swarm.cli._hand_off, cmd_close and cmd_exit, scripts.swarm.master_retire.hold, scripts.swarm.lifetime.retire_idle_master, scripts.swarm.take_master.take, scripts.swarm.master_launch._start_fresh, scripts.swarm.tick_master._bound, scripts.tick.steps.agents._reap_agent and _reap_admitted, scripts.tick.steps.observe._retire_launch, scripts.tick.steps.masters._master_down",
+  "semgrep_rule": "feature-master-operator-grace-window",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.operator_grace"
+  ],
+  "tests": [
+    "tests/swarm/test_lifetime.py::test_an_idle_master_is_held_299_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_lifetime.py::test_an_idle_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_master_affinity.py::test_a_message_after_an_accepted_handoff_blocks_the_successor_too",
+    "tests/swarm/test_master_affinity.py::test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes",
+    "tests/swarm/test_master_operator_grace.py::test_a_master_handoff_is_held_299_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_master_operator_grace.py::test_a_master_handoff_proceeds_301_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_master_operator_grace.py::test_a_second_operator_message_restarts_the_masters_grace_window",
+    "tests/swarm/test_master_operator_grace.py::test_an_automated_prompt_never_restarts_the_masters_grace_window",
+    "tests/swarm/test_master_operator_grace.py::test_a_held_master_handoff_completes_itself_once_the_grace_window_passes",
+    "tests/swarm/test_master_operator_grace.py::test_a_message_after_a_held_handoff_restarts_the_counter",
+    "tests/swarm/test_master_operator_grace.py::test_a_dead_master_with_a_held_handoff_is_ended_at_once",
+    "tests/swarm/test_master_operator_grace.py::test_the_running_answer_holds_the_master_until_it_ends_or_the_session_hangs",
+    "tests/swarm/test_master_operator_grace.py::test_a_replacing_master_and_an_exit_are_refused_while_the_operator_talks",
+    "tests/swarm/test_master_operator_grace.py::test_a_close_the_master_runs_leaves_it_to_answer_the_operator",
+    "tests/swarm/test_master_operator_grace.py::test_a_stopping_swarm_and_a_failed_launch_leave_the_master_the_operator_talks_to",
+    "tests/swarm/test_master_operator_grace.py::test_a_handed_off_master_the_operator_talks_to_is_no_outage",
+    "tests/swarm/test_master_stall.py::test_a_stalled_master_is_held_299_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_master_stall.py::test_a_stalled_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it",
+    "tests/swarm/test_take_master.py::test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last_300_seconds",
+    "tests/swarm/test_take_master.py::test_replace_proceeds_301_seconds_after_the_operator_messaged_the_live_master",
+    "tests/tick/test_agents.py::test_a_message_after_an_accepted_handoff_holds_the_master_close",
+    "tests/tick/test_agents.py::test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds"
+  ]
+}

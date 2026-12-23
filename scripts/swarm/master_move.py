@@ -2,15 +2,20 @@
 
 import json
 from dataclasses import replace
-from typing import Any
+from typing import Any, NoReturn
 
 from scripts.handoff import transfers
-from scripts.hive import placement, registry
+from scripts.hive import handoff_order, placement, registry
+from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_v2 import masters
 
 LOST = "hive-lost"
+SUPERSEDED = "superseded-masters"
+DRAIN_ORDERS = "master-drain-orders"
+LIFTED = "hive {hive} takes agents again"
 RECOVERY = """## Intent
 Continue as the master of {slug}; the hive {hive} that ran {name} stopped its heartbeat {seconds} seconds ago.
 
@@ -79,25 +84,137 @@ def target(
     return placement.place(MASTER, master.harness, master.account, master.route_kind, config.repo, hives, now_ms)
 
 
-def fail_over(slug, config, store, runtime, now_ms):
-    master = affinity.live_master(store, slug)
-    if master is None or master.name in runtime.live_names():
+def _seat(slug: str, master: AgentRecord) -> str:
+    return seat_address(slug, MASTER) if masters.is_lead(slug, master) else master.seat
+
+
+def _lost(
+    slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, now_ms: int
+) -> list[tuple[AgentRecord, int]]:
+    """The first unfinished master of each seat no live master holds, with how long its hive has been silent."""
+    seats: dict[str, list[AgentRecord]] = {}
+    for agent in store.agents(slug):
+        if agent.lane == MASTER and agent.state != "finished":
+            seats.setdefault(_seat(slug, agent), []).append(agent)
+    silent = {seat: quiet_for(store, config, held[0], now_ms) for seat, held in seats.items()}
+    if not any(silent.values()):
         return []
-    age = quiet_for(store, config, master, now_ms)
-    if not age:
-        return []
+    live = runtime.live_names()
+    return [
+        (held[0], silent[seat]) for seat, held in seats.items() if silent[seat] and not live & {a.name for a in held}
+    ]
+
+
+def _unreachable(*_: object, **__: object) -> NoReturn:
+    raise OSError("the worktree is on the silent hive")
+
+
+def _repin(store: RedisStore, slug: str, now_ms: int) -> None:
+    """Forget the target of a move whose hive went silent or drains before the successor started there."""
+    found = pending(store, slug)
+    if not (found and found["state"] == "moving" and found["to"]):
+        return
+    record = registry.show(store.redis, found["to"])
+    if record is None or not registry.live(record, now_ms) or record.get("draining") == placement.YES:
+        store.redis.set(_key(store, slug), json.dumps({**found, "to": ""}))
+
+
+def fail_over(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, now_ms: int) -> list[str]:
+    """Move every master off a hive silent past the grace, the front door and the numbered seats alike."""
+    _repin(store, slug, now_ms)
+    return [
+        _leave(slug, config, store, master, age, now_ms) for master, age in _lost(slug, config, store, runtime, now_ms)
+    ]
+
+
+def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, age: int, now_ms: int) -> str:
+    from scripts.handoff import envelope
+
+    front = masters.is_lead(slug, master)
+    task = MASTER if front else master.task
     text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
-    store.put_handoff(slug, MASTER, text, seat=master.seat)
+    text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
+    chosen = target(store, config, master, now_ms) if front else ""
+    built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
+    store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
     transfers.record(store, slug, master, LOST, text, now_ms)
     generation = store.seats.occupy(master.seat, master.name, now_ms)
-    fence = {"slug": slug, "generation": generation, "at": now_ms}
-    store.redis.hset(fenced(master.hive), master.execution_id, json.dumps(fence))
-    chosen = target(store, config, master, now_ms)
-    to = chosen if isinstance(chosen, str) else ""
-    found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
-    store.redis.set(_key(store, slug), json.dumps(found))
+    _fence(slug, store, master, generation, now_ms)
+    if front:
+        to = chosen if isinstance(chosen, str) else ""
+        found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
+        login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
+        store.redis.set(_key(store, slug), json.dumps({**found, **login}))
     store.put_agent(slug, replace(master, state="finished"))
-    return [f"moved master {master.name} off lost hive {master.hive}"]
+    return f"moved master {master.name} off lost hive {master.hive}"
+
+
+def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, now_ms: int) -> None:
+    """Order the silent hive to end the master and the slave beside it once it returns, before it takes work again."""
+    from scripts.swarm_v2 import slave_seats
+
+    beside = slave_seats.slave_seat_address(slug, _seat(slug, master))
+    slaves = [
+        agent.execution_id
+        for agent in store.agents(slug)
+        if agent.lane == SLAVE and agent.seat == beside and agent.hive == master.hive and agent.execution_id
+    ]
+    fence = json.dumps({"slug": slug, "generation": generation, "at": now_ms})
+    store.redis.hset(fenced(master.hive), mapping=dict.fromkeys([master.execution_id, *slaves], fence))
+    store.redis.hset(store.key(slug, SUPERSEDED), master.name, now_ms)
+
+
+def superseded(store: RedisStore, slug: str, name: str) -> bool:
+    """Whether a move off a silent hive replaced this master; one that comes back is ended, never adopted."""
+    return bool(store.redis.hexists(store.key(slug, SUPERSEDED), name))
+
+
+def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: int) -> str:
+    """The other admitted hive that can take the master now, on a claude ai login when it runs on one, else empty."""
+    from scripts.hive.launch import _by_origin, loaded_hives
+
+    hives = placement.master_hosts(placement.for_swarm(loaded_hives(store), config.slug), config.master_hives, now_ms)
+    if isinstance(hives, placement.Wait):
+        return ""
+    others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)
+    front = masters.is_lead(config.slug, master)
+    if front and master.route_kind in placement.LOGIN_ROUTES:
+        others = [hive for hive in others if placement.hosts_login(hive)]
+    placed = placement.place_master(master.harness, "", config.repo, others, now_ms, front)
+    return placed.hive if isinstance(placed, placement.MasterPlacement) else ""
+
+
+def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int) -> list[str]:
+    """Order each working master on a draining hive to hand off, once per drain while another hive can take it, and
+    withdraw the order when the drain lifts first. The order of a master that left ends, so its successor never
+    reads it."""
+    key, inbox, actions = store.key(slug, DRAIN_ORDERS), InboxStore(store.redis), list[str]()
+    held: dict[str, str] = json.loads(store.redis.get(key) or "{}")
+    kept = dict(held)
+    working = {agent.name: agent for agent in store.agents(slug) if agent.lane == MASTER and agent.state == "working"}
+    for name in sorted(held.keys() - working.keys()):
+        inbox.settle(kept.pop(name), handoff_order.SENDER, "done", f"{name} left its hive")
+    for name, master in working.items():
+        record = registry.show(store.redis, master.hive) if master.hive else None
+        draining = (record or {}).get("draining") == placement.YES
+        if name in held and not draining:
+            inbox.settle(kept.pop(name), handoff_order.SENDER, "cancel", LIFTED.format(hive=master.hive))
+            actions.append(f"withdrew the drain order of master {name}: {LIFTED.format(hive=master.hive)}")
+        if name in held or not draining or _leaving(store, slug, inbox, name):
+            continue
+        if refuge(store, config, master, now_ms):
+            text = handoff_order.LEAVE.format(hive=master.hive, slug=slug)
+            kept[name] = inbox.send(handoff_order.SENDER, name, text).id
+            actions.append(f"ordered master {name} off draining hive {master.hive}")
+    if kept != held:
+        store.redis.set(key, json.dumps(kept))
+    return actions
+
+
+def _leaving(store: RedisStore, slug: str, inbox: InboxStore, name: str) -> bool:
+    """Whether the master already holds an order to leave its hive, from the operator, a hive stop or a removal."""
+    moved = pending(store, slug) or {}
+    return moved.get("master") == name or any(handoff_order.is_order(item) for item in inbox.open_mail(name))
 
 
 def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
@@ -131,11 +248,16 @@ def _withdraw(store, slug):
         InboxStore(store.redis).close(found["item"], "operator", "cancel", "the master move was replaced")
 
 
-def pinned(store, slug, task, transfer):
-    """The successor task pinned to the move's hive, only when its transfer follows the master the move named."""
+def pinned(store: RedisStore, slug: str, task: dict[str, Any], transfer: dict[str, Any] | None) -> dict[str, Any]:
+    """The successor task pinned to the move's hive and login, only when its transfer follows the master the move
+    named; a retry drops the pin of an earlier try."""
     found = pending(store, slug)
-    follows = found and transfer and found["master"] == transfer["predecessor"]
-    return {**task, "hive": found["to"]} if follows and found["to"] else task
+    if not (found and transfer and found["master"] == transfer["predecessor"]):
+        return task
+    kept = {name: value for name, value in task.items() if name != "hive"}
+    pin = {"hive": found["to"]} if found["to"] else {}
+    login = {placement.LOGIN_ONLY: True} if found.get(placement.LOGIN_ONLY) else {}
+    return {**kept, **pin, **login}
 
 
 def placed(store, slug):

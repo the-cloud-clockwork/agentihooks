@@ -9,6 +9,7 @@ import threading
 import traceback
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NoReturn
 
@@ -34,6 +35,8 @@ LOGGED_HEADERS = ("X-GitHub-Delivery", "X-GitHub-Event")
 LOGGED_HEADER_CHARS = 64
 QUEUED_PULL = re.compile(r"/pr-([0-9]+)-")
 RepositoryEvent = tuple[str, str, str, dict[str, object]]
+FinishedSuite = tuple[str, str, int, dict[str, object]]
+ACTIONS_APP = "github-actions"
 
 
 def verify(secret: bytes, body: bytes, signature: str | None) -> bool:
@@ -75,6 +78,21 @@ def repository_events(name: str | None, payload: dict[str, Any]) -> list[Reposit
     return []
 
 
+def finished_suites(name: str | None, payload: dict[str, Any]) -> list[FinishedSuite]:
+    """Return the check suite of GitHub Actions a delivery reports completed, with its repository, id, the time it
+    was updated in epoch milliseconds and its head and conclusion, whether or not it names a pull request."""
+    if name != "check_suite" or payload["action"] != "completed":
+        return []
+    suite = payload["check_suite"]
+    app: dict[str, Any] = suite["app"] or {}
+    if app.get("slug") != ACTIONS_APP:
+        return []
+    updated = suite.get("updated_at")
+    at = int(datetime.fromisoformat(updated).timestamp() * 1000) if updated else 1
+    data: dict[str, object] = {"head": suite["head_sha"], "conclusion": suite["conclusion"]}
+    return [(payload["repository"]["html_url"], str(suite["id"]), at, data)]
+
+
 class LazyPulls:
     def __init__(self, bus: Bus, index: Bus | None = None) -> None:
         self._bus = bus
@@ -95,6 +113,10 @@ class LazyPulls:
         """Publish a repository event through the pull tracker, opening it on first use."""
         self._hub().announce(repository, kind, ident, data)
 
+    def finished(self, repository: str, suite: str, at: int, data: dict[str, object]) -> None:
+        """Publish a completed check suite through the pull tracker, opening it on first use."""
+        self._hub().finished(repository, suite, at, data)
+
 
 class Ingress:
     def __init__(self, pulls: Pulls | LazyPulls, secret: bytes, lab: LabIntake | None = None) -> None:
@@ -112,10 +134,11 @@ class Ingress:
             payload = json.loads(body)
             seen = observations(name, payload)
             changes = repository_events(name, payload)
+            suites = finished_suites(name, payload)
         except (ValueError, KeyError, TypeError):
             return 400
         heads = self._heads(name, payload)
-        status = self._record(seen, heads or [], changes)
+        status = self._record(seen, heads or [], changes, suites)
         return 400 if heads is None and status == 200 else status
 
     def _heads(self, name: str | None, payload: Any) -> list[Envelope] | None:
@@ -136,9 +159,15 @@ class Ingress:
             heads = [envelope(notice_event(json.loads(body)))]
         except (ValueError, KeyError, TypeError):
             return 400
-        return self._record([], heads, [])
+        return self._record([], heads, [], [])
 
-    def _record(self, seen: list[Observation], heads: list[Envelope], changes: list[RepositoryEvent]) -> int:
+    def _record(
+        self,
+        seen: list[Observation],
+        heads: list[Envelope],
+        changes: list[RepositoryEvent],
+        suites: list[FinishedSuite],
+    ) -> int:
         try:
             if self._lab is not None:
                 self._lab.publish(heads)
@@ -146,6 +175,8 @@ class Ingress:
                 self._pulls.observe(observed)
             for change in changes:
                 self._pulls.announce(*change)
+            for suite in suites:
+                self._pulls.finished(*suite)
         except Exception:
             print("hub: GitHub webhook could not record the event", file=sys.stderr)
             traceback.print_exc()

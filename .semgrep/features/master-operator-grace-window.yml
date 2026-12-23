@@ -1,0 +1,20 @@
+rules:
+  - id: feature-master-operator-grace-window
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-23, a master's accepted handoff never ends its seat without asking the operator's 300 second
+      grace: _hand_off leaves the end to operator_grace.hand_off and writes no finished state itself.
+    patterns:
+      - pattern: |
+          def _hand_off(...):
+            ...
+      - pattern-not: |
+          def _hand_off(...):
+            ...
+            operator_grace.hand_off(...)
+            ...
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - '*.test.py'

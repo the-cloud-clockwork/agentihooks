@@ -14,6 +14,7 @@ from scripts.swarm.probe import ROOT
 
 MASTER = "master"
 INTERACTIVE = "interactive"
+LOGIN_ROUTES = (MASTER_LOGIN, INTERACTIVE)
 YES = "yes"
 NO_UI_HIVE = "no UI hive live"
 HIVE = "hive"
@@ -25,6 +26,11 @@ HAS_ROOM = "has room"
 MASTER_HIVE_WAIT = "no listed master hive "
 NO_MASTER_HIVE = MASTER_HIVE_WAIT + "is live: {hives}"
 OFF_MASTER_HIVE = MASTER_HIVE_WAIT + "is this host: {host} is not {hive}"
+NO_MASTER_LOGIN = (
+    "no open master hive offers a claude ai login with quota left for the front door; "
+    "sign one in on that hive with agentihooks claude login --master"
+)
+LOGIN_ONLY = "login_only"
 NEEDS_WORKSTATION = "the task needs the workstation, so no remote hive takes it"
 NEEDS_CAPABILITY = "the task needs a hive with {needs}, and no hive declares it"
 NEEDS_TOGETHER = "the task needs a hive with {needs}, and no single hive declares all of them"
@@ -148,13 +154,15 @@ def for_swarm(hives: list[dict], slug: str) -> list[dict]:
 
 
 def master_hosts(hives: list[dict[str, Any]], listed: list[str], now: int) -> list[dict[str, Any]] | Wait:
-    """The hives a master may take: all of them with no list, else only the first live listed hive, master admitted."""
+    """The hives a master may take: all of them with no list, else only the first live listed hive that is not
+    draining, or the first live one when they all drain, master admitted."""
     if not listed:
         return hives
     found = {hive["id"]: hive for hive in hives}
-    chosen = next((found[name] for name in listed if name in found and live(found[name], now)), None)
-    if chosen is None:
+    beating = [found[name] for name in listed if name in found and live(found[name], now)]
+    if not beating:
         return Wait(NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
+    chosen = next((hive for hive in beating if hive.get("draining") != YES), beating[0])
     return [{**chosen, "excluded": [role for role in chosen["excluded"] if role != MASTER]}]
 
 
@@ -203,6 +211,18 @@ def master_accounts(hive: dict[str, Any], harness: str) -> list[str]:
         return [item["account"] for item in hive["master_logins"] if item["harness"] == harness]
     account = hive["master_login"].get(harness)
     return [account] if account else []
+
+
+def hosts_login(hive: dict[str, Any]) -> bool:
+    """Whether an open hive has a claude ai login signed in."""
+    return hive.get("draining") != YES and bool(
+        master_accounts(hive, "claude") or (hive.get("interactive") or {}).get("claude")
+    )
+
+
+def on_login(placed: MasterPlacement | Wait) -> bool:
+    """Whether a master placement starts on a named claude ai login, not on a token or a hive with none signed in."""
+    return isinstance(placed, MasterPlacement) and bool(placed.account) and placed.route_kind in LOGIN_ROUTES
 
 
 def _checks(

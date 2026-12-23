@@ -384,8 +384,8 @@ budget reports it runs feed O1 and O2 without holding anything.
 ### 5.2 Level 2 and above
 
 - A change starts from a spec naming its seams: a GitHub issue, the ledger task or the commit message.
-- Red before green: one failing test seen red per seam, then the least code that
-  turns it green.
+- Red before green, once per delivery: the failing tests for every seam seen red
+  together in one CI run, then the least code that turns them green.
 - One reader that did not write the change reads the landed commit; the landing
   never waits for it.
 

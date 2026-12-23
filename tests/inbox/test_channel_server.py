@@ -87,7 +87,7 @@ class FakeStore:
         self.items[item_id] = replace(self.items[item_id], state="delivered")
         return self.items[item_id]
 
-    def reply(self, item_id, replier, text):
+    def reply(self, item_id, replier, text, answer_id=""):
         item = self.items[item_id]
         if item.address != replier:
             raise InboxError(f"message {item_id} belongs to {item.address}, not {replier}")

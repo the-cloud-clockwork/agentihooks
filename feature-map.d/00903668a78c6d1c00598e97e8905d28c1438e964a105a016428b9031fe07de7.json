@@ -1,0 +1,12 @@
+{
+  "id": "record-step-unlink",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-nats-record-move",
+  "behaviour": "The unlink of an orphan scheduler wake key deletes it only while it is a list without an end, checked and deleted in one atomic step, the same with the swarm's keys in Redis and in NATS records. A key with an end or of another type stays.",
+  "seam": "scripts.inbox.record_step.unlink_persistent on a Redis client and on a client whose keys live in a real nats-server",
+  "semgrep_rule": "feature-record-step-unlinks-only-an-endless-list",
+  "tests": [
+    "tests/inbox/test_unlink_persistent_nats.py::test_a_list_without_an_end_is_removed",
+    "tests/inbox/test_unlink_persistent_nats.py::test_a_key_with_an_end_or_of_another_type_stays"
+  ]
+}

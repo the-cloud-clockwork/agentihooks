@@ -18,8 +18,6 @@ FOLLOWS = {
 OTHER_DATA = {
     "hooks/_redis.py": "the hooks' own sessions and positions at REDIS_URL",
     "hooks/observability/event_relay.py": "its own read positions at REDIS_URL",
-    "scripts/host_guard/sync.py": "cleans up the scheduler an old workstation left on the local Redis",
-    "scripts/instruction_register/cli.py": "the instruction register's vectors at REDIS_URL",
     "scripts/swarm_v2/api/readiness.py": "asks whether the Redis server answers, and reads no key",
 }
 

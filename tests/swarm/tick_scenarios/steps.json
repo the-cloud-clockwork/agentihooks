@@ -55,6 +55,9 @@
   "live agents": [
    "running"
   ],
+  "master drain order": [
+   "running"
+  ],
   "master loop": [
    "running"
   ],

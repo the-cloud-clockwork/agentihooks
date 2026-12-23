@@ -188,15 +188,11 @@ checkout of the `agentihooks` command that ran `install`.
    `~/.config/systemd/user`. In the account's own home it runs
    `systemctl --user disable --now guard-daemon.timer` before removing them
    and `systemctl --user daemon-reload` after.
-3. Cancels a live guard entry for the same home left on the local Redis at
-   `redis://127.0.0.1:6379/0`. This runs only when the swarm Redis the
-   scheduler uses is another endpoint, so the guard never runs from two
-   schedulers. An unreachable local Redis does not stop the install.
-4. Adds an interval entry for the owner `agentihooks-host-guard` that runs
+3. Adds an interval entry for the owner `agentihooks-host-guard` that runs
    every 60 seconds. Its payload names the home script. The new entry starts
    before this home's older guard entries are cancelled, so a failed install
    never stops a running guard. Entries for other homes are left alone.
-5. Starts the scheduler runner when it is not running.
+4. Starts the scheduler runner when it is not running.
 
 Each scheduler delivery runs the home script once, detached and inside
 `timeout 120` when `timeout` is installed. A delivery that arrives twice runs
@@ -205,7 +201,6 @@ the script once.
 | `install` prints | Exit |
 |------------------|------|
 | `[OK] Host guard installed in <home> from <repo>, every 60s on the agentihooks scheduler` | 0 |
-| The same line ending `; a guard entry on the local Redis could not be checked or retired` | 0 |
 | `[!!] Host guard linked in <home>; Redis is unreachable, so the guard is not scheduled` | 1 |
 
 When Redis is unreachable the links are still written. Run `install` again once
@@ -320,29 +315,13 @@ run it. The operator runs it once from a plain shell. `install` always runs
 these steps. `init` runs them only when the home has drift and has both links,
 a live guard entry or an enabled old systemd timer:
 
-1. Cancel every live guard entry on `redis://127.0.0.1:6379/0` whose payload
-   names this home's `guard-daemon.sh`. Entries for other homes stay.
-2. Add the 60 second entry on the current scheduler and cancel this home's
+1. Add the 60 second entry on the current scheduler and cancel this home's
    older entries there.
-3. Start the scheduler runner when it is not running.
+2. Start the scheduler runner when it is not running.
 
-The local Redis is checked only when the current endpoint URL differs from
-the exact text `redis://127.0.0.1:6379/0`; another spelling of the same Redis,
-such as `localhost`, is also checked, and step 2 already covers its entries.
-When the current endpoint is that exact URL, step 1 is skipped.
-
-A guard already in sync is not scheduled again, and that reconcile does not
-read the local Redis. A stranded local entry beside an in-sync guard stays
-until `agentihooks host-guard install` runs, and a local runner still alive
-can run the guard a second time until then.
-
-When the local Redis does not answer, the guard is still
-scheduled on the current endpoint and the `[OK]` line ends with
-`; a guard entry on the local Redis could not be checked or retired`, the
-second row of the `install` table above. Run
-`agentihooks host-guard install` again once the local Redis answers, so an old
-entry there cannot run the guard a second time if that Redis gets a runner
-again.
+Neither command opens an old Redis. Since the swarm's keys moved to NATS on
+23 December, an entry left on one stays there, and nothing delivers it unless a
+scheduler runner still serves that Redis.
 
 A home with only one of the two links, or with hand copies, with no live entry
 and no enabled old timer, is relinked but not scheduled by the first `init`, as the table above shows.

@@ -132,6 +132,8 @@ def _fence(bindings: BindingStore, slug: str, record: TransportRecord) -> None:
     def fence(pipe):
         pipe.watch(key)
         current = bindings.get(slug, record.execution_id)
+        if current is None:
+            raise _ended(replace(record, state=EXITED))
         if current.state in {EXITED, FAILED}:
             raise _ended(current)
         pipe.multi()

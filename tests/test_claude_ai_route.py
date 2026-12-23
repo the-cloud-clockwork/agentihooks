@@ -860,3 +860,28 @@ def test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_
     claude_ai.launch_claude("/opt/claude", [FORCED, "--name", "master 1 · rig"], environ, "")
     assert tokens == [(("/opt/claude", ["--name", "master 1 · rig"], environ, ""), {"forced": True})]
     assert executed == []
+
+
+@pytest.mark.feature("login-session-quota-reading-account")
+def test_a_quick_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+) -> None:
+    from hooks.context import quota_usage
+    from scripts.quick import launch, registry
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    _slot(1, PREFERRED)
+    seat = registry.Seat(1, "master", "w1:p1", "claude", "quick-proof-master")
+    shell = {"CLAUDE_CONFIG_DIR": str(rendered), "AGENTIHOOKS_ROUTE_ACCOUNT": "nestor_coltatthecloudclockwork_com"}
+    started = launch.environ(shell, tmp_path, registry.Swarm("quick-proof", str(tmp_path), (seat,)), seat)
+    claude_ai.launch_claude("/opt/claude", [], {**started, "AGENTIHOOKS_AGENT_NAME": seat.name}, "")
+    limits = {"seven_day": {"used_percentage": 34, "resets_at": 9_000}}
+    quota_usage.record_rate_limits("quick-session", limits, executed[0][2])
+    saved = json.loads((tmp_path / "ah" / "quota_usage" / "quick-session.json").read_text())
+    assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+    assert saved["account"] == "nestor_coltatgmail_com"

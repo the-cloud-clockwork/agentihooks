@@ -2,7 +2,7 @@
   "id": "quota-recheck-decision-inputs-only",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-recheck-conflict",
-  "behaviour": "Quota authority compares account five_left and week_left at page whole percent precision, without mutating readings. Host samples, reason text, pending raises and observation times do not invalidate a reply, nor does a week or five hour reset time, or a seat's spend before time, that moves by at most 60 seconds, whichever minute it falls in; the applied rows keep the exact fresh time, and two equally loaded seats that reset within that allowance of each other may be spent in the order of the earlier reading. Real numeric drift in demand, ceilings, sessions, shared counts, lane heads, reservation membership, an account's reservation with the closed state it causes, the text that says why a quota handoff waits, a reset time or quota causes one recomputation from the fresh snapshot outside PLACING using the original deadline, then one validated apply. Further drift discards the reply without a third computation. Any other account state, panic, swarm settings remain protected.",
+  "behaviour": "Quota authority compares account five_left and week_left at page whole percent precision, without mutating readings. Host samples, reason text, pending raises and observation times do not invalidate a reply, nor does a week or five hour reset time, or a seat's spend before time, that moves by at most 60 seconds, whichever minute it falls in; the applied rows keep the exact fresh time, and two equally loaded seats that reset within that allowance of each other may be spent in the order of the earlier reading. Real numeric drift in demand, ceilings, sessions, shared counts, lane heads, reservation membership, an account's reservation with the closed state it causes, the text that says why a quota handoff waits, a reset time or quota causes one recomputation from the fresh snapshot outside PLACING using the original deadline, then one validated apply. Further drift discards the reply without a third computation. An account that goes from closed to open together with a moved reset time, as a spent account does at its new week, also causes that one recomputation. An account that closes, one that opens with the same reset time, panic and swarm settings remain protected.",
   "seam": "quota_path.snapshot_authority inside the quota_path.refresh staleness recheck",
   "tests": [
     "tests/tick/test_quota_parent_path.py::test_unrelated_prepared_churn_keeps_fresh_quota_application",
@@ -18,6 +18,8 @@
     "tests/tick/test_quota_retry.py::test_reset_time_jitter_applies_the_exact_fresh_time_without_second_computation",
     "tests/tick/test_quota_retry.py::test_reset_time_jitter_across_the_edge_of_a_minute_applies_without_second_computation",
     "tests/tick/test_quota_retry.py::test_a_new_week_reset_computes_once_more_and_applies",
+    "tests/tick/test_quota_retry.py::test_a_closed_login_that_opens_with_a_moved_reset_time_computes_once_more_and_applies",
+    "tests/tick/test_quota_retry.py::test_a_login_that_closes_or_opens_without_a_moved_reset_time_stops_quota_apply",
     "tests/tick/test_quota_retry.py::test_a_missing_reset_time_and_a_seat_order_stay_changes_beside_a_jitter",
     "tests/tick/test_quota_retry.py::test_changed_protected_authority_stops_quota_apply_beside_a_moved_reset_time",
     "tests/tick/test_quota_retry.py::test_a_reservation_that_appears_or_goes_computes_once_more_and_places_nobody_on_the_reserved_login",

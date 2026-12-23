@@ -1,0 +1,15 @@
+{
+  "id": "run-wait-several-runs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "One checks wait covers several Actions runs: agentihooks swarm <slug> wait takes --on checks <run url> once per run, names each run once, and refuses any second target that is not a checks wait on an Actions run. The wait holds one run as its target and the others as next; when the target finishes its outcome is kept and the wait moves to the next run in the same pass, dropping the check suite id of the run before it. It ends once every run has finished, with one inbox item naming each outcome. The hub drops the cached running read of every run of the wait before it checks them.",
+  "seam": "scripts.swarm.run_wait.runs_resolution",
+  "tests": [
+    "tests/swarm/test_run_wait.py::test_a_wait_on_several_runs_moves_on_and_ends_once_each_has_finished",
+    "tests/swarm/test_run_wait.py::test_a_run_that_cannot_be_read_never_carries_the_suite_of_the_run_before_it",
+    "tests/swarm/test_run_wait.py::test_one_wait_is_declared_over_several_runs_naming_each_once",
+    "tests/swarm/test_run_wait.py::test_a_wait_over_several_targets_takes_only_runs",
+    "tests/swarm/test_run_wait.py::test_the_wait_pass_tells_the_holder_of_several_runs_once_with_every_outcome",
+    "tests/hub/test_wait_ends.py::test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read"
+  ]
+}

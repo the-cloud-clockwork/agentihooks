@@ -24,6 +24,7 @@ See [Cancelled watcher after the gate change](delivery-tiers.md#cancelled-watche
 | [Reviewer bundle overlay](reviewer-bundle-overlay.md) | Fleet reviewer inheritance and doctrine, CI and lab evidence, MCP and swarm brain configuration, Claude and Codex render and launch examples, limits and troubleshooting |
 | [Semgrep feature tests](semgrep-features.md) | One dated rule per operator ordered feature, regression and passing fixtures, and required CI proofs |
 | [Feature map](feature-map.md) | Feature map origins and keys, the test marker, live check targets and the pull request validation |
+| [Coordination module groups](module-groups.md) | Every Python module of the swarm, ledger, hive, hub, events, inbox, gates and tick folders in exactly one feature group, with its callers, its live evidence of 16 to 23 December 2026 and a mark of works, fails or unknown, the failing groups by name, and how to add a module |
 | [Completed worker archive acknowledgement](../swarm-v2/retention.md#completed-worker-cleanup) | Final checkpoint validation, heartbeat archive progress, configuration examples, retry limits and the outcome and archive guards for completed worker cleanup |
 | [Feature live checks](feature-live-checks.md) | The feature map, how the Doctor runs each live check on its timer, the `feature regressed` finding with the operator's words, the front door login check, measuring and troubleshooting |
 | [Local test guard](local-test-guard.md) | Source and symbol inspection, prose mentioning runners, execution refusals, configuration and troubleshooting |

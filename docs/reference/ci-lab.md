@@ -1820,7 +1820,9 @@ asks for no grade: it names the lane whose work the scheduler ends, described in
 [Scheduler loop](#scheduler-loop).
 
 The receiver records each head the table names whoever its actor is, and every other GitHub
-event records no head. `scripts.ci_lab.intake.admit` keeps only heads whose actor is on the
+event records no head. A completed `check_suite` delivery of GitHub Actions records no head either;
+it ends the swarm waits on its run, as
+[When a wait on Actions runs ends](../pillars/swarm.md#when-a-wait-on-actions-runs-ends) describes. `scripts.ci_lab.intake.admit` keeps only heads whose actor is on the
 runner trust list (`.github/workflows/trusted-actors.json`) as grade requests, and the scheduler
 applies it to every head it reads. A pull request head's actor is its author rather than the sender,
 so a trusted user reopening an untrusted author's pull request yields no grade request.

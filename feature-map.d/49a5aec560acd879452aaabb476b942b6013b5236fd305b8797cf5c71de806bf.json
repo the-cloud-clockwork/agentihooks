@@ -1,0 +1,28 @@
+{
+  "id": "master-hive-failover",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2982",
+  "behaviour": "When a hive that runs masters is silent past the master move grace, every master seat on it, the front door and the numbered seats, leaves it without an acknowledgement: each gets a recovery handoff under its own seat with the launch choice of its predecessor, a transfer, a new seat generation and a fence for itself and for the slave beside it, and its successor starts on another admitted hive. A listed master hive that drains yields to the next open listed hive, a slave follows its master to that hive, and a pin to a hive that went silent or drains is dropped. A front door that ran on a claude ai login only starts where a hive offers one, else it waits by name until a forced start. A superseded master is never adopted again.",
+  "seam": "scripts.swarm.master_move.fail_over and pinned, scripts.hive.placement.master_hosts, scripts.hive.launch.HiveLaunch.select for the master lane and scripts.tick.steps.masters._recover_master",
+  "tests": [
+    "tests/swarm/test_master_hive_failover.py::test_both_masters_leave_a_silent_hive_with_their_own_handoff_and_fence",
+    "tests/swarm/test_master_hive_failover.py::test_the_recovery_handoff_carries_the_launch_choice_of_each_seat",
+    "tests/swarm/test_master_hive_failover.py::test_only_the_silent_master_of_two_moves",
+    "tests/swarm/test_master_hive_failover.py::test_a_second_pass_moves_nobody_again",
+    "tests/swarm/test_master_hive_failover.py::test_a_seat_a_live_master_holds_is_never_moved_for_its_stale_record",
+    "tests/swarm/test_master_hive_failover.py::test_the_slave_beside_a_lost_master_is_fenced_too",
+    "tests/swarm/test_master_hive_failover.py::test_a_returning_hive_ends_both_superseded_masters",
+    "tests/swarm/test_master_hive_failover.py::test_a_superseded_master_that_comes_back_is_never_adopted",
+    "tests/swarm/test_master_hive_failover.py::test_the_successor_drops_a_pin_to_a_hive_that_went_silent",
+    "tests/swarm/test_master_hive_failover.py::test_a_moved_front_door_asks_for_a_login_only_when_it_ran_on_one",
+    "tests/swarm/test_master_hive_failover.py::test_the_fence_of_each_seat_names_its_new_generation",
+    "tests/hive/test_master_failover_placement.py::test_a_draining_listed_hive_yields_to_the_next_open_one",
+    "tests/hive/test_master_failover_placement.py::test_a_draining_only_listed_hive_still_makes_the_master_wait",
+    "tests/hive/test_master_failover_placement.py::test_a_slave_follows_its_master_to_a_later_listed_hive",
+    "tests/hive/test_master_failover_placement.py::test_a_recovered_front_door_waits_by_name_when_no_hive_holds_a_login",
+    "tests/hive/test_master_failover_placement.py::test_a_recovered_front_door_passes_a_hive_without_a_login_for_one_that_holds_it",
+    "tests/hive/test_master_failover_placement.py::test_a_recovered_front_door_passes_a_listed_hive_without_a_login",
+    "tests/hive/test_master_failover_placement.py::test_a_forced_start_keeps_its_way_past_a_missing_login",
+    "tests/hive/test_master_failover_placement.py::test_a_recovered_front_door_opens_remote_control_on_its_new_hive"
+  ]
+}

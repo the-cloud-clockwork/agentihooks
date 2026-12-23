@@ -69,6 +69,18 @@ def read(endpoint: str, caller: str) -> dict[str, Any]:
     return github_reads.run(endpoint, _now(), lambda: _api(endpoint, caller))
 
 
+def forget(*targets: str) -> None:
+    """Drop the cached running read of each Actions run of ``targets``, so the next read asks GitHub."""
+    for target in targets:
+        repo, number = RUN_URL.findall(target)[0]
+        github_reads.forget(f"repos/{repo}/actions/runs/{number}")
+
+
+def targets(held: dict[str, Any]) -> list[str]:
+    """The Actions runs the checks wait ``held`` still waits on, the one it reads first."""
+    return [held["target"], *held.get("next", [])]
+
+
 def _now() -> float:
     return datetime.now().timestamp()
 
@@ -116,13 +128,17 @@ def _record(entry: dict[str, object]) -> None:
         pass
 
 
-def run_resolution(target: str) -> str:
+def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
+    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read. The run's check suite
+    id is kept on ``held``, where the hub matches the event of its completed suite."""
     repo, number = RUN_URL.findall(target)[0]
     outcome = f"checks on {target}"
     try:
         run = _run(repo, number, "waits.checks")
     except Unreachable as error:
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
+    if held is not None and run.get("check_suite_id"):
+        held["suite"] = str(run["check_suite_id"])
     if run.get("status") != "completed":
         return ""
     conclusion = run.get("conclusion")
@@ -134,6 +150,19 @@ def run_resolution(target: str) -> str:
         return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number)}"
     except RateLimited:
         return ""
+
+
+def runs_resolution(held: dict[str, Any]) -> str:
+    """What ended the checks wait ``held`` on one or several Actions runs, or '' while one of them still runs. The
+    outcome of a finished run is kept on ``held`` and the wait moves to its next run."""
+    while outcome := run_resolution(held["target"], held):
+        finished = [*held.get("finished", []), outcome]
+        if not held.get("next"):
+            return "; ".join(finished)
+        held["finished"] = finished
+        held["target"], *held["next"] = held["next"]
+        held.pop("suite", None)
+    return ""
 
 
 def _failed_jobs(repo: str, number: str) -> str:

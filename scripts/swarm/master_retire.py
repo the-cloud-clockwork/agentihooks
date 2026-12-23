@@ -5,6 +5,7 @@ import os
 
 from scripts.inbox import exits
 from scripts.inbox.store import CLOSED, Contended, InboxError, InboxStore
+from scripts.swarm import operator_grace
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
 
 MINUTES = "AGENTIHOOKS_MASTER_RETIRE_HANDOFF_MINUTES"
@@ -27,6 +28,8 @@ def _key(store: RedisStore, slug: str) -> str:
 
 def hold(store: RedisStore, slug: str, agent: AgentRecord, reason: str, live: bool, now_ms: int) -> str:
     """Empty when the tick may retire the agent now, else the action that holds a live master for its handoff."""
+    if operator_grace.keeps(store, slug, agent, live, now_ms):
+        return f"holding {agent.name} in its seat: {operator_grace.TALKING}"
     minutes = wait_minutes()
     if agent.lane != MASTER or not live or agent.state in {"finished", "starting"} or minutes <= 0:
         forget(store, slug, agent.name)

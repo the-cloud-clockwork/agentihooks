@@ -426,7 +426,7 @@ agentihooks instructions reindex \
 
 Each command prints JSON. Registration reports removed and pending references,
 storage status and any failure reason. Gateway models and credentials come from
-the instruction register environment settings; `REDIS_URL` selects the vector store.
+the instruction register environment settings; the vectors live in the swarm store.
 
 ---
 

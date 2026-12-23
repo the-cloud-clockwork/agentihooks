@@ -116,13 +116,13 @@ class Brief:
 
 def _settings() -> "BusConfig":
     """The bus settings of this process. Reading the login can be a request to another server, so it has a limit too."""
-    from scripts.events.config import BusConfig
+    from scripts.events.config import BusConfig, store_environ
 
     found: Future[BusConfig] = Future()
 
     def read() -> None:
         try:
-            found.set_result(BusConfig.from_environ())
+            found.set_result(BusConfig.from_environ(store_environ()))
         except Exception as error:
             found.set_exception(error)
 
@@ -167,12 +167,13 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
 
 def open_briefly() -> Brief:
     """The store's buckets over the one connection of this process, which asks the server for nothing else."""
-    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, URL_ENV
+    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, URL_ENV, store_environ
 
-    if os.environ.get(BACKEND_ENV) != "nats":
+    environ = store_environ()
+    if environ.get(BACKEND_ENV) != "nats":
         raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
-    url = os.environ.get(URL_ENV) or ""
-    login = f"{url} {os.environ.get(CREDENTIALS_ENV) or ''}"
+    url = environ.get(URL_ENV) or ""
+    login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
     if _recently(url):
         raise RedisConnectionError(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
     if _recently(login):

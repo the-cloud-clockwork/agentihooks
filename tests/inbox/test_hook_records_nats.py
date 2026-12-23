@@ -218,6 +218,64 @@ def test_a_hook_without_nats_settings_says_so(monkeypatch: pytest.MonkeyPatch) -
         hook_records.follow(None).get("probe")
 
 
+@pytest.fixture(params=["", "memory"])
+def saved_login(
+    request: pytest.FixtureRequest, url: str, switched_on: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Path:
+    """The file of the saved root login, for a plain terminal and for a ledger container, whose bus is in memory."""
+    from scripts.hive import root_bus
+
+    switched_on.set("probe", "seen")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_BUS", request.param)
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://127.0.0.1:1")
+    saved = tmp_path / root_bus.FOLDER / root_bus.ENV_FILE
+    saved.parent.mkdir()
+    saved.write_text(f"AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={url}\nAGENTIHOOKS_BUS_BIND=1\n")
+    return saved
+
+
+def opened_by(way: str) -> Any:
+    from scripts.inbox.record_client import StoreClient, open_records
+
+    return hook_records.follow(None) if way == "hook" else StoreClient(None, open_records)
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("way", ["hook", "process"])
+def test_the_saved_root_login_opens_the_store_and_nothing_else(saved_login: Path, way: str) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.inbox import bus
+
+    before = dict(os.environ)
+    assert opened_by(way).get("probe") == "seen"
+    assert dict(os.environ) == before
+    assert BusConfig.from_environ().backend == "memory"
+    assert bus.feed_for(None, NAME) is None
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("way", ["hook", "process"])
+@pytest.mark.parametrize("broken", ["missing", "unreadable"])
+def test_without_a_saved_root_login_the_error_stays(saved_login: Path, way: str, broken: str) -> None:
+    saved_login.unlink()
+    if broken == "unreadable":
+        saved_login.write_bytes(b"\xff\xfe")
+    with pytest.raises(Unreachable, match="no NATS settings"):
+        opened_by(way).get("probe")
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize("way", ["hook", "process"])
+def test_a_login_of_the_process_wins_over_the_saved_one(
+    saved_login: Path, url: str, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    saved_login.write_text("AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://127.0.0.1:1\n")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", url)
+    assert opened_by(way).get("probe") == "seen"
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("switched", [True, False])
 def test_the_hives_clients_follow_the_keys_when_switched_on(monkeypatch: pytest.MonkeyPatch, switched: bool) -> None:

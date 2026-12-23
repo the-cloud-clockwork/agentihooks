@@ -1,0 +1,10 @@
+{
+  "id": "github-requests-per-machine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "Each row of the charged GitHub request log names the machine that spent the request, and python -m scripts.swarm.github_sampler reports machines, the charged REST requests of its window per machine and reader. A row written before the log named a machine counts under unnamed.",
+  "seam": "scripts.swarm.github_sampler.machine_counts",
+  "tests": [
+    "tests/swarm/test_github_reads.py::test_the_sampler_counts_requests_per_machine_and_reader"
+  ]
+}

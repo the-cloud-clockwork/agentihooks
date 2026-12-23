@@ -434,6 +434,8 @@ class ExecutionRegistry:
             return True
 
     def reconcile(self, slug: str, runtime: Runtime, now_ms: int) -> list[str]:
+        from scripts.codex_session.binding import BindingStore
+
         self.archive(slug)
         recorded = {agent.name for agent in self.agents(slug)}
         live, actions = runtime.live_names(), []
@@ -442,6 +444,7 @@ class ExecutionRegistry:
                 continue
             if _process_gone(self.store, agent, runtime) and self.end_orphan(slug, agent, now_ms):
                 actions.append(f"ended orphan execution {agent.execution_id} for {agent.name}")
+        BindingStore(self.store).sweep_ended(slug, now_ms)
         return actions
 
     def end_orphan(self, slug: str, agent: AgentRecord, now_ms: int) -> bool:

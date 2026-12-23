@@ -1,4 +1,4 @@
-"""Hub reactors that end a checks or merge wait the moment a pull request event names its pull request.
+"""Hub reactors that end a checks or merge wait the moment an event names its pull request or its run's check suite.
 
 The event only triggers the re-check: each matching wait goes through ``waits.end_one``, the same single wait end the
 polled waits pass runs, so the resolution, the ended item, the woke key and the wait history are the polled pass's own.
@@ -11,9 +11,10 @@ from typing import Any
 
 from scripts.events.envelope import Envelope
 from scripts.hub import lease
+from scripts.hub.pulls import SUITE
 from scripts.hub.registry import Reactor
 from scripts.inbox.store import CLOSED, Gone, InboxStore
-from scripts.swarm import ledger_events, waits
+from scripts.swarm import ledger_events, run_wait, waits
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
@@ -28,6 +29,7 @@ SUBJECTS = {
     "wait-ends-checks": "swarm.*.checks.completed",
 }
 KINDS = ("checks", "merge")
+SUITE_RETRY_MS = 120_000
 TASK_SUBJECT = "swarm.*.task.*"
 REPLY_SUBJECT = "swarm.*.inbox-wake.requested"
 DEPENDENCY_CLOSED = "Task {closed}, which your task {task} depends on, has closed as done."
@@ -36,6 +38,11 @@ DEPENDENCY_CLOSED = "Task {closed}, which your task {task} depends on, has close
 class AnswerPending(RuntimeError):
     def __init__(self, item_id: str) -> None:
         super().__init__(f"answered item {item_id} is still open")
+
+
+class RunPending(RuntimeError):
+    def __init__(self, target: str) -> None:
+        super().__init__(f"{target} still reads as running after its check suite completed")
 
 
 class WaitEnds:
@@ -60,13 +67,32 @@ class WaitEnds:
         ]
 
     def handle(self, event: Envelope) -> None:
-        """Re-check every checks or merge wait on the event's pull request and end those that resolved."""
+        """Re-check every checks or merge wait on the event's pull request, or on the run of its completed check
+        suite, and end those that resolved."""
         store = self.store = self.store or store_module.connect()
+        if event.entity == SUITE:
+            self._suite_finished(store, event)
+            return
         held = _held(store, event.swarm, event.key)
-        rows = {
-            agent.task: row for agent, _ in held if agent.task and (row := self.ledger.task(event.swarm, agent.task))
-        }
-        _end_each(store, event.swarm, held, self._reads(rows, InboxStore(store.redis)), self.clock())
+        _end_each(store, event.swarm, held, self._pull_reads(store, event.swarm, held), self.clock())
+
+    def _suite_finished(self, store: Any, event: Envelope) -> None:
+        """End each checks wait on the Actions run of the completed suite ``event``, failing while GitHub still reports
+        the run going and the event is fresh so the hub redelivers it."""
+        held = _on_suite(store, event)
+        if not held:
+            return
+        for _, wait in held:
+            run_wait.forget(*run_wait.targets(wait["on"]))
+        _end_each(store, event.swarm, held, self._pull_reads(store, event.swarm, held), self.clock())
+        left = _on_suite(store, event)
+        if left and self.clock() - event.time < SUITE_RETRY_MS:
+            raise RunPending(left[0][1]["on"]["target"])
+
+    def _pull_reads(self, store: Any, slug: str, held: list[tuple[AgentRecord, dict[str, Any]]]) -> waits.Reads:
+        """What ending the ``held`` waits reads, with the ledger row of each holder's task."""
+        rows = {agent.task: row for agent, _ in held if agent.task and (row := self.ledger.task(slug, agent.task))}
+        return self._reads(rows, InboxStore(store.redis))
 
     def task_changed(self, event: Envelope) -> None:
         """End every task wait on a task the event turned done or blocked, then tell the live holders of its
@@ -137,15 +163,32 @@ def _still_open(inbox: InboxStore, item_id: str) -> bool:
         return False
 
 
-def _held(
-    store: Any, slug: str, target: str, kinds: tuple[str, ...] = KINDS
-) -> list[tuple[AgentRecord, dict[str, Any]]]:
-    """The live agents of ``slug`` holding a wait of one of ``kinds`` on ``target``, with their waits."""
+def _waiting(store: Any, slug: str, kinds: tuple[str, ...]) -> list[tuple[AgentRecord, dict[str, Any]]]:
+    """The live agents of ``slug`` holding a wait of one of ``kinds``, with their waits."""
     found: list[tuple[AgentRecord, dict[str, Any]]] = []
     agents: list[AgentRecord] = store.agents(slug)
     for agent in agents:
         wait: dict[str, Any] = {} if agent.state == "finished" else idle.wait(store.redis, slug, agent.name) or {}
         on: dict[str, Any] = wait.get("on") or {}
-        if on.get("kind") in kinds and on.get("target") == target:
+        if on.get("kind") in kinds:
             found.append((agent, wait))
     return found
+
+
+def _held(
+    store: Any, slug: str, target: str, kinds: tuple[str, ...] = KINDS
+) -> list[tuple[AgentRecord, dict[str, Any]]]:
+    """The live agents of ``slug`` holding a wait of one of ``kinds`` on ``target``, with their waits."""
+    return [(agent, wait) for agent, wait in _waiting(store, slug, kinds) if wait["on"].get("target") == target]
+
+
+def _on_suite(store: Any, event: Envelope) -> list[tuple[AgentRecord, dict[str, Any]]]:
+    """The live agents holding a checks wait on the Actions run of the check suite ``event`` names, with their
+    waits."""
+    envelope: Any = event
+    runs = f"{envelope.data['repository']}/actions/runs/".lower()
+    return [
+        (agent, wait)
+        for agent, wait in _waiting(store, event.swarm, ("checks",))
+        if wait["on"].get("suite") == event.key and wait["on"]["target"].lower().startswith(runs)
+    ]

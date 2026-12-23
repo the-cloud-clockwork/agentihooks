@@ -29,7 +29,9 @@ RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))
     && python -c "import tomllib; dev = tomllib.load(open('pyproject.toml', 'rb'))['project']['optional-dependencies']['dev']; print(*[r for r in dev if r.startswith('ruff==')])" > /wheels/tools.txt
 
 FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS gh
-RUN apt-get update && apt-get install -y --no-install-recommends gh
+ADD --checksum=sha256:4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz /gh.tar.gz
+RUN tar -xzf /gh.tar.gz -C /usr/bin --strip-components=2 --no-same-owner gh_2.103.3_linux_amd64/bin/gh \
+    && /usr/bin/gh api --help | grep -q -- --allow-escape-sequences
 
 FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS gws
 ADD --checksum=sha256:4db473dde4b1ab872e4ff35d769b0d4af1f1a6441a605e79d5cf8ada9c87e920 https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-workspace-cli-x86_64-unknown-linux-musl.tar.gz /gws.tar.gz

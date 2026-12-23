@@ -1526,8 +1526,7 @@ class HerdrRuntime:
             except OSError as exc:
                 self.refusals[agent.name] = {"process": record.server_pid, "refusal": f"runtime home: {exc}"}
                 return False
-        bindings.put(slug, replace(record, state=EXITED, active_turn_id=""))
-        bindings.release(slug, record)
+        bindings.end(slug, replace(record, state=EXITED, active_turn_id=""))
         bindings.forget_viewers(slug, list(recorded))
         self.refusals.pop(agent.name, None)
         return True

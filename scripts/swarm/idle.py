@@ -5,6 +5,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 """
 
 import json
+from typing import Any
 
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
@@ -14,11 +15,11 @@ STALE_MS = 20 * 60_000
 BEAT_TTL_S = 24 * 3600
 
 
-def key(slug, kind, name, prefix=PREFIX):
+def key(slug: str, kind: str, name: str, prefix: str = PREFIX) -> str:
     return ":".join((prefix, slug, kind, name))
 
 
-def _resolved(redis, slug, name):
+def _resolved(redis: Any, slug: str, name: str) -> tuple[str, str]:
     from scripts.hive import scope
     from scripts.swarm import timing
     from scripts.swarm.naming import NameRegistry
@@ -32,7 +33,7 @@ def beat(redis, slug, name, state, at):
     redis.set(key(slug, "heartbeat", name, prefix), json.dumps({"state": state, "at": at}), ex=BEAT_TTL_S)
 
 
-def heartbeat(redis, slug, name):
+def heartbeat(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
@@ -43,9 +44,20 @@ def prompted(redis, slug, name, at):
     redis.set(key(slug, "prompt", name, prefix), at, ex=BEAT_TTL_S)
 
 
-def last_prompt(redis, slug, name):
+def last_prompt(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "prompt", name, prefix))
+    return int(raw) if raw else None
+
+
+def answered(redis: Any, slug: str, name: str, at: int) -> None:
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "answered", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def last_answer(redis: Any, slug: str, name: str) -> int | None:
+    name, prefix = _resolved(redis, slug, name)
+    raw = redis.get(key(slug, "answered", name, prefix))
     return int(raw) if raw else None
 
 

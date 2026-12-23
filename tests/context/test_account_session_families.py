@@ -21,7 +21,9 @@ def test_transport_records_are_every_swarms_raw_records(monkeypatch):
     store = RedisStore(redis)
     redis.hset(store.key("one", binding.RECORDS), "exe-1", "raw-1")
     redis.hset(store.key("two", binding.RECORDS), "exe-2", "raw-2")
-    redis.hset(store.key("two", binding.ENDPOINTS), "exe-3", "not-a-record")
+    redis.hset(store.key("two", binding.RECORDS), "exe-ended", "raw-ended")
+    redis.hset(store.key("one", binding.ENDPOINTS), "unix:///one", "exe-1")
+    redis.hset(store.key("two", binding.ENDPOINTS), mapping={"unix:///two": "exe-2", "unix:///three": "not-a-record"})
 
     assert binding.transport_records() == ["raw-1", "raw-2"]
 

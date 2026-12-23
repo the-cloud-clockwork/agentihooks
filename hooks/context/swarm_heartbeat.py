@@ -20,8 +20,10 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    idle.beat(redis, slug, name, state, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
+        idle.answered(redis, slug, name, at)
         from scripts.swarm.health import activity
 
         activity.end_turn(slug, name)

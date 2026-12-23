@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
-    from scripts.scheduler import Scheduler
 
 REPO = Path(__file__).resolve().parent
 LINKS = ("guard-daemon.sh", "guard-config.json")
@@ -107,40 +106,12 @@ def _remove_units(home: Path) -> bool:
     return running
 
 
-def _stranded_scheduler() -> "Scheduler | None":
-    import redis
-
-    from scripts.events.redis_state import AtomicStateStore
-    from scripts.scheduler import Scheduler
-    from scripts.scheduler.core import BUCKET
-    from scripts.swarm.store import DEFAULT_URL, redis_url
-
-    if redis_url(os.environ) == DEFAULT_URL:
-        return None
-    client = redis.Redis.from_url(DEFAULT_URL, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
-    return Scheduler(AtomicStateStore(client, BUCKET))
-
-
-def _retire(payload: str) -> bool:
-    from redis.exceptions import RedisError
-
-    try:
-        old = _stranded_scheduler()
-        for entry in _entries(old) if old else []:
-            if entry.record["payload"] == payload:
-                entry.cancel()
-    except RedisError:
-        return False
-    return True
-
-
 def _schedule(home: Path) -> str:
     from scripts.events import state
 
     try:
         scheduler = _scheduler()
         payload = json.dumps({"script": str(home / LINKS[0])})
-        retired = _retire(payload)
         stale = [entry for entry in _entries(scheduler) if entry.record["payload"] == payload]
         entry = scheduler.interval(owner=OWNER, payload=payload, every=EVERY)
         entry.timeout.connect(tick)
@@ -150,8 +121,7 @@ def _schedule(home: Path) -> str:
     except state.unavailable():
         return f"[!!] Host guard linked in {home}; the scheduler store is unreachable, so the guard is not scheduled"
     _start()
-    message = f"[OK] Host guard installed in {home} from {REPO}, every {EVERY}s on the agentihooks scheduler"
-    return message if retired else f"{message}; a guard entry on the local Redis could not be checked or retired"
+    return f"[OK] Host guard installed in {home} from {REPO}, every {EVERY}s on the agentihooks scheduler"
 
 
 def install(home: Path, enable: bool) -> str:

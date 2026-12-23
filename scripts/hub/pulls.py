@@ -18,6 +18,8 @@ from scripts.swarm.store import SwarmError
 
 BUCKET = "hub-github"
 OPEN = "open"
+KNOWN = "known-swarms"
+SUITE = "suite"
 POLLED = "polled"
 SWEEP = "sweep"
 HEALTH = "health"
@@ -205,11 +207,13 @@ class Pulls:
         self._fetch = fetch
         self._clock = clock
         self._late = 0
+        self._known: set[str] = set()
 
     def reactor(self) -> Reactor:
         return Reactor("pulls", "swarm.*.task.*", self.handle, singleton=True, poll=self.poll)
 
     def handle(self, event: Envelope) -> None:
+        self.know(event.swarm)
         url = event.data.get("pr_url")
         if event.type == "task.changed" and isinstance(url, str) and URL.fullmatch(url):
             self.track(event.swarm, url)
@@ -278,6 +282,29 @@ class Pulls:
             self._events.publish(subject(swarm, *kind.split(".")), event)
         if kind == "release.published":
             self._settle(repository, _released)
+
+    def know(self, swarm: str) -> None:
+        """Add ``swarm`` to the stored list of swarms a completed check suite is published to."""
+        if swarm in self._known:
+            return
+
+        def add(value: Any) -> list[str] | None:
+            names: list[str] = value or []
+            return None if swarm in names else sorted([*names, swarm])
+
+        _update(self._state, KNOWN, add)
+        self._known.add(swarm)
+
+    def finished(self, repository: str, suite: str, at: int, data: dict[str, object]) -> None:
+        """Publish the check suite ``suite`` of ``repository``, completed at ``at``, to every known swarm. A redelivery
+        carries the same id and a rerun of the suite a later time, so a new id and a higher version."""
+        entry = self._state.get(KNOWN)
+        swarms: list[str] = json.loads(entry.value) if entry else []
+        named = {"repository": repository, "suite": suite, **data}
+        for swarm in swarms:
+            digest = hashlib.sha256(json.dumps([swarm, SUITE, repository.lower(), suite, at]).encode()).hexdigest()
+            event = Envelope(digest, "checks.completed", swarm, SUITE, suite, at, self._clock(), AUTHOR, named)
+            self._events.publish(subject(swarm, "checks", "completed"), event)
 
     def _follow(self, repository: str, swarms: list[str], kinds: list[str]) -> None:
         """Keep the record of ``repository`` in step with a pull request of ``swarms`` that moved through ``kinds``: a

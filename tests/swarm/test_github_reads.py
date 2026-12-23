@@ -1,17 +1,19 @@
 import importlib
 import json
 import os
+import socket
 import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import github_app, github_app_cli
-from scripts.swarm import github_reads, run_wait
+from scripts.swarm import github_reads, github_sampler, run_wait
 from tests.swarm.test_run_wait import ENDPOINT, JOBS, RUN, actions  # noqa: F401
 
 READ = ["gh", "api", ENDPOINT]
@@ -158,7 +160,13 @@ def test_each_charged_request_counts_against_its_caller_without_token_values(act
     log = github_reads.home() / "charged.jsonl"
     assert TOKEN not in log.read_text()
     rows = [json.loads(line) for line in log.read_text().splitlines()]
-    assert rows[0] == {"at": 1_000.0, "caller": "waits.checks", "source": "GH_TOKEN", "endpoint": ENDPOINT}
+    assert rows[0] == {
+        "at": 1_000.0,
+        "caller": "waits.checks",
+        "host": socket.gethostname(),
+        "source": "GH_TOKEN",
+        "endpoint": ENDPOINT,
+    }
     assert [row["endpoint"] for row in rows] == [ENDPOINT, ENDPOINT, ENDPOINT, JOBS]
 
 
@@ -662,3 +670,36 @@ def test_a_call_the_process_cannot_sign_runs_through_the_wrapper_unchanged(
         (["gh", "api", "rate_limit"], os.environ),
         (["gh", "api", "rate_limit"], {}),
     ]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_forgetting_a_running_run_makes_the_next_read_fresh(actions, clock) -> None:  # noqa: F811
+    assert run_wait.run_resolution(RUN) == ""
+    actions["run"] = {"status": "completed", "conclusion": "success"}
+    assert run_wait.run_resolution(RUN) == ""
+    run_wait.forget(RUN)
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, now green"
+    run_wait.forget(RUN)
+    assert actions["asked"] == [READ, READ]
+
+
+@pytest.mark.feature("github-requests-per-machine")
+def test_the_sampler_counts_requests_per_machine_and_reader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setattr(socket, "gethostname", lambda: "hive-a")
+    github_reads.charge("agent.one", "repos/o/r/actions/runs/1", 10.0)
+    github_reads.charge("agent.one", "repos/o/r/actions/runs/2", 11.0)
+    github_reads.charge("agent.two", "graphql", 11.0)
+    github_reads.charge("agent.two", "repos/o/r/actions/runs/1", 20.0)
+    monkeypatch.setattr(socket, "gethostname", lambda: "hive-b")
+    github_reads.charge("agent.one", "repos/o/r/actions/runs/1", 12.0)
+    old = {"at": 12.0, "caller": "agent.one", "source": github_reads.source(), "endpoint": "repos/o/r"}
+    with (github_reads.home() / "charged.jsonl").open("a") as log:
+        log.write(f"not json\n{json.dumps(old)}\n")
+    counted = {"hive-a": {"agent.one": 2}, "hive-b": {"agent.one": 1}, "unnamed": {"agent.one": 1}}
+    assert github_sampler.machine_counts(10.0, 20.0) == counted
+    clock = iter((10.0, 20.0))
+    port: Any = SimpleNamespace(rate_limit=lambda deadline: SimpleNamespace(used=5, reset=100))
+    sampled = github_sampler.sample(0, provider=port, clock=lambda: next(clock))
+    assert sampled["machines"] == counted
+    assert sampled["callers"] == {"agent.one": 4}

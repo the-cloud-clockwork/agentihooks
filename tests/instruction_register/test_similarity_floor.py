@@ -1,7 +1,6 @@
 """A stored instruction whose own cosine to the new one is under the similarity floor reaches neither the reranker
 nor the judge, so no mark can retire it; search keeps every candidate."""
 
-from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock
 
 import pytest
@@ -122,12 +121,11 @@ def test_production_builders_apply_the_configured_similarity_floor(
     builder = cli if builder_name == "cli" else swarm
     monkeypatch.setenv(ENV, floor)
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "configured")
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(builder, "GatewayEmbedder", lambda: MemoryEmbedder({"new": SAME}))
     monkeypatch.setattr(builder, "GatewayReranker", EagerModels)
     monkeypatch.setattr(builder, "ChatJudge", EagerModels)
     monkeypatch.setattr(builder, "RedisVectorStore", lambda client: store)
-    monkeypatch.setattr(cli, "import_module", lambda name: SimpleNamespace(Redis=SimpleNamespace(from_url=Mock())))
+    monkeypatch.setattr("scripts.swarm.store.redis_client", Mock())
 
     engine = cli.build(source) if builder_name == "cli" else swarm.build(object(), source)
     result = engine.register("seat", "new", "new")

@@ -1,4 +1,5 @@
 import json
+import socket
 import subprocess
 from collections.abc import Iterator
 
@@ -160,6 +161,9 @@ def test_the_sampler_reports_calls_an_hour_and_the_spend_outside_the_doctor(gith
         "outside_doctor_per_hour": 599,
         "unattributed_per_hour": 596,
         "callers": {"z.last": 3, "doctor.ci": 2, "swarm.head": 1, "a.first": 1, "swarm.after": 1},
+        "machines": {
+            socket.gethostname(): {"doctor.ci": 2, "swarm.head": 1, "a.first": 1, "z.last": 3, "swarm.after": 1}
+        },
     }
     assert list(found["callers"]) == ["z.last", "doctor.ci", "swarm.head", "a.first", "swarm.after"]
 
