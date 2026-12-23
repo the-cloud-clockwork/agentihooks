@@ -20,6 +20,7 @@
     "tests/swarm/test_fresh_proof.py::test_the_ledger_refuses_done_on_a_fix_until_its_receipt_passes",
     "tests/swarm/test_fresh_proof.py::test_a_fix_waiting_on_its_receipt_is_held_from_claims",
     "tests/swarm/test_fresh_proof.py::test_the_session_start_hook_records_receipts_and_never_breaks_the_start",
-    "tests/swarm/test_fresh_proof.py::test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes"
+    "tests/swarm/test_fresh_proof.py::test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes",
+    "tests/swarm/test_fresh_proof.py::test_slave_placement_check_rejects_broken_refusal_recording"
   ]
 }
