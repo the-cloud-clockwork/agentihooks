@@ -100,19 +100,29 @@ def _root_slot_count() -> bool:
     from scripts.swarm.health import focus_check
     from scripts.swarm.store import SwarmConfig
 
-    rows = [{"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)]
-    doc = {"tasks": rows, "phases": [{"id": "p1"}], "freezes": [{"verb": "freeze", "target": "tasks/w2"}]}
+    rows: list[dict[str, Any]] = [
+        {"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)
+    ]
+    doc: dict[str, Any] = {
+        "tasks": rows,
+        "phases": [{"id": "p1"}],
+        "freezes": [{"verb": "freeze", "target": "tasks/w2"}],
+    }
     reads: list[str] = []
+
+    def config(slug: str) -> SwarmConfig:
+        return SwarmConfig(slug, "/repo", 1, 1)
+
+    def tasks_where(slug: str, **filters: Any) -> list[dict[str, Any]]:
+        return rows if filters.get("pinned") else []
 
     def judged(slug: str, target: str) -> Any:
         reads.append(target)
         return focus_check.read(doc, f"focus/{target}", "", 0, slug)
 
     view = admission_view.Narrow(
-        lambda: cast(Any, SimpleNamespace(config=lambda slug: SwarmConfig(slug, "/repo", 1, 1))),
-        SimpleNamespace(
-            tasks_where=lambda slug, **filters: rows if filters.get("pinned") else [], focus_verdicts=judged
-        ),
+        lambda: cast(Any, SimpleNamespace(config=config)),
+        SimpleNamespace(tasks_where=tasks_where, focus_verdicts=judged),
         cast(Any, None),
         claims=lambda store, slug: lambda task_id: False,
         admitting=lambda store, slug, config, found: lambda task: True,

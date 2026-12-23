@@ -143,12 +143,17 @@ class Narrow:
         rows = self._related(slug, candidates)
         rows.update({each["id"]: each for each in candidates})
         snapshot = self._snapshot(slug, rows)
-        waiting = readiness.root_waiting(replace(snapshot, admits=lambda task: True), capabilities)
+        checks: Callable[[dict[str, Any]], bool] = snapshot.admits  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+        def unchecked(task: dict[str, Any]) -> bool:
+            return True
+
+        waiting = readiness.root_waiting(replace(snapshot, admits=unchecked), capabilities)
         if not waiting:
             return 0
         target = f"tasks/{waiting[0]}" if len(waiting) == 1 else f"{focus_check.IDS}:{','.join(waiting)}"
         found = self._ledger.focus_verdicts(slug, target)
-        return sum(not verdict(found, task_id) and snapshot.admits(rows[task_id]) for task_id in waiting)
+        return sum(not verdict(found, task_id) and checks(rows[task_id]) for task_id in waiting)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
