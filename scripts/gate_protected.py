@@ -21,6 +21,16 @@ SHALLOW_PREFLIGHT_CHECKOUT = {
     ),
     "sparse-checkout-cone-mode": False,
 }
+IMPORTS_PREFLIGHT_CHECKOUT = {
+    **SHALLOW_PREFLIGHT_CHECKOUT,
+    "sparse-checkout": (
+        f"{SHALLOW_PREFLIGHT_CHECKOUT['sparse-checkout']}"
+        "/scripts/ci_runner_trust.py\n/scripts/ci_executor/__init__.py\n/scripts/ci_executor/authority.py\n"
+        "/scripts/ci_executor/budgets.py\n/scripts/ci_executor/carriers.py\n/scripts/ci_executor/digests.py\n"
+        "/scripts/ci_executor/fixture.py\n/scripts/ci_executor/services.py\n/scripts/ci_executor/state.py\n"
+        "/scripts/ci_executor/steps.py\n/scripts/ci_executor/transfer.py\n"
+    ),
+}
 FULL_PREFLIGHT_CHECKOUT = {"fetch-depth": 0}
 PREFLIGHT_FETCH = 'git fetch --no-tags origin "$GITHUB_SHA"'
 SHALLOW_PREFLIGHT_FETCH = 'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"'
@@ -128,7 +138,7 @@ def _pinned_tool_form(value: Any) -> Any:
             f"pip install {requirement}",
             "pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3",
         )
-    if value == SHALLOW_PREFLIGHT_CHECKOUT["sparse-checkout"]:
+    if value in (SHALLOW_PREFLIGHT_CHECKOUT["sparse-checkout"], IMPORTS_PREFLIGHT_CHECKOUT["sparse-checkout"]):
         return value + "/.github/ci-tools/\n"
     return value
 
@@ -713,6 +723,7 @@ def _checkout_forms(preflight: dict) -> list[dict]:
     forms = []
     for checkout, fetch in (
         (SHALLOW_PREFLIGHT_CHECKOUT, SHALLOW_PREFLIGHT_FETCH),
+        (IMPORTS_PREFLIGHT_CHECKOUT, SHALLOW_PREFLIGHT_FETCH),
         (FULL_PREFLIGHT_CHECKOUT, PREFLIGHT_FETCH),
     ):
         form = deepcopy(preflight)
