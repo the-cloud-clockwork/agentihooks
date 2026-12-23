@@ -19,6 +19,7 @@ from scripts.swarm import (
     master_refusals,
     master_stall,
     master_wake,
+    operator_grace,
     tick_master,
 )
 from scripts.swarm.ledger_client import LedgerOffline
@@ -214,6 +215,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
         m.name in live or now_ms - max(m.started_at, m.launched_at) <= tick.STARTUP_GRACE_MS for m in masters
     ):
         return []
+    if operator_grace.seats(store, slug, live, now_ms):
+        return []
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
     waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
     for item in waiting:
@@ -384,8 +387,8 @@ SLAVE_SEATS = CallStep(
     SEATS,
     _slave_seats,
     needs=RESUMED,
-    reads=pass_domains("config", "doc") | {Domain("slave-respawn")},
-    writes=frozenset({Domain("slave-respawn"), Domain("master-down")}),
+    reads=pass_domains("config", "doc") | {Domain("slave-respawn"), Domain("master-revive")},
+    writes=frozenset({Domain("slave-respawn"), Domain("master-down"), Domain("master-revive")}),
     lane=Lane("tick"),
     effects=frozenset({"coordination", "inbox", "ledger", "runtime", "processes", "source_control"}),
     feature="slave-seat-launch-detached",
@@ -413,6 +416,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             candidates.append(name)  # pyright: ignore[reportUnknownMemberType]
         elif name.startswith(f"{slug}-master-"):
             candidates.append(name)  # pyright: ignore[reportUnknownMemberType]
+    candidates = [name for name in candidates if not tick.master_move.superseded(store, slug, name)]  # pyright: ignore[reportUnknownVariableType]
     if not candidates:
         return []
     name = occupant if occupant in candidates else candidates[0]  # pyright: ignore[reportUnknownVariableType]
@@ -696,5 +700,27 @@ registry.register(
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox"}),
         feature="seat-crons-swarm-document",
+    )
+)
+
+
+def _master_drain_order(tick: Any, get: Get) -> list[str]:
+    """Order each master on a draining hive to hand off while another hive can take it, none while the swarm stops."""
+    if get("config").state in QUIET_STATES:
+        return []
+    return tick.master_move.drain_orders(get("slug"), get("config"), get("store"), get("now_ms"))
+
+
+registry.register(
+    CallStep(
+        "master drain order",
+        MASTERS,
+        _held(_master_drain_order),
+        needs=RESUMED,
+        reads=CONFIG,
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="master-drain-order",
     )
 )

@@ -40,7 +40,9 @@ def pull_request(action: str = "opened", state: str = "open", merged: bool = Fal
     }
 
 
-def check_suite(action="completed", conclusion="success", head="a1", numbers=(7,)):
+def check_suite(
+    action: str = "completed", conclusion: str | None = "success", head: str = "a1", numbers: tuple[int, ...] = (7,)
+) -> dict[str, Any]:
     return {
         "action": action,
         "repository": {"html_url": REPO},
@@ -811,3 +813,29 @@ def test_a_failed_repository_publish_answers_503_after_the_lab_head_is_published
     assert deliver(ingress, "merge_group", merge_group()) == 503
     assert [e.type for e in drain(lab)] == ["ci.lab.head.merge_group"]
     assert drain(swarm) == []
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+@pytest.mark.parametrize("numbers", [(), (7,)], ids=["no-pull-request", "a-pull-request"])
+def test_a_finished_actions_suite_reaches_every_known_swarm(numbers: tuple[int, ...]) -> None:
+    bus, ingress, _ = setup()
+    Pulls(cast(Bus, bus), clock=lambda: 1000).know("solo")
+    watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
+    payload: Any = check_suite(numbers=numbers)
+    payload["check_suite"]["updated_at"] = "2026-12-23T09:00:00Z"
+    assert deliver(ingress, "check_suite", payload) == 200
+    [event] = drain(watch)
+    assert (event.swarm, event.type, event.entity, event.key) == ("solo", "checks.completed", "suite", "9")
+    assert event.data == {"repository": REPO, "suite": "9", "head": "a1", "conclusion": "success"}
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_suite_of_another_app_or_not_completed_reaches_no_swarm_as_a_suite() -> None:
+    bus, ingress, _ = setup()
+    Pulls(cast(Bus, bus), clock=lambda: 1000).know("solo")
+    watch = bus.events.consumer("suites", "swarm.solo.checks.completed")
+    other: Any = check_suite(numbers=())
+    other["check_suite"]["app"] = {"slug": "sonarcloud"}
+    assert deliver(ingress, "check_suite", other) == 200
+    assert deliver(ingress, "check_suite", check_suite(action="requested", numbers=())) == 200
+    assert drain(watch) == []

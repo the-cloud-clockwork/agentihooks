@@ -70,7 +70,7 @@ def test_no_effort_ladder_offers_max_and_a_recorded_max_resumes_at_xhigh() -> No
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")
-def test_every_crew_launch_is_held_at_xhigh_while_the_order_stays_verbatim() -> None:
+def test_every_crew_launch_and_the_crew_order_text_stop_at_xhigh() -> None:
     crew = troubleshooting_crew
     saved = {role: {"count": 1, "model": "opus", "effort": "max"} for role in crew.ROLES}
     args = crew.parser().parse_args(["plan", "sw", "--effort-words", "go"])
@@ -81,7 +81,8 @@ def test_every_crew_launch_is_held_at_xhigh_while_the_order_stays_verbatim() -> 
     ]
     critics = crew.critic_agents(crew.Crew(critics=crew.Stage(2, "fable", "max")), crew.State("c", "p", {}))
     assert [agent["effort"] for agent in critics] == ["xhigh", "xhigh"]
-    assert "5 scouts agents running opus effort max each" in crew.ORDER
+    assert "5 scouts agents running opus effort xhigh each" in crew.ORDER
+    assert re.search(r"\bmax\b", crew.ORDER) is None
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")

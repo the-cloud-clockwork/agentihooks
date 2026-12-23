@@ -394,6 +394,16 @@ def test_the_fence_leaves_a_record_whose_agent_exited_after_the_plan(rig, comman
     assert rig.connects == []
 
 
+@pytest.mark.feature("codex-ended-rows-removed")
+def test_a_stand_down_refuses_a_conversation_whose_row_is_gone(rig: Rig) -> None:
+    plan = stand_down.plan(rig.bindings, SLUG, OLD, [])
+    rig.swarm.redis.hdel(rig.swarm.key(SLUG, "codex-transport"), "exe-old")
+    with pytest.raises(stand_down.Refused) as refused:
+        rig.execute(plan)
+    assert refused.value.reason == "conversation thread-old of ci@abc-0815 already ended (exited)"
+    assert rig.connects == []
+
+
 def test_the_command_refuses_a_claude_type(rig, command, capsys):
     assert main([OLD, "--stand-down", "--swarm", SLUG, "--type", "claude"]) == 2
     assert capsys.readouterr().err.splitlines() == [

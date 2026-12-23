@@ -9,7 +9,7 @@ from typing import Any
 
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import master_alarm, master_refusals, master_start
+from scripts.swarm import master_alarm, master_refusals, master_start, operator_grace
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
 from scripts.swarm_v2 import masters
 
@@ -88,7 +88,7 @@ def run(
     config = store.config(slug)
     state, minutes = read(store, slug), down_minutes(os.environ)
     forcing = bool(state) and config.state != "stopping" and _due(state, now_ms, minutes)
-    forcing = forcing and not _bound(store, slug, runtime, doc)
+    forcing = forcing and not _bound(store, slug, runtime, doc, now_ms)
     finished = _finish_dead(store, slug, runtime, now_ms) if forcing else []
     if forcing and not _starting(store, slug):
         master_start.clear_unalerted(store, slug)
@@ -99,7 +99,7 @@ def run(
     if config.state == "stopping":
         master_alarm.drop(store, slug)
         return actions + _stop(slug, store, ledger, state, now_ms)
-    if master := _bound(store, slug, runtime, doc):
+    if master := _bound(store, slug, runtime, doc, now_ms):
         back = master_alarm.clear(store, slug)
         return actions + _hand_back(slug, store, ledger, state, master.name, now_ms) + back
     if not state:
@@ -186,10 +186,14 @@ def _launch_refusal(store: RedisStore, slug: str, now_ms: int) -> str:
     return master_refusals.named(store, slug, now_ms) or NO_LAUNCH
 
 
-def _bound(store: RedisStore, slug: str, runtime: Any, doc: dict) -> AgentRecord | None:
-    """Any seated master ends an outage: with the lead down, operator chat reaches the lowest live seat."""
+def _bound(store: RedisStore, slug: str, runtime: Any, doc: dict, now_ms: int) -> AgentRecord | None:
+    """Any seated master ends an outage: with the lead down, operator chat reaches the lowest live seat. A master that
+    handed off and stays while the operator talks to it is no outage either."""
     live = runtime.live_names()
-    return next((a for a in store.agents(slug) if a.lane == MASTER and master_start.seated(a, live, doc)), None)
+    found = [a for a in store.agents(slug) if a.lane == MASTER]
+    seated = next((a for a in found if master_start.seated(a, live, doc)), None)
+    ended = (a for a in found if a.state == "finished")
+    return seated or next((a for a in ended if operator_grace.keeps(store, slug, a, a.name in live, now_ms)), None)
 
 
 def _engineer(store, slug, name):

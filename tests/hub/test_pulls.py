@@ -1087,3 +1087,27 @@ def test_a_poll_slice_records_the_track_delay_before_its_sweep_ends() -> None:
     hub.handle(task_changed(url=SWEPT[0]))
     hub.poll()
     assert health(bus) == {"at": 11_000, "track_delay_ms": 100}
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_task_event_makes_its_swarm_known_and_a_suite_reaches_every_known_swarm_once() -> None:
+    _, hub, watch = setup()
+    hub.handle(task_changed(url=""))
+    hub.handle(task_changed(swarm="other", url=""))
+    hub.finished("https://github.com/acme/widgets", "9", 5_000, {"conclusion": "success"})
+    hub.finished("https://github.com/acme/widgets", "9", 5_000, {"conclusion": "success"})
+    first = drain(watch)
+    assert kinds(first) == [("crew", "checks.completed", 5_000), ("other", "checks.completed", 5_000)]
+    assert {(event.entity, event.key) for event in first} == {("suite", "9")}
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_rerun_of_a_suite_is_a_new_event_with_a_higher_version() -> None:
+    _, hub, watch = setup()
+    hub.know("crew")
+    hub.finished("https://github.com/acme/widgets", "9", 5_000, {"conclusion": "failure"})
+    hub.finished("https://github.com/acme/widgets", "9", 6_000, {"conclusion": "success"})
+    first, second = drain(watch)
+    assert (first.version, second.version) == (5_000, 6_000)
+    assert first.id != second.id
+    assert first.key == second.key

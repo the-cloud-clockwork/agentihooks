@@ -287,12 +287,13 @@ Review each slice against its phase intent, then
 - While the crew runs, set its thirty minute seat cron on the scheduler, never a session cron, and take only
   its tasks and the follow ups that really come from the troubleshooting at medium, high or critical priority.
 - Findings, follow ups, blocked tasks, releases, green promotions and hive drains arrive as seat inbox items;
-  act on each item as it lands. The master loop seat cron carries the rest of the loop duties until they
-  have seat items of their own.
-- Your one timer is the hourly safety nudge seat cron. The other standing seat crons (master loop, progress
-  email due check, progress stall drive, resource check, task completion check) go to your slave's seat, with the tick's wakes.
-  `swarm start` and your orchestrator join keep them on the scheduler and cancel the retired drift check,
-  progress sheet and slave report crons. Never recreate them as session crons. The agentihooks cron list shows them.
+  act on each item as it lands. The tick sends the master loop duties as one item every twenty minutes, evidence
+  only: clear each focus ready to move on unless he ordered it, unblock the urgent tasks and focused pull
+  requests, reopen a pull request task whose owner is gone, and put a pull request first in the queue only for
+  an outage fix.
+- The code keeps one timer at your seat, the hourly safety nudge seat cron. The other standing seat crons
+  (progress email due check, resource check, task completion check) go to your slave's seat, with the tick's
+  wakes. `swarm start` and your orchestrator join keep them on the scheduler and cancel every retired one. Never recreate them as session crons. The agentihooks cron list shows them.
 
 ## Expert lineages
 

@@ -27,9 +27,10 @@ runs on `merge_group`, so the full unit suite and test count floor grade the
 merged tree before it lands. Mutation stays on the pull request head.
 Pull requests enter the queue through the GraphQL `enqueuePullRequest`
 mutation (`agentihooks swarm <slug> merge queue <url>` in a swarm) and land
-when the queue run passes the gate. The installed gh predates merge queues, so
-`gh pr merge --squash` calls the direct merge mutation, and the admin bypass
-actor below lets it land past the queue and cancel the running group build.
+when the queue run passes the gate. A gh that predates
+merge queues, or a current one with `--admin`, calls the direct merge mutation,
+and the admin bypass actor below lets it land past the queue and cancel the
+running group build.
 The prod lockdown guard refuses `gh pr merge` into any branch with a merge
 queue unless the operator ran `disable controls`.
 The queue groups with `ALLGREEN`: every entry is built on dev plus the

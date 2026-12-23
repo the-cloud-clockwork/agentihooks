@@ -71,7 +71,12 @@ def test_capture_uses_strict_secret_scanning_on_both_words_and_answer(
         ({"type": "event_msg"}, None),
         ({"type": "response_item"}, None),
         ({"type": "assistant", "message": {"content": [{"type": "tool_use"}]}}, ""),
-        ({"type": "assistant.message", "data": {"toolRequests": [{}]}}, ""),
+        ({"type": "assistant.message", "data": {"toolRequests": [{}]}}, None),
+        ({"type": "assistant.message", "data": {"content": "beside", "toolRequests": [{}]}}, "beside"),
+        (
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "beside"}, {"type": "tool_use"}]}},
+            "beside",
+        ),
         ({"type": "event_msg", "payload": {"type": "token_count", "last_agent_message": "stale"}}, None),
         (
             {"type": "response_item", "payload": {"role": "user", "content": [{"type": "text", "text": "user words"}]}},

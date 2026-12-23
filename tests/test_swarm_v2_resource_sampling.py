@@ -7,6 +7,7 @@ import tracemalloc
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -18,6 +19,7 @@ WORKLOADS = Path(__file__).parent / "performance" / "swarm_v2" / "workloads"
 COMM = "w (x) y"
 PGRP = 999
 TRACE_FRAMES = 4
+SAMPLES = 5
 
 
 def killed(pid: int) -> bool:
@@ -239,7 +241,20 @@ def allocated_here(source) -> bool:
 
 
 def test_measure_reports_the_whole_tree_of_a_live_workload(tmp_path, capfd):
+    release = tmp_path / "sampled"
     command = [sys.executable, str(WORKLOADS / "memory.py"), "--children", "2", "--mib", "48", "--hold", "2"]
+    command += ["--release", str(release)]
+    snapshot = sampling.snapshot
+    held: list[float] = []
+
+    def releasing_snapshot(proc: Path, root: int, at: float) -> sampling.Snapshot:
+        taken = snapshot(proc, root, at)
+        if taken.rss_bytes - taken.root_rss_bytes >= 96 * sampling.MIB:
+            held.append(at)
+        if len(held) == SAMPLES:
+            release.touch()
+        return taken
+
     gc.collect()
     limit = tracemalloc.get_traceback_limit() if tracemalloc.is_tracing() else 0
     tracemalloc.stop()
@@ -247,7 +262,8 @@ def test_measure_reports_the_whole_tree_of_a_live_workload(tmp_path, capfd):
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = sampling.measure(command, tmp_path, {"PATH": os.environ["PATH"]}, 0.05, 60)
+            with patch.object(sampling, "snapshot", releasing_snapshot):
+                result = sampling.measure(command, tmp_path, {"PATH": os.environ["PATH"]}, 0.05, 60)
             gc.collect()
         leaks = [
             f"{w.category.__name__}: {w.message} at {w.filename}:{w.lineno}"
@@ -273,7 +289,7 @@ def test_measure_reports_the_whole_tree_of_a_live_workload(tmp_path, capfd):
     assert result["peak_children_processes"] == result["peak_processes"] - 1
     assert 0 < result["peak_cores"] <= os.cpu_count() * 2
     assert 0 < result["peak_children_cores"] <= result["peak_cores"]
-    assert result["samples"] >= 5
+    assert result["samples"] >= SAMPLES
     assert 1.0 <= result["wall_seconds"] < 30
 
 

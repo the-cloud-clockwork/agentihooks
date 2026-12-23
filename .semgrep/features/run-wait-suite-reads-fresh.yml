@@ -1,0 +1,18 @@
+rules:
+  - id: run-wait-suite-reads-fresh
+    languages: [python]
+    severity: ERROR
+    message: The hub ends a run wait on its check suite event only after it drops the cached running read of that run, or the event reads a state up to a minute old and leaves the wait open.
+    patterns:
+      - pattern: _end_each($STORE, $SWARM, $HELD, ...)
+      - pattern-inside: |
+          def _suite_finished(...):
+              ...
+      - pattern-not-inside: |
+          for $AGENT, $WAIT in $HELD:
+              run_wait.forget(...)
+          ...
+    paths:
+      include:
+        - /scripts/hub/wait_ends.py
+        - '*.test.py'

@@ -8,6 +8,13 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
 
+UNLINK_PERSISTENT = """
+if redis.call("TYPE", KEYS[1]).ok ~= "list" or redis.call("TTL", KEYS[1]) ~= -1 then
+    return 0
+end
+return redis.call("UNLINK", KEYS[1])
+"""
+
 
 @dataclass(frozen=True)
 class Script:
@@ -27,3 +34,11 @@ def step[T](client: Any, body: "Callable[[Commands], T]", script: Script) -> T:
     if run is not None:
         return run(body, script)
     return client.eval(script.text, len(script.keys), *script.keys, *script.args)
+
+
+def unlink_persistent(client: Any, key: str) -> int:
+    return step(
+        client,
+        lambda commands: commands.unlink(key) if commands.type(key) == "list" and commands.ttl(key) == -1 else 0,
+        Script(UNLINK_PERSISTENT, (key,)),
+    )

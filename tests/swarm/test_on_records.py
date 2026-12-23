@@ -19,6 +19,7 @@ FILES = (
     "test_fencing_records.py",
     "test_lease_cache_records.py",
     "test_managed_index.py",
+    "test_master_operator_grace.py",
     "test_recovery_archive_reads.py",
 )
 

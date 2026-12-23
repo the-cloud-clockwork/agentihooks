@@ -1,0 +1,12 @@
+{
+  "id": "login-session-quota-reading-account",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-reading-wrong-account",
+  "behaviour": "A Claude session on a stored claude ai login or on the declared interactive login stores its quota reading under that login, also when the shell that started it carries another account's name; a pool token or api session keeps storing it under its routed account.",
+  "seam": "scripts.routing.claude_ai.launch_claude, scripts.routing.interactive.launch_claude and claude_quota_balancer.launch_environment through hooks.context.quota_usage.record_rate_limits",
+  "tests": [
+    "tests/test_claude_ai_route.py::test_a_quick_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login",
+    "tests/routing/test_interactive.py::test_an_interactive_session_from_a_shell_naming_another_account_stores_its_reading_under_its_own_login",
+    "tests/test_quota_usage.py::test_a_routed_session_from_a_shell_naming_another_account_stores_its_reading_under_its_route"
+  ]
+}

@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import sys
 from dataclasses import asdict
 from importlib import import_module
@@ -41,12 +40,12 @@ def source(spec: str) -> Source:
 
 
 def build(given: Source) -> Register:
-    url = os.environ.get("REDIS_URL")
-    if not url:
-        raise SetupError("REDIS_URL is not set")
-    timeout = float(os.environ.get("REDIS_SOCKET_TIMEOUT", "5.0"))
     redis: Any = import_module("redis")
-    client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=timeout, socket_connect_timeout=timeout)
+    store: Any = import_module("scripts.swarm.store")
+    try:
+        client = store.redis_client()
+    except redis.RedisError:
+        raise SetupError("the swarm store does not answer") from None
     embedder = FailFastEmbedder(GatewayEmbedder())
     return Register(
         embedder,

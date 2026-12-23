@@ -1,11 +1,14 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 import hooks.context.swarm_wait_nudge as nudge
 from hooks import hook_manager
 from hooks.targets.emitter import flush
+from scripts.gates import log
 from scripts.swarm import idle
 
 NAME = "engineer@abc123-0001"
@@ -402,3 +405,83 @@ def test_a_full_run_view_outside_the_swarm_is_allowed(worker, monkeypatch, capsy
 def test_a_monitor_cannot_start_a_full_run_view(worker):
     with pytest.raises(hook_manager.BlockAction, match="one REST call per job"):
         nudge.check_github_watch({"tool_name": "Monitor", "tool_input": {"command": "gh run view 123"}})
+
+
+WAITED = "https://github.com/o/r/actions/runs/123"
+
+
+@pytest.fixture
+def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """The worker holding a checks wait on run 123 with run 456 next, and a gate log of its own."""
+    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
+    on = {"kind": "checks", "target": WAITED, "next": [WAITED.replace("123", "456")]}
+    idle.declare_wait(worker, "rig", NAME, 10**15, "proofs", 1, on=on)
+    return worker
+
+
+@pytest.mark.feature("waited-run-read-logged")
+@pytest.mark.parametrize(
+    ("command", "number"),
+    [
+        ("gh run view 123 --json status,conclusion", "123"),
+        ("cd ~/x && gh -R o/r run view 456 --json status | jq .", "456"),
+        ("gh api repos/o/r/actions/runs/123 --jq .status", "123"),
+        ("gh api repos/o/r/actions/runs/123/jobs?per_page=100", "123"),
+    ],
+)
+def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
+    run_waiter: Any, capsys: pytest.CaptureFixture[str], command: str, number: str
+) -> None:
+    _pre(capsys, _bash(command))
+    rows = [row for row in log.recent("rig") if row["gate"] == "waited-run-read"]
+    assert [{key: row[key] for key in ("kind", "agent", "task", "tool", "reason")} for row in rows] == [
+        {
+            "kind": "observe",
+            "agent": NAME,
+            "task": "t7",
+            "tool": "Bash",
+            "reason": f"read the status of run {number}, which its own declared wait covers",
+        }
+    ]
+
+
+@pytest.mark.feature("waited-run-read-logged")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh run view 1234 --json status",
+        "gh run view 123 --log-failed",
+        "gh run list -L 5",
+        "gh pr checks 123",
+        "gh api repos/o/r/actions/runs/1234",
+        "echo gh run view 123",
+        "ls 123",
+    ],
+)
+def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("waited-run-read-logged")
+def test_a_status_read_without_a_run_wait_is_not_logged(
+    worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
+    nudge.check_github_watch(_bash("gh run view 123 --json status"))
+    _declare(worker)
+    nudge.check_github_watch(_bash("gh run view 123 --json status"))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("waited-run-read-logged")
+def test_a_wait_that_cannot_be_read_never_stops_the_status_read(
+    run_waiter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(slug: str, name: str) -> dict[str, Any] | None:
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(nudge, "declared_wait", broken)
+    nudge.check_github_watch(_bash("gh run view 123 --json status"))
+    assert "waited run read not logged: redis down" in capsys.readouterr().err
+    assert log.recent("rig") == []

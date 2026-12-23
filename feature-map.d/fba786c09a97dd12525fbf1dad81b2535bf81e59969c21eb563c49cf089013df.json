@@ -1,0 +1,11 @@
+{
+  "id": "image-gh-reads-job-logs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-image-gh-current",
+  "behaviour": "The swarm image and the hive worker image carry the official GitHub CLI release pinned by version and digest, never the Debian package, and their build fails when gh api lacks the switch that lets it print a job log holding terminal escape sequences, so the promotion watch and the other job log readers get the log of a failed run.",
+  "seam": "the gh stage of the swarm image Dockerfile and of the hive worker image Dockerfile, and the gh wrapper the final stages place before it",
+  "tests": [
+    "tests/deployment/test_worker_hive_image.py::test_each_image_takes_gh_from_a_pinned_official_release_that_has_the_escape_switch",
+    "tests/test_swarm_packaging.py::test_the_swarm_image_carries_gh_behind_the_app_token_wrapper_for_hub_pull_polls"
+  ]
+}

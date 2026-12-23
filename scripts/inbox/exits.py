@@ -37,7 +37,7 @@ def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> 
     names = NameRegistry(inbox.redis)
     successor = names.successor(name) if names.entry(name).get("type") == "master" else ""
     if names.entry(name).get("type") == "master":
-        _return_pool_mail(inbox, name)
+        _return_pool_mail(inbox, name, exit_text)
     for item in inbox.open_items(name):
         if item.state in CLOSED:
             continue
@@ -57,11 +57,17 @@ def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> 
         _settle_taken_seat_mail(inbox, name, exit_text, bool(seat))
 
 
-def _return_pool_mail(inbox: "InboxStore", name: str) -> None:
+def _return_pool_mail(inbox: "InboxStore", name: str, exit_text: str) -> None:
+    """Give back the seat mail a gone master held, but end the hive hand off order that was meant for its life."""
+    from scripts.hive import handoff_order
+
     held = inbox.seats.known_seat(name)
     if held:
         for item in inbox.open_items(held):
-            inbox.return_to_pool(item.id, held, name)
+            if handoff_order.is_order(item) and _taker(inbox, item) in ("", name):
+                inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
+            else:
+                inbox.return_to_pool(item.id, held, name)
 
 
 def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes_on: bool) -> None:

@@ -79,7 +79,7 @@ def infrastructure_runner(
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if command[2].endswith("/logs"):
             job_id = int(command[2].split("/jobs/")[1].split("/")[0])
-            assert command == ["gh", "api", f"repos/o/r/actions/jobs/{job_id}/logs"]
+            assert command == ["gh", "api", f"repos/o/r/actions/jobs/{job_id}/logs", "--allow-escape-sequences"]
             assert kwargs.get("capture_output") is True
             assert kwargs.get("text") is True
             timeout = kwargs.get("timeout")

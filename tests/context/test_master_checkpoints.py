@@ -299,11 +299,6 @@ def test_transcript_fallback_captures_each_supported_harness_final(home: Path, e
                 "content": [{"type": "output_text", "text": "not final"}],
             },
         },
-        {
-            "type": "assistant",
-            "message": {"content": [{"type": "text", "text": "not final"}, {"type": "tool_use", "name": "tool"}]},
-        },
-        {"type": "assistant.message", "data": {"content": "not final", "toolRequests": [{"name": "tool"}]}},
     ],
 )
 def test_nonfinal_transcript_messages_do_not_become_checkpoint_answers(home: Path, event: dict[str, Any]) -> None:
@@ -326,3 +321,160 @@ def test_missing_transcript_does_not_prevent_completing_a_checkpoint(home: Path)
     before = path.read_bytes()
     stop("stale replay")
     assert path.read_bytes() == before
+
+
+def shown(transcript: Path, *blocks: dict[str, Any]) -> None:
+    import json
+
+    with transcript.open("a") as stream:
+        for block in blocks:
+            stream.write(json.dumps({"type": "assistant", "message": {"content": [block]}}) + "\n")
+
+
+def said(text: str) -> dict[str, Any]:
+    return {"type": "text", "text": text}
+
+
+TOOL: dict[str, Any] = {"type": "tool_use", "name": "Bash"}
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_an_answer_beside_tool_calls_is_kept_when_his_next_message_comes_before_the_turn_ends(home: Path) -> None:
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("is the queue clear?", transcript_path=str(transcript))
+    first = records(home)[0]
+    assert first.read_text().endswith("## Operator\nis the queue clear?\n")
+    shown(transcript, said("Reading the queue."), TOOL, said("The queue is clear."), TOOL)
+    shown(transcript, {"type": "thinking", "thinking": "private"})
+    prompt("and the release?", transcript_path=str(transcript))
+    assert records(home)[0] == first
+    assert first.read_text().endswith("## Operator\nis the queue clear?\n\n## Master\nThe queue is clear.\n")
+    second = records(home)[1]
+    assert "## Master" not in second.read_text()
+    shown(transcript, said("The release is out."))
+    stop("The release is out.")
+    assert second.read_text().endswith("## Operator\nand the release?\n\n## Master\nThe release is out.\n")
+    assert "release" not in first.read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_an_automated_prompt_in_the_middle_of_a_turn_keeps_the_turn_open_for_its_answer(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("is the queue clear?", transcript_path=str(transcript))
+    shown(transcript, said("Reading the queue."), TOOL)
+    monkeypatch.setattr(hook_manager, "_operator_words", lambda _: False)
+    prompt("scheduled delivery", transcript_path=str(transcript))
+    shown(transcript, said("The queue is clear."))
+    stop("The queue is clear.")
+    paths = records(home)
+    assert len(paths) == 1
+    assert "scheduled delivery" not in paths[0].read_text()
+    assert paths[0].read_text().endswith("## Operator\nis the queue clear?\n\n## Master\nThe queue is clear.\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_a_credential_shown_in_the_middle_of_a_turn_is_never_stored(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import master_checkpoints
+
+    monkeypatch.setattr(master_checkpoints, "scan", lambda text, **_: ["secret"] if "sensitive" in text else [])
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("first", transcript_path=str(transcript))
+    shown(transcript, said("sensitive answer"), TOOL)
+    prompt("second", transcript_path=str(transcript))
+    assert len(records(home)) == 2
+    assert all("sensitive" not in path.read_text() for path in records(home))
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_an_automated_turn_after_a_withheld_answer_cannot_append_to_his_record(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import master_checkpoints
+
+    monkeypatch.setattr(master_checkpoints, "scan", lambda text, **_: ["secret"] if "sensitive" in text else [])
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("status?", transcript_path=str(transcript))
+    shown(transcript, said("sensitive answer"))
+    stop("sensitive answer")
+    monkeypatch.setattr(hook_manager, "_operator_words", lambda _: False)
+    prompt("scheduled delivery", transcript_path=str(transcript))
+    shown(transcript, said("cron output"))
+    stop("cron output")
+    assert len(records(home)) == 1
+    assert records(home)[0].read_text().endswith("## Operator\nstatus?\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[]",
+        '{"type": "assistant", "message": null}',
+        '{"type": "assistant", "message": {"content": "plain"}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text"}]}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text", "text": null}]}}',
+    ],
+)
+def test_a_transcript_line_of_an_unknown_shape_neither_fails_his_prompt_nor_loses_the_answer(
+    home: Path, line: str
+) -> None:
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("first", transcript_path=str(transcript))
+    shown(transcript, said("The queue is clear."), TOOL)
+    with transcript.open("a") as stream:
+        stream.write(line + "\n")
+    prompt("second", transcript_path=str(transcript))
+    first, second = records(home)
+    assert first.read_text().endswith("## Operator\nfirst\n\n## Master\nThe queue is clear.\n")
+    assert second.read_text().endswith("## Operator\nsecond\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_his_words_are_stored_before_the_answer_to_the_earlier_message_is_read(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import master_checkpoints
+
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("first", transcript_path=str(transcript))
+    seen: list[str] = []
+
+    def read(path: str, offset: int) -> str:
+        seen.extend(record.read_text() for record in records(home))
+        return ""
+
+    monkeypatch.setattr(master_checkpoints, "transcript_answer", read)
+    prompt("second", transcript_path=str(transcript))
+    assert len(seen) == 2
+    assert seen[1].endswith("## Operator\nsecond\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "assistant", "message": {"content": [said("shown beside a tool"), TOOL]}},
+        {"type": "assistant.message", "data": {"content": "shown beside a tool", "toolRequests": [{"name": "tool"}]}},
+    ],
+)
+def test_a_turn_that_ends_with_no_closing_text_keeps_the_text_beside_its_tool_call(
+    home: Path, event: dict[str, Any]
+) -> None:
+    import json
+
+    transcript = home / "events.jsonl"
+    transcript.touch()
+    prompt("operator prompt", transcript_path=str(transcript))
+    transcript.write_text(json.dumps(event) + "\n")
+    stop("")
+    assert records(home)[0].read_text().endswith("\n## Master\nshown beside a tool\n")

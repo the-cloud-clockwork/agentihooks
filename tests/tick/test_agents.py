@@ -111,6 +111,77 @@ def test_the_agents_group_runs_its_calls_with_the_pass_state(monkeypatch: pytest
     ]
 
 
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_message_after_an_accepted_handoff_holds_the_master_close() -> None:
+    """His case, 23 December: the handoff is accepted outside the window (not held at submission), then a message
+    at 361s restarts the counter; the close waits out the new window and lands only once it passes."""
+    from dataclasses import replace
+
+    import fakeredis
+
+    from scripts.swarm import idle
+    from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
+    finished = AgentRecord("master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1)
+    store.put_agent("sw", finished)
+    runtime = FakeRuntime()
+    runtime.live.add(finished.name)
+    idle.prompted(store.redis, "sw", finished.name, 0)
+    finished = replace(finished, state="finished")
+    store.put_agent("sw", finished)
+    idle.prompted(store.redis, "sw", finished.name, 361_000)
+
+    held = agent_steps._reap_agent(
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 660_000), finished
+    )
+    assert held == []
+    assert [a.state for a in store.agents("sw")] == ["finished"]
+    assert runtime.killed == []
+
+    closed = agent_steps._reap_agent(
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 661_000), finished
+    )
+    assert closed == [f"retired {finished.name}"]
+    assert store.agents("sw") == []
+    assert runtime.killed == [finished.name]
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds() -> None:
+    import fakeredis
+
+    from scripts.swarm import idle
+    from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
+    agent = AgentRecord(
+        "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="finished"
+    )
+    store.put_agent("sw", agent)
+    runtime = FakeRuntime()
+    runtime.live.add(agent.name)
+    idle.prompted(store.redis, "sw", agent.name, 0)
+    idle.beat(store.redis, "sw", agent.name, idle.WORKING, 350_000)
+
+    held = agent_steps._reap_agent(
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 400_000), agent
+    )
+    assert held == []
+    assert store.agents("sw") == [agent]
+
+    idle.answered(store.redis, "sw", agent.name, 450_000)
+    closed = agent_steps._reap_agent(
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 450_000), agent
+    )
+    assert closed == [f"retired {agent.name}"]
+    assert store.agents("sw") == []
+
+
 @pytest.mark.feature("registry-update-skips-ended-execution")
 def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_is_not_relisted() -> None:
     import fakeredis

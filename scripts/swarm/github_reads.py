@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 from collections import Counter
@@ -60,6 +61,14 @@ def run(endpoint: str, now: float, fetch: Callable[[], dict[str, Any]]) -> dict[
     if found.get("status") != TERMINAL:
         _write(entry, {"at": now, "run": found})
     return found
+
+
+def forget(endpoint: str) -> None:
+    """Drop the cached running run read of ``endpoint``, so the next read asks GitHub."""
+    try:
+        (home() / f"{_key(endpoint)}.json").unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _log_key(endpoint):
@@ -179,10 +188,11 @@ def calling(caller: str):
 
 
 def charge(caller: str, endpoint: str, now: float) -> None:
+    row = {"at": now, "caller": caller, "host": socket.gethostname(), "source": source(), "endpoint": endpoint}
     try:
         home().mkdir(parents=True, exist_ok=True)
         with (home() / "charged.jsonl").open("a") as log:
-            log.write(json.dumps({"at": now, "caller": caller, "source": source(), "endpoint": endpoint}) + "\n")
+            log.write(json.dumps(row) + "\n")
     except OSError:
         pass
 

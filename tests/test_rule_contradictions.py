@@ -107,8 +107,24 @@ def test_no_text_stops_for_sudo_or_hands_the_operator_the_command() -> None:
 @pytest.mark.feature("queue-front-only-for-outage-text")
 def test_no_text_puts_a_pull_request_first_except_for_an_outage() -> None:
     assert _hits(r"queue priority for green|operator decides a lift|green critical pull request") == []
-    assert "put a pull request first in the queue only for an outage fix" in _text("scripts/swarm/seat_crons.py")
+    assert "put a pull request first in the queue only for an outage fix" in _text(
+        "profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md"
+    )
     assert "A master lifts on its own only for an outage fix" in _text("docs/reference/delivery-tiers.md")
+
+
+@pytest.mark.feature("master-loop-stall-drive-crons-retired")
+def test_no_text_names_the_retired_master_loop_or_stall_drive_cron() -> None:
+    assert _hits(r"stall drive|master loop seat cron|master loop, progress email") == []
+    skill = _text("profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md")
+    assert "The tick sends the master loop duties" in skill
+    assert "an operator ordered focus is never cleared without them" in skill
+    assert "Only his words clear an order" in skill
+
+
+@pytest.mark.feature("red-once-per-delivery")
+def test_no_text_orders_a_red_run_per_seam() -> None:
+    assert _hits(r"red then green per seam|seen red per seam") == []
 
 
 @pytest.mark.feature("tick-runs-until-it-finishes")

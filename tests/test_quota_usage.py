@@ -252,6 +252,23 @@ def _limits(five: float, week: float) -> dict:
     }
 
 
+@pytest.mark.feature("login-session-quota-reading-account")
+@pytest.mark.parametrize(("kind", "account"), [("subscription", "one"), ("api", "api")])
+def test_a_routed_session_from_a_shell_naming_another_account_stores_its_reading_under_its_route(
+    kind: str, account: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hooks.context.quota_usage as quota_usage
+    from scripts import claude_quota_balancer as balancer
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    shell = {"AH_CC_TOKEN_one": "t", "AH_CC_TOKEN_two": "u", "AGENTIHOOKS_ROUTE_ACCOUNT": "two"}
+    credential = balancer.Credential("AH_CC_TOKEN_one", "t") if kind == "subscription" else None
+    decision = balancer.RouteDecision(credential, None, "forced", kind=kind)
+    quota_usage.record_rate_limits("routed", _limits(10, 20), balancer.launch_environment(decision, shell))
+    saved = json.loads((tmp_path / "quota_usage" / "routed.json").read_text())
+    assert saved["account"] == account
+
+
 def test_an_interactive_session_snapshot_names_its_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import hooks.context.quota_usage as quota_usage
 

@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -107,12 +106,11 @@ def test_production_builders_apply_configured_floor(
     builder = cli if builder_name == "cli" else swarm
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR", floor)
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "configured")
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(builder, "GatewayEmbedder", lambda: MemoryEmbedder({"new": (1.0, 0.0)}))
     monkeypatch.setattr(builder, "GatewayReranker", lambda: reranker)
     monkeypatch.setattr(builder, "ChatJudge", lambda: judge)
     monkeypatch.setattr(builder, "RedisVectorStore", lambda client: store)
-    monkeypatch.setattr(cli, "import_module", lambda name: SimpleNamespace(Redis=SimpleNamespace(from_url=Mock())))
+    monkeypatch.setattr("scripts.swarm.store.redis_client", Mock())
 
     engine = cli.build(source) if builder_name == "cli" else swarm.build(object(), source)
     result = engine.register("seat", "new", "new")

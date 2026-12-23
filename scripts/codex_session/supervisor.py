@@ -594,8 +594,7 @@ def reclaim_homes(store: RedisStore, slug: str, deps: Deps) -> None:
             continue
         remove_home(directory)
         ended = replace(record, state=EXITED, active_turn_id="")
-        bindings.put(slug, ended)
-        bindings.release(slug, ended)
+        bindings.end(slug, ended)
 
 
 def launch(store: RedisStore, spec: Launch, deps: Deps) -> Started:
@@ -649,8 +648,7 @@ def finish(store: RedisStore, slug: str, started: Started, now_ms: int) -> Trans
     bindings = BindingStore(store)
     current = bindings.get(slug, started.record.execution_id) or started.record
     record = replace(current, state=EXITED, active_turn_id="", last_transport_activity=now_ms)
-    bindings.put(slug, record)
-    bindings.release(slug, record)
+    bindings.end(slug, record)
     end_join_report(store, started.agent, now_ms)
     directory = execution_directory(record)
     if directory is not None:

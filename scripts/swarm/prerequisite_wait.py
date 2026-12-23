@@ -11,7 +11,7 @@ def key(slug: str) -> str:
 
 
 def arguments(parser: ArgumentParser) -> None:
-    parser.add_argument("--on", nargs=2, metavar=("KIND", "TARGET"))
+    parser.add_argument("--on", nargs=2, action="append", metavar=("KIND", "TARGET"))
     parser.add_argument("--final", action="store_true")
 
 

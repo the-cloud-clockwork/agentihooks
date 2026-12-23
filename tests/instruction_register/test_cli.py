@@ -125,13 +125,17 @@ def test_cli_names_a_source_module_the_interpreter_cannot_import(
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
-def test_cli_names_a_missing_redis_url(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    module = ModuleType("instruction_source_without_redis")
+def test_cli_names_a_swarm_store_that_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    module = ModuleType("instruction_source_without_store")
     monkeypatch.setattr(module, "make", lambda: MemorySource({}), raising=False)
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", Mock(side_effect=ConnectionError("private detail")))
     assert getattr(cli, "main")(["reindex", "--namespace", "rules", "--source", f"{module.__name__}:make"]) == 1
-    assert capsys.readouterr().err == "instructions: REDIS_URL is not set\n"
+    assert capsys.readouterr().err == "instructions: the swarm store does not answer\n"
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -153,33 +157,20 @@ def test_cli_help_names_the_invocation(capsys: pytest.CaptureFixture[str]) -> No
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
-def test_builder_uses_the_invocation_redis_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis import Redis
-
+def test_builder_takes_the_client_of_the_swarm_store(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.instruction_register import engine as register_engine
 
-    calls: list[tuple[str, bool, float, float]] = []
     client = object()
     given = MemorySource({})
-
-    def connect(url: str, decode_responses: bool, socket_timeout: float, socket_connect_timeout: float) -> object:
-        calls.append((url, decode_responses, socket_timeout, socket_connect_timeout))
-        return client
-
-    monkeypatch.setattr(Redis, "from_url", connect)
-    monkeypatch.delenv("REDIS_SOCKET_TIMEOUT", raising=False)
-    for number, timeout in ((7, None), (8, "2.5")):
-        monkeypatch.setenv("REDIS_URL", f"redis://localhost:6379/{number}")
-        if timeout is not None:
-            monkeypatch.setenv("REDIS_SOCKET_TIMEOUT", timeout)
-        engine = getattr(cli, "build")(given)
-        assert engine.source is given
-        assert isinstance(engine.embedder, getattr(register_engine, "FailFastEmbedder"))
-        assert isinstance(getattr(engine.embedder, "embedder"), getattr(gateway, "GatewayEmbedder"))
-        assert isinstance(engine.reranker, getattr(gateway, "GatewayReranker"))
-        assert isinstance(engine.judge, getattr(gateway, "ChatJudge"))
-        assert getattr(engine.store, "client") is client
-    assert calls == [("redis://localhost:6379/7", True, 5.0, 5.0), ("redis://localhost:6379/8", True, 2.5, 2.5)]
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: client)
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/7")
+    engine = getattr(cli, "build")(given)
+    assert engine.source is given
+    assert isinstance(engine.embedder, getattr(register_engine, "FailFastEmbedder"))
+    assert isinstance(getattr(engine.embedder, "embedder"), getattr(gateway, "GatewayEmbedder"))
+    assert isinstance(engine.reranker, getattr(gateway, "GatewayReranker"))
+    assert isinstance(engine.judge, getattr(gateway, "ChatJudge"))
+    assert getattr(engine.store, "client") is client
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")

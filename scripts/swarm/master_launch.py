@@ -18,6 +18,7 @@ from scripts.swarm import (
     master_lock,
     master_start,
     model_pick,
+    operator_grace,
     seat_heads,
     seat_spawn,
     spawn_counts,
@@ -304,6 +305,7 @@ def _start_fresh(
         if _free_seat(store, slug, live) > count:
             raise SwarmError(STARTING.format(name=leads[0].name, state=leads[0].state, count=count))
         return _beside(store, slug, runtime, at, live)
+    operator_grace.refuse(store, slug, front, live, at)
     take_master.retired(store, slug, runtime, front + [a for a in starting if a.name not in live])
     seat = seat_address(slug, MASTER)
     if (occupant := _seat_occupant(store, seat)) in runtime.live_names():

@@ -492,15 +492,16 @@ def test_a_finished_execution_releases_its_slot(tmp_path: Path, monkeypatch: pyt
 def test_an_unreadable_record_holds_a_default_slot(tmp_path, monkeypatch):
     import json
 
-    from scripts.codex_session.binding import RECORDS
+    from scripts.codex_session.binding import ENDPOINTS, RECORDS
     from scripts.swarm.store import RedisStore
 
     root = tmp_path / "proc"
     root.mkdir()
     redis = _held_store(monkeypatch)
-    records = RedisStore(redis).key("sw", RECORDS)
+    records, endpoints = (RedisStore(redis).key("sw", part) for part in (RECORDS, ENDPOINTS))
     newer, corrupt, foreign = json.dumps({"schema_version": 2}), "{not json", json.dumps({"schema_version": 1, "x": 1})
     redis.hset(records, mapping={"exe-d002": newer, "exe-d003": corrupt, "exe-d004": foreign, "exe-d005": "[]"})
+    redis.hset(endpoints, mapping={f"unix:///{number}": f"exe-d00{number}" for number in range(2, 6)})
     assert acc.managed_held() == {(newer, "default"), (corrupt, "default"), (foreign, "default"), ("[]", "default")}
     assert acc.codex_sessions_by_account(root) == {"default": 4}
 
@@ -531,7 +532,7 @@ def test_reserved_executions_count_only_unstarted_records_on_this_host_with_a_li
     from dataclasses import replace
 
     from scripts.codex_session import supervisor
-    from scripts.codex_session.binding import RECORDS, BindingStore, TransportRecord
+    from scripts.codex_session.binding import ENDPOINTS, RECORDS, BindingStore, TransportRecord
     from scripts.swarm.store import RedisStore
 
     monkeypatch.setattr(supervisor, "start_time", lambda pid: 7 if pid == 70 else None)
@@ -553,6 +554,7 @@ def test_reserved_executions_count_only_unstarted_records_on_this_host_with_a_li
         bindings.reserve("sw", record)
         bindings.put("sw", replace(record, state=state, server_pid=pid))
     bindings.redis.hset(bindings.store.key("sw", RECORDS), "exe-g009", "{not json")
+    bindings.redis.hset(bindings.store.key("sw", ENDPOINTS), _endpoint("exe-g009"), "exe-g009")
     assert acc.reserved_executions() == 3
     monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
     assert acc.reserved_executions() == 0

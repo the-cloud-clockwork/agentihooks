@@ -1,6 +1,8 @@
 """Versioned Codex transport side record, one per swarm execution, beside the strict execution registry."""
 
+import contextlib
 import json
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -16,10 +18,16 @@ RECORDS, ENDPOINTS, OPENINGS = "codex-transport", "codex-endpoints", "codex-open
 VIEWERS = "codex-viewers"
 PUBLISHING = "execution-publishing"
 RESERVE_ATTEMPTS = 5
+SWEPT_AT_ONCE = 200
+HOME_RECLAIM_MS = 86_400_000
 IDENTITY = ("execution_id", "execution_generation", "seat", "agent_name", "task_id", "endpoint_ref", "transport")
 
 
 class BindingError(RuntimeError):
+    pass
+
+
+class MissingRecord(BindingError):
     pass
 
 
@@ -62,15 +70,35 @@ def decode(raw: str) -> TransportRecord:
     return TransportRecord(**row)
 
 
+def _readable(raw: str) -> TransportRecord | None:
+    try:
+        return decode(raw)
+    except (BindingError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _finished_with(record: TransportRecord, now_ms: int) -> bool:
+    """Whether the launch is known to have ended and nothing reads its row again. The host of a server found dead still
+    finds the runtime home to reclaim through the row, so that row waits HOME_RECLAIM_MS."""
+    if record.state == FAILED and record.last_error_class == SERVER_DIED:
+        return now_ms - record.last_transport_activity > HOME_RECLAIM_MS
+    return record.state in {EXITED, FAILED}
+
+
 def transport_records() -> list[str] | None:
-    """Every swarm's raw transport records; None while no store is configured."""
+    """The raw transport record of each execution that still holds its endpoint, in every swarm; None while no store is
+    configured. An ended execution gave its endpoint back, so its record is not read."""
     from scripts.swarm.store import RedisStore, shared_client
 
     redis = shared_client()
     if redis is None:
         return None
     store = RedisStore(redis)
-    return [raw for slug in store.slugs() for raw in redis.hvals(store.key(slug, RECORDS))]
+    found: list[str] = []
+    for slug in store.slugs():
+        if holders := sorted(set(redis.hvals(store.key(slug, ENDPOINTS)))):
+            found += filter(None, redis.hmget(store.key(slug, RECORDS), holders))
+    return found
 
 
 class BindingStore:
@@ -107,7 +135,7 @@ class BindingStore:
     def put(self, slug: str, record: TransportRecord) -> None:
         current = self.get(slug, record.execution_id)
         if current is None:
-            raise BindingError("no transport record for this execution")
+            raise MissingRecord("no transport record for this execution")
         if any(getattr(current, field) != getattr(record, field) for field in IDENTITY):
             raise BindingError("transport record identity is immutable")
         self.redis.hset(self.store.key(slug, RECORDS), record.execution_id, json.dumps(asdict(record)))
@@ -126,16 +154,50 @@ class BindingStore:
             pipe.multi()
             if endpoint == record.execution_id:
                 pipe.hdel(endpoints, record.endpoint_ref)
-            if held == record.execution_id and current.state in {EXITED, FAILED}:
+            if held == record.execution_id and (current is None or current.state in {EXITED, FAILED}):
                 pipe.hdel(publishing, record.seat)
 
         transact(self.redis, release)
 
+    def end(self, slug: str, record: TransportRecord) -> None:
+        """Write the ended record and free its claims; the row may be gone already, with the agent that carried it."""
+        with contextlib.suppress(MissingRecord):
+            self.put(slug, record)
+        self.release(slug, record)
+
+    def forget_exited(self, slug: str, execution_ids: Collection[str]) -> None:
+        """Delete the rows of these executions that exited. A failed one stays for sweep_ended, so that a viewer still
+        attaching reads its error."""
+        if not execution_ids:
+            return
+        rows = self.redis.hmget(self.store.key(slug, RECORDS), sorted(execution_ids))
+        self._forget(slug, [record for raw in rows if raw and (record := _readable(raw)) and record.state == EXITED])
+
+    def sweep_ended(self, slug: str, now_ms: int) -> int:
+        """Delete up to SWEPT_AT_ONCE rows of ended launches that no listed agent carries, and return how many."""
+        rows = self.redis.hvals(self.store.key(slug, RECORDS))
+        ended = [record for raw in rows if (record := _readable(raw)) and _finished_with(record, now_ms)]
+        if not ended:
+            return 0
+        listed = self.store.listed(slug)
+        chosen = [record for record in ended if record.agent_name not in listed][:SWEPT_AT_ONCE]
+        self._forget(slug, chosen)
+        return len(chosen)
+
+    def _forget(self, slug: str, records: list[TransportRecord]) -> None:
+        if not records:
+            return
+        claims = (self.redis.hvals(self.store.key(slug, part)) for part in (ENDPOINTS, PUBLISHING))
+        holders = {holder for held in claims for holder in held}
+        for record in records:
+            if record.execution_id in holders:
+                self.release(slug, record)
+        self.redis.hdel(self.store.key(slug, RECORDS), *(record.execution_id for record in records))
+
     def settle_dead(self, slug: str, record: TransportRecord) -> TransportRecord:
         """Move a record whose server died to failed and free its endpoint and publishing claim."""
         ended = replace(record, state=FAILED, active_turn_id="", last_error_class=SERVER_DIED)
-        self.put(slug, ended)
-        self.release(slug, ended)
+        self.end(slug, ended)
         return ended
 
     def claim_opening(self, slug: str, execution_id: str, at: int) -> bool:

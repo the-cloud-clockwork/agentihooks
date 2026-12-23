@@ -20,15 +20,17 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv venv /opt/venv \
     && uv pip install --python /opt/venv/bin/python --prefix /opt/package --compile-bytecode --no-deps dist/*.whl
 
+FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm AS gh
+ADD --checksum=sha256:4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz /gh.tar.gz
+RUN tar -xzf /gh.tar.gz -C /usr/bin --strip-components=2 --no-same-owner gh_2.103.3_linux_amd64/bin/gh \
+    && /usr/bin/gh api --help | grep -q -- --allow-escape-sequences
+
 FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm AS herdr
 ARG TARGETARCH=amd64
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
 COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
 RUN python /opt/swarm-node/worker_image.py install --tool herdr --architecture "$TARGETARCH"
-
-FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm AS gh
-RUN apt-get update && apt-get install -y --no-install-recommends gh
 
 FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm
 ENV PATH=/opt/venv/bin:$PATH \

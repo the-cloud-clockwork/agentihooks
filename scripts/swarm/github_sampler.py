@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 RATE_LIMIT_SECONDS = 30.0
 DOCTOR = "doctor."
 GRAPHQL = "graphql"
+UNNAMED = "unnamed"
 
 
 def core(provider: "SourceControl | None" = None) -> tuple[int, int]:
@@ -60,23 +61,35 @@ def sample(
         "outside_doctor_per_hour": round(max(0, calls - doctor) / hours),
         "unattributed_per_hour": round(max(0, calls - sum(callers.values())) / hours),
         "callers": dict(sorted(callers.items(), key=lambda item: -item[1])),
+        "machines": machine_counts(since, until),
     }
 
 
 def rest_counts(since: float, until: float) -> dict[str, int]:
+    """Count the login's charged REST requests per caller with since <= at < until."""
+    tally: Counter[str] = Counter()
+    for callers in machine_counts(since, until).values():
+        tally.update(callers)
+    return dict(tally)
+
+
+def machine_counts(since: float, until: float) -> dict[str, dict[str, int]]:
+    """Count the login's charged REST requests per machine and caller with since <= at < until. A row written before
+    the log named its machine counts under ``unnamed``."""
     try:
         lines = (github_reads.home() / "charged.jsonl").read_text().splitlines()
     except OSError:
         return {}
-    login, tally = github_reads.source(), Counter()
+    login = github_reads.source()
+    tally: dict[str, Counter[str]] = {}
     for line in lines:
         try:
             row = json.loads(line)
             if since <= row["at"] < until and row["source"] == login and row["endpoint"] != GRAPHQL:
-                tally[row["caller"]] += 1
+                tally.setdefault(row.get("host", UNNAMED), Counter())[row["caller"]] += 1
         except (ValueError, KeyError, TypeError):
             continue
-    return dict(tally)
+    return {host: dict(callers) for host, callers in tally.items()}
 
 
 def main(argv: list[str] | None = None) -> int:

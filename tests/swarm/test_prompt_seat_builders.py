@@ -65,7 +65,7 @@ def test_a_slave_of_a_second_master_names_only_its_seat_and_takes_no_seat_crons(
 
     assert "Your master seat is master-2@sw.\n" in built
     assert "The standing seat crons go to the front door slave seat slave@sw, so none reach you." in built
-    assert "Master loop" not in built
+    assert "Task completion check" not in built
 
 
 def test_a_worker_prompt_names_its_role_and_its_one_task() -> None:
