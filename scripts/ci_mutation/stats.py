@@ -25,7 +25,7 @@ def stats_key(head: str, selected: dict[str, tuple[set[int], list[str]]]) -> str
     return hashlib.sha256(json.dumps({"head": head, "files": files}, sort_keys=True).encode()).hexdigest()
 
 
-def write_part(path: Path, key: str, part: tuple[int, int], results: list[dict], split: str = "") -> None:
+def write_part(path: Path, key: str, part: tuple[int, int], results: list[dict[str, Any]], split: str = "") -> None:
     """Write one part without its results' dependency lists, 99 percent of its size, which only the stats cache reads."""
     index, total = part
     kept = [{name: value for name, value in result.items() if name != "dependencies"} for result in results]
