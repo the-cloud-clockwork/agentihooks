@@ -182,6 +182,12 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
+def _branch_lanes_checkout() -> bool:
+    from scripts import ci_checkout_imports
+
+    return not ci_checkout_imports.absent(SOURCE)
+
+
 def _ledger_life_leftovers() -> bool:
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
@@ -289,6 +295,7 @@ def _slave_placement_refusal() -> bool:
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
+    "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "delivery-week-median": _delivery_week,
     "fast-to-dev-rule": _fast_to_dev,
     "feature-restriction": _feature_restriction,
