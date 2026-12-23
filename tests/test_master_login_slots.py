@@ -197,8 +197,8 @@ def test_listing_names_each_login_and_its_holder(
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], 0 * now))
     assert claude_login.main(["--list"], {}) == 0
     assert capsys.readouterr().out == (
-        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown\\n"
-        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown\\n"
+        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown\n"
     )
 
 
