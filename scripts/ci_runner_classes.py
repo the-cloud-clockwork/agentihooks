@@ -26,8 +26,6 @@ PINNED_HOSTED = frozenset(
 
 def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) -> str | None:
     if cls == ADMITTED:
-        if key == f"{EXECUTOR_FILE}/execute" and runner == ADMITTED_RUNNER:
-            return None
         return f"{key}: only the protected executor job takes its runner from admission"
     if runner == "ubuntu-latest":
         return None
