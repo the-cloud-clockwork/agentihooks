@@ -16,6 +16,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCH_STEPS = frozenset({"spawn", "spawn due", "preempt"})
 STEP_TYPES = frozenset({"CallStep", "WriteStep"})
+RETIRED_ACKS = frozenset({"hive_ack_later", "ACK_LATER", "ACKNOWLEDGING", "_acknowledging"})
 SPAWN_HELPERS = frozenset(
     {
         ("scripts/hive/spoke.py", "Spoke._spawn"),
@@ -52,12 +53,18 @@ PLANTED = (
     ("scripts/swarm/tick.py", "with engines(engine='legacy') as chosen:\n    pass\n", "legacy engine"),
     ("scripts/swarm/tick.py", "try:\n    pass\nexcept refused(engine='legacy'):\n    pass\n", "legacy engine"),
     ("scripts/swarm/cli.py", REFUSED_LEGACY, "legacy engine"),
+    ("scripts/hive/launch.py", "late = request.task.get('hive_ack_later')\n", "launch acknowledgement"),
+    ("scripts/hive/launch.py", "from scripts.swarm.tick import ACK_LATER\n", "launch acknowledgement"),
+    ("scripts/doctor/detect.py", "waits = row['state'] == ACKNOWLEDGING\n", "launch acknowledgement"),
+    (STEP_FILE, "def _acknowledging(slug, store, agent):\n    return False\n", "launch acknowledgement"),
+    (STEP_FILE, "skipped = tick._acknowledging(slug, store, agent)\n", "launch acknowledgement"),
 )
 CLEAN = (
     (STEP_FILE, "def _reap(tick, get):\n    return []\n"),
     (STEP_FILE, "STEPS = (CallStep('rank pass', PLACEMENT, run), CallStep(PLACEMENT, name=NAME))\n"),
     ("scripts/hive/spoke.py", "class Spoke:\n    def _spawn(self, event):\n        return None\n"),
     ("scripts/swarm/engine_migration.py", "BUSY = 'skipped: live legacy agents'\n"),
+    ("scripts/swarm/engine_migration.py", "COLLECTING = ('acknowledging', 'launching')\n"),
     ("scripts/swarm/store.py", "TRANSPORT = 'legacy'\n"),
     ("scripts/swarm/cli.py", "def refuse():\n    '''Refuses engine=legacy from an old config.'''\n"),
     ("scripts/swarm/store.py", REFUSED_LEGACY),
@@ -138,6 +145,8 @@ def _findings(rel: str, text: str) -> Iterator[str]:
             yield f"{rel}:{line}: step {_step_name(node)}"
         if (rel, scope) != REFUSAL and _legacy_engine(node, docs):
             yield f"{rel}:{line}: legacy engine"
+        if RETIRED_ACKS & {getattr(node, field, None) for field in ("id", "attr", "name", "value")}:
+            yield f"{rel}:{line}: launch acknowledgement"
 
 
 def launch_findings(root: Path) -> list[str]:

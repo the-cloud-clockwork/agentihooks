@@ -37,7 +37,6 @@ def test_tick_retires_a_lost_claim_before_restore_or_watch(
     agent = AgentRecord(name="engineer", lane="eng", task="task", runtime_backend=backend, hive="swarm-hive-003")
     row = {"state": "open", "claimed_by": owner}
     retired, restored, watched = Mock(return_value=["retired"]), Mock(), Mock()
-    monkeypatch.setattr(tick, "_acknowledging", Mock(return_value=False))
     monkeypatch.setattr(tick, "_remote_gone_reason", Mock(return_value=""))
     monkeypatch.setattr(tick, "_retire_ended", retired)
     monkeypatch.setattr(tick, "_restore_owner", restored)
