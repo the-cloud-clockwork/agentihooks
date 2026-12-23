@@ -105,11 +105,8 @@ def _root_slot_count() -> bool:
     rows: list[dict[str, Any]] = [
         {"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)
     ]
-    doc: dict[str, Any] = {
-        "tasks": rows,
-        "phases": [{"id": "p1"}],
-        "freezes": [{"verb": "freeze", "target": "tasks/w2"}],
-    }
+    rows[2]["phase"] = "p2"
+    doc: dict[str, Any] = {"tasks": rows, "phases": [{"id": "p1"}, {"id": "p2", "out_of_scope": True}]}
     reads: list[str] = []
 
     def config(slug: str) -> SwarmConfig:
