@@ -98,10 +98,6 @@ export function emptyRow(columns, text) {
   return h("tr", { class: "sw-empty" }, h("td", { colspan: String(columns), text }));
 }
 
-function openFindings(sw) {
-  return (sw.findings || []).filter((f) => !f.verdict);
-}
-
 export function laneCeilings(sw) {
   const scaled = (sw.config.scaling === "auto" && ((sw.quota_capacity || {}).autoscale || {}).ceilings) || {};
   return Object.fromEntries(LIVE_LANES.map(([lane, key]) => [key, scaled[lane] ?? sw.config[key] ?? 0]));
@@ -308,7 +304,7 @@ function tickText(sw, now) {
 
 function headerValues(sw) {
   const state = sw ? sw.config.state : "unavailable", name = (sw && (sw.config.name || sw.config.slug)) || SLUG;
-  const tick = tickText(sw, Date.now()), attention = !!(sw && (openFindings(sw).length || sw.tasks.blocked));
+  const tick = tickText(sw, Date.now()), attention = !!(sw && sw.tasks.blocked);
   return { state, name, tick, attention };
 }
 
