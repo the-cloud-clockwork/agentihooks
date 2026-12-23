@@ -1,5 +1,6 @@
 import json
 import subprocess
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -36,10 +37,55 @@ def six_accounts(observed_at: float, week_left: float) -> list[capacity.Account]
     ]
 
 
-def decide(store: RedisStore, rows: list[capacity.Account]) -> None:
-    """Store ``rows`` as the capacity decision the last tick took."""
+def decide(store: RedisStore, rows: list[capacity.Account], at: int | None = None) -> None:
+    """Store ``rows`` as the capacity decision the last tick took, in a pass that started ``at`` when given."""
     client: Any = store.redis
-    client.set(store.key("sw", "quota-capacity"), json.dumps({"accounts": [capacity.record(row) for row in rows]}))
+    decision = {"accounts": [capacity.record(row) for row in rows]} | ({} if at is None else {"observed_at": at})
+    client.set(store.key("sw", "quota-capacity"), json.dumps(decision))
+
+
+NOW = 1000.0
+
+
+def decided(week_left: float) -> list[capacity.Account]:
+    """The six accounts as a hosted pass decides them: closed, and with no reading time."""
+    return [capacity.Account(harness, name, "CLOSED", 1, None, week_left, 0) for harness, name in SIX]
+
+
+def report_hive(store: RedisStore, used: int, observed_at: float) -> None:
+    """Report every account's quota from one live hive, under the names a hive gives them."""
+    from scripts.hive import registry
+
+    client: Any = store.redis
+    names = [(harness, name.replace("-", "_")) for harness, name in SIX]
+    slots = [{"harness": harness, "account": name, "kind": "subscription"} for harness, name in names]
+    quota = {
+        "five_hour": {"used": used, "resets_at": NOW + 3600},
+        "seven_day": {"used": used, "resets_at": NOW + 86400},
+        "observed_at": observed_at,
+    }
+    registry.update(client, "remote", ["max-agents=8"])
+    registry.beat(client, "remote", {"heartbeat_at": int(NOW * 1000), "slots": slots})
+    client.set(f"{registry.key('remote')}:sessions", json.dumps({}), ex=45)
+    client.set(
+        f"{registry.key('remote')}:quota",
+        json.dumps({f"{harness}:{name}": quota for harness, name in names}),
+        ex=45,
+    )
+
+
+@pytest.fixture
+def empty_pod(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[capacity.Account]]:
+    """A process with no quota cache of its own; rows put under ``local`` become its own readings."""
+    from scripts import claude_quota_balancer
+    from scripts.routing import reservation
+
+    own: dict[str, list[capacity.Account]] = {"local": []}
+    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda **kwargs: [])
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: None)
+    monkeypatch.setattr(capacity, "_claude", lambda environ, now, refresh: own["local"])
+    monkeypatch.setattr(capacity, "_codex", lambda environ, now, refresh: [])
+    return own
 
 
 def answered(store: RedisStore) -> list[tuple[str, float]]:
@@ -111,6 +157,91 @@ def test_a_decided_account_with_no_reading_time_takes_the_first_one(store: Redis
     quota_refresh.store_page(store, "sw", 300.0)
     assert answered(store) == [("beta", 60.0)]
     assert quota_probe.call_args.args[1] == 300.0
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+@pytest.mark.parametrize("spelling", ["-", "_"])
+def test_a_press_in_a_process_with_no_cache_takes_the_hive_reports_of_the_store(
+    store: RedisStore, empty_pod: dict[str, list[capacity.Account]], spelling: str
+) -> None:
+    """The figures are the reading's; the state, cap and sessions stay the decision's."""
+    decide(store, [replace(row, name=row.name.replace("-", spelling)) for row in decided(60.0)])
+    report_hive(store, 70, NOW - 5)
+    quota_refresh.store_page(store, "sw", NOW)
+    assert answered(store) == [(name.replace("-", "_"), 30.0) for _, name in SIX]
+    client: Any = store.redis
+    page: dict[str, Any] = json.loads(client.get(quota_refresh.page_key(store, "sw")))
+    assert page["probed_at"] == NOW - 5
+    assert {(row["state"], row["cap"], row["sessions"]) for row in page["rows"]} == {("CLOSED", 0, 1)}
+    assert {row["seven_day_resets_at"] for row in page["rows"]} == {NOW + 86400}
+
+
+@pytest.mark.feature("quota-refresh-answer-stored-by-its-runner")
+@pytest.mark.parametrize(("local_at", "left"), [(NOW - 1, 25.0), (NOW - 9, 30.0)])
+def test_a_press_takes_the_newest_of_the_hive_reading_and_its_own(
+    store: RedisStore, empty_pod: dict[str, list[capacity.Account]], local_at: float, left: float
+) -> None:
+    decide(store, decided(60.0))
+    report_hive(store, 70, NOW - 5)
+    empty_pod["local"] = [capacity.Account("claude", "alpha_one", "OPEN", 1, None, 25.0, observed_at=local_at)]
+    quota_refresh.store_page(store, "sw", NOW)
+    assert answered(store) == [("alpha_one", left)] + [(name, 30.0) for _, name in SIX[1:]]
+
+
+def publish_table(store: RedisStore, week_left: float, at: int) -> None:
+    """Decide and publish the six accounts as a hosted pass started ``at`` does."""
+    from scripts.swarm import quota_view
+
+    decide(store, decided(week_left), at)
+    quota = quota_view.legacy_page(capacity.read(store, "sw"))
+    commands.publish(store, "sw", {"agents": [], "tasks": {}, "quota": quota}, {})
+
+
+def shown(store: RedisStore) -> set[float]:
+    """The week left the ledger page shows over its six rows."""
+    rows = commands.view(store, "sw")["quota"]["rows"]
+    assert len(rows) == 6
+    return {row["seven_day_left"] for row in rows}
+
+
+@pytest.mark.feature("quota-refresh-newest-table-wins")
+@pytest.mark.parametrize("read", [False, True])
+def test_a_table_built_after_a_press_replaces_the_answer_at_once(
+    store: RedisStore, empty_pod: dict[str, list[capacity.Account]], read: bool
+) -> None:
+    """With and without a reading time on the answer, for as many rows and no reading time on the table."""
+    publish_table(store, 60.0, 990_000)
+    if read:
+        report_hive(store, 70, NOW - 5)
+    quota_refresh.store_page(store, "sw", NOW)
+    assert shown(store) == {30.0 if read else 60.0}
+    publish_table(store, 20.0, 1_010_000)
+    assert shown(store) == {20.0}
+
+
+@pytest.mark.feature("quota-refresh-newest-table-wins")
+def test_a_table_built_before_a_press_never_replaces_the_answer(
+    store: RedisStore, empty_pod: dict[str, list[capacity.Account]]
+) -> None:
+    decide(store, decided(60.0), 990_000)
+    quota_refresh.store_page(store, "sw", NOW)
+    publish_table(store, 20.0, 995_000)
+    assert shown(store) == {60.0}
+
+
+@pytest.mark.feature("quota-refresh-newest-table-wins")
+def test_a_press_leaves_the_stored_decision_and_the_stale_notice_alone(
+    store: RedisStore, empty_pod: dict[str, list[capacity.Account]]
+) -> None:
+    from scripts.swarm import quota_notice
+
+    decide(store, decided(60.0), 990_000)
+    report_hive(store, 70, NOW - 5)
+    before = capacity.read(store, "sw")
+    quota_refresh.store_page(store, "sw", NOW)
+    after = capacity.read(store, "sw")
+    assert after == before
+    assert quota_notice.stale(after, 9_000_000) == []
 
 
 def test_a_quota_request_before_the_first_decision_stores_no_page(store: RedisStore, quota_probe: Mock) -> None:
@@ -258,6 +389,14 @@ def test_an_empty_probe_never_drops_a_published_pages_accounts_on_a_timestamp_ti
     assert quota_refresh.fresher(published, {"probed_at": None, "rows": [{"account": "d"}]}) is published
     fuller = {"probed_at": None, "rows": [{"account": "d"}] * 4}
     assert quota_refresh.fresher(published, fuller) is fuller
+
+
+@pytest.mark.feature("quota-refresh-never-empties-the-page")
+def test_a_page_with_no_rows_never_replaces_one_with_rows_however_new() -> None:
+    full = {"built_at": 1, "probed_at": None, "rows": [{"account": "a"}]}
+    empty = {"built_at": 2, "probed_at": None, "rows": []}
+    assert quota_refresh.fresher(full, empty) is full
+    assert quota_refresh.fresher(empty, full) is full
 
 
 def test_the_status_view_carries_the_newer_of_the_published_and_the_probed_quota(store):

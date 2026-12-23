@@ -44,6 +44,7 @@ WAITING_FIELDS = (
 RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description"}))
 GONE = "the task is gone"
 DONE = "it is done"
+NO_TASK = "tasks/none"
 Mark = Callable[[str], None]
 Claims = Callable[[RedisStore, str], Callable[[str], bool]]
 Admitting = Callable[[RedisStore, str, SwarmConfig, dict[str, Any]], Callable[[dict[str, Any]], bool]]
@@ -129,6 +130,12 @@ class Narrow:
         doc = self._doc(slug, row, rows)
         mark("parts")
         return View(self._snapshot(slug, rows), doc, self._held(slug))
+
+    def copy(self, slug: str) -> None:
+        """Reads the swarm's claim gate and running rows for no task, so this process holds the ledger copy and the
+        task rows every admission judges; the gate goes first, because the rows are then taken from its copy."""
+        self._ledger.focus_verdicts(slug, NO_TASK)
+        self._ledger.tasks_where(slug, states=RUNNING, fields=("state",))
 
     def waiting(self, slug: str, capabilities: Callable[[], Iterable[str]]) -> int:
         """The swarm's open tasks only the root hive takes and can place that its claim gate, read once for all
