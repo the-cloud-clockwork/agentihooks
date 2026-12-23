@@ -71,6 +71,26 @@ def test_the_load_shard_check_detects_per_shard_rejection_and_an_ignored_slowdow
     assert not check()
 
 
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_fresh_load_check_requires_shard_reporting_and_workflow_grading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.ledger_load import shard
+
+    check = fresh_proof.CHECKS["load-shard-median-ratio"]
+    with monkeypatch.context() as patch:
+        patch.setattr(shard, "grade", lambda logs, history: (["individual ratio rejected"], []))
+        assert not check()
+    workflow = tmp_path / ".github/workflows/hierarchy-cpu.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        (fresh_proof.SOURCE / ".github/workflows/hierarchy-cpu.yml")
+        .read_text()
+        .replace("tests.ledger_load.median", "tests.ledger_load.paired")
+    )
+    assert not fresh_proof._load_shard_median_ratio(tmp_path)
+
+
 @pytest.mark.feature("hive-rollout-start-probe")
 def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good(
     monkeypatch: pytest.MonkeyPatch,
