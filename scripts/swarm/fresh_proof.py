@@ -174,8 +174,17 @@ def _hive_start_probe() -> bool:
     return not released() and released()
 
 
+def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
+    """Whether the shipped branch model holds the rule Fast to dev, gate at main and the tiers rule derives from it."""
+    title = "Fast to dev, gate at main"
+    model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
+    tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
+    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "delivery-week-median": _delivery_week,
+    "fast-to-dev-rule": _fast_to_dev,
     "feature-restriction": _feature_restriction,
     "fresh-receipt-rule": _receipt_rule,
     "hive-rollout-start-probe": _hive_start_probe,

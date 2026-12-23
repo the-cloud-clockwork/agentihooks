@@ -5,6 +5,7 @@
   "behaviour": "The package CI manifesto holds the rule Fast to dev, gate at main in its Branch Model section: finished work goes to the integration branch at once after the local prepush check, the type gate and the tests of what changed run there, the user's own system runs that branch, the release branch is the gate for the full suite, the lab and CI validation, and a red full suite holds the release only. No shipped manifesto, rule, role text, skill, CI template readme, opening prompt or session notice asks for a review, a full suite, a coverage grade or a size before finished work lands. The floors stay: no push to main, promotion by CI alone, no live patching, no tests on the workstation and no secrets in code.",
   "seam": "the package manifestos, rules, role profiles, skills and templates, scripts.swarm.prompt.build and hooks.context.delivery_requirements.render",
   "tests": [
+    "tests/swarm/test_fresh_proof.py::test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone",
     "tests/profiles/test_fast_to_dev.py::test_the_scan_finds_each_old_demand",
     "tests/profiles/test_fast_to_dev.py::test_no_shipped_text_holds_finished_work_back_from_dev",
     "tests/profiles/test_fast_to_dev.py::test_no_opening_prompt_holds_finished_work_back_from_dev",

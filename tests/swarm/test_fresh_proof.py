@@ -71,6 +71,19 @@ def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_f
     assert check() is False
 
 
+@pytest.mark.feature("fast-to-dev-gate-at-main")
+@pytest.mark.parametrize("text", ["manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"])
+def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp_path: Path, text: str) -> None:
+    shipped = fresh_proof.SOURCE / "profiles" / "package"
+    for name in ("manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text((shipped / name).read_text())
+    assert fresh_proof._fast_to_dev(tmp_path) is True
+
+    (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
+    assert fresh_proof._fast_to_dev(tmp_path) is False
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> None:
     store = redis()

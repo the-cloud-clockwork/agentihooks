@@ -210,7 +210,8 @@ takes the claude ai login and Remote Control.
   and in the swarm, tick, hive, gates or ledger code it waits as a feature.
   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
   add`. The check is a registered fresh session check: `delivery-week-median`,
-  `feature-restriction`, `fresh-receipt-rule`, `hold-expiry-verdict` or
+  `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
+  `hive-rollout-start-probe`, `hold-expiry-verdict` or
   `root-slot-count-one-gate-read`. A feature takes
   `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects
