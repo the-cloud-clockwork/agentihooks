@@ -28,6 +28,7 @@ def rig():
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
+    hive_registry.register(store.redis, "hive-a", "hive-a", ["/repo"])
     hive_registry.beat(store.redis, "hive-a", {"heartbeat_at": preempt.ANSWER_MS})
     for name, task in (("e1", "t1"), ("e2", "t2")):
         store.put_agent(SLUG, AgentRecord(name, "eng", task, started_at=0))

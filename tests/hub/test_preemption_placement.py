@@ -46,6 +46,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
             account="a",
             hive="remote",
             seat=f"eng-1@{SLUG}",
+            started_at=1_000,
         ),
     )
     store.claim(SLUG, "lower", holder.name, 600_000)
@@ -353,7 +354,6 @@ def compare(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Compare:
     """The GitHub compare of dev and the holder's branch, whose one commit was written a second after the claim."""
     dependency_branches.commits_ahead.cache_clear()
     rig.rows["lower"].update(branch="work", branch_repo="https://github.com/fleet/repo.git")
-    rig.store.put_agent(SLUG, replace(rig.holder, started_at=1_000))
     found = Compare(subprocess.CompletedProcess([], 0, json.dumps({"commits": [commit(2)]}), ""), [])
 
     def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
