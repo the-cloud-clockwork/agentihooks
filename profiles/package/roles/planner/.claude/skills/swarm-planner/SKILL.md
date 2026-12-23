@@ -120,7 +120,7 @@ stays held from claims until it turns planned or skipped:
    `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
    `hive-rollout-start-probe`, `hold-expiry-verdict`, `how-we-work-open`, `ledger-life-leftovers`,
-   `nats-member-accounts`, `quota-pass-recovery`, `quota-refresh-answer`,
+   `master-fallback-slow-start`, `nats-member-accounts`, `quota-pass-recovery`, `quota-refresh-answer`,
    `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is

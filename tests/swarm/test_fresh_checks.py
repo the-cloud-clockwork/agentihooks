@@ -7,7 +7,7 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.hive import nats_grant, nats_layout, nats_trust
-from scripts.swarm import capacity, fresh_proof, quota_refresh
+from scripts.swarm import capacity, fresh_proof, master_critical, master_fallback, quota_refresh
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -89,3 +89,16 @@ def test_the_member_accounts_check_fails_once_a_login_lands_in_the_swarm_account
         assert not check()
     with patch.object(nats_layout, "parse", return_value=()):
         assert not check()
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_is_dropped(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    check = fresh_proof.CHECKS["master-fallback-slow-start"]
+    assert check()
+    with patch.object(master_critical, "RUNNER_BOUND_S", 240):
+        assert not check()
+    with patch.object(master_fallback, "carried", return_value=""):
+        assert not check()
+    assert capsys.readouterr().out == ""

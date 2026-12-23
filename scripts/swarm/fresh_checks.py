@@ -79,3 +79,37 @@ def nats_member_accounts() -> bool:
     logins += [nats_trust.service_creds(swarm, {"user": name, "account": name}, listed) for name in names[1:]]
     signed_by = [nkey.claims(nkey.parse_creds(login)[0])["iss"] for login in logins]
     return signed_by == [one.pair(swarm).public for one in listed] and swarm.public not in signed_by
+
+
+def master_fallback_slow_start() -> bool:
+    """Whether a forced master start may take the whole launch ceiling, and a hung one logs what it had printed."""
+    import subprocess
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from scripts.swarm import master_critical, master_fallback, store
+
+    took = iter((master_critical.LAUNCH_CEILING_MS / 1000, float("inf")))
+    ended: list[tuple[int, str]] = []
+
+    def run(command: list[str], *, timeout: float, **options: Any) -> subprocess.CompletedProcess[str]:
+        if timeout < next(took):
+            raise subprocess.TimeoutExpired(command, timeout, output=b"waiting for the bind")
+        return subprocess.CompletedProcess(command, 0, "bound", "")
+
+    def record(held: Any, slug: str, at: int, code: int, output: str, now_ms: int) -> str:
+        ended.append((code, output.split(":")[0].strip()))
+        return ""
+
+    launcher = SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
+    logged = StringIO()
+    with (
+        patch.object(master_fallback, "subprocess", launcher),
+        patch.object(store, "connect", return_value=None),
+        patch.object(master_critical, "ended", side_effect=record),
+        redirect_stdout(logged),
+    ):
+        for _ in range(2):
+            master_fallback.forced("probe", 0, {})
+    printed = [json.loads(line)["printed"] for line in logged.getvalue().splitlines() if line]
+    return ended == [(0, "bound"), (-1, "TimeoutExpired")] and printed == ["waiting for the bind"]
