@@ -106,7 +106,7 @@ def test_a_javascript_source_address_is_refused(tmp_path: Path, monkeypatch: pyt
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     sources = [{"label": "Bad", "url": "javascript:alert(1)"}]
     spec = {"title": "Report", "conclusion": "Kept", "panels": [TABLE], "sources": sources}
-    with pytest.raises(ValueError, match="https"):
+    with pytest.raises(ValueError, match="Sources need label and https URL"):
         renderer().render(spec, tmp_path / "index.html", repository=tmp_path)
     assert not (tmp_path / "index.html").exists()
     assert not (tmp_path / "permanent").exists()
