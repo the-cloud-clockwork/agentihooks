@@ -5,9 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from scripts.swarm import autoscale, templates
-from scripts.swarm.store import CAP_HOLDS, RedisStore, SwarmConfig
-
-HOLD_FIELDS = {cap.removeprefix("max_"): hold for cap, hold in CAP_HOLDS.items()}
+from scripts.swarm.store import RedisStore, SwarmConfig
 
 
 def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
@@ -26,7 +24,11 @@ def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
 def lane_held(config: SwarmConfig, lane: str) -> bool:
     """Whether the stored cap of ``lane`` is a ceiling: the operator set it, or set the eng or ci cap, which holds
     every lane."""
-    return lane in HOLD_FIELDS and (config.caps_pinned or getattr(config, HOLD_FIELDS[lane]))
+    if lane == "plan":
+        return config.caps_pinned or config.plan_cap_held
+    if lane == autoscale.REVIEW:
+        return config.caps_pinned or config.review_cap_held
+    return lane in ("eng", "ci") and config.caps_pinned
 
 
 def held(config: SwarmConfig, caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
