@@ -7,11 +7,17 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import call, patch
+from typing import Any
+from unittest.mock import Mock, call, patch
 
 import pytest
 
 from scripts.swarm_ledger import ledger_server as server
+
+
+def server_clock(**replaced: Mock) -> Any:
+    """Replace functions of the time name inside the server module; every other thread keeps the real clock."""
+    return patch.object(server, "time", Mock(wraps=time, **replaced))
 
 
 @pytest.fixture(autouse=True)
@@ -127,7 +133,7 @@ def test_occupied_unresponsive_port_times_out_without_starting(isolated_server, 
             return now
 
         with (
-            patch.object(server.time, "monotonic", side_effect=bounded_clock),
+            server_clock(monotonic=Mock(side_effect=bounded_clock)),
             patch.object(server.subprocess, "Popen") as start,
             pytest.raises(SystemExit, match="did not answer"),
         ):
@@ -151,8 +157,7 @@ def test_a_listening_silent_port_waits_out_the_deadline_without_starting(isolate
 
         with (
             patch.object(server.ledger_link, "serving", side_effect=bounded),
-            patch.object(server.time, "monotonic", side_effect=[0, 0.05, 1]),
-            patch.object(server.time, "sleep"),
+            server_clock(monotonic=Mock(side_effect=[0, 0.05, 1]), sleep=Mock()),
             patch.object(server, "port_held", wraps=server.port_held) as held,
             patch.object(server.subprocess, "Popen") as start,
             pytest.raises(SystemExit) as refused,
@@ -185,11 +190,10 @@ def test_free_port_starts_once_and_waits_for_readiness(isolated_server, monkeypa
     with (
         patch.object(server.ledger_link, "serving", side_effect=[None, None, str(isolated_server)]) as serving,
         patch.object(server.subprocess, "Popen") as start,
-        patch.object(server.time, "monotonic", side_effect=lambda: now),
-        patch.object(server.time, "sleep", side_effect=advance) as sleep,
+        server_clock(monotonic=Mock(side_effect=lambda: now), sleep=Mock(side_effect=advance)) as clock,
     ):
         server.ensure()
-    assert sleep.call_args_list == [call(0.1), call(0.1)]
+    assert clock.sleep.call_args_list == [call(0.1), call(0.1)]
     assert now == pytest.approx(100.2)
     assert serving.call_args_list == [
         call(url=server.BASE),
@@ -258,7 +262,7 @@ def test_start_creates_missing_parent_folders(isolated_server, monkeypatch):
 def test_deadline_is_enforced_at_exact_expiry(isolated_server):
     with (
         patch.object(server.ledger_link, "serving", return_value=None),
-        patch.object(server.time, "monotonic", side_effect=[100, 100.5]),
+        server_clock(monotonic=Mock(side_effect=[100, 100.5])),
         patch.object(server.subprocess, "Popen") as start,
         pytest.raises(SystemExit, match="did not answer"),
     ):
@@ -277,7 +281,7 @@ def test_health_requests_use_short_timeouts(isolated_server):
         assert health.call_args.args[0].full_url == f"{server.BASE}/healthz"
         assert health.call_args.kwargs == {"timeout": 1}
     with (
-        patch.object(server.time, "monotonic", return_value=100),
+        server_clock(monotonic=Mock(return_value=100)),
         patch.object(server, "SERVER_WAIT", 5),
         patch.object(server.ledger_link, "serving", side_effect=[None, str(isolated_server)]) as ready,
         patch.object(server.subprocess, "Popen"),
@@ -300,7 +304,7 @@ def test_a_port_answering_an_error_is_refused_without_waiting(isolated_server, m
     monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{httpd.server_address[1]}")
     try:
         with (
-            patch.object(server.time, "sleep") as wait,
+            server_clock(sleep=Mock()) as clock,
             patch.object(server.subprocess, "Popen") as start,
             pytest.raises(SystemExit) as refused,
         ):
@@ -311,7 +315,7 @@ def test_a_port_answering_an_error_is_refused_without_waiting(isolated_server, m
     assert str(refused.value) == (
         f"{server.BASE} already serves no ledger folder, not {isolated_server}; stop that ledger server first"
     )
-    wait.assert_not_called()
+    clock.sleep.assert_not_called()
     start.assert_not_called()
 
 

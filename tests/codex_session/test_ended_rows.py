@@ -9,7 +9,6 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 
 from scripts.codex_session import binding, supervisor
 from scripts.codex_session.binding import (
@@ -102,14 +101,17 @@ def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: 
 
 
 @pytest.mark.feature("codex-ended-rows-removed")
-@pytest.mark.parametrize("error", [RedisConnectionError, InboxContention])
+@pytest.mark.parametrize("error", ["ConnectionError", "InboxContention"])
 def test_a_drop_stands_when_its_row_cannot_be_deleted_and_the_tick_deletes_it(
-    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    raised = {"ConnectionError": RedisConnectionError, "InboxContention": InboxContention}[error]
     agent = listed(bindings, "eng-1")
     add(bindings, row(agent.execution_id, EXITED, agent.name))
     with monkeypatch.context() as patched:
-        patched.setattr(BindingStore, "_forget", Mock(side_effect=error("lost")))
+        patched.setattr(BindingStore, "_forget", Mock(side_effect=raised("lost")))
         assert bindings.store.drop_agent(SLUG, agent.name, 5)
     assert kept(bindings) == {agent.execution_id}
     reconcile(bindings, 6)
