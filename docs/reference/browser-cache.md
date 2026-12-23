@@ -68,7 +68,7 @@ gh workflow run proofs.yml \
   -f browser=true
 ```
 
-Replace the test path with the browser tests being investigated. A dispatch can restore or install Chromium but cannot seed the shared cache. A qualifying `dev` push seeds it only when the job actually needs installation after a miss; a runner with a working baked browser does not create an entry.
+Replace the test path with the browser tests being investigated. A dispatch can restore or install Chromium but cannot seed the shared cache, and neither can a `dev` push today: the Tests workflow no longer dispatches on `push`, so the save step's condition is never met.
 
 ## Inspect caches and troubleshoot
 
