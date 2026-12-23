@@ -672,7 +672,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "The review per the dev-cycle skill never holds the landing: one critic sub agent, launched with the exact "
         "name standards-reader, reads the diff once; it never edits and sends every finding back to you; fix each "
         "finding in a next push, with no second round. "
-        "Only a pull request needs spec-reader too: the Claude Code gate that opens it counts both names. "
+        "The Claude Code gate that opens a pull request asks for one reader, named standards-reader or spec-reader. "
         f"Start the review with {me} review.",
         "5. Fast to dev, gate at main: land it with no pull request and no merge queue in agentihooks and "
         "agentihooks-bundle as soon as the prepush check passes: rebase on origin/dev and git push origin HEAD:dev. "
@@ -683,7 +683,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "door master with the msg send command above: landed on dev as <commit>, dev run <id>, close this task. "
         f"Then {me} wait --on reply <id>. Leave the crew with {led} leave and stop once the master answers. In "
         f"another repository that takes pull requests: open it, record it with {me} pr <pr url>, write a short "
-        f"Handoff v2 document once both reviews closed, then release your seat: {me} ready <handoff doc>. The swarm "
+        f"Handoff v2 document once its review closed, then release your seat: {me} ready <handoff doc>. The swarm "
         "queues it on green and closes the task; red checks reopen the task for the next engineer with your handoff. "
         f"{CLOSES}",
     ]

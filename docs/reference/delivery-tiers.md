@@ -330,7 +330,7 @@ Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentiho
 
 This applies to a repository that takes pull requests through a merge queue; agentihooks and agentihooks-bundle take direct pushes. A pull request enters the `dev` merge queue at the head its pull request checks passed on. It is not brought up to date with `dev` first. The `dev` ruleset does not require an up to date branch (`strict_required_status_checks_policy` is `false` in `.github/rulesets/dev-no-delete.json`, see the [rulesets README](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/.github/rulesets/README.md)), and the merge group runs the unit suite on that head merged with the newest `dev` and the entries ahead of it. Merging `dev` into a green branch only creates a new head, which needs a second full pull request run before it can be queued. In agentihooks this relies on an active merge queue on `dev` and on the Tests workflow running on `merge_group`; the command takes only the swarm slug, the agent identity (`--as` or `AGENTIHOOKS_AGENT_NAME`) and the pull request URL.
 
-In a swarm, an engineer queues its own pull request once its checks pass and both reviews close:
+In a swarm, an engineer queues its own pull request once its checks pass and its review closes:
 
 ```bash
 agentihooks swarm <slug> merge queue https://github.com/<owner>/<repo>/pull/<number>
