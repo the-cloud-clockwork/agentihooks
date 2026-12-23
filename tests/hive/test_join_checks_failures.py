@@ -208,6 +208,8 @@ def slow_store(message: str) -> Any:
 
     class SlowAgentsRead(FakeRedis):
         def hgetall(self, name: str) -> Any:
+            if not name.endswith(":agents"):
+                return super().hgetall(name)
             time.sleep(0.02)
             raise RedisTimeout(message)
 
