@@ -165,7 +165,7 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
-@pytest.mark.parametrize("broken", ["rounding", "retry", "state"])
+@pytest.mark.parametrize("broken", ["rounding", "retry", "state", "jitter", "new week"])
 def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
@@ -177,6 +177,15 @@ def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
         monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
     elif broken == "retry":
         monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
+    elif broken == "jitter":
+        monkeypatch.setattr(quota_path, "RESET_JITTER_S", 0)
+    elif broken == "new week":
+        kept = quota_path.placement_authority
+        monkeypatch.setattr(
+            quota_path,
+            "placement_authority",
+            lambda found: {**kept(found), "reset": found["numeric"]["observations"][0]["week_resets_at"]},
+        )
     else:
         monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
     assert not check()

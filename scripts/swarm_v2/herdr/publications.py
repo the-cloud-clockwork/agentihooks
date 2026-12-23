@@ -1,4 +1,5 @@
 import ipaddress
+import os
 import socket
 from collections.abc import Callable, Mapping
 from urllib.parse import parse_qsl, urlsplit
@@ -10,6 +11,7 @@ from scripts.swarm_v2.kubernetes.terminal import HostKeys
 URL_ENVS = ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL")
 SCHEME = "rediss"
 PORT = 6379
+NO_REDIS = f"{SCHEME}://127.0.0.1:{PORT}/0"
 OPTIONS = {
     "decode_responses": True,
     "ssl_cert_reqs": "required",
@@ -61,11 +63,19 @@ def private_url(environ: Mapping[str, str], lookup: Lookup | None = None) -> str
 def connect(environ: Mapping[str, str], lookup: Lookup | None = None, factory: Callable | None = None) -> RedisStore:
     from redis import Redis, RedisError
 
-    url = private_url(environ, lookup)
+    refused = None
+    try:
+        url = private_url(environ, lookup)
+    except TransportRefused as error:
+        if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+            raise
+        url, refused = NO_REDIS, error
     try:
         client = following((factory or Redis.from_url)(url, **OPTIONS))
         client.ping()
     except RedisError as error:
+        if refused is not None:
+            raise refused from None
         host = urlsplit(url).hostname
         raise TransportRefused(
             f"the private swarm Redis at {host} refused the connection: {type(error).__name__}"

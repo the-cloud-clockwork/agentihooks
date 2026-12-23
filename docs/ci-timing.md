@@ -1920,6 +1920,8 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Chaos | `chaos.yml` | every run |
 | CI lab image | `ci-lab-image.yml` | every run except a push to `dev` |
 | CI templates | `ci-templates.yml` | runs under its own name |
+| Deploy GitHub Pages, build | `pages.yml`, job `build` | every run except a push to `dev` |
+| Deploy GitHub Pages, deploy | `pages.yml`, job `deploy` | every run except a push to `dev` |
 | Events launch smoke | `events-smoke.yml` | runs under its own name |
 | Feature suite | `feature-suite.yml` | runs under its own name |
 | Helm chart in kind | `helm-kind.yml` | runs under its own name |

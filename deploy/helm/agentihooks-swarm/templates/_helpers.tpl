@@ -92,8 +92,30 @@ app.kubernetes.io/component: {{ .component }}
 {{- else if .Values.redis.enabled }}
 - name: AGENTIHOOKS_SWARM_REDIS_URL
   value: {{ printf "redis://%s-redis:6379/0" (include "swarm.fullname" .) | quote }}
-{{- else }}
+{{- else if ne (include "swarm.store" .) "records" }}
 {{- fail "set redis.enabled, redis.url or redis.existingSecret" }}
+{{- end }}
+{{- end -}}
+
+{{- define "swarm.store" -}}
+{{- get (.Values.controller.env | default dict) "AGENTIHOOKS_SWARM_STORE" -}}
+{{- end -}}
+
+{{- define "swarm.controllerStoreEnv" -}}
+{{- with include "swarm.store" . }}
+- name: AGENTIHOOKS_SWARM_STORE
+  value: {{ . | quote }}
+{{- range $name, $value := $.Values.controller.env }}
+{{- if hasPrefix "AGENTIHOOKS_BUS" $name }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- range $.Values.controller.secretEnv }}
+{{- if hasPrefix "AGENTIHOOKS_BUS" .name }}
+{{- include "swarm.secretKeyEnv" (list .) }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end -}}
 

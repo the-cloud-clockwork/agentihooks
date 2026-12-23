@@ -406,6 +406,7 @@ def _serve(args: argparse.Namespace) -> int:
     if bool(args.tls_cert) != bool(args.tls_key):
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
+    _sign_for_records()
     redis = _reached_redis()
     signer = _signer()
     _open_hive_buckets(signer)
@@ -439,6 +440,14 @@ def _sweep_logins() -> None:
 
     sweeps = record_sweep.Sweeps(record_sweep.login_sweepers)
     process_interval.Interval(sweeps.run, every=record_sweep.EVERY_S).start()
+
+
+def _sign_for_records() -> None:
+    """Sign the hive endpoint its own bus user before it opens the store, whose keys may be in NATS."""
+    from scripts.hive import nats_grant
+
+    if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" and (signer := _signer()) is not None:
+        os.environ.update(nats_grant.hive_join_env(signer))
 
 
 def _open_hive_buckets(signer: "Signer | None") -> None:

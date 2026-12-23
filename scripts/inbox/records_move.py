@@ -209,6 +209,8 @@ class Side:
 
 def _always_records(redis: Any, records: Answering) -> StoreClient:
     class Here(StoreClient):
+        needs_redis = True
+
         def on_records(self) -> bool:
             return True
 

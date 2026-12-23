@@ -10,9 +10,11 @@ import argparse
 import json
 import os
 import re
+import socket
 import sys
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from scripts.ci_lab.remote import checkout
 
@@ -20,6 +22,7 @@ SCHEDULER_PORT = 8800
 CONTROL_PORT = 8801
 METRICS_PORT = 9108
 SELF_TEST = "--self-test"
+STORE_S = 5.0
 
 BUS_PREFIX = "AGENTIHOOKS_BUS"
 MINIO_PREFIX = "CI_LAB_MINIO_"
@@ -189,10 +192,26 @@ def run(service: Service, argv: Sequence[str], environ: Mapping[str, str]) -> in
     return 0
 
 
+def store_missing(environ: Mapping[str, str]) -> bool:
+    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer."""
+    url = urlsplit(environ.get(REDIS_URL) or "")
+    try:
+        socket.create_connection((url.hostname or "", url.port or 6379), STORE_S).close()
+    except (OSError, ValueError) as error:
+        print(
+            f"the CI lab keeps its queue in a Redis of its own, and none answers at {REDIS_URL}: {type(error).__name__}",
+            file=sys.stderr,
+        )
+        return True
+    return False
+
+
 def scheduler(argv: list[str]) -> int:
     """Run the scheduler service against the process environment, or its offline self test with --self-test."""
     if SELF_TEST in argv:
         return run(SCHEDULER, argv, os.environ)
+    if store_missing(os.environ):
+        return 1
     from scripts.ci_lab import scheduler as service
 
     return service.main(argv, os.environ)

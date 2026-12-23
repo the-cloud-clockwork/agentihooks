@@ -1,4 +1,5 @@
-"""Open readiness checks Redis using a separate connection with bounded waits and no retries."""
+"""Open readiness checks the store of the swarm's keys: NATS once they are there, else Redis on a separate connection with
+bounded waits and no retries."""
 
 import threading
 from time import monotonic
@@ -10,6 +11,13 @@ def available(client: Any) -> bool:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    asks: Any = getattr(cast(object, client).__class__, "answers", None)
+    if asks is not None:
+        try:
+            if asks(client):
+                return True
+        except RedisError:
+            return False
     source = client.connection_pool
     options = source.connection_kwargs | {
         "socket_timeout": 2,
