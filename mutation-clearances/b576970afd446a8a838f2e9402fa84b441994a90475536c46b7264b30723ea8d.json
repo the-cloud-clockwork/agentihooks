@@ -1,6 +1,0 @@
-{
-  "scripts/herdr_setup.py:scripts.herdr_setup.x__merge:e0c808e183e9a6b1454c7ffe90d389b39bd18a91f2de33c2be27f0058775ded5": {
-    "reader": "standards_reader",
-    "reason": "In _merge, cast(dict[str, Any], value) returns value unchanged at runtime and never inspects the type argument given, so mutating that type argument changes no output of _merge or apply_config; herdr_setup.py imports cast from typing with no shadowing."
-  }
-}
