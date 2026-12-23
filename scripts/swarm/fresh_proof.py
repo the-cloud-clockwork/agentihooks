@@ -184,6 +184,7 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
 
 def _ledger_life_leftovers() -> bool:
     from tempfile import TemporaryDirectory
+    from unittest.mock import patch
 
     from hooks.context import keep_going
     from scripts.swarm_ledger.repository import sqlite
@@ -199,7 +200,9 @@ def _ledger_life_leftovers() -> bool:
         rows = ledgers.list_summaries()
         transcript = Path(folder) / "session.jsonl"
         transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
-        return [row["created_at"] for row in rows] == [None] and hook._own_boundary(transcript, 0)
+        with patch.object(hook.common, "log") as logged:
+            closes = hook._own_boundary(transcript, 0)
+        return [row["created_at"] for row in rows] == [None] and closes and logged.called
 
 
 CHECKS: dict[str, Callable[[], bool]] = {
