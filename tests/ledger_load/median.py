@@ -18,7 +18,7 @@ def grade(folders: list[Path], history: dict) -> tuple[list[str], list[str]]:
                 path = folder / f"{name}.log"
                 runs = shard.measures(path.read_text()) if path.exists() else []
                 sides.append(runs[0] if runs else {})
-            found, missing = shard.ratio(*sides, key, label)
+            found, missing = shard.ratio(sides[0], sides[1], key, label)
             ratios.append(found)
             problems.extend(f"{folder.name}: {problem}" for problem in missing)
         if key not in bounds:
