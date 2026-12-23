@@ -661,8 +661,10 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
     seconds = file_seconds(root, tests, split=True)
     tests = sorted(seconds)
     walls = [slowest_bucket(root, tests, parts, seconds) for parts in range(1, limit + 1)]
-    while walls[-1] > STATS_BUCKET_SECONDS and len(walls) < MAX_STATS_PARTS:
-        walls.append(slowest_bucket(root, tests, len(walls) + 1, seconds))
+    for parts in range(limit + 1, MAX_STATS_PARTS + 1):
+        if walls[-1] <= STATS_BUCKET_SECONDS:
+            break
+        walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
     parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
     return parts, walls[parts - 1]

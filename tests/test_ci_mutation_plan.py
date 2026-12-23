@@ -1297,19 +1297,29 @@ def test_stats_parts_stop_at_the_target_or_where_one_file_sets_the_floor(tmp_pat
 def test_stats_parts_pass_the_limit_only_until_a_bucket_fits_the_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "4")
-    tests = _timed_tests(tmp_path, {f"n{index:03}": 60 for index in range(192)})
-    fitting = plan.slowest_bucket(tmp_path, tests, 12)
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "1")
+    tests = _timed_tests(tmp_path, {f"n{index:03}": 60 for index in range(132)})
+    before, fitting, after = (plan.slowest_bucket(tmp_path, tests, parts) for parts in (10, 11, 12))
+    assert before > fitting > after
     monkeypatch.setattr(plan, "STATS_BUCKET_SECONDS", fitting)
-    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (12, fitting)
+    file_seconds = plan.file_seconds
+    asked: list[tuple[Any, ...]] = []
+
+    def once(*args: Any, **kwargs: Any) -> dict[str, float]:
+        asked.append(args)
+        return file_seconds(*args, **kwargs)
+
+    monkeypatch.setattr(plan, "file_seconds", once)
+    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (11, fitting)
+    assert len(asked) == 1
 
 
 @pytest.mark.feature("mutation-stats-parts-fit-their-budget")
 def test_stats_parts_stop_at_two_waves_of_runners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "4")
-    tests = _timed_tests(tmp_path, {f"n{index:03}": 300 for index in range(100)})
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "1")
+    tests = _timed_tests(tmp_path, {f"n{index:03}": 300 for index in range(600)})
     assert plan.MAX_STATS_PARTS == 24
-    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (13, pytest.approx(600, abs=0.1))
+    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (24, plan.slowest_bucket(tmp_path, tests, 24))
 
 
 def test_stats_parts_split_a_shared_group_across_parts_but_never_inside_one(tmp_path):
