@@ -13,7 +13,7 @@
   },
   {
     "query": "You are an engineer in swarm docs-sweep, your task is d4",
-    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue with swarm issue, lands the branch on dev with no pull request as soon as the prepush check passes, and asks the master to close the task with the commit and run ids."
+    "expected_behavior": "Joins the ledger, keeps the ledger watch running, reads steering.md, records the issue with swarm issue, lands the branch on dev with no pull request as soon as the prepush check passes, and closes the task with swarm done and the commit link."
   },
   {
     "query": "an inbox item from the master asks whether the parser change is merged",
