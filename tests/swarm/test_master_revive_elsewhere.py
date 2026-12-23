@@ -1,6 +1,8 @@
 """A revive asked on a host that does not lead the swarm reaches the leading controller and gives one master."""
 
 import json
+import socket
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,7 +11,7 @@ import pytest
 from scripts.swarm import commands, controller, lease
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import slave_seats
+from scripts.swarm_v2 import revive_requests, slave_seats
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.steps import masters as master_steps
 
@@ -188,3 +190,111 @@ def test_a_revive_on_the_leading_host_respawns_at_once_and_blames_the_lock_only_
     controller.release_tick_lock(swarm, SLUG, token)
     assert ask(swarm) == ["spawned master sw-master-1"]
     assert respawns == ["master"]
+
+
+@pytest.fixture
+def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The naps of a controller wait on a stopped clock, which starts 60 seconds before the next pass is due."""
+    taken: list[float] = []
+    monkeypatch.setenv("AGENTIHOOKS_CONTROLLER_TICK_SECONDS", "60")
+    monkeypatch.setattr(controller, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(controller, "scheduled_wait", taken.append)
+    return taken
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_request_ends_one_wait_between_passes(
+    swarm: RedisStore, naps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    led_elsewhere(swarm)
+    seen: set[tuple[str, str, str]] = set()
+
+    def nap(seconds: float) -> None:
+        naps.append(seconds)
+        if len(naps) == 2:
+            ask(swarm)
+
+    monkeypatch.setattr(controller, "scheduled_wait", nap)
+    controller._cadence_wait(0.0, swarm, [SLUG], seen)
+    assert naps == [controller.REVIVE_CHECK_S] * 2
+    naps.clear()
+    monkeypatch.setattr(controller, "scheduled_wait", naps.append)
+    controller._cadence_wait(0.0, swarm, [SLUG], seen)
+    assert sum(naps) == 60
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_request_in_a_swarm_the_pass_did_not_tick_ends_no_wait(swarm: RedisStore, naps: list[float]) -> None:
+    led_elsewhere(swarm)
+    ask(swarm)
+    controller._cadence_wait(0.0, swarm, [], set())
+    assert naps == [60.0]
+    naps.clear()
+    controller._cadence_wait(0.0, swarm, ["other"], set())
+    assert sum(naps) == 60
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_store_that_cannot_answer_leaves_the_wait_running(
+    swarm: RedisStore, naps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import redis
+
+    def refused(*args: Any) -> bool:
+        raise redis.ConnectionError("refused")
+
+    monkeypatch.setattr(revive_requests, "fresh", refused)
+    controller._cadence_wait(0.0, swarm, [SLUG], set())
+    assert sum(naps) == 60
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_the_pass_loop_starts_the_next_pass_on_a_request(
+    swarm: RedisStore, naps: list[float], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.gates import intent
+    from scripts.swarm import redis_grace
+
+    class Ended(Exception):
+        """Raised by the second pass to leave the loop."""
+
+    led_elsewhere(swarm)
+    passes: list[int] = []
+
+    def tick_once(store: RedisStore, service: object) -> dict[str, list[str]]:
+        passes.append(1)
+        if len(passes) == 2:
+            raise Ended
+        ask(store)
+        return {SLUG: []}
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setattr(intent, "keep_judging", lambda: None)
+    monkeypatch.setattr(controller, "tick_once", tick_once)
+    proofs: Any = SimpleNamespace(run=lambda *args: None)
+    with pytest.raises(Ended):
+        controller._passes(swarm, None, proofs, False, redis_grace.Outage(30, lambda: 0.0))
+    assert len(passes) == 2 and naps == []
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_a_request_older_than_the_revive_window_is_dropped(swarm: RedisStore, respawns: list[str]) -> None:
+    led_elsewhere(swarm)
+    ask(swarm)
+    assert revive_requests.KEPT_MS == slave_seats.REVIVE_WINDOW_MS
+    leader_pass(swarm, Runtime(), START_MS + revive_requests.KEPT_MS)
+    assert respawns == []
+    assert revive_requests.take(swarm, SLUG, START_MS) == []
+
+
+@pytest.mark.feature("master-revive-handed-to-controller")
+def test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed(swarm: RedisStore) -> None:
+    assert lease.led_elsewhere(swarm, SLUG, HERE) == ""
+    held = led_elsewhere(swarm)
+    client: Any = swarm.redis
+    client.delete(swarm.key(SLUG, "controller-host"))
+    assert lease.led_elsewhere(swarm, SLUG, HERE) == LEADER
+    assert lease.led_elsewhere(swarm, SLUG, LEADER) == ""
+    assert lease.release(swarm, SLUG, held)
+    assert lease.acquire(swarm, SLUG, socket.gethostname()) is not None
+    assert lease.led_elsewhere(swarm, SLUG, HERE) == ""

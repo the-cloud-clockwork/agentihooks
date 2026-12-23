@@ -35,6 +35,7 @@ from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
 from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
 from scripts.swarm_ledger import ledger_link
+from scripts.swarm_v2 import revive_requests
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from scripts.swarm_v2.runtime.base import LOCAL as WORKSTATION_BACKEND
 from scripts.tick import cpu_worker
@@ -638,6 +639,7 @@ RUNNING = threading.Event()
 DRAINING = threading.Event()
 STOPPING = threading.Event()
 LOST_EXIT = 75
+REVIVE_CHECK_S = 5.0
 
 
 def _halt() -> NoReturn:
@@ -666,21 +668,35 @@ def _tick_wait(seconds: float) -> None:
         sleep(seconds)
 
 
-def _cadence_wait(started: float) -> None:
-    """Wait out the rest of one tick from the pass start, so passes start one tick apart."""
+def _cadence_wait(started: float, store: RedisStore, led: list[str], seen: set[tuple[str, str, str]]) -> None:
+    """Wait out the rest of one tick from the pass start, so passes start one tick apart. A master revive handed over
+    in a swarm the pass ``led`` ends the wait, unless it is in ``seen`` because it already ended one."""
     left = lease.tick_ms() / 1000 - (monotonic() - started)
-    if left > 0:
-        _tick_wait(left)
+    while left > 0 and not (led and _revive_asked(store, led, seen)):
+        nap = min(left, REVIVE_CHECK_S) if led else left
+        _tick_wait(nap)
+        left -= nap
 
 
-def _pass(store: RedisStore, service: "ControlService | None", proof_swarm: ModuleType) -> None:
-    """Run one controller pass: tick every hosted swarm, then the control service and the proof swarms."""
-    for slug, actions in tick_once(store, service).items():
+def _revive_asked(store: RedisStore, led: list[str], seen: set[tuple[str, str, str]]) -> bool:
+    """Whether a new master revive request waits; a store that cannot answer leaves the wait running."""
+    try:
+        return revive_requests.fresh(store, led, seen)
+    except store_errors() + unavailable():
+        return False
+
+
+def _pass(store: RedisStore, service: "ControlService | None", proof_swarm: ModuleType) -> list[str]:
+    """Run one controller pass: tick every hosted swarm, then the control service and the proof swarms. Returns the
+    swarms it ticked."""
+    ticked_swarms: dict[str, list[str]] = tick_once(store, service)
+    for slug, actions in ticked_swarms.items():
         for action in actions:
             print(f"{slug}: {action}", flush=True)
     if service is not None:
         service.tick()
     proof_swarm.run(os.environ, store, service.controller.require if service is not None else None)
+    return list(ticked_swarms)
 
 
 def _finishing(
@@ -688,14 +704,15 @@ def _finishing(
     service: "ControlService | None",
     proof_swarm: ModuleType,
     lock: replica.ReplicaLock | None = None,
-) -> None:
-    """Run one pass that a stop signal lets finish, then exit once the pass ends; a replica first renews its lock
-    and ends the process when another replica holds it."""
+) -> list[str]:
+    """Run one pass that a stop signal lets finish and return the swarms it ticked, then exit once the pass ends; a
+    replica first renews its lock and ends the process when another replica holds it."""
     if lock is not None and not lock.take():
         _lost()
     RUNNING.set()
+    led: list[str] = []
     try:
-        _pass(store, service, proof_swarm)
+        led = _pass(store, service, proof_swarm)
     except Exception as exc:
         if not DRAINING.is_set():
             raise
@@ -704,6 +721,7 @@ def _finishing(
         RUNNING.clear()
     if DRAINING.is_set():
         _halt()
+    return led
 
 
 def _reached(outage: redis_grace.Outage) -> RedisStore:
@@ -813,11 +831,12 @@ def _passes(
     if not once:
         intent.keep_judging()
     number = 0
+    seen: set[tuple[str, str, str]] = set()
     while True:
         started = monotonic()
         number += 1
         try:
-            _finishing(store, service, proof_swarm, lock)
+            led = _finishing(store, service, proof_swarm, lock)
         except (LedgerUnreachable, sqlite3.Error) as exc:
             print(f"controller: pass ended, next pass after one tick: {exc}", file=sys.stderr, flush=True)
             _journal_pass(number, "ledger_unreachable" if isinstance(exc, LedgerUnreachable) else "ledger_storage")
@@ -842,7 +861,7 @@ def _passes(
         _journal_pass(number, "ok")
         if once:
             return 0
-        _cadence_wait(started)
+        _cadence_wait(started, store, led, seen)
 
 
 def _probe(action: str) -> int:
