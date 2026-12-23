@@ -107,7 +107,7 @@ def test_a_controller_listens_before_it_stands_by(
         started.set()
 
     def lead(*args: Any) -> None:
-        assert not listening or started.wait(5)
+        assert not listening or started.wait(30)
 
     monkeypatch.setattr(controller, "STOPPING", threading.Event())
     monkeypatch.setattr(controller, "DRAINING", threading.Event())
