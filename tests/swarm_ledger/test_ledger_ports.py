@@ -35,10 +35,41 @@ def test_the_composition_root_binds_an_adapter_for_every_port(unbound):
 
 @pytest.mark.parametrize(
     ("adapter", "port"),
-    [(swarm.Swarm(), ports.Swarm), (hive.Hive(), ports.Hive), (hooks, ports.Hooks)],
+    [(swarm.Swarm(), ports.Swarm), (hive.Hive(), ports.Hive), (hooks.Hooks(), ports.Hooks)],
 )
 def test_each_adapter_implements_the_interface_the_ledger_owns(adapter, port):
     assert isinstance(adapter, port)
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.parametrize(
+    ("name", "modules"),
+    [
+        ("account_sessions", ["hooks.context.account_sessions"]),
+        ("config", ["hooks.config"]),
+        ("conditions", ["hooks.context.conditions"]),
+        ("filters", ["hooks.filters.check"]),
+        ("operator_words", ["hooks.context.operator_words"]),
+        ("classifier", ["hooks.classifier.code_rules", "hooks.classifier.runner", "hooks.classifier"]),
+        ("profile_chain", ["hooks.context.profile_chain"]),
+    ],
+)
+def test_the_hook_adapter_loads_each_module_once_after_protocol_inspection(
+    name: str, modules: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = list[str]()
+
+    def load(module: str) -> SimpleNamespace:
+        calls.append(module)
+        return SimpleNamespace(name=module)
+
+    monkeypatch.setattr(hooks, "import_module", load)
+    adapter = hooks.Hooks()
+    assert isinstance(adapter, ports.Hooks)
+    assert calls == []
+    first = getattr(adapter, name)
+    assert getattr(adapter, name) is first
+    assert calls == modules
 
 
 @pytest.mark.parametrize("name", ["auth", "registry", "launch", "reports", "herdr_stats", "headroom"])
