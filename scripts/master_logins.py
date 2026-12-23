@@ -66,7 +66,8 @@ def fable_usage(account: str, now: float) -> str:
         for observed, result in cached_observations(include_fable=True)
         if result.account == account
     ]
-    snapshot = cast("tuple[float, dict[str, Any]] | None", quota_usage.latest_snapshot(account))
+    module: Any = quota_usage
+    snapshot = cast("tuple[float, dict[str, Any]] | None", module.latest_snapshot(account))
     if snapshot:
         observed, limits = snapshot
         window = cast("dict[str, Any]", limits.get("seven_day_overage_included") or {})
