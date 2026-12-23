@@ -161,7 +161,7 @@ For the deletion task, by name:
 
 ### Swarm state store and fencing
 
-- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `stack_clients`, `store`, `store_steps`
+- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `stack_clients`, `store`, `store_faults`, `store_steps`
 
 ### Swarm command line and setup
 
