@@ -188,8 +188,9 @@ def test_the_newest_of_a_long_stream_are_read_without_the_rest(
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_the_sweep_drops_only_the_parts_no_key_uses(client: StoreClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    records = client.store.records
+def test_the_sweep_drops_only_the_parts_no_key_uses(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client.hset("a:gone", mapping={f"f{number}": "v" for number in range(600)})
     client.hset(
         "a:kept", mapping={f"f{number}": "x" * (record_layout.PIECE + 1 if number < 1 else 1) for number in range(600)}
@@ -208,8 +209,8 @@ def test_the_sweep_drops_only_the_parts_no_key_uses(client: StoreClient, monkeyp
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_every_racing_change_of_one_split_hash_is_kept(url: str, client: StoreClient) -> None:
-    bucket = client.store.records._prefix.split(".")[1]
+def test_every_racing_change_of_one_split_hash_is_kept(url: str, client: StoreClient, records: Answering) -> None:
+    bucket = records.bucket
     client.hset("counts", mapping={f"f{number}": "0" for number in range(600)})
     buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(4)]
 
