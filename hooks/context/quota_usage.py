@@ -4,6 +4,7 @@ import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC, QUOTA_USAGE_TOOL_CALLS
 from hooks.context.account_sessions import UNROUTED, environment_account
@@ -151,7 +152,7 @@ def quota_banner(session_id: str) -> str | None:
     return f"╔{border}╗\n{title}\n╠{border}╣\n{body}\n╚{border}╝"
 
 
-def _transcript_limit(path: Path) -> dict | None:
+def _transcript_limit(path: Path) -> dict[str, Any] | None:
     try:
         with path.open("rb") as stream:
             stream.seek(0, 2)
@@ -203,7 +204,7 @@ def _model_limit_report(
     marker.chmod(0o600)
 
 
-def model_limit_block(payload: dict, environ: Mapping[str, str] = os.environ) -> str | None:
+def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.environ) -> str | None:
     session_id, transcript = payload.get("session_id"), payload.get("transcript_path")
     if not session_id or not transcript:
         return None
@@ -228,11 +229,24 @@ def model_limit_block(payload: dict, environ: Mapping[str, str] = os.environ) ->
     return reason
 
 
-def guard_model_limit(payload: dict) -> None:
+def guard_model_limit(payload: dict[str, Any]) -> None:
     from hooks.hook_manager import BlockAction
 
     if reason := model_limit_block(payload):
         raise BlockAction(reason)
+
+
+def model_tool_rewrite(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> dict[str, Any] | None:
+    from scripts.claude_quota_balancer import model_launch_args, requested_model
+
+    if payload.get("tool_name") not in ("Task", "Agent"):
+        return None
+    active = os.environ if environ is None else environ
+    selected = (payload.get("tool_input") or {}).get("model")
+    args = ["--model", selected] if selected else []
+    account = active.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(active)
+    changed = model_launch_args(args, account, active)
+    return {"model": requested_model(changed)} if changed != args else None
 
 
 def observe_model_limit(session_id: str, account: str, slug: str, name: str) -> str | None:
