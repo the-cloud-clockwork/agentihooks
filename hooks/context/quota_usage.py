@@ -4,9 +4,10 @@ import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC, QUOTA_USAGE_TOOL_CALLS
-from hooks.context.account_sessions import INTERACTIVE_PREFIX
+from hooks.context.account_sessions import UNROUTED, environment_account
 
 _TITLE = "ATTENTION TO QOUTA USAGE"
 
@@ -16,11 +17,11 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "quota_usage" / f"{safe_id}.json"
 
 
-def record_rate_limits(session_id: str, rate_limits: dict, environ: Mapping[str, str] = os.environ) -> None:
+def record_rate_limits(session_id: str, rate_limits: dict[str, Any], environ: Mapping[str, str] = os.environ) -> None:
     if not session_id or not isinstance(rate_limits, dict):
         return
-    windows = {}
-    for name in ("five_hour", "seven_day"):
+    windows = dict[str, Any]()
+    for name in ("five_hour", "seven_day", "seven_day_overage_included"):
         window = rate_limits.get(name)
         if not isinstance(window, dict) or not isinstance(window.get("used_percentage"), (int, float)):
             continue
@@ -30,14 +31,10 @@ def record_rate_limits(session_id: str, rate_limits: dict, environ: Mapping[str,
         }
     if not windows:
         return
-    snapshot = {"updated_at": time.time(), "rate_limits": windows}
-    interactive = {
-        name.removeprefix(INTERACTIVE_PREFIX)
-        for name, value in environ.items()
-        if value and name.startswith(INTERACTIVE_PREFIX) and name != INTERACTIVE_PREFIX
-    }
-    if len(interactive) == 1:
-        snapshot["account"] = interactive.pop()
+    snapshot = dict[str, Any](updated_at=time.time(), rate_limits=windows)
+    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
+    if account != UNROUTED:
+        snapshot["account"] = account
     path = _snapshot_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
@@ -153,3 +150,122 @@ def quota_banner(session_id: str) -> str | None:
     title = f"║  {_TITLE}".ljust(width + 1) + "║"
     body = "\n".join((f"║  {line}".ljust(width + 1) + "║") for line in lines)
     return f"╔{border}╗\n{title}\n╠{border}╣\n{body}\n╚{border}╝"
+
+
+def _transcript_limit(path: Path) -> dict[str, Any] | None:
+    try:
+        with path.open("rb") as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 262144))
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    latest = dict[str, Any]()
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            current = cast("dict[str, Any]", event)
+            if current.get("type") == "assistant":
+                latest = current
+    params = cast("dict[str, Any]", latest.get("apiErrorParams") or {})
+    if (
+        latest.get("isApiErrorMessage")
+        and latest.get("apiErrorStatus") == 429
+        and params.get("limit_kind") == "model"
+        and str(params.get("limit_model", "")).lower() == "fable"
+    ):
+        return latest
+    return None
+
+
+def _model_limit_report(
+    session_id: str, account: str, reset: int | None, reason: str, environ: Mapping[str, str]
+) -> None:
+    from redis import RedisError
+
+    from scripts.claude_quota_balancer import record_model_refusal
+    from scripts.inbox.store import InboxError, connect
+
+    marker = _snapshot_path(session_id).with_suffix(".fable-refusal")
+    identity = f"{account}:{reset}"
+    if marker.exists() and marker.read_text() == identity:
+        return
+    snapshot = cast("tuple[float, dict[str, Any]] | None", latest_snapshot(account))
+    record_model_refusal(account, reset, cast("dict[str, Any]", snapshot[1]) if snapshot else {}, environ)
+    slug, name = environ.get("AGENTIHOOKS_SWARM"), environ.get("AGENTIHOOKS_AGENT_NAME")
+    if slug and name:
+        try:
+            connect(environ).send(name, f"master@{slug}", reason, fyi=True)
+        except (InboxError, RedisError):
+            return
+    marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    marker.write_text(identity)
+    marker.chmod(0o600)
+
+
+def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.environ) -> str | None:
+    session_id, transcript = payload.get("session_id"), payload.get("transcript_path")
+    if not session_id or not transcript:
+        return None
+    event = _transcript_limit(Path(transcript))
+    if event is None:
+        return None
+    reset = cast("dict[str, Any]", event.get("quotaLimits") or {}).get("resetsAt")
+    reset = int(reset) if isinstance(reset, (int, float)) else None
+    if reset is not None and reset <= time.time():
+        return None
+    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
+    when = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
+    reason = f"account={account} Fable week exhausted; reset {when}; choose another model before retrying"
+    _model_limit_report(session_id, account, reset, reason, environ)
+    marker = AGENTIHOOKS_HOME / "context_usage" / f"{_snapshot_path(session_id).stem}.model"
+    try:
+        reported = json.loads(marker.read_text())
+        models = cast("list[object]", reported) if isinstance(reported, list) else list[object]()
+        if len(models) > 2 and "fable" not in str(models[2]).lower():
+            return None
+    except (OSError, ValueError):
+        pass
+    return reason
+
+
+def guard_model_limit(payload: dict[str, Any]) -> None:
+    from hooks.hook_manager import BlockAction
+
+    if reason := model_limit_block(payload):
+        raise BlockAction(reason)
+
+
+def model_tool_rewrite(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> dict[str, Any] | None:
+    from scripts.claude_quota_balancer import model_launch_args, requested_model
+
+    selected = str((payload.get("tool_input") or {}).get("model") or "")
+    if payload.get("tool_name") not in ("Task", "Agent") or not selected:
+        return None
+    active = os.environ if environ is None else environ
+    args = ["--model", selected]
+    account = active.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(active)
+    changed = model_launch_args(args, account, active)
+    return {"model": requested_model(changed)} if changed != args else None
+
+
+def observe_model_limit(session_id: str, account: str, slug: str, name: str) -> str | None:
+    from scripts.claude_config import claude_home
+
+    if not session_id or any(
+        character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for character in session_id
+    ):
+        return None
+    path = next((claude_home() / "projects").glob(f"*/{session_id}.jsonl"), None)
+    if path is None:
+        return None
+    environ = {
+        **os.environ,
+        "AGENTIHOOKS_ROUTE_ACCOUNT": account,
+        "AGENTIHOOKS_SWARM": slug,
+        "AGENTIHOOKS_AGENT_NAME": name,
+    }
+    return model_limit_block({"session_id": session_id, "transcript_path": str(path)}, environ)
