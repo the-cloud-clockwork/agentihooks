@@ -118,8 +118,8 @@ stays held from claims until it turns planned or skipped:
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
    add`. The check is a registered fresh session check: `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-   `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers` or
-   `root-slot-count-one-gate-read`. A feature takes
+   `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers`,
+   `root-slot-count-one-gate-read` or `load-shard-median-ratio`. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:

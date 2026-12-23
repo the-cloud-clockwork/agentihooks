@@ -211,8 +211,8 @@ takes the claude ai login and Remote Control.
   Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
   add`. The check is a registered fresh session check: `delivery-week-median`,
   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
-  `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers` or
-  `root-slot-count-one-gate-read`. A feature takes
+  `hive-rollout-start-probe`, `hold-expiry-verdict`, `ledger-life-leftovers`,
+  `root-slot-count-one-gate-read` or `load-shard-median-ratio`. A feature takes
   `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects
   (the `Tools` ports it writes through) and feature map id, so the engineer can
