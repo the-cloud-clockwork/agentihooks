@@ -61,9 +61,19 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
-def begin_turn(redis, slug, name):
+def begin_turn(redis: Any, slug: str, name: str, at: int = 0) -> None:
     name, prefix = _resolved(redis, slug, name)
     redis.incr(key(slug, "turn", name, prefix))
+    redis.set(key(slug, "turn-at", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def past_first_prompt(redis: Any, slug: str, name: str) -> bool:
+    """False while name's session has only its first prompt, with no tool call after it."""
+    beat = heartbeat(redis, slug, name) or {}
+    name, prefix = _resolved(redis, slug, name)
+    count = int(redis.get(key(slug, "turn", name, prefix)) or 0)
+    began = int(redis.get(key(slug, "turn-at", name, prefix)) or 0)
+    return count > 1 or beat.get("at", 0) > began
 
 
 def turn(redis, slug, name):
@@ -170,6 +180,12 @@ def verdict(pane, heartbeat, wait, now_ms):
     if wait and wait.get("until", 0) > now_ms:
         return WAITING
     return IDLE
+
+
+def working(redis: Any, slug: str, name: str, now_ms: int) -> bool:
+    """True while name's heartbeat alone says it works: the rule by which the tick and the hub keep an agent that
+    failed its launch check."""
+    return verdict(IDLE, heartbeat(redis, slug, name), None, now_ms) == WORKING
 
 
 def of(store, runtime, slug, agent, now_ms):

@@ -4085,7 +4085,8 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 The controller stores these fields on the execution record when it collects the acknowledgement, and the agent
 record the tick reads carries them. A field the acknowledgement omits keeps the value the controller already holds.
 
-The tick's launch check then reads:
+The hub judges the launch check of every worker it admits, and the tick that of any other agent. The tick's launch
+check reads:
 
 - **Start time**: the later of `launched_at` (or the spawn time when `launched_at` is zero) and `harness_at`, taken
   from the launch timings when present, else the time the profile canary validated. A miss is judged only once the
@@ -4110,6 +4111,11 @@ check passes. The hub names them when it stops the agent:
 its launch check failed on hive_redis_status (TimeoutError Timeout reading from socket after 5003 ms)
 ```
 
+The hub keeps an agent that already works when only store checks failed, since a slow store fails them: it records
+the failed report as held and sends no stop. The agent works when its idle heartbeat says so, the rule the tick
+uses, and its session made a tool call after its first prompt or has had a second one. A dead start and any other
+enforced miss still stop the agent.
+
 Check a fresh hive launch:
 
 ```bash
@@ -4121,8 +4127,9 @@ agentihooks swarm <slug> status
 
 Each `launch` line names the agent, the report state and the time from session start to the join, or to the check's
 decision when the agent never joined. `passed` means no miss and `reported` means only report only misses, such as
-`hive_brain` for a hive agent or `late` for a workstation agent. `failed` means an enforced miss: the tick retires the
-agent and relaunches it once; a second enforced miss retires it without a relaunch. The report is kept per task under
+`hive_brain` for a hive agent or `late` for a workstation agent. `failed` means an enforced miss. The hub stops the
+agent it admitted and its task reopens. The tick retires its agent and relaunches it once; a second enforced miss
+retires it without a relaunch. The report is kept per task under
 the swarm key `<root>:swarm:<slug>:launch-check-reports`, where `<root>` is `agentihooks` unless the keyspace root is
 set.
 
@@ -4168,7 +4175,8 @@ On a headed hive both checks are required, like every other join check except `b
 The launch check reads the misses as `hive_kubectl` and `hive_git_identity`. Neither is report only, so the agent
 fails its launch check and is handled as an enforced miss, as described in
 [Launch check on a hive](#launch-check-on-a-hive). The tick's check keeps an agent that its idle heartbeat shows
-working at the deadline and records the miss as held, so a working agent keeps running with the miss.
+working at the deadline and records the miss as held. The hub's check does so only for failed store checks, so it
+stops a working agent that misses either of these two.
 
 In this section's examples the `hive list`, `hive join` and `hive compare` lines separate their fields with tabs,
 shown aligned here.

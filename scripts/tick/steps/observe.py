@@ -308,10 +308,7 @@ def _failed_launch(
 ) -> str:
     agent, found = miss.agent, miss.found
     fields, elapsed = ", ".join(found), now_ms - launch_check.session_started_at(agent)
-    if (
-        idle_state.verdict(idle_state.IDLE, idle_state.heartbeat(store.redis, slug, agent.name), None, now_ms)
-        == idle_state.WORKING
-    ):
+    if idle_state.working(store.redis, slug, agent.name, now_ms):
         launch_check.record(store, slug, agent, found, now_ms, elapsed, held=True)
         launch_check.forget(store, slug, agent.name)
         return f"{agent.name} failed its launch check on {fields}; reported only while working"

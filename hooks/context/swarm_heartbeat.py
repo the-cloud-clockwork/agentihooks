@@ -53,10 +53,11 @@ def heard(prompt: str, environ: Any = None, redis: Any = None, now_ms: int | Non
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    idle.begin_turn(redis, slug, name)
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    idle.begin_turn(redis, slug, name, at)
     if not is_operator_prompt(prompt, slug):
         return False
-    idle.prompted(redis, slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    idle.prompted(redis, slug, name, at)
     return True
 
 

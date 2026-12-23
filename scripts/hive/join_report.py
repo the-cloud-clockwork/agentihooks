@@ -10,13 +10,11 @@ if TYPE_CHECKING:
 
     from scripts.swarm.store import AgentRecord
 
+STORE_CHECKS = ("redis_claim", "redis_release", "redis_status", "redis_verdict")
 REQUIRED = (
     "ledger_join",
     "ledger_write",
-    "redis_claim",
-    "redis_release",
-    "redis_status",
-    "redis_verdict",
+    *STORE_CHECKS,
     "transcript",
     "github",
     "profile",
