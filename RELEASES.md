@@ -2,6 +2,110 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1573 · 2026-12-23
+
+### 2026-12-23 · 762667eb350c · direct commit · @Nestor Colt
+
+**Record rebased parser and ledger lifecycle delivery branch; refs #16070**
+
+This update records the rebased delivery branch for the parser and ledger lifecycle work tied to issue #16070, keeping the tracked reference in sync with the latest rebase. It's a minimal one-line change affecting two files, ensuring that downstream tooling and collaborators point to the correct, up-to-date branch state rather than a stale commit reference, which avoids confusion or integration errors as the feature continues to be developed.
+
+### 2026-12-23 · a5413a54c877 · direct commit · @Nestor Colt
+
+**Name inherited ledger lifecycle fragment for its delivery branch; refs #16070**
+
+This change renames the inherited ledger lifecycle fragment so its filename clearly reflects the delivery branch it belongs to, as tracked in issue #16070. Since the diff only shows a file rename with no content changes, this is purely an organizational update that improves clarity and traceability within the codebase, making it easier to identify which branch or release stream the fragment is associated with, without altering any functional behavior.
+
+### 2026-12-23 · cc53b8bc4ea8 · direct commit · @Nestor Colt
+
+**Isolate archived Doctor restart from its scheduled first tick; refs #16070**
+
+This change ensures that when an archived Doctor process is restarted, it no longer shares the same scheduling pathway as its originally scheduled first tick, preventing a race or duplicate-trigger condition where both the restart logic and the initial scheduled run could fire together. By isolating these two execution paths, the restart behaves predictably and independently, reducing the risk of inconsistent state or redundant work when recovering archived Doctor instances. This is a small but important correctness fix referenced in issue #16070.
+
+### 2026-12-23 · 4da9a9d9d980 · direct commit · @Nestor Colt
+
+**End the archived Doctor's agents in its test before it starts again**
+
+This change ensures that any agents left running from a previously archived Doctor instance are properly terminated before its test suite starts them up again. Without this cleanup, leftover agents from an old run could linger and interfere with the new test, causing flaky failures or resource conflicts. It's a small but important fix for test reliability, guaranteeing each test run starts from a clean state rather than inheriting stale processes from prior archived runs.
+
+### 2026-12-23 · e7256a4912eb · direct commit · @Nestor Colt
+
+**Record the rebased commit that holds the swarm parser**
+
+This change updates a stored commit reference to point to the rebased commit that contains the swarm parser, rather than its earlier version. It matters because tooling and builds relying on this reference need to track the correct, current commit so that the swarm parser code is properly included and consistent after the rebase, preventing mismatches or missing functionality downstream.
+
+### 2026-12-23 · 659f7b3daea3 · direct commit · @Nestor Colt
+
+**Let the Doctor tests' ledger answer the active check**
+
+This change updates the Doctor tests' ledger so it now responds directly to the "is active" check instead of relying on a default or fallback behavior. Previously, this check may have returned an incorrect or inconsistent result because the ledger wasn't explicitly wired up to answer it. By adding this handling, the tests more accurately reflect real ledger behavior, reducing the risk of false positives or negatives when verifying whether a ledger is active, and making the Doctor test suite more reliable going forward.
+
+### 2026-12-23 · a7d46f0342f2 · direct commit · @Nestor Colt
+
+**Give rig-grade-swarm its active check when a snapshot is older than the check**
+
+This change adds an active health check to rig-grade-swarm so it re-evaluates status whenever its last snapshot is older than the check itself, rather than relying solely on stale cached data. This matters because it prevents the swarm's grading state from silently going out of date, ensuring operators see accurate, current health information instead of outdated snapshots that could mask real problems or trigger false confidence in the system's status.
+
+### 2026-12-23 · dabf6c57e1cc · direct commit · @Nestor Colt
+
+**Record the rebased commit that holds the swarm parser**
+
+I've updated the recorded commit reference to point to the rebased commit that contains the swarm parser. This matters because the previous reference was pointing to an outdated or pre-rebase commit, which could cause version tracking or build processes to pull the wrong code state. Keeping this pointer current ensures that anything depending on this reference—such as builds, tests, or downstream tooling—correctly picks up the swarm parser changes as they exist after the rebase, avoiding confusion or inconsistencies in the codebase history.
+
+### 2026-12-23 · 51b209045423 · direct commit · @Nestor Colt
+
+**Count an arriving ledger from its arrival and let only the shared store's clock stop swarms**
+
+This update changes how an incoming ledger's age is measured, timing it from the moment it actually arrives rather than from some earlier reference point, so delays and timing decisions based on ledger freshness are more accurate. It also restricts the ability to halt swarms based on clock checks to the shared store only, preventing other components from incorrectly triggering a stop. Together these changes make timing calculations more reliable and reduce the risk of unintended swarm shutdowns caused by components outside the shared store.
+
+### 2026-12-23 · ee62857afa94 · direct commit · @Nestor Colt
+
+**Name no hours after a restore when the server does not tell them**
+
+When restoring data from the server, we previously labeled hour slots using a generic placeholder even when the server didn't provide an actual hour value, which could mislead users into thinking specific times were set. This change ensures that if no hour information comes back from the server, we leave those slots unnamed instead of guessing, preventing confusing or inaccurate labels after a restore and keeping the displayed data honest about what was actually recovered.
+
+### 2026-12-23 · ca183819fe07 · direct commit · @Nestor Colt
+
+**Record the rebased commit that holds the swarm parser**
+
+This change updates the recorded commit reference to point to the version of the codebase where the swarm parser was rebased, ensuring the tracked snapshot stays accurate after the rebase operation. Keeping this pointer current matters because downstream tooling and builds rely on it to fetch the correct state of the dependency, preventing mismatches or stale references that could cause subtle bugs or failed builds if left pointing to an outdated commit.
+
+### 2026-12-23 · 7ce89cd67694 · direct commit · @Nestor Colt
+
+**Start a Doctor whose ledger went to the archive by bringing the ledger back to HOME**
+
+This change fixes an issue where starting a Doctor process would fail or misbehave if its ledger had already been moved to the archive location. Now, when starting such a Doctor, the system automatically detects the archived ledger and relocates it back to the HOME directory before proceeding, ensuring the Doctor starts correctly with access to its expected data. This prevents startup failures and makes the restart process more robust for ledgers that were previously archived.
+
+### 2026-12-23 · e7ecbe4c4f17 · direct commit · @Nestor Colt
+
+**Fold the page's changelog fragment into the joint one**
+
+This change consolidates a separate changelog fragment that was specific to the page feature into the main joint changelog file, removing the redundant standalone entry. It keeps our release notes organized in one place rather than scattered across multiple fragment files, making it easier to review and generate accurate changelogs when preparing new releases. The change itself is minimal, touching only two files with a net removal of two lines, and has no functional impact on the application.
+
+### 2026-12-23 · 0265e6e9f2fb · direct commit · @Nestor Colt
+
+**Show the life of a ledger: the archive view, the Active check and the time a ledger still stays**
+
+This change adds a way to track and display the lifecycle of a ledger, including whether it's still active and how much time remains before it's archived. It introduces a dedicated archive view so you can see past ledgers alongside current ones, making it easier to understand retention status at a glance. This matters because it gives clearer visibility into data lifespan, helping avoid surprises when ledgers expire and supporting better planning around archival and cleanup policies.
+
+### 2026-12-23 · 2c1e5896704a · direct commit · @Nestor Colt
+
+**Start a ledger's time again when its active check is cleared**
+
+This change fixes a bug where a ledger that had been marked as expired or inactive would not resume its countdown properly once its active check was cleared. Now, when that check is reset, the ledger's timer restarts correctly, ensuring accurate tracking of elapsed time and preventing stale or incorrect expiration states. This matters because it keeps ledger lifecycle behavior consistent and trustworthy, avoiding situations where reactivated ledgers silently carried over outdated timing data.
+
+### 2026-12-23 · 541cfb9709b0 · direct commit · @Nestor Colt
+
+**Record the commit that holds the swarm parser with --active**
+
+This change adds tracking for the specific commit that contains the swarm parser when the --active flag is used, so we always know exactly which version of the parsing logic was in effect for a given run. Without this, reproducing or debugging past results would require guesswork about which parser state was active, since the parser's behavior can change over time. Now this commit reference is recorded automatically, making runs more traceable and easier to audit or roll back if something goes wrong.
+
+### 2026-12-23 · 3ea971f95691 · direct commit · @Nestor Colt
+
+**Give every ledger a life: HOME, archive, trash and deletion by a clock and the active check**
+
+This change introduces a full lifecycle for ledgers, adding HOME, archive, and trash states managed through a clock-driven process alongside active status checks. Ledgers can now move between these states automatically, with trashed ledgers eventually purged over time rather than lingering indefinitely. This matters because it keeps the system clean and predictable, preventing orphaned or stale ledgers from accumulating while giving operators clear, time-based control over retention and deletion instead of relying on manual cleanup.
+
 ## v2.17.1572 · 2026-12-22
 
 ### 2026-12-23 · 9c6eb9188baf · direct commit · @Nestor Colt
