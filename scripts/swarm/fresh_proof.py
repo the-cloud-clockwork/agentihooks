@@ -190,6 +190,8 @@ def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
     from scripts import ci_load_ratio
     from tests.ledger_load import median, shard
 
+    load: Any = shard
+    aggregate: Any = median
     steps = yaml.safe_load((source / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]["grade"]["steps"]
     wired = any(
         "tests.ledger_load.median --pairs load-evidence/load-pair-{1,2,3,4,5}" in step.get("run", "")
@@ -201,8 +203,8 @@ def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
         and '[[ "$LOAD_RESULT" == success ]]' in step.get("run", "")
         for step in steps
     )
-    history = json.loads(shard.HISTORY.read_text())
-    alone = shard.pairs(history, "alone")[0][0]
+    history = json.loads(load.HISTORY.read_text())
+    alone = load.pairs(history, "alone")[0][0]
     base = {"seconds": 90.0, **alone, "cpu_ms_per_request": 30.0, "problems": [], "breaches": []}
     noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
     with TemporaryDirectory() as folder:
@@ -213,13 +215,13 @@ def _load_shard_median_ratio(source: Path = SOURCE) -> bool:
             for path, ratio in zip(folders, ratios, strict=True):
                 logs = {
                     name: json.dumps({**base, "cpu_ms_per_request": 30.0 * ratio if name == "head" else 30.0})
-                    for name in shard.RUNS
+                    for name in load.RUNS
                 }
-                if shard.grade(logs, history)[0]:
+                if load.grade(logs, history)[0]:
                     return False
                 for name, log in logs.items():
                     (path / f"{name}.log").write_text(log)
-            if median.grade(folders, history)[0]:
+            if aggregate.grade(folders, history)[0]:
                 return False
     return (
         wired
