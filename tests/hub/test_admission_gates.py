@@ -127,6 +127,20 @@ def test_an_admission_claims_the_task_its_dependency_left_open_once_the_dependen
     assert gates.rows["t1"]["claimed_by"] == admitted["name"]
 
 
+@pytest.mark.feature("swarm-claim-four-holds")
+def test_an_admission_claims_a_task_every_cut_hold_stopped(gates: SimpleNamespace) -> None:
+    gates.found["freezes"] = [{"verb": "freeze", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"}]
+    gates.rows["t1"].update(
+        phase="p2", enhancement="needed", awaiting="verify", contract={"after_at": "99999999999999"}
+    )
+
+    admitted = gates.admitter.admit(SLUG, ask())
+
+    assert admitted is not None and admitted["task"]["id"] == "t1"
+    assert gates.rows["t1"]["state"] == "claimed"
+    assert gates.rows["t1"]["claimed_by"] == admitted["name"]
+
+
 @pytest.mark.feature("hub-admission-narrow-read")
 def test_an_admission_hands_the_continuation_the_rows_on_its_task_branch(
     gates: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
