@@ -380,6 +380,8 @@ def test_a_login_that_fails_stops_only_the_hooks_that_have_it(
 def test_a_hook_reads_a_login_key_from_its_own_bucket(
     door: Counted, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from redis.exceptions import WatchError
+
     from scripts.events.record_names import LOGIN_BUCKET, LOGIN_ROOT
     from scripts.inbox.record_client import BUCKET, StoreClient
     from scripts.inbox.record_store import Answering
@@ -394,4 +396,13 @@ def test_a_hook_reads_a_login_key_from_its_own_bucket(
     client = hook_records.follow(None)
     assert client.get(key) == "kept apart"
     assert isinstance(client.store.records.logins, hook_records.Brief)
+    with client.pipeline() as pipe:
+        pipe.watch(key)
+        assert pipe.get(key) == "kept apart"
+        StoreClient(None, lambda: both).set(key, "changed")
+        pipe.multi()
+        pipe.set(key, "overwritten")
+        with pytest.raises(WatchError):
+            pipe.execute()
+    assert client.get(key) == "changed"
     hook_records._opened.cache_clear()

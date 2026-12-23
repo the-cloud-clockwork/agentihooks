@@ -24,7 +24,7 @@ from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
-from scripts.inbox.records import Record
+from scripts.inbox.records import Record, Step
 
 if TYPE_CHECKING:
     from scripts.events.config import BusConfig
@@ -76,6 +76,31 @@ class Brief:
             if key == GATE:
                 _remember(self._url if isinstance(error, RedisTimeout) else self._login)
             raise
+
+    @property
+    def bus(self) -> Any:
+        return self.records.bus
+
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        return self.records.many(keys)
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
+        return self.records.at_once(keys)
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
+        return self.records.below(root, beside, revision)
+
+    def now_ms(self) -> int:
+        return self.records.now_ms()
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        return self.records.notes(root)
+
+    def verify(self, step: Step, keys: list[str]) -> None:
+        self.records.verify(step, keys)
+
+    def commit(self, step: Step) -> None:
+        self.records.commit(step)
 
     def _run(self, call: Coroutine[Any, Any, Any]) -> Any:
         from nats.errors import TimeoutError as BusTimeout

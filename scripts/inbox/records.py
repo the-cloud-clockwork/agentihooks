@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
-from typing import Any
+from typing import Any, Protocol
 
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
@@ -77,9 +77,27 @@ class Write:
     notes: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
+class RecordReader(Protocol):
+    def get(self, key: str) -> Record: ...
+
+    def many(self, keys: list[str]) -> dict[str, Record]: ...
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]: ...
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]: ...
+
+    def now_ms(self) -> int: ...
+
+    def notes(self, root: str) -> dict[str, dict[str, str]]: ...
+
+    def verify(self, step: "Step", keys: list[str]) -> None: ...
+
+    def commit(self, step: "Step") -> None: ...
+
+
 @dataclass
 class Step:
-    records: "Records"
+    records: RecordReader
     read: dict[str, Record] = field(default_factory=dict[str, Record])
     writes: dict[str, Write] = field(default_factory=dict[str, Write])
     unchecked: dict[str, Write] = field(default_factory=dict[str, Write])

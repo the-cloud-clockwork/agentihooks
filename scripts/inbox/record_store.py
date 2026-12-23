@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from functools import partial
-from typing import Any
+from typing import Any, Protocol
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoPermissionError, ResponseError, WatchError
@@ -17,7 +17,7 @@ from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, Parts, Table, View, head_of
-from scripts.inbox.records import Record, Records, Step, TooLarge, key_of, parts_of
+from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 
 TRIES = 64
 PAUSE_S = 0.002
@@ -42,6 +42,14 @@ def as_redis() -> Generator[None, None, None]:
         raise RedisTimeout(f"nats did not answer: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
         raise RedisConnectionError(f"nats is unreachable: {error}") from error
+
+
+class BucketRecords(RecordReader, Protocol):
+    @property
+    def logins(self) -> "BucketRecords": ...
+
+    @property
+    def bus(self) -> Any: ...
 
 
 class Answering(Records):
@@ -118,7 +126,7 @@ def keys_of(calls: Iterable[Call]) -> list[str]:
 class RecordStore:
     """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
 
-    def __init__(self, records: Records, bucket: str = "") -> None:
+    def __init__(self, records: RecordReader, bucket: str = "") -> None:
         self.records, self.bucket = records, bucket
 
     def step(self) -> Step:

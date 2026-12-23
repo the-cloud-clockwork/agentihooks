@@ -9,8 +9,10 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from redis.exceptions import ConnectionError as Unreachable
 
 from hooks.context import claim_watch
 from scripts.inbox import hook_records
@@ -116,6 +118,44 @@ def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any)
         hook_redis.client()
     assert claim_watch._holder(os.environ, None, "sw", "t1") is None
     assert time.monotonic() - begun < 2
+
+
+@pytest.fixture
+def held_hook(switched_on: Any) -> Any:
+    from scripts.inbox.record_client import GATE, HELD, ON_REDIS
+
+    switched_on.store.records.run(lambda step: step.put(GATE, f"{HELD} {ON_REDIS} mover".encode()))
+    return hook_records.follow(None)
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_a_hook_pipeline_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
+    begun = time.monotonic()
+    with pytest.raises(Unreachable, match="are moving"):
+        with held_hook.pipeline() as pipe:
+            pipe.set("held-probe", "changed")
+            pipe.execute()
+    assert time.monotonic() - begun < 2
+    assert switched_on.store.read([("get", ("held-probe",), {})]) == [None]
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_a_hook_transaction_refuses_a_held_gate_at_once(held_hook: Any) -> None:
+    callback = Mock()
+    begun = time.monotonic()
+    with pytest.raises(Unreachable, match="are moving"):
+        held_hook.transaction(callback, "held-probe")
+    assert time.monotonic() - begun < 2
+    callback.assert_not_called()
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_a_hook_lock_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
+    begun = time.monotonic()
+    with pytest.raises(Unreachable, match="are moving"):
+        held_hook.lock("held-probe")
+    assert time.monotonic() - begun < 2
+    assert switched_on.store.read([("get", ("held-probe",), {})]) == [None]
 
 
 @pytest.mark.feature("hooks-follow-the-records")

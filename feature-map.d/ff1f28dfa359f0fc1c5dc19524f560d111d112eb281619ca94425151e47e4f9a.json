@@ -1,7 +1,7 @@
 {
   "id": "hooks-follow-the-records",
   "origin": "inventory",
-  "behaviour": "With the records switched on, a hook process, a worker's claim watch, the hive's clients, the operator's private store and the readers that go on without the swarm's keys read them where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim. One hook opens one connection for the swarm's keys at most; the claim fence of a worker opens one of its own beside it. After an outage, one in which the gate could not be read, all hooks of the host skip NATS for 15 seconds. A login that is missing, malformed, refused or not readable in time stops only the hooks that have it, for as long. A hook reads login keys from their own bucket. Over TLS a hook starts the handshake at once and does not wait for the server's greeting; where the server greets first, the hook goes the usual way in the same time limit, and the next hooks do so at once for ten minutes. On a host that lacks a package NATS needs, a hook goes on as beside a NATS it cannot reach.",
+  "behaviour": "With the records switched on, a hook process, a worker's claim watch, the hive's clients, the operator's private store and the readers that go on without the swarm's keys read them where the gate says they are. A hook is refused at once while the keys move, waits only a moment for a NATS that does not answer, and never takes either for a lost claim. One hook opens one connection for the swarm's keys at most; the claim fence of a worker opens one of its own beside it. After an outage, one in which the gate could not be read, all hooks of the host skip NATS for 15 seconds. A login that is missing, malformed, refused or not readable in time stops only the hooks that have it, for as long. A hook reads login keys from their own bucket. Over TLS a hook starts the handshake at once and does not wait for the server's greeting; where the server greets first, the hook goes the usual way in the same time limit, and the next hooks do so at once for ten minutes. On a host that lacks a package NATS needs, a hook goes on as beside a NATS it cannot reach. Held pipelines, watched transactions and locks refuse immediately without writing or invoking the transaction callback. A watched login conflict remains in its login bucket under composition. The Redis default keeps the raw client and its process identity.",
   "seam": "scripts.swarm.hook_redis.client, scripts.swarm.store.shared_client, hooks.context.claim_watch, scripts.hive.daemon.clients and publications.connect, over a real nats-server",
   "tests": [
     "tests/inbox/test_hook_records_nats.py::test_a_hook_process_reads_the_keys_on_nats_without_redis",
@@ -22,6 +22,10 @@
     "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_beside_a_silent_server",
     "tests/inbox/test_hook_connections_nats.py::test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first",
     "tests/inbox/test_hook_connections_nats.py::test_a_login_that_fails_stops_only_the_hooks_that_have_it",
-    "tests/inbox/test_hook_connections_nats.py::test_a_hook_reads_a_login_key_from_its_own_bucket"
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_reads_a_login_key_from_its_own_bucket",
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_pipeline_refuses_a_held_gate_at_once",
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_transaction_refuses_a_held_gate_at_once",
+    "tests/inbox/test_hook_records_nats.py::test_a_hook_lock_refuses_a_held_gate_at_once",
+    "tests/context/test_hook_redis_reuse.py::test_the_default_hook_client_keeps_the_raw_redis_identity"
   ]
 }
