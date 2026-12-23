@@ -8,7 +8,7 @@ import sys
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 
@@ -128,8 +128,7 @@ def judge(folder: Path, environ: Mapping[str, str]) -> Judge:
         try:
             asked = _asked(swarm, listed, before)
             run = profile_run.ProfileRun("", harness, asked, SCHEMA, TIER, EFFORT, TIMEOUT_S, work)
-            answer = _run(run, environ)
-            verdict: dict[str, Any] = runner.validated(answer, SCHEMA)  # pyright: ignore[reportUnknownMemberType]
+            verdict: dict[str, Any] = cast("Any", runner).validated(_run(run, environ), SCHEMA)
         except (OSError, ValueError, jsonschema.ValidationError):
             return None
         return verdict["tasks"]

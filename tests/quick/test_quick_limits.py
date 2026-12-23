@@ -115,8 +115,8 @@ def test_past_the_deadline_a_quick_master_starts_no_builder_until_somebody_is_on
 @pytest.mark.feature("quick-time-limits")
 def test_a_session_of_any_profile_carries_the_guard(folder: Path) -> None:
     name = "pre-agent+task+bash.agentihooks-order_limit.py"
-    layers, _ = conditions.layer_dirs({})
-    entry = {"file": name, "path": str(dict(layers)["package"] / name), "ext": ".py", "source": "package"}
+    path = Path(__file__).parents[2] / "profiles" / "package" / "conditions" / name
+    entry = {"file": name, "path": str(path), "ext": ".py", "source": "package"}
     builder = {"tool_name": "Agent", "tool_input": {}, "session_id": "s"}
     assert conditions.execute(entry, "pre", builder, 60) == {"returncode": 0, "stdout": "", "stderr": ""}
     limits.hold(str(folder), ORDER, datetime.now(UTC), datetime.now(UTC))
