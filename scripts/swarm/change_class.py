@@ -50,7 +50,7 @@ def write_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, lane_of
         return f"{by} cannot set {' or '.join(sorted(touched))}: only a master, planner or dispatcher classes a task"
     after = {**task, **fields}
     if touched and task.get(FIELD) == FIX and (task.get("pr_url") or task.get("awaiting") == "fresh"):
-        if after.get(FIELD) != FIX or after.get(CHECK) != task.get(CHECK):
+        if after.get(FIELD) != FIX or (task.get(CHECK) and after.get(CHECK) != task.get(CHECK)):
             return "a fix with a pull request keeps its class and fresh check until a fresh session proves it"
     if touched and after.get(FIELD) == FIX and not str(after.get(REPAIRS, "")).strip():
         return "a fix must name the proven cause or failing behaviour it repairs: set repairs=<cause>"

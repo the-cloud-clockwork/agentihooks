@@ -2,7 +2,7 @@
 
 A fix task names one check registered here. Closing it registers the fix as pending until a receipt exists. Only the
 session start path writes a receipt: a freshly started session whose start is strictly later than the moment its
-agentihooks source moved to the running revision, whose revision contains the fix's merge, runs the registered check
+agentihooks or loaded bundle checkout moved to the running revision, whose revision contains the fix's merge, runs the registered check
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
@@ -419,7 +419,11 @@ def record(
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
-    roots = [source, *(root for _, root in profile_chain.bundle_roots(profile_chain.read_state()))] if pending else []
+    roots = (
+        [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
+        if pending
+        else []
+    )
     loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
     for key, raw in pending.items():

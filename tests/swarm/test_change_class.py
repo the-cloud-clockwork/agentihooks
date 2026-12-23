@@ -165,7 +165,7 @@ def test_a_fix_with_a_pull_request_keeps_its_class_and_check() -> None:
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.parametrize("landing", [{"pr_url": "u"}, {"awaiting": "fresh"}])
 @pytest.mark.parametrize("initial", [{}, {"fresh_check": ""}])
-def test_a_landed_fix_takes_its_first_check_then_keeps_it(landing: dict, initial: dict) -> None:
+def test_a_landed_fix_takes_its_first_check_then_keeps_it(landing: dict[str, str], initial: dict[str, str]) -> None:
     pending = {"change": "fix", "repairs": "x", **landing, **initial}
     first = {"fresh_check": "fresh-receipt-rule"}
     by = "master@abcdef-0001"
