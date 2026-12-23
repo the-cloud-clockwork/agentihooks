@@ -1,12 +1,9 @@
-import argparse
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 
 from scripts.doctor import traces
-from scripts.swarm import cli, idle, waits
-from scripts.swarm.store import RedisStore
+from scripts.swarm import idle, waits
 
 
 def record(held, start=60_000, end=12_540_000):
@@ -26,18 +23,14 @@ def record(held, start=60_000, end=12_540_000):
     }
 
 
-def test_dependency_block_and_wake_cover_the_wait_between_turns(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_task_wait_and_its_wake_cover_the_wait_between_turns() -> None:
     import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     agent = SimpleNamespace(name="engineer", task="own", state="working", seat="")
     store = SimpleNamespace(redis=redis, agents=lambda slug: [agent])
-    rows = {"own": {"id": "own", "depends_on": ["dep"]}, "dep": {"id": "dep", "state": "pr"}}
-    ledger = SimpleNamespace(task=lambda slug, task_id: rows.get(task_id))
-    monkeypatch.setattr(cli, "_worker", lambda store, args: agent)
-    monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
-    monkeypatch.setattr(cli, "now_ms", lambda: 60_001)
-    cli.cmd_block(cast(RedisStore, store), argparse.Namespace(slug="sw", note="waiting for dependency"))
+    until = 60_001 + waits.CHECKED_MINUTES * 60_000
+    idle.declare_wait(redis, "sw", agent.name, until, "waiting for dependency", 60_001, on=waits.on("task", "dep"))
     inbox = SimpleNamespace(send=lambda *args: None)
     waits.end_pass(store, "sw", {"dep": {"state": "done"}}, inbox, None, 12_539_000, None)
 

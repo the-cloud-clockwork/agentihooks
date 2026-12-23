@@ -464,8 +464,14 @@ def test_a_plain_block_drops_an_earlier_dev_red_cause(env, seat):
     assert store.redis.hgetall(dev_red.key("sw")) == {"t1": "41"}
 
 
+@pytest.mark.feature("block-with-open-dependency-frees-the-claim")
 @pytest.mark.parametrize("dependency_state", ["open", "claimed", "pr", "blocked"])
-def test_block_waits_on_the_first_unfinished_dependency(env, seat, capsys, monkeypatch, dependency_state):
+def test_block_with_an_unfinished_dependency_blocks_the_task_and_frees_the_claim(
+    env: tuple[RedisStore, Any, FakeRuntime],
+    seat: Callable[..., AgentRecord],
+    capsys: pytest.CaptureFixture[str],
+    dependency_state: str,
+) -> None:
     from scripts.swarm import idle
 
     store, ledger, _ = env
@@ -479,36 +485,24 @@ def test_block_waits_on_the_first_unfinished_dependency(env, seat, capsys, monke
         second={"id": "second", "state": "pr"},
     )
     inbox = InboxStore(store.redis)
-    item = inbox.send("operator", agent.name, "continue after the prerequisite")
     notice = inbox.send("swarm", agent.name, f"Your wait ended. Pick task {agent.task} back up: continue.")
-    before = dict(ledger.rows[agent.task])
-    monkeypatch.setattr(cli, "now_ms", lambda: 1_000)
     capsys.readouterr()
 
-    assert run("sw", "--as", agent.name, "block", "waiting for the prerequisite") == 0
+    assert run("sw", "--as", agent.name, "block", "out of scope until the first task lands") == 0
 
-    assert ledger.rows[agent.task] == before
-    assert before["state"] == "claimed"
-    assert store.claimant("sw", agent.task) == agent.name
-    assert store.agents("sw")[0].state == "working"
-    assert ledger.comments == []
-    assert ledger.notes == []
-    assert inbox.get(item.id).state == "pending"
+    assert ledger.rows[agent.task]["state"] == "blocked"
+    assert store.claimant("sw", agent.task) is None
+    [blocked] = [row for row in store.agents("sw") if row.name == agent.name]
+    assert blocked.state == "finished"
+    comments = [row for row in ledger.comments if row[-1] != dispatcher.AUTHOR]
+    assert comments == [(agent.task, "out of scope until the first task lands", agent.name)]
     closed = inbox.get(notice.id)
-    assert (closed.state, closed.reason) == (
-        "done",
-        f"done: {agent.name} recorded a new wait on task {agent.task}",
-    )
-    assert idle.wait(store.redis, "sw", agent.name) == {
-        "until": 43_201_000,
-        "reason": "waiting for the prerequisite",
-        "at": 1_000,
-        "on": {"kind": "task", "target": "first"},
-    }
+    assert (closed.state, closed.reason) == ("done", f"done: {agent.name} recorded a block on task {agent.task}")
+    assert idle.wait(store.redis, "sw", agent.name) is None
     assert json.loads(capsys.readouterr().out) == {
         "task": agent.task,
-        "state": "claimed",
-        "waits_on": {"kind": "task", "target": "first"},
+        "state": "blocked",
+        "next": "stop now; the swarm closes this session",
     }
 
 

@@ -51,17 +51,17 @@ def _workflow() -> dict[Any, Any]:
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 
-def test_stored_durations_share_selection_admission_before_both_shard_paths():
+def test_stored_durations_share_selection_admission_before_both_shard_paths() -> None:
     jobs = _workflow()["jobs"]
     assert "durations" not in jobs
     admission = jobs["select"]
     assert "github.event_name != 'merge_group'" not in admission["if"]
     assert admission["outputs"]["key"] == "${{ steps.stored.outputs.cache-matched-key }}"
     assert admission["outputs"]["queued"] == "${{ steps.republished.outputs.queued }}"
-    assert admission["outputs"]["source"] == "${{ steps.unit-source.outputs.source }}"
+    assert "source" not in admission["outputs"]
     assert "select" in jobs["split"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
-    assert jobs["split"]["env"]["UNIT_SOURCE"] == "${{ needs.select.outputs.source }}"
+    assert "UNIT_SOURCE" not in jobs["split"]["env"]
     assert any(
         step.get("with", {}).get("key") == "${{ needs.select.outputs.key }}" for step in jobs["unit-selected"]["steps"]
     )

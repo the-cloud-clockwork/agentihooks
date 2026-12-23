@@ -1,4 +1,4 @@
-import json
+from typing import Any
 
 import pytest
 
@@ -206,13 +206,20 @@ def test_another_claimant_cannot_consume_an_old_prerequisite_offer(waiting, monk
     assert ledger.rows[task_id]["state"] == "blocked"
 
 
-def test_an_unrelated_refusal_does_not_bypass_unfinished_dependencies(waiting):
+@pytest.mark.feature("block-with-open-dependency-frees-the-claim")
+def test_an_unrelated_block_with_an_unfinished_dependency_stays_blocked(
+    waiting: tuple[RedisStore, Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, ledger, _ = waiting
     ledger.rows["t1"]["depends_on"] = ["t2"]
     assert run("sw", "--as", ME, "wait", "--on", "merge", URL) == 1
     assert run("sw", "--as", ME, "block", "Waiting for credentials") == 0
-    assert ledger.rows["t1"]["state"] == "claimed"
-    assert idle.wait(store.redis, "sw", ME)["on"] == {"kind": "task", "target": "t2"}
+    assert ledger.rows["t1"]["state"] == "blocked"
+    assert store.agents("sw")[0].state == "finished"
+    assert idle.wait(store.redis, "sw", ME) is None
+    monkeypatch.setattr(cli.ledger_events, "view", lambda url: pytest.fail("unrelated block must not read GitHub"))
+    assert prerequisite_wait.reopen_pass("sw", store, ledger, ledger.rows) == []
+    assert ledger.rows["t1"]["state"] == "blocked"
 
 
 def test_a_queue_that_grows_long_clears_the_previous_idle_wait(waiting):
@@ -445,13 +452,3 @@ def test_a_hive_member_credential_declares_checked_waits_under_claim_generation_
     assert run("sw", "--as", ME, "wait", "--on", kind, target) == 0
     assert idle.wait(member, "sw", ME)["on"] == {"kind": kind, "target": target}
     assert not admin.hexists(prerequisite_wait.key("sw"), "t1")
-
-
-@pytest.mark.parametrize("record_agent,generation,accepted", [(ME, 5, True), (ME, 4, False), ("other", 5, False)])
-def test_prerequisite_offer_matches_the_ledger_claim_identity(waiting, record_agent, generation, accepted):
-    store, ledger, _ = waiting
-    ledger.rows["t1"]["claim_generation"] = 5
-    record = {"agent": record_agent, "generation": generation, "target": URL}
-    store.redis.hset(prerequisite_wait.key("sw"), "t1", json.dumps(record))
-    agent = AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw")
-    assert prerequisite_wait.offered(store, "sw", agent, ledger.rows["t1"]) == (record if accepted else {})

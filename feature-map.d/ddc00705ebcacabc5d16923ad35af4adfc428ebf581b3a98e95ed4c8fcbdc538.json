@@ -1,0 +1,13 @@
+{
+  "id": "hub-wait-ends-read-members-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "Each event a hub wait end reactor handles, a pull request, suite, task or reply event, reads the hive member records once however many agents it looks at, so finding the waits an event names does not grow with agents times hives and a finished suite is not held behind the other events of the lane until the timed pass ends the wait first.",
+  "seam": "scripts.hub.wait_ends.WaitEnds.handle",
+  "semgrep_rule": "hub-wait-ends-read-members-once",
+  "tests": [
+    "tests/hub/test_wait_ends.py::test_a_suite_event_reads_the_hive_members_once_for_every_agent",
+    "tests/hub/test_wait_ends.py::test_a_closed_task_event_reads_the_hive_members_once_for_every_agent",
+    "tests/hub/test_wait_ends.py::test_a_reply_event_reads_the_hive_members_once_for_every_agent"
+  ]
+}

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from contextlib import suppress
 from datetime import datetime, timezone
 from typing import Any
 
@@ -76,6 +77,20 @@ def forget(*targets: str) -> None:
         github_reads.forget(f"repos/{repo}/actions/runs/{number}")
 
 
+def learn_suite(held: dict[str, Any]) -> None:
+    """Keep the check suite id of the run a new checks wait ``held`` reads first, so the event of its completed suite
+    ends the wait before any timed pass has read the run; a run that cannot be read leaves the id to the pass."""
+    repo, number = RUN_URL.findall(held["target"])[0]
+    with suppress(Unreachable):
+        _keep_suite(held, _run(repo, number, "wait.declared"))
+
+
+def _keep_suite(held: dict[str, Any], run: dict[str, Any]) -> None:
+    """Keep the check suite id of the Actions run ``run`` on the wait ``held`` when GitHub names one."""
+    if run.get("check_suite_id"):
+        held["suite"] = str(run["check_suite_id"])
+
+
 def targets(held: dict[str, Any]) -> list[str]:
     """The Actions runs the checks wait ``held`` still waits on, the one it reads first."""
     return [held["target"], *held.get("next", [])]
@@ -137,8 +152,8 @@ def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
         run = _run(repo, number, "waits.checks")
     except Unreachable as error:
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
-    if held is not None and run.get("check_suite_id"):
-        held["suite"] = str(run["check_suite_id"])
+    if held is not None:
+        _keep_suite(held, run)
     if run.get("status") != "completed":
         return ""
     conclusion = run.get("conclusion")

@@ -54,18 +54,6 @@ def admit(store: RedisStore, slug: str, agent: AgentRecord, held: dict, ledger, 
     )
 
 
-def offered(store: RedisStore, slug: str, agent: AgentRecord, task: dict) -> dict:
-    record = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
-    if record.get("agent") == agent.name and record.get("generation") == task.get("claim_generation", 0):
-        return record
-    return {}
-
-
-def dependencies(store: RedisStore, slug: str, agent: AgentRecord, task: dict, note: str) -> list:
-    record = offered(store, slug, agent, task)
-    return [] if record and record["target"] in waits.PULL_URL.findall(note) else task.get("depends_on", [])
-
-
 def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str) -> None:
     record = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
     if record.get("agent") != agent.name or record["target"] not in waits.PULL_URL.findall(note):

@@ -85,7 +85,7 @@ def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
 
 
-def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves():
+def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -> None:
     jobs = _workflow("test.yml")["jobs"]
     steps = jobs["split"]["steps"]
     restore = next(s for s in steps if s.get("name") == "Restore latest dev durations")
@@ -105,21 +105,19 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves():
     assert save["with"]["key"] == "durations-merged-${{ github.sha }}"
     producer = "durations" if "durations" in jobs else "select"
     assert restore["with"]["key"] == "${{ needs." + producer + ".outputs.key }}"
-    assert restore["if"] == f"needs.{producer}.outputs.source == '' && needs.{producer}.outputs.key != ''"
+    assert restore["if"] == f"needs.{producer}.outputs.key != ''"
     assert restore["with"]["fail-on-cache-miss"] is True
     assert jobs["split"]["needs"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
+        ["select", "reuse", "admission", "queue-order"],
         ["test-count", "select", "reuse", "admission"],
     )
     lookup = next(s for s in jobs.get("durations", jobs["select"])["steps"] if s.get("id") == "stored")
-    assert {
-        key: jobs.get("durations", jobs["select"])["outputs"][key] for key in ("key", "queued", "base", "source")
-    } == {
+    assert {key: jobs.get("durations", jobs["select"])["outputs"][key] for key in ("key", "queued", "base")} == {
         "key": "${{ steps.stored.outputs.cache-matched-key }}",
         "queued": "${{ steps.republished.outputs.queued }}",
         "base": "${{ steps.base-run.outputs.sha }}",
-        "source": "${{ steps.unit-source.outputs.source }}",
     }
     assert jobs.get("durations", jobs["select"])["timeout-minutes"] in (
         5,
