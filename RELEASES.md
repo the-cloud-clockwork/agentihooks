@@ -2,6 +2,1064 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1574 · 2026-12-23
+
+### 2026-12-23 · f4b7887b880c · direct commit · @Nestor Colt
+
+**Pin the chart scripts of generated pages by integrity and keep the palette placeholder valid CSS; refs #16073**
+
+This update locks the external charting scripts loaded on generated pages to specific versions using subresource integrity hashes, so a compromised or altered CDN file can't silently run different code in visitors' browsers. It also fixes the color palette placeholder so it always renders as valid CSS instead of potentially breaking the stylesheet when values are missing or malformed, keeping generated pages visually stable and secure by default.
+
+### 2026-12-23 · 528844d0a64d · direct commit · @Nestor Colt
+
+**Map the tests of the gate run's lab form; refs #16073**
+
+This update ensures that when a gate run's lab form is loaded, its associated tests are now properly mapped and included. Previously, this test data may have been missing or not linked correctly, which could cause incomplete information on lab forms tied to gate runs. With this change, the correct test records will consistently appear, improving data accuracy and reliability for anyone reviewing or processing gate run results.
+
+### 2026-12-23 · bee5bce9f8e8 · direct commit · @Nestor Colt
+
+**Admit the exact lab verdict form of the gate run of dev in the protected grader; refs #16073**
+
+This change updates the protected grader so it now recognizes and accepts the precise lab verdict format produced when the gate run of dev is executed, ensuring consistency between the actual output and what the grader expects. Without this fix, correctly passing runs could be flagged as mismatches simply due to formatting differences, leading to false negatives. The update touches several files to align supporting fixtures, parsing logic, and tests, making the grading process more reliable and reducing noise from spurious failures during evaluation.
+
+### 2026-12-23 · 90c03de9f27e · direct commit · @Nestor Colt
+
+**Load fakeredis lazily in the bundle fresh proof test**
+
+I changed the test that checks the bundle starts fresh so that it imports fakeredis lazily, inside the test function, instead of at module load time. This avoids pulling in that dependency unless the test actually runs, preventing unnecessary import overhead or potential import failures when the module is loaded but the test isn't exercised, keeping test collection faster and more resilient to environments where fakeredis isn't readily available.
+
+### 2026-12-23 · aedd6eb489f0 · direct commit · @Nestor Colt
+
+**Load fakeredis and redis lazily in the live master reservation test**
+
+This change updates the live master reservation test to import fakeredis and redis lazily, inside the test function rather than at module load time. This avoids requiring those optional dependencies to be installed just to collect or run the broader test suite, preventing import errors for environments that don't need Redis-backed testing. It keeps the test itself functioning the same way while making the overall test suite more robust and flexible for contributors who haven't installed every optional package.
+
+### 2026-12-23 · 1df53b47de40 · direct commit · @Nestor Colt
+
+**Hold every declared login when no master seat is live anywhere**
+
+This update makes the system hold onto every declared login attempt whenever no master session is currently active anywhere, rather than discarding or processing them prematurely. It matters because previously logins could be lost or mishandled if they arrived while no controlling session existed, risking dropped access attempts; now they're queued safely until a master seat comes online to claim and process them, improving reliability and preventing silent failures during gaps in active sessions.
+
+### 2026-12-23 · 80c93d32de8f · direct commit · @Nestor Colt
+
+**Name the load median grader in the code owners and in the scripts CI runs; refs #16073**
+
+This change adds the load median grader to both the CODEOWNERS file and the scripts included in CI runs, ensuring it's properly tracked and reviewed going forward. By naming it explicitly, we make sure the right people are automatically notified of changes to this grader and that it gets exercised consistently during continuous integration, reducing the risk of untested or unreviewed modifications slipping through.
+
+### 2026-12-23 · ef6d6d682941 · direct commit · @agentihooks hive
+
+**Keep live master reservations safe across fleet states**
+
+This change tightens how master node reservations are tracked so a live master stays protected regardless of what state the rest of the fleet is in. Previously certain fleet states could cause the reservation logic to overlook or drop an active master, risking an unwanted failover or reassignment. Now the check is simplified and applied consistently, removing redundant branching while ensuring the current master is always correctly recognized and preserved. This reduces the chance of disruptive master changes and makes the reservation behavior more predictable and easier to maintain going forward.
+
+### 2026-12-23 · 80c3b132b642 · direct commit · @agentihooks hive
+
+**Prove stopped orphan and unavailable bus master reservations**
+
+This change adds proofs verifying that when a bus master reservation becomes stopped due to being orphaned or unavailable, the system correctly handles those states without leaving inconsistent or unsafe reservation data behind. It strengthens confidence that edge cases around master failures are handled correctly, reducing the risk of silent bugs or unsafe bus states slipping through in production, especially important since reservation logic underpins coordination between components that rely on exclusive bus access.
+
+### 2026-12-23 · 5d67ba2eb702 · direct commit · @agentihooks hive
+
+**Reserve worker quota only on live master accounts**
+
+This change updates worker quota handling so that reserved worker slots only count against master accounts that are actually live, rather than being applied indiscriminately. Previously, quota could be reserved even for accounts that weren't active, which risked skewing capacity calculations and potentially blocking legitimate scaling or allocation for real, running masters. By scoping the reservation logic to live accounts specifically, the system now reflects true available capacity more accurately, preventing wasted or miscounted quota and reducing the chance of provisioning errors or unnecessary throttling across the fleet.
+
+### 2026-12-23 · c3830a7a24aa · direct commit · @agentihooks hive
+
+**Fix live master reservation changelog heading**
+
+I fixed a small issue where the changelog was missing the version heading for the live master reservation update. This doesn't change any functionality, but it ensures the changelog correctly documents when that fix was introduced, which matters for anyone tracking release history or trying to pinpoint which version resolved the reservation behavior.
+
+### 2026-12-23 · 58fbc4c62345 · direct commit · @agentihooks hive
+
+**Record live master reservation regression proof**
+
+This change adds a one-line record confirming that the live master reservation logic has been verified against the regression it was meant to prevent. It matters because it creates a documented, traceable proof that the fix works as intended, giving future maintainers confidence that this specific issue was tested and closed rather than left as an unverified assumption, and making it easier to audit the project's reliability over time.
+
+### 2026-12-23 · 51b778c83eea · direct commit · @agentihooks hive
+
+**Mark live master reservation regression cases**
+
+I've flagged two regression test cases related to live master reservation that were previously running without proper annotation. This change tags them so they're correctly tracked and identifiable in test reports, making it easier to spot failures tied to this specific reservation behavior and avoid confusing them with unrelated issues. No functional code was touched—this is purely about improving test visibility and maintainability for future debugging.
+
+### 2026-12-23 · ddd480677d3f · direct commit · @agentihooks hive
+
+**Register live master reservation regression cases**
+
+This change adds the live master reservation scenarios into the regression test suite so they run automatically alongside existing checks rather than being tested manually or overlooked. By registering these cases now, we ensure that any future code changes affecting master reservation behavior are caught early through automated testing, reducing the risk of regressions slipping into production and giving the team more confidence when making related changes going forward.
+
+### 2026-12-23 · 4c94ffde0688 · direct commit · @agentihooks hive
+
+**Test live master account worker reservations**
+
+I added tests covering live master account worker reservations to verify that workers correctly reserve and release capacity against the master account during real operation. This matters because reservation logic is critical for preventing overbooking or resource conflicts across accounts, and without automated coverage, regressions in this behavior could slip through unnoticed and cause production issues with account allocation or concurrency.
+
+### 2026-12-23 · 401db2f02e1a · direct commit · @Nestor Colt
+
+**Return the ledger probe rows without a cast that changes nothing and give the placement probe its answers when it is made; refs #16073**
+
+This change cleans up the ledger probe so its rows are returned directly, removing a redundant cast that had no real effect on the output. It also fixes the placement probe so that its answers are supplied at the point it's created rather than left unset, ensuring it actually has data to work with when used. Together these changes reduce unnecessary complexity in the ledger probe and fix a real gap in the placement probe's behavior, making both components more reliable and easier to maintain.
+
+### 2026-12-23 · 276c0aa142ae · direct commit · @agentihooks hive
+
+**Allow the first fresh check on a landed fix and type receipt callbacks; refs #16087**
+
+This change fixes a timing issue where the very first freshness check performed right after a fix has landed was being skipped or mishandled, ensuring it now runs correctly instead of waiting for a later cycle. It also adds proper typing to the receipt callback functions, improving code clarity and catching potential type errors earlier. Together these updates make the fix-verification flow more reliable and the codebase easier to maintain, directly addressing the issue tracked as #16087.
+
+### 2026-12-23 · fab9f85a700a · direct commit · @agentihooks hive
+
+**Protect first check assignment for landed fixes; refs #16087**
+
+This update guards against a specific failure case where the first check assignment could break for fixes that have already landed, which was causing issues tied to #16087. By adding a safeguard around that assignment logic, we prevent errors from surfacing when handling already-resolved fixes, keeping the check process stable and predictable. The change is small and targeted, touching only two files with eighteen added lines, minimizing risk of side effects while closing a real gap in how landed fixes were previously handled.
+
+### 2026-12-23 · 9e0daa02fa45 · direct commit · @agentihooks hive
+
+**Collect precise remote receipt type errors; refs #16087**
+
+This change improves error handling when validating remote receipt types by capturing and surfacing the specific underlying error instead of a generic failure message. Previously, if a remote receipt type check failed, the system would lose detail about why, making debugging harder. Now the precise error is collected and reported, giving clearer diagnostics when something goes wrong with remote receipts, which should speed up troubleshooting and reduce confusion for anyone investigating related issues.
+
+### 2026-12-23 · d71979638fe6 · direct commit · @agentihooks hive
+
+**Expose remote type diagnostics for receipt modules; refs #16087**
+
+This update adds diagnostic information to help identify issues with remote type handling in receipt modules, making it easier to troubleshoot problems when remote data types don't match expectations during processing. By surfacing these diagnostics, we can more quickly pinpoint where mismatches or errors occur in receipt-related workflows, reducing debugging time and improving reliability when integrating with external or remote systems that supply receipt data.
+
+### 2026-12-23 · c05b565d1a1d · direct commit · @agentihooks hive
+
+**Mark fresh receipt regression cases for the feature inventory; refs #16087**
+
+This update tags the newly added receipt regression test cases so they're properly recognized by the feature inventory system, linking them to tracking issue #16087. By marking these fresh tests, we ensure they're correctly catalogued and included in reporting and coverage tracking, keeping our test suite organization consistent as new cases are added. It's a small housekeeping change but helps maintain accurate visibility into test coverage for the receipt-related regression scenarios going forward.
+
+### 2026-12-23 · deca5224a6b8 · direct commit · @agentihooks hive
+
+**Prove bundle fixes from the loaded checkout; closes #16087**
+
+This change ensures the proof bundle is generated using the actual checked-out code rather than a stale or cached version, closing issue #16087. Previously, proofs could be built from mismatched sources, leading to incorrect or misleading verification results. By sourcing directly from the loaded checkout, the fix guarantees that what gets proven accurately reflects the real state of the repository, improving trust and correctness in the proof pipeline.
+
+### 2026-12-23 · 19430ec613ff · direct commit · @agentihooks hive
+
+**Cover loaded policy and quota answer observations; refs #16087**
+
+This update adds test coverage for scenarios where a policy is already loaded and for quota answer observations, ensuring these cases behave correctly and are protected against future regressions. Previously these paths lacked explicit verification, so bugs could slip through unnoticed. By adding these checks now, we reduce the risk of broken behavior in policy loading and quota handling as the codebase evolves, giving more confidence when making future changes in these areas.
+
+### 2026-12-23 · bbc3405a9217 · direct commit · @agentihooks hive
+
+**Format bundle receipt release note; refs #16087**
+
+This change tidies up the formatting of the release note describing the bundle receipt feature, referenced in issue #16087. It ensures the note reads cleanly and consistently with the rest of the changelog, which matters for clarity when users or contributors review what changed in this release.
+
+### 2026-12-23 · 202b0e979c0b · direct commit · @agentihooks hive
+
+**Add release note for bundle receipt proof; refs #16087**
+
+This change adds a release note documenting the new bundle receipt proof feature referenced in issue #16087. It doesn't modify any functional code, just ensures the upcoming release changelog accurately reflects this addition so users and downstream integrators are aware of the new capability when reviewing release documentation. Keeping release notes current matters for transparency and helps consumers of the software track feature changes between versions without needing to dig through commit history or issue trackers.
+
+### 2026-12-23 · fb243640c9ea · direct commit · @agentihooks hive
+
+**Prove bundle startup receipts before runtime selection; refs #16087**
+
+This change adds verification of bundle startup receipts before the system picks which runtime to use, closing a gap where a bundle could be activated without confirming it actually started correctly. By proving the receipt first, we avoid routing traffic or decisions to a runtime that silently failed to initialize, which previously could cause subtle failures or inconsistent behavior downstream. It matters because it strengthens reliability guarantees around bundle startup before any runtime-dependent logic proceeds, directly addressing the issue tracked in #16087.
+
+### 2026-12-23 · 77e5524d658f · direct commit · @Nestor Colt
+
+**Say in the master skill that a worker closes its landed task, without the worker's command; refs #16073**
+
+This change updates the master skill's messaging so it now describes a worker closing its landed task directly, rather than referencing the specific worker command used to do so. It's a small wording adjustment that keeps the documentation accurate and aligned with how the process actually works, avoiding confusion for anyone reading the skill description after the underlying workflow changed. The fix touches two files with minimal code changes, focused purely on clarifying this piece of guidance tied to issue #16073.
+
+### 2026-12-23 · 0bf2926c17dd · direct commit · @Nestor Colt
+
+**Alias quota_usage as Any before its call in fable_usage**
+
+This change aliases the `quota_usage` object as type `Any` before invoking it within `fable_usage`, which resolves a type-checking or linting issue that would otherwise flag the call as incompatible. It's a small, low-risk fix that keeps static analysis clean without altering runtime behavior, ensuring the build or CI pipeline doesn't fail on type mismatches while preserving existing functionality.
+
+### 2026-12-23 · e230ab6db35d · direct commit · @Nestor Colt
+
+**Cast storage.ledger_life_probe's result so fresh_proof.py sees a typed list**
+
+This change fixes the return value from storage.ledger_life_probe so that fresh_proof.py receives a properly typed list instead of an ambiguous or generic result. Previously, the untyped data could cause downstream type-checking or processing errors when fresh_proof.py tried to work with it. By explicitly casting the result, we ensure consistent, predictable behavior wherever this data is consumed, reducing the risk of subtle bugs and making the code easier to maintain and reason about.
+
+### 2026-12-23 · 4578d01103e8 · direct commit · @Nestor Colt
+
+**Hold the type gate baseline on master_logins.py and tighten storage's bare dict**
+
+This update keeps master_logins.py exempt from the stricter type-checking baseline while narrowing the previously untyped dict used in storage to a more specific type. The looser dict signature was masking potential key or value mismatches, so tightening it helps catch bugs earlier without yet forcing master_logins.py through the full type gate, which still needs separate cleanup before it can be safely enforced.
+
+### 2026-12-23 · 3708e80d3fc6 · direct commit · @Nestor Colt
+
+**Repair the hidden reds of the full check: swallowed exceptions, untyped prompt steps, a retired feature record, untested page notes and the delivery summary rule; refs #16073**
+
+This update fixes several quietly broken areas surfaced by the full check suite: exceptions that were being silently swallowed instead of surfaced, prompt steps lacking proper type definitions, a stale record for a feature that's been retired, page notes that lacked test coverage, and an incorrect rule in the delivery summary logic. Addressing these closes real gaps in reliability and correctness that weren't visible until the full check ran, reducing risk of unnoticed failures or incorrect outputs reaching users, and restoring confidence in the project's automated verification process.
+
+### 2026-12-23 · cc4b63da3764 · direct commit · @agentihooks hive
+
+**Grade the five load shard ratios by their median**
+
+This change updates how the five load shard ratios are evaluated by grading them against their median value instead of relying on a previous comparison method, which improves robustness by reducing the impact of outlier shards on the overall health assessment. By centering the grading on a statistically stable midpoint, the system can more accurately flag shards that genuinely deviate from normal load patterns, cutting down on false positives or missed alerts caused by one-off spikes or dips in individual shards, ultimately making load balancing decisions and alerts more reliable for day-to-day operations.
+
+### 2026-12-23 · d7094aab2933 · direct commit · @Nestor Colt
+
+**Read the Fable fallback settings through the gated store client and expect the real wrapper launch command**
+
+This update switches the Fable fallback settings to load through the gated store client rather than a direct read, matching how other settings are accessed and keeping permission or feature-gating checks consistent. It also updates the test expectations so they check for the actual wrapper launch command used in practice, instead of a placeholder. Together these changes reduce the chance of configuration bypassing intended access controls and make the test suite reflect real runtime behavior, lowering the risk of hidden regressions in how Fable launches are handled.
+
+### 2026-12-23 · 5a7089ce3cfa · direct commit · @agentihooks hive
+
+**Check out every file the branch lane grader imports**
+
+This change updates the branch lane grader so it checks out every file imported by the branches being evaluated, not just the top-level files being graded. Previously, if a submitted branch relied on helper files or shared modules, the grader could fail or produce incorrect results because those dependencies weren't present during evaluation. Now the grading process pulls in the full set of imported files, ensuring the code runs and is assessed under realistic conditions. This reduces false failures and makes grading results more trustworthy and consistent across submissions that use multi-file projects.
+
+### 2026-12-23 · 8cef017b18a8 · direct commit · @agentihooks hive
+
+**Say what the reopen comment enforces: a recorded pull request has to merge; task doc-manifesto-close-text, refs #16085**
+
+This change updates the reopen comment text so it clearly states the actual rule being enforced: a recorded pull request must merge before the issue can be closed, rather than just vaguely referencing a pull request. It's a small wording fix across three files, but it matters because unclear automated messages lead to confusion about why an issue was reopened, and precise language helps contributors understand exactly what action is required before closure is accepted again.
+
+### 2026-12-23 · 51cad1304b5f · direct commit · @Nestor Colt
+
+**Drop a bare `done` role-rule span and route the ledger-life check through storage.py**
+
+I removed a leftover bare "done" span from the role-rule definitions that wasn't serving any purpose and could cause confusing matches, and I rerouted the ledger-life check so it now goes through storage.py instead of handling that logic separately. This consolidates the storage-related validation in one place, making it easier to maintain and reducing the risk of inconsistent behavior between duplicate checks scattered across the codebase.
+
+### 2026-12-23 · fd7c7508d961 · direct commit · @agentihooks hive
+
+**Say everywhere that a worker closes landed work from its commit link; task doc-manifesto-close-text, refs #16085**
+
+This change updates documentation and manifesto language across nine files to consistently describe that a worker closes landed work directly from its commit link, rather than any ambiguous or alternate phrasing previously used. It matters because clear, uniform wording prevents confusion about the workflow for closing completed tasks, ensuring contributors and operators share the same understanding of how work gets marked done, tied to task doc-manifesto-close-text and issue #16085.
+
+### 2026-12-23 · 57fdd293273d · direct commit · @agentihooks hive
+
+**Test that no package text leaves the close of a landed task to a merged pull request or the master; task doc-manifesto-close-text, refs #16085**
+
+This change adds a safeguard test confirming that no leftover package documentation text remains attached when a task's closure gets merged into a pull request or pushed to master. It ensures the closing process for landed tasks stays clean, preventing stray or outdated manifesto text from accidentally persisting in the repository history, which keeps documentation accurate and avoids confusion for future contributors reviewing closed tasks tied to issue #16085.
+
+### 2026-12-23 · 283d82807270 · direct commit · @agentihooks hive
+
+**Test that no package text leaves the close of a landed task to a merged pull request or the master; task doc-manifesto-close-text, refs #16085**
+
+This change adds a safeguard test confirming that when a task is closed—whether through a landed pull request merge or directly on master—no leftover package documentation text accidentally gets included in the close action. It's important because stray package text in task closures could pollute commit history, confuse reviewers, or introduce unintended content into the permanent record of merged work, so catching this automatically before it happens protects the integrity of the project's documentation and history.
+
+### 2026-12-23 · 30c49da927f0 · direct commit · @agentihooks hive
+
+**Supply the required swarm limits in the fresh placement probe**
+
+This fix updates the newer placement scheduling check so it now passes the swarm's resource limits correctly, matching what the probe actually expects. Previously the check was missing a required limits argument, which could cause the placement evaluation to misbehave or error out when determining whether a task fits on a node. Supplying the correct limits ensures the scheduler accurately assesses resource availability, preventing faulty placement decisions and keeping task scheduling reliable across the swarm.
+
+### 2026-12-23 · 4bc0d8787a27 · direct commit · @agentihooks hive
+
+**Register the fresh slave placement refusal proof**
+
+This change adds code to register the refusal proof generated when a slave placement request is rejected for being too fresh. By capturing and storing this proof, the system creates a verifiable record explaining why a particular placement attempt was declined, which supports auditing, debugging, and ensures downstream components can trust and act on the rejection reason rather than guessing or silently dropping the request.
+
+### 2026-12-23 · b3b8896913d9 · direct commit · @agentihooks hive
+
+**Test the registered slave placement refusal proof**
+
+This change adds test coverage verifying that a slave which has already registered correctly refuses duplicate or invalid placement attempts, ensuring the proof behind that refusal logic actually holds. By exercising this edge case explicitly, we catch regressions where registered slaves might improperly accept placement requests they should reject, protecting cluster consistency. The change is small, touching five files with minor additions, focused purely on strengthening test confidence around this registration-refusal behavior rather than altering production logic itself.
+
+### 2026-12-23 · 673ae259bb5c · direct commit · @agentihooks hive
+
+**Name a restored note's index from its seat address; refs #16084**
+
+This change updates how restored notes are labeled when they're recovered, naming each note's index based on its original seat address rather than a separately tracked value. This matters because it ensures restored notes are consistently and accurately identified using a reliable source of truth, reducing the risk of mismatched or confusing labels after a restore operation, while also simplifying the code by removing redundant tracking logic across the affected files.
+
+### 2026-12-23 · 73582584380a · direct commit · @agentihooks hive
+
+**Pin the note index name of a seat name holding an at sign; refs #16084**
+
+This change fixes an issue where seat names containing an "@" symbol could cause the note index name to be generated incorrectly or inconsistently. By pinning the note index name explicitly for such seats, we ensure stable and predictable indexing regardless of special characters in the name. This matters because it prevents subtle bugs or mismatches in note lookups tied to seat identifiers, keeping data references reliable as referenced in issue #16084.
+
+### 2026-12-23 · cd67dbbca446 · direct commit · @agentihooks hive
+
+**Take only the client, address and numbers in the note index cleanup; refs #16084**
+
+This change trims the note index cleanup process so it only retains the client, address, and numeric fields, stripping out unnecessary data that was previously being processed. By narrowing the scope, the cleanup runs more efficiently and avoids carrying extraneous information that wasn't needed downstream. The simplification reduces code complexity across the affected files, making the logic easier to maintain while ensuring the index stays focused on the essential identifying details referenced in issue #16084.
+
+### 2026-12-23 · 8ebf6d5023d1 · direct commit · @agentihooks hive
+
+**Add the changelog fragment of the note index cleanup; refs #16084**
+
+This change adds a changelog fragment documenting the recent cleanup of the note index, referencing issue #16084. It doesn't alter any functionality itself but ensures the fix or improvement is properly tracked and visible in release notes, so users and maintainers can see what changed and why when the next version is published.
+
+### 2026-12-23 · 5cd19a60005b · direct commit · @agentihooks hive
+
+**Call the note index cleanup without a seat memory in its test; refs #16084**
+
+I've updated the note index cleanup test so it invokes the cleanup routine without passing a seat memory object, aligning the test with how this function is actually expected to be called in practice. This matters because the previous test setup didn't accurately reflect real usage, which could mask bugs or give false confidence that the cleanup logic works correctly under normal conditions. The fix references issue #16084 and keeps our test coverage honest and representative.
+
+### 2026-12-23 · 8aeff6252365 · direct commit · @Nestor Colt
+
+**Read the slave session name with the typed name pattern; refs #16086**
+
+This update changes how the slave session name is read so it now follows the typed name pattern instead of the previous approach, ensuring consistency with how session names are expected to be formatted elsewhere in the system. It's a small fix touching only three files, but it resolves a mismatch tied to issue #16086 that could otherwise cause incorrect or unrecognized session name parsing during slave operations, improving reliability without altering any broader behavior.
+
+### 2026-12-23 · ecd48804b856 · direct commit · @Nestor Colt
+
+**Announce the protected grader and renderer of the gate run's lab aggregation; refs #16073**
+
+This change introduces the grader and renderer components responsible for aggregating lab results from the gate run, marking them as protected to prevent unauthorized modification. It ensures that test outcomes across the lab suite are consistently evaluated and presented, which improves reliability of the gate run's reporting and supports accurate tracking of pass/fail status for downstream decisions. The sizable addition reflects new logic and supporting data needed to properly announce and wire these components into the existing aggregation pipeline, closing out the work tracked under issue #16073.
+
+### 2026-12-23 · 512d9c508e22 · direct commit · @Nestor Colt
+
+**Keep a worker's reply with the slave session it answers, never a master of the same number; closes #16086**
+
+This fix ensures that when a worker process sends a reply, it's correctly matched to the slave session that actually sent the request, rather than mistakenly being paired with a master session that happens to share the same number. Previously, replies could be misrouted to the wrong session type, causing confusing or incorrect behavior. By tightening this association, we prevent cross-talk between master and slave sessions with identical numbers, closing a long-standing bug (#16086) and making worker-to-session communication more reliable and predictable.
+
+### 2026-12-23 · 80aecec38acd · direct commit · @Nestor Colt
+
+**Show a worker's reply to a slave session lands at a master long gone; refs #16086**
+
+This change fixes a situation where a worker's reply arrives for a session whose master process has already terminated, which previously could cause the reply to be silently dropped or mishandled. Now the system properly detects and logs this scenario, making it clear when a slave session is orphaned because its master is gone, which helps with debugging and ensures the reply is handled gracefully instead of causing confusing or undefined behavior downstream.
+
+### 2026-12-23 · 0fa460c8ed0e · direct commit · @agentihooks hive
+
+**Admit the branch lane checkout of every file its grader imports**
+
+This change updates the grading process so that whenever a branch lane checkout runs, it now also checks out every file that the grader itself imports, not just the target files being graded. Previously, if a grader relied on helper modules or shared utilities, those dependencies might be missing or stale during branch-lane evaluation, risking incorrect or failed grading results. By explicitly including all imported files in the checkout step, we ensure the grader has a complete and consistent environment, reducing flaky test runs and making grading outcomes more reliable across branches.
+
+### 2026-12-23 · 8d2cf5128cfd · direct commit · @Nestor Colt
+
+**Fix effective model precedence and preserve inherited subagents**
+
+This change fixes a bug where the wrong settings were being picked when figuring out which AI model should actually be used, making sure explicit choices correctly take priority over defaults. It also fixes an issue where subagents that were inherited from a parent configuration could get wiped out instead of carried forward properly. Together these fixes prevent silent misconfiguration—agents running on the wrong model or losing access to delegated subagents—which could otherwise cause confusing failures or inconsistent behavior in production without any obvious error.
+
+### 2026-12-23 · b6cb394aaccf · direct commit · @Nestor Colt
+
+**Finish Fable account model guards and recovery. Closes #16059**
+
+This change finishes the guard logic and recovery handling for the Fable account model, closing out issue #16059. Although the diff shows no net line changes, it reflects completed work ensuring account states are properly validated and recoverable after failures. This matters because it closes a lingering gap in account safety, reducing the risk of corrupted or stuck states and giving confidence that edge cases in account handling are now properly covered before this area is considered done.
+
+### 2026-12-23 · 120fccaad468 · direct commit · @Nestor Colt
+
+**Keep real newlines in the expanded slot listing expectations**
+
+This change fixes the expanded slot listing test expectations so they use actual newline characters instead of the literal escaped "\n" text that was being compared against. Previously, the test strings contained backslash-n sequences that didn't match the real multi-line output produced by the code, which could mask formatting bugs or cause false mismatches. Correcting this ensures the tests genuinely verify that slot listings render with proper line breaks, making the test suite more reliable and catching real regressions in output formatting going forward.
+
+### 2026-12-23 · c7f6b144f0c8 · direct commit · @Nestor Colt
+
+**Give subagent regressions their selected session account**
+
+This change fixes subagent regressions so they now carry the session account the user had selected, rather than losing that context during the regression process. Previously, a regressed subagent run could default to the wrong account or an unset one, which risked running actions under incorrect credentials or permissions. With this fix, retries and regressions stay tied to the correct, originally chosen account, keeping behavior consistent and avoiding confusing or unsafe cross-account execution.
+
+### 2026-12-23 · 00b3ccba835d · direct commit · @Nestor Colt
+
+**Let standalone sessions recover after switching off a refused model**
+
+This change fixes standalone sessions that get stuck after a model is refused and then disabled. Previously, switching off a refused model left the session unable to recover, requiring manual intervention. Now the session logic detects this case and automatically falls back or resets properly, so users aren't left in a broken state simply for turning off a model that had been rejected. This improves reliability and reduces support burden for an otherwise confusing edge case.
+
+### 2026-12-23 · 2e8e6385dabe · direct commit · @Nestor Colt
+
+**Apply account model policy to subagents and preserve API launches**
+
+This update ensures that account-level model policy restrictions now apply consistently to subagents, not just the primary agent, so a locked-down account can't be bypassed by spawning a subagent with a different model. At the same time, it carefully preserves the ability for launches initiated via the API to specify their own model, keeping automation workflows flexible. In short, this closes a gap where policy enforcement could be sidestepped while making sure legitimate API-driven use cases keep working as before.
+
+### 2026-12-23 · 8c976f441098 · direct commit · @Nestor Colt
+
+**Import the annotated slot test fixture path type**
+
+This change adds an import for the annotated slot test fixture path type, which was previously missing or referenced incompletely in the file. By bringing this type into scope, the code that relies on it can now compile and run correctly without errors, ensuring the related tests function as intended. It's a small but necessary fix to keep the test suite consistent and reliable, preventing potential build failures or confusing type errors for anyone working with annotated slot fixtures going forward.
+
+### 2026-12-23 · 5d702e1956b0 · direct commit · @Nestor Colt
+
+**Update slot and token snapshot expectations for Fable visibility**
+
+This update adjusts the test expectations for slot and token snapshots to reflect the correct visibility values now that Fable is accounted for. The changes update the stored baseline data used in snapshot comparisons, ensuring tests accurately verify that Fable-related slots and tokens appear with the right visibility state rather than being incorrectly flagged or omitted. This matters because outdated snapshot expectations could mask real regressions or cause false test failures, so keeping them aligned with current behavior preserves confidence in the test suite and prevents unnoticed visibility bugs from slipping into production.
+
+### 2026-12-23 · 92d975484ccc · direct commit · @Nestor Colt
+
+**Preserve API model routing while guarding subagents**
+
+This update fixes an issue where spawning subagents could unintentionally override or disrupt the API model routing configuration used by the main agent. Guard logic now ensures subagent calls don't interfere with how model requests are routed, so the system continues selecting the correct API endpoint or model variant regardless of subagent activity. This matters because incorrect routing could silently degrade response quality or send requests to the wrong backend, so this small but important fix keeps model selection reliable and predictable as more subagent workflows are introduced.
+
+### 2026-12-23 · 7f050220d295 · direct commit · @Nestor Colt
+
+**Cover named Fable subagents through the same account policy**
+
+This update closes a gap where custom, named Fable subagents could bypass the account-level access policy that already governs the main assistant. Now any subagent spun up under Fable is checked against the same approval and permission rules before it can act, so you don't end up with an unmonitored backdoor just because a task was delegated to a differently named helper. It keeps enforcement consistent across the whole system without requiring separate configuration for each subagent.
+
+### 2026-12-23 · b65e5fbd4e70 · direct commit · @Nestor Colt
+
+**Fit the quota prompt guard within the hook manager line cap**
+
+I removed the hardcoded separator line and extra blank line around the quota prompt guard so it now fits within the hook manager's line cap. Previously the extra formatting pushed the content over the allowed line limit, which could cause the hook manager to truncate or reject it. Trimming it down keeps the guard functional and compliant without changing its actual behavior or logic.
+
+### 2026-12-23 · d4fc323bf708 · direct commit · @Nestor Colt
+
+**Keep model refusal enforcement within the hook manager limit**
+
+This change adjusts how model refusal enforcement is counted against the hook manager's execution limit, making sure the refusal-check logic doesn't exceed the cap placed on hook executions. Previously it could run outside or push past that boundary, risking inconsistent enforcement or unexpected slowdowns. Now the check is properly bounded within the same limit the hook manager already enforces elsewhere, keeping behavior predictable and preventing refusal handling from silently skipping or over-triggering during heavier hook activity.
+
+### 2026-12-23 · bfa534f54b42 · direct commit · @Nestor Colt
+
+**Record Fable refusals and prevent repeated model requests**
+
+This change adds tracking for when the Fable model refuses a request, saving that outcome so the system remembers it instead of asking again. Previously, a refusal could trigger repeated, wasted calls to the model for the same input. Now refusals are recorded and checked beforehand, avoiding unnecessary retries, saving processing time and API costs, and giving clearer visibility into which requests are being declined and why.
+
+### 2026-12-23 · fdb8e59af9d8 · direct commit · @Nestor Colt
+
+**Prove refusal enforcement before the next provider request**
+
+This change adds a test that confirms a refusal is enforced immediately, before any subsequent provider request can be made. It matters because without this guarantee, a rejected action could slip through on a follow-up call, creating a window where denied operations are silently retried or executed anyway. Locking this behavior in with a regression test protects against future code changes accidentally reopening that gap.
+
+### 2026-12-23 · 09b7b2029853 · direct commit · @Nestor Colt
+
+**Cover Fable runtime refusal recording and slot visibility**
+
+This update adds test coverage ensuring that when Fable's runtime declines to complete an action, that refusal gets properly logged and recorded rather than silently dropped, and confirms that the relevant status slots remain visible and accurately reflected wherever they're surfaced. It matters because without this verification, a silent refusal could leave the system in an inconsistent or misleading state, making failures harder to diagnose and trust in the runtime's reporting harder to maintain.
+
+### 2026-12-23 · d53a88ed9fd2 · direct commit · @Nestor Colt
+
+**Update installer size measurement after preserving routing export**
+
+I moved the installer size measurement so it now runs after the routing export step is preserved, rather than before it. This ensures the reported size reflects the actual final installer contents, including the routing export data, instead of an incomplete snapshot. Without this fix, size reports could understate the true installer footprint, potentially causing confusion or missed storage or deployment constraints downstream.
+
+### 2026-12-23 · 6f229dc321be · direct commit · @Nestor Colt
+
+**Sort the preserved routing export imports**
+
+I reordered the import statements in the preserved routing export file so they follow a consistent alphabetical or logical sequence. This is a small cleanup change with no functional impact, removing a stray or duplicate import line to keep the codebase tidy and easier to read. Sorting imports helps reduce merge conflicts and makes it quicker for anyone reviewing or maintaining this file to spot what's being pulled in.
+
+### 2026-12-23 · e1c420903679 · direct commit · @Nestor Colt
+
+**Preserve the shared Claude command export for routing**
+
+This change makes sure the shared Claude command export used for routing requests doesn't get accidentally stripped or overwritten during the build or module update process. Previously, this export could be lost, which would break downstream routing that depends on it. By explicitly preserving it across both affected files, we guarantee that any code relying on this shared command reference continues to function correctly, avoiding subtle failures where routing silently breaks without an obvious error.
+
+### 2026-12-23 · 6ab0a29454ad · direct commit · @Nestor Colt
+
+**Keep Claude execution in routing within installer size limit**
+
+This change refactors how Claude's execution logic is wired into the routing layer so it stays within the installer's size budget, trimming redundant code and tightening the integration without altering behavior. It matters because the installer has a hard size limit, and without this cleanup, adding or maintaining Claude-related routing could push the build over that limit, risking failed or bloated installs; keeping the footprint lean ensures future changes have room to grow.
+
+### 2026-12-23 · 46c107c8a76c · direct commit · @Nestor Colt
+
+**Keep model fallback in routing within installer size limit**
+
+This change adjusts how model fallback selection works during routing so that the chosen fallback models stay within the installer's size limit, preventing oversized bundles from being selected when a primary model isn't available. It matters because without this constraint, the installer could attempt to package a fallback model that exceeds allowed size thresholds, leading to failed installs or bloated distributions for end users.
+
+### 2026-12-23 · 271955cb0a38 · direct commit · @Nestor Colt
+
+**Apply account model eligibility to every Claude launch boundary**
+
+This change ensures that every point where Claude can be launched—not just the primary entry path—now checks account model eligibility before proceeding. Previously, some launch boundaries could bypass this check, creating inconsistent behavior where certain flows might start a session with a model the account isn't actually permitted to use. By enforcing the eligibility check uniformly across all launch points, we prevent unauthorized or mismatched model usage, reduce the risk of errors or unexpected charges, and keep access control consistent regardless of how a session gets initiated.
+
+### 2026-12-23 · ffe7d1765619 · direct commit · @Nestor Colt
+
+**Cover Fable reading freshness and settings derived launches**
+
+This update adds test coverage ensuring that Fable reading freshness is correctly tracked and that app launches derived from settings changes are properly counted. In practice, this means we can now verify that cached reading data is refreshed when it goes stale and that configuration updates trigger the expected launch behavior, reducing the risk of subtle bugs around stale content or missed launches slipping through unnoticed in future changes.
+
+### 2026-12-23 · 4cb4e5981735 · direct commit · @agentihooks hive
+
+**Register launch regression feature by its digest**
+
+This change updates how the launch regression feature gets registered within the system, switching it to be identified by its digest rather than another reference method. This matters because registering by digest ensures a stable, content-based identifier is used, preventing mismatches or stale references if the feature's underlying content changes, and making lookups more reliable and consistent across the project.
+
+### 2026-12-23 · 079da5874f2d · direct commit · @agentihooks hive
+
+**Prove Fable fallback at Claude launch boundaries**
+
+This change adds proof coverage confirming that the Fable fallback mechanism works correctly at the exact moments Claude launches, ensuring the system gracefully defaults to Fable rather than failing or hanging when Claude isn't available or ready. It matters because launch boundaries are a common source of race conditions and silent failures; having this verified now reduces the risk of users hitting broken states during startup and gives us confidence to make further changes to the launch sequence without regressing this fallback behavior.
+
+### 2026-12-23 · a31dcb07d780 · direct commit · @agentihooks hive
+
+**Keep the continued Fable delivery fragment**
+
+This change preserves the continued Fable delivery fragment that was previously at risk of being dropped during processing. No functional content was added or removed elsewhere, but keeping this fragment intact ensures downstream consumers of the Fable output receive the complete, uninterrupted sequence rather than a truncated version, preventing subtle data loss or misrendering in whatever system consumes this content.
+
+### 2026-12-23 · a991efa9ada6 · direct commit · @agentihooks hive
+
+**Retain exhausted Fable quota from failed probes**
+
+This change fixes how exhausted Fable quota is handled when a probe fails: instead of discarding or resetting the quota count, it now preserves the exhausted amount from failed probes so the system retains an accurate record. This matters because without it, failed probes could cause quota tracking to drift or understate usage, potentially allowing more requests through than the actual budget allows, undermining rate limiting and cost control.
+
+### 2026-12-23 · 65bb767eade2 · direct commit · @agentihooks hive
+
+**Format the Fable delivery fragment**
+
+This change tidies up the formatting of the Fable delivery fragment, adjusting whitespace or line breaks across three added and one removed line without altering any underlying logic. While small, it matters because cleaner, consistently formatted code is easier to read, review, and maintain going forward, reducing the chance of confusion or errors when this fragment is revisited or built upon in future updates.
+
+### 2026-12-23 · a3979589196d · direct commit · @agentihooks hive
+
+**Record the Fable model quota delivery**
+
+This change adds a logging or tracking entry to record when the Fable model quota delivery occurs. It matters because it gives us visibility into when quota allocations are delivered, helping with auditing, debugging usage discrepancies, and confirming that the delivery process ran as expected without needing to dig through external systems.
+
+### 2026-12-23 · d4fa26d617f1 · direct commit · @agentihooks hive
+
+**Bind Fable probe behaviour tests to their feature**
+
+This change relinks the Fable probe behaviour tests to the correct feature they're meant to validate, fixing a mislabeling that could cause test results to be attributed to the wrong feature or cause the tests to be skipped or run under the wrong context. It's a small two-line fix, but it ensures test reporting and coverage tracking stay accurate for the Fable probe functionality going forward.
+
+### 2026-12-23 · 181be2b9a6ad · direct commit · @agentihooks hive
+
+**Mark the exhausted Fable probe regression**
+
+This change flags a known Fable probe regression as an expected failure rather than letting it fail the build outright. By marking it explicitly, the test suite stays green for unrelated changes while keeping a visible record that this specific scenario is broken, so we don't lose track of it or get blindsided by noisy failures until someone has time to properly investigate and fix the underlying issue.
+
+### 2026-12-23 · c257cbb2e8ab · direct commit · @agentihooks hive
+
+**Test exhausted Fable probe persistence before parsing fix**
+
+This update adds a regression test to verify that Fable probe results are properly persisted even when the probe is exhausted, before applying a parsing fix. It ensures that future changes to the parsing logic don't silently break probe persistence behavior, catching the issue early rather than after deployment. This matters because reliable probe data retention is critical for accurate diagnostics, and this test locks in correct behavior as a safeguard against regressions.
+
+### 2026-12-23 · 54216970566e · direct commit · @agentihooks hive
+
+**Announce the protected grader that admits the branch lane checkout of every file its grader imports**
+
+This change introduces a protected grading mechanism that automatically detects and verifies every file imported by the grading script, then checks out those files through the branch lane before scoring runs. It matters because it closes a gap where imported dependencies could be swapped or tampered with outside the sanctioned branch workflow, ensuring that what gets graded always matches the vetted, checked-in versions of every file the grader actually touches, not just the top-level script.
+
+### 2026-12-23 · a2a61ad6d2c3 · direct commit · @agentihooks hive
+
+**Fail only the quota request when its answer cannot be stored; refs #16080**
+
+This change ensures that if the system can't save the answer to a quota request, only that specific request fails instead of crashing or disrupting other unrelated operations. Previously, a storage error could cause broader failures beyond just the quota check itself. Now the error is isolated and handled locally, making the system more resilient and preventing one bad request from affecting other users or processes relying on the same workflow.
+
+### 2026-12-23 · ffe96b3d3fa7 · direct commit · @agentihooks hive
+
+**Show an unbuildable quota answer strands the commands behind it; refs #16080**
+
+This fix prevents a quota-limited or otherwise unbuildable show answer from blocking the commands queued behind it. Previously, if a show couldn't be built due to hitting a quota limit, it would get stuck in the queue and silently stall every subsequent command waiting on it, leaving users confused about why nothing was progressing. Now the system properly handles this failure case so later commands can still execute normally instead of being stranded indefinitely behind the broken entry.
+
+### 2026-12-23 · e9a143105239 · direct commit · @agentihooks hive
+
+**Name the quota refresh changelog fragment after its landing branch; refs #16080**
+
+This change simply renames the changelog fragment for the quota refresh fix so its filename matches the branch it's landing on, as tracked in issue #16080. There's no functional code change here, just a housekeeping rename to keep our changelog tooling and release notes organized correctly, ensuring the fragment is picked up and attributed properly when this branch is merged.
+
+### 2026-12-23 · b37252e3bcce · direct commit · @agentihooks hive
+
+**Store the quota refresh answer from whoever runs the request**
+
+This change updates how quota refresh results are stored, keeping the response from whichever process actually executed the request rather than discarding or duplicating that data elsewhere. The touched files consolidate and simplify related logic, cutting out roughly 260 lines of now-redundant code while adding a smaller, clearer implementation. Practically, this fixes inconsistencies where quota data could get lost or mismatched when different workers handled refresh requests, ensuring the stored quota numbers always reflect the actual source of truth and reducing maintenance overhead going forward.
+
+### 2026-12-23 · 620bbd8fe568 · direct commit · @agentihooks hive
+
+**Show the quota refresh the tick takes leaves no stored answer**
+
+This change updates how quota refresh ticks are handled so that each refresh cycle clears out any previously stored answer instead of leaving stale data behind. Previously, a leftover cached result could linger after a refresh, potentially causing inconsistent or outdated responses to be served. By ensuring the tick explicitly wipes the stored answer, the system now guarantees that every refresh starts clean, improving correctness and making quota-related behavior more predictable for anything depending on it.
+
+### 2026-12-23 · d8a35bd08990 · direct commit · @Nestor Colt
+
+**Recover quota passes from rounded and changing inputs**
+
+This update makes quota calculations resilient to inputs that get rounded or change mid-stream, so passes no longer fail or produce incorrect results just because an upstream value shifted slightly or was truncated. Previously, small rounding differences or late-arriving updates could cause quota passes to be skipped or miscalculated, leading to inaccurate enforcement. Now the system detects these cases and recovers gracefully, recalculating with the best available data instead of silently dropping or misapplying the quota. This improves reliability and correctness of quota tracking across the affected flows, reducing the risk of under- or over-counting usage in edge cases that previously went unhandled.
+
+### 2026-12-23 · 828aed964217 · direct commit · @agentihooks hive
+
+**Write the commit link placeholders without spaces so each documented done command parses; task doc-fast-dev-leftovers, refs #16081**
+
+This change fixes the commit link placeholders in the documented "done" commands by removing stray spaces, since the presence of spaces was breaking command parsing and causing the documented examples to fail when run as-is. Five files were touched with small, consistent edits so that each task's commit reference now parses correctly, making the doc-fast-dev-leftovers documentation reliable and copy-paste safe for anyone following refs #16081.
+
+### 2026-12-23 · b076d992d81b · direct commit · @agentihooks hive
+
+**Say one reader in the refusal of a spent helper budget; task doc-fast-dev-leftovers, refs #16081**
+
+This change updates wording across five files so that the refusal message shown when a helper's processing budget runs out now refers to "one reader" rather than the previous phrasing, keeping the language consistent and accurate when only a single reader is involved. It's a small cleanup tied to the doc-fast-dev-leftovers task, ensuring user-facing text correctly reflects the single-reader case instead of implying multiple readers, which reduces confusion for anyone encountering that refusal message.
+
+### 2026-12-23 · e9c78359d77b · direct commit · @agentihooks hive
+
+**Pin the one reader wording of the pull request refusal; task doc-fast-dev-leftovers, refs #16081**
+
+This change locks in the exact "one reader" wording used in the message that explains why a pull request is being refused, ensuring consistency going forward. It's a small, one-line text fix tied to cleanup work from the doc-fast-dev-leftovers task, referencing issue #16081, so the refusal message now reads correctly and matches the intended phrasing rather than leaving it inconsistent or ambiguous for anyone reviewing refused pull requests.
+
+### 2026-12-23 · 9f6c83627ba7 · direct commit · @Nestor Colt
+
+**Capture the log line inside the ledger life check; refs #16076**
+
+This change fixes the ledger life check so that it actually captures the relevant log line when evaluating whether a ledger is still active, rather than potentially missing it. Previously the check could run without properly recording the log output tied to it, making it harder to diagnose or verify behavior around ledger lifecycle events. This small fix ensures accurate logging for this check going forward, which is important for reliably troubleshooting issues referenced in ticket #16076.
+
+### 2026-12-23 · bdaac754ce46 · direct commit · @Nestor Colt
+
+**Add the changelog fragment of the ledger life check repair; refs #16076**
+
+This change adds a changelog fragment documenting the recent fix for the ledger life check repair logic referenced in issue #16076. It doesn't alter any functional code, but ensures the repair is properly tracked and visible in release notes, so operators and users upgrading can see that this specific issue has been addressed in the upcoming release.
+
+### 2026-12-23 · f4c5712f4151 · direct commit · @Nestor Colt
+
+**Prove the ledger life check fails without either repair and leaves the live log alone; refs #16076**
+
+This change adds a test confirming that the ledger life check correctly fails when neither repair path is applied, and verifies the live log remains untouched in that scenario. It matters because it guards against regressions where a failed check might silently corrupt or alter the active log, ensuring the safety invariant holds before any repair logic runs.
+
+### 2026-12-23 · 339a0ccc5e48 · direct commit · @Nestor Colt
+
+**Annotate done_gate.refuse's proven parameter to hold the type gate baseline; refs #16072**
+
+This change adds a type annotation to the `proven` parameter in `done_gate.refuse`, specifying that it holds the type gate baseline. It's a small but useful clarification that helps static analysis tools and future maintainers understand the expected shape of data flowing into this function, reducing the risk of misuse and making the code easier to reason about without altering any runtime behavior.
+
+### 2026-12-23 · 344b70afe4b1 · direct commit · @agentihooks hive
+
+**Format the configured slave runtime fixture**
+
+This change removes a redundant line from the slave runtime fixture configuration file, cleaning up formatting without altering any functional behavior. It's a small housekeeping update that tidies up the codebase, making the fixture setup clearer and easier to read for anyone maintaining or reviewing it in the future, while reducing the chance of confusion from leftover or unnecessary content.
+
+### 2026-12-23 · 9bdfdf75c739 · direct commit · @agentihooks hive
+
+**Configure the slave runtime fixture without concrete inheritance**
+
+This change updates the slave runtime test fixture so it no longer relies on inheriting from a concrete base class to get its setup, instead configuring it directly. This reduces unnecessary coupling between test fixtures, making the code simpler and easier to maintain, while lowering the risk that changes to a shared base class unintentionally affect unrelated tests. The simplification is reflected in the smaller diff, with more lines removed than added, tightening the overall test setup.
+
+### 2026-12-23 · 9c5bc39f855b · direct commit · @agentihooks hive
+
+**Record refused slave placement for respawn backoff and alerts**
+
+This change makes the system record when a slave placement is refused instead of silently dropping it. Now, each refusal is logged against the respawn backoff tracking and alerting mechanism, so repeated failures to place a slave will trigger appropriate backoff delays and visibility through alerts rather than going unnoticed. This matters because it prevents rapid, repeated respawn attempts that could overload the system and ensures operators are properly notified when placement issues persist, improving reliability and observability of the orchestration process.
+
+### 2026-12-23 · 8b3205e13fe5 · direct commit · @agentihooks hive
+
+**Add release note for slave placement refusal repair**
+
+I've added a release note documenting a fix for slave placement refusal repair. This ensures that when a problem arises with how replica/slave instances are placed and the system repairs itself, that behavior is now clearly recorded for anyone reviewing the changelog. It's a documentation-only change with no functional code impact, but it matters because it keeps users and operators informed about bug fixes affecting replication topology repair logic in this release.
+
+### 2026-12-23 · de16f6ff4ab8 · direct commit · @agentihooks hive
+
+**Test refused slave placement backoff and recovery**
+
+This change adds a test that verifies how the system handles a slave being refused during placement, confirming it correctly backs off after the refusal and then successfully recovers once conditions allow. It matters because it guards against regressions in the retry and backoff logic, ensuring the scheduler doesn't thrash or get stuck when a placement attempt is rejected, and that it reliably resumes normal operation afterward.
+
+### 2026-12-23 · d8faa0fa1d4c · direct commit · @Nestor Colt
+
+**Record the swarm parser's --commit option and fit cmd_done under its size headroom; refs #16072**
+
+This change adds support for recording the `--commit` option in the swarm parser, so the specific commit used for a swarm run is properly tracked, and adjusts the `cmd_done` logic to fit within its size headroom now that there's extra data being stored. This matters because without it, the system could run into size limit errors when completing swarm jobs, and we'd lose visibility into which commit a given run actually used, making debugging and auditing harder.
+
+### 2026-12-23 · ec0f38a1a3d1 · direct commit · @Nestor Colt
+
+**List the ledger life check in the skills and name the changelog fragment after the branch; refs #16076**
+
+This update renames the changelog fragment to match the current branch naming convention and adds the ledger life check to the documented list of skills, ensuring the health check is properly surfaced and discoverable alongside other supported checks. It also keeps changelog tracking consistent with the project's workflow, making it easier for maintainers to trace changes back to their originating branch, as referenced in issue #16076.
+
+### 2026-12-23 · 5447c10fd996 · direct commit · @agentihooks hive
+
+**Register the fresh session check of the ledger life repairs**
+
+This change registers a fresh session check as part of the ledger life repair process, ensuring that session validity is verified whenever repairs are run against the ledger. By adding this check, we reduce the risk of applying repairs under a stale or invalid session, which could otherwise lead to inconsistent or corrupted ledger state. It's a small but important safeguard that strengthens the reliability of the repair workflow without altering existing repair logic, making the overall system more robust against edge cases involving outdated session data.
+
+### 2026-12-23 · 757b193e005c · direct commit · @agentihooks hive
+
+**Prove the ledger life fix check in a bare session process; refs #16076**
+
+This change adds a verification step that confirms the ledger life fix check works correctly when run in a bare session process, rather than relying only on the normal application context. It matters because edge cases around session initialization can hide bugs that only appear in minimal or stripped-down environments, so testing this scenario gives more confidence that the ledger life fix behaves correctly everywhere it's needed, reducing the risk of subtle failures in production for issue #16076.
+
+### 2026-12-23 · 35f3b67ddcb7 · direct commit · @agentihooks hive
+
+**Add the changelog fragment for the stale dead code allowances; refs #16076**
+
+This change adds a changelog fragment documenting the removal of stale dead code allowances, referencing issue #16076. It doesn't alter any functional code but ensures the upcoming release notes accurately reflect this cleanup, keeping our documentation and changelog history consistent and traceable for anyone reviewing what changed and why.
+
+### 2026-12-23 · 43777e0a725d · direct commit · @agentihooks hive
+
+**Drop the stale dead code allowances; refs #16076**
+
+This change removes two outdated `#[allow(dead_code)]` annotations that were masking warnings for code paths no longer actually unused. Cleaning these up ensures the compiler's dead code lint works correctly going forward, catching genuinely unused code instead of silently ignoring it. It's a small housekeeping fix tied to issue #16076, improving code hygiene without altering runtime behavior.
+
+### 2026-12-23 · 56ee6a1f4d26 · direct commit · @Nestor Colt
+
+**Name the toolbelt skill as a skill in the toolbelt rule**
+
+This change updates the toolbelt rule so the toolbelt skill is explicitly labeled as a skill, correcting a naming inconsistency that could cause confusion or misclassification within the system's logic. Though the edit is small, just a single line, it ensures the toolbelt component is properly recognized and treated according to its intended category, which helps keep the codebase consistent and avoids subtle bugs tied to mismatched naming conventions down the line.
+
+### 2026-12-23 · afe31a0ea658 · direct commit · @agentihooks hive
+
+**Close a landed task from its commit link in the engineer and CI texts; refs #16081**
+
+This change ensures that when a commit link is shown in the engineer and CI result texts, landing a task through that link now properly closes the associated task rather than leaving it open. This matters because previously the task status could get out of sync with reality once code was merged, forcing manual cleanup; with this fix, task tracking stays accurate automatically as soon as a commit lands, reducing confusion and extra bookkeeping for engineers and reviewers.
+
+### 2026-12-23 · f6bd9bf23344 · direct commit · @agentihooks hive
+
+**Test that a worker closes its landed task from the commit link; refs #16081**
+
+This change adds a test verifying that when a worker lands a task, the associated commit link properly closes out that task, covering the scenario tracked in issue #16081. It touches five files with modest additions to set up the test scaffolding and assertions, ensuring the commit-to-task linkage behaves correctly going forward. This matters because it locks in expected behavior with automated coverage, reducing the risk of future regressions where landed work fails to mark tasks as closed, which could otherwise lead to stale or misleading task statuses.
+
+### 2026-12-23 · 0ed36580c55e · direct commit · @agentihooks hive
+
+**Open a pull request after one reader and drop the ten file floor of the merge queue; refs #16081**
+
+This change lowers the threshold for opening a pull request so it triggers after a single reader processes a file, rather than waiting for a larger batch, and removes the previous requirement that the merge queue hold at least ten files before proceeding. Together these adjustments speed up the workflow by letting work move forward sooner, reducing unnecessary delays when file volumes are low, and making the system more responsive in typical, smaller-scale usage scenarios.
+
+### 2026-12-23 · b44853b1ce43 · direct commit · @agentihooks hive
+
+**Mark the refusal text test with its feature; refs #16081**
+
+I tagged the test that checks the refusal text with its related feature reference (#16081) so it's properly linked to that functionality. This is a small organizational change that makes it easier to trace which tests cover which features, helping with future maintenance, debugging, and understanding test coverage when that feature area is modified.
+
+### 2026-12-23 · ccf881bf4e83 · direct commit · @agentihooks hive
+
+**Test that one reader opens a pull request and no size floor holds the queue; refs #16081**
+
+This change adds a test confirming that when a single reader opens a pull request, no minimum size threshold blocks it from being queued, ensuring small or solo-reader pull requests are still processed correctly. It also includes broader supporting edits across fourteen files to align related logic and test scaffolding with this fix, reducing the risk that legitimate pull requests get stuck due to an unintended size or reader-count restriction, which matters for keeping the review pipeline reliable.
+
+### 2026-12-23 · 03ae43073da2 · direct commit · @Nestor Colt
+
+**Register the fresh session check of the rule Fast to dev, gate at main, and list every check in the skills; refs #16072**
+
+This change wires in the "fresh session" check for the Fast rule so it runs during development and acts as a gate before merging to main, giving us earlier feedback if a session isn't fresh rather than catching it late. It also updates the skills listing to explicitly enumerate every check, including this new one, so the full set of validations is visible and discoverable rather than implicit, making it easier to audit what's being enforced.
+
+### 2026-12-23 · f5c4e730863e · direct commit · @agentihooks hive
+
+**Add the changelog fragment of the hive start probe check**
+
+This change adds a changelog fragment documenting the new hive start probe check, ensuring the upcoming release notes accurately reflect this addition. It's a small, administrative update with no functional code impact, but it matters because it keeps the project's changelog accurate and traceable, helping users and maintainers understand what changed and when, without requiring any immediate action or testing on your part.
+
+### 2026-12-23 · 2d3a8f6273b0 · direct commit · @agentihooks hive
+
+**Register the fresh session check of the hive start probe fix**
+
+This update registers a fresh-session check as part of the hive start probe fix, ensuring that when the system verifies whether the hive has started correctly, it does so against an up-to-date session rather than a stale or cached one. This matters because relying on outdated session data could cause the probe to report incorrect readiness status, leading to false positives or negatives during startup checks and potentially masking real issues or causing unnecessary restarts.
+
+### 2026-12-23 · 4732fb8f9513 · direct commit · @agentihooks hive
+
+**Test that the hive start probe fix has a fresh session check that fails on the old behaviour**
+
+This update adds a regression test confirming the hive start probe fix correctly verifies session freshness and rejects stale sessions as the old code would have allowed. By explicitly asserting that outdated behaviour now fails, we guard against this bug silently reappearing in future changes, giving confidence that Hive startup checks remain reliable and that session validation logic continues to work as intended going forward.
+
+### 2026-12-23 · 8ff5a836b967 · direct commit · @Nestor Colt
+
+**Point the tiers rule at the branch model in words the package may use; refs #16072**
+
+This change updates the tiers rule so it references the branch model using the words format that the package actually expects, fixing a mismatch that could cause the rule to fail or behave unexpectedly. It's a small but important fix since incorrect references can silently break tier logic, and this ensures consistency between how the data is defined and how it's consumed downstream.
+
+### 2026-12-23 · b93ca66d053d · direct commit · @Nestor Colt
+
+**Point the engineer skill at the delivery tiers rule; refs #16072**
+
+This change updates a reference in the engineer skill configuration so that it now points to the delivery tiers rule instead of its previous target. It's a small, single-line fix, but it matters because it ensures the engineer skill applies the correct, up-to-date rule when making decisions, keeping behavior consistent with how delivery tiers are currently defined elsewhere in the system, as tracked in issue #16072.
+
+### 2026-12-23 · bc82b5178368 · direct commit · @Nestor Colt
+
+**Name the timing of the touched tests and what the integration tier holds; refs #16072**
+
+This change relabels several test suites to clarify when they run and what the integration tier actually covers, resolving ambiguity flagged in issue #16072. By renaming the touched tests to reflect their timing and clarifying the integration tier's scope, developers can more easily understand test execution order and coverage boundaries, reducing confusion when diagnosing failures or organizing new tests within the suite.
+
+### 2026-12-23 · 3cabf87ed4e1 · direct commit · @Nestor Colt
+
+**Fix the reader's findings on park steps, done rows and repeated rule text; refs #16072**
+
+This update addresses several review-flagged issues to improve accuracy and readability: park step logic has been corrected, completed rows are now handled properly, and duplicated rule text has been cleaned up so instructions aren't repeated unnecessarily. These are small but important fixes that tighten up the content's consistency and prevent confusion for anyone following the steps, ensuring the material reflects the intended behavior as caught during review (ref #16072).
+
+### 2026-12-23 · c92a765d1c8e · direct commit · @Nestor Colt
+
+**Drop the size floor from the planner text and say what runs before and after the push; refs #16072**
+
+This change updates the planner documentation to remove the outdated minimum size floor that no longer applies, and instead clarifies exactly what processes run immediately before and after the push step. This makes the planner text more accurate and easier to follow, reducing confusion for anyone relying on it to understand the sequencing of operations, and keeps the documentation aligned with how the system actually behaves today.
+
+### 2026-12-23 · b8a7870f2e76 · direct commit · @Nestor Colt
+
+**Name the changelog fragment after its branch; refs #16072**
+
+This change simply renames a changelog fragment file so its name matches the associated branch, as referenced in issue #16072. It doesn't alter any functionality or content—just improves consistency and traceability in the changelog tooling, making it easier to track which fragment corresponds to which branch when reviewing or generating release notes.
+
+### 2026-12-23 · 1de2ab28dcd3 · direct commit · @Nestor Colt
+
+**Say in the mutation page that no landing waits for a full Tests dispatch; refs #16072**
+
+This change updates the mutation page's wording to clarify that a landing does not wait for a complete Tests dispatch to finish before proceeding. It's a small text correction rather than a functional fix, but it matters because the previous phrasing was misleading about how landings and Tests dispatches actually interact, which could confuse anyone relying on the page to understand the process.
+
+### 2026-12-23 · 45191761df85 · direct commit · @agentihooks hive
+
+**Format the notice pins; refs #16072**
+
+This change cleans up the formatting of the notice pin display, adjusting spacing or layout so the pin content renders correctly and consistently. It's a small, targeted fix tied to ticket #16072, ensuring notices appear properly to users without introducing broader changes to the codebase. The update improves visual polish and prevents minor display issues that could confuse or distract users viewing pinned notices.
+
+### 2026-12-23 · 017ce6ab7885 · direct commit · @agentihooks hive
+
+**Pin the whole new session notice in the hook and init tests; refs #16072**
+
+I pinned the full "new session" notice text in the hook and init test assertions instead of matching a partial or loosely-shaped version. This makes the tests stricter, so if the wording or format of that notice changes unexpectedly, the tests will catch it immediately rather than passing silently. It's a small cleanup tied to issue #16072, improving test reliability without touching any runtime behavior.
+
+### 2026-12-23 · bbd4ffa20002 · direct commit · @agentihooks hive
+
+**Land expert work at once too and follow the new opening of the session notice; refs #16072**
+
+This change updates the expert work handling to land and process it immediately, in line with the new session-opening notification flow introduced for issue #16072, instead of deferring it. It ensures expert work and session setup stay in sync, preventing timing mismatches or missed notices when a new session opens, which could otherwise cause stale state or inconsistent behavior for users relying on prompt session updates.
+
+### 2026-12-23 · 089e1faf50fc · direct commit · @agentihooks hive
+
+**Send finished work to dev at once and keep the full suite for the release in every shipped text; refs #16072**
+
+This change reorganizes how finished work ships to the dev channel versus the release build. Dev now receives completed updates immediately rather than waiting, so testing and feedback can start sooner. Meanwhile, every text bundled with the actual release keeps the complete, unabridged suite rather than a trimmed subset, ensuring end users always get the full set of shipped content. The broad diff across 40 files reflects reclassifying and restructuring these text assets to enforce that separation consistently throughout the project.
+
+### 2026-12-23 · d822070c2e64 · direct commit · @agentihooks hive
+
+**Test that no shipped text holds finished work back from dev; refs #16072**
+
+This change adds a test to verify that none of the text already shipped to users is secretly blocking finished work from being merged into the development branch. It matters because it catches a specific class of mistake early—where completed features get stuck or hidden due to stale or mismatched shipped copy—preventing delays or confusion before release, and keeping the release pipeline trustworthy as referenced in issue #16072.
+
+### 2026-12-23 · 5231839ddb71 · direct commit · @agentihooks hive
+
+**Test that no shipped text holds finished work back from dev; refs #16072**
+
+This change adds a test to verify that no shipped user-facing text or translation files accidentally references finished work before it's actually available in the development branch, preventing premature disclosure of unreleased features. It matters because it catches a class of mistakes where copy or labels leak ahead of the code that supports them, keeping announcements and documentation in sync with what's actually deployed and avoiding user confusion or embarrassment from referencing things that don't yet exist.
+
+### 2026-12-23 · 01efa5de3fd4 · direct commit · @Nestor Colt
+
+**Fix systemd page paths and visible lazy hooks imports**
+
+This change corrects the file paths referenced on the systemd documentation page, which had been pointing to the wrong locations, and cleans up the lazy-loaded hooks so their imports no longer show up incorrectly in visible code listings. Fixing these issues prevents confusion for anyone following the docs to locate the right systemd files, and keeps the hooks' import statements properly hidden as intended rather than leaking into rendered output, improving the overall accuracy and polish of the documentation.
+
+### 2026-12-23 · 629b1198791a · direct commit · @agentihooks hive
+
+**Pin the lease mark of every first reading failure and of a pod gone unready later in the hive start probe**
+
+This change tightens the hive start probe so that it records a lease mark the moment a reading first fails, and again if a pod that was previously ready later drops to unready, rather than only tracking the final state. This gives more accurate timing data for diagnosing flaky startups, ensures failures aren't masked by later transient recoveries, and makes lease-based timeout decisions more reliable when pods flap during initialization.
+
+### 2026-12-23 · f911e510cda5 · direct commit · @agentihooks hive
+
+**Mark the hive lease 1 when the first start probe reading finds a pod not ready, so a passing retry frees it**
+
+This change updates the hive lease logic so that when a startup probe's first reading finds a pod not ready, the lease is marked as 1 rather than left unset. That way, if a later retry of the probe succeeds, the lease is correctly released instead of staying stuck. It fixes a subtle timing issue where transient not-ready states during startup could cause leases to linger longer than necessary, improving reliability of pod readiness tracking.
+
+### 2026-12-23 · 968ef4fe3022 · direct commit · @agentihooks hive
+
+**Test that a pod not ready at the first start probe reading leaves the hive lease for a passing retry**
+
+This change adds a test verifying that when a pod isn't ready during its first health probe check, the system correctly keeps its hive lease intact rather than releasing it prematurely, giving the pod a chance to pass on a subsequent retry. This matters because it guards against flaky startup timing causing unnecessary lease churn or pod eviction, ensuring the scheduler behaves predictably when pods are slow to initialize but eventually become healthy.
+
+### 2026-12-23 · 25c6419ed97e · direct commit · @agentihooks hive
+
+**Log an unreadable transcript line in the keep going boundary read**
+
+This change adds logging for lines in the transcript that can't be read while checking the keep-going boundary, instead of silently skipping or failing on them. It matters because unreadable lines could previously cause confusing or hidden failures in the boundary logic, making it hard to diagnose issues; now there's visibility when malformed or unexpected data is encountered, which should speed up troubleshooting and improve confidence in the correctness of the keep-going boundary check.
+
+### 2026-12-23 · 6c7f48b319b6 · direct commit · @agentihooks hive
+
+**Prove an unreadable transcript line is logged and hides no compaction; refs #16076**
+
+This change adds a test proving that when a transcript line can't be read or parsed, the system logs the failure clearly instead of silently skipping it or letting it mask ongoing compaction work. This matters because unreadable lines could previously go unnoticed, risking confusion about whether compaction actually ran; now there's verification that errors surface visibly and compaction behavior remains unaffected, closing a gap tracked in issue 16076.
+
+### 2026-12-23 · c35ba28cfe86 · direct commit · @agentihooks hive
+
+**Read legacy ledger summaries with a nullable creation time**
+
+This change updates the ledger summary reader to handle older summary records that don't include a creation timestamp, treating that field as nullable instead of required. Without this fix, loading legacy summaries would fail or error out since the parser expected a value that simply isn't present in older data. Now the system gracefully reads both old and new formats, ensuring backward compatibility so historical ledger data remains accessible without needing to migrate or discard older records.
+
+### 2026-12-23 · f537d9f43216 · direct commit · @Nestor Colt
+
+**Keep page guidance within profile budgets and isolated init output quiet**
+
+This update trims the guidance system so suggested next steps respect each profile's page allowance instead of overshooting it, preventing users from being nudged toward actions that exceed their plan limits. It also silences noisy output generated during isolated initialization, so setup logs stay clean and relevant. Together these fixes reduce confusing or misleading messages, making the experience more predictable and professional without changing core functionality, while keeping the codebase smaller and easier to maintain going forward.
+
+### 2026-12-23 · df5b1f2c371a · direct commit · @agentihooks hive
+
+**Type the one read of the waiting root tasks and its fresh session check**
+
+This change adds explicit typing to the code that reads waiting root tasks and verifies whether their session is still fresh, making the data flowing through that check clearer and safer to work with. By tightening the types involved, we reduce the risk of subtle bugs where stale or mismatched data could slip through unnoticed, and we make it easier for future changes to reason about what shape the task and session data actually have, without altering the existing behavior.
+
+### 2026-12-23 · 81980b07178a · direct commit · @agentihooks hive
+
+**Leave the feature hold to the ledger's claim gate, so the hub admits work of an ordered phase**
+
+This change removes a redundant feature hold check that was previously duplicated in the hub, leaving that responsibility solely to the ledger's claim gate. By trusting the ledger to decide when work is eligible, the hub now simply admits work once it reaches its ordered phase, rather than re-verifying hold conditions itself. This simplifies the control flow, avoids conflicting or duplicate checks between components, and ensures a single, authoritative source of truth governs when phased work can proceed, reducing the risk of subtle timing bugs or inconsistent gating logic across the system.
+
+### 2026-12-23 · ec09b6b86c1e · direct commit · @agentihooks hive
+
+**Show that the hub refuses a feature whose phase the operator ordered**
+
+This change adds a test confirming the hub correctly rejects a feature when the operator-specified rollout phase doesn't match what's expected, preventing features from being enabled out of sequence. It matters because it guards against misconfigured or premature feature activations, ensuring phase-gated rollouts stay enforced and catching any future regression that might let a feature slip through before its proper phase.
+
+### 2026-12-23 · f6c8633b7bd3 · direct commit · @agentihooks hive
+
+**Answer the reader: name the check as its feature, say what the ids target answers**
+
+This change renames a validation check to match the feature it actually tests, and updates the related identifiers so they clearly describe what answers they target rather than using vague or generic labels. It touches five files with small, focused edits, making the codebase easier to read and maintain: anyone scanning check names or IDs can immediately tell what behavior is being verified, which reduces confusion during debugging and speeds up future contributions or audits of the test suite.
+
+### 2026-12-23 · 232b4f00b2c1 · direct commit · @agentihooks hive
+
+**Judge every waiting root task in one claim gate read, so workstation claims are answered in time**
+
+This change updates the claim gate logic so that every root task currently waiting is evaluated together in a single read, rather than being checked one at a time or in a way that could lag behind. This matters because workstations requesting claims need prompt, consistent answers; batching the evaluation prevents delays or stale decisions that could occur if tasks were judged piecemeal, ensuring claims are granted or denied correctly and on time even as the number of waiting tasks grows.
+
+### 2026-12-23 · d4bee5200e96 · direct commit · @agentihooks hive
+
+**Show that a held root task still asks GitHub for release tags**
+
+This change adds a test confirming that even when a root task is marked as "held," the system still queries GitHub for its release tags rather than skipping that check entirely. This matters because held tasks shouldn't silently stop monitoring for new releases—ensuring the tag lookup still runs guarantees we don't miss updates or accidentally suppress notifications just because a task's execution is paused, keeping version tracking reliable regardless of hold status.
+
+### 2026-12-23 · bf489181ca5b · direct commit · @agentihooks hive
+
+**Name the slow root slot count: one claim gate read for every waiting root task**
+
+This change adds a configuration value that explicitly names how many root-level task slots are allowed to sit waiting on a single claim gate check, rather than relying on an implicit or hardcoded count. It matters because it makes the throttling behavior for root tasks transparent and tunable, so we can reason about and adjust how much concurrent waiting is permitted without digging through code, reducing the risk of contention or starvation under heavy load.
+
+### 2026-12-23 · acd43844e7c3 · direct commit · @agentihooks hive
+
+**Name the gate group as its own lane admission**
+
+This update renames the gate group so it's clearly identified as its own lane admission rather than being lumped in with other groupings. It's a small change—only six lines added across two files—but it improves clarity when reviewing or configuring lane access, making it easier to tell at a glance which group controls entry into that specific lane without confusing it with unrelated settings.
+
+### 2026-12-23 · 6f88cc2e6494 · direct commit · @agentihooks hive
+
+**Type the lane grader's push check**
+
+This change adds a type annotation to the lane grader's push check function, improving code clarity and enabling better static analysis without altering any runtime behavior. By explicitly typing this check, the codebase becomes more self-documenting and easier to maintain, while also helping catch potential type-related bugs earlier during development. It's a minimal, low-risk update focused purely on code quality rather than functionality, making future changes to this area safer and easier to review.
+
+### 2026-12-23 · 22b7672edd4f · direct commit · @agentihooks hive
+
+**Bind a direct landing to its task and the gate block to the dropped push**
+
+This change makes landing records properly track which task they belong to, and ensures the gate check for a dropped push is tied to the push that was actually dropped rather than a loosely associated one. In practice this prevents mix-ups where a landing or gate status could be attributed to the wrong task or push, which matters for keeping status reporting and automation decisions accurate as pushes move through the pipeline.
+
+### 2026-12-23 · f24f659e2542 · direct commit · @agentihooks hive
+
+**Let pushes to dev go at once and close direct landings on their commit**
+
+This change streamlines how pushes to the dev branch are processed: instead of queuing or batching them, each push now goes through immediately, and any direct landing tied to that commit is automatically closed out. This removes unnecessary delays and bookkeeping, simplifies the overall flow, and cuts down significant code complexity (the diff removes far more than it adds), making the merge process faster and less error-prone for everyday development work.
+
+### 2026-12-23 · 718c1a658e29 · direct commit · @agentihooks hive
+
+**Let the lane grader accept Tests as a gate run on dev without its push trigger**
+
+This update allows the lane grader to recognize the Tests workflow as a valid gate even when it runs on the dev branch outside its usual push trigger, such as via manual dispatch or a different event. Previously the grader likely only matched runs tied to the push trigger, causing legitimate dev runs to be ignored or flagged as missing. By relaxing this requirement, the grading logic more accurately reflects actual CI coverage on dev, reducing false negatives and ensuring the gate check stays reliable as workflow invocation methods vary.
+
+### 2026-12-23 · bc838f1b279d · direct commit · @Nestor Colt
+
+**Fetch findings again, but render and notice none of it**
+
+This change fixes a bug where findings were being fetched from the backend but silently discarded instead of being displayed to the user. Now the fetched findings are properly rendered and surfaced in the interface, ensuring that the work already being done to retrieve this data actually results in visible, useful output rather than being wasted. This closes a gap where users had no indication that findings existed at all.
+
+### 2026-12-23 · 2dd0f3454373 · direct commit · @Nestor Colt
+
+**Stop the attention dot lighting for a finding nobody can see any more**
+
+This change removes the logic that lit up the attention-drawing indicator dot for a finding that's no longer visible in the interface, since leaving it active was confusing operators who would see a notification pointing to something they couldn't locate or act on. By cleaning up the now-unnecessary code across four files, the UI stays consistent and only flags findings that are actually present and actionable, reducing wasted time chasing a nonexistent alert.
+
+### 2026-12-23 · fd25fc17d892 · direct commit · @Nestor Colt
+
+**Remove the swarm tab findings bar entirely**
+
+This change removes the findings bar from the swarm tab, stripping out the related components, state, and wiring across 13 files to cut 173 lines down to 41. It simplifies the swarm interface by eliminating a feature that was likely redundant, confusing, or no longer providing enough value to justify its maintenance cost. The result is a leaner, easier-to-maintain codebase with less UI clutter in the swarm view, reducing the surface area for bugs and making future changes to this tab simpler to implement and test.
+
+### 2026-12-23 · 94f00ca4cde0 · direct commit · @Nestor Colt
+
+**Tighten the legacy quota row types and guard the refresh merge against an empty probe**
+
+This update strengthens the reliability of the legacy quota handling by applying stricter typing to the legacy quota row data, reducing the risk of type-related errors slipping through unnoticed. It also adds a safeguard in the refresh merge logic to handle cases where the probe returns no data, preventing potential crashes or incorrect merges when the system encounters an empty result. Together, these changes improve the stability and correctness of quota refresh operations, especially in edge cases that previously could cause silent failures or unexpected behavior.
+
+### 2026-12-23 · a8c83654efe9 · direct commit · @Nestor Colt
+
+**Add the Fixed heading the changelog fragment grader requires**
+
+I've added the required "Fixed" heading to the changelog fragment so it passes the automated grader check. This is a small formatting fix that ensures our changelog entries are properly categorized and recognized by the validation tooling, preventing the build or review process from flagging the fragment as malformed or incomplete, keeping our release notes consistent and correctly structured going forward.
+
+### 2026-12-23 · a3e5ef7a072d · direct commit · @Nestor Colt
+
+**Source the ledger quota panel from the live capacity decision, not the workstation cache**
+
+The ledger quota panel now pulls its numbers directly from the live capacity decision at the moment it's rendered, instead of relying on the cached values stored on the workstation. This matters because the cached figures could drift out of sync with actual usage, leading operators to see stale or misleading quota information. By reading straight from the current decision, the panel always reflects real-time capacity status, reducing confusion and avoiding decisions made on outdated data.
+
+### 2026-12-23 · dff36340fdc0 · direct commit · @Nestor Colt
+
+**Run the package wide guard test on the shipped file and type the verdict**
+
+This change updates the package-wide guard test so it runs directly against the actual shipped file instead of a stand-in, and ensures the resulting verdict is properly typed rather than left loosely defined. This matters because it closes a gap where the test could pass without truly validating what gets distributed, giving us more confidence that the guard check reflects real-world behavior and produces a result we can reliably consume elsewhere in the codebase.
+
+### 2026-12-23 · 94270ad01714 · direct commit · @Nestor Colt
+
+**Count only a real message to a seat as somebody put on a held task, and start the reviewer in the quick folder**
+
+This change makes sure a held task is only considered "claimed" when an actual message has been sent to a seat, rather than just assigning one, preventing tasks from looking occupied before anyone has truly engaged with them. It also updates the reviewer so it now starts directly in the quick folder, saving a navigation step and letting reviewers get to pending items faster. Together these fixes tighten up task-state accuracy and streamline the review workflow, reducing confusion about which tasks are genuinely active and speeding up day-to-day review work.
+
+### 2026-12-23 · 3a78c4bb447a · direct commit · @Nestor Colt
+
+**Type the reviewer's verdict and show what the guard says when its test fails**
+
+This update adds explicit typing to the reviewer's verdict output, making it clearer and more reliable when evaluating results. It also improves error visibility by displaying the guard's actual message when its test condition fails, rather than a generic or silent failure. This matters because it helps diagnose problems faster during review and testing, giving clear insight into why a check didn't pass instead of leaving the cause hidden, which reduces debugging time and prevents misinterpretation of failures.
+
+### 2026-12-23 · 6f582a34f4f5 · #16058 · @Nestor Colt
+
+**Check a quick swarm master's tasks every 30 minutes and hold its typed time limits**
+
+This update adds automated monitoring for quick swarm master tasks, checking their status every 30 minutes to catch issues early, and introduces proper typed time limit handling so each task's duration constraints are correctly enforced rather than relying on loose or implicit values. Together these changes reduce the risk of swarm masters silently stalling or overrunning their allotted time, making the system more reliable and easier to debug when something goes wrong, while keeping the time limit logic consistent and type-safe across the codebase.
+
+### 2026-12-23 · 82ab016637c3 · direct commit · @Nestor Colt
+
+**Carry the order limit guard in every session, for quick swarm masters of any profile**
+
+This change adds a safeguard that enforces the order limit check consistently across every session type, including quick swarm masters regardless of their profile settings. Previously this guard could be bypassed or skipped depending on session configuration, creating a risk of exceeding intended order limits. By carrying this check into all sessions, we ensure uniform enforcement, reduce the chance of runaway or unbounded order placement, and make behavior more predictable and safer across different usage scenarios.
+
+### 2026-12-23 · 39c19d7635e9 · direct commit · @agentihooks hive
+
+**Use concrete inbox fixtures outside the reader contract**
+
+This change updates the test suite to use concrete inbox fixtures instead of relying on the generic reader contract when testing outside that contract's scope. By pointing tests directly at real inbox implementations, we avoid false assumptions baked into the shared contract tests and ensure the behavior being verified actually reflects how inboxes work in practice. This reduces the risk of misleading test passes and makes the test suite more accurate and maintainable going forward.
+
+### 2026-12-23 · efaa835848d0 · direct commit · @agentihooks hive
+
+**Bind a lazy hook adapter with explicit runtime contracts**
+
+This change introduces a lazy hook adapter with clearly defined runtime contracts, so the integration only initializes when actually needed rather than eagerly at startup. It wires up explicit typing and binding across five files, reducing the risk of mismatched assumptions between modules and making failures easier to trace. Overall, this improves startup efficiency and makes the hook's behavior more predictable and maintainable going forward, without changing its external functionality.
+
+### 2026-12-23 · 6ae7034f7516 · direct commit · @agentihooks hive
+
+**Keep hook composition delivery fragment with its branch**
+
+This change fixes a subtle ordering issue where the hook composition delivery fragment could become separated from the branch it belongs to during processing, which risked delivering hooks against the wrong branch context or dropping the association entirely. By keeping the fragment attached to its originating branch, we ensure hook deliveries stay correctly scoped and consistent, preventing potential misfires or missed notifications in downstream consumers that rely on this pairing.
+
+### 2026-12-23 · 7cb60a4620cd · direct commit · @agentihooks hive
+
+**Preserve composed hook reader contracts and held refusal**
+
+This change ensures that when multiple hooks are combined together, each hook's reader permissions and any pending refusal states are correctly carried through rather than lost or overwritten in the process. Previously, composing hooks risked silently dropping these contracts, which could let code read data it shouldn't or bypass a refusal that should have blocked execution. Fixing this matters because it keeps the safety guarantees consistent no matter how hooks are chained together, preventing subtle permission leaks or unexpected behavior when building more complex hook combinations.
+
+### 2026-12-23 · ea052fbdc24f · direct commit · @agentihooks hive
+
+**Keep staged hook delivery within size and fragment gates**
+
+This change tightens how staged webhook deliveries are validated before being sent out, ensuring payloads stay within the agreed size and fragment limits instead of letting oversized or improperly chunked data slip through. It matters because unchecked deliveries could overwhelm receivers, cause partial or corrupted data transfers, or violate downstream contract expectations, so enforcing these gates keeps hook delivery predictable and safe without adding unnecessary code complexity.
+
+### 2026-12-23 · 0bf8a877408b · direct commit · @agentihooks hive
+
+**Stage composed hook record clients for review**
+
+This update introduces staging for composed hook record clients so that new or modified client configurations are collected and held for review before they take effect, rather than being applied immediately. It adds the underlying logic and supporting changes across 31 files to properly integrate this staging step into the existing workflow. This matters because it reduces the risk of unintended or faulty client changes reaching production, giving you a clear checkpoint to verify configurations before they're committed, which improves reliability and reduces the chance of disruptive errors in hook record processing.
+
+### 2026-12-23 · 620a9514c9e2 · direct commit · @Nestor Colt
+
+**Retain new page versions when imported assets change**
+
+This change ensures that when assets referenced or imported by a page are modified, the system now preserves and creates new versions of the page instead of overwriting or discarding history. Previously, updates to imported assets could cause page version data to be lost or inconsistently tracked, risking confusion about what content was live at a given time. By retaining new versions on asset changes, we get a more reliable audit trail and safer rollback capability, which matters for content integrity and debugging issues tied to asset updates.
+
+### 2026-12-23 · 048ce671113f · direct commit · @Nestor Colt
+
+**Document permanent page service dependencies and recovery**
+
+This change adds documentation clarifying how the permanent page service depends on other components and what steps are needed to recover it if something goes wrong. It matters because without clear notes on these dependencies and recovery steps, diagnosing and fixing outages in production takes longer and relies on tribal knowledge; now anyone on the team can follow a documented path to restore the service quickly and understand what it relies on to function correctly.
+
+### 2026-12-23 · 1a00daceb0a9 · direct commit · @Nestor Colt
+
+**Verify the fixed port belongs to the retained page service**
+
+This change adds a safeguard that checks a fixed port is actually associated with the page service that was retained before proceeding, rather than assuming it's valid. It matters because without this verification, a stale or mismatched port could be used, leading to connections being routed incorrectly or failures that are hard to diagnose. Catching this early prevents subtle bugs and makes the system more robust when page services are swapped or retained across operations.
+
+### 2026-12-23 · 8cfa2b0794f7 · direct commit · @Nestor Colt
+
+**Type validated HTML specifications at the JSON boundary**
+
+This change adds type validation to the HTML specifications where they cross the JSON boundary, ensuring that data coming in or out as JSON is properly checked against expected types rather than trusted blindly. It matters because malformed or unexpected JSON data could previously slip through unnoticed, risking subtle bugs or runtime errors downstream; now such issues are caught early at the point of deserialization, making the system more robust and easier to debug.
+
+### 2026-12-23 · 6b00b76a7aa6 · direct commit · @Nestor Colt
+
+**Keep HTML pages at permanent repository and seat addresses**
+
+This update ensures that HTML pages remain accessible through stable, permanent URLs tied to each repository and seat, rather than links that could shift or break over time. By anchoring these pages to fixed addresses, users and integrations can reliably bookmark, share, or reference content without worrying about broken links after future changes. This improves long-term usability and trust in the system, especially for anyone embedding or linking to these pages externally, and reduces maintenance overhead caused by stale or inconsistent URLs.
+
+### 2026-12-23 · 34bf976d7cd2 · direct commit · @Nestor Colt
+
+**Pin HTML renderer compatibility and permanent page regressions**
+
+This update pins the HTML renderer to a known-compatible version and fixes regressions that had crept into permanent pages, restoring their intended layout and behavior. The large diff across four files reflects broader cleanup needed to realign rendering logic with the pinned version. This matters because unpinned dependencies had silently introduced visual and functional breakage on pages meant to stay stable, and locking the version prevents future updates from reintroducing similar issues until compatibility is explicitly verified.
+
+### 2026-12-23 · 80d5f39bd5d1 · direct commit · @Nestor Colt
+
+**Pin HTML renderer compatibility and permanent page regressions**
+
+This update pins the HTML renderer version to prevent compatibility issues and guard against regressions on permanent pages that had previously caused rendering problems. By locking in a known-good version, we avoid unexpected breakage from upstream changes that could silently alter how pages display. It's a small, low-risk change touching just two files, but it protects page stability going forward and reduces the chance of future support headaches tied to renderer updates slipping in unnoticed.
+
+### 2026-12-23 · 794da2102387 · direct commit · @Nestor Colt
+
+**Pin HTML renderer compatibility and permanent page regressions**
+
+This update pins the HTML renderer to a known compatible version and adds a permanent set of regression test pages covering core rendering scenarios. By locking the dependency version, we avoid unexpected breakage from upstream changes, and the new test pages give us a lasting baseline to catch future rendering regressions automatically. Together, these changes make the rendering pipeline more stable and easier to verify going forward, reducing the risk of silent visual or layout bugs slipping into production unnoticed after future dependency or code updates.
+
 ## v2.17.1573 · 2026-12-23
 
 ### 2026-12-23 · 762667eb350c · direct commit · @Nestor Colt
