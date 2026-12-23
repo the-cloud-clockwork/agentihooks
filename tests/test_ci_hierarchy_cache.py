@@ -7,11 +7,12 @@ import yaml
 
 from scripts import ci_input_key
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hierarchy-cost-cached-pass")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.feature("hierarchy-cost-cached-pass")
 def test_a_cached_cost_pass_skips_both_matrices_but_keeps_a_successful_grade() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]
     lookup = jobs["input-key"]
@@ -56,6 +57,7 @@ def _commit(root: Path, path: str, content: str) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
+@pytest.mark.feature("hierarchy-cost-cached-pass")
 @pytest.mark.parametrize(
     "changed",
     [

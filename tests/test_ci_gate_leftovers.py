@@ -3,11 +3,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("gate-removes-unreachable-push-reuse")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.feature("gate-removes-unreachable-push-reuse")
 def test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     assert set(workflow.get("on", workflow.get(True))) == {"pull_request", "merge_group", "workflow_dispatch"}
