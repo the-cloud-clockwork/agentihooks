@@ -583,6 +583,24 @@ def test_a_refused_command_prints_no_success_row_or_summary(
 
 
 @pytest.mark.feature("lab-static-plant-proofs")
+def test_a_refused_push_prints_the_reason_github_gave(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(repository)
+    lab = Lab(repository)
+
+    def refused(root: Path, pair: plant_proofs.Pair, head: str, remote: str) -> None:
+        raise subprocess.CalledProcessError(1, ["gh", "api"], stderr="gh: Resource not accessible (HTTP 403)\n")
+
+    ports = plant_grade.Ports(lab.fetch, lab.sleep, lab.clock, refused)
+    assert plant_grade.main(["--plant", "lint", "--base", "HEAD", "--repository", REPOSITORY], {}, ports) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err.endswith("exit status 1. gh: Resource not accessible (HTTP 403)\n")
+    assert lab.pages == []
+
+
+@pytest.mark.feature("lab-static-plant-proofs")
 def test_a_command_for_another_host_is_refused_before_pushing(
     repository: Path,
     monkeypatch: pytest.MonkeyPatch,

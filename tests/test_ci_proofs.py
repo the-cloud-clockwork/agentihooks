@@ -94,6 +94,7 @@ def test_the_lab_plants_proof_writes_only_through_its_minted_token_and_holds_no_
         "owner": "${{ github.repository_owner }}",
         "repositories": "${{ github.event.repository.name }}",
         "permission-contents": "write",
+        "permission-workflows": "write",
         "permission-checks": "read",
     }
     text = yaml.safe_dump(job)

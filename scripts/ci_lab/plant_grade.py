@@ -155,5 +155,6 @@ def main(argv: Sequence[str], environ: Mapping[str, str], ports: Ports | None = 
         print(json.dumps(row))
         return 0
     except (ValueError, OSError, subprocess.SubprocessError) as error:
-        print(str(error), file=sys.stderr)
+        refusal = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+        print(f"{error} {refusal or ''}".strip(), file=sys.stderr)
         return 1
