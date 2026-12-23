@@ -116,7 +116,8 @@ stays held from claims until it turns planned or skipped:
    Mark every fix as a fix: an unmarked fix skips the new session proof,
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-   add`. The check is a registered fresh session check: `delivery-week-median`,
+   add`. The check is a registered fresh session check: `branch-lanes-checkout-imports`,
+   `delivery-week-median`,
    `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
    `hive-rollout-start-probe`, `hold-expiry-verdict` or
    `root-slot-count-one-gate-read`. A feature takes

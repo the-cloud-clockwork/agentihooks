@@ -71,6 +71,25 @@ def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_f
     assert check() is False
 
 
+@pytest.mark.feature("branch-lanes-checkout-imports")
+def test_the_branch_lanes_check_fails_once_a_module_the_grader_imports_leaves_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import ci_checkout_imports
+
+    source = fresh_proof.SOURCE
+    check = fresh_proof.CHECKS["branch-lanes-checkout-imports"]
+    for path in {ci_checkout_imports.WORKFLOW, *ci_checkout_imports.imported(source)}:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text((source / path).read_text())
+    monkeypatch.setattr(fresh_proof, "SOURCE", tmp_path)
+    assert check() is True
+
+    workflow = tmp_path / ci_checkout_imports.WORKFLOW
+    workflow.write_text(workflow.read_text().replace("/scripts/ci_runner_trust.py\n", "\n"))
+    assert check() is False
+
+
 @pytest.mark.feature("fast-to-dev-gate-at-main")
 @pytest.mark.parametrize("text", ["manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"])
 def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp_path: Path, text: str) -> None:
