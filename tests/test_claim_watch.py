@@ -247,31 +247,21 @@ def test_no_redis_keeps_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     assert claim_watch.check(ENV, None, 1000.0, Spawn()) is None
 
 
-def test_the_client_reads_the_swarm_redis_with_a_fifty_millisecond_bound_and_no_ping(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import redis
+def test_the_claim_is_read_through_the_hook_client_of_the_swarm_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, str]] = []
+    swarm = Pushed(OTHER)
 
-    built = []
+    def client(environ: dict[str, str]) -> Pushed:
+        seen.append(environ)
+        return swarm
 
-    def from_url(url: str, **options: object) -> str:
-        built.append((url, options))
-        return "client"
+    monkeypatch.setattr("scripts.swarm.hook_redis.client", client)
 
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
-
-    assert claim_watch.READ_S <= 0.05
-    assert claim_watch._client({**ENV, "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.test:6379/0"}) == "client"
-    assert built == [
-        (
-            "redis://swarm.test:6379/0",
-            {
-                "decode_responses": True,
-                "socket_connect_timeout": claim_watch.READ_S,
-                "socket_timeout": claim_watch.READ_S,
-            },
-        )
-    ]
+    stop = claim_watch.STOP.format(task="t1", slug="sw", owner=OTHER)
+    assert claim_watch.check(ENV, None, 1000.0, Spawn()) == stop
+    assert seen == [ENV]
+    assert seen[0] is not ENV
+    assert swarm.reads == [KEY]
 
 
 @pytest.mark.feature("swarm-reopened-claim-loss")

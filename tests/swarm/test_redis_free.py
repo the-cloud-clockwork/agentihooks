@@ -1,6 +1,8 @@
 import ast
 import importlib
 import inspect
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -17,12 +19,21 @@ MOVED = (
     "scripts.swarm_v2.runtime.operations",
     "scripts.swarm.name_state",
     "scripts.swarm.naming",
+    "scripts.inbox.store",
 )
+ROOT = Path(__file__).resolve().parents[2]
+HOOKS_ON_REDIS = {
+    "hooks/_redis.py": "the shared client of the hook caches at REDIS_URL",
+    "hooks/observability/event_relay.py": "a script that runs alone, with its own read positions at REDIS_URL",
+}
 
 
 def _imported(module):
-    tree = ast.parse(inspect.getsource(importlib.import_module(module)))
-    for node in ast.walk(tree):
+    yield from _names(inspect.getsource(importlib.import_module(module)))
+
+
+def _names(source: str) -> Iterator[str]:
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
@@ -32,6 +43,16 @@ def _imported(module):
 @pytest.mark.parametrize("module", MOVED)
 def test_a_module_on_the_storage_protocol_imports_no_redis_client(module):
     assert [name for name in _imported(module) if name.split(".")[0] == "redis"] == []
+
+
+@pytest.mark.feature("hook-state-without-redis")
+def test_only_the_named_hook_files_import_the_redis_client() -> None:
+    found = {
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "hooks").rglob("*.py")
+        if any(name.split(".")[0] == "redis" for name in _names(path.read_text(encoding="utf-8")))
+    }
+    assert found == {*HOOKS_ON_REDIS}
 
 
 def _client_names(module):

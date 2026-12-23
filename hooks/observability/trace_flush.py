@@ -293,10 +293,8 @@ def _lock(session_id: str, wait: float, clock: Callable[[], float], sleep: Calla
 
 
 def scheduled_wait(delay: float, session_id: str = "unknown") -> None:
-    from redis.exceptions import ConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
-
     from scripts.events.bus import StateConflict
+    from scripts.swarm.store_faults import StoreGone, StoreSilent
 
     def expired(_signum, _frame):
         raise TimeoutError("scheduler lifecycle deadline exceeded")
@@ -312,7 +310,7 @@ def scheduled_wait(delay: float, session_id: str = "unknown") -> None:
             signal.signal(signal.SIGALRM, previous)
             if remaining:
                 signal.setitimer(signal.ITIMER_REAL, max(0.001, remaining - (time.monotonic() - started)), interval)
-    except (ConnectionError, RedisTimeoutError, StateConflict, TimeoutError) as error:
+    except (StoreGone, StoreSilent, StateConflict, TimeoutError) as error:
         print(f"trace_flush {session_id}: scheduler fallback: {type(error).__name__}: {error}", file=sys.stderr)
         time.sleep(delay)
 

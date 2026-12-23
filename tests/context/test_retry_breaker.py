@@ -10,17 +10,9 @@ import hooks.context.retry_breaker as _breaker_mod
 
 @pytest.fixture(autouse=True)
 def no_redis():
-    """Disable Redis for all tests — use memory fallback."""
+    """Disable Redis for all tests — use the file fallback."""
     with patch.object(_breaker_mod, "get_redis", return_value=None):
         yield
-
-
-@pytest.fixture(autouse=True)
-def clear_memory():
-    """Reset in-memory state between tests."""
-    _breaker_mod._memory_state.clear()
-    yield
-    _breaker_mod._memory_state.clear()
 
 
 class TestComputeOperationKey:

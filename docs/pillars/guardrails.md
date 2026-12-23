@@ -172,7 +172,7 @@ Error text is also normalized (hex, timestamps, paths, numbers stripped) before 
 | `RETRY_BREAKER_HARD_MAX` | `10` | Consecutive failures before hard block |
 | `RETRY_BREAKER_TTL` | `3600` | Redis key TTL in seconds (1 hour) |
 
-State is persisted in Redis per session and falls back to in-memory when Redis is unavailable.
+State is kept per session in Redis and in a file under `hook-state` in the agentihooks home, so it holds across hook processes on a host with no Redis.
 
 ---
 
