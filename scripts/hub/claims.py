@@ -56,9 +56,6 @@ class Claims:
         task: str = data["task"]
         name: str = data["name"]
         spawn_counts.record(self.store, event.swarm, data.get("harness"), name, data.get("launched_at") or event.time)
-        legacy = self.store.redis.hget(self.store.key(event.swarm, "launches"), name)
-        if legacy and json.loads(legacy)["state"] == "started":
-            return
         if data.get("pane_id"):
             self.store.execution_registry.set_launch(
                 event.swarm,

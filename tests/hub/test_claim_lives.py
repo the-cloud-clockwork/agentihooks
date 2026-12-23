@@ -1,5 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -163,14 +164,16 @@ def test_a_projection_that_raises_after_the_write_is_projected_again_on_redelive
     assert (agent.state, agent.pane_id, rig.store.claims(SLUG, "t1")) == ("working", "w1:p3", 1)
 
 
-@pytest.mark.parametrize("state, lives", [("started", 1), ("failed", 1)])
-def test_a_start_the_legacy_tick_already_counted_spends_no_second_life(rig, state, lives):
+@pytest.mark.feature("swarm-events-only-launch")
+@pytest.mark.parametrize("state", ["started", "failed"])
+def test_a_leftover_launch_row_never_keeps_a_started_agent_from_working(rig: Any, state: str) -> None:
     admitted = rig.admitter.admit(SLUG, ask())
     store_seed.record_launch(rig.store, SLUG, AgentRecord(admitted["name"], "eng", "t1"), state)
 
     claims.Claims(rig.store).handle(started(admitted))
 
-    assert rig.store.claims(SLUG, "t1") == lives
+    [agent] = rig.store.agents(SLUG)
+    assert (agent.state, agent.pane_id) == ("working", "w1:p3")
 
 
 def test_reset_clears_the_pending_life(rig):

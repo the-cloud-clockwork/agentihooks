@@ -54,6 +54,7 @@ MOVED = {
     ("helm-kind.yml", "kind"): QUEUED,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
+    ("hierarchy-cpu.yml", "input-key"): LIGHT,
     ("hierarchy-cpu.yml", "load"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
     ("ledger-load.yml", "compare"): QUEUED,

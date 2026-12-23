@@ -2,10 +2,11 @@
   "id": "protected-execution-native-recipes",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2950",
-  "behaviour": "Protected native setup recipes preserve the installed command contract and explicit checkout provenance.",
+  "behaviour": "Protected native setup recipes preserve explicit checkout provenance. Every runner validator refuses the first command only contract, and accepts a superseded rendering only while its digest is named as the previous one.",
   "seam": "Finite protected recipe definitions to native workflow contracts and runner validation.",
   "tests": [
-    "tests/test_ci_execution_recipes.py::test_installed_command_contract_remains_accepted",
+    "tests/test_ci_execution_recipes.py::test_the_command_only_contract_is_refused_by_all_runner_validators",
+    "tests/test_ci_execution_recipes.py::test_a_superseded_rendering_is_accepted_only_while_its_digest_is_named",
     "tests/test_ci_execution_recipes.py::test_candidate_renders_ordered_native_setup_actions",
     "tests/test_ci_execution_recipes.py::test_recipe_preserves_explicit_checkout_sources_and_action_inputs",
     "tests/test_ci_execution_recipes.py::test_second_checkout_cannot_replace_the_execution_or_policy_root",

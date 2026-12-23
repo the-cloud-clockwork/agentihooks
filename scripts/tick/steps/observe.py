@@ -202,11 +202,7 @@ def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, An
     agents = [a for a in agents if a.name in legacy_names or a.name in facts]
     holders = held_elsewhere.holders(store)
     for agent in agents:
-        if (
-            agent.state == "awaiting-decision"
-            or (agent.lane == MASTER and agent.state == "starting")
-            or tick._acknowledging(slug, store, agent)
-        ):
+        if agent.state == "awaiting-decision" or (agent.lane == MASTER and agent.state == "starting"):
             continue
         task = rows.get(agent.task, {})
         if tick._ended(agent, rows):
@@ -370,13 +366,6 @@ def _retire_launch(slug: str, store: Any, runtime: Any, agent: Any, now_ms: int)
     if exited:
         failed_panes.hold(store, slug, agent, now_ms, tick.EXITED_BEFORE_LIFE)
     return True
-
-
-def _acknowledging(slug: str, store: Any, agent: Any) -> bool:
-    if agent.lane == MASTER:
-        return False
-    raw = store.redis.hget(store.key(slug, "launches"), agent.name)
-    return bool(raw) and json.loads(raw).get("state") in (tick.ACKNOWLEDGING, "launching")
 
 
 STEPS = (

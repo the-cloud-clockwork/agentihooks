@@ -1307,7 +1307,7 @@ def test_a_check_that_cannot_run_says_so_and_lets_the_push_through(
     released: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _commit(released, {"scripts/alpha.py": "def broken(:\n"}, "broken")
-    monkeypatch.setattr(gate_lint, "_ruff_version", lambda: "")
+    monkeypatch.setattr(gate_lint, "version", {"ruff": "0.0.1"}.__getitem__)
 
     assert _gate_lint(released, tmp_path / "grade") == 0
 
@@ -1315,7 +1315,7 @@ def test_a_check_that_cannot_run_says_so_and_lets_the_push_through(
     assert "design rules could not run, so only the gate holds them: invalid syntax" in out
     assert (
         f"swallowed exceptions could not run, so only the gate holds them: it needs ruff {gate_lint.RUFF_VERSION}, "
-        "found none\n" in out
+        "found 0.0.1\n" in out
     )
 
 
@@ -1340,18 +1340,65 @@ def test_a_missing_exception_allowlist_lets_the_push_through(
 
 @pytest.mark.feature("prepush-gate-lint")
 def test_the_gate_lint_is_left_out_with_a_notice_without_a_readable_release(
-    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    released: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _commit(released, {"scripts/alpha.py": HINTLESS}, "hintless")
     notice = "ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.\n"
 
     _release(released, "0" * 40)
     assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "unknown"))
-    assert notice in capsys.readouterr().out
+    assert capfd.readouterr() == (notice, "")
 
     _git(released, "update-ref", "-d", "refs/remotes/origin/main")
     assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "absent"))
-    assert notice in capsys.readouterr().out
+    assert capfd.readouterr() == (notice, "")
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_release_named_in_the_first_line_of_mains_message_is_read(released: Path) -> None:
+    head = _git(released, "rev-parse", "HEAD")
+    main = _git(released, "commit-tree", "HEAD^{tree}", "-m", f"Graded dev revision: {head}")
+    _git(released, "update-ref", "refs/remotes/origin/main", main)
+
+    assert ci_prepush._release(released) == head
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_file_is_compared_with_its_text_in_the_release(released: Path, tmp_path: Path) -> None:
+    _commit(released, {"scripts/beta.py": HINTLESS}, "hintless before the release")
+    _release(released, _git(released, "rev-parse", "HEAD"))
+    _git(released, "branch", "-f", "base")
+    _git(released, "mv", "scripts/alpha.py", "scripts/moved.py")
+    _commit(released, {"scripts/beta.py": f"{HINTLESS}\n\nB = 2\n"}, "beside the old function")
+    grade = tmp_path / "grade"
+
+    command = dict(ci_prepush.plan(released, "base", grade))["gate lint"]
+
+    assert command[3:] == [
+        "--base",
+        str(grade / "release"),
+        "--head",
+        str(released),
+        "scripts/alpha.py",
+        "scripts/beta.py",
+        "scripts/moved.py",
+    ]
+    assert gate_lint.main(command[3:]) == 0
+
+
+@pytest.mark.feature("prepush-gate-lint")
+@pytest.mark.parametrize("missing", ["--base", "--head"])
+def test_the_gate_lint_needs_both_trees(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    given = {"--base": str(tmp_path), "--head": str(released)}
+    given.pop(missing)
+
+    with pytest.raises(SystemExit) as exited:
+        gate_lint.main([*next(iter(given.items())), "scripts/alpha.py"])
+
+    assert exited.value.code == 2
+    assert f"the following arguments are required: {missing}\n" in capsys.readouterr().err
 
 
 @pytest.mark.feature("prepush-gate-lint")
@@ -1387,7 +1434,7 @@ def test_a_run_on_the_default_base_fetches_dev_and_the_newest_release(
 
 @pytest.mark.feature("prepush-gate-lint")
 def test_a_run_against_an_origin_without_main_fetches_dev_alone(
-    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    released: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     origin = tmp_path / "origin.git"
     _git(released, "update-ref", "-d", "refs/remotes/origin/main")
@@ -1399,4 +1446,6 @@ def test_a_run_against_an_origin_without_main_fetches_dev_alone(
     assert ci_prepush.run(released, ci_prepush.BASE, _Runner()) == 0
 
     assert _git(released, "rev-parse", "origin/dev") == dev
-    assert "ci_prepush: gate lint skipped; origin/main names no released" in capsys.readouterr().out
+    out, err = capfd.readouterr()
+    assert "ci_prepush: gate lint skipped; origin/main names no released" in out
+    assert err == ""

@@ -80,7 +80,6 @@ def test_reap_refuses_a_guarded_ownership_write_without_watching_the_agent(monke
     )
     tools = replace(tools, ledger=ledger)
     monkeypatch.setattr(reconciler, "legacy_agents", lambda store, slug: [agent])
-    monkeypatch.setattr(tick, "_acknowledging", lambda *args: False)
     monkeypatch.setattr(tick, "_remote_gone_reason", lambda *args: "")
     monkeypatch.setattr(tick, "_ended", lambda *args: False)
     monkeypatch.setattr(tick, "_current_owner", lambda *args: True)

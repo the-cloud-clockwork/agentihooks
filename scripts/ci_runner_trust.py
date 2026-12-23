@@ -374,15 +374,13 @@ def covers(granted: object, needed: Mapping[str, str]) -> bool:
     return all(LEVELS.get(str(scopes.get(scope)), 0) >= LEVELS[level] for scope, level in needed.items())
 
 
-def _call_problems(key: str, job: dict[Any, Any], inherited: object, recipes: bool) -> list[str]:
+def _call_problems(key: str, job: dict[Any, Any], inherited: object) -> list[str]:
     from scripts.ci_executor import recipe
     from scripts.ci_executor.authority import CALLER, PROFILES, profile_of
 
     if not executor_call(job):
         return [f"{key}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"]
     called: dict[Any, Any] = job["with"]
-    if "recipe" in called and not recipes:
-        return [f"{key}: protected execution takes a recipe only once the installed executor declares one"]
     held = recipe(called.get("recipe", "command")).authority
     granted = job.get("permissions", inherited)
     needed = held.permissions or PROFILES["read"]
@@ -422,27 +420,17 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
     from scripts.ci_executor import candidate_contract, is_candidate
 
     problems: list[str] = []
-    installed = executor_contract()
-    if EXECUTOR_FILE in workflows:
-        executor = dict(workflows[EXECUTOR_FILE])
-        executor.pop("name", None)
-        if True in executor:
-            executor["on"] = executor.pop(True)
-        if is_candidate(executor):
-            installed = candidate_contract()
-        elif executor != installed:
-            problems.append(
-                f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
-            )
-    called = installed["on"]["workflow_call"]
+    if EXECUTOR_FILE in workflows and not is_candidate(workflows[EXECUTOR_FILE]):
+        problems.append(f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit")
+    declared = candidate_contract()["on"]["workflow_call"]["outputs"]
     for file, workflow in workflows.items():
-        problems += _undeclared_reads(file, workflow, called.get("outputs", {}))
+        problems += _undeclared_reads(file, workflow, declared)
     return problems + [
         problem
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
         if _calls_executor(job.get("uses", ""))
-        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"), "recipe" in called["inputs"])
+        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"))
     ]
 
 

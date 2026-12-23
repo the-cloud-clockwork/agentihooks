@@ -79,6 +79,25 @@ def test_a_cold_build_parses_the_summary_steps_once_per_process(monkeypatch: pyt
     assert parses.count(summary) == 1
 
 
+@pytest.mark.timeout(120)
+@pytest.mark.feature("protected-grader-renderings-cold-build")
+def test_accepted_renderings_reuse_summary_without_changing_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = ci_reuse.summary_steps()
+
+    def mutable_summary() -> list[dict[str, Any]]:
+        raise AssertionError("Accepted renderings must reuse the cached summary without copying it")
+
+    monkeypatch.setattr(ci_reuse, "summary_steps", mutable_summary)
+    renderings = gate_protected._accepted_steps_renderings
+    renderings.cache_clear()
+    try:
+        renderings(True, False, True, False)
+        renderings(True, False, True, True)
+        assert ci_reuse._summary_steps() == expected
+    finally:
+        renderings.cache_clear()
+
+
 @pytest.mark.feature("protected-grader-renderings-cold-build")
 def test_each_summary_steps_call_returns_an_independent_copy() -> None:
     expected = yaml.safe_load(Path(ci_reuse.__file__).with_name("ci_gate_summary_steps.yml").read_text())

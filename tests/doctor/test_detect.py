@@ -6,7 +6,6 @@ from scripts.doctor import detect
 from scripts.swarm import ledger_events
 from scripts.swarm.health.findings import Finding
 from tests.doctor.recorded import load
-from tests.helpers import store_seed
 
 STALE = Finding("stale claim", "watch-eng-1", "no change for 40 minutes", ("task t1",), "30 minutes", 40)
 
@@ -165,18 +164,14 @@ def test_the_startup_reader_judges_hive_agents_from_their_heartbeat_after_the_ac
     from scripts.doctor import spawns
     from scripts.swarm import idle
     from scripts.swarm.store import AgentRecord, RedisStore
-    from scripts.swarm.tick import ACKNOWLEDGING
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     acked, timings = 50_000, {"returned_at": 50_000}
     hive = {"started_at": 1_000, "hive": "h1", "launch_timings": timings}
     running = AgentRecord("sw-eng-1", "eng", "t1", **hive)
     silent = AgentRecord("sw-eng-2", "eng", "t2", **hive)
-    waiting = AgentRecord("sw-eng-3", "eng", "t3", started_at=1_000, state="starting")
     local = AgentRecord("sw-eng-4", "eng", "t4", started_at=1_000)
-    store.agents = lambda slug: [running, silent, waiting, local] if slug == "sw" else []
-    store_seed.record_launch(store, "sw", waiting, ACKNOWLEDGING)
-    store_seed.record_launch(store, "sw", running, "started")
+    store.agents = lambda slug: [running, silent, local] if slug == "sw" else []
     idle.beat(store.redis, "sw", running.name, idle.WORKING, acked + 1)
     idle.beat(store.redis, "sw", local.name, idle.WORKING, 2_000)
     found = detect.readers(store, None, "sw", acked + 2 * spawns.TICK_MS, environ={})["startup"]()

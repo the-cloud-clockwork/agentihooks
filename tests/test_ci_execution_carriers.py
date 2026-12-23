@@ -213,6 +213,15 @@ def test_the_committed_dispatcher_carries_every_job_composite() -> None:
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
+def test_the_carrier_proof_waits_for_the_artifact_it_just_uploaded() -> None:
+    steps = carriers.discover(ROOT)["protected-execution-proof/carrier"]["runs"]["steps"]
+    uses = [step.get("uses") for step in steps]
+    sent = uses.index("actions/upload-artifact@v4")
+    assert uses[sent + 1] == "./.github/actions/await-download"
+    assert steps[sent + 1]["with"]["name"] == steps[sent]["with"]["name"]
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
 def test_the_dispatcher_passes_a_job_only_the_secrets_it_declares() -> None:
     jobs = {
         "test/sonar": {"inputs": {"context": {}, "SONAR_TOKEN": {}}, "outputs": {"analysis": {}}},

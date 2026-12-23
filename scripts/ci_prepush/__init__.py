@@ -275,7 +275,7 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 def _fetch(root: Path) -> None:
     """Fetch dev and the last release in one round trip, dev alone where the origin holds no main."""
     command = ["git", "-C", str(root), "fetch", "--no-tags", "origin", "dev", "main"]
-    if subprocess.run(command, capture_output=True).returncode != 0:
+    if subprocess.run(command, capture_output=True).returncode:
         _git(root, "fetch", "--no-tags", "origin", "dev")
 
 

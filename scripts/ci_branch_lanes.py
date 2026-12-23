@@ -56,7 +56,6 @@ GATE_CONCURRENCY = {
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
-EXECUTOR_DIGEST = "0bbb04beff00ce6705a61f04662174a08bf34392216e331f012c82d01a5aee06"
 
 
 def git(*args: str) -> str:
@@ -258,7 +257,7 @@ def protected_executor(workflow: object) -> bool:
         canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):
         return False
-    return hashlib.sha256(canonical.encode()).hexdigest() in (EXECUTOR_DIGEST, CANDIDATE_DIGEST, PREVIOUS_DIGEST)
+    return hashlib.sha256(canonical.encode()).hexdigest() in (CANDIDATE_DIGEST, PREVIOUS_DIGEST)
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:

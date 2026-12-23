@@ -105,14 +105,29 @@ def _orphans(slug: Any, store: Any, ledger: Any, rows: Any) -> Any:
     known = {a.name for a in store.agents(slug)}
     actions: list[str] = []
     for task_id, row in rows.items():
-        if (
-            row.get("state") in tick.ACTIVE
-            and row.get("claimed_by") not in known
-            and store.claimant(slug, task_id) is None
-            and not tick.awaiting_merge(row)
-        ):
-            if _reopen_orphan(slug, ledger, rows, task_id):
-                actions.append(f"task {task_id} had no agent, reopened")
+        state = row.get("state")
+        if state not in tick.ACTIVE:
+            continue
+        owner = row.get("claimed_by")
+        generation = row.get("claim_generation")
+        awaiting = row.get("awaiting")
+        if owner in known:
+            reason = "owner-known"
+        elif store.claimant(slug, task_id) is not None:
+            reason = "claim-held"
+        elif tick.awaiting_merge(row):
+            reason = "awaiting-merge"
+        elif _reopen_orphan(slug, ledger, rows, task_id):
+            actions.append(f"task {task_id} had no agent, reopened")
+            reason = "reopened"
+        else:
+            reason = "state-changed"
+        if state == "pr":
+            print(
+                f"orphan decision task={task_id} owner={owner!r} generation={generation!r} "
+                f"awaiting={awaiting!r} reason={reason}",
+                file=sys.stderr,
+            )
     return actions
 
 
@@ -273,7 +288,6 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if (
         agent.state == "awaiting-decision"
         or (agent.lane == tick.MASTER and agent.state == "starting")
-        or tick.timing.timed(tick._acknowledging, slug, store, agent)
         or _grace_held(judging, agent)
     ):
         return []
@@ -333,7 +347,6 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if (
         agent.state in {"awaiting-decision", "retiring"}
         or (agent.lane == tick.MASTER and agent.state == "starting")
-        or tick.timing.timed(tick._acknowledging, slug, store, agent)
         or _grace_held(judging, agent)
     ):
         return []
