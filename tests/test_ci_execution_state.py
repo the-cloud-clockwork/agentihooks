@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
+PROVEN = ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue", "services", "transfers", "credentials"]
 CANDIDATE = "977aea44213845c4b1ccf48d9c4e635c2c9c7175aebaba0c4fec1ffb9fd8e0c0"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
@@ -667,9 +668,10 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
     proof = workflows["protected-execution-proof.yml"]
     assert proof["on"] == {"workflow_dispatch": None, "push": {"branches": ["diffcheck/protected-execution-*"]}}
     calls = [name for name, job in proof["jobs"].items() if "uses" in job]
-    assert calls == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
-    assert proof["jobs"]["failed"]["needs"] == "state" and proof["jobs"]["matrix"]["needs"] == "failed"
-    assert [proof["jobs"][name]["needs"] for name in ("carrier", "stray", "overdue")] == ["matrix", "carrier", "stray"]
+    assert calls == PROVEN
+    chain = [name for name in PROVEN if name != "skipped"]
+    assert [proof["jobs"][name]["needs"] for name in chain[1:]] == chain[:-1]
+    assert [proof["jobs"][name]["with"]["recipe"] for name in chain[-3:]] == chain[-3:]
     assert {proof["jobs"][name]["with"]["recipe"] for name in ("carrier", "stray", "overdue")} == {"job"}
     assert proof["jobs"]["skipped"]["if"] == "${{ false }}"
     assert proof["jobs"]["matrix"]["strategy"]["fail-fast"] is False
@@ -679,7 +681,7 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
 def test_the_proof_verify_step_reads_every_expected_observation() -> None:
     fixture = import_module("scripts.ci_executor.fixture")
     verify = fixture.workflows()["protected-execution-proof.yml"]["jobs"]["verify"]
-    assert verify["needs"] == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
+    assert verify["needs"] == PROVEN
     assert verify["if"] == "${{ !cancelled() }}"
     env = verify["steps"][-1]["env"]
     for job, key in fixture.EXPECTED:
@@ -718,6 +720,12 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         ("carrier", "hit"): "true",
         ("stray", "result"): "failure",
         ("overdue", "result"): "failure",
+        ("services", "result"): "success",
+        ("services", "scope"): "+PONG",
+        ("transfers", "result"): "success",
+        ("transfers", "restored"): "executor transfer",
+        ("credentials", "result"): "success",
+        ("credentials", "legs"): "",
     }
     observed = {fixture.variable(job, key): value for (job, key), value in fixture.EXPECTED.items()}
     assert fixture.verify(observed) == []

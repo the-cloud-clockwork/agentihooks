@@ -77,6 +77,42 @@ jobs:
       pool: light
       recipe: job
       command: '{"job": "protected-execution-proof/carrier", "minutes": 121, "forwarded": "admitted context"}'
+  services:
+    needs: overdue
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: services
+      command: 'exec 3<>/dev/tcp/127.0.0.1/6381 4<>/dev/tcp/127.0.0.1/5433 5<>/dev/tcp/127.0.0.1/4318
+
+        printf ''PING\r\n'' >&3
+
+        read -r -t 10 pong <&3
+
+        printf ''scope=%s\n'' "${pong%$''\r''}" >> "$GITHUB_OUTPUT"
+
+        '
+  transfers:
+    needs: services
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: transfers
+      command: 'read -r first second _ < cache/payload
+
+        printf ''restored=%s\n'' "$first $second" >> "$GITHUB_OUTPUT"
+
+        '
+  credentials:
+    needs: transfers
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: credentials
+      command: printf 'legs=leaked\n' >> "$GITHUB_OUTPUT"
   verify:
     needs:
     - state
@@ -86,6 +122,9 @@ jobs:
     - carrier
     - stray
     - overdue
+    - services
+    - transfers
+    - credentials
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -128,4 +167,10 @@ jobs:
         OBSERVED_CARRIER_HIT: ${{ needs.carrier.outputs.hit }}
         OBSERVED_STRAY_RESULT: ${{ needs.stray.result }}
         OBSERVED_OVERDUE_RESULT: ${{ needs.overdue.result }}
+        OBSERVED_SERVICES_RESULT: ${{ needs.services.result }}
+        OBSERVED_SERVICES_SCOPE: ${{ needs.services.outputs.scope }}
+        OBSERVED_TRANSFERS_RESULT: ${{ needs.transfers.result }}
+        OBSERVED_TRANSFERS_RESTORED: ${{ needs.transfers.outputs.restored }}
+        OBSERVED_CREDENTIALS_RESULT: ${{ needs.credentials.result }}
+        OBSERVED_CREDENTIALS_LEGS: ${{ needs.credentials.outputs.legs }}
       run: python3 -m scripts.ci_executor.fixture
