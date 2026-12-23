@@ -427,10 +427,10 @@ def release(
     frees, including a failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never
     free a hive this never confirmed healthy. A start probe that finds a pod failed after its first reading rewrites it
     START_PROBE_FAILED_MARK, and every later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on
-    that or OUTCOME_UNRECORDED on CHECKING_MARK without reading or writing, so only the master's clear frees it; a pod
-    not started at the first reading or a refused API read rewrites it 1, which a later release that passes may still
-    free. Each write retries itself alone on a Conflict; when the outcome write exhausts its retries the original
-    failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
+    that or OUTCOME_UNRECORDED on CHECKING_MARK without reading or writing, so only the master's clear frees it; a first
+    reading with a pod not started or no current pod, or a refused API read, rewrites it 1, which a later release that
+    passes may still free. Each write retries itself alone on a Conflict; when the outcome write exhausts its retries
+    the original failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
@@ -622,7 +622,7 @@ def worker_reading(api: Kubernetes, namespace: str, deployments: str) -> dict[st
 def start_probe(api: Kubernetes, namespace: str, deployments: list[Json], seconds: float) -> None:
     """Hold the start probe for seconds, reading the pods of every deployment's current ReplicaSet every
     PROBE_INTERVAL_SECONDS and once more at the end; raises ProbeFailed once any pod is no longer started, is replaced
-    or has restarted, and a plain RuntimeError when the first reading already finds one not started."""
+    or has restarted, and a plain RuntimeError when the first reading already finds one not started or no current pod."""
     try:
         first = [probe_reading(api, namespace, item) for item in deployments]
     except ProbeFailed as unready:
