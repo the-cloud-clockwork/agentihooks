@@ -271,8 +271,7 @@ def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, bool]:
 
 
 def clear_ended(redis: "Redis", hive: str, at: int) -> None:
-    """Take the ended rows a release before ended_key left out of the hash. The hash is written anew, because in NATS
-    records a hash that was split stays split however few rows it keeps. A concurrent write leaves it to the next beat."""
+    """Move out the ended rows an older release left, writing the hash anew since a split NATS hash never rejoins."""
     from redis.exceptions import WatchError
 
     with redis.pipeline() as pipe:

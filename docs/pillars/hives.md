@@ -4494,9 +4494,10 @@ writes the same end with `exit_reason` `codex transport exited` when its transpo
 `ended_at` keeps the agent listed on its hive while its agent record runs, and counted by the hive's drain.
 
 The hash holds only reports that have not ended, so a beat reads one report per running agent. An ended report moves
-to its own key, `<root>:hive:<id>:join-reports:ended:<execution id>`, which expires after one day. Until then
-`swarm status`, the drain and the launch check read it as before. The first beat of a hive on this release moves the
-ended reports an older release left in the hash, and drops those that ended more than a day ago.
+to its own key, `<root>:hive:<id>:join-reports:ended:<execution id>`, which expires one day after its last
+recorded end. Until then `swarm status`, the drain and the launch check read it as before. The first beat of a hive on
+this release moves the ended reports an older release left in the hash, and drops those that ended more than a day ago.
+While a release rolls out, a process still on an older release finds no report for an agent that already ended.
 
 An agent killed together with its pod never runs that end. The hive daemon's join report heartbeat, which runs on
 every 15 second beat, ends those reports itself once the restarted daemon is back.
