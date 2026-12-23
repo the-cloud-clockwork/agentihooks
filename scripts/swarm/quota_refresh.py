@@ -1,17 +1,23 @@
-"""Answers quota refresh requests queued from the ledger page, probed on the hive as they land."""
+"""Answers quota refresh requests queued from the ledger page, probed as they land by whoever hears the wake first."""
 
 import json
 import os
+import sys
+import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+from scripts.scheduler.service import revision
 from scripts.swarm import commands
 from scripts.swarm.store import PREFIX, RedisStore, SwarmError
 
+ROOT = Path(__file__).resolve().parents[2]
 COMMAND = "quota"
 WAKE = f"{PREFIX}:quota-refresh"
 WAIT_S = 30
+RETRY_S = 5
 PAGE_TTL_S = 300
 PROBE_S = 60
 
@@ -40,7 +46,23 @@ def store_page(store: RedisStore, slug: str, now: float) -> None:
         if row.observed_at is not None
     }
     accounts = [_newer(row, read.get((row["harness"], row["name"]))) for row in decision["accounts"]]
-    page = quota_view.legacy_page({**decision, "accounts": accounts})
+    _keep_page(store, slug, quota_view.legacy_page({**decision, "accounts": accounts}))
+
+
+def store_decided_page(store: RedisStore, slug: str) -> None:
+    """Store the last capacity decision as the answer, unless a newer answer is stored. It reads no account, so a
+    controller pass can afford it."""
+    from scripts.swarm import capacity, quota_view
+
+    decision = capacity.read(store, slug)
+    if not decision:
+        return
+    page = quota_view.legacy_page(decision)
+    if latest(store, slug, page) is page:
+        _keep_page(store, slug, page)
+
+
+def _keep_page(store: RedisStore, slug: str, page: dict[str, Any]) -> None:
     client: Any = store.redis
     client.set(page_key(store, slug), json.dumps(page), ex=PAGE_TTL_S)
 
@@ -50,9 +72,7 @@ def _newer(decided: dict[str, Any], read: dict[str, Any] | None) -> dict[str, An
 
 
 def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) -> list[str]:
-    if not any(row["command"] == COMMAND and row["state"] == "pending" for row in commands.rows(store, slug)):
-        return []
-    return commands.consume(store, slug, commands.hive_id(), lambda row: execute(slug, row), only=COMMAND)
+    return commands.answer(store, slug, commands.hive_id(), COMMAND, lambda row: execute(slug, row))
 
 
 def fresher(published: dict | None, probed: dict | None) -> dict | None:
@@ -102,11 +122,42 @@ def probe_due(prober: Callable[[], object], due: float, now: float) -> float:
     return now + PROBE_S
 
 
+def moved(loaded: str) -> bool:
+    """Whether the checkout this prober runs from moved off the revision it started on."""
+    current = revision(ROOT)
+    if not current or current == loaded:
+        return False
+    print(
+        f"the quota prober restarts on the new code: the checkout moved from {loaded} to {current}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return True
+
+
 def run(store: RedisStore, execute: Callable[[str, dict], str], wait_s: float, prober: Callable[[], object]) -> None:
+    """Probe and answer until the checkout moves; the service then starts this again on the new code."""
     pubsub = store.redis.pubsub()
     pubsub.subscribe(WAKE)
     due = 0.0
-    while True:
+    loaded = revision(ROOT)
+    while not moved(loaded):
         due = probe_due(prober, due, time.monotonic())
         pubsub.get_message(timeout=min(wait_s, max(0.0, due - time.monotonic())))
         answer_all(store, execute)
+
+
+def listen(store: RedisStore, execute: Callable[[str, dict], str], stop: threading.Event) -> None:
+    """Answer requests as they land, beside a controller's passes, until ``stop`` is set. Any failure is reported and
+    the listener subscribes again, so it never ends the controller and never stays deaf."""
+    while not stop.is_set():
+        try:
+            client: Any = store.redis
+            with client.pubsub() as pubsub:
+                pubsub.subscribe(WAKE)
+                while not stop.is_set():
+                    answer_all(store, execute)
+                    pubsub.get_message(timeout=WAIT_S)
+        except Exception as exc:
+            print(f"quota refresh listener, trying again in {RETRY_S}s: {exc}", file=sys.stderr, flush=True)
+            stop.wait(RETRY_S)

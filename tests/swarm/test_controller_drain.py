@@ -53,6 +53,7 @@ class Rig:
         monkeypatch.setattr(operator_env, "fill", lambda env: None)
         monkeypatch.setattr(operator_env, "classifier", lambda env: [])
         monkeypatch.setattr(controller, "connect", lambda: "store")
+        monkeypatch.setattr(controller, "_answer_quota", lambda store: None)
         monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: self.events.append("wait"))
         monkeypatch.setattr(proof_swarm, "run", self.proofs)
         monkeypatch.setattr(control_service, "host", lambda env, store, hive: self.service)

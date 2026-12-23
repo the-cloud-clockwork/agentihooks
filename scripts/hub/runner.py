@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import traceback
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from time import sleep
@@ -39,6 +40,7 @@ LEASE_RENEW_S = LEASE_TTL_MS / 1000 / 3
 CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
+COPY_S = 30.0
 DETACHED_THREAD = "hub-detached"
 
 
@@ -361,7 +363,12 @@ def main(argv: list[str]) -> int:
     bus = open_bus(replace(config, reconnect=True) if config.backend == "nats" else config)
     buckets.provision(bus)
     source = None if config.backend == "memory" else readiness.Source()
-    slots.serve(bus, admitter=Admission(source=source))
+    admission = Admission(source=source)
+    copier = None
+    if source is not None:
+        admission.copy()
+        copier = None if args.once else Interval(admission.copy, every=COPY_S)
+    slots.serve(bus, admitter=admission)
     exits.serve(bus)
     if serving:
         Path(serving).touch()
@@ -370,6 +377,8 @@ def main(argv: list[str]) -> int:
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     if keeper is not None:
         keeper.start()
+    if copier is not None:
+        copier.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
@@ -381,3 +390,6 @@ def main(argv: list[str]) -> int:
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
+        if copier is not None:
+            with suppress(RuntimeError):
+                copier.close()
