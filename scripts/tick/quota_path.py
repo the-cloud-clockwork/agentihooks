@@ -8,6 +8,8 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 
 ACCOUNT_ROWS = {"observations": "name", "seats": "account"}
+RESET_TIMES = frozenset({"week_resets_at", "five_resets_at", "spend_before"})
+RESET_JITTER_S = 60
 
 
 def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
@@ -82,7 +84,7 @@ def placement_authority(found: dict[str, Any]) -> dict[str, Any]:
             {
                 key: value
                 for key, value in row.items()
-                if key not in {"five_left", "week_left", "sessions", "cap", "unreserved_cap"}
+                if key not in {"five_left", "week_left", "sessions", "cap", "unreserved_cap", *RESET_TIMES}
             }
             for row in numeric["observations"]
         ]
@@ -107,10 +109,14 @@ def children(field: str, value: Any) -> dict[Any, Any] | None:
     return dict(enumerate(rows))
 
 
+def same_reset(field: str, before: Any, after: Any) -> bool:
+    return field in RESET_TIMES and None not in (before, after) and abs(before - after) <= RESET_JITTER_S
+
+
 def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[str]:
     """The path of every value that differs between two snapshots, with both values only when both are numbers or
-    unknown, since a text value can carry a task or a reason."""
-    if before == after:
+    unknown, since a text value can carry a task or a reason. Reset times within the jitter do not differ."""
+    if before == after or same_reset(field, before, after):
         return []
     old, new = children(field, before), children(field, after)
     if old is None or new is None:
@@ -123,7 +129,9 @@ def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[
             found += differing(old[key], new[key], name, str(key))
         else:
             found.append(f"{name} {'removed' if key in old else 'added'}")
-    return found or [f"{path} order"]
+    if not found and isinstance(before, list) and list(old) != list(new):
+        return [f"{path} order"]
+    return found
 
 
 def read_at(decision: dict[str, Any], numeric: dict[str, Any]) -> dict[str, Any]:
