@@ -143,9 +143,7 @@ def test_a_plan_or_review_cap_set_alone_leaves_the_other_lanes_free(auto: RedisS
         ("focus_weight", (False, False, False)),
     ],
 )
-def test_the_store_records_the_hold_with_the_cap(
-    auto: RedisStore, field: str, held: tuple[bool, bool, bool]
-) -> None:
+def test_the_store_records_the_hold_with_the_cap(auto: RedisStore, field: str, held: tuple[bool, bool, bool]) -> None:
     returned = auto.update(SLUG, **{field: 1})
     stored = auto.config(SLUG)
     assert (getattr(stored, field), holds(stored), holds(returned)) == (1, held, held)

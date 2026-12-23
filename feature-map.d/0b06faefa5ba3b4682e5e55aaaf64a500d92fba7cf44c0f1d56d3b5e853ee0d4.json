@@ -1,0 +1,20 @@
+{
+  "id": "swarm-lane-cap-held-by-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3016",
+  "behaviour": "The swarm store records the hold of an operator set lane cap in the same write as the cap, whichever client sets it: an engineer or CI cap holds all four lanes, a planner or review cap set alone holds its own lane only, and the default planner cap written over a stored zero holds nothing and keeps an existing hold. Autoscale and launch admission read one helper, a held zero planner cap still gives one planner while plan work is ready, and the config view carries the ceilings the server bounded by the caps stored now and the lanes that are held, which the Swarm tab shows.",
+  "seam": "scripts.swarm.store.RedisStore.update and config, scripts.swarm.capacity.autoscaled on the stored config, scripts.swarm.commands.part config after swarm set, scripts.launch_admission._lane_limits, and the Swarm tab lane fields",
+  "tests": [
+    "tests/swarm/test_pinned_caps_hold.py::test_each_cap_set_alone_bounds_its_lane",
+    "tests/swarm/test_pinned_caps_hold.py::test_a_plan_or_review_cap_set_alone_leaves_the_other_lanes_free",
+    "tests/swarm/test_pinned_caps_hold.py::test_the_store_records_the_hold_with_the_cap",
+    "tests/swarm/test_pinned_caps_hold.py::test_the_default_plan_cap_leaves_the_plan_hold_as_it_is",
+    "tests/swarm/test_pinned_caps_hold.py::test_a_plan_cap_given_at_create_is_held_on_its_lane_alone",
+    "tests/swarm/test_pinned_caps_hold.py::test_the_view_bounds_the_published_ceilings_by_the_new_cap",
+    "tests/swarm/test_pinned_caps_hold.py::test_the_view_names_no_ceilings_before_a_tick_published_them",
+    "tests/swarm/test_pinned_caps_hold.py::test_launch_admission_holds_the_plan_lane_at_its_cap",
+    "tests/swarm/test_pinned_caps_hold.py::test_smoke_a_plan_cap_set_alone_holds_after_ticks",
+    "tests/swarm_ledger/test_scaling_controls_page.py::test_auto_scaling_names_the_set_cap_of_a_held_lane_alone"
+  ],
+  "semgrep_rule": "feature-swarm-cap-hold-in-store"
+}
