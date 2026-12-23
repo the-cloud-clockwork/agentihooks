@@ -458,7 +458,7 @@ def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     assert job["permissions"] == {"contents": "read"}
     [checkout, *_] = job["steps"]
     assert checkout["with"]["ref"] == (
-        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}"
+        "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}"
     )
     assert checkout["with"]["persist-credentials"] is False
     graded = [step for step in job["steps"] if step.get("id") in ("authority", "verdict")]

@@ -976,6 +976,7 @@
       "seam": "scripts.swarm.progress_data.read over the built-in resource reader",
       "tests": [
         "tests/swarm/test_progress_data.py::test_progress_data_preserves_every_collection",
+        "tests/swarm/test_progress_data.py::test_progress_data_gives_a_blocked_task_of_an_open_phase_its_newest_agent_note",
         "tests/swarm/test_progress_data.py::test_progress_data_propagates_read_failure"
       ]
     },
