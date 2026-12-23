@@ -1,0 +1,16 @@
+{
+  "id": "master-drain-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2982",
+  "behaviour": "The tick step master drain order, in group masters on the tick lane every 60 seconds, orders each working master on a draining hive to hand off, once per drain, addressed to the agent so the order ends with it. It orders only while another admitted hive can take that master, on a claude ai login when the master runs on one, never beside a hand off order a hive stop or removal already sent, and withdraws the order when the drain lifts first. A hive stop or removal reuses the order the master holds.",
+  "seam": "scripts.swarm.master_move.drain_orders, run by the master drain order step in scripts/tick/steps/masters.py, and scripts.hive.remove._order",
+  "tests": [
+    "tests/tick/steps/test_master_drain_order.py::test_master_drain_order",
+    "tests/tick/steps/test_master_drain_order.py::test_both_masters_on_a_draining_hive_are_ordered_off_it_once",
+    "tests/tick/steps/test_master_drain_order.py::test_a_drain_with_no_other_hive_orders_nobody",
+    "tests/tick/steps/test_master_drain_order.py::test_a_login_master_is_not_ordered_off_while_no_other_hive_holds_a_login",
+    "tests/tick/steps/test_master_drain_order.py::test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again",
+    "tests/tick/steps/test_master_drain_order.py::test_a_master_a_hive_stop_already_ordered_off_gets_no_second_order",
+    "tests/tick/steps/test_master_drain_order.py::test_a_hive_removal_reuses_the_drain_order_a_master_holds"
+  ]
+}

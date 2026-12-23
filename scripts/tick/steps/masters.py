@@ -701,3 +701,23 @@ registry.register(
         feature="seat-crons-swarm-document",
     )
 )
+
+
+def _master_drain_order(tick: Any, get: Callable[[str], Any]) -> list[str]:
+    """Return the actions of the master drain order step, given the tick module and a reader of the pass state."""
+    return []
+
+
+registry.register(
+    CallStep(
+        "master drain order",
+        "masters",
+        _master_drain_order,
+        needs=frozenset(),
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="master-drain-order",
+    )
+)
