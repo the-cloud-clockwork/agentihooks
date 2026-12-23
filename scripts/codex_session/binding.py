@@ -63,14 +63,19 @@ def decode(raw: str) -> TransportRecord:
 
 
 def transport_records() -> list[str] | None:
-    """Every swarm's raw transport records; None while no store is configured."""
+    """The raw transport record of each execution that still holds its endpoint, in every swarm; None while no store is
+    configured. An ended execution gave its endpoint back, so its record is not read."""
     from scripts.swarm.store import RedisStore, shared_client
 
     redis = shared_client()
     if redis is None:
         return None
     store = RedisStore(redis)
-    return [raw for slug in store.slugs() for raw in redis.hvals(store.key(slug, RECORDS))]
+    found: list[str] = []
+    for slug in store.slugs():
+        if holders := sorted(set(redis.hvals(store.key(slug, ENDPOINTS)))):
+            found += filter(None, redis.hmget(store.key(slug, RECORDS), holders))
+    return found
 
 
 class BindingStore:
