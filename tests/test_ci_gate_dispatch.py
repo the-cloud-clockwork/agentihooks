@@ -136,3 +136,75 @@ def test_a_promoted_head_starts_no_gate_and_an_unusable_base_fails(
     _answers(monkeypatch, message="a hand written commit")
     with pytest.raises(SystemExit, match="main names no graded dev revision"):
         gate.start(REPOSITORY, commits[3])
+
+
+@pytest.mark.feature("gate-grades-since-the-last-promotion")
+def test_a_github_answer_is_read_from_one_bounded_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+
+    def answer(command: tuple[str, ...], **options: Any) -> subprocess.CompletedProcess[str]:
+        ran.append((command, options))
+        return subprocess.CompletedProcess(command, 0, stdout=' {"sha": "abc"}\n')
+
+    monkeypatch.setattr(subprocess, "run", answer)
+    options = {"capture_output": True, "text": True, "check": True, "timeout": 60}
+    assert gate._run("gh", "version") == '{"sha": "abc"}'
+    assert gate._api("repos/o/r/commits/dev") == {"sha": "abc"}
+    assert ran == [(("gh", "version"), options), (("gh", "api", "repos/o/r/commits/dev"), options)]
+
+
+@pytest.mark.feature("gate-grades-since-the-last-promotion")
+def test_the_start_action_prints_what_became_of_the_gate(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(gate, "start", lambda repository, head: f"{repository} {head}")
+    assert gate.main(["start", "--head", "abc"]) == 0
+    assert gate.main(["start", "--head", "abc", "--repository", "x/y"]) == 0
+    monkeypatch.delenv("GITHUB_REPOSITORY")
+    assert gate.main(["start", "--head", "abc"]) == 0
+    assert capsys.readouterr().out == "o/r abc\nx/y abc\n abc\n"
+    assert not output.exists()
+
+
+@pytest.mark.feature("dev-images-follow-the-short-set")
+@pytest.mark.parametrize(("newest", "value"), [(True, "true"), (False, "false")])
+def test_the_publish_action_answers_the_workflow(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, newest: bool, value: str
+) -> None:
+    output = tmp_path / "output"
+    output.write_text("earlier=1\n")
+    asked: list[tuple[str, str]] = []
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(gate, "publishes", lambda repository, head: asked.append((repository, head)) or newest)
+    assert gate.main(["publish", "--repository", REPOSITORY, "--head", "abc"]) == 0
+    assert asked == [(REPOSITORY, "abc")]
+    assert capsys.readouterr().out == f"publish={value}\n"
+    assert output.read_text() == f"earlier=1\npublish={value}\n"
+
+
+@pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
+def test_the_selection_action_answers_the_workflow(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    output = tmp_path / "output"
+    monkeypatch.setattr(gate, "selection_base", lambda repository, before, head: f"{repository}|{before}|{head}")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    command = ["selection-base", "--repository", REPOSITORY, "--head", "abc"]
+    assert gate.main([*command, "--before", "old"]) == 0
+    assert output.read_text() == "base=o/r|old|abc\n"
+    monkeypatch.delenv("GITHUB_OUTPUT")
+    assert gate.main(command) == 0
+    assert output.read_text() == "base=o/r|old|abc\n"
+    assert capsys.readouterr().out == "base=o/r|old|abc\nbase=o/r||abc\n"
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("arguments", [["start"], ["promote", "--head", "abc"], ["--head", "abc"]])
+def test_an_incomplete_or_unknown_action_is_refused(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> None:
+    monkeypatch.setattr(gate, "start", lambda repository, head: pytest.fail(f"started for {head}"))
+    with pytest.raises(SystemExit) as refused:
+        gate.main(arguments)
+    assert refused.value.code == 2
