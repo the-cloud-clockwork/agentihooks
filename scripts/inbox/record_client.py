@@ -109,7 +109,9 @@ class StoreClient:
                 return NO_SERVER[name]
             try:
                 return getattr(self.base, name)(*args, **kwargs)
-            except (RedisConnectionError, RedisTimeout):
+            except (RedisConnectionError, RedisTimeout) as error:
+                if type(error) not in (RedisConnectionError, RedisTimeout):
+                    raise
                 self._gone_at = Moment.now()
                 return NO_SERVER[name]
 
