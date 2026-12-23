@@ -70,14 +70,13 @@ incomplete.
 Failure reasons report a safe operation stage. Provider and source exception
 details are excluded from command output.
 
-## Configure gateway and Redis
+## Configure gateway and store
 
-Set `REDIS_URL` to the Redis database used by the source process; the command
-names it when it is missing. Keep its credentials and the gateway key in
-environment variables. The command constructs its Redis client at invocation
-time with socket and connect timeouts from `REDIS_SOCKET_TIMEOUT`, five seconds
-by default. Each adapter reads these settings on every
-call:
+The command keeps its vectors in the swarm store, beside the register's other
+rows, and reads no `REDIS_URL`. With `AGENTIHOOKS_SWARM_STORE=records` that store
+is NATS; otherwise it is the swarm's Redis. When the store does not answer, the
+command says so and exits 1. Keep the gateway key in an environment variable.
+Each adapter reads these settings on every call:
 
 | Variable | Default | Purpose |
 |:--|:--|:--|
