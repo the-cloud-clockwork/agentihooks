@@ -18,8 +18,6 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
-pytestmark = pytest.mark.xdist_group("nats-inbox")
-
 
 class Server:
     """A nats-server that can stop answering while its connections stay open."""
