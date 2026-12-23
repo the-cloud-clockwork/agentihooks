@@ -1142,7 +1142,7 @@ def _await_steps():
     return load_yaml(_ROOT / ".github/actions/await-download/action.yml")["runs"]["steps"]
 
 
-def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token():
+def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token() -> None:
     jobs = _workflow()["jobs"]
     steps = jobs["split"]["steps"]
     guard = next(step for step in steps if step.get("name") == "Require successful early collection")
@@ -1150,12 +1150,10 @@ def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_toke
     fork = next(step for step in steps if step.get("name") == "Wait for the early collection on a fork")
     upload = next(step for step in jobs["collect"]["steps"] if step.get("name") == "Upload the early collection")
     mint = next(step for step in steps if step.get("id") == "app-token")
-    same = " && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-    assert mint["if"] in (guard["if"], f"({guard['if']}) || needs.select.outputs.source != ''")
-    assert guard["if"].endswith(same)
-    assert fork["if"] == guard["if"].replace(
-        same,
-        " && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository",
+    same = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
+    assert mint["if"] == guard["if"] == same
+    assert fork["if"] == (
+        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
     )
     assert fork["uses"] == "./.github/actions/await-download"
     assert fork["with"] == {"name": upload["with"]["name"]}
