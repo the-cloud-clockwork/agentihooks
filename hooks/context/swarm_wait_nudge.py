@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 from collections.abc import Mapping
 
 from hooks.context import worker_mode
@@ -16,7 +17,9 @@ LOOP_RE = re.compile(
     r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
 )
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
+RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
 LOG_VIEWS = frozenset({"--log", "--log-failed"})
+WAITED_READ = "waited-run-read"
 
 
 def is_wait(tool_name: str | None, tool_input: dict) -> bool:
@@ -114,6 +117,38 @@ def _check_loop(command: str) -> bool:
     return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
 
 
+def _runs_read(tokens: list[str]) -> set[str]:
+    """The numbers of the Actions runs whose status one gh command reads."""
+    if not _check_read(tokens):
+        return set()
+    args = _gh_args(tokens)
+    if args[:2] == ["run", "view"]:
+        return {arg for arg in args[2:] if arg.isdigit()}
+    return {number for arg in args[1:] for number in RUN_PATH_RE.findall(arg)}
+
+
+def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -> None:
+    """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it."""
+    from scripts.gates import log
+    from scripts.gates.base import Who
+    from scripts.swarm import run_wait
+
+    read = {number for tokens in found for number in _runs_read(tokens)}
+    if not read:
+        return
+    try:
+        on = (declared_wait(slug, name) or {}).get("on") or {}
+        waited = (
+            {number for url in run_wait.targets(on) for _, number in run_wait.RUN_URL.findall(url)} if on else set()
+        )
+        who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+        for number in sorted(read & waited):
+            reason = f"read the status of run {number}, which its own declared wait covers"
+            log.append(slug, log.Row.of(WAITED_READ, "observe", who, tool, reason))
+    except Exception as error:
+        print(f"waited run read not logged: {error}", file=sys.stderr)
+
+
 def check_github_watch(payload: dict) -> None:
     from hooks.context.shell_commands import commands
     from hooks.hook_manager import BlockAction
@@ -144,3 +179,5 @@ def check_github_watch(payload: dict) -> None:
             "one REST call per job, from the shared GitHub hourly quota. "
             "Ask for what you need: gh run view <id> --json status,conclusion,jobs, --log-failed, or --job <job id>."
         )
+    if lane_of(name) in WORKERS:
+        _log_waited_reads(slug, name, str(payload["tool_name"]), found)

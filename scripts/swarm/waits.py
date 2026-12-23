@@ -50,6 +50,18 @@ def on(kind, target, task=""):
     return {"kind": kind, "target": target, **({"task": task} if kind == "intent" else {})}
 
 
+def on_all(pairs: list[list[str]], task: str) -> dict[str, Any]:
+    """The wait on each named kind and target. Only checks waits on Actions runs share one wait, which reads the first
+    run and keeps the others as next."""
+    first, *others = dict.fromkeys((kind, target) for kind, target in pairs)
+    held = on(*first, task=task)
+    if not others:
+        return held
+    if any(kind != "checks" or not run_wait.RUN_URL.fullmatch(target) for kind, target in (first, *others)):
+        raise SwarmError("one wait covers several targets only when each is a checks wait on an Actions run")
+    return {**held, "next": [target for _, target in others]}
+
+
 def checks_resolution(held, github, reread=None):
     target = held["target"]
     pull = github(target)
@@ -207,7 +219,7 @@ def resolution(
     if kind == "lab":
         return lab_wait.resolution(target)
     if kind == "checks" and run_wait.RUN_URL.fullmatch(target):
-        return run_wait.run_resolution(target, held)
+        return run_wait.runs_resolution(held)
     if kind == "checks":
         return checks_resolution(held, github, reread)
     if kind == "merge":

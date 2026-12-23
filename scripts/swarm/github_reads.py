@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 from collections import Counter
@@ -187,10 +188,11 @@ def calling(caller: str):
 
 
 def charge(caller: str, endpoint: str, now: float) -> None:
+    row = {"at": now, "caller": caller, "host": socket.gethostname(), "source": source(), "endpoint": endpoint}
     try:
         home().mkdir(parents=True, exist_ok=True)
         with (home() / "charged.jsonl").open("a") as log:
-            log.write(json.dumps({"at": now, "caller": caller, "source": source(), "endpoint": endpoint}) + "\n")
+            log.write(json.dumps(row) + "\n")
     except OSError:
         pass
 
