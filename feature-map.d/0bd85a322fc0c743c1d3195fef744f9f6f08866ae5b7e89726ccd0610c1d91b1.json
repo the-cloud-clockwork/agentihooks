@@ -4,6 +4,7 @@
   "behaviour": "A task classed fix is done only when a receipt shows its registered fresh session check passing. Closing it without one registers it pending, refuses the ledger done on every closure path and leaves it awaiting fresh, held from claims. Only the session start path writes a receipt: a startup session whose start is strictly after its agentihooks source moved to the running revision, whose revision holds the fix's squash merge, runs the check registered in code and records the result. Resumed, compacted, earlier, equal time, wrong release and failed observations never pass.",
   "seam": "scripts.swarm.fresh_proof.require, record, passed and CHECKS; scripts.swarm_ledger.ledger_tasks.fresh_refusal; scripts.swarm.ready._close_fresh; hooks.hook_manager._fresh_receipt on SessionStart",
   "tests": [
+    "tests/swarm/test_fresh_checks.py::test_type_diagnostic",
     "tests/swarm/test_bundle_fresh_proof.py::test_a_fresh_session_proves_a_commit_in_the_bundle_it_loads",
     "tests/swarm/test_bundle_fresh_proof.py::test_a_reverted_bundle_fix_stays_pending",
     "tests/swarm/test_bundle_fresh_proof.py::test_a_session_before_the_bundle_went_live_proves_nothing",
