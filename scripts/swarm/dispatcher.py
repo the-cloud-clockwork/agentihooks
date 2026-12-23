@@ -141,10 +141,20 @@ def ordered(doc: dict, named: str, scores: dict, caps: dict | None = None, weigh
     ]
 
 
-def queue(doc: dict, fix: str, caps: dict | None = None, weight: int = 50) -> list[str]:
-    fixed, guard, known = _banded(doc), guarded(doc, fix), {t["id"]: t for t in doc["tasks"]}
+def queue(
+    doc: dict,
+    fix: str,
+    caps: dict | None = None,
+    weight: int = 50,
+    fixed: set[str] | None = None,
+    guard: set[str] | None = None,
+    back: set[str] | None = None,
+) -> list[str]:
+    back = claim_order.deferred(doc) if back is None else back
+    fixed = _banded(doc, back) if fixed is None else fixed
+    guard = guarded(doc, fix, back) if guard is None else guard
+    known = {t["id"]: t for t in doc["tasks"]}
     lined = ordered(doc, None, leverage(doc), caps, weight)
-    back = claim_order.deferred(doc)
     return sorted(lined, key=lambda task_id: _band(known[task_id], fixed, guard, back))
 
 
@@ -164,8 +174,9 @@ def claim_key(config: SwarmConfig, doc: dict[str, Any]) -> Callable[[dict[str, A
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
-    fixed, guard, back = _banded(doc), guarded(doc, fix), claim_order.deferred(doc)
-    lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight)
+    back = claim_order.deferred(doc)
+    fixed, guard = _banded(doc, back), guarded(doc, fix, back)
+    lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight, fixed, guard, back)
     position = {task_id: index for index, task_id in enumerate(lined)}
     return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
 
@@ -174,8 +185,8 @@ def _merged(task, known):
     return [dep for dep in task.get("depends_on") or [] if known.get(dep, {}).get("state") == "done"]
 
 
-def guarded(doc: dict, fix: str) -> set[str]:
-    graph, known, deferred = hierarchy.project(doc)[0], {t["id"]: t for t in doc["tasks"]}, _deferred(doc)
+def guarded(doc: dict, fix: str, back: set[str] | None = None) -> set[str]:
+    graph, known, deferred = hierarchy.project(doc)[0], {t["id"]: t for t in doc["tasks"]}, _deferred(doc, back)
     queue = freeze.admitted(doc, graph)
     depth = chains({**doc, "tasks": [t for t in doc["tasks"] if not freeze.claim_gate(t, doc, graph, fix, queue)]})
     longest = depth and max(depth.values())
@@ -357,7 +368,8 @@ def _plan(found: Gathered) -> dict[str, Any]:
     graph, fix = timing.timed(hierarchy.project, doc)[0], freeze.fix_phase(config)
     released = release_wait.checker(config) if found.tags is None else partial(_released, found.tags)
     applied = apply_wait.checker(config, known)
-    deferred = _deferred(doc)
+    back = claim_order.deferred(doc)
+    deferred = _deferred(doc, back)
     claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
     if config.autonomy not in APPLIES:
@@ -370,8 +382,8 @@ def _plan(found: Gathered) -> dict[str, Any]:
             if known[t].get("rank") not in WINDOW[1:] and t not in fixed
         ]
         return {"landed": None, "steps": raises}
-    before, banded = timing.timed(_saved_heads, found.head), _banded(doc)
-    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight)
+    before, banded = timing.timed(_saved_heads, found.head), _banded(doc, back)
+    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight, banded, None, back)
     leading = [t for t in lined_queue if t in claimable and (scores[t] or t in banded)]
     heads = timing.timed(_heads, found.capacity, config, leading, known, before)
     landed = {
@@ -583,15 +595,16 @@ def _fixed(doc):
     return _ranked_by(doc, ledger_rank.OPERATOR) | (_ranked_by(doc, AUTHOR) & urgent)
 
 
-def _banded(doc):
+def _banded(doc, back: set[str] | None = None):
     urgent = {t["id"] for t in doc["tasks"] if t.get("rank") == "urgent"}
-    return _fixed(doc) | _deferred(doc) | urgent
+    return _fixed(doc) | _deferred(doc, back) | urgent
 
 
-def _deferred(doc: dict[str, Any]) -> set[str]:
+def _deferred(doc: dict[str, Any], back: set[str] | None = None) -> set[str]:
     low = {t["id"] for t in doc["tasks"] if t.get("rank") == ledger_rank.RANKS[-1]}
     unranked = {t["id"] for t in doc["tasks"] if t.get("rank") not in ledger_rank.RANKS and ledger_rank.generated(t)}
-    return (_ranked_by(doc, SWARM) & low) | unranked | claim_order.deferred(doc)
+    back = claim_order.deferred(doc) if back is None else back
+    return (_ranked_by(doc, SWARM) & low) | unranked | back
 
 
 def _ranked_by(doc, author):
