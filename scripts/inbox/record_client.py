@@ -221,6 +221,12 @@ class Listener:
     def __init__(self, client: StoreClient, side: str, held: Any) -> None:
         self._client, self._side, self._held = client, side, held
 
+    def __enter__(self) -> "Listener":
+        return self
+
+    def __exit__(self, *raised: object) -> None:
+        self._held.close()
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._held, name)
 
