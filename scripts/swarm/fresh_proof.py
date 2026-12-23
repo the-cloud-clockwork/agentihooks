@@ -320,10 +320,8 @@ def _fable_swarm_launch() -> bool:
     from scripts.swarm import default_models, store
 
     raw = {"slug": "probe", "repo": "/repo", "max_eng": "1", "max_ci": "1", "state": "open", "claude_model": "sonnet"}
-    client = Mock()
-    client.hgetall.return_value = raw
-    general = Mock()
-    general.hgetall.return_value = {}
+    client = Mock(**{"hgetall.return_value": raw})
+    general = Mock(**{"hgetall.return_value": {}})
     fallback = default_models.DEFAULTS["claude"]
     with TemporaryDirectory() as home:
         environment = {"CLAUDE_CONFIG_DIR": home, "AGENTIHOOKS_SWARM": "probe"}
@@ -348,10 +346,10 @@ def _fable_swarm_launch() -> bool:
         ):
             if not observes("sonnet"):
                 return False
-            client.hgetall.return_value = {}
+            client.configure_mock(**{"hgetall.return_value": {}})
             if not observes(fallback):
                 return False
-            reader.side_effect = RuntimeError("store unavailable")
+            reader.configure_mock(side_effect=RuntimeError("store unavailable"))
             if not observes(fallback):
                 return False
             with patch.object(quota, "model_eligibility", return_value=(True, "")):
