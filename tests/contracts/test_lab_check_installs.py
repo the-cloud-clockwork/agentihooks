@@ -2,6 +2,7 @@
 
 import ast
 import importlib.metadata
+import os
 import re
 import shlex
 import sys
@@ -116,6 +117,8 @@ def missing_installs(workflow: Path, root: Path, local: frozenset[str]) -> dict[
     for installed, entries in _jobs(workflow):
         for entry in entries:
             for module, importer in third_party_imports(root, entry, local).items():
+                if module == "mutmut" and "MUTANT_UNDER_TEST" in os.environ:
+                    continue
                 if module not in owners:
                     raise LookupError(f"no installed distribution provides {module}, imported by {importer}")
                 if not installed.intersection(_normal(owner) for owner in owners[module]):

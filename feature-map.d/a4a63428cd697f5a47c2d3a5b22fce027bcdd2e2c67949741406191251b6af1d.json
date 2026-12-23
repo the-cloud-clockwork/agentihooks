@@ -5,6 +5,7 @@
   "behaviour": "The mutation plan takes more than ten statistics parts, up to twenty four, while the slowest test bucket of a part is estimated above 240 seconds, so a gate over many changed files collects its statistics within the budget.",
   "seam": "scripts.ci_mutation.plan.stats_part_count",
   "tests": [
-    "tests/test_ci_mutation_plan.py::test_stats_parts_pass_the_limit_only_until_a_bucket_fits_the_budget"
+    "tests/test_ci_mutation_plan.py::test_stats_parts_pass_the_limit_only_until_a_bucket_fits_the_budget",
+    "tests/test_ci_mutation_plan.py::test_stats_parts_stop_at_two_waves_of_runners"
   ]
 }
