@@ -5,7 +5,8 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
@@ -17,11 +18,15 @@ PASS = ContextVar("hive_members_pass", default=None)
 
 
 def member(environ: Mapping[str, str] | None = None) -> str:
-    """This process's hive member id while it talks Redis as that member, '' otherwise."""
+    """This process's hive member id while it talks to the store as that member, '' otherwise."""
     from scripts.swarm.store import redis_url
 
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
+    if env.get("AGENTIHOOKS_SWARM_STORE") == "records":
+        ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
+        joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
+        return own if own and joined_as and not ledger_link.local_mode(env) else ""
     return own if own and redis_url(env) == env.get("AGENTIHOOKS_HIVE_REDIS_URL") else ""
 
 

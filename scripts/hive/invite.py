@@ -112,7 +112,7 @@ def _replaced(redis: "Redis", bao: openbao_kv.OpenBao, previous: str) -> str:
     except auth.HiveError as exc:
         return f"the previous member was not revoked ({exc})"
     if not bus_revocations.unsent(redis, previous):
-        return f"revoked the previous member {previous}"
+        return f"revoked the previous member {previous}{auth.user_left(redis, previous)}"
     return (
         f"revoked the previous member {previous}, whose NATS credential works until "
         f"agentihooks hive revoke {previous} ends it"

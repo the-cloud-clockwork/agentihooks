@@ -8,6 +8,8 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 
 ACCOUNT_ROWS = {"observations": "name", "seats": "account"}
+RESET_TIMES = frozenset({"week_resets_at", "five_resets_at", "spend_before"})
+RESET_JITTER_S = 60
 
 
 def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
@@ -82,13 +84,13 @@ def placement_authority(found: dict[str, Any]) -> dict[str, Any]:
             {
                 key: value
                 for key, value in row.items()
-                if key not in {"five_left", "week_left", "sessions", "cap", "unreserved_cap"}
+                if key not in {"five_left", "week_left", "sessions", "cap", "unreserved_cap", *RESET_TIMES}
             }
             for row in numeric["observations"]
         ]
     return {
         "numeric": fixed,
-        "details": {key: value for key, value in snapshot["details"].items() if key != "autoscale"},
+        "details": {key: value for key, value in snapshot["details"].items() if key not in {"autoscale", "held"}},
     }
 
 
@@ -107,10 +109,14 @@ def children(field: str, value: Any) -> dict[Any, Any] | None:
     return dict(enumerate(rows))
 
 
+def same_reset(field: str, before: Any, after: Any) -> bool:
+    return field in RESET_TIMES and None not in (before, after) and abs(before - after) <= RESET_JITTER_S
+
+
 def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[str]:
     """The path of every value that differs between two snapshots, with both values only when both are numbers or
     unknown, since a text value can carry a task or a reason."""
-    if before == after:
+    if before == after or same_reset(field, before, after):
         return []
     old, new = children(field, before), children(field, after)
     if old is None or new is None:
@@ -123,7 +129,24 @@ def differing(before: Any, after: Any, path: str = "", field: str = "") -> list[
             found += differing(old[key], new[key], name, str(key))
         else:
             found.append(f"{name} {'removed' if key in old else 'added'}")
-    return found or [f"{path} order"]
+    if not found and isinstance(before, list) and list(old) != list(new):
+        return [f"{path} order"]
+    return found
+
+
+def placement_change(found: dict[str, Any], fresh: dict[str, Any]) -> list[str]:
+    """The placement authority that differs between two snapshots, less the reservation and state of an account whose
+    reservation appeared or went, since a reservation closes the account by itself."""
+    before, after = placement_authority(found), placement_authority(fresh)
+    old, new = (
+        children("observations", side.get("numeric", {}).get("observations", [])) or {} for side in (before, after)
+    )
+    for key in old.keys() & new.keys():
+        if bool(old[key].get("reserved")) != bool(new[key].get("reserved")):
+            for row in (old[key], new[key]):
+                row.pop("reserved", None)
+                row.pop("state", None)
+    return differing(before, after)
 
 
 def read_at(decision: dict[str, Any], numeric: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +192,7 @@ def refresh(
             fresh = gather(slug, config, store, ledger, runtime, now_ms)
             changed = differing(snapshot_authority(found), snapshot_authority(fresh))
             if changed:
-                if retried or differing(placement_authority(found), placement_authority(fresh)):
+                if retried or placement_change(found, fresh):
                     raise RevisionConflict(f"quota inputs changed while computing: {'; '.join(changed)}")
                 found = fresh
                 retried = True

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
-from scripts.hive import auth, write_stop
+from scripts.hive import auth, redis_acl, write_stop
 from scripts.inbox.record_client import (
     GATE,
     HELD,
@@ -209,6 +209,8 @@ class Side:
 
 def _always_records(redis: Any, records: Answering) -> StoreClient:
     class Here(StoreClient):
+        needs_redis = True
+
         def on_records(self) -> bool:
             return True
 
@@ -277,10 +279,13 @@ def _stop_writes(redis: Any, records: Records, gate: bytes) -> None:
 
 
 def _give_back(redis: Any, records: Records, source: Any) -> None:
-    """Give the users their rights back, a hive's as its records on source name them now."""
+    """Give the users their rights back, a hive's as its records on source name them now. A hive user whose hive is not
+    in the index there was revoked while Redis could not drop it, so it gets nothing back and is dropped."""
     if not (saved := _saved(records)):
         return
-    write_stop.give(redis, saved)
+    strays = auth.strays(redis, source)
+    write_stop.give(redis, {user: held for user, held in saved.items() if user not in strays})
+    redis_acl.end(source, *strays)
     auth.regrant(source)
     records.run(lambda step: step.drop(RIGHTS))
 
@@ -360,11 +365,13 @@ def move(redis: Any, records: Answering, to: str, settle_s: float = SETTLE_S) ->
 
 def counts(redis: Any, records: Answering) -> dict[str, Any]:
     raw = records.get(GATE).value
+    side = _holder(raw)[0] if side_of(raw) == HELD else side_of(raw)
     return {
         "the keys are in": raw.decode() if raw else ON_REDIS,
         "keys on Redis": len(Side(redis, records, ON_REDIS).keys()),
         "keys in NATS": len(Side(redis, records, ON_RECORDS).keys()),
         "may write the swarm's keys on Redis": sorted(write_stop.writers(redis)),
+        "hive users on Redis whose hive is not in the index": auth.strays(redis, Side(redis, records, side).redis),
         "unknown to the write stop": write_stop.unknown(redis),
     }
 

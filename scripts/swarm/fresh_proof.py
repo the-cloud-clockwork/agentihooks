@@ -222,10 +222,12 @@ def _ledger_life_leftovers() -> bool:
 def _quota_pass_recovery() -> bool:
     from scripts.tick import quota_path
 
-    def snapshot(week: float, state: str, demand: int) -> dict[str, Any]:
+    def snapshot(week: float, state: str, demand: int, reset: int = 1798329599) -> dict[str, Any]:
+        row = {"harness": "codex", "name": "probe", "state": state, "week_left": week, "week_resets_at": reset}
         return {
             "numeric": {
-                "observations": [{"harness": "codex", "name": "probe", "state": state, "week_left": week}],
+                "observations": [row],
+                "seats": [{"harness": "codex", "account": "probe", "spend_before": reset}],
                 "demand": {"eng": demand},
             },
             "details": {},
@@ -237,11 +239,20 @@ def _quota_pass_recovery() -> bool:
     rounded = snapshot(43.0, "OPEN", 1)
     moved = snapshot(42.0, "OPEN", 2)
     closed = snapshot(42.0, "CLOSED", 2)
+    jittered = quota_path.snapshot_authority(snapshot(43.0, "OPEN", 1, 1798329600))
+    new_week = snapshot(43.0, "OPEN", 1, 1798329599 + 7 * 24 * 3600)
+    reserved = snapshot(42.0, "CLOSED", 2)
+    reserved["numeric"]["observations"][0]["reserved"] = "probe"
     return (
         quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
         and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
         and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
         and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
+        and not quota_path.differing(quota_path.snapshot_authority(rounded), jittered)
+        and bool(quota_path.differing(quota_path.snapshot_authority(rounded), quota_path.snapshot_authority(new_week)))
+        and quota_path.placement_authority(rounded) == quota_path.placement_authority(new_week)
+        and not quota_path.placement_change(moved, reserved)
+        and bool(quota_path.placement_change(moved, closed))
     )
 
 
@@ -371,6 +382,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-rollout-start-probe": _hive_start_probe,
     "hold-expiry-verdict": _hold_expiry,
     "how-we-work-open": fresh_checks.how_we_work_open,
+    "nats-member-accounts": fresh_checks.nats_member_accounts,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,

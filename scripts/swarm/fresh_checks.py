@@ -59,3 +59,23 @@ def quota_refresh_answer() -> bool:
         and shown(60.0, 1) == [("fresh_one", 40.0)]
         and shown(20.0, page["built_at"] + 1) == [("fresh_one", 20.0)]
     )
+
+
+def nats_member_accounts() -> bool:
+    """Whether a moved hive, the webhook and the CI lab each get a login signed by their own account."""
+    from scripts.events import nkey
+    from scripts.hive import nats_grant, nats_layout, nats_trust
+
+    names = ("MEMBERS", "WEBHOOK", "LAB")
+    layout: list[dict[str, Any]] = [
+        {"name": name, "api": "JS.swarm.API", "members": name == "MEMBERS", "services": ["swarm.>"]} for name in names
+    ]
+    listed = nats_layout.parse(layout)
+    operator, swarm = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT)
+    signer = nats_grant.Signer(
+        operator, swarm, "", "", operator.public, {"hive": ("probe",)}, listed, frozenset({"hive"})
+    )
+    logins = [nats_grant.mint(signer, "hive")]
+    logins += [nats_trust.service_creds(swarm, {"user": name, "account": name}, listed) for name in names[1:]]
+    signed_by = [nkey.claims(nkey.parse_creds(login)[0])["iss"] for login in logins]
+    return signed_by == [one.pair(swarm).public for one in listed] and swarm.public not in signed_by

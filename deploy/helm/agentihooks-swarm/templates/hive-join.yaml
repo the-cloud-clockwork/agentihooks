@@ -3,10 +3,11 @@
 {{- if not $join.tlsSecretName }}
 {{- fail "hive.join.tlsSecretName is required: the join endpoint hands out credentials, so it serves only TLS" }}
 {{- end }}
-{{- if not $join.memberRedisUrl }}
+{{- $store := include "swarm.store" . }}
+{{- if and (not $join.memberRedisUrl) (ne $store "records") }}
 {{- fail "hive.join.memberRedisUrl is required: it is the Redis URL members connect to" }}
 {{- end }}
-{{- if contains "@" $join.memberRedisUrl }}
+{{- if contains "@" ($join.memberRedisUrl | default "") }}
 {{- fail "hive.join.memberRedisUrl must not carry credentials; each member gets its own Redis user" }}
 {{- end }}
 {{- if not $join.ingressFrom }}
@@ -68,7 +69,9 @@ spec:
             - serve
             - --host=0.0.0.0
             - --port={{ $join.port }}
-            - --redis-url={{ $join.memberRedisUrl }}
+            {{- with $join.memberRedisUrl }}
+            - --redis-url={{ . }}
+            {{- end }}
             - --tls-cert=/tls/tls.crt
             - --tls-key=/tls/tls.key
           env:
@@ -86,6 +89,10 @@ spec:
             {{- end }}
             {{- with .Values.hiveWriteLead }}
             - name: AGENTIHOOKS_HIVE_WRITE_LEAD
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $store }}
+            - name: AGENTIHOOKS_SWARM_STORE
               value: {{ . | quote }}
             {{- end }}
             {{- if $join.redisSecret.name }}
