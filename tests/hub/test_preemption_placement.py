@@ -387,6 +387,8 @@ def test_the_hub_spares_a_holder_whose_branch_holds_commits_since_its_claim(
 def test_every_pass_reads_the_holders_branch_again(rig: SimpleNamespace, compare: Compare) -> None:
     assert asks(rig) == []
     compare.answer = subprocess.CompletedProcess([], 0, json.dumps({"commits": []}), "")
+    for record in rig.records.values():
+        record["heartbeat_at"] = rig.now.ms
     assert asks(rig) == ["lower"]
 
 
