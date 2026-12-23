@@ -453,6 +453,11 @@ def launch(
         return ORPHANED.format(seat=seat_address(slug, slave_bare), master=payload["master"])
     seat = {"id": slave_bare, "seat": seat_address(slug, slave_bare), **_beside(master)}
     if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, seat):  # pyright: ignore[reportUnknownMemberType]
+        from scripts.swarm.tick import SpawnError
+
+        error = SpawnError(refused)
+        if not seat_spawn.room_refused(error):
+            _record_failure(store, slug, seat["seat"], error, now_ms)
         return refused
     return _place(slug, config, store, runtime, slave_bare, master, now_ms)[0]
 
