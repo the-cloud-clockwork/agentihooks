@@ -65,17 +65,29 @@ def test_credentials_read_secrets_only_as_workflow_expressions() -> None:
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
-def test_installed_command_contract_remains_accepted() -> None:
+def test_the_command_only_contract_is_refused_by_all_runner_validators() -> None:
     contract = ci_runner_trust.executor_contract()
-    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract}) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
     table = {
         f"{ci_runner_trust.EXECUTOR_FILE}/admission": "hosted",
         f"{ci_runner_trust.EXECUTOR_FILE}/execute": "admitted",
     }
-    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {}) == []
-    assert ci_branch_lanes.protected_executor(contract)
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {})
+    assert not ci_branch_lanes.protected_executor(contract)
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
+def test_a_superseded_rendering_is_accepted_only_while_its_digest_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    digests = import_module("scripts.ci_executor.digests")
+    assert digests.PREVIOUS_DIGEST != "a8c108d6b50931315ceb6bed547cbf145c4b6850d5c0d681e422bf93b645242d"
+    contract = candidate_contract()
+    contract["jobs"]["execute"]["timeout-minutes"] = 59
+    assert not is_candidate(contract)
+    assert not ci_branch_lanes.protected_executor(contract)
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    assert digest == "0bbb04beff00ce6705a61f04662174a08bf34392216e331f012c82d01a5aee06"
+    monkeypatch.setattr(digests, "PREVIOUS_DIGEST", digest)
+    assert is_candidate(contract)
+    assert ci_branch_lanes.protected_executor(contract)
 
 
 @pytest.mark.feature("protected-execution-native-recipes")

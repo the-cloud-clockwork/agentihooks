@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.hive import placement
 from scripts.routing import aggregate
 from scripts.routing.slots import account_key
+from scripts.swarm import local_slots
 from scripts.swarm.host_budget import UNKNOWN, Room
+from scripts.swarm.probe import ROOT
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.status import readable_hives
 from scripts.swarm.store import RedisStore, SwarmError, store_errors
@@ -76,6 +78,7 @@ class WorkerSettingsRefused(SwarmError):
     pass
 
 
+KUBERNETES_PROOF_ENV = "AGENTIHOOKS_CONTROL_KUBERNETES_PROOF"
 SCALED_LANES = (("eng", ("engineer",)), ("ci", ("cicd",)), ("plan", ("planner",)))
 NO_HIVE_TAKES_SCALED_LANES = "hive admission room: no live hive takes eng, ci or plan"
 
@@ -84,33 +87,69 @@ def _hive_read_errors() -> tuple[type[BaseException], ...]:
     return (SwarmError, ValueError, KeyError, TypeError, AttributeError, *store_errors())
 
 
-def _hive_pool_room(store: RedisStore) -> Room:
-    hives, _ = readable_hives(store)
+def kubernetes_proof(slug: str, environ: Mapping[str, str]) -> bool:
+    """Whether this is the one proof swarm scripts.swarm.controller.FencedRuntime pins to real Kubernetes worker
+    Pods; every other deployed swarm starts its agents on hives and reads their admission room instead."""
+    return slug.startswith("proof-") and environ.get(KUBERNETES_PROOF_ENV) == slug
+
+
+def _unreadable_note(unreadable: dict[str, str]) -> str:
+    return "; ".join(f"hive {hive_id} unreadable: {reason}" for hive_id, reason in sorted(unreadable.items()))
+
+
+def _with_note(reason: str, unreadable: dict[str, str]) -> str:
+    return reason if not unreadable else f"{reason}; {_unreadable_note(unreadable)}"
+
+
+def _root_bound(store: RedisStore, slug: str, hive: dict) -> int:
+    """The root (workstation) hive's room, bound by its local slot limit (local_max_agents and the hive's own
+    agent cap) less the slots this swarm already holds there; every other hive's room is reported as is. The
+    hive's id, never hive_id(), finds the root entry: this controller runs in the cluster, where hive_id() never
+    answers root. hive["room"] already has the hive's running agents taken off (scripts.hive.admission.capped),
+    so the local limit is read against the swarm's own local_max_agents, never against that already-net room, or
+    the running agents would be subtracted a second time."""
+    if hive["id"] != ROOT:
+        return cast(int, hive["room"])
+    limit = local_slots.maximum(store, slug, store.config(slug).local_max_agents)
+    _, held = local_slots.occupancy(store, ROOT)
+    free = max(0, limit - held)
+    return max(0, min(cast(int, hive["room"]), free))
+
+
+def _hive_pool_room(store: RedisStore, slug: str) -> Room | None:
+    hives, unreadable = readable_hives(store)
+    if not hives:
+        if not unreadable:
+            return None
+        return Room(0, _with_note("hive admission room: no live hive could be read", unreadable), "hive admission")
     taking = [hive for hive in hives if any(placement.hosts(role, hive, aliases) for role, aliases in SCALED_LANES)]
     if not taking:
-        return Room(0, NO_HIVE_TAKES_SCALED_LANES, "hive admission")
+        return Room(0, _with_note(NO_HIVE_TAKES_SCALED_LANES, unreadable), "hive admission")
     names = ", ".join(hive["id"] for hive in taking)
-    return Room(sum(hive["room"] for hive in taking), f"hive admission room across {names}", "hive admission")
+    total = sum(_root_bound(store, slug, hive) for hive in taking)
+    return Room(total, _with_note(f"hive admission room across {names}", unreadable), "hive admission")
 
 
 class HivePoolRoom:
-    """A hive-placed swarm's host room: the admission room of its live hives taking eng, ci or plan, the worker
-    pool reading when the swarm is not hive-placed or the hive reading fails."""
+    """The host room for a deployed swarm that is not the Kubernetes proof swarm: the admission room of its live
+    hives taking eng, ci or plan, the worker pool reading when no hive is live at all. Falls back to the worker
+    pool reading when the hive reading itself fails too, naming the failure and its limit in the reason so status
+    shows it."""
 
     def __init__(self, store: RedisStore, slug: str, pool: Callable[[], Room]) -> None:
         self.store, self.slug, self.pool = store, slug, pool
 
     def __call__(self) -> Room:
         try:
-            placed = self.store.config(self.slug).hive_placement
-        except _hive_read_errors():
-            return self.pool()
-        if not placed:
-            return self.pool()
-        try:
-            return _hive_pool_room(self.store)
-        except _hive_read_errors():
-            return self.pool()
+            room = _hive_pool_room(self.store, self.slug)
+        except _hive_read_errors() as error:
+            fallback = self.pool()
+            reason = (
+                f"hive admission unreadable ({type(error).__name__}: {error}); {fallback.reason}; "
+                f"limit {fallback.limit}"
+            )
+            return replace(fallback, reason=reason)
+        return room if room is not None else self.pool()
 
 
 def pod_api(environ: Mapping[str, str], namespace: str) -> PodApi:
@@ -290,7 +329,10 @@ def tick_runtime(service: "ControlService", workers: Workers, environ: Mapping[s
     runtime.router.placement = replace(runtime.router.placement, master_seats=seats)
     runtime.herdr_runtime.quota_accounts = FleetAccounts(route, workers.terms.cap)
     pool = WorkerPool(api, workers.policy.get("worker_pool"), workers.requested)
-    runtime.herdr_runtime.host = HivePoolRoom(controller.store, slug, pool)
+    host_pool: Callable[[], Room] = (
+        pool if kubernetes_proof(slug, environ) else HivePoolRoom(controller.store, slug, pool)
+    )
+    runtime.herdr_runtime.host = host_pool
     launcher.planned = runtime.herdr_runtime.planned_account
     launcher.planned_harness = partial(_planned_harness, runtime.herdr_runtime)
     launcher.router = runtime.router
@@ -308,7 +350,9 @@ def worker_host(environ: Mapping[str, str], slug: str, store: RedisStore | None 
             pool = partial(Room, None, WORKERS_OFF, UNKNOWN)
     except WorkerSettingsRefused as refused:
         pool = partial(Room, None, f"{WORKERS_OFF}: {refused}", UNKNOWN)
-    return pool if store is None else HivePoolRoom(store, slug, pool)
+    if store is None or kubernetes_proof(slug, environ):
+        return pool
+    return HivePoolRoom(store, slug, pool)
 
 
 def worker_pools(environ: Mapping[str, str], slug: str) -> Callable[[], list[dict] | None] | None:

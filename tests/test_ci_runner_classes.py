@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import ci_runner_classes, ci_runner_trust
+from scripts import ci_executor, ci_runner_classes, ci_runner_trust
 
 pytestmark = pytest.mark.unit
 
@@ -132,20 +132,24 @@ def test_a_job_taking_its_runner_from_admission_elsewhere_is_red(cls: str) -> No
 
 @pytest.mark.feature("runner-trust-executor-contract")
 def test_the_admitted_class_holds_only_the_protected_executor_job() -> None:
-    executor = {ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}
-    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "admitted"}) == []
-    assert classes(executor, {ADMISSION: "light", EXECUTE: "admitted"}) == [f"{ADMISSION}: runner class must be hosted"]
-    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "standard"}) == [
+    contract = ci_executor.candidate_contract()
+    executor = {ci_runner_trust.EXECUTOR_FILE: contract}
+    table = {f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "admitted" for name in contract["jobs"]}
+    table[ADMISSION] = "hosted"
+    assert classes(executor, table) == []
+    assert classes(executor, table | {ADMISSION: "light"}) == [f"{ADMISSION}: runner class must be hosted"]
+    assert classes(executor, table | {EXECUTE: "standard"}) == [
         f"{EXECUTE}: runs-on must be ubuntu-latest or the routed standard runner"
     ]
+    refused = [f"{EXECUTE}: only the protected executor job takes its runner from admission"]
+    superseded = {ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}
+    assert classes(superseded, {ADMISSION: "hosted", EXECUTE: "admitted"}) == refused
     elsewhere = {"b.yml": workflow(ci_runner_trust.ADMITTED_RUNNER)}
     assert classes(elsewhere, {"b.yml/build": "admitted"}) == [
         "b.yml/build: only the protected executor job takes its runner from admission"
     ]
     hosted = {ci_runner_trust.EXECUTOR_FILE: {"jobs": {"execute": {"runs-on": "ubuntu-latest"}}}}
-    assert classes(hosted, {EXECUTE: "admitted"}) == [
-        f"{EXECUTE}: only the protected executor job takes its runner from admission"
-    ]
+    assert classes(hosted, {EXECUTE: "admitted"}) == refused
 
 
 @pytest.mark.parametrize("key", sorted(ci_runner_classes.PINNED_HOSTED))

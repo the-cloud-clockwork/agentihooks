@@ -1,9 +1,7 @@
 import ast
 import datetime
 import functools
-import hashlib
 import inspect
-import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -13,7 +11,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
-from scripts import ci_runner_trust
+from scripts import ci_executor, ci_runner_trust
 from tests.carried_jobs import carried, is_carried
 
 pytestmark = pytest.mark.unit
@@ -141,7 +139,7 @@ UNLANED = "has no shared hosted lane concurrency group"
 
 
 def _executor() -> dict[Any, Any]:
-    return {"name": "Protected execution", **ci_runner_trust.executor_contract()}
+    return {"name": "Protected execution", **ci_executor.candidate_contract()}
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
@@ -154,9 +152,11 @@ def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners()
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
-def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
-    canonical = json.dumps(ci_runner_trust.executor_contract(), sort_keys=True, separators=(",", ":"))
-    assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
+def test_the_command_only_executor_gets_no_lane_exemption() -> None:
+    superseded = ci_runner_trust.executor_contract()
+    assert not lanes.protected_executor(superseded)
+    assert lanes.problems(superseded) == [f"job {name} {UNLANED}" for name in ("admission", "execute")]
+    assert lanes.runner_problems(superseded) == [f"job execute asks for private runner label {ADMITTED}"]
 
 
 @pytest.mark.feature("branch-lanes-caller-recipe-exemption")
@@ -176,29 +176,35 @@ def test_only_a_caller_naming_a_recipe_the_executor_installs_gets_the_lane_exemp
 
 @pytest.mark.feature("branch-lanes-protected-executor")
 @pytest.mark.parametrize(
-    ("change", "unlaned", "private"),
+    "change",
     [
-        ("workflow lane", [], ADMITTED),
-        ("job lane", ["admission"], ADMITTED),
-        ("third job", ["admission", "execute", "extra"], ADMITTED),
-        ("other runner", ["admission", "execute"], "${{ needs.admission.outputs.label }}"),
-        ("other event", ["admission", "execute"], ADMITTED),
-        ("second trigger", ["admission", "execute"], ADMITTED),
-        ("self hosted admission", ["admission", "execute"], ADMITTED),
-        ("unserializable value", ["admission", "execute"], ADMITTED),
+        "workflow lane",
+        "job lane",
+        "third job",
+        "other runner",
+        "other event",
+        "second trigger",
+        "self hosted admission",
+        "unserializable value",
     ],
 )
-def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], private: str) -> None:
+def test_executor_lookalikes_are_still_graded(change: str) -> None:
     workflow = _executor()
     jobs = workflow["jobs"]
+    admitted = [name for name in jobs if name != "admission"]
+    unlaned = ["admission", *admitted]
+    private = dict.fromkeys(admitted, ADMITTED)
     if change == "workflow lane":
         workflow["concurrency"] = LANED
+        unlaned = []
     elif change == "job lane":
         jobs["execute"]["concurrency"] = LANED
+        unlaned.remove("execute")
     elif change == "third job":
         jobs["extra"] = {"runs-on": "ubuntu-latest"}
+        unlaned.append("extra")
     elif change == "other runner":
-        jobs["execute"]["runs-on"] = private
+        jobs["execute"]["runs-on"] = private["execute"] = "${{ needs.admission.outputs.label }}"
     elif change == "other event":
         workflow["on"] = {"workflow_call": {}, "push": {}}
     elif change == "second trigger":
@@ -208,7 +214,9 @@ def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], p
     else:
         jobs["admission"]["runs-on"] = "anton-oss-light"
     assert lanes.problems(workflow) == [f"job {name} {UNLANED}" for name in unlaned]
-    assert lanes.runner_problems(workflow) == [f"job execute asks for private runner label {private}"]
+    assert lanes.runner_problems(workflow) == [
+        f"job {name} asks for private runner label {label}" for name, label in private.items()
+    ]
 
 
 def test_a_workflow_without_jobs_has_no_problem_and_a_non_mapping_is_refused():
