@@ -6,7 +6,6 @@ import pytest
 from scripts.hive import auth
 from scripts.inbox import closed_life, relay
 from scripts.inbox import store as inbox_store
-from scripts.inbox.records_move import Kept, read_page
 from scripts.inbox.store import (
     CLOSED_LIFE_S,
     ENDING,
@@ -274,7 +273,9 @@ def _given(first: int, last: int) -> Sooner:
     return Sooner(first, last, 600)
 
 
-def _all(redis: Any) -> dict[str, Kept]:
+def _all(redis: Any) -> dict[str, Any]:
+    from scripts.inbox.records_move import read_page
+
     return read_page(redis, redis.keys("*"))
 
 
