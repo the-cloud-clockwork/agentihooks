@@ -2,7 +2,7 @@
   "id": "quota-refresh-answer-stored-by-its-runner",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-quota-refresh-arrow",
-  "behaviour": "Whoever runs a quota refresh queued from the ledger page stores the answer the page shows. The controller's listener and the quota prober probe the accounts and store every account of the stored capacity decision with any newer reading on top, so a service that reads no account never shrinks the Quota panel. A controller pass that finds a request nobody took answers it from that decision alone, runs no probe, reads no account and never replaces a newer answer. A failed refresh stores nothing, and an answer that cannot be built fails its own request while the commands behind it still run.",
+  "behaviour": "Whoever runs a quota refresh queued from the ledger page stores the answer the page shows. The controller's listener and the quota prober probe the accounts and store every account of the stored capacity decision with the newest figures of the hive reports in the store and of their own caches on top, whichever way an account is spelled, so a service that reads no account never shrinks the Quota panel. The state, cap and sessions stay the decision's. A controller pass that finds a request nobody took answers it from that decision alone, runs no probe, reads no account and never replaces a newer answer. A failed refresh stores nothing, and an answer that cannot be built fails its own request while the commands behind it still run.",
   "seam": "scripts.swarm.command_runner.execute, scripts.swarm.command_runner.consume and scripts.swarm.quota_refresh.store_page",
   "tests": [
     "tests/swarm/test_command_runner.py::test_the_tick_stores_the_answer_of_the_quota_request_it_takes",
@@ -11,6 +11,8 @@
     "tests/swarm/test_command_runner.py::test_an_answer_that_cannot_be_built_fails_its_row_and_the_next_command_still_runs",
     "tests/swarm/test_quota_refresh.py::test_the_prober_stores_the_answer_of_the_quota_request_it_takes",
     "tests/swarm/test_quota_refresh.py::test_an_answer_lists_every_decided_account_and_takes_only_newer_readings",
-    "tests/swarm/test_quota_refresh.py::test_a_decided_account_with_no_reading_time_takes_the_first_one"
+    "tests/swarm/test_quota_refresh.py::test_a_decided_account_with_no_reading_time_takes_the_first_one",
+    "tests/swarm/test_quota_refresh.py::test_a_press_in_a_process_with_no_cache_takes_the_hive_reports_of_the_store",
+    "tests/swarm/test_quota_refresh.py::test_a_press_takes_the_newest_of_the_hive_reading_and_its_own"
   ]
 }
