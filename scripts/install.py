@@ -5300,6 +5300,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         forced,
         format_selection,
         launch_environment,
+        model_launch_args,
         render_table,
         route_requires_fable,
         select_launch_credential,
@@ -5346,7 +5347,7 @@ def cmd_claude(extra_args: list[str]) -> None:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
             os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
-            cmd = _claude_command(claude_bin, extra_args)
+            cmd = _claude_command(claude_bin, model_launch_args(extra_args, "unrouted", os.environ))
             execute("claude", "unrouted", os.environ, lambda env: _exec("claude", cmd, env, execvpe=os.execvpe))
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
@@ -5363,7 +5364,12 @@ def cmd_claude(extra_args: list[str]) -> None:
         "claude",
         decision.account,
         launch_environment(decision, os.environ),
-        lambda env: _exec("claude", _claude_command(claude_bin, extra_args), env, execvpe=os.execvpe),
+        lambda env: _exec(
+            "claude",
+            _claude_command(claude_bin, model_launch_args(extra_args, decision.account, env)),
+            env,
+            execvpe=os.execvpe,
+        ),
     )
 
 
