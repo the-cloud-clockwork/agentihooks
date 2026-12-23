@@ -24,6 +24,7 @@ from scripts.swarm import (
     preempt,
     readiness,
 )
+from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -341,6 +342,25 @@ def test_nobody_is_asked_while_no_hive_is_live(rig: SimpleNamespace) -> None:
         record["heartbeat_at"] = 0
 
     assert asks(rig) == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(("change", "expected"), [("", []), ("fix", ["lower"])])
+def test_nobody_is_asked_for_a_task_whose_last_claim_the_ledger_refused(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, change: str, expected: list[str]
+) -> None:
+    def refused(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise LedgerRefused(f"ledger {SLUG} refused: tasks/urgent cannot be claimed")
+
+    ledger: Any = SimpleNamespace(update_task=refused)
+    source: Any = SimpleNamespace()
+    admitter = admission.Admission(rig.store, ledger, source, clock=lambda: 1_000)
+    request = {"task": "urgent", "lane": "eng", "generation": 0, "hive": "remote"}
+    with pytest.raises(LedgerRefused):
+        admitter._mark(SLUG, request, rig.rows["urgent"], "engineer@abc123-0009")
+    rig.rows["urgent"]["change"] = change
+
+    assert asks(rig) == expected
 
 
 @dataclass

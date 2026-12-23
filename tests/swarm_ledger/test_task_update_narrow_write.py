@@ -845,3 +845,27 @@ def test_a_planner_claim_returns_only_the_planner_though_it_read_its_target(tmp_
     assert written is not None
     assert [row["id"] for row in written.state["tasks"]] == ["enhance-t3"]
     assert (written.task["claimed_by"], written.rejected) == (CLAIMANT, [])
+
+
+@pytest.mark.feature("ledger-claim-reads-ordered-phase")
+@pytest.mark.parametrize("pull", ["", "https://github.com/example/repo/pull/1"])
+@pytest.mark.parametrize("ordered", [True, False])
+def test_a_claim_of_a_held_feature_lands_only_when_its_phase_carries_the_operator_order(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, pull: str, ordered: bool
+) -> None:
+    from scripts.swarm import change_class
+
+    monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
+
+    def prepare(document: dict[str, Any]) -> None:
+        document["tasks"][0].update(territory=["scripts/swarm/store.py"], pr_url=pull)
+        if ordered:
+            document["phases"][0]["ordered"] = {"at": 5, "by": "operator", "quote": "do it"}
+
+    repository = prepared(tmp_path, prepare)
+    op = claim_op()
+    op["fields"]["state"] = "pr" if pull else "claimed"
+    written = repository.apply_task_update(CHAIN, op)
+    assert written is not None
+    assert (written.task["claimed_by"], written.rejected) == ((CLAIMANT, []) if ordered else ("", ["claim"]))
+    assert "phases" not in written.state

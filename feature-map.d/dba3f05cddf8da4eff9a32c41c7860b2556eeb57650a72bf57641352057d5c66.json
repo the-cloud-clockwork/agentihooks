@@ -1,0 +1,10 @@
+{
+  "id": "ledger-claim-reads-ordered-phase",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-spares-pushed-work",
+  "behaviour": "A claim of a feature in the swarm, tick, hive, gates or ledger areas whose phase carries the operator's order lands on the ledger's narrow claim write, for a task with a pull request as for one without. The same task in a phase with no order is refused while the feature hold stands.",
+  "seam": "the repository apply_task_update narrow write",
+  "tests": [
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_claim_of_a_held_feature_lands_only_when_its_phase_carries_the_operator_order"
+  ]
+}
