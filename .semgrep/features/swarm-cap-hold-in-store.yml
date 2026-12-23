@@ -11,9 +11,7 @@ rules:
           - pattern: $CALL(..., caps_pinned=$VALUE, ...)
           - pattern: $CALL(..., plan_cap_held=$VALUE, ...)
           - pattern: $CALL(..., review_cap_held=$VALUE, ...)
-          - pattern: '{..., "caps_pinned": $VALUE, ...}'
-          - pattern: '{..., "plan_cap_held": $VALUE, ...}'
-          - pattern: '{..., "review_cap_held": $VALUE, ...}'
+          - pattern-regex: '"(caps_pinned|plan_cap_held|review_cap_held)":'
       - pattern-not-inside: |
           def create_config(...):
               ...

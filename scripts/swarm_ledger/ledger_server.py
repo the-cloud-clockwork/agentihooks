@@ -349,7 +349,6 @@ STREAM_PARTS = (
     "tasks",
     "agents",
     "quota",
-    "quota_capacity",
     "doctor",
     "findings",
     "handoffs",

@@ -195,7 +195,7 @@ def _live_ceilings(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any
     from scripts.swarm import plan_cap_floor
 
     ceilings: dict[str, int] = ((status.get("quota_capacity") or {}).get("autoscale") or {}).get("ceilings") or {}
-    if config.scaling != AUTO_SCALING or not ceilings:
+    if not ceilings or config.scaling != AUTO_SCALING:
         return {}
     return {
         "lane_ceilings": plan_cap_floor.held(config, ceilings, ceilings),

@@ -31,7 +31,6 @@ SWARM = {
     "config": {"state": "running", "name": "Independent swarm", "max_eng": 3, "max_ci": 1},
     "tasks": {},
     "quota": {"rows": []},
-    "quota_capacity": {},
     "doctor": {},
     "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     "findings": [],

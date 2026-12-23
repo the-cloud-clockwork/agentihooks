@@ -127,8 +127,8 @@ def test_each_cap_set_alone_bounds_its_lane(auto: RedisStore, lane: str) -> None
 def test_a_plan_or_review_cap_set_alone_leaves_the_other_lanes_free(auto: RedisStore, lane: str, other: str) -> None:
     assert run(SLUG, "set", f"max-{lane}-agents=1") == 0
     stored = auto.config(SLUG)
-    last = decisions(stored, BUSY)[-1]
     for free in ("eng", "ci", other):
+        last = decisions(stored, {**dict.fromkeys(BUSY, 0), lane: 9, free: 9})[-1]
         assert getattr(last, FIELDS[free]) > getattr(stored, FIELDS[free])
 
 

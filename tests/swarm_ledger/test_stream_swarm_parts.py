@@ -256,7 +256,7 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("first", ["swarm", "events"])
-@pytest.mark.parametrize("part", ["agents", "quota_capacity"])
+@pytest.mark.parametrize("part", ["agents", "doctor"])
 def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     browser: Any, live: Any, first: str, part: str
 ) -> None:
@@ -266,7 +266,7 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
     full["config"] = {**full["config"], "scaling": "auto", "max_eng": 1, "lane_ceilings": {"eng": 7}}
-    full["quota_capacity"] = {"autoscale": {"ceilings": {"eng": 7}}}
+    full["doctor"] = {"slug": ""}
     partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"], "quota": []}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     pending: dict[str, Any] = {}
