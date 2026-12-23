@@ -6,6 +6,7 @@
   "seam": "Admission.copy called by scripts.hub.runner.main",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_interval",
-    "tests/hub/test_runner.py::test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves"
+    "tests/hub/test_runner.py::test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves",
+    "tests/hub/test_runner.py::test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole"
   ]
 }

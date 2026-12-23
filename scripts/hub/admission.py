@@ -108,7 +108,7 @@ class Admission:
         try:
             for slug in self.source.slugs():
                 self._copied(slug)
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             print(f"hub: ledger copies not read: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def _copied(self, slug: str) -> None:

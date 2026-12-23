@@ -2,9 +2,12 @@ import hashlib
 import signal
 import threading
 import time
+import urllib.error
+import urllib.parse
+import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -14,7 +17,10 @@ from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.hub import lease, registry, runner
-from scripts.swarm import redis_grace
+from scripts.swarm import admission_view, ledger_client, redis_grace
+from scripts.swarm_ledger import storage
+from scripts.swarm_ledger.repository import sqlite
+from scripts.tick.adapters import database_ledger
 
 pytestmark = pytest.mark.unit
 
@@ -1324,6 +1330,8 @@ class HeldInterval:
 
     def close(self) -> None:
         self.events.append("close")
+        if self.every == 30.0:
+            raise RuntimeError("scheduled interval did not stop")
 
 
 def _copied_hub(monkeypatch: pytest.MonkeyPatch, redis: Any, ledger: ReadLedger) -> list[tuple[str, str]]:
@@ -1375,3 +1383,32 @@ def test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_an
     ledger = ReadLedger(refused="one")
     assert _copied_hub(monkeypatch, hive, ledger) == [("gate", "one"), ("gate", "two"), ("rows", "two")]
     assert "hub: ledger copy swarm=one not read: SystemExit: the ledger refused" in capsys.readouterr().err
+
+
+class StoredLedger:
+    """The stored ledger read in this process through the ledger API routes, as the hub's own client reads it."""
+
+    def focus_verdicts(self, slug: str, target: str) -> None:
+        with pytest.raises(urllib.error.HTTPError, match="404"):
+            database_ledger.request(slug, f"focus/{target}")
+
+    def tasks_where(self, slug: str, **filters: Any) -> list[dict[str, Any]]:
+        query = urllib.parse.urlencode(ledger_client.where_query(**filters))
+        rows: list[dict[str, Any]] = database_ledger.request(slug, f"tasks?{query}")["data"]
+        return rows
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    slug = f"copied-{uuid.uuid4().hex[:8]}"
+    storage.default().create(slug, {"title": "Copied", "overview": "o", "phases": [{"title": "One"}]})
+    storage.default().forget()
+    whole: list[str] = []
+    for name in ("load", "read_partial"):
+        real = getattr(sqlite, name)
+        monkeypatch.setattr(sqlite, name, lambda *args, name=name, real=real: whole.append(name) or real(*args))
+    view = admission_view.Narrow(cast(Any, None), StoredLedger(), cast(Any, None))
+    view.copy(slug)
+    assert whole == ["load"]
+    view.copy(slug)
+    assert whole == ["load"]

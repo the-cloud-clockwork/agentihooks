@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import traceback
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from time import sleep
@@ -390,4 +391,5 @@ def main(argv: list[str]) -> int:
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
         if copier is not None:
-            copier.close()
+            with suppress(RuntimeError):
+                copier.close()
