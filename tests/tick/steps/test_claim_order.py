@@ -139,6 +139,13 @@ def test_a_spawn_error_defaults_to_a_refusal_with_no_pane_or_harness() -> None:
     assert (named.status, named.pane_id, named.harness) == ("pending", "p1", "codex")
 
 
+def test_spawn_error_waiting_is_true_only_for_pending_or_a_full_account_reservation() -> None:
+    assert claims.SpawnError("account reservation is full", "unavailable").waiting() is True
+    assert claims.SpawnError("no seats available", "unavailable").waiting() is False
+    assert claims.SpawnError("x", "pending").waiting() is True
+    assert claims.SpawnError("x", "refused").waiting() is False
+
+
 def _task(task_id: str, territory: list[str] | None = None, **fields: Any) -> dict[str, Any]:
     return {"id": task_id, **({"territory": territory} if territory is not None else {}), **fields}
 
@@ -254,6 +261,15 @@ def test_demoted_names_failed_launches_without_a_handoff() -> None:
     assert store.asked == [("sw", ["a", "b"])]
 
 
+@pytest.mark.feature("swarm-tick-claim-order")
+def test_owned_tasks_excludes_only_finished_agents() -> None:
+    class _AgentsStore:
+        def agents(self, slug: str) -> list[AgentRecord]:
+            return [AgentRecord("e1", "eng", "t1"), AgentRecord("e2", "eng", "t2", state="finished")]
+
+    assert claims._owned_tasks("sw", _AgentsStore()) == {"t1"}
+
+
 class _ViewStore:
     """A store answering the claim view's reads."""
 
@@ -267,16 +283,31 @@ class _ViewStore:
         return "config"
 
 
-@pytest.mark.feature("swarm-tick-claim-order")
 def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     snapshots: list[tuple[Any, ...]] = []
+    priority_calls: list[Any] = []
+    admitted_queue_calls: list[tuple[Any, ...]] = []
+    ready_calls: list[tuple[Any, Any, Any]] = []
     monkeypatch.setattr(tick.hierarchy, "project", lambda doc: ("graph", "rest"))
     monkeypatch.setattr(tick.freeze, "fix_phase", lambda config: f"fix {config}")
-    monkeypatch.setattr(tick.claim_order, "priority", lambda doc: "classes")
-    monkeypatch.setattr(tick.readiness, "admitted_queue", lambda doc, graph, rows, classes: "queue")
-    monkeypatch.setattr(tick.readiness, "ready", lambda t, *a, **k: t.get("state") == "open")
+
+    def priority(doc: Any) -> str:
+        priority_calls.append(doc)
+        return "classes"
+
+    def admitted_queue(doc: Any, graph: Any, rows: Any, classes: Any) -> str:
+        admitted_queue_calls.append((doc, graph, rows, classes))
+        return "queue"
+
+    def ready(t: dict[str, Any], *a: Any, admitted_queue: Any = None, slug: str = "", **k: Any) -> bool:
+        ready_calls.append((t["id"], admitted_queue, slug))
+        return t.get("state") == "open"
+
+    monkeypatch.setattr(tick.claim_order, "priority", priority)
+    monkeypatch.setattr(tick.readiness, "admitted_queue", admitted_queue)
+    monkeypatch.setattr(tick.readiness, "ready", ready)
     built: list[tuple[Any, ...]] = []
 
     def released(config: str) -> Any:
@@ -321,6 +352,9 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     assert (slug, seen_rows, doc, graph, fix) == ("sw", rows, {"doc": 1}, "graph", "fix config")
     assert [owned(t) for t in ("owned", "held", "open1")] == [True, True, False]
     assert [passes({"id": t}) for t in ("ok", "r", "a", "f", "l")] == [True, False, False, False, False]
+    assert priority_calls == [{"doc": 1}]
+    assert admitted_queue_calls == [({"doc": 1}, "graph", rows, "classes")]
+    assert ready_calls == [("open1", "queue", "sw"), ("held", "queue", "sw")]
     assert built == [
         ("released", "config"),
         ("applied", "config", rows),
