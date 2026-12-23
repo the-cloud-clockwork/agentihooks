@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_fable_runtime.py::test_refusal_is_cached_reported_once_and_blocks_repeated_requests",
     "tests/test_fable_runtime.py::test_a_changed_model_or_elapsed_reset_allows_work",
+    "tests/test_fable_runtime.py::test_standalone_model_switch_releases_the_refusal_without_swarm_reports",
     "tests/test_fable_runtime.py::test_quoted_or_general_errors_do_not_become_model_refusals",
     "tests/test_fable_runtime.py::test_native_snapshot_retains_fable_and_token_account",
     "tests/test_fable_runtime.py::test_prompt_hook_blocks_before_another_provider_request",
