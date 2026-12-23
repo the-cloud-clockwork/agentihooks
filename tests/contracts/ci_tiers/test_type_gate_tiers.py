@@ -60,10 +60,6 @@ def test_the_whole_tree_type_check_runs_from_the_checked_out_tree_on_a_push_to_d
     jobs = _jobs()
     tree = jobs["type-gate-tree"]
     assert any(step.get("run") == "python -m scripts.type_gate --tree" for step in tree["steps"])
-    assert enabled(tree["if"], "workflow_dispatch", {"admission": SimpleNamespace(result="success")})
-    assert not enabled(
-        tree["if"], "workflow_dispatch", {"admission": SimpleNamespace(result="success")}, ref="refs/heads/other"
-    )
     skipped = {"admission": SimpleNamespace(result="skipped")}
     for event in ("pull_request", "merge_group"):
         assert not enabled(tree["if"], event, skipped)

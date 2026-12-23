@@ -59,9 +59,9 @@ def test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite() -> None:
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-def test_a_running_short_set_is_never_cancelled_by_the_next_push() -> None:
+def test_no_push_waits_for_or_cancels_the_run_of_another() -> None:
     assert _workflow("dev-push.yml")["concurrency"] == {
-        "group": "dev-push-${{ github.ref }}",
+        "group": "dev-push-${{ github.run_id }}",
         "queue": "single",
         "cancel-in-progress": False,
     }
@@ -72,8 +72,16 @@ def test_only_a_green_short_set_publishes_the_dev_images() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
     for name, recipe in IMAGES.items():
         assert "short-set" in _needs(jobs[name]), name
-        assert "if" not in jobs[name], name
+        assert jobs[name]["if"] == "needs.short-set.outputs.publish == 'true'", name
+        assert jobs[name]["concurrency"] == {
+            "group": f"dev-image-{name.removesuffix('-image')}",
+            "queue": "single",
+            "cancel-in-progress": False,
+        }
         assert f'"job": "{recipe}"' in jobs[name]["with"]["command"], name
+    [publish] = [step for step in jobs["short-set"]["steps"] if step.get("id") == "publish"]
+    assert publish["run"] == 'python3 -m scripts.ci_gate_dispatch publish --head "$GITHUB_SHA"'
+    assert jobs["short-set"]["steps"][0]["name"] == "Require every short check"
     for name in ("swarm-image.yml", "swarm-node-image.yml", "hive-worker.yml"):
         assert "push" not in _events(_workflow(name)), name
 

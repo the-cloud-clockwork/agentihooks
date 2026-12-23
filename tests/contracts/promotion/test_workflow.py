@@ -20,7 +20,6 @@ NON_GATING: dict[str, str] = {
     "ci-lab-image.yml": "builds, smokes and publishes the CI lab image",
     "count-record.yml": "records the dev suite test count that later pull request bases read",
     "coverage-stability.yml": "compares the measured lines of the newest dev commit's finished runs",
-    "gate-required.yml": "follows every Tests run and reports Gate Required only for pull request runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
     "dev-push.yml": "runs the short set, publishes the dev images and starts the gate, which grades the full suite",
     "runner-reachability.yml": "probes from each public runner pool that protected endpoints refuse it",
@@ -112,7 +111,8 @@ def test_each_dev_push_runs_the_hierarchy_proof_before_promotion_and_never_on_pu
 def test_each_dev_push_runs_the_tick_scale_gate_before_promotion_and_never_on_pull_requests_or_the_queue() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     scale = jobs["tick-scale"]
-    assert {"uses": "./.github/actions/tick-scale"} in scale["steps"]
+    [measure] = [step for step in scale["steps"] if step.get("uses") == "./.github/actions/tick-scale"]
+    assert measure == {"uses": "./.github/actions/tick-scale", "if": "steps.key.outputs.hit != 'true'"}
     assert "tick-scale" not in jobs["gate-required"]["needs"]
     assert enabled(scale["if"], "workflow_dispatch", {})
     for event in ("pull_request", "merge_group", "push"):

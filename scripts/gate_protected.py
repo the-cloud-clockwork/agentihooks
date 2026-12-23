@@ -204,7 +204,12 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
         for summary in (False, True)
         for watcher_loss in (False, True)
         for required in requirements
-        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
+        for lab in (
+            list[dict[str, Any]],
+            ci_reuse.lab_verdict,
+            ci_reuse.queue_lab_verdict,
+            ci_reuse.gate_lab_verdict,
+        )
         for ledger in (list[dict[str, Any]], ci_reuse.ledger_required)
         for rerun in (list, ci_reuse.lost_rerun)
         for shape in (list, ci_reuse.inline_mutation)

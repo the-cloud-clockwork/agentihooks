@@ -126,7 +126,7 @@ def test_rates_and_medians_without_data_are_unknown_never_zero():
 def test_the_ledger_line_is_plain_and_within_the_comment_limit():
     line = merge_path.render("o/agentihooks", merge_path.count(RUNS, PULLS, JOBS, 3, WINDOW))
     assert line == (
-        "agentihooks, 4.0 hours: 2 merges, 0.5 an hour. Runs 4 queue, 4 head, 2 push. 1 cancelled, 1 reruns. "
+        "agentihooks, 4.0 hours: 2 merges, 0.5 an hour. Runs 4 queue, 4 head, 2 gate. 1 cancelled, 1 reruns. "
         "3 enqueues, removed 1 failed checks, 1 manual, 1 unknown. Heads fail 33 percent, 1 queue runs failed. "
         "Queue cycle 15.2 minutes, 1.3 standard jobs. 3 open ready. Lead 70.0 minutes."
     )
@@ -228,7 +228,7 @@ def test_an_empty_listing_reads_one_page():
 def test_a_window_past_the_listing_cap_is_refused_not_undercounted():
     full = [run(n, "workflow_dispatch", "success") for n in range(100)]
     gh = Gh([page(full, 1001)] * 10)
-    with pytest.raises(SwarmError, match="^listed 1000 of 1001 push Tests runs; shorten the window$"):
+    with pytest.raises(SwarmError, match="^listed 1000 of 1001 workflow_dispatch Tests runs; shorten the window$"):
         merge_path.read_runs("/repo", "workflow_dispatch", WINDOW, gh)
 
 

@@ -196,7 +196,7 @@ def test_planned_jobs_keep_their_event_tiers(event: str, tmp_path: Path, monkeyp
     path.write_text(yaml.safe_dump(workflow))
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
     additions = {"pull_request": {"type-gate"}, "merge_group": set(), "workflow_dispatch": {"feature-suite"}}
-    assert jobs_for(event) == baseline | additions[event]
+    assert jobs_for(event) == (baseline - {"type-gate"}) | additions[event]
 
 
 def test_planned_jobs_are_wired_to_their_required_consumers() -> None:
@@ -310,7 +310,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
         for summary in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict, ci_reuse.gate_lab_verdict)
     ]
 
 

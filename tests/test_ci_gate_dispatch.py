@@ -28,33 +28,68 @@ def commits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return made
 
 
-def _answers(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[str]:
+def _answers(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    runs: list[str] | None = None,
+    green: set[str] | None = None,
+    message: str = "",
+    tip: str = "",
+    gates: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Answer GitHub: the short runs' heads newest first, the heads whose short set passed, main and dev, the gates."""
     asked: list[str] = []
+    listed = runs or []
 
     def api(path: str) -> Any:
         asked.append(path)
-        return answer
+        if "/check-runs?" in path:
+            commit = path.split("/commits/")[1].split("/")[0]
+            return {"check_runs": [{"conclusion": "success" if commit in (green or set()) else "failure"}]}
+        if "/dev-push.yml/" in path:
+            return {
+                "workflow_runs": [
+                    {"head_sha": sha, "run_number": len(listed) - place} for place, sha in enumerate(listed)
+                ]
+            }
+        if "/test.yml/" in path:
+            return {"workflow_runs": gates or []}
+        return {"commit": {"message": message}} if path.endswith("/commits/main") else {"sha": tip}
 
     monkeypatch.setattr(gate, "_api", api)
     return asked
 
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
-def test_the_selection_covers_a_push_whose_waiting_run_was_replaced(
+def test_the_selection_covers_a_push_whose_short_set_was_not_green(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    asked = _answers(monkeypatch, {"workflow_runs": [{"head_sha": commits[1]}, {"head_sha": commits[0]}]})
+    asked = _answers(monkeypatch, runs=commits[::-1], green={commits[1], commits[0]})
     assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[1]
-    assert asked == ["repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&status=success&per_page=20"]
+    assert asked == [
+        "repos/o/r/actions/workflows/dev-push.yml/runs?branch=dev&event=push&per_page=20",
+        f"repos/o/r/commits/{commits[2]}/check-runs?check_name=Short%20set",
+        f"repos/o/r/commits/{commits[1]}/check-runs?check_name=Short%20set",
+    ]
 
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
 def test_the_selection_skips_the_head_itself_and_commits_outside_its_history(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _answers(monkeypatch, {"workflow_runs": [{"head_sha": commits[3]}, {"head_sha": "f" * 40}]})
+    _answers(monkeypatch, runs=[commits[3], "f" * 40], green={commits[3], "f" * 40})
     assert gate.selection_base(REPOSITORY, commits[2], commits[3]) == commits[2]
     assert gate.selection_base(REPOSITORY, "0" * 40, commits[3]) == f"{commits[3]}^"
+
+
+@pytest.mark.feature("dev-images-follow-the-short-set")
+def test_an_older_push_publishes_no_image_after_a_newer_one_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    newer, own, older = "c" * 40, "b" * 40, "a" * 40
+    _answers(monkeypatch, runs=[newer, own, older], green={newer, older})
+    assert not gate.publishes(REPOSITORY, own)
+    assert gate.publishes(REPOSITORY, newer)
+    _answers(monkeypatch, runs=[newer, own, older], green={older})
+    assert gate.publishes(REPOSITORY, own)
 
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
@@ -63,11 +98,29 @@ def test_the_gate_starts_on_dev_from_the_revision_main_carries(
 ) -> None:
     ran: list[tuple[str, ...]] = []
     message = f"Promote green dev to main\n\nGraded dev revision: {commits[1]}\n\nTests: https://example.com"
-    _answers(monkeypatch, {"commit": {"message": message}})
+    red = {"status": "completed", "conclusion": "failure"}
+    _answers(monkeypatch, message=message, tip=commits[3], gates=[red])
     monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
     assert gate.start(REPOSITORY, commits[3]) == f"Started the gate on dev for everything since {commits[1]}"
     command = ("gh", "workflow", "run", "test.yml", "--repo", REPOSITORY, "--ref", "dev")
     assert ran == [(*command, "-f", "gate_plant=true", "-f", f"base={commits[1]}")]
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"status": "queued", "conclusion": None},
+        {"status": "in_progress", "conclusion": None},
+        {"status": "completed", "conclusion": "success"},
+    ],
+)
+def test_a_head_the_gate_already_holds_is_not_graded_twice(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, run: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(gate, "_run", lambda *command: pytest.fail(f"started {command}"))
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], gates=[run])
+    assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[3]}"
 
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
@@ -75,11 +128,11 @@ def test_a_promoted_head_starts_no_gate_and_an_unusable_base_fails(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(gate, "_run", lambda *command: pytest.fail(f"started {command}"))
-    _answers(monkeypatch, {"commit": {"message": f"Graded dev revision: {commits[3]}"}})
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[3]}")
     assert gate.start(REPOSITORY, commits[3]) == f"{commits[3]} is already promoted; no gate run is due"
-    _answers(monkeypatch, {"commit": {"message": f"Graded dev revision: {'f' * 40}"}})
+    _answers(monkeypatch, message=f"Graded dev revision: {'f' * 40}")
     with pytest.raises(SystemExit, match="is not in the history of"):
         gate.start(REPOSITORY, commits[3])
-    _answers(monkeypatch, {"commit": {"message": "a hand written commit"}})
+    _answers(monkeypatch, message="a hand written commit")
     with pytest.raises(SystemExit, match="main names no graded dev revision"):
         gate.start(REPOSITORY, commits[3])

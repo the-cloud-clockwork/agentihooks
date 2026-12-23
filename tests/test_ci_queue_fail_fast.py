@@ -149,12 +149,14 @@ def test_stage_budget_needs_every_graded_job_so_its_completion_means_all_settled
 
 def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
     jobs = _jobs()
-    push_only = {
+    gate_only = {
         job_id
         for job_id, job in jobs.items()
-        if "github.event_name == 'push'" in str(job.get("if", "")) and "merge_group" not in str(job.get("if", ""))
+        if "github.event_name == 'workflow_dispatch'" in str(job.get("if", ""))
+        and "merge_group" not in str(job.get("if", ""))
+        and job_id != "admission"
     }
-    queued = set(jobs) - push_only - {"admission", "gate-required", "test-summary"}
+    queued = set(jobs) - gate_only - {"admission", "gate-required", "test-summary"}
     expected = {
         "promote",
         "promotion-ready",
@@ -183,7 +185,7 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         expected.remove("count-record")
     if "install-smoke" in jobs:
         expected.add("install-smoke")
-    assert push_only == expected
+    assert gate_only == expected
     wiring = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     declared = {key.removeprefix("test.yml/") for key in wiring["not_gates"] if key.startswith("test.yml/")}
     assert queued - declared <= _gate_needs(jobs)

@@ -115,7 +115,7 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
             "publish": (jobs[-2]["steps"][1], "conclusion", "failure"),
             "publisher-job": (jobs[-2], "conclusion", "failure"),
             "outside-dev": (source, "ancestry", "diverged"),
-            "event": (source["run"], "event", "pull_request"),
+            "event": (source["run"], "event", "schedule"),
             "branch": (source["run"], "head_branch", "feature"),
             "head": (source["run"], "head_sha", "other"),
             "artifact": (source, "artifacts", []),

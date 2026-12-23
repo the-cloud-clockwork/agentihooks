@@ -222,11 +222,10 @@ def test_queue_excludes_promotion_jobs(name):
     assert name not in jobs_for("merge_group")
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_push_and_dispatch_keep_the_coverage_ratchet_and_stage_report(event):
+def test_the_gate_keeps_the_coverage_ratchet_and_stage_report() -> None:
     from tests.contracts.ci_tiers.test_workflow import jobs_for
 
-    assert {"coverage-ratchet", "stage-budget"} <= jobs_for(event)
+    assert {"coverage-ratchet", "stage-budget"} <= jobs_for("workflow_dispatch")
 
 
 def test_failed_units_cannot_publish_a_push_baseline():

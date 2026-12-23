@@ -5,7 +5,7 @@ on:
     branches: [dev]
 
 concurrency:
-  group: dev-push-${{ github.ref }}
+  group: dev-push-${{ github.run_id }}
   queue: single
   cancel-in-progress: false
 
@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +108,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +156,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       contents: read
     outputs:
       scope: ${{ steps.select.outputs.scope }}
@@ -229,6 +232,12 @@ jobs:
     needs: [lint, tick-pattern-tree, type-gate-tree, docs, select, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    outputs:
+      publish: ${{ steps.publish.outputs.publish }}
     steps:
       - name: Require every short check
         env:
@@ -236,6 +245,15 @@ jobs:
         run: |
           jq -e 'all(to_entries[]; .value.result == "success" or (.key == "tests" and .value.result == "skipped"))
             and (.tests.result == "success" or .select.outputs.scope != "selected")' <<< "$NEEDS"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Leave the images to a newer green push
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci_gate_dispatch publish --head "$GITHUB_SHA"
 
   gate:
     name: Start the gate
@@ -267,6 +285,11 @@ jobs:
 
   swarm-image:
     needs: short-set
+    if: needs.short-set.outputs.publish == 'true'
+    concurrency:
+      group: dev-image-swarm
+      queue: single
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -281,6 +304,11 @@ jobs:
 
   worker-image:
     needs: short-set
+    if: needs.short-set.outputs.publish == 'true'
+    concurrency:
+      group: dev-image-worker
+      queue: single
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -295,6 +323,11 @@ jobs:
 
   hive-worker-image:
     needs: [short-set, hive-worker-contracts]
+    if: needs.short-set.outputs.publish == 'true'
+    concurrency:
+      group: dev-image-hive-worker
+      queue: single
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -309,6 +342,7 @@ jobs:
 
   hive-worker-contracts:
     needs: short-set
+    if: needs.short-set.outputs.publish == 'true'
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light
