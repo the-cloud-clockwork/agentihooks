@@ -55,6 +55,24 @@ def test_every_registered_check_passes_on_the_code_that_registers_it() -> None:
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
 
 
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("broken", ["rounding", "retry", "state"])
+def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.tick import quota_path
+
+    check = fresh_proof.CHECKS["quota-pass-recovery"]
+    assert check()
+    if broken == "rounding":
+        monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
+    elif broken == "retry":
+        monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
+    else:
+        monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
+    assert not check()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> None:
     store = redis()

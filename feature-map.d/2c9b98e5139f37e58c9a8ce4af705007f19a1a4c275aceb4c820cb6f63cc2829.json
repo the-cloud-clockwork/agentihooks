@@ -16,7 +16,8 @@
     "tests/tick/test_quota_retry.py::test_quota_authority_uses_page_whole_percent_without_mutation",
     "tests/tick/test_quota_retry.py::test_rounding_only_quota_drift_applies_without_second_computation",
     "tests/tick/test_quota_retry.py::test_changed_quota_inputs_recompute_once_from_fresh_snapshot",
-    "tests/tick/test_quota_retry.py::test_quota_inputs_changing_again_do_not_start_a_third_computation"
+    "tests/tick/test_quota_retry.py::test_quota_inputs_changing_again_do_not_start_a_third_computation",
+    "tests/swarm/test_fresh_proof.py::test_quota_fresh_check_rejects_broken_precision_or_protected_authority"
   ],
   "semgrep_rule": "feature-quota-recheck-decision-inputs-only"
 }
