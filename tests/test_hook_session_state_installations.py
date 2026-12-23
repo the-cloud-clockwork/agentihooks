@@ -23,7 +23,7 @@ def redis(monkeypatch):
 
 @pytest.fixture
 def installations(tmp_path, monkeypatch):
-    from hooks.context import branch_guard, retry_breaker
+    from hooks.context import branch_guard
     from scripts.swarm_v2 import keyspace
 
     homes = (tmp_path / "first", tmp_path / "second")
@@ -32,7 +32,6 @@ def installations(tmp_path, monkeypatch):
         monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", home)
         monkeypatch.setattr(branch_guard, "AGENTIHOOKS_HOME", home)
         monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
-        monkeypatch.setattr(retry_breaker, "_memory_state", {})
         return keyspace.installation(home)
 
     return homes, use

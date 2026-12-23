@@ -7,13 +7,15 @@ report of the top consumers when fill_pct exceeds a threshold.
 Redis key:
     agenticore:context_audit:{session_id}  — Hash of tool_name → cumulative_bytes
 
-Falls back to an in-process dict when Redis is unavailable.
+Falls back to a file, which the next hook process reads, when Redis is unavailable.
 """
 
+from typing import Any
+
+from hooks import state_file
 from hooks._redis import get_redis, redis_key
 
-# In-process fallback: {session_id: {tool_name: cumulative_bytes}}
-_memory_audit: dict[str, dict[str, int]] = {}
+KEPT = "context_audit"
 
 
 def record_tool_usage(session_id: str, tool_name: str, output_size_bytes: int) -> None:
@@ -21,29 +23,30 @@ def record_tool_usage(session_id: str, tool_name: str, output_size_bytes: int) -
     if not session_id or not tool_name or output_size_bytes <= 0:
         return
 
+    from hooks.config import TOKEN_REDIS_TTL
+
     r = get_redis()
     if r:
         try:
             key = redis_key("context_audit", session_id)
             r.hincrby(key, tool_name, output_size_bytes)
-            from hooks.config import TOKEN_REDIS_TTL
-
             r.expire(key, TOKEN_REDIS_TTL)
             return
         except Exception:
             pass
 
-    # Fallback to in-memory
-    if session_id not in _memory_audit:
-        _memory_audit[session_id] = {}
-    bucket = _memory_audit[session_id]
-    bucket[tool_name] = bucket.get(tool_name, 0) + output_size_bytes
+    def add(kept: dict[str, Any]) -> None:
+        kept[tool_name] = kept.get(tool_name, 0) + output_size_bytes
+
+    state_file.update(KEPT, session_id, TOKEN_REDIS_TTL, add)
 
 
 def get_audit_summary(session_id: str) -> dict[str, int]:
     """Return {tool_name: cumulative_bytes} for the session."""
     if not session_id:
         return {}
+
+    from hooks.config import TOKEN_REDIS_TTL
 
     r = get_redis()
     if r:
@@ -54,7 +57,7 @@ def get_audit_summary(session_id: str) -> dict[str, int]:
         except Exception:
             pass
 
-    return dict(_memory_audit.get(session_id, {}))
+    return state_file.read(KEPT, session_id, TOKEN_REDIS_TTL)
 
 
 def _fmt_bytes(n: int) -> str:
@@ -97,4 +100,4 @@ def clear_session_audit(session_id: str) -> None:
         except Exception:
             pass
 
-    _memory_audit.pop(session_id, None)
+    state_file.drop(KEPT, session_id)

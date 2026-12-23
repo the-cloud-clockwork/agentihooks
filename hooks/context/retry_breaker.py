@@ -5,7 +5,7 @@ instructions telling Claude to launch error-researcher agents for web
 search before retrying. A hard block (BlockAction) activates at
 RETRY_BREAKER_HARD_MAX.
 
-State tracked per session via Redis (with in-memory fallback).
+State tracked per session via Redis and in a file, which alone holds it on a host with no Redis.
 
 Redis keys:
     agenticore:retry_breaker:{session_id} — Hash of op_key → JSON state
@@ -20,10 +20,11 @@ import json
 import re
 from typing import Any
 
+from hooks import state_file
 from hooks._redis import get_redis, redis_key
 from hooks.common import log
 
-_memory_state: dict[str, dict[str, dict]] = {}
+KEPT = "retry_breaker"
 
 _BASH_SKIP_TOKENS = frozenset({"sudo", "env", "cd", "nohup", "time", "nice"})
 
@@ -131,7 +132,9 @@ def _default_state() -> dict:
     return {"count": 0, "last_error_key": "", "last_error_text": "", "last_input": ""}
 
 
-def _get_state(session_id: str, op_key: str) -> dict:
+def _get_state(session_id: str, op_key: str) -> dict[str, Any]:
+    from hooks.config import RETRY_BREAKER_TTL
+
     r = get_redis()
     if r is not None:
         try:
@@ -141,11 +144,11 @@ def _get_state(session_id: str, op_key: str) -> dict:
         except Exception as e:
             log("retry_breaker: Redis read error", {"error": str(e)})
 
-    return _memory_state.get(session_id, {}).get(op_key, _default_state())
+    return state_file.read(KEPT, session_id, RETRY_BREAKER_TTL).get(op_key) or _default_state()
 
 
-def _set_state(session_id: str, op_key: str, state: dict) -> None:
-    """Store breaker state in Redis and always in memory, so a Redis drop mid-session keeps it consistent."""
+def _set_state(session_id: str, op_key: str, state: dict[str, Any]) -> None:
+    """Store breaker state in Redis and always in the file, so a Redis drop mid-session keeps it consistent."""
     from hooks.config import RETRY_BREAKER_TTL
 
     r = get_redis()
@@ -157,10 +160,12 @@ def _set_state(session_id: str, op_key: str, state: dict) -> None:
         except Exception as e:
             log("retry_breaker: Redis write error", {"error": str(e)})
 
-    _memory_state.setdefault(session_id, {})[op_key] = state
+    state_file.update(KEPT, session_id, RETRY_BREAKER_TTL, lambda kept: kept.update({op_key: state}))
 
 
 def _reset_state(session_id: str, op_key: str) -> None:
+    from hooks.config import RETRY_BREAKER_TTL
+
     r = get_redis()
     if r is not None:
         try:
@@ -168,9 +173,10 @@ def _reset_state(session_id: str, op_key: str) -> None:
         except Exception:
             pass
 
-    session_map = _memory_state.get(session_id)
-    if session_map:
-        session_map.pop(op_key, None)
+    def forget(kept: dict[str, Any]) -> None:
+        kept.pop(op_key, None)
+
+    state_file.update(KEPT, session_id, RETRY_BREAKER_TTL, forget)
 
 
 def _inject_breaker_message(tool_name: str, tool_input: dict, error_text: str, count: int) -> None:
@@ -336,4 +342,4 @@ def clear_session_state(session_id: str) -> None:
         except Exception as e:
             log("retry_breaker: Redis delete error", {"error": str(e)})
 
-    _memory_state.pop(session_id, None)
+    state_file.drop(KEPT, session_id)

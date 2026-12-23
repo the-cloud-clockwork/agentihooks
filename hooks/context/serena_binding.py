@@ -78,26 +78,27 @@ def record(session_id: str, agent_id: str, project: str) -> None:
     client = _redis.get_redis()
     if client is None:
         return
-    from redis import RedisError
+    from scripts.swarm.store_faults import StoreError
 
     try:
         client.hset(_key(session_id), agent_id, str(root))
         client.expire(_key(session_id), TTL_SECONDS)
-    except RedisError:
+    except StoreError:
         return
 
 
 def root_for(session_id: str, agent_id: str) -> str:
-    """The root an agent activated, else its parent's, because a sub agent works in its parent's worktree."""
+    """The root an agent activated, else its parent's, because a sub agent works in its parent's worktree. The copy on
+    disk answers on a host without Redis."""
     client = _redis.get_redis()
     if client is None:
-        return ""
-    from redis import RedisError
+        return activated_root(session_id, agent_id)
+    from scripts.swarm.store_faults import StoreError
 
     try:
         roots = client.hgetall(_key(session_id))
-    except RedisError:
-        return ""
+    except StoreError:
+        return activated_root(session_id, agent_id)
     root = roots.get(agent_id) or roots.get("")
     return root if isinstance(root, str) else ""
 

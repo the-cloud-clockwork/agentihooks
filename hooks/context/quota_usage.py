@@ -187,10 +187,9 @@ def _transcript_limit(path: Path) -> dict[str, Any] | None:
 def _model_limit_report(
     session_id: str, account: str, reset: int | None, reason: str, environ: Mapping[str, str]
 ) -> None:
-    from redis import RedisError
-
     from scripts.claude_quota_balancer import record_model_refusal
     from scripts.inbox.store import InboxError, connect
+    from scripts.swarm.store_faults import StoreError
 
     marker = _snapshot_path(session_id).with_suffix(".fable-refusal")
     identity = f"{account}:{reset}"
@@ -202,7 +201,7 @@ def _model_limit_report(
     if slug and name:
         try:
             connect(environ).send(name, f"master@{slug}", reason, fyi=True)
-        except (InboxError, RedisError):
+        except (InboxError, StoreError):
             return
     marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker.write_text(identity)

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 import hooks.context.retry_breaker as breaker
-from hooks import hook_manager
+from hooks import hook_manager, state_file
 from scripts import install
 
 pytestmark = pytest.mark.unit
@@ -30,17 +30,14 @@ def _failure(session_id: str, call: int) -> dict:
     }
 
 
-@pytest.fixture
-def memory_breaker() -> Iterator[None]:
-    """The breaker on its in memory store, emptied around the test."""
-    breaker._memory_state.clear()
+def file_breaker() -> Iterator[None]:
+    """The breaker on a host with no Redis, its state in the test's own agentihooks home."""
     with patch.object(breaker, "get_redis", return_value=None):
         yield
-    breaker._memory_state.clear()
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_claude_failure_payload_is_counted_by_the_retry_breaker(memory_breaker: None) -> None:
+def test_a_claude_failure_payload_is_counted_by_the_retry_breaker(file_breaker: None) -> None:
     with patch("scripts.swarm.health.activity.finish") as finish:
         for call in range(3):
             hook_manager.EVENT_HANDLERS["PostToolUseFailure"](_failure("claude-fail", call))
@@ -54,7 +51,7 @@ def test_a_claude_failure_payload_is_counted_by_the_retry_breaker(memory_breaker
 
 @pytest.mark.feature("claude-tool-failure-breaker")
 def test_a_claude_failure_trips_the_breaker_at_its_threshold(
-    memory_breaker: None, monkeypatch: pytest.MonkeyPatch
+    file_breaker: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("hooks.config.RETRY_BREAKER_MAX", 5)
     with (
@@ -69,23 +66,23 @@ def test_a_claude_failure_trips_the_breaker_at_its_threshold(
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_payload_with_neither_a_response_nor_an_error_is_not_counted(memory_breaker: None) -> None:
+def test_a_payload_with_neither_a_response_nor_an_error_is_not_counted(file_breaker: None) -> None:
     payload = _failure("claude-empty", 0)
     del payload["error"]
     breaker.on_post_tool_result(payload)
 
-    assert breaker._memory_state == {}
+    assert state_file.read(breaker.KEPT, "claude-empty", 3600) == {}
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
 def test_a_disabled_breaker_leaves_a_claude_failure_uncounted(
-    memory_breaker: None, monkeypatch: pytest.MonkeyPatch
+    file_breaker: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("hooks.config.RETRY_BREAKER_ENABLED", False)
     with patch("scripts.swarm.health.activity.finish") as finish:
         hook_manager.EVENT_HANDLERS["PostToolUseFailure"](_failure("claude-off", 0))
 
-    assert breaker._memory_state == {}
+    assert state_file.read(breaker.KEPT, "claude-off", 3600) == {}
     assert finish.call_count == 1
 
 

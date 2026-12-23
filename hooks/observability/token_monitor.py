@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
+from hooks import state_file
 from hooks._redis import get_redis, redis_key
 from hooks.common import log
 
@@ -44,33 +45,41 @@ def get_context_fill_pct(payload: dict) -> Optional[float]:
     return used / total * 100
 
 
-def persist_token_metrics(session_id: str, metrics: dict) -> None:
-    """Store token metrics in Redis hash with TTL.
+def persist_token_metrics(session_id: str, metrics: dict[str, Any]) -> None:
+    """Store token metrics in Redis hash with TTL, or in a file on a host with no Redis.
 
     Key: agenticore:tokens:{session_id}
     Fields: used, remaining, fill_pct, burn_rate, last_updated
     """
     from hooks.config import TOKEN_REDIS_TTL
 
+    if not session_id:
+        return
+    fields = {k: str(v) for k, v in metrics.items()}
     r = get_redis()
-    if r is None or not session_id:
+    if r is None:
+        state_file.update("tokens", session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(fields))
         return
     try:
         key = redis_key("tokens", session_id)
-        r.hset(key, mapping={k: str(v) for k, v in metrics.items()})
+        r.hset(key, mapping=fields)
         r.expire(key, TOKEN_REDIS_TTL)
     except Exception as e:
         log("token_monitor: failed to persist metrics", {"error": str(e)})
 
 
 def _get_previous_used(session_id: str) -> Optional[float]:
-    """Retrieve the previously stored 'used' value from Redis."""
-    r = get_redis()
-    if r is None or not session_id:
+    """Retrieve the previously stored 'used' value."""
+    from hooks.config import TOKEN_REDIS_TTL
+
+    if not session_id:
         return None
+    r = get_redis()
     try:
-        key = redis_key("tokens", session_id)
-        val = r.hget(key, "used")
+        if r is None:
+            val = state_file.read("tokens", session_id, TOKEN_REDIS_TTL).get("used")
+        else:
+            val = r.hget(redis_key("tokens", session_id), "used")
         return float(val) if val is not None else None
     except Exception:
         return None
@@ -80,8 +89,7 @@ def should_warn_context(fill_pct: float, session_id: str) -> Tuple[bool, str]:
     """Edge-trigger warning: returns (True, level) only on first threshold crossing.
 
     Levels: "warning" (≥ TOKEN_WARN_PCT) or "critical" (≥ TOKEN_CRITICAL_PCT).
-    Uses Redis to track whether the threshold has already been announced this session.
-    Falls back to always-False when Redis is unavailable.
+    Redis, or a file on a host without it, keeps the level already announced this session.
     """
     from hooks.config import TOKEN_CRITICAL_PCT, TOKEN_WARN_PCT
 
@@ -92,24 +100,29 @@ def should_warn_context(fill_pct: float, session_id: str) -> Tuple[bool, str]:
     else:
         return False, ""
 
-    r = get_redis()
-    if r is None or not session_id:
-        # No Redis — emit every time so the user still sees warnings
+    from hooks.config import TOKEN_REDIS_TTL
+
+    if not session_id:
         return True, level
 
+    r = get_redis()
     try:
-        warn_key = redis_key("token_warn", session_id)
-        stored = r.hget(warn_key, "level")
+        warn_key = redis_key("token_warn", session_id) if r is not None else ""
+        if r is None:
+            stored = state_file.read("token_warn", session_id, TOKEN_REDIS_TTL).get("level")
+        else:
+            stored = r.hget(warn_key, "level")
         if stored == level:
             # Already warned at this level
             return False, ""
         # Only escalate (warning → critical), never de-escalate
         if stored == "critical" and level == "warning":
             return False, ""
-        from hooks.config import TOKEN_REDIS_TTL
-
-        r.hset(warn_key, "level", level)
-        r.expire(warn_key, TOKEN_REDIS_TTL)
+        if r is None:
+            state_file.update("token_warn", session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(level=level))
+        else:
+            r.hset(warn_key, "level", level)
+            r.expire(warn_key, TOKEN_REDIS_TTL)
         return True, level
     except Exception:
         return True, level

@@ -21,7 +21,6 @@ STOP = (
 )
 NOTE = "{at} {name} ended at its next tool call: the task claim names {owner}\n"
 CACHE_S = 30
-READ_S = 0.05
 CACHE = "claim-watch.json"
 
 
@@ -31,14 +30,9 @@ def key(slug: str, task: str) -> str:
 
 
 def _client(environ: Mapping[str, str]) -> Any:
-    import redis
+    from scripts.swarm import hook_redis
 
-    from scripts.swarm import hook_redis, store
-
-    if environ.get("AGENTIHOOKS_SWARM_STORE") == "records":
-        return hook_redis.client({**environ})
-    url = store.redis_url(environ)
-    return redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=READ_S, socket_timeout=READ_S)
+    return hook_redis.client({**environ})
 
 
 def _cached(path: Path, name: str, now: float) -> tuple[bool, str | None]:
@@ -53,12 +47,12 @@ def _cached(path: Path, name: str, now: float) -> tuple[bool, str | None]:
 
 
 def _holder(environ: Mapping[str, str], redis: Any, slug: str, task: str) -> str | None:
-    import redis as redis_lib
+    from scripts.swarm.store_faults import StoreError
 
     try:
         client = _client(environ) if redis is None else redis
         return None if client is None else (client.get(key(slug, task)) or "")
-    except (redis_lib.RedisError, OSError):
+    except (StoreError, OSError):
         return None
 
 
