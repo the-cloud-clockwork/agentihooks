@@ -931,6 +931,25 @@ def _anton(pool="anton-oss-light"):
     )
 
 
+@pytest.mark.feature("gate-removes-unreachable-push-reuse")
+@pytest.mark.parametrize("weakened", [False, True])
+def test_dispatch_reuse_removes_only_unreachable_evidence_steps(weakened: bool) -> None:
+    base, head = _protected_pair()
+    job = _anton_reuse()
+    job["if"] = "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
+    job["steps"] = [
+        step
+        for step in job["steps"]
+        if step.get("name") not in {"Mint the tcc main ci App token", "Fetch the evidence of recent passed runs"}
+    ]
+    if weakened:
+        decision = next(step for step in job["steps"] if step.get("id") == "decision")
+        decision["run"] += "true\n"
+    head["jobs"]["reuse"] = job
+    problems = gate_protected.grade({"test.yml": base}, {}, {"test.yml": head}, {}, _POLICY)
+    assert bool(problems) == weakened, problems
+
+
 def _anton_reuse(pool="anton-oss-light"):
     from scripts import ci_reuse
 

@@ -18937,7 +18937,8 @@
       "behaviour": "The Tests gate has no push trigger and carries no push only preparation or transitively unreachable queue unit copy path or unused copy helper.",
       "seam": "Tests workflow event admission and unit preparation",
       "tests": [
-        "tests/test_ci_gate_leftovers.py::test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths"
+        "tests/test_ci_gate_leftovers.py::test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths",
+        "tests/test_gate_protected.py::test_dispatch_reuse_removes_only_unreachable_evidence_steps"
       ]
     }
   ],

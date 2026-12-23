@@ -536,6 +536,9 @@ def test_queue_environment_matches_the_baked_browser_and_invalidates_old_venvs()
     )
     for job in ("collect", "test-count", "split", "unit"):
         assert workflow["jobs"][job]["env"]["UV_CONSTRAINT"] == "${{ github.workspace }}/.github/test-constraints.txt"
+        if job == "split":
+            assert not any(step.get("id") == "venv" for step in workflow["jobs"][job]["steps"])
+            continue
         cache = next(step for step in workflow["jobs"][job]["steps"] if step.get("id") == "venv")
         day = next(step for step in workflow["jobs"][job]["steps"] if step.get("id") == "day")
         assert cache["with"]["key"] == "${{ steps.day.outputs.key }}"
