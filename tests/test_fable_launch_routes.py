@@ -2,6 +2,7 @@ import os
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -60,6 +61,13 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(os, "execvpe", lambda binary, argv, env: commands.append(argv))
 
     def run(route: str, args: list[str]) -> list[str]:
+        found = {"native": "default", "bare": "unrouted"}.get(route, account)
+        if not args or quota.route_requires_fable(args):
+            monkeypatch.setattr(
+                quota, "cached_observations", lambda **kwargs: [(time.time(), replace(result, account=found))]
+            )
+        if not any(flag.startswith("--model") for flag in args):
+            (tmp_path / "settings.json").write_text('{"model":"fable"}')
         if route in ("pool", "named", "bare"):
             if route == "bare":
 
@@ -93,7 +101,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
 @pytest.mark.parametrize(
     "route", ["pool", "named", "bare", "claude-ai", "slot", "front", "interactive", "native", "master", "token"]
 )
-@pytest.mark.parametrize("arguments", [["--model", "fable"], ["--model=fable"]])
+@pytest.mark.parametrize("arguments", [["--model", "fable"], ["--model=fable"], []])
 def test_exhausted_model_falls_back_at_every_launch_boundary(
     launch: Callable[[str, list[str]], list[str]], route: str, arguments: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -102,7 +110,7 @@ def test_exhausted_model_falls_back_at_every_launch_boundary(
     output = capsys.readouterr()
     reason = [line for line in (output.out + output.err).splitlines() if "Fable" in line]
     assert len(reason) == 1
-    assert "reset" in reason[0] and "sonnet" in reason[0]
+    assert "exhausted" in reason[0] and "reset" in reason[0] and "sonnet" in reason[0]
 
 
 @pytest.mark.feature("fable-launch-boundaries")
@@ -117,3 +125,41 @@ def test_other_models_do_not_read_fable(
 
     monkeypatch.setattr(quota, "cached_observations", unread)
     assert quota.requested_model(launch(route, ["--model", "opus"])) == "opus"
+
+
+@pytest.mark.feature("fable-launch-boundaries")
+@pytest.mark.parametrize(
+    ("used", "age", "reset", "account", "allowed", "reason"),
+    [
+        (20, 0, 3600, "fixture", True, ""),
+        (100, 0, 3600, "fixture", False, "exhausted"),
+        (None, 0, 3600, "fixture", False, "unknown"),
+        (20, 901, 3600, "fixture", False, "stale"),
+        (100, 901, 3600, "fixture", False, "exhausted"),
+        (100, 0, -1, "fixture", True, ""),
+        (20, 0, 3600, "other", False, "unknown"),
+    ],
+)
+def test_model_eligibility_readings(
+    monkeypatch: pytest.MonkeyPatch,
+    used: float | None,
+    age: int,
+    reset: int,
+    account: str,
+    allowed: bool,
+    reason: str,
+) -> None:
+    now = 2000.0
+    result = quota.ProbeResult(
+        account,
+        "allowed",
+        "NORMAL",
+        80,
+        quota.QuotaWindow(),
+        quota.QuotaWindow(20, 9000),
+        quota.QuotaWindow(used, int(now + reset)),
+    )
+    monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(now - age, result)])
+    decision, why = quota.model_eligibility("fixture", "fable", {}, now=now)
+    assert decision is allowed
+    assert reason in why
