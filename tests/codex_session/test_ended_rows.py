@@ -35,7 +35,6 @@ from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
 SLUG = launches.SLUG
-FEATURE = "codex-ended-rows-removed"
 DAY_MS = 86_400_000
 IDLE = SimpleNamespace(live_names=lambda: set[str]())
 
@@ -83,7 +82,7 @@ def reconcile(bindings: BindingStore, now_ms: int) -> None:
     bindings.store.execution_registry.reconcile(SLUG, IDLE, now_ms)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_the_row_of_an_exited_launch_goes_with_its_agent(bindings: BindingStore) -> None:
     ended, live = listed(bindings, "eng-1"), listed(bindings, "eng-2")
     add(bindings, row(ended.execution_id, EXITED, ended.name), row(live.execution_id, CONNECTED, live.name))
@@ -91,7 +90,7 @@ def test_the_row_of_an_exited_launch_goes_with_its_agent(bindings: BindingStore)
     assert kept(bindings) == {live.execution_id}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 @pytest.mark.parametrize("state", [CONNECTED, FAILED])
 def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: BindingStore, state: str) -> None:
     agent = listed(bindings, "eng-1")
@@ -100,7 +99,7 @@ def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: 
     assert kept(bindings) == {agent.execution_id}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_tick_removes_only_the_rows_of_launches_known_to_have_ended(bindings: BindingStore) -> None:
     now = int(time.time() * 1000)
     agent = listed(bindings, "eng-1")
@@ -119,7 +118,7 @@ def test_a_tick_removes_only_the_rows_of_launches_known_to_have_ended(bindings: 
     assert kept(bindings) == {"died-today", "listed", STARTING, CONNECTED, DEGRADED, STOOD_DOWN, *unreadable}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_tick_removes_a_small_portion_and_the_next_ones_finish(bindings: BindingStore) -> None:
     portion = 200
     add(bindings, row("running", CONNECTED), *(row(f"exe-{number}", EXITED) for number in range(portion + 50)))
@@ -129,7 +128,7 @@ def test_a_tick_removes_a_small_portion_and_the_next_ones_finish(bindings: Bindi
     assert kept(bindings) == {"running"}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_removed_row_gives_back_the_endpoint_and_publication_it_still_held(bindings: BindingStore) -> None:
     ended = row("exited", EXITED)
     add(bindings, ended)
@@ -141,7 +140,7 @@ def test_a_removed_row_gives_back_the_endpoint_and_publication_it_still_held(bin
     assert bindings.redis.hgetall(publishing) == {f"eng-8@{SLUG}": "other"}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_release_after_the_row_is_gone_frees_the_publication(bindings: BindingStore) -> None:
     ended = row("exited", EXITED)
     publishing = bindings.store.key(SLUG, PUBLISHING)
@@ -150,7 +149,7 @@ def test_a_release_after_the_row_is_gone_frees_the_publication(bindings: Binding
     assert bindings.redis.hgetall(publishing) == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_launch_that_finishes_after_its_row_is_gone_removes_its_home(
     store: RedisStore, server: Server, root: Path, tmp_path: Path
 ) -> None:
@@ -164,7 +163,7 @@ def test_a_launch_that_finishes_after_its_row_is_gone_removes_its_home(
     assert kept(saved) == set()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("codex-ended-rows-removed")
 def test_a_home_is_reclaimed_when_its_row_goes_meanwhile(
     store: RedisStore, server: Server, root: Path, tmp_path: Path
 ) -> None:
