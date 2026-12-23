@@ -78,6 +78,30 @@ def test_slave_placement_check_rejects_broken_refusal_recording(monkeypatch: pyt
     assert not fresh_proof.CHECKS["slave-placement-refusal"]()
 
 
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("fault", ["crash", "wrong-default", "keeps-fable", "silent"])
+def test_fable_swarm_check_rejects_broken_fallback(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts import claude_quota_balancer as quota
+
+    original = quota.model_launch_args
+
+    def broken(args: list[str], account: str, environ: dict[str, str]) -> list[str]:
+        if fault == "crash":
+            raise RuntimeError("missing swarm")
+        if fault == "wrong-default":
+            return ["--resume", "--model", "opus"]
+        if fault == "keeps-fable":
+            return args
+        from contextlib import redirect_stderr
+        from io import StringIO
+
+        with redirect_stderr(StringIO()):
+            return original(args, account, environ)
+
+    monkeypatch.setattr(quota, "model_launch_args", broken)
+    assert not fresh_proof._observe("fable-swarm-launch")
+
+
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
 def test_the_load_shard_check_detects_per_shard_rejection_and_an_ignored_slowdown(
     monkeypatch: pytest.MonkeyPatch,
