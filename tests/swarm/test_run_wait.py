@@ -46,6 +46,7 @@ def hold_run(rig):
 
 def test_a_checks_wait_accepts_an_actions_run_without_reading_a_pull_request_head(
     started,  # noqa: F811
+    actions,
     monkeypatch,
     capsys,
 ):
@@ -516,6 +517,30 @@ def test_a_held_run_wait_learns_the_check_suite_of_its_run(actions: dict[str, An
     assert held["suite"] == "9"
 
 
+@pytest.mark.feature("run-wait-suite-from-declaration")
+def test_a_new_run_wait_carries_the_check_suite_of_its_run(
+    started: Any,  # noqa: F811
+    actions: dict[str, Any],
+) -> None:
+    store, _ = started
+    actions["run"]["check_suite_id"] = 9
+    assert run("sw", "--as", ME, "wait", "--on", "checks", RUN) == 0
+    stored: Any = held(store)
+    assert stored["on"] == {"kind": "checks", "target": RUN, "suite": "9"}
+
+
+@pytest.mark.feature("run-wait-suite-from-declaration")
+def test_a_run_that_cannot_be_read_is_still_waited_on_without_its_suite(
+    started: Any,  # noqa: F811
+    actions: dict[str, Any],
+) -> None:
+    store, _ = started
+    actions["code"], actions["stderr"] = 1, b"HTTP 502: Bad Gateway"
+    assert run("sw", "--as", ME, "wait", "--on", "checks", RUN) == 0
+    stored: Any = held(store)
+    assert stored["on"] == {"kind": "checks", "target": RUN}
+
+
 SECOND = "https://github.com/org/repo/actions/runs/456"
 THIRD = "https://github.com/org/repo/actions/runs/789"
 
@@ -573,6 +598,7 @@ def test_a_run_that_cannot_be_read_never_carries_the_suite_of_the_run_before_it(
 @pytest.mark.feature("run-wait-several-runs")
 def test_one_wait_is_declared_over_several_runs_naming_each_once(
     started: Any,  # noqa: F811
+    actions: dict[str, Any],
 ) -> None:
     store, _ = started
     names = ["--on", "checks", RUN, "--on", "checks", SECOND, "--on", "checks", RUN]

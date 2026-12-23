@@ -258,6 +258,21 @@ def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it
     assert rig.told() == []
 
 
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_every_finished_suite_leaves_one_hub_line_with_its_waits_and_age(
+    rig: SimpleNamespace, run: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.clock = lambda: 7_500
+    rig.react.handle(_suite(suite="10"))
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    rig.react.handle(_suite())
+    assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("hub: finished suite")] == [
+        "hub: finished suite 10: 0 waits held, 0 ended, 2.5 s old",
+        "hub: finished suite 9: 1 waits held, 1 ended, 2.5 s old",
+    ]
+
+
 @pytest.mark.feature("run-wait-several-runs")
 def test_the_suite_of_the_last_running_run_ends_a_wait_on_several_past_every_cached_read(
     rig: SimpleNamespace, run: dict[str, Any]
