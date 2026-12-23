@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched, compress
@@ -1290,7 +1290,7 @@ def shared_client() -> Any:
         return None
 
 
-def connect(environ=None):
+def connect(environ: Mapping[str, str] | None = None) -> RedisStore:
     import redis
 
     try:
