@@ -287,6 +287,7 @@ def test_a_request_older_than_the_revive_window_is_dropped(swarm: RedisStore, re
     assert revive_requests.take(swarm, SLUG, START_MS) == []
 
 
+@pytest.mark.feature("master-revive-handed-to-controller")
 def test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
