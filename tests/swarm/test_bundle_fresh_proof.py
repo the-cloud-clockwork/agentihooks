@@ -4,7 +4,6 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from hooks.context import profile_chain
@@ -26,6 +25,8 @@ def git(root: Path, *args: str) -> str:
 
 @pytest.fixture
 def checkouts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Any]:
+    import fakeredis
+
     source, bundle = tmp_path / "source", tmp_path / "bundle"
     for root in (source, bundle):
         root.mkdir()
