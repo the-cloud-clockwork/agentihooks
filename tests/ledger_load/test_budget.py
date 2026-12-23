@@ -146,7 +146,7 @@ def test_the_command_reads_the_runs_alone_of_each_pair_folder_and_fails_only_on_
 def test_the_grade_job_grades_the_budget_on_the_five_load_pairs_even_after_a_failed_shard(tmp_path: Path) -> None:
     grade = yaml.safe_load((ROOT / ".github/workflows/hierarchy-cpu.yml").read_text())["jobs"]["grade"]
     [step] = [step for step in grade["steps"] if "tests.ledger_load.budget" in step.get("run", "")]
-    assert step["if"] == "${{ !cancelled() }}"
+    assert step["if"] == "${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}"
     command = step["run"].replace("python ", f"{sys.executable} ")
     write_pairs(tmp_path / "plant/load-evidence", recorded("49958774298 ratio plant"))
     pairs = write_pairs(tmp_path / "failed/load-evidence", recorded("49985106500 clean"))

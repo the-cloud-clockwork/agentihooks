@@ -140,7 +140,7 @@ def test_every_unit_shard_downloads_the_one_republished_dev_durations():
     download = _step(steps, "Download the queued run's dev durations")
     adopt = _step(steps, "Adopt latest dev durations")
     producer = "durations" if "durations" in jobs else "select"
-    assert download["if"] == f"needs.{producer}.outputs.source == '' && needs.{producer}.outputs.queued == 'true'"
+    assert download["if"] == f"needs.{producer}.outputs.queued == 'true'"
     assert download["uses"] == "./.github/actions/retry-download"
     assert download["with"] == {
         "name": "dev-durations",
@@ -292,15 +292,6 @@ def test_dispatch_runs_restore_durations_and_the_base_baseline_on_the_app_token(
     assert upload["with"]["if-no-files-found"] == "error"
 
 
-_REUSE = [
-    "Install unit reuse metadata dependencies",
-    "Look up the base revision's dev durations",
-    "Mint the tcc main ci App token",
-    "Fetch passed queue unit evidence for this dev commit",
-    "Select complete unit results from the same queue commit",
-]
-
-
 @pytest.mark.parametrize(
     "event, expected",
     [
@@ -317,7 +308,7 @@ _REUSE = [
                 "Mint the tcc main ci App token",
             ],
         ),
-        ("push", ["Turn off automatic git maintenance", None, None, *_REUSE]),
+        ("push", ["Turn off automatic git maintenance"]),
     ],
 )
 def test_pull_request_and_push_runs_keep_the_dev_cache_lookup(event, expected):

@@ -64,7 +64,7 @@ def test_the_grade_job_refuses_failed_shards_and_grades_the_five_ratios() -> Non
     assert workflow["jobs"]["load"]["strategy"]["matrix"]["pair"] == [1, 2, 3, 4, 5]
     steps = workflow["jobs"]["grade"]["steps"]
     step = next(step for step in steps if "tests.ledger_load.median" in step.get("run", ""))
-    assert step["if"] == "${{ !cancelled() }}"
+    assert step["if"] == "${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}"
     assert "load-evidence/load-pair-{1,2,3,4,5}" in step["run"]
     failure = next(step for step in steps if step.get("env", {}).get("LOAD_RESULT") == "${{ needs.load.result }}")
     assert '[[ "$LOAD_RESULT" == success ]]' in failure["run"]

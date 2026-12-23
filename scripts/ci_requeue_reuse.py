@@ -9,8 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from scripts import ci_reuse
-
 KINDS = ("durations", "flakes", "coverage")
 
 
@@ -74,9 +72,11 @@ def passed_legs(folder: Path) -> list[int]:
 
 
 def _record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+    from scripts import ci_reuse
+
     folder = evidence / str(run["id"])
-    record = ci_reuse._proof(folder / "proof.zip")
-    jobs = ci_reuse._lines(folder / "jobs.jsonl")
+    record = ci_reuse._proof(folder / "proof.zip")  # pyright: ignore[reportPrivateUsage]
+    jobs = ci_reuse._lines(folder / "jobs.jsonl")  # pyright: ignore[reportPrivateUsage]
     producer = "reuse"
     if run["event"] == "merge_group" and not any(
         job["name"] == "reuse" and job["conclusion"] == "success" for job in jobs
@@ -84,7 +84,7 @@ def _record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
         producer = (
             "select" if any(job["name"] == "select" and job["conclusion"] == "success" for job in jobs) else "durations"
         )
-    if not ci_reuse._authenticated(folder, record, jobs, producer=producer):
+    if not ci_reuse._authenticated(folder, record, jobs, producer=producer):  # pyright: ignore[reportPrivateUsage]
         raise ValueError("unauthenticated provenance")
     expected = {"version": 1, "run": run["id"], "attempt": run["run_attempt"], "event": run["event"]}
     if any(record.get(key) != value for key, value in expected.items()):

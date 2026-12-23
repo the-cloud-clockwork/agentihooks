@@ -18926,7 +18926,7 @@
     },
     {
       "id": "hierarchy-cost-cached-pass",
-      "origin": "operator",
+      "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers",
       "behaviour": "The hierarchy cost proof reuses only a passed key over both compared revisions, measured harness, dependencies and grader. Missing keys run every shard and failed grading never saves a pass. Documentation alone reuses the key while measured changes invalidate it.",
       "seam": "Hierarchy proof reusable workflow and declared input key",
@@ -18937,7 +18937,7 @@
     },
     {
       "id": "gate-removes-unreachable-push-reuse",
-      "origin": "operator",
+      "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers",
       "behaviour": "The Tests gate has no push trigger and carries no push only preparation or transitively unreachable queue unit copy path or unused copy helper.",
       "seam": "Tests workflow event admission and unit preparation",
