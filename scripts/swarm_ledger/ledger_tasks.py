@@ -8,7 +8,7 @@ import ledger_comments
 import ledger_kinds
 
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_enhancement, ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -617,12 +617,9 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         task["plan_slice"] = op["plan_slice"]
     from scripts.swarm_ledger import ledger_freezes
 
-    if refusal := (
-        ledger_plans.task_refusal(doc, task)
-        or shared_refusal(doc, task)
-        or ledger_rank.urgent_refusal(task, doc)
-        or fold_refusal(task, tasks)
-    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
+    if refusal := (ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or fold_refusal(task, tasks)) or (
+        task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)
+    ):
         ctx.refused.append(refusal)
         return False
     tasks.append(task)
@@ -714,11 +711,7 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return (
-        park_refusal(op, task)
-        or urgent_update_refusal(op, task, doc)
-        or class_refusal(task, op["fields"], op["by"], doc)
-    )
+    return park_refusal(op, task) or urgent_update_refusal(op, task) or class_refusal(task, op["fields"], op["by"], doc)
 
 
 def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:
@@ -738,16 +731,14 @@ def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
     return "only the current master may record batching admission evidence"
 
 
-def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:
+def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any]) -> str:
     fields = op["fields"]
-    if "rank" not in fields and "phase" not in fields:
+    if "rank" not in fields:
         return ""
-    rank = fields.get("rank", task.get("rank"))
-    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
+    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(fields["rank"], fields["rank"])}
     held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
     relay = ledger_rank.rank_route(op["item"].removeprefix("tasks/"))
-    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
-    return promoted or ledger_rank.urgent_refusal(ranked, doc)
+    return ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
 
 
 def park_refusal(op: dict, task: dict) -> str:
@@ -931,26 +922,6 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     return None
 
 
-def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
-    if not ledger_enhancement.assigning(task, fields):
-        return
-    names = (
-        "description",
-        "territory",
-        "kind",
-        "contract",
-        "lane",
-        "phase",
-        "slice",
-        "plan_slice",
-        "branch",
-        "pr_url",
-        "merged_into",
-    )
-    staged = {key: value for key, value in fields.items() if key in names and task.get(key) != value}
-    _apply_update(task, {**task, **staged}, staged, op, ctx)
-
-
 def _flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> None:
     ports.swarm().delivery_scope.flush_pending_comments(task, fields, ctx)
 
@@ -971,9 +942,6 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if refusal := _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
         return False
-    _stage_grading(task, fields, op, ctx)
-    if ledger_enhancement.assignment(doc, task, fields, ctx):
-        return False
     _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)
     return True
 
@@ -984,9 +952,6 @@ def _relay_rank(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), None)
     rank, words = ledger_rank.canonical(op["fields"]["rank"]), relayed(op, ctx.meta)
     if refusal := _relay_refusal(task, op, ctx.meta, rank, words):
-        ctx.refused.append(refusal)
-        return False
-    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc):
         ctx.refused.append(refusal)
         return False
     task["rank"] = rank

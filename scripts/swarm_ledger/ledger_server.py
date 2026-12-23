@@ -157,7 +157,7 @@ def doctor_holds(slug):
         records = repository.current(peer).state.get("freezes") or [] if peer and repository.exists(peer) else []
     except (SwarmError, RedisError, ValueError, OSError):
         return NO_DOCTOR
-    return fix, any(r.get("verb") == "focus" for r in records)
+    return fix, any(r.get("verb") == "focus" and ports.swarm().freeze.ordered(r) for r in records)
 
 
 def ledger_view(state, slug=None):

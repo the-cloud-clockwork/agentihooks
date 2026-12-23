@@ -180,7 +180,6 @@ def claim_view(
     claimed = store.claimed(slug, candidates)
     released, applied = tick.release_wait.checker(config), tick.apply_wait.checker(config, rows)
     unshared = tick.fleet_red.checker(tick.fleet_red.saved_reader(store, slug))
-    lab = tick.claim_hold.lab_reason(store, slug, fix)
 
     def is_claimed(task_id: str) -> bool:
         """Every candidate's claim came from the one store round trip above; an open task the cheap checks already
@@ -197,7 +196,7 @@ def claim_view(
         graph,
         fix,
         is_claimed,
-        lambda task: released(task) and applied(task) and unshared(task) and not lab(task),  # pyright: ignore[reportUnknownLambdaType]
+        lambda task: released(task) and applied(task) and unshared(task),  # pyright: ignore[reportUnknownLambdaType]
     )
     return tick.Claims(view, held, sorted(rows.values(), key=dispatched or tick.claim_order.key(rows, fix, doc)))
 

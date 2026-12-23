@@ -300,26 +300,6 @@ def assigning(task: dict[str, Any], fields: dict[str, Any]) -> bool:
     )
 
 
-def assignment(doc: dict[str, Any], task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> bool:
-    if not assigning(task, fields):
-        return False
-    target = next((row for row in doc["tasks"] if row["id"] == task.get("enhances")), task)
-    if target is not task:
-        rows = {row["id"]: row for row in doc["tasks"]}
-        if not ports.swarm().claim_hold.settled(task, rows) and not frozen(doc, task) and not frozen(doc, target):
-            return False
-        ctx.refused.append(f"task {task['id']} enhancement planning was withdrawn")
-        return True
-    if frozen(doc, target):
-        ctx.refused.append(f"task {task['id']} is frozen")
-        return True
-    problems: list[str] = ports.swarm().claim_hold.grading({**task, "state": "open"})
-    if mark(doc, task, problems, ctx) or ports.swarm().claim_hold.thin(task):
-        ctx.refused.append(f"task {task['id']} is held for unfrozen grading")
-        return True
-    return False
-
-
 def plan_snapshot(plan: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": plan["id"],
