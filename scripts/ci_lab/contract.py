@@ -196,11 +196,12 @@ def store_missing(environ: Mapping[str, str]) -> bool:
     """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer."""
     url = urlsplit(environ.get(REDIS_URL) or "")
     try:
-        if not url.hostname:
-            raise ValueError(f"{REDIS_URL} names no server")
-        socket.create_connection((url.hostname, url.port or 6379), STORE_S).close()
+        socket.create_connection((url.hostname or "", url.port or 6379), STORE_S).close()
     except (OSError, ValueError) as error:
-        print(f"the CI lab keeps its queue in a Redis of its own and cannot reach it: {error}", file=sys.stderr)
+        print(
+            f"the CI lab keeps its queue in a Redis of its own, and none answers at {REDIS_URL}: {type(error).__name__}",
+            file=sys.stderr,
+        )
         return True
     return False
 

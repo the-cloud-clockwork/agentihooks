@@ -292,6 +292,23 @@ def test_the_ways_into_the_store_take_no_url(
 
 
 @pytest.mark.feature("swarm-without-redis")
+def test_the_scheduler_runs_and_drops_a_wake_nobody_waits_for(swarm: StoreClient, asked: list[str]) -> None:
+    from scripts.events.redis_state import AtomicStateStore
+    from scripts.scheduler import Scheduler
+
+    scheduler = Scheduler(AtomicStateStore(swarm, "scheduler"))
+    entry = scheduler.interval(owner="proof", payload="{}", every=60)
+    entry.start(now=100)
+    orphan, ending = scheduler.key("wake:orphan"), scheduler.key("wake:ending")
+    for key in (orphan, ending):
+        swarm.rpush(key, "wake")
+    swarm.expire(ending, 600)
+    scheduler._reap_wakes(100)  # pyright: ignore[reportPrivateUsage]
+    assert (swarm.exists(orphan), swarm.exists(ending)) == (0, 1)
+    assert scheduler.get(entry.id).state == "active" and asked == []
+
+
+@pytest.mark.feature("swarm-without-redis")
 def test_the_lab_says_that_it_needs_its_own_redis(swarm: StoreClient, tmp_path: Path) -> None:
     for url in ("", "redis://127.0.0.1:1/0"):
         done = subprocess.run(
@@ -303,4 +320,6 @@ def test_the_lab_says_that_it_needs_its_own_redis(swarm: StoreClient, tmp_path: 
             timeout=60,
         )
         assert done.returncode == 1
-        assert done.stderr.startswith("the CI lab keeps its queue in a Redis of its own and cannot reach it: ")
+        assert done.stderr.startswith(
+            "the CI lab keeps its queue in a Redis of its own, and none answers at CI_LAB_REDIS_URL"
+        )

@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +14,7 @@ from .bus import StateConflict, StateEntry, StateStore
 from .config import BusConfig
 
 if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
     from scripts.scheduler.lease import Lease
 
     from .redis_state import RedisStateStore
@@ -126,11 +127,16 @@ def read(state: StateStore, key: str, legacy_key: str) -> StateEntry | None:
     raise StateConflict(f"scheduler migration {key!r} kept changing")
 
 
+def _unlink_persistent(key: str, redis: "Commands") -> int:
+    return redis.unlink(key) if redis.type(key) == "list" and redis.ttl(key) == -1 else 0
+
+
 def unlink_wakes(
     state: "RedisStateStore", candidates: list[str], held: "Lease", references: Callable[[], set[str]]
 ) -> bool:
     from redis.exceptions import WatchError
 
+    from scripts.inbox.record_step import Script, step
     from scripts.scheduler.lease import verify_lease
 
     from .redis_state import WRITE_TRIES
@@ -146,7 +152,7 @@ def unlink_wakes(
                     return True
                 pipe.multi()
                 for key in orphaned:
-                    pipe.eval(UNLINK_PERSISTENT, 1, key)
+                    step(pipe, partial(_unlink_persistent, key), Script(UNLINK_PERSISTENT, (key,)))
                 verify_lease(state, held)
                 pipe.execute()
                 return True
