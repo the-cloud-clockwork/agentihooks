@@ -10,6 +10,8 @@
     "tests/hive/test_join_report.py::test_a_ledger_retry_keeps_the_store_error",
     "tests/hive/test_join_report.py::test_a_heartbeat_keeps_the_ledger_error_and_drops_the_error_of_a_recovered_check",
     "tests/hive/test_join_report.py::test_a_heartbeat_leaves_no_error_once_every_check_recovered",
-    "tests/hub/test_launch_checks.py::test_the_stop_line_names_the_error_and_duration_of_a_failed_store_check"
+    "tests/hub/test_launch_checks.py::test_the_stop_line_names_the_error_and_duration_of_a_failed_store_check",
+    "tests/swarm/test_fresh_checks.py::test_launch_store_error_is_checked_in_a_fresh_session",
+    "tests/swarm/test_fresh_checks.py::test_launch_store_error_check_rejects_lost_details"
   ]
 }
