@@ -4,6 +4,10 @@ freezes and focus rows end seven days after they are written unless the operator
 An entry written before this rule carries no end date. It ends seven days after its own write time (`at` or
 `created_at`) when it has one, otherwise seven days after SHIPPED_AT_MS, the day this rule shipped (15 December 2026,
 midnight UTC), so git held entries can be stamped with an explicit `ends_at` before they lapse.
+
+Standing entries, the canon notes of the seats, the operator rule register and the conditions kept in git, follow
+`standing_end`: the same seven days, counted from 24 December 2026 for older entries, and longer only with the
+operator's words beside the entry.
 """
 
 import os
@@ -15,6 +19,9 @@ from typing import Any, cast
 DAY_MS = 86_400_000
 DEFAULT_TTL_MS = 7 * DAY_MS
 SHIPPED_AT_MS = 1_797_292_800_000
+STANDING_SHIPPED_AT_MS = 1_798_070_400_000
+FORCED = "forced"
+FORCED_WORDS = 3
 REFUSAL = "a time to live longer than seven days is the operator's call; an agent writes at most seven days"
 _UNITS = {"d": DAY_MS, "h": 3_600_000, "m": 60_000, "s": 1000}
 _TTL = re.compile(r"(\d+)([dhms])")
@@ -80,6 +87,28 @@ def ends(entry: Mapping[str, Any]) -> int:
 def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
     """Whether the entry has reached its end at `now_ms`."""
     return ends(entry) <= now_ms
+
+
+def forced(entry: Mapping[str, Any]) -> bool:
+    """Whether the entry holds the operator's words for an end above seven days, at least FORCED_WORDS of them."""
+    words = entry.get(FORCED)
+    return isinstance(words, str) and len(words.split()) >= FORCED_WORDS
+
+
+def standing_end(entry: Mapping[str, Any]) -> int:
+    """The end of a canon note, a register rule or a shipped condition, in epoch milliseconds: seven days after its
+    `at`, counted from STANDING_SHIPPED_AT_MS when it is older or undated. An earlier `ends_at` holds; a later one
+    holds only beside the operator's words in `forced`."""
+    limit = max(to_ms(entry.get("at")) or 0, STANDING_SHIPPED_AT_MS) + DEFAULT_TTL_MS
+    explicit = to_ms(entry.get("ends_at"))
+    if explicit is None:
+        return limit
+    return explicit if forced(entry) else min(explicit, limit)
+
+
+def standing_ended(entry: Mapping[str, Any], now_ms: int) -> bool:
+    """Whether the standing entry has reached its end at `now_ms`."""
+    return standing_end(entry) <= now_ms
 
 
 def is_operator(environ: Mapping[str, str] | None = None) -> bool:
