@@ -142,9 +142,6 @@ def test_a_finished_master_still_alive_blocks_its_replacement(store):
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_message_after_an_accepted_handoff_blocks_the_successor_too(store):
-    """His case again, at the seat fill: the handoff finished outside the window, then a message at 361s holds the
-    seat (scripts/tick/steps/agents.py keeps the old master's process alive, so the existing live-process check at
-    scripts/tick/steps/masters.py:467 already refuses the successor; no separate seat fill check is needed)."""
     from scripts.swarm import idle
 
     runtime = AffinityRuntime()
@@ -165,20 +162,15 @@ def test_a_message_after_an_accepted_handoff_blocks_the_successor_too(store):
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_held_master_handoff_blocks_its_successor_until_the_grace_window_passes(store, tmp_path, monkeypatch):
-    """Calls cli._hand_off directly rather than the run() CLI helper: that helper needs cli.connect and
-    cli.LedgerClient patched to this test's own store and ledger, which only the test_cli.env fixture does, and
-    env builds its own separate fakeredis store, not the AffinityRuntime-launched one this test already seated."""
-    from scripts.swarm import idle
+    from scripts.swarm import idle, operator_grace
 
     runtime = AffinityRuntime()
     boss = _start(store, runtime, "claude")
     idle.prompted(store.redis, "sw", boss.name, 0)
     monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
     doc = test_cli._handoff_doc(tmp_path, intent="Continue as master.")
-    from scripts.swarm import operator_grace
-
-    cli._hand_off(store, "sw", boss, doc.read_text(), "", tasks())
-    assert operator_grace.handoff_held(store, "sw", boss.name) is True
+    cli._hand_off(store, "sw", boss, doc.read_text(), "recycle", tasks())
+    assert operator_grace.answer(store, "sw", boss) == operator_grace.HELD
     actions = tick("sw", store, tasks(), runtime, 299_000)
     assert not any("spawned master" in action for action in actions)
     assert [a.name for a in masters(store)] == [boss.name]

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -74,15 +75,115 @@ def test_an_automated_prompt_never_restarts_the_masters_grace_window(env, tmp_pa
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_held_master_handoff_completes_itself_once_the_grace_window_passes(env, tmp_path, monkeypatch):
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    assert _due(store, name, True, 299_999).state == "working"
+    assert _due(store, name, True, 300_000).state == "finished"
+    assert [a.state for a in store.agents("sw")] == ["finished"]
+    assert operator_grace.answer(store, "sw", store.agents("sw")[0]) == operator_grace.ENDED
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_message_after_a_held_handoff_restarts_the_counter(env, tmp_path, monkeypatch):
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    idle.prompted(store.redis, "sw", name, 299_500)
+    assert _due(store, name, True, 599_499).state == "working"
+    assert _due(store, name, True, 599_500).state == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_dead_master_with_a_held_handoff_is_ended_at_once(env, tmp_path, monkeypatch):
+    store, name = _handed_off_at(env, tmp_path, monkeypatch, 299_000)
+    assert _due(store, name, False, 299_001).state == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_the_running_answer_holds_the_master_until_it_ends_or_the_session_hangs(env):
+    from hooks.context import swarm_heartbeat
+
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
-    store.put_agent("sw", AgentRecord("master@a1b2c3-0001", "master", "master", seat="master@sw"))
-    idle.prompted(store.redis, "sw", "master@a1b2c3-0001", 0)
+    environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": NAME}
+    swarm_heartbeat.heard("where are we?", environ=environ, redis=store.redis, now_ms=1_000)
+    swarm_heartbeat.beat(idle.WORKING, environ=environ, redis=store.redis, now_ms=900_000)
+    assert operator_grace.held(store.redis, "sw", NAME, 1_499_999)
+    assert not operator_grace.held(store.redis, "sw", NAME, 1_500_000)
+    swarm_heartbeat.beat(idle.IDLE, environ=environ, redis=store.redis, now_ms=910_000)
+    swarm_heartbeat.beat(idle.WORKING, environ=environ, redis=store.redis, now_ms=920_000)
+    assert not operator_grace.held(store.redis, "sw", NAME, 921_000)
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_replacing_master_and_an_exit_are_refused_while_the_operator_talks(env, monkeypatch, capsys):
+    store, rt = _talking(env, monkeypatch)
+    monkeypatch.setattr(cli.master_launch, "_on_master_hive", lambda *_: None)
+    assert run("sw", "master", "up", "--replace") == 1
+    assert run("sw", "--as", NAME, "exit") == 1
+    assert capsys.readouterr().err.count(f"{NAME} stays in its seat") == 2
+    assert [a.name for a in store.agents("sw")] == [NAME]
+    assert (rt.killed, rt.reaped, rt.masters) == ([], [], [])
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_close_the_master_runs_leaves_it_to_answer_the_operator(env, monkeypatch, tmp_path):
+    store, rt = _talking(env, monkeypatch)
+    _, ledger, _ = env
+    ledger.summarize = ledger.mark_closed = lambda *_: None
+    monkeypatch.setattr(cli.snapshot, "path", lambda slug: tmp_path / slug / "snapshot.json")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", NAME)
+    assert run("sw", "close", "--note", "Done.") == 0
+    assert ([a.name for a in store.agents("sw")], rt.killed) == ([NAME], [])
+    assert store.config("sw").state == "stopping"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_stopping_swarm_and_a_failed_launch_leave_the_master_the_operator_talks_to(env, monkeypatch):
+    from scripts.swarm import master_retire
+    from scripts.tick.steps import observe
+
+    store, rt = _talking(env, monkeypatch)
+    master = store.agents("sw")[0]
+    held = master_retire.hold(store, "sw", master, "the swarm is stopping", True, 299_000)
+    assert held == f"holding {NAME} in its seat: {operator_grace.TALKING}"
+    assert not observe._retire_launch("sw", store, rt, master, 299_000)
+    assert rt.killed == []
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_handed_off_master_the_operator_talks_to_is_no_outage(env, monkeypatch):
+    from scripts.swarm import tick_master
+
+    store, rt = _talking(env, monkeypatch)
+    store.put_agent("sw", replace(store.agents("sw")[0], state="finished"))
+    bound = tick_master._bound(store, "sw", rt, {}, 299_000)
+    assert bound is not None and bound.name == NAME
+    assert tick_master._bound(store, "sw", rt, {}, 300_000) is None
+    rt.live.clear()
+    assert tick_master._bound(store, "sw", rt, {}, 299_000) is None
+
+
+NAME = "master@a1b2c3-0001"
+
+
+def _talking(env, monkeypatch):
+    store, _, rt = env
+    run("sw", "create", "--repo", "/repo")
+    store.put_agent("sw", AgentRecord(NAME, "master", "master", harness="claude", seat="master@sw", started_at=1))
+    store.seats.occupy("master@sw", NAME, 1)
+    rt.live.add(NAME)
+    idle.prompted(store.redis, "sw", NAME, 0)
     monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
+    return store, rt
+
+
+def _handed_off_at(env, tmp_path, monkeypatch, at):
+    store, _ = _talking(env, monkeypatch)
+    monkeypatch.setattr(cli, "now_ms", lambda: at)
     doc = _handoff_doc(tmp_path, intent="Continue as master.")
-    assert run("sw", "--as", "master@a1b2c3-0001", "handoff", str(doc)) == 0
+    assert run("sw", "--as", NAME, "handoff", str(doc)) == 0
     assert [a.state for a in store.agents("sw")] == ["working"]
-    actions = operator_grace.finish_held_handoffs("sw", store, 301_000)
-    assert [a.state for a in store.agents("sw")] == ["finished"]
-    assert actions and "master@a1b2c3-0001" in actions[0]
-    assert operator_grace.finish_held_handoffs("sw", store, 301_000) == []
+    return store, NAME
+
+
+def _due(store, name, live, at):
+    agent = next(a for a in store.agents("sw") if a.name == name)
+    return operator_grace.due(store, "sw", agent, live, at)

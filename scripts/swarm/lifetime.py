@@ -28,8 +28,6 @@ def retire_idle_master(
     limit = float(os.environ.get("AGENTIHOOKS_MASTER_IDLE_HOURS", "6")) * 60 * 60 * 1000
     actions = []
     for agent in agents:
-        if operator_grace.held(store.redis, slug, agent.name, now_ms):
-            continue
         seat = agent.seat or seat_address(slug, MASTER)
         held_for = master_retire.reason(store, slug, agent.name)
         if held_for not in {"", IDLE_LIMIT}:
@@ -42,6 +40,8 @@ def retire_idle_master(
         ):
             continue
         live = agent.name in runtime.live_names()
+        if operator_grace.keeps(store, slug, agent, live, now_ms):
+            continue
         if held := master_retire.hold(store, slug, agent, IDLE_LIMIT, live, now_ms):
             store.redis.set(store.key(slug, "master-retired-tasks"), json.dumps(list(rows)))
             actions.append(held)

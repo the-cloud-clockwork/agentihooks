@@ -11,7 +11,7 @@ from inspect import signature
 from types import MappingProxyType
 from typing import Any
 
-from scripts.swarm import quota_samples
+from scripts.swarm import operator_grace, quota_samples
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SwarmConfig
 from scripts.tick import registry
@@ -359,6 +359,8 @@ def _failed_launch(
 
 
 def _retire_launch(slug: str, store: Any, runtime: Any, agent: Any, now_ms: int) -> bool:
+    if agent.lane == MASTER and operator_grace.staying(store, slug, [agent], runtime.live_names(), now_ms):
+        return False
     local = agent.runtime_backend == "local" and not reports.host(agent)
     exited = local and agent.lane != MASTER and agent.name not in runtime.live_names()
     kept = replace(agent, pane_id="") if exited else agent

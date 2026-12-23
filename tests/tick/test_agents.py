@@ -174,7 +174,7 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
     assert held == []
     assert store.agents("sw") == [agent]
 
-    idle.beat(store.redis, "sw", agent.name, idle.IDLE, 450_000)
+    idle.answered(store.redis, "sw", agent.name, 450_000)
     closed = agent_steps._reap_agent(
         agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 450_000), agent
     )

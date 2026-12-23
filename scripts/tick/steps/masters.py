@@ -60,7 +60,6 @@ SEAT: Any = SimpleNamespace(
     master_seat_alarm=master_seat_alarm,
     master_stall=master_stall,
     master_wake=master_wake,
-    operator_grace=operator_grace,
     tick_master=tick_master,
 )
 
@@ -97,10 +96,6 @@ def _retire_idle_master(tick: Any, get: Get) -> Any:
         get("rows"),
         get("now_ms"),
     )
-
-
-def _finish_operator_grace(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(SEAT.operator_grace.finish_held_handoffs, get("slug"), get("store"), get("now_ms"))
 
 
 def _master_stall(tick: Any, get: Get) -> Any:
@@ -215,7 +210,10 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
     """Operator lines waiting at a master seat nobody holds: tell the chat once per line, and return any line a dead
     master took but never closed to pending so the next master receives it."""
     live = runtime.live_names()
-    masters = [a for a in store.agents(slug) if a.lane == tick.MASTER and a.state != "finished"]
+    recorded = [a for a in store.agents(slug) if a.lane == tick.MASTER]
+    masters = [a for a in recorded if a.state != "finished"]
+    if operator_grace.staying(store, slug, recorded, live, now_ms):
+        return []
     if config.state == "stopping" or any(
         m.name in live or now_ms - max(m.started_at, m.launched_at) <= tick.STARTUP_GRACE_MS for m in masters
     ):
@@ -305,17 +303,6 @@ STEPS = (
     CallStep("master wake", MASTERS, _held(_master_wake), CONFIGURED | LISTED, pass_domains("config", "doc")),
     CallStep(
         "retire idle master", MASTERS, _held(_retire_idle_master), budgets.SPAWN_NEEDS, pass_domains("rows"), lane=SLOW
-    ),
-    CallStep(
-        "operator grace handoff",
-        MASTERS,
-        _held(_finish_operator_grace),
-        RESUMED,
-        reads=frozenset(),
-        writes=frozenset(),
-        lane=SLOW,
-        effects=frozenset({"coordination", "inbox"}),
-        feature="master-operator-grace-window",
     ),
     tasks.WriteStep(
         "master stall",
