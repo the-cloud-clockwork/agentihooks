@@ -15,6 +15,7 @@ from scripts.swarm.store import RedisStore
 
 SEAT = "eng-1@probe"
 OTHER = "eng-2@probe"
+TWO_AT_SIGNS = "eng@3@probe"
 
 
 @pytest.fixture
@@ -245,6 +246,9 @@ def test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothin
 def test_unindex_notes_drops_exactly_the_named_notes_of_one_seat(client: Any) -> None:
     seed(client, SEAT, [note("one"), note("two"), note("three")])
     seed(client, OTHER, [note("other one"), note("other two"), note("other three")])
+    seed(client, TWO_AT_SIGNS, [note("first"), note("second")])
     unindex_notes(client, SEAT, (1, 3))
+    unindex_notes(client, TWO_AT_SIGNS, (1,))
     assert indexed(client, SEAT) == ({2}, {2})
     assert indexed(client, OTHER) == ({1, 2, 3}, {1, 2, 3})
+    assert indexed(client, TWO_AT_SIGNS) == ({2}, {2})
