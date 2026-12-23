@@ -6,6 +6,7 @@
   "seam": ".github/workflows/dev-push.yml and the events of test.yml",
   "tests": [
     "tests/contracts/ci_tiers/test_dev_push.py::test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite",
-    "tests/contracts/ci_tiers/test_dev_push.py::test_no_push_waits_for_or_cancels_the_run_of_another"
+    "tests/contracts/ci_tiers/test_dev_push.py::test_no_push_waits_for_or_cancels_the_run_of_another",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor"
   ]
 }
