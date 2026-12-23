@@ -241,7 +241,7 @@ A tool swap edits this table and §6.3, never the rules.
 
 ## 9. Coordination Failures
 
-Eight ways a crew of agents degrades. Each has a rule that prevents it, a check a critic runs to catch it, and, where one exists, a gate in code that refuses it (§8). Premature completion is CI §12.1; its gate is `swarm done`, which closes a code task only on a merged pull request.
+Eight ways a crew of agents degrades. Each has a rule that prevents it, a check a critic runs to catch it, and, where one exists, a gate in code that refuses it (§8). Premature completion is CI §12.1; its gate is `swarm done`: the worker closes landed work itself with `agentihooks swarm <slug> done --commit <commit-url>`, a commit on dev whose message names the task or its issue. A repository whose dev takes only pull requests closes on the merged pull request, and a task marked as a fix also needs its registered fresh session check after the release.
 
 | Failure | Prevention rule | Critic check | Gate |
 |---|---|---|---|

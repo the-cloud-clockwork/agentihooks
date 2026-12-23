@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.swarm import prompt
+from scripts.swarm import prompt, tick
 
 pytestmark = pytest.mark.unit
 
@@ -24,7 +24,8 @@ OLD_PATH = re.compile(
 MASTER_CLOSES = re.compile(
     r"closed by the master|the master closes them|have the master close|asks? the master to close|: close task <id>"
     r"|, close this task|takes? only a (?:merged )?pull request for code"
-    r"|closes a code task only on a merged pull request|the master closes a task landed",
+    r"|closes a code task only on a merged pull request|the master closes a task landed"
+    r"|asks you to close its task",
     re.IGNORECASE,
 )
 DIRECT = (
@@ -114,6 +115,11 @@ def test_the_development_manifesto_closes_a_landed_task_from_its_commit() -> Non
     assert "the worker closes landed work itself with `agentihooks swarm <slug> done --commit <commit-url>`" in text
     assert "A repository whose dev takes only pull requests closes on the merged pull request" in text
     assert "a task marked as a fix also needs its registered fresh session check after the release" in text
+
+
+@pytest.mark.feature("dev-takes-a-direct-push")
+def test_the_idle_nudge_names_the_commit_link_for_code() -> None:
+    assert "(--commit <url> of its commit on dev for code, or --pr <url> of its merged pull request)" in tick.NUDGE
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")
