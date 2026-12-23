@@ -207,7 +207,7 @@ def resolution(
     if kind == "lab":
         return lab_wait.resolution(target)
     if kind == "checks" and run_wait.RUN_URL.fullmatch(target):
-        return run_wait.run_resolution(target)
+        return run_wait.run_resolution(target, held)
     if kind == "checks":
         return checks_resolution(held, github, reread)
     if kind == "merge":

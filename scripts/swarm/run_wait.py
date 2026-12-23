@@ -69,6 +69,12 @@ def read(endpoint: str, caller: str) -> dict[str, Any]:
     return github_reads.run(endpoint, _now(), lambda: _api(endpoint, caller))
 
 
+def forget(target: str) -> None:
+    """Drop the cached running read of the Actions run ``target``, so the next read asks GitHub."""
+    repo, number = RUN_URL.findall(target)[0]
+    github_reads.forget(f"repos/{repo}/actions/runs/{number}")
+
+
 def _now() -> float:
     return datetime.now().timestamp()
 
@@ -116,13 +122,17 @@ def _record(entry: dict[str, object]) -> None:
         pass
 
 
-def run_resolution(target: str) -> str:
+def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
+    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read. The run's check suite
+    id is kept on ``held``, where the hub matches the event of its completed suite."""
     repo, number = RUN_URL.findall(target)[0]
     outcome = f"checks on {target}"
     try:
         run = _run(repo, number, "waits.checks")
     except Unreachable as error:
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
+    if held is not None and run.get("check_suite_id"):
+        held["suite"] = str(run["check_suite_id"])
     if run.get("status") != "completed":
         return ""
     conclusion = run.get("conclusion")

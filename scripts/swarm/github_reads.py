@@ -62,6 +62,14 @@ def run(endpoint: str, now: float, fetch: Callable[[], dict[str, Any]]) -> dict[
     return found
 
 
+def forget(endpoint: str) -> None:
+    """Drop the cached running run read of ``endpoint``, so the next read asks GitHub."""
+    try:
+        (home() / f"{_key(endpoint)}.json").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _log_key(endpoint):
     if source() in TOKENS:
         return _key(endpoint)
