@@ -213,6 +213,15 @@ def test_a_request_is_run_once_whoever_else_reads_the_queue(store: RedisStore, m
 
 
 @pytest.mark.feature("quota-refresh-answered-on-its-wake")
+def test_a_refresh_that_raises_fails_its_request_and_the_next_one_still_runs(store: RedisStore) -> None:
+    quota_refresh.request(store, "sw")
+    quota_refresh.request(store, "sw")
+    execute = Mock(side_effect=[ValueError("unreadable account"), ""])
+    assert quota_refresh.answer(store, "sw", execute) == ["control quota failed", "control quota acknowledged"]
+    assert [row["error"] for row in commands.rows(store, "sw")] == ["unreadable account", ""]
+
+
+@pytest.mark.feature("quota-refresh-answered-on-its-wake")
 def test_every_other_command_still_needs_the_lease(store: RedisStore) -> None:
     held = led_elsewhere(store)
     commands.submit(store, "sw", "swarm", ["pause"])
@@ -441,7 +450,7 @@ def test_the_prober_ends_once_its_checkout_moved_and_not_before(
         if len(rounds) > 2:
             raise Stop
 
-    monkeypatch.setattr(quota_refresh, "revision", lambda root: next(readings), raising=False)
+    monkeypatch.setattr(quota_refresh, "revision", lambda root: next(readings))
     monkeypatch.setattr(quota_refresh, "answer_all", answer_all)
     quota_refresh.run(store, lambda slug, row: "", 0, lambda: None)
     assert rounds == [0, 1]

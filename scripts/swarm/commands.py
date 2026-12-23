@@ -103,8 +103,13 @@ def answer(
         if row["command"] != command or row["state"] != "pending":
             continue
         claimed = claim(store, records, row["id"], owner, row.get("epoch", 0))
-        if claimed is not None:
-            actions.append(finish(store, slug, claimed, execute(claimed)))
+        if claimed is None:
+            continue
+        try:
+            error = execute(claimed)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+        actions.append(finish(store, slug, claimed, error))
     return actions
 
 

@@ -20,8 +20,9 @@ def store() -> RedisStore:
     return saved
 
 
-def pressed_while_waiting(store: RedisStore, stop: threading.Event) -> Any:
-    """A subscription on which the arrow is pressed during the second wait and the controller stops at the third."""
+def pressed_while_waiting(store: RedisStore, stop: threading.Event, heard: list[str]) -> Any:
+    """A subscription on which the arrow is pressed during the second wait and the controller stops at the third;
+    ``heard`` takes the type of what each wait ended on, which is None when it only timed out."""
     client: Any = store.redis
     pubsub = client.pubsub()
     receive, waits = pubsub.get_message, []
@@ -33,7 +34,9 @@ def pressed_while_waiting(store: RedisStore, stop: threading.Event) -> Any:
             return None
         if len(waits) == 2:
             quota_refresh.request(store, "sw")
-        return receive(timeout=timeout)
+        message = receive(timeout=timeout)
+        heard.append(message and message["type"])
+        return message
 
     pubsub.get_message = get_message
     return pubsub
@@ -47,8 +50,10 @@ def test_a_press_is_answered_by_the_wait_it_ends_while_another_host_leads(
     led_elsewhere(store)
     decide(store, six_accounts(100.0, 60.0))
     stop = threading.Event()
-    monkeypatch.setattr(store.redis, "pubsub", Mock(return_value=pressed_while_waiting(store, stop)))
+    heard: list[str] = []
+    monkeypatch.setattr(store.redis, "pubsub", Mock(return_value=pressed_while_waiting(store, stop, heard)))
     quota_refresh.listen(store, lambda slug, row: command_runner.execute(store, slug, row), stop)
+    assert heard == ["subscribe", "message"]
     assert answered(store) == [(name.replace("-", "_"), 40.0) for _, name in SIX]
     assert [row["state"] for row in commands.rows(store, "sw")] == ["acknowledged"]
 
@@ -60,8 +65,8 @@ def test_the_listener_subscribes_again_after_a_failure(
     from redis.exceptions import ConnectionError
 
     stop = threading.Event()
-    subscriptions = Mock(side_effect=[ConnectionError("connection lost"), pressed_while_waiting(store, stop)])
-    monkeypatch.setattr(quota_refresh, "RETRY_S", 0, raising=False)
+    subscriptions = Mock(side_effect=[ConnectionError("connection lost"), pressed_while_waiting(store, stop, [])])
+    monkeypatch.setattr(quota_refresh, "RETRY_S", 0)
     monkeypatch.setattr(store.redis, "pubsub", subscriptions)
     quota_refresh.listen(store, lambda slug, row: "", stop)
     assert subscriptions.call_count == 2
@@ -114,7 +119,7 @@ def test_a_controller_listens_before_it_stands_by(
     monkeypatch.setattr(proof_swarm, "run", lambda env, at: None)
     monkeypatch.setattr(control_service, "host", lambda env, at, hive: None)
     monkeypatch.setattr(command_runner, "execute", executed)
-    monkeypatch.setattr(quota_refresh, "listen", listen, raising=False)
+    monkeypatch.setattr(quota_refresh, "listen", listen)
     monkeypatch.setattr(controller, "_lead", lead)
     monkeypatch.setattr(controller, "_passes", lambda *args: 0)
     assert controller.main(argv) == 0
