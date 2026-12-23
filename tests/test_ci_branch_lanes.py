@@ -998,9 +998,8 @@ def test_the_promotion_lanes_apply_only_to_dev_pushes():
 def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    baseline = _pushed_tests()
     trigger = "on" if "on" in baseline else True
-    baseline[trigger]["push"] = {"branches": ["dev"]}
     updated = copy.deepcopy(baseline)
     del updated[trigger]["push"]
     block: dict[str, Any] = {**lanes.GATE_CONCURRENCY}
