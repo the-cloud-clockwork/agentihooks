@@ -1,6 +1,7 @@
 import logging
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -92,11 +93,10 @@ def transcript_answer(path: str, offset: int) -> str:
         stream.seek(offset)
         for line in stream:
             try:
-                entry = orjson.loads(line)
-            except orjson.JSONDecodeError:
+                text = final_text(orjson.loads(line))
+            except (orjson.JSONDecodeError, AttributeError, KeyError, TypeError):
                 logging.getLogger(__name__).warning("checkpoint transcript malformed record")
                 continue
-            text = final_text(entry)
             if text:
                 answer = text
     return answer
@@ -118,5 +118,7 @@ def stop(payload: Mapping[str, Any]) -> None:
         answer = payload.get("last_assistant_message")
         if not answer:
             answer = transcript_answer(turn.transcript, turn.offset) if turn.transcript else ""
-        if not scan(answer, mode="strict"):
+        if scan(answer, mode="strict"):
+            checkpoints.keep(slug, session, replace(turn, transcript=""))
+        else:
             checkpoints.finish(slug, session, answer)

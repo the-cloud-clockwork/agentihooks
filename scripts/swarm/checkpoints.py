@@ -49,11 +49,15 @@ def begin(slug: str, session: str, words: str, transcript: str = "") -> None:
     root.mkdir(parents=True, exist_ok=True)
     record = f"{stamp.replace(':', '')}-{uuid4().hex}.md"
     (root / record).write_bytes(f"# Checkpoint {stamp}\n\n## Operator\n{words}\n".encode())
-    path = pending_path(slug, session)
-    path.parent.mkdir(parents=True, exist_ok=True)
     source = Path(transcript) if transcript else None
     offset = source.stat().st_size if source is not None and source.exists() else 0
-    path.write_bytes(json.dumps(asdict(Turn(record, transcript, offset))).encode())
+    keep(slug, session, Turn(record, transcript, offset))
+
+
+def keep(slug: str, session: str, turn: Turn) -> None:
+    path = pending_path(slug, session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps(asdict(turn)).encode())
 
 
 def forget(slug: str, session: str) -> None:
