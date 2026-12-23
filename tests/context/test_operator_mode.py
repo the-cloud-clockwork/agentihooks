@@ -587,11 +587,10 @@ def test_a_typed_worker_turn_while_away_never_lifts_the_away_state(monkeypatch: 
     env = {**SWARM, "AGENTIHOOKS_AGENT_NAME": "engineer@a1-2"}
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    assert operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100) == (
-        "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
-        "and skip the response template. "
-        "Never write to him: send anything he must decide to the front door master by inbox with agentihooks msg send."
-    )
+    notice = operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100)
+    assert "Operator not present: he never reads this pane." in notice
+    assert "by inbox with agentihooks msg send" in notice
+    assert "continue independent work" in notice
     assert not operator_mode.present("s1", env, now=101)
 
 

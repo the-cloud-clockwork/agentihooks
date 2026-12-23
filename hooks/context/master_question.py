@@ -3,7 +3,9 @@ ten minutes, the question tool is denied before it opens and each question goes 
 
 import hashlib
 import os
+import re
 import time
+from typing import Any
 
 from hooks.context import master_coding, operator_mode
 from hooks.observability.transcript import iter_complete_records
@@ -15,6 +17,76 @@ MOVED = (
     "were moved to his Priorities as ledger questions: {asked} Do not ask them again. Keep working and act on his "
     "answers when they land."
 )
+
+
+def _worker(payload: dict[str, Any]) -> bool:
+    session = payload.get("session_id")
+    return bool(
+        session
+        and not payload.get("agent_id")
+        and operator_mode._attached(os.environ, session)
+        and not master_coding.is_master(session)
+        and not operator_mode.present(session)
+    )
+
+
+def start(payload: dict[str, Any]) -> None:
+    if _worker(payload):
+        from hooks.common import inject_context
+
+        slug, _ = operator_mode._binding(os.environ, payload["session_id"])
+        inject_context(
+            f'{operator_mode.WORKER_ROUTE} Send questions with agentihooks msg send master@{slug} "<question>".',
+            also_log=False,
+            skip_compression=True,
+        )
+
+
+def _pane_question(text: str) -> bool:
+    text = re.sub(r"```.*?(?:```|$)", "", text, flags=re.DOTALL)
+    text = re.sub(r"(?m)^\s*>.*$", "", text).strip()
+    last = text.rsplit("\n\n", 1)[-1]
+    if re.search(
+        r"(?i)^(?:(?:sent|forwarded|routed|asked)\b[^\n]*\bmaster(?:@\S+)?"
+        r"|(?:question (?:for|to) |to )?master(?:@[^\s,:]+)?[:,])",
+        last,
+    ):
+        return False
+    return bool(
+        re.search(r"\?[\s*_\"'”’)]*$", last)
+        or re.search(
+            r"(?i)\b(?:type|reply|say|enter|confirm|approve)\b[^\n]{0,160}"
+            r"\b(?:yes|no|confirmation|approval|continue|proceed|pane|password)\b"
+            r"|\b(?:waiting|awaiting|need|pending)\b[^\n]{0,80}\byour\b[^\n]{0,40}"
+            r"\b(?:confirmation|approval|response|reply|input)\b"
+            r"|\blet me know\b",
+            last,
+        )
+    )
+
+
+def stop(payload: dict[str, Any]) -> str:
+    if payload.get("stop_hook_active") or not _worker(payload):
+        return ""
+    from hooks.context import operator_expiry
+    from hooks.context.master_checkpoints import transcript_answer
+
+    session = payload["session_id"]
+    with operator_expiry.state_lock(session):
+        state = operator_mode._load(session)
+        if state.get("pane_question_told"):
+            return ""
+        text = payload.get("last_assistant_message") or transcript_answer(str(payload.get("transcript_path") or ""), 0)
+        if not _pane_question(text):
+            return ""
+        operator_mode._save(session, {**state, "pane_question_told": True})
+    slug, _ = operator_mode._binding(os.environ, session)
+    return (
+        "This worker pane has no operator to answer its question. Decide within your authority or send it with "
+        f'agentihooks msg send master@{slug} "<question>". Continue independent work. '
+        "A ledger verified relay of quoted operator words needs no repeated pane confirmation. "
+        "Keep every existing protected authorization and password guard."
+    )
 
 
 def move(payload: dict, ledger=None, environ=None, now: float | None = None, store=None) -> str:

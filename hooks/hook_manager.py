@@ -310,9 +310,10 @@ def on_session_start(payload: dict) -> None:
     from hooks.lifecycle.guard import session_event
 
     session_event()
-    from hooks.context import keep_going, operator_mode
+    from hooks.context import keep_going, master_question, operator_mode
 
     operator_mode.reset(payload)
+    master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     seat_notes.forget(session_id)
     _run_start_conditions(payload)
@@ -1087,10 +1088,9 @@ def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
 
 
 def _stop_block_for(payload: dict) -> str | None:
-    """The condition that blocks this Stop."""
-    from hooks.context import conditions
+    from hooks.context import conditions, master_question
 
-    return conditions.stop_block(payload) or None
+    return conditions.stop_block(payload) or master_question.stop(payload) or None
 
 
 def _inject_after_tool(payload: dict) -> None:

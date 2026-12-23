@@ -133,11 +133,12 @@ after each compaction, uncompressed and kept out of the hook log. Tool calls car
 no reminder:
 
 ```text
-Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him and skip the response template. Never write to him: send anything he must decide to the front door master by inbox with agentihooks msg send.
+Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him and skip the response template.
 ```
 
+Workers also receive the inbox and verified relay instruction described above.
 A master gets the same text ending `Never write to him first; answer only what
-he writes.` instead of the inbox route.
+he writes.`
 
 ### The question tool and permission prompts
 
