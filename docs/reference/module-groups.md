@@ -57,7 +57,14 @@ For the deletion task, by name:
 - Unused session import and case results
 - Unused inbox and archive moves
 - Unused measuring code
-- Unused event states
+
+## Deleted groups
+
+Nothing called these modules. Each group left with its tests, records and pages.
+
+| Group | Modules | Commit |
+|---|---|---|
+| Unused event states | `scripts/events/states.py` | pending |
 
 ## Groups
 
@@ -137,7 +144,6 @@ For the deletion task, by name:
 | Unused session import and case results | Backfills old sessions and writes acceptance case results | 2 | 123 | none | Nothing calls it: only its own tests and finished evidence generators under `evidence/` import it, and no workflow runs those | fails |
 | Unused inbox and archive moves | Two finished one time moves | 2 | 203 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
 | Unused measuring code | A quota pace, a GitHub call sampler, a health corpus and a tick CPU measure | 4 | 477 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
-| Unused event states | A table of event states | 1 | 46 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
 
 ## Members
 
@@ -491,7 +497,3 @@ For the deletion task, by name:
 - `scripts/swarm`: `github_sampler`, `quota_pace`
 - `scripts/swarm/health`: `corpus`
 - `scripts/tick`: `cpu_measure`
-
-### Unused event states
-
-- `scripts/events`: `states`
