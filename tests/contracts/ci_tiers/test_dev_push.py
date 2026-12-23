@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts import ci_branch_lanes as lanes
 from tests.carried_jobs import is_carried, view
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -146,3 +147,4 @@ def test_the_short_set_runs_on_the_home_lab_only_behind_the_protected_executor()
         assert is_carried(jobs[name]), name
     assert {name for name, job in jobs.items() if "runs-on" in job} == {"base", "short-set", "gate"}
     assert {jobs[name]["runs-on"] for name in ("base", "short-set", "gate")} == {"ubuntu-latest"}
+    assert lanes.problems(_workflow("dev-push.yml")) == []

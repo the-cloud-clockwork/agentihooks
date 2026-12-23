@@ -156,7 +156,9 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         and "merge_group" not in str(job.get("if", ""))
         and job_id != "admission"
     }
-    queued = set(jobs) - gate_only - {"admission", "gate-required", "test-summary"}
+    assert "github.event_name == 'workflow_dispatch'" in jobs["admission"]["if"]
+    assert "needs.admission.result == 'success'" in jobs["type-gate-tree"]["if"]
+    queued = set(jobs) - gate_only - {"admission", "gate-required", "test-summary", "type-gate-tree"}
     expected = {
         "promote",
         "promotion-ready",

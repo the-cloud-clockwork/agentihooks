@@ -15,6 +15,10 @@ permissions:
 jobs:
   base:
     runs-on: ubuntu-latest
+    concurrency:
+      group: dev-push-base-${{ github.ref }}
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 3
     permissions:
       actions: read
@@ -117,6 +121,10 @@ jobs:
 
   short-set:
     name: Short set
+    concurrency:
+      group: dev-push-short-set-${{ github.ref }}
+      queue: max
+      cancel-in-progress: false
     if: always()
     needs: [base, lint, tick-pattern-tree, type-gate-tree, docs, select, tests]
     runs-on: ubuntu-latest
@@ -146,6 +154,10 @@ jobs:
 
   gate:
     name: Start the gate
+    concurrency:
+      group: dev-push-gate-${{ github.ref }}
+      queue: max
+      cancel-in-progress: false
     needs: short-set
     runs-on: ubuntu-latest
     timeout-minutes: 5

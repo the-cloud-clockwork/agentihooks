@@ -360,7 +360,7 @@ def _red(
     return actions
 
 
-def _alert(slug, ledger, doc, last, named):
+def _alert(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any], named: list[str]) -> list[str]:
     run_id = last["id"]
     for alert in _live_alerts(doc):
         ledger.close_alert(slug, alert["id"], REPLACED.format(run_id=run_id))
@@ -371,7 +371,7 @@ def _alert(slug, ledger, doc, last, named):
     return [f"raised the promotion alert for dev gate run {run_id}"]
 
 
-def _tell_master(slug, store, last, new, lane):
+def _tell_master(slug: str, store: RedisStore, last: dict[str, Any], new: list[str], lane: str) -> list[str]:
     mail = Mail(InboxStore(store.redis), store, slug)
     text = MASTER_ITEM.format(run_id=last["id"], tasks=", ".join(new), lane=lane, url=last["html_url"])
     if mail.send(f"promotion-{last['id']}", mail.master, text, ref=new[0]):
@@ -384,8 +384,9 @@ def _lane(store, slug: str) -> str:
     return "eng" if seats == 0 else "ci"
 
 
-def _green(slug, ledger, doc, last):
-    run_id, actions = last["id"], []
+def _green(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any]) -> list[str]:
+    run_id = last["id"]
+    actions: list[str] = []
     for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE]:
         live = ledger.update_task(slug, task["id"], dict(done_gate.DONE), by=SENDER, if_state=CLOSABLE)
         if live.get("state") == "done":
