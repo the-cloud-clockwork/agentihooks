@@ -60,8 +60,16 @@ def test_type_diagnostic() -> None:
     import sys
 
     result = subprocess.run(
-        [sys.executable, "-m", "basedpyright", "--outputjson", "scripts/swarm/fresh_proof.py", "scripts/swarm/fresh_checks.py"],
-        capture_output=True, text=True,
+        [
+            sys.executable,
+            "-m",
+            "basedpyright",
+            "--outputjson",
+            "scripts/swarm/fresh_proof.py",
+            "scripts/swarm/fresh_checks.py",
+        ],
+        capture_output=True,
+        text=True,
     )
     report = json.loads(result.stdout)
     errors = [row for row in report["generalDiagnostics"] if row["severity"] == "error"]
