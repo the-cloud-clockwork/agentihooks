@@ -247,6 +247,15 @@ def _same(one: Document, other: Document) -> bool:
     return _targets(one) == _targets(other) and all(one[field] == other[field] for field in fields)
 
 
+def _takes_over(twin: Document, claimed: Document) -> bool:
+    """Whether the twin takes a moved cron's claimed slot: it has not fired that slot, or claimed it too and reached
+    fewer targets."""
+    if twin["state"] == "active":
+        return twin["due"] <= claimed["scheduled_at"]
+    own: Document = twin.get("pending", {})
+    return own.get("scheduled_at") == claimed["scheduled_at"] and len(own["delivered"]) < len(claimed["delivered"])
+
+
 def _insert(row: Document, kept: Document) -> None:
     entries = kept["entries"]
     if row["id"] in entries:
@@ -254,8 +263,8 @@ def _insert(row: Document, kept: Document) -> None:
     twin = next((one for one in entries.values() if one["state"] in commands.OPEN and _same(one, row)), None)
     if twin is None:
         entries[row["id"]] = row
-    elif twin["state"] == "active" and row["state"] == "pending":
-        if twin["due"] <= row["pending"]["scheduled_at"]:
+    elif row["state"] == "pending":
+        if _takes_over(twin, row["pending"]):
             twin.update(state="pending", pending=row["pending"])
     elif twin["state"] == "active":
         twin["due"] = min(twin["due"], row["due"])
@@ -278,8 +287,8 @@ def _dropped(entry_id: str, slug: str, kept: Document) -> None:
 def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
     """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
     written into the swarm document by id or folded into its twin there, then dropped from the host document. A pending
-    cron moves with its pending details, so its receipt ids stay. A swarm store that refuses the write puts it back to
-    its state before the move on the host."""
+    cron moves with its pending details, so its receipt ids stay unless its twin keeps its own. A swarm
+    store that refuses the write puts it back to its state before the move on the host."""
     from redis.exceptions import AuthenticationError, NoPermissionError
 
     hosted = _typed(host)
