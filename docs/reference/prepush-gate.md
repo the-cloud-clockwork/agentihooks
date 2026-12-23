@@ -8,8 +8,8 @@ nav_order: 44
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
-and complexity grader, the Python comment gate and the changelog fragment
-check. The strict type gate and the touched tests run only with
+and complexity grader, the Python comment gate, the changelog fragment
+check and the gate lint stage. The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and `--require-fragment`,
@@ -41,6 +41,10 @@ ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
 Changelog fragments: 1 added, 0 problems
 ci_prepush: changelog fragments took 0.58s
+ci_prepush: gate lint
+design rules: 0 errors in 6 pushed files
+swallowed exceptions: 0 errors in 6 pushed files
+ci_prepush: gate lint took 0.72s
 ci_prepush: the gate took 17.05s
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
@@ -251,6 +255,27 @@ fleet repositories; with
 where the branch was cut before `changelog.d` existed; and on a detached
 `HEAD` with
 `ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.`
+
+## Gate lint stage
+
+The gate to `main` holds the design rules and the swallowed exceptions of
+everything since the last release, and the short run of a push to `dev` runs
+neither. This stage runs the same two graders, `scripts/design_rules.py` and
+`scripts/swallowed_exceptions.py`, with the same allowlist, before the push:
+
+```bash
+python -m scripts.ci_prepush.gate_lint --base <grade>/release --head <repo root> <pushed files>
+```
+
+It compares with the `Graded dev revision` named in the commit message of
+`origin/main`, which the gate fetches first when the base is `origin/dev`, and
+grades only files the push changes; errors in other files stay with the gate.
+A check that cannot run prints
+`<check> could not run, so only the gate holds them: <reason>` and lets the push
+through. The stage is left out silently for a push without Python files and in a
+repository without these graders, and with
+`ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.`
+where no release can be read, as in the lint job of a dev push.
 
 ## Troubleshooting
 

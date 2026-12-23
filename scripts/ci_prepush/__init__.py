@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from scripts.ci_changelog_fragments import expected_name
+from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
 
 STAMP = "ci_prepush"
@@ -25,6 +26,9 @@ FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
 PULL_READ_TIMEOUT = 3
+RELEASED = "origin/main"
+EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
+GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
 
 
 def _git(root: Path, *args: str) -> str:
@@ -268,6 +272,32 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
 
 
+def _release(root: Path, base: str) -> str:
+    """Return the dev revision main last released, or nothing when this clone cannot name or read it."""
+    git = ["git", "-C", str(root)]
+    if base == BASE:
+        subprocess.run([*git, "fetch", "--no-tags", "origin", "main"], capture_output=True)
+    message = subprocess.run([*git, "log", "-1", "--format=%B", RELEASED], capture_output=True, text=True).stdout
+    if not (named := PROMOTED.search(message)):
+        return ""
+    held = subprocess.run([*git, "cat-file", "-e", f"{named[1]}^{{commit}}"], capture_output=True)
+    return named[1] if held.returncode == 0 else ""
+
+
+def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the step that runs the gate's design rules and swallowed exception check over the pushed files, or none
+    when no Python file changed or the repository holds no such graders."""
+    names = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not any(name.endswith(".py") for name in names) or not all((root / name).is_file() for name in GATE_GRADERS):
+        return []
+    if not (release := _release(root, base)):
+        print(f"ci_prepush: gate lint skipped; {RELEASED} names no released dev revision this clone holds.")
+        return []
+    snapshot = _snapshot(root, release, grade / "release", EXCEPTIONS, *names)
+    command = [sys.executable, "-m", "scripts.ci_prepush.gate_lint", "--base", str(snapshot), "--head", str(root)]
+    return [("gate lint", [*command, *names])]
+
+
 def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
@@ -276,6 +306,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
+    steps.extend(_gate_lint_step(root, base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
