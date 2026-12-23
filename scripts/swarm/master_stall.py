@@ -7,7 +7,7 @@ from typing import Any
 
 from scripts.gates import quiet as quiet_gate
 from scripts.handoff import envelope, transfers
-from scripts.swarm import affinity, launch_check, master_retire, naming, operator_grace
+from scripts.swarm import affinity, launch_check, master_retire, naming
 from scripts.swarm.health import activity
 from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import pass_state
@@ -115,8 +115,6 @@ def apply_stall(slug: str, store: Any, ledger: Any, stall: Stall, now_ms: int) -
     if stall.action == STOP:
         store.update(slug, state="stopping")
         return [f"stopped proof swarm {slug}: its parent task is blocked and its master {master.name} stalled"]
-    if operator_grace.held(store.redis, slug, master.name, now_ms):
-        return [f"holding {master.name} in its seat: the operator messaged it in the last {operator_grace.GRACE_S}s"]
     if held := master_retire.hold(
         store, slug, master, stall.held_for or REASON.format(minutes=minutes), stall.live, now_ms
     ):
