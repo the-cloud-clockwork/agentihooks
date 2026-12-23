@@ -86,6 +86,26 @@ def test_stalled_master_is_asked_for_a_handoff_then_recycled_in_its_seat(store: 
     assert run(store, runtime, START + 16 * MINUTE) == []
 
 
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_stalled_master_is_held_299_seconds_after_the_operator_messaged_it(store: RedisStore) -> None:
+    agent, runtime = master(store)
+    prompt_at = START + 10 * MINUTE
+    idle.prompted(store.redis, "sw", agent.name, prompt_at)
+    held = run(store, runtime, prompt_at + 299_000)
+    assert held == [f"holding {agent.name} in its seat: the operator messaged it in the last 300s"]
+    assert store.agents("sw")[0].state != "finished"
+    assert InboxStore(store.redis).pending_items(agent.seat) == []
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_a_stalled_masters_retire_proceeds_301_seconds_after_the_operator_messaged_it(store: RedisStore) -> None:
+    agent, runtime = master(store)
+    prompt_at = START + 10 * MINUTE
+    idle.prompted(store.redis, "sw", agent.name, prompt_at)
+    resumed = run(store, runtime, prompt_at + 301_000)
+    assert resumed == [f"asked {agent.name} for a handoff before retiring it: busy with no tool call for 15 minutes"]
+
+
 @pytest.mark.parametrize("minutes", [0, 9])
 def test_master_under_the_threshold_stays(store, minutes):
     _, runtime = master(store)

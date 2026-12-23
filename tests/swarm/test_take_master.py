@@ -291,6 +291,35 @@ def test_replace_retires_the_live_master_first(taker):
     assert store.seats.occupant("master@sw").occupant == "master@a1b2c3-0002"
 
 
+@pytest.mark.feature("master-operator-grace-window")
+def test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last_300_seconds(
+    taker, monkeypatch, capsys
+):
+    from scripts.swarm import idle
+
+    store, _, rt, named = taker
+    run("sw", "start")
+    idle.prompted(store.redis, "sw", "master@a1b2c3-0001", 0)
+    monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
+    assert run("sw", "take-master", "--replace") == 1
+    assert "messaged by the operator inside the last 300s" in capsys.readouterr().err
+    assert [m[0] for m in _masters(store)] == ["master@a1b2c3-0001"]
+    assert rt.killed == [] and named == []
+
+
+@pytest.mark.feature("master-operator-grace-window")
+def test_replace_proceeds_301_seconds_after_the_operator_messaged_the_live_master(taker, monkeypatch):
+    from scripts.swarm import idle
+
+    store, _, rt, named = taker
+    run("sw", "start")
+    idle.prompted(store.redis, "sw", "master@a1b2c3-0001", 0)
+    monkeypatch.setattr(cli, "now_ms", lambda: 301_000)
+    assert run("sw", "take-master", "--replace") == 0
+    assert rt.killed == ["master@a1b2c3-0001"]
+    assert _masters(store) == [("master@a1b2c3-0002", "master@sw", "codex")]
+
+
 def test_a_dead_master_record_is_dropped_without_replace(taker):
     store, _, rt, _ = taker
     store.put_agent("sw", AgentRecord(store.next_name("sw", "master"), "master", "master", seat="master@sw"))
