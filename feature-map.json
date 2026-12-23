@@ -9145,7 +9145,7 @@
     {
       "id": "coverage-ratchet-refuses-a-queue-entry-before-it-merges",
       "origin": "inventory",
-      "behaviour": "The coverage ratchet runs in every merge group on the full unit suite's results and the merge group's Gate \u2014 Required waits for it and refuses the entry when it fails, so a change that stops testing a line the base ran is refused before it merges; the dev push that copies that queue run's unit results takes the queue run's passed ratchet verdict for the same tree instead of grading again, and copies them only from a queue run whose ratchet passed, because pull request 15896 merged green and then four promotion runs on 13 and 14 December failed the ratchet on a line it stopped testing, holding every release for 14 hours; a merge group whose failed unit shards all lost their runner and passed on a unit rerun is graded on the rerun legs' executed lines, and one with a shard that was not recovered skips the ratchet and is refused.",
+      "behaviour": "The coverage ratchet grades every merge group on full unit results and Gate Required refuses a failed ratchet. Groups whose lost shards passed on unit rerun are graded on rerun executed lines; groups with an unrecovered shard are refused.",
       "seam": "The coverage-ratchet event and step conditions in Tests and scripts.ci_gate_queue.verify on merge group jobs",
       "tests": [
         "tests/test_ci_queue_ratchet.py::test_a_merge_group_that_stops_testing_a_line_is_refused_before_it_merges",
