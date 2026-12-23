@@ -188,6 +188,7 @@ def _scope(args: argparse.Namespace) -> str:
     from scripts.hive import member_swarms
 
     bao, path = _signer_record()
+    _sign_for_records()
     return member_swarms.backfill(redis_client(), bao, path, args.swarm, target=member_swarms.sync_target(os.environ))
 
 
@@ -340,6 +341,7 @@ def _nats_trust(args: argparse.Namespace) -> str:
         )
     users, retired = nats_trust.load_users(args.users), nats_trust.load_retired(args.users)
     layout = nats_trust.load_layout(args.users)
+    _sign_for_records()
     values, lines = nats_trust.bootstrap(bao, redis_client(), users, args.url, retired, layout)
     Path(args.values).write_text(yaml.safe_dump(values, sort_keys=False))
     return "\n".join([*lines, f"wrote the public operator trust to {args.values}"])
@@ -452,7 +454,7 @@ def _sweep_logins() -> None:
 
 
 def _sign_for_records() -> None:
-    """Sign the hive endpoint its own bus user before it opens the store, whose keys may be in NATS."""
+    """Sign a command that holds the hub signer its own bus user before it opens the store, whose keys may be in NATS."""
     from scripts.hive import nats_grant
 
     if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" and (signer := _signer()) is not None:
