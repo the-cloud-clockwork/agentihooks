@@ -19189,6 +19189,11 @@
       "id": "dev-push-needs-full-tests-grade",
       "reason": "The operator ordered on 22 December that a push to dev goes with a minimum of checks and the full suite is the gate to main, so no push is held or logged for a missing full Tests run.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks"
+    },
+    {
+      "id": "tick-cpu-measurement",
+      "reason": "Nothing ran the tick CPU measure, so the module left with the group of unused measuring code; the tick report and the controller metrics show pass and step times.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-module-groups-delete"
     }
   ]
 }
