@@ -1877,8 +1877,8 @@ The block check is looser than park's: it accepts a remote branch that contains
 the worktree head rather than one at exactly that head, ignores uncommitted
 changes, and passes a worktree with no work beyond `origin/dev`.
 
-The check runs on every block, a task with a dependency that is not `done`
-included.
+The check runs on every block, including one on a task with an unfinished
+dependency.
 
 For each task repository, the task's `repositories` or else the swarm repo,
 block finds the task worktree with the lookup `swarm publish` uses: a worktree
