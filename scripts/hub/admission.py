@@ -102,6 +102,21 @@ class Admission:
         self._store = self._store or connect()
         return self._store
 
+    def copy(self) -> None:
+        """Reads every events swarm's ledger as an admission does, so no admission on this pod is the first to load
+        one. A read that fails leaves one line and never raises: an admission then loads that ledger itself."""
+        try:
+            for slug in self.source.slugs():
+                self._copied(slug)
+        except (Exception, SystemExit) as exc:
+            print(f"hub: ledger copies not read: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+    def _copied(self, slug: str) -> None:
+        try:
+            self.view.copy(slug)
+        except (Exception, SystemExit) as exc:
+            print(f"hub: ledger copy swarm={slug} not read: {type(exc).__name__}: {exc}", file=sys.stderr)
+
     def _key(self, slug: str, request: dict) -> str:
         return self.store.key(slug, ADMITTED, request["task"], str(request["generation"]))
 

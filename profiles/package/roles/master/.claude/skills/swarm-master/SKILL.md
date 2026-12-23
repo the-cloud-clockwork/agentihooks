@@ -214,7 +214,7 @@ takes the claude ai login and Remote Control.
   `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`,
   `hive-rollout-start-probe`, `hold-expiry-verdict`, `how-we-work-open`, `ledger-life-leftovers`,
   `quota-pass-recovery`, `quota-refresh-answer`,
-  `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route` or `load-shard-median-ratio`. A feature takes
+  `root-slot-count-one-gate-read`, `slave-placement-refusal`, `slave-reply-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
   `--change feature`, a diagnostic `--change diagnostic`.
 - A tick task spec names the step, its group, lane (`tick` or `slow`), effects
   (the `Tools` ports it writes through) and feature map id, so the engineer can

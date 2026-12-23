@@ -5,6 +5,8 @@
   "behaviour": "Every Claude launch boundary replaces unavailable Fable with the configured swarm default and reports its reset once. Other models read no Fable quota.",
   "seam": "final Claude launch arguments",
   "tests": [
+    "tests/test_fable_launch_routes.py::test_swarm_fallback_survives_separate_and_unavailable_settings",
+    "tests/test_fable_launch_routes.py::test_eligible_fable_never_needs_swarm_settings",
     "tests/test_fable_launch_routes.py::test_exhausted_model_falls_back_at_every_launch_boundary",
     "tests/test_fable_launch_routes.py::test_other_models_do_not_read_fable",
     "tests/test_fable_launch_routes.py::test_model_eligibility_readings",

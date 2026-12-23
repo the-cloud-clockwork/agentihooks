@@ -2,9 +2,12 @@ import hashlib
 import signal
 import threading
 import time
+import urllib.error
+import urllib.parse
+import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -14,7 +17,10 @@ from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.hub import lease, registry, runner
-from scripts.swarm import redis_grace
+from scripts.swarm import admission_view, ledger_client, redis_grace
+from scripts.swarm_ledger import storage
+from scripts.swarm_ledger.repository import sqlite
+from scripts.tick.adapters import database_ledger
 
 pytestmark = pytest.mark.unit
 
@@ -1290,3 +1296,119 @@ def test_one_hub_process_hands_one_ledger_copy_to_admission_readiness_and_preemp
     assert admitter is not None
     assert getattr(holders["readiness"], "_source") is admitter.source
     assert getattr(holders["preemption"], "_source") is admitter.source
+
+
+class ReadLedger:
+    """A ledger that records each claim gate and task rows read and refuses the swarm named refused."""
+
+    def __init__(self, refused: str = "") -> None:
+        self.refused = refused
+        self.reads: list[tuple[str, str]] = []
+
+    def focus_verdicts(self, slug: str, target: str) -> None:
+        self.reads.append(("gate", slug))
+        if slug == self.refused:
+            raise SystemExit("the ledger refused the credential")
+
+    def tasks_where(self, slug: str, **filters: Any) -> list[dict[str, Any]]:
+        self.reads.append(("rows", slug))
+        return []
+
+
+class HeldInterval:
+    """An interval that never fires on its own; a test calls its callback."""
+
+    built: list["HeldInterval"] = []
+
+    def __init__(self, callback: Callable[[], None], *, every: float) -> None:
+        self.callback, self.every = callback, every
+        self.events: list[str] = []
+        HeldInterval.built.append(self)
+
+    def start(self) -> None:
+        self.events.append("start")
+
+    def close(self) -> None:
+        self.events.append("close")
+        if self.every == 30.0:
+            raise RuntimeError("scheduled interval did not stop")
+
+
+def _copied_hub(monkeypatch: pytest.MonkeyPatch, redis: Any, ledger: ReadLedger) -> list[tuple[str, str]]:
+    """Run a hub over two events swarms until its first pass ends; the reads its slots responder found done when it
+    subscribed."""
+    from scripts.hub import admission
+    from scripts.swarm import readiness
+    from scripts.swarm.store import RedisStore, SwarmConfig
+
+    store = RedisStore(redis)
+    for slug in ("one", "two"):
+        store.create(SwarmConfig(slug, "/repo", 2, 2))
+    before: list[tuple[str, str]] = []
+    HeldInterval.built = []
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(readiness, "connect", lambda: store)
+    monkeypatch.setattr(admission, "connect", lambda: store)
+    monkeypatch.setattr(readiness, "LedgerClient", lambda service: ledger)
+    monkeypatch.setattr(admission, "LedgerClient", lambda service: ledger)
+    monkeypatch.setattr(runner, "Interval", HeldInterval)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: before.extend(ledger.reads))
+    monkeypatch.setattr(runner.exits, "serve", lambda bus: None)
+    monkeypatch.setattr(runner.HubRunner, "run_once", stop_after(iter([{"page": ["handled"]}])))
+    with pytest.raises(Stop):
+        runner.main(["run"])
+    return before
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_interval(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    ledger = ReadLedger()
+    both = [("gate", "one"), ("rows", "one"), ("gate", "two"), ("rows", "two")]
+    assert _copied_hub(monkeypatch, hive, ledger) == both
+    [keeper] = [each for each in HeldInterval.built if each.every == 30.0]
+    assert keeper.events == ["start", "close"]
+    ledger.reads.clear()
+    keeper.callback()
+    assert ledger.reads == both
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = ReadLedger(refused="one")
+    assert _copied_hub(monkeypatch, hive, ledger) == [("gate", "one"), ("gate", "two"), ("rows", "two")]
+    assert "hub: ledger copy swarm=one not read: SystemExit: the ledger refused" in capsys.readouterr().err
+
+
+class StoredLedger:
+    """The stored ledger read in this process through the ledger API routes, as the hub's own client reads it."""
+
+    def focus_verdicts(self, slug: str, target: str) -> None:
+        with pytest.raises(urllib.error.HTTPError, match="404"):
+            database_ledger.request(slug, f"focus/{target}")
+
+    def tasks_where(self, slug: str, **filters: Any) -> list[dict[str, Any]]:
+        query = urllib.parse.urlencode(ledger_client.where_query(**filters))
+        rows: list[dict[str, Any]] = database_ledger.request(slug, f"tasks?{query}")["data"]
+        return rows
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    slug = f"copied-{uuid.uuid4().hex[:8]}"
+    storage.default().create(slug, {"title": "Copied", "overview": "o", "phases": [{"title": "One"}]})
+    storage.default().forget()
+    whole: list[str] = []
+    for name in ("load", "read_partial"):
+        real = getattr(sqlite, name)
+        monkeypatch.setattr(sqlite, name, lambda *args, name=name, real=real: whole.append(name) or real(*args))
+    view = admission_view.Narrow(cast(Any, None), StoredLedger(), cast(Any, None))
+    view.copy(slug)
+    assert whole == ["load"]
+    view.copy(slug)
+    assert whole == ["load"]
