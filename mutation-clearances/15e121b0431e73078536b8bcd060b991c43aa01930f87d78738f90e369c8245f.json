@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_week.py:scripts.swarm.delivery_week.x_collect:0e69894350a7c741a1faccd72d2f36d9edb77012bd4c545ce7f5fe2b22234e61": {
+    "reader": "master, 23 December 2026",
+    "reason": "delivery_week.collect, the except branch, runs [] to None: pulls is [] at that call, so numbers() builds an empty merged table and pull_runs, the only reader of runs, is never called."
+  }
+}
