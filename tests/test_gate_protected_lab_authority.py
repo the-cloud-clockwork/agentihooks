@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 QUICK = "lab-authority"
 VERDICT = "lab-verdict"
 SHARDS = ("unit", "unit-selected")
+GATES = (
+    "semgrep",
+    "writer-lock",
+    "test-count",
+    "shard-check",
+    "sonar",
+    "docs",
+    "lint",
+    "type-gate",
+    "mutation",
+    *SHARDS,
+)
 EXEMPTION = f"test.yml/{QUICK}"
 DECLARATION = {"reason": "The unit shards read the lab authority without the verdict wait.", "owner": "ci-1@swarm"}
 JOB_REFUSED = (
@@ -83,11 +95,12 @@ def _head_checkout(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unwire(workflows: dict[str, Any], config: Any) -> None:
-    """Drop the quick job and its exemption and point both shards back at the lab verdict job."""
+    """Drop the quick job and its exemption and point every gate on it back at the lab verdict job."""
     jobs = workflows["test.yml"]["jobs"]
     jobs.pop(QUICK, None)
-    for gate in SHARDS:
-        _move(jobs[gate], gate, QUICK, VERDICT)
+    for gate, job in jobs.items():
+        if QUICK in job.get("needs", []):
+            _move(job, gate, QUICK, VERDICT)
     config["not_gates"].pop(EXEMPTION, None)
 
 
@@ -179,7 +192,7 @@ OTHER_READS: dict[str, tuple[str, Callable[[str], str]]] = {
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
-@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS, ("lint",)])
+@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS, ("lint",), GATES])
 @pytest.mark.parametrize("pin", [False, True])
 def test_the_cut_job_and_its_exemption_grade_green_with_any_lab_gated_job_moved_onto_it(
     moved: tuple[str, ...], pin: bool

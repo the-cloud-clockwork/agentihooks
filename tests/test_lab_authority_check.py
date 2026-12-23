@@ -46,7 +46,7 @@ DAMAGE: list[tuple[str, Callable[[Any], object], set[int]]] = [
     ),
     (check.WIRING, lambda document: document["lab_gates"].pop("lab/type-gate"), {5}),
     (check.WORKFLOW, lambda document: document["jobs"]["test-count"].update({"if": "${{ !cancelled() }}"}), {9}),
-    (check.WORKFLOW, lambda document: document["jobs"]["lint"]["needs"].remove("lab-verdict"), {3}),
+    (check.WORKFLOW, lambda document: document["jobs"]["lint"]["needs"].remove("lab-authority"), {3}),
     (check.WORKFLOW, lambda document: document["jobs"]["lint"].pop("needs"), {3}),
     (delivery.DELIVERY, lambda document: document["lab"]["authoritative"].reverse(), {0}),
     (

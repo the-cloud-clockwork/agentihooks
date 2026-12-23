@@ -1,0 +1,11 @@
+{
+  "id": "gates-lab-authority-quick",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-authority-fast-job",
+  "behaviour": "Every gate job whose clause names itself starts from the quick lab authority job, so the lab poll holds back only Sonar preparation, the stage budget, the queue watcher and Gate Required.",
+  "seam": "Tests workflow gate dependencies and lab clauses",
+  "tests": [
+    "tests/ci/test_pr_shards_lab_authority.py::test_only_the_verdict_readers_wait_for_the_lab_poll",
+    "tests/ci/test_pr_shards_lab_authority.py::test_a_gate_reads_the_lab_only_through_the_job_it_needs"
+  ]
+}

@@ -239,14 +239,13 @@ def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str
     assert gate not in jobs_for("workflow_dispatch", authoritative=held)
 
 
-def test_every_lab_gate_needs_the_lab_verdict_and_reads_its_authority() -> None:
+def test_every_lab_gate_needs_the_quick_authority_job_and_reads_its_authority() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert "lab-verdict" in jobs["gate-required"]["needs"]
     for gate in LAB_GATES:
-        authority = "lab-authority" if gate in {"unit", "unit-selected"} else "lab-verdict"
-        assert authority in jobs[gate]["needs"]
+        assert "lab-authority" in jobs[gate]["needs"]
         assert jobs[gate]["if"].endswith(
-            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
+            f" && fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
         )
 
 

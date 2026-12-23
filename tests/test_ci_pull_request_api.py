@@ -759,7 +759,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
     assert sonar["needs"] == [
         "select",
         "admission",
-        "lab-verdict",
+        "lab-authority",
         "unit",
         "unit-selected",
         "sonar-prepare",

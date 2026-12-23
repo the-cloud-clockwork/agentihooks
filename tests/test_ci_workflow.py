@@ -1014,7 +1014,7 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
         ["test-count", "select", "reuse", "admission", "queue-order"],
     )
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
-    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
 
 def test_full_suite_collection_starts_beside_selection_and_feeds_split():
@@ -1269,7 +1269,7 @@ def test_promotion_shard_reports_use_the_pushed_grader_and_prs_keep_the_base():
 def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports():
     jobs = _workflow()["jobs"]
     job = jobs["shard-check"]
-    needs = {"split", "select", "admission", "unit", "unit-lost", "unit-rerun", "lab-verdict"}
+    needs = {"split", "select", "admission", "unit", "unit-lost", "unit-rerun", "lab-authority"}
     assert set(job["needs"]) == needs
     stream = next(step for step in job["steps"] if "python -m scripts.ci_gate_shards" in step.get("run", ""))
     assert stream["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
@@ -2100,7 +2100,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
         "mutation-replan",
         "mutation-shard",
         "admission",
-        "lab-verdict",
+        "lab-authority",
     ]
     assert "strategy" not in merged
     steps = {step.get("name"): step for step in merged["steps"]}

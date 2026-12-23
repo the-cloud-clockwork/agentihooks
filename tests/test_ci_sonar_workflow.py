@@ -27,7 +27,7 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     assert sonar["needs"] == [
         "select",
         "admission",
-        "lab-verdict",
+        "lab-authority",
         "unit",
         "unit-selected",
         "sonar-prepare",
@@ -38,13 +38,13 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' }}",
         "${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' }}",
         "${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' }}",
-        "${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}",
+        "${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['sonar'] != true }}",
     )
     assert not sonar.get("continue-on-error")
     gate = next(step for step in sonar["steps"] if step.get("name") == "SonarQube Quality Gate")
     assert "if" not in gate
     assert not gate.get("continue-on-error")
-    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
 
 
@@ -292,7 +292,7 @@ def test_sonar_requires_successful_selection_before_looking_for_unit_coverage(se
     expression = _workflow()["jobs"]["sonar"]["if"].removeprefix("${{").removesuffix("}}")
     for token, value in {
         "!cancelled()": "'false' != 'true'",
-        "fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true": "'' != 'true'",
+        "fromJSON(needs.lab-authority.outputs.authoritative || '{}')['sonar'] != true": "'' != 'true'",
         "needs.select.result": f"'{selection}'",
         "github.event_name": f"'{event}'",
         "needs.admission.result": f"'{admission}'",

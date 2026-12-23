@@ -33,7 +33,7 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     assert scan["needs"] == [
         "select",
         "admission",
-        "lab-verdict",
+        "lab-authority",
         "unit",
         "unit-selected",
         "sonar-prepare",
