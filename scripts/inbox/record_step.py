@@ -39,6 +39,6 @@ def step[T](client: Any, body: "Callable[[Commands], T]", script: Script) -> T:
 def unlink_persistent(client: Any, key: str) -> int:
     return step(
         client,
-        lambda commands: commands.unlink(key) if commands.type(key) == "list" and commands.ttl(key) == -1 else 0,
+        lambda commands: commands.unlink(key) if commands.type(key) == "list" and commands.ttl(key) == -1 else 1,
         Script(UNLINK_PERSISTENT, (key,)),
     )
