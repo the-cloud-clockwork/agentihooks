@@ -17,7 +17,7 @@ CI = PACKAGE / "manifestos" / "CI-MANIFESTO.md"
 TITLE = "Fast to dev, gate at main"
 HELD = re.compile(
     r"reader has read the diff|reader is answered|reader before the push|the grade of every change that lands"
-    r"|land only when|voids the grade|grade that exact head|small deliver(?:y|ies) (?:need|require)s? checked isolation"
+    r"|land only when|voids the grade|grade that exact head|small(?:er)? deliver(?:y|ies) (?:need|require)s? checked isolation"
     r"|deploys nothing|smoke only — no deployment|images serve development only|wait for the promotion"
     r"|wait for the release that carries|gates on the current head before it lands|as soon as the branch checks pass"
     r"|(?:once|when) (?:its|the|that branch's) (?:branch )?checks are green, (?:with no|rebase)"
@@ -32,6 +32,7 @@ OLD = (
     "Full Tests dispatch is also the grade of every change that lands on dev",
     "Land only when `coverage-ratchet` and `type-gate-tree (3.12)` are both success",
     "Small deliveries need checked isolation or outage evidence.",
+    "A smaller delivery requires checked isolation from every active sibling",
     "default dev: floating image, deploys nothing",
     "merge into the integration branch → wait for the promotion → re-validate",
     "when the branch checks are green (the Proofs workflow's type gate",
