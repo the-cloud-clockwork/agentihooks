@@ -10,9 +10,8 @@ per unit, so a save writes only the fields that changed.
 A newer head of a lane drops the older head's pending units, carries its leased and finished jobs and cancels its
 checks, but a promotion head waits until its lane's live grade ends; a push grade of a tree a merge group grade
 passed carries that grade's gates. A head or lane the control routes marked hotfix grades in the hotfix class, and a
-paused class holds its heads but the excepted ones until
-resume. A plant head grades in the pull request class on its merge base with dev, resolved at intake once its actor
-is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
+paused class holds its heads but the excepted ones until resume. A plant head grades in the pull request class on its
+merge base with dev, resolved at intake once its actor is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
 commit's grades on the scheduler port, metrics on the metrics port, both from one load, and one pass every interval.
 """
 
@@ -1346,9 +1345,8 @@ class Scheduler:
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
-            if control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]):
-                continue
-            if request.tier == Priority.PROMOTION and self._grades_another(request, held["lane"]):
+            waits = request.tier == Priority.PROMOTION and self._grades_another(request, held["lane"])
+            if waits or control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if now_ms - held["since"] < quiet:
@@ -1359,8 +1357,7 @@ class Scheduler:
 
     def _grades_another(self, request: GradeRequest, lane: str) -> bool:
         """Whether the grade a request's lane names is live and grades another head."""
-        run = self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
-        origin = self._origins().get(run) if run else None
+        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}") or "")
         return origin is not None and origin["head"] != request.head
 
     def _release(self, now_ms: int) -> list[str]:
