@@ -1,0 +1,10 @@
+{
+  "id": "prompt-hook-skips-tick-import",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-nudge-constant-import",
+  "behaviour": "hooks.context.swarm_heartbeat.is_operator_prompt reads the WAKE_TEXT and NUDGE constants from scripts.inbox.wake, the module it already imports for WAKE_TEXT, instead of importing scripts.swarm.tick to read NUDGE alone. A UserPromptSubmit call that only asks whether the prompt is the operator's no longer loads the tick's steps, hand over, hive and gate modules. scripts.swarm.tick keeps NUDGE as an alias of scripts.inbox.wake.NUDGE, so every other reader of scripts.swarm.tick.NUDGE is unchanged.",
+  "seam": "hooks.context.swarm_heartbeat.is_operator_prompt, scripts.inbox.wake.NUDGE, scripts.swarm.tick.NUDGE",
+  "tests": [
+    "tests/context/test_swarm_heartbeat_import.py::test_is_operator_prompt_does_not_load_scripts_swarm_tick"
+  ]
+}

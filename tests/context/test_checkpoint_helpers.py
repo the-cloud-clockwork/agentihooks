@@ -7,12 +7,12 @@ import pytest
 
 from hooks.context import master_checkpoints as capture
 from hooks.context import master_coding
-from scripts.swarm import checkpoints, runtime
+from scripts.swarm import checkpoints
 
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
     return tmp_path

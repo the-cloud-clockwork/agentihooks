@@ -45,6 +45,7 @@ from scripts.swarm import (
     remote_control,
     timing,
 )
+from scripts.swarm.checkpoints import SWARM_HOME
 from scripts.swarm.pane import (
     PaneObservation,
     content_refusal,
@@ -59,7 +60,6 @@ from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2 import front_door, masters, slave_seats
 
 MASTER_LANES = frozenset({MASTER, SLAVE})
-SWARM_HOME = Path.home() / ".agentihooks" / "swarm"
 SPAWN_TIMEOUT_S = 300
 RESUME_CHECKS, RESUME_CHECK_S = 30, 2
 STARTED_ROUTES = ("routed", "bare", "direct")

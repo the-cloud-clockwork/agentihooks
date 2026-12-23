@@ -32,9 +32,8 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
 
 def is_operator_prompt(prompt, slug):
     """False for the prompts the swarm or another session puts into a pane: marked deliveries, inbox wakes, idle nudges, task notifications, channel items, cross session messages."""
-    from scripts.inbox.wake import WAKE_TEXT
+    from scripts.inbox.wake import NUDGE, WAKE_TEXT
     from scripts.swarm.delivery import MARK
-    from scripts.swarm.tick import NUDGE
 
     text = prompt.strip()
     return (

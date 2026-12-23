@@ -1,0 +1,9 @@
+{
+  "id": "checkpoints-directory-skips-tick-import",
+  "origin": "inventory",
+  "behaviour": "scripts.swarm.checkpoints.directory reads its own SWARM_HOME constant instead of importing scripts.swarm.runtime for it. hooks.context.master_checkpoints.prompt and .stop, called on every UserPromptSubmit and Stop hook call that reaches a master session, no longer load scripts.swarm.runtime or the scripts.swarm.tick aggregator it used to pull in only to read one path. scripts.swarm.runtime keeps SWARM_HOME as an import of scripts.swarm.checkpoints.SWARM_HOME, so every other reader of runtime.SWARM_HOME is unchanged; a test that patches the checkpoint directory now patches scripts.swarm.checkpoints.SWARM_HOME, the value directory actually reads.",
+  "seam": "scripts.swarm.checkpoints.directory, scripts.swarm.checkpoints.SWARM_HOME, scripts.swarm.runtime.SWARM_HOME, hooks.context.master_checkpoints.prompt, hooks.context.master_checkpoints.stop",
+  "tests": [
+    "tests/swarm/test_checkpoints.py::test_directory_does_not_load_the_swarm_runtime_or_tick"
+  ]
+}

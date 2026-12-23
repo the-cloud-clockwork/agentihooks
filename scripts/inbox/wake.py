@@ -31,6 +31,13 @@ WAKE_TEXT = (
     "You have unread inbox messages: run agentihooks msg inbox, then read each one and answer it with agentihooks "
     "msg reply or the swarm commands, never as text in this terminal, and close the rest."
 )
+NUDGE = (
+    "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
+    "with agentihooks swarm {slug} wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm {slug} done "
+    "and the proof your task's kind needs (--commit <url> of its commit on dev for "
+    "code, or --pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
+    "Answer with those commands or agentihooks msg reply, never as text in this terminal."
+)
 WOKEN, TO_MASTER, TO_OPERATOR = "woken", "escalated_master", "escalated_operator"
 PASSED, FROZEN = "passed_master", "frozen"
 ALERTED = "alerted"

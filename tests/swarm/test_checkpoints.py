@@ -1,17 +1,40 @@
 import fcntl
 import re
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from scripts.swarm import checkpoints, runtime
+from scripts.swarm import checkpoints
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path)
     return tmp_path
+
+
+@pytest.mark.feature("checkpoints-directory-skips-tick-import")
+def test_directory_does_not_load_the_swarm_runtime_or_tick() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "from scripts.swarm.checkpoints import directory\n"
+            "directory('demo')\n"
+            "assert 'scripts.swarm.runtime' not in sys.modules\n"
+            "assert 'scripts.swarm.tick' not in sys.modules\n",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.feature("master-interaction-checkpoints")

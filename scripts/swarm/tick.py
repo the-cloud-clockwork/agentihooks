@@ -222,13 +222,7 @@ IDLE_KILL_TICKS = elapsed.passes(IDLE_KILL_MS)
 IDLE_TICKS = "idle-ticks"
 LANES = ("eng", "ci", "plan", "review")
 ACTIVE = ("claimed", "pr")
-NUDGE = (
-    "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
-    "with agentihooks swarm {slug} wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm {slug} done "
-    "and the proof your task's kind needs (--commit <url> of its commit on dev for "
-    "code, or --pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
-    "Answer with those commands or agentihooks msg reply, never as text in this terminal."
-)
+NUDGE = wake.NUDGE
 
 
 @reaper.scanning_pass

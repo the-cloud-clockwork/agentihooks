@@ -6,13 +6,13 @@ import pytest
 
 from scripts import seat_brief
 from scripts.seat_brief import sources
-from scripts.swarm import checkpoints, runtime
+from scripts.swarm import checkpoints
 from scripts.swarm.store import AgentRecord, RedisStore, Unreachable
 
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path)
     import fakeredis
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))

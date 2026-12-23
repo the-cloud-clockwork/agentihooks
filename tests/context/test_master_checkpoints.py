@@ -5,7 +5,7 @@ import pytest
 
 from hooks import hook_manager
 from hooks.context import master_coding
-from scripts.swarm import runtime
+from scripts.swarm import checkpoints
 
 
 class StopReached(Exception):
@@ -18,7 +18,7 @@ def nothing(*args: object, **kwargs: object) -> None:
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@1-1")

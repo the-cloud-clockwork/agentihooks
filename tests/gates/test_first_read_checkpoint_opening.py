@@ -10,7 +10,7 @@ from scripts import seat_brief
 from scripts.gates import first_read
 from scripts.gates.base import Call, Who
 from scripts.seat_brief import sources
-from scripts.swarm import runtime
+from scripts.swarm import checkpoints
 from tests.gates.test_first_read_executor import run_hook
 from tests.gates.test_first_read_read_tool_lines import harness_read
 
@@ -27,7 +27,7 @@ def seated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@1")
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.delenv("AGENTIHOOKS_QUICK_SEAT", raising=False)
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path / "swarm")
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path / "swarm")
 
 
 def _printed(tmp_path: Path, seat: str = "master@proof", checkpoints: int = 2, canon: int = 30) -> str:
