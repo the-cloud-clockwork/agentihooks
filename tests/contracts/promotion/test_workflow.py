@@ -269,6 +269,8 @@ def test_promotion_reuses_the_release_environment_and_never_dispatches_or_publis
     assert mint["with"]["permission-metadata"] == "read"
     assert mint["with"]["permission-contents"] == "write"
     assert mint["with"]["permission-pull-requests"] == "write"
+    assert mint["with"]["permission-checks"] == "read"
+    assert mint["with"]["permission-statuses"] == "read"
 
 
 def test_promotion_publishes_the_verified_tag_through_the_same_app_rest_token():
