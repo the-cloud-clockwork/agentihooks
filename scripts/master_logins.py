@@ -61,17 +61,19 @@ def fable_usage(account: str, now: float) -> str:
     from scripts import session_bands
     from scripts.claude_quota_balancer import cached_observations
 
-    found = [
+    found: list[tuple[float, float | None, int | None]] = [
         (observed, result.fable.used, result.fable.resets_at)
         for observed, result in cached_observations(include_fable=True)
         if result.account == account
     ]
-    snapshot = cast("tuple[float, dict[str, Any]] | None", quota_usage.latest_snapshot(account))
+    module: Any = quota_usage
+    snapshot = cast("tuple[float, dict[str, Any]] | None", module.latest_snapshot(account))
     if snapshot:
         observed, limits = snapshot
         window = cast("dict[str, Any]", limits.get("seven_day_overage_included") or {})
-        if isinstance(window.get("used_percentage"), (int, float)):
-            found.append((observed, window["used_percentage"], window.get("resets_at")))
+        used_percentage = cast("float | None", window.get("used_percentage"))
+        if isinstance(used_percentage, (int, float)):
+            found.append((observed, used_percentage, cast("int | None", window.get("resets_at"))))
     if not found:
         return "Fable unknown, reset unknown, age unknown"
     observed, used, reset = max(found, key=lambda reading: reading[0])
