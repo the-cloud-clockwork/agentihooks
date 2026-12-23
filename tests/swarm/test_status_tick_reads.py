@@ -357,9 +357,12 @@ def test_plain_status_runs_its_slow_reads_at_the_same_time_and_prints_each_answe
 
 
 def _whole_reads(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The keys whose whole hash was read from here on."""
-    read, keys = store.redis.hgetall, list[str]()
+    """The keys whose whole hash was read from here on, in one call or by scanning."""
+    read, scan, keys = store.redis.hgetall, store.redis.hscan, list[str]()
     monkeypatch.setattr(store.redis, "hgetall", lambda key: keys.append(key) or read(key))
+    monkeypatch.setattr(
+        store.redis, "hscan", lambda key, *args, **kwargs: keys.append(key) or scan(key, *args, **kwargs)
+    )
     return keys
 
 
