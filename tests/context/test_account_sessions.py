@@ -492,15 +492,16 @@ def test_a_finished_execution_releases_its_slot(tmp_path: Path, monkeypatch: pyt
 def test_an_unreadable_record_holds_a_default_slot(tmp_path, monkeypatch):
     import json
 
-    from scripts.codex_session.binding import RECORDS
+    from scripts.codex_session.binding import ENDPOINTS, RECORDS
     from scripts.swarm.store import RedisStore
 
     root = tmp_path / "proc"
     root.mkdir()
     redis = _held_store(monkeypatch)
-    records = RedisStore(redis).key("sw", RECORDS)
+    records, endpoints = (RedisStore(redis).key("sw", part) for part in (RECORDS, ENDPOINTS))
     newer, corrupt, foreign = json.dumps({"schema_version": 2}), "{not json", json.dumps({"schema_version": 1, "x": 1})
     redis.hset(records, mapping={"exe-d002": newer, "exe-d003": corrupt, "exe-d004": foreign, "exe-d005": "[]"})
+    redis.hset(endpoints, mapping={f"unix:///{number}": f"exe-d00{number}" for number in range(2, 6)})
     assert acc.managed_held() == {(newer, "default"), (corrupt, "default"), (foreign, "default"), ("[]", "default")}
     assert acc.codex_sessions_by_account(root) == {"default": 4}
 

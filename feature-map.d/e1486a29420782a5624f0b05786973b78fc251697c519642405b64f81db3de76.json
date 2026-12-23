@@ -1,0 +1,10 @@
+{
+  "id": "codex-slot-count-reads-held-launches",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "Counting the Codex slots in use, which every lane poll of every hive does, reads the transport records of the launches that still hold an endpoint and no record of an ended launch, so the count costs the same however many launches ended before.",
+  "seam": "scripts.codex_session.binding.transport_records under hooks.context.account_sessions.codex_sessions_by_account",
+  "tests": [
+    "tests/codex_session/test_binding_nats.py::test_a_codex_slot_count_receives_no_message_per_ended_launch"
+  ]
+}
