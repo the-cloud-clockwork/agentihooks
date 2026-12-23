@@ -95,6 +95,7 @@ def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) 
     assert done.stdout.splitlines()[-1:] == ["True"], done.stderr
     assert not (tmp_path / "real").exists()
 
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_live_log_alone(
     monkeypatch: pytest.MonkeyPatch,
