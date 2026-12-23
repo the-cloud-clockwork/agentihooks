@@ -57,6 +57,21 @@ def test_an_ipv6_address_is_dialled_over_ipv6(monkeypatch: pytest.MonkeyPatch) -
     assert families == [socket.AF_INET6, socket.AF_INET]
 
 
+@pytest.mark.feature("public-runner-reachability-probe")
+def test_a_name_is_reachable_when_any_of_its_addresses_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    def resolve(host: str, port: int, family: int, kind: int) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        return [(family, kind, 0, "", (address, port)) for address in ("10.42.0.1", "10.42.0.2")]
+
+    def second_answers(address: tuple[str, int], timeout: float) -> socket.socket:
+        if address[0] == "10.42.0.1":
+            raise ConnectionRefusedError
+        return socket.socket()
+
+    monkeypatch.setattr(reach.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(reach.socket, "create_connection", second_answers)
+    assert reach.connect("minio.example", 9000) == "connected"
+
+
 @pytest.mark.parametrize("reached", ["timeout", "ConnectionRefusedError"])
 def test_a_blocked_endpoint_passes_only_while_unreachable(reached):
     assert reach.probe(target(BLOCKED), lambda *_: reached).verdict == "PASS"
@@ -175,7 +190,7 @@ def test_swarm_redis_minio_and_every_hive_must_refuse_every_pool() -> None:
         (reach.MINIO, 9000),
         (reach.MINIO, 9001),
         (reach.MINIO_SERVICE, 9000),
-        *((reach.SWARM, port) for port in (4222, 2224, 2225, 2227)),
+        *((reach.SWARM, port) for port in (4222, 6379, 2224, 2225, 2227)),
         *((f"swarm-hive-{n}-ssh-lan.swarm-hive-{n}.svc.cluster.local", p) for n, p in reach.HIVES.items()),
     } <= blocked
     assert not blocked & {(t.host, t.port) for t in reach.TARGETS if t.expect != BLOCKED}

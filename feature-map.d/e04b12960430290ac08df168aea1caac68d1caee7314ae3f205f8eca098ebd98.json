@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_runner_reachability.py::test_a_protected_name_that_does_not_resolve_proves_nothing",
     "tests/test_ci_runner_reachability.py::test_a_required_endpoint_fails_while_unreachable_and_passes_on_any_answer",
+    "tests/test_ci_runner_reachability.py::test_a_name_is_reachable_when_any_of_its_addresses_answers",
     "tests/test_ci_runner_reachability.py::test_an_ipv6_address_is_dialled_over_ipv6",
     "tests/test_ci_runner_reachability.py::test_the_run_fails_on_one_reachable_or_one_dead_required_endpoint_and_prints_no_body",
     "tests/test_ci_runner_reachability.py::test_swarm_redis_minio_and_every_hive_must_refuse_every_pool",

@@ -49,7 +49,7 @@ def _https(expect: str, *hosts: str) -> list[Target]:
 TARGETS: tuple[Target, ...] = (
     *_https(REQUIRED, "github.com", "api.github.com", "ghcr.io", "registry-1.docker.io", "mirror.gcr.io"),
     *_lan("swarm-internal", "swarm-internal.homeofanton.com", 8765, 8770, 8780, 4222, 5432),
-    *_lan("swarm-lan", SWARM, 8765, 8770, 8780, 2222, 2223, 4222, 5432),
+    *_lan("swarm-lan", SWARM, 6379, 8765, 8770, 8780, 2222, 2223, 4222, 5432),
     *_lan("swarm-ledger-service", f"agentihooks-swarm-ledger-lan.{SWARM_NAMESPACE}", 8765),
     *_lan("swarm-join-service", f"agentihooks-swarm-hive-join-lan.{SWARM_NAMESPACE}", 8770),
     *_lan("swarm-controller-service", f"agentihooks-swarm-controller-lan.{SWARM_NAMESPACE}", 8780),
@@ -126,13 +126,16 @@ def connect(host: str, port: int) -> str:
         addresses = socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)
     except socket.gaierror:
         return "no-dns"
-    try:
-        with socket.create_connection((str(addresses[0][4][0]), port), timeout=SECONDS):
-            return "connected"
-    except TimeoutError:
-        return "timeout"
-    except OSError as error:
-        return type(error).__name__
+    reached = "no-dns"
+    for address in addresses:
+        try:
+            with socket.create_connection((str(address[4][0]), port), timeout=SECONDS):
+                return "connected"
+        except TimeoutError:
+            reached = "timeout"
+        except OSError as error:
+            reached = type(error).__name__
+    return reached
 
 
 def request(target: Target) -> tuple[int, str]:
