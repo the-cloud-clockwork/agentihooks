@@ -2,7 +2,7 @@
   "id": "swarm-hold-registered-or-shrinking",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "Every hold, code that refuses or delays an agent's work, is discovered from the source, never from a hand kept list: each reason the claim hold chain calls, every swarm gate in the gate catalogue, and each refusal of the entry functions of the claim, stop, push and close paths. Each must be registered in the hold expiry registry with the number it moves, the direction and the reader that reads it, or be one of the holds that predate the 48 hour rule, lists that must equal the unregistered holds exactly so they only shrink. A new hold with no number turns the check red; one registered with its number passes and is judged after 48 hours, kept when the number moved and retired when it did not.",
+  "behaviour": "Every hold, code that refuses or delays an agent's work, is discovered from the source, never from a hand kept list: each reason the claim hold chain calls, every swarm gate in the gate catalogue, and each refusal of the entry functions of the claim, stop, push and close paths. Each must be registered in the hold expiry registry with the number it moves, the direction and the reader that reads it, or be one of the holds that predate the 48 hour rule, lists that must equal the unregistered holds exactly so they only shrink. A new hold with no number turns the check red; one registered with its number passes and is judged after 48 hours, kept when the number moved and retired when it did not. Every registered hold asks whether it was retired before it holds, so a retirement lifts it.",
   "seam": "scripts.swarm.hold_expiry.HOLDS, READERS and evaluate_registered; scripts.swarm.claim_hold.hold; scripts.gates.catalog.defaults; the entry functions tests.swarm.hold_discovery.ENTRIES names on the claim, stop, push and close paths",
   "tests": [
     "tests/swarm/test_hold_registry.py::test_every_hold_is_registered_or_on_the_list_that_only_shrinks",
@@ -16,6 +16,9 @@
     "tests/swarm/test_hold_registry.py::test_an_entry_without_its_number_direction_or_reader_registers_nothing",
     "tests/swarm/test_hold_registry.py::test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours",
     "tests/swarm/test_hold_registry.py::test_one_more_refusal_inside_a_listed_function_turns_the_check_red",
-    "tests/swarm/test_hold_registry.py::test_a_call_that_refuses_nothing_is_no_hold"
+    "tests/swarm/test_hold_registry.py::test_a_call_that_refuses_nothing_is_no_hold",
+    "tests/swarm/test_hold_registry.py::test_each_shape_of_refusal_is_found_and_a_harmless_edit_is_not",
+    "tests/swarm/test_hold_registry.py::test_every_registered_hold_asks_whether_it_was_retired_before_it_holds",
+    "tests/swarm/test_hold_registry.py::test_a_hold_that_never_asks_whether_it_was_retired_is_found"
   ]
 }

@@ -54,7 +54,10 @@ PATHS_PREDATE_RULE = {
             "unshared",
             "_outdated",
             "admission_view.withdrawal",
+            "_kept",
             "_unplaceable",
+            "_unplaceable 2",
+            "_unplaceable 3",
             "_seatless",
             "_refusal_held",
             "_claim_refused",
@@ -72,7 +75,10 @@ PATHS_PREDATE_RULE = {
             "_check_shell_guards 2",
             "_check_shell_guards 3",
             "check_local_tests",
+            "check_local_tests 2",
             "check_github_watch",
+            "check_github_watch 2",
+            "check_github_watch 3",
             "check_approval",
             "_session_cron_refusal",
             "_blocker_checked",
@@ -81,8 +87,11 @@ PATHS_PREDATE_RULE = {
             "check_commit_on_main",
             "protection_refusal",
             "check_venv_guard",
+            "check_venv_guard 2",
             "_check_tag_config",
             "_check_pr_creation",
+            "_check_pr_creation 2",
+            "_check_pr_creation 3",
             "check_prepush",
             "check_prepush 2",
             "_lint_steps",
@@ -96,13 +105,18 @@ PATHS_PREDATE_RULE = {
             "publish 2",
             "task_row",
             "publishing_root",
+            "publishing_root 2",
+            "publishing_root 3",
+            "publishing_root 4",
             "selected_files",
+            "selected_files 2",
             "stage_files",
             "check_build",
             "delivery_branch",
             "grade_and_push",
             "grade_and_push 2",
             "publish_queue.require_unqueued",
+            "publish_queue.require_unqueued 2",
             "gate_python",
             "execute",
             "through_lab",
@@ -114,16 +128,24 @@ PATHS_PREDATE_RULE = {
             "cmd_done 2",
             "cmd_done 3",
             "_worker",
+            "_worker 2",
             "_dispatcher_done",
             "done_gate.require_local",
             "review.require_done",
             "enhance_review.close",
+            "enhance_review.close 2",
             "idle.declare_wait",
             "waits.on",
             "cmd_ready",
             "cmd_ready 2",
             "_read",
+            "_read 2",
             "ready.check",
+            "ready.check 2",
+            "ready.check 3",
+            "ready.check 4",
+            "ready.check 5",
+            "ready.check 6",
             "check",
             "check 2",
             "check 3",
@@ -131,6 +153,7 @@ PATHS_PREDATE_RULE = {
             "check 5",
             "check 6",
             "_checkout",
+            "_checkout 2",
             "_draft_refusal",
             "staged_compatibility.require",
             "off_dev",
@@ -140,15 +163,20 @@ PATHS_PREDATE_RULE = {
             "refusal",
             "refusal 2",
             "_split_refusal",
+            "_split_refusal 2",
             "_unmerged",
+            "_unmerged 2",
             "_done_refusal",
             "slice_refusal",
+            "slice_refusal 2",
+            "slice_refusal 3",
             "fresh_refusal",
             "update_refusal",
             "update_refusal 2",
             "expert_refusal",
             "outage_refusal",
             "rank_refusal",
+            "rank_refusal 2",
             "park_refusal",
         }
     ),
@@ -167,6 +195,18 @@ PLANTS = {
     "close": ("scripts.swarm.cli", CLOSING, f"    planted(row)\n{CLOSING}"),
 }
 REFUSER = '\n\ndef planted(subject: object) -> None:\n    raise SwarmError("planted")\n'
+ADMISSION = ("claim", "scripts.hub.admission", '        if older := self._outdated(request["hive"]):\n')
+VIEW = ("claim", "scripts.swarm.admission_view", "    return lambda task: (\n")
+CLOSE = ("close", "scripts.swarm.cli", CLOSING)
+CHECKOUT = ("close", "scripts.swarm.ready", '    if _git("status", "--porcelain"):\n')
+SHAPES = [
+    (*ADMISSION, "        if not planted(request):\n            return None\n", {"planted"}),
+    (*ADMISSION, "        if slug and planted(request):\n            return None\n", {"planted"}),
+    (*ADMISSION, "        if planted(request):\n            print(slug)\n", set[str]()),
+    (*VIEW, "    ordered = sorted(rows.values(), key=lambda task: planted(task))\n", set[str]()),
+    (*CLOSE, '    if not row:\n        raise PlantedError("planted")\n', {"cmd_done 4"}),
+    (*CHECKOUT, '    if not head:\n        raise SwarmError("planted")\n', {"_checkout 3"}),
+]
 
 
 def claim_holds(source: str) -> set[str]:
@@ -182,7 +222,7 @@ def discovered(source: str) -> set[str]:
 
 def unregistered(found: set[str]) -> set[str]:
     """The holds that name no number in ``hold_expiry.HOLDS``."""
-    return found - {name for name, spec in hold_expiry.HOLDS.items() if numbered(spec)}
+    return found - registered()
 
 
 def claim_source() -> str:
@@ -241,13 +281,17 @@ def numbered(spec: hold_expiry.HoldSpec) -> bool:
     return spec.metric in hold_expiry.METRICS and spec.direction in directions and spec.read in hold_expiry.READERS
 
 
-def path_holds(path: str, module: str = "", text: str = "") -> set[str]:
-    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source."""
-    names = {name for name, spec in hold_expiry.HOLDS.items() if numbered(spec)}
-    names |= {"lab"} if claim_hold.LAB_HOLD in names else set()
+def registered() -> set[str]:
+    """The holds whose register entry is complete."""
+    return {name for name, spec in hold_expiry.HOLDS.items() if numbered(spec)}
+
+
+def unregistered_on(path: str, module: str = "", text: str = "") -> set[str]:
+    """The holds of one path that no complete register entry names, ``text`` standing in for ``module``'s source. The
+    claim filters call the lab hold by a shorter name than its entry."""
     entries = [entry for entry in hold_discovery.ENTRIES if entry.path == path]
     found = {name for entry in entries for name in hold_discovery.holds(entry, text if entry.module == module else "")}
-    return {name for name in found if not names & set(name.split(" ")[0].split("."))}
+    return {name for name in found if {"lab": claim_hold.LAB_HOLD}.get(name, name.split(" ")[0]) not in registered()}
 
 
 def planted_path(path: str) -> tuple[str, str]:
@@ -266,13 +310,13 @@ def test_the_plants_cover_every_path() -> None:
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 @pytest.mark.parametrize("path", PATHS)
 def test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks(path: str) -> None:
-    assert path_holds(path) == PATHS_PREDATE_RULE[path]
+    assert unregistered_on(path) == PATHS_PREDATE_RULE[path]
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 @pytest.mark.parametrize("path", PATHS)
 def test_a_hold_planted_on_a_path_with_no_number_turns_the_check_red(path: str) -> None:
-    assert path_holds(path, *planted_path(path)) - PATHS_PREDATE_RULE[path] == {"planted"}
+    assert unregistered_on(path, *planted_path(path)) - PATHS_PREDATE_RULE[path] == {"planted"}
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
@@ -284,7 +328,7 @@ def test_an_entry_without_its_number_direction_or_reader_registers_nothing(
 ) -> None:
     spec = hold_expiry.HoldSpec("planted", metric, direction, read)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
-    assert path_holds("close", *planted_path("close")) - PATHS_PREDATE_RULE["close"] == {"planted"}
+    assert unregistered_on("close", *planted_path("close")) - PATHS_PREDATE_RULE["close"] == {"planted"}
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
@@ -301,7 +345,7 @@ def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
     spec = hold_expiry.HoldSpec("planted", "merged", hold_expiry.UP, hold_expiry.GITHUB)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
     monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
-    assert path_holds(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
+    assert unregistered_on(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
     redis = fakeredis.FakeRedis(decode_responses=True)
     hold_expiry.evaluate_registered(redis, 0, "")
     assert hold_expiry.evaluate_registered(redis, hold_expiry.WINDOW_MS - 1, "") == []
@@ -315,7 +359,7 @@ def test_one_more_refusal_inside_a_listed_function_turns_the_check_red() -> None
     module, asked, _ = PLANTS["close"]
     refusal = '    if not row:\n        raise SwarmError("planted")\n'
     text = hold_discovery.source(module).replace(asked, refusal + asked)
-    assert path_holds("close", module, text) - PATHS_PREDATE_RULE["close"] == {"cmd_done 4"}
+    assert unregistered_on("close", module, text) - PATHS_PREDATE_RULE["close"] == {"cmd_done 4"}
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
@@ -323,4 +367,28 @@ def test_a_call_that_refuses_nothing_is_no_hold() -> None:
     module, asked, _ = PLANTS["close"]
     text = hold_discovery.source(module).replace(asked, "    harmless(row)\n" + asked)
     harmless = "\n\ndef harmless(row: object) -> None:\n    print(row)\n"
-    assert path_holds("close", module, text + harmless) == PATHS_PREDATE_RULE["close"]
+    assert unregistered_on("close", module, text + harmless) == PATHS_PREDATE_RULE["close"]
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize(("path", "module", "before", "inserted", "found"), SHAPES)
+def test_each_shape_of_refusal_is_found_and_a_harmless_edit_is_not(
+    path: str, module: str, before: str, inserted: str, found: set[str]
+) -> None:
+    text = hold_discovery.source(module)
+    assert text.count(before) == 1
+    assert unregistered_on(path, module, text.replace(before, inserted + before)) - PATHS_PREDATE_RULE[path] == found
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_every_registered_hold_asks_whether_it_was_retired_before_it_holds() -> None:
+    assert set(hold_expiry.HOLDS) - hold_discovery.asked_live() == set()
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_a_hold_that_never_asks_whether_it_was_retired_is_found() -> None:
+    asking = (
+        'PLANTED = "planted"\n\n\ndef planted(redis: object) -> bool:\n    return hold_expiry.live(redis, PLANTED)\n'
+    )
+    assert "planted" not in hold_discovery.asked_live()
+    assert "planted" in hold_discovery.asked_live(asking)

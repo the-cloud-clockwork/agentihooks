@@ -1,10 +1,11 @@
 """Finds every hold, code that refuses or delays an agent's work, in the claim, stop, push and close paths by reading
 their source, never by a list kept by hand.
 
-A path is a set of entry functions, each read by how it refuses. `chain`: the calls its or chain and its if tests ask.
-`filters`: the calls of the lambdas that judge one task. `raises` and `texts`: each refusal the function raises or each
-reason it returns, and each function it calls that does. `steps`: the check steps it collects. `reasons`: the texts it
-puts on a list. The second and later refusal of one function carry their ordinal, so one more is a new hold.
+A path is a set of entry functions, each read by how it refuses. `chain`: the calls its or chain asks, and those of an
+if test whose body leaves the function. `filters`: the calls of the lambdas that judge one task. `raises` and `texts`:
+each refusal the function, or a function it calls, raises or returns as a reason. `steps`: the check steps it collects.
+`reasons`: the texts it puts on a list. The second and later refusal of one function carry their ordinal, so one more is
+a new hold.
 """
 
 import ast
@@ -14,7 +15,6 @@ from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 
-RAISED = ("BlockAction", "SwarmError", "PublicationRefusal")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -79,10 +79,12 @@ def _called(call: ast.Call) -> str:
 def _imported(tree: ast.Module, name: str) -> tuple[str, str]:
     """The module an imported name comes from and its name there, or the module itself and no name."""
     for node in ast.walk(tree):
-        for alias in node.names if isinstance(node, ast.ImportFrom) and node.module else ():
+        if not isinstance(node, ast.ImportFrom) or not node.module:
+            continue
+        for alias in node.names:
             if (alias.asname or alias.name) == name:
                 whole = f"{node.module}.{alias.name}"
-                return (whole, "") if source(whole) else (str(node.module), alias.name)
+                return (whole, "") if source(whole) else (node.module, alias.name)
     return "", ""
 
 
@@ -97,11 +99,14 @@ def _definition(tree: ast.Module, name: str) -> ast.FunctionDef | None:
 
 
 def _raised(function: ast.AST) -> int:
+    """The exceptions a function raises by class; a bare raise or one of a caught exception passes one on."""
     raises = [node.exc for node in ast.walk(function) if isinstance(node, ast.Raise)]
-    return sum(isinstance(exc, ast.Call) and _called(exc).split(".")[-1] in RAISED for exc in raises)
+    classes = [ast.unparse(exc.func if isinstance(exc, ast.Call) else exc) for exc in raises if exc is not None]
+    return sum(name.split(".")[-1].lstrip("_")[:1].isupper() for name in classes)
 
 
 def _branches(value: ast.expr | None) -> Iterator[ast.expr]:
+    """What an expression decides on: the operands of its and, or and not, and the branches of its conditional."""
     if isinstance(value, ast.BoolOp):
         for operand in value.values:
             yield from _branches(operand)
@@ -110,6 +115,8 @@ def _branches(value: ast.expr | None) -> Iterator[ast.expr]:
         yield from _branches(value.orelse)
     elif isinstance(value, ast.NamedExpr):
         yield from _branches(value.value)
+    elif isinstance(value, ast.UnaryOp):
+        yield from _branches(value.operand)
     elif value is not None:
         yield value
 
@@ -135,12 +142,12 @@ def _counted(name: str, count: int) -> set[str]:
 
 
 def _refusing(tree: ast.Module, function: ast.FunctionDef, refusals: Callable[[ast.AST], int]) -> set[str]:
-    own = _counted(function.name, refusals(function))
-    return own | {
-        name
-        for name in _calls(function)
-        if (found := _definition(tree, name)) and found != function and refusals(found)
-    }
+    found = _counted(function.name, refusals(function))
+    for name in _calls(function):
+        called = _definition(tree, name)
+        if called is not None and called != function:
+            found |= _counted(name, refusals(called))
+    return found
 
 
 def _raises(tree: ast.Module, function: ast.FunctionDef) -> set[str]:
@@ -151,18 +158,28 @@ def _texts(tree: ast.Module, function: ast.FunctionDef) -> set[str]:
     return _refusing(tree, function, _returned)
 
 
+def _ends(node: ast.If) -> bool:
+    """Whether the body of an if leaves the function, so its test can refuse."""
+    return any(isinstance(inner, ast.Return | ast.Raise) for step in node.body for inner in ast.walk(step))
+
+
 def _chain(tree: ast.Module, function: ast.FunctionDef) -> set[str]:
     asked: list[ast.expr] = []
     for node in ast.walk(function):
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) or isinstance(node, ast.IfExp):
             asked.extend(_branches(node))
-        elif isinstance(node, ast.If) and not isinstance(node.test, ast.BoolOp):
+        elif isinstance(node, ast.If) and _ends(node):
             asked.extend(_branches(node.test))
-    return {_called(value) for value in asked if isinstance(value, ast.Call)} | _raises(tree, function)
+    found = _raises(tree, function)
+    for name in {_called(value) for value in asked if isinstance(value, ast.Call)}:
+        called = _definition(tree, name)
+        found |= _counted(name, max(1, _returned(called) if called else 0))
+    return found
 
 
 def _filters(tree: ast.Module, function: ast.FunctionDef) -> set[str]:
-    judged = [node for node in ast.walk(function) if isinstance(node, ast.Lambda)]
+    sorting = [node.value for node in ast.walk(function) if isinstance(node, ast.keyword) and node.arg == "key"]
+    judged = [node for node in ast.walk(function) if isinstance(node, ast.Lambda) and node not in sorting]
     return {name for node in judged if [arg.arg for arg in node.args.args] == ["task"] for name in _calls(node)}
 
 
@@ -194,3 +211,27 @@ def holds(entry: Entry, text: str = "") -> set[str]:
     function = _defined(tree, entry.function)
     assert function is not None, f"{entry.module} has no {entry.function}"
     return KINDS[entry.kind](tree, function)
+
+
+def _asked_in(text: str) -> set[str]:
+    tree = parsed(text)
+    named = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    asked = [
+        call.args[1]
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and _called(call) == "hold_expiry.live" and len(call.args) == 2
+    ]
+    return {str(named.get(arg.id) if isinstance(arg, ast.Name) else ast.literal_eval(arg)) for arg in asked}
+
+
+def asked_live(*texts: str) -> set[str]:
+    """The registered names the code, or ``texts`` beside it, asks ``hold_expiry.live`` about before it holds."""
+    files = [path.read_text() for folder in ("hooks", "scripts") for path in (ROOT / folder).rglob("*.py")]
+    asking = [text for text in (*files, *texts) if "hold_expiry.live(" in text]
+    return {name for text in asking for name in _asked_in(text)}
