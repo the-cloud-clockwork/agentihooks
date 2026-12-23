@@ -5,6 +5,7 @@ unless the proof files the fix instead.
 done in the last day and reopens one whose pull request is not merged; a done from the master or operator stands.
 """
 
+import re
 from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any
@@ -46,15 +47,25 @@ def refusal(task: dict, url: str | None, github: Callable[[str], Any]) -> str:
     return _unmerged(url, github)
 
 
-def off_dev(commit: str, landed: Callable[[str], bool | None]) -> str:
-    """Why a direct landing's commit link is no proof yet, or '' when dev contains the commit."""
-    found = landed(commit)
-    if found is None:
+def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | None]) -> str:
+    """Why a direct landing's commit link is no proof for this task, or '' when dev contains the commit and its message
+    names the task or the task's issue. ``landed`` returns the message, '' off dev and None without an answer."""
+    kind = ledger_kinds.kind(task)
+    if kind not in GATED or task.get("split"):
+        return "--commit closes only a code or ci task that is not split; give the proof its kind needs"
+    message = landed(commit)
+    if message is None:
         return f"could not read commit {commit} from GitHub; run swarm done again when it answers"
-    if not found:
+    if not message:
         return (
-            f"commit {commit} is not on dev; land it, then run swarm done again with its full link, "
+            f"commit {commit} is not on dev or cannot be read; land it, then run swarm done again with its full link, "
             "https://github.com/<owner>/<repo>/commit/<40 character sha>"
+        )
+    issue = str(task.get("issue_url") or "").rpartition("/")[2]
+    names = [re.escape(task["id"]), *([f"#{issue}"] if issue.isdigit() else [])]
+    if not re.search(rf"(?<![\w-])(?:{'|'.join(names)})(?![\w-])", message):
+        return (
+            f"commit {commit} names neither task {task['id']} nor its issue in its message, so it proves another change"
         )
     return ""
 

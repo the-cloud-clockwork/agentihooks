@@ -312,17 +312,18 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
         if (
             trusted.get("name") == "Tests"
             and name in (trusted.get("jobs") or cast(dict[Any, Any], {}))
-            and block
-            in (
-                GATE_CONCURRENCY,
-                *(
-                    {
+            and (
+                block == GATE_CONCURRENCY
+                and "push" not in mapping(on)
+                or any(
+                    block
+                    == {
                         "group": group,
                         "queue": "${{ github.event_name == 'workflow_dispatch' && 'max' || 'single' }}",
                         "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
                     }
                     for group in TESTS_GROUPS
-                ),
+                )
             )
         ):
             continue

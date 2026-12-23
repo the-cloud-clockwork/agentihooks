@@ -42,48 +42,70 @@ LANDED = f"https://github.com/o/r/commit/{'a' * 40}"
 
 @pytest.mark.feature("direct-landing-closes-its-task")
 def test_a_direct_landing_is_proven_only_by_a_commit_dev_contains() -> None:
-    assert done_gate.off_dev(LANDED, lambda url: True) == ""
-    assert done_gate.off_dev(LANDED, lambda url: False).startswith(f"commit {LANDED} is not on dev; ")
-    assert done_gate.off_dev(LANDED, lambda url: None) == (
+    task = {"id": "t1", "kind": "ci"}
+    assert done_gate.off_dev(task, LANDED, lambda url: "Land t1") == ""
+    assert done_gate.off_dev(task, LANDED, lambda url: "").startswith(
+        f"commit {LANDED} is not on dev or cannot be read"
+    )
+    assert done_gate.off_dev(task, LANDED, lambda url: None) == (
         f"could not read commit {LANDED} from GitHub; run swarm done again when it answers"
     )
 
 
 @pytest.mark.feature("direct-landing-closes-its-task")
 @pytest.mark.parametrize(
-    ("status", "contained"), [("ahead", True), ("identical", True), ("diverged", False), ("behind", False)]
+    ("message", "proves"),
+    [
+        ("Fix it\n\nRefs #42", True),
+        ("t-fast: fix", True),
+        ("Refs #421", False),
+        ("t-fast-two: fix", False),
+        ("x", False),
+    ],
 )
-def test_dev_contains_a_commit_it_is_ahead_of_or_identical_to(
-    monkeypatch: pytest.MonkeyPatch, status: str, contained: bool
-) -> None:
-    paths: list[str] = []
-
-    def rest(path: str, run: object) -> dict[str, str]:
-        paths.append(path)
-        return {"status": status}
-
-    monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
-    assert ledger_events.on_dev(LANDED) is contained
-    assert paths == [f"repos/o/r/compare/{'a' * 40}...dev?per_page=1"]
+def test_a_landed_commit_proves_only_the_task_its_message_names(message: str, proves: bool) -> None:
+    task = {"id": "t-fast", "issue_url": "https://github.com/o/r/issues/42"}
+    assert (done_gate.off_dev(task, LANDED, lambda url: message) == "") is proves
 
 
 @pytest.mark.feature("direct-landing-closes-its-task")
-@pytest.mark.parametrize(("error", "found"), [("gh: Not Found (HTTP 404)", False), ("gh: timed out", None)])
+@pytest.mark.parametrize("task", [{"id": "t1", "split": ["one", "two"]}, {"id": "t1", "kind": "ops"}])
+def test_a_split_task_and_a_task_of_another_kind_never_close_on_a_commit(task: dict[str, object]) -> None:
+    assert done_gate.off_dev(task, LANDED, lambda url: pytest.fail("read GitHub")).startswith("--commit closes only ")
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(
+    ("status", "found"), [("ahead", "Land t1"), ("identical", "Land t1"), ("diverged", ""), ("behind", "")]
+)
+def test_dev_contains_a_commit_it_is_ahead_of_or_identical_to(
+    monkeypatch: pytest.MonkeyPatch, status: str, found: str
+) -> None:
+    answers = {
+        f"repos/o/r/compare/{'a' * 40}...dev?per_page=1": {"status": status},
+        f"repos/o/r/commits/{'a' * 40}": {"commit": {"message": "Land t1"}},
+    }
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", lambda path, run: answers[path])
+    assert ledger_events.landed(LANDED) == found
+
+
+@pytest.mark.feature("direct-landing-closes-its-task")
+@pytest.mark.parametrize(("error", "found"), [("gh: Not Found (HTTP 404)", ""), ("gh: timed out", None)])
 def test_an_unknown_commit_is_not_on_dev_and_a_silent_github_is_no_answer(
-    monkeypatch: pytest.MonkeyPatch, error: str, found: bool | None
+    monkeypatch: pytest.MonkeyPatch, error: str, found: str | None
 ) -> None:
     def rest(path: str, run: object) -> dict[str, str]:
         raise SwarmError(error)
 
     monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
-    assert ledger_events.on_dev(LANDED) is found
+    assert ledger_events.landed(LANDED) == found
 
 
 @pytest.mark.feature("direct-landing-closes-its-task")
 @pytest.mark.parametrize("link", ["a" * 40, LANDED[:-1], URL, LANDED.replace("github.com", "example.com")])
 def test_only_a_full_github_commit_link_is_read(monkeypatch: pytest.MonkeyPatch, link: str) -> None:
     monkeypatch.setattr(ledger_events.merge_queue, "rest", None)
-    assert ledger_events.on_dev(link) is False
+    assert ledger_events.landed(link) == ""
 
 
 def test_distributed_outcomes_cannot_use_the_legacy_final_mutation_path(monkeypatch):
