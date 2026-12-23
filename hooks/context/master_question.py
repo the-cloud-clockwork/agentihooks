@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from hooks.context import master_coding, operator_mode
@@ -89,7 +90,13 @@ def stop(payload: dict[str, Any]) -> str:
     )
 
 
-def move(payload: dict, ledger=None, environ=None, now: float | None = None, store=None) -> str:
+def move(
+    payload: dict[str, Any],
+    ledger: Any = None,
+    environ: Mapping[str, str] | None = None,
+    now: float | None = None,
+    store: Any = None,
+) -> str:
     """The denial naming the moved questions, or empty when the question tool may open; each decision is a gate log
     row naming the operator's last typed turn it read, and an opened prompt's questions are held for the tick."""
     session = payload.get("session_id")
@@ -117,7 +124,7 @@ def move(payload: dict, ledger=None, environ=None, now: float | None = None, sto
     return MOVED.format(asked=" ".join(q["question"] for q in questions))
 
 
-def refusal(payload: dict, now: float | None = None) -> str:
+def refusal(payload: dict[str, Any], now: float | None = None) -> str:
     """The refusal of a master's question tool when the operator has not typed in the pane inside the window, on the
     paths move leaves to the presence check."""
     session = payload.get("session_id")
@@ -131,7 +138,7 @@ def _recent(typed: float | None, now: float) -> bool:
     return typed is not None and now - typed < WINDOW_SEC
 
 
-def _hold(slug: str, name: str, questions: list[dict], store) -> None:
+def _hold(slug: str, name: str, questions: list[dict[str, Any]], store: Any) -> None:
     from scripts.swarm import master_questions
     from scripts.swarm.store import Unreachable, connect
     from scripts.swarm.store_faults import StoreError
@@ -161,7 +168,7 @@ def _record(slug: str, name: str, kind: str, reason: str, now: float) -> None:
         log.append(slug, row)
 
 
-def _deliberate(payload: dict) -> bool:
+def _deliberate(payload: dict[str, Any]) -> bool:
     transcript = payload.get("transcript_path")
     if not transcript or not payload.get("tool_use_id"):
         return False
@@ -180,7 +187,7 @@ def _deliberate(payload: dict) -> bool:
     return False
 
 
-def _matches_call(message: dict, payload: dict) -> bool:
+def _matches_call(message: dict[str, Any], payload: dict[str, Any]) -> bool:
     if message.get("role") != "assistant":
         return False
     return any(
@@ -193,7 +200,7 @@ def _matches_call(message: dict, payload: dict) -> bool:
     )
 
 
-def _text(question: dict) -> str:
+def _text(question: dict[str, Any]) -> str:
     labels = [o["label"] for o in question.get("options") or [] if o.get("label")]
     options = f" Options: {'; '.join(labels)}." if labels else ""
     return f"{question['question']}{options}"
