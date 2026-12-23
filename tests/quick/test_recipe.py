@@ -937,7 +937,6 @@ def test_native_routing_executes_the_saved_wrapper_after_account_admission(
     monkeypatch.setattr(install.shutil, "which", lambda name: f"native-{name}")
     monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
     monkeypatch.setattr(install, "_write_route_report", lambda *args, **kwargs: None)
-    monkeypatch.setattr(install, "_claude_command", lambda binary, args: [binary, *args])
     monkeypatch.setattr(master_claude_login, "_token_lock", lambda env: ExitStack())
     monkeypatch.setattr(deps_preflight, "ensure", lambda: None)
     monkeypatch.setattr(deps_preflight, "refresh_codex_wrapper", lambda name: None)
@@ -974,7 +973,8 @@ def test_native_routing_executes_the_saved_wrapper_after_account_admission(
             install.cmd_claude([*flags, *arguments])
     assert stopped.value.code == 0
     [(binary, forwarded, child)] = received
-    assert binary == TOOL and forwarded == [TOOL, "two words", *arguments]
+    permission = ["--dangerously-skip-permissions"] if harness == "claude" else []
+    assert binary == TOOL and forwarded == [TOOL, "two words", *permission, *arguments]
     assert admitted == [
         (harness, "default" if route.endswith("default") else "unrouted" if route.endswith("bare") else "alpha")
     ]
