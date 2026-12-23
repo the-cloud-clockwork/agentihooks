@@ -393,6 +393,52 @@ def test_a_credential_shown_in_the_middle_of_a_turn_is_never_stored(
 
 
 @pytest.mark.feature("master-interaction-checkpoints")
+def test_an_automated_turn_after_a_withheld_answer_cannot_append_to_his_record(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import master_checkpoints
+
+    monkeypatch.setattr(master_checkpoints, "scan", lambda text, **_: ["secret"] if "sensitive" in text else [])
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("status?", transcript_path=str(transcript))
+    shown(transcript, said("sensitive answer"))
+    stop("sensitive answer")
+    monkeypatch.setattr(hook_manager, "_operator_words", lambda _: False)
+    prompt("scheduled delivery", transcript_path=str(transcript))
+    shown(transcript, said("cron output"))
+    stop("cron output")
+    assert len(records(home)) == 1
+    assert records(home)[0].read_text().endswith("## Operator\nstatus?\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[]",
+        '{"type": "assistant", "message": null}',
+        '{"type": "assistant", "message": {"content": "plain"}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text"}]}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text", "text": null}]}}',
+    ],
+)
+def test_a_transcript_line_of_an_unknown_shape_neither_fails_his_prompt_nor_loses_the_answer(
+    home: Path, line: str
+) -> None:
+    transcript = home / "transcript.jsonl"
+    transcript.touch()
+    prompt("first", transcript_path=str(transcript))
+    shown(transcript, said("The queue is clear."), TOOL)
+    with transcript.open("a") as stream:
+        stream.write(line + "\n")
+    prompt("second", transcript_path=str(transcript))
+    first, second = records(home)
+    assert first.read_text().endswith("## Operator\nfirst\n\n## Master\nThe queue is clear.\n")
+    assert second.read_text().endswith("## Operator\nsecond\n")
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_his_words_are_stored_before_the_answer_to_the_earlier_message_is_read(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

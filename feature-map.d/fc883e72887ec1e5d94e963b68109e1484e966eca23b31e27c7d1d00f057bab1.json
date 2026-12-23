@@ -43,6 +43,8 @@
     "tests/context/test_master_checkpoints.py::test_an_automated_prompt_in_the_middle_of_a_turn_keeps_the_turn_open_for_its_answer",
     "tests/context/test_master_checkpoints.py::test_a_credential_shown_in_the_middle_of_a_turn_is_never_stored",
     "tests/context/test_master_checkpoints.py::test_a_turn_that_ends_with_no_closing_text_keeps_the_text_beside_its_tool_call",
-    "tests/context/test_master_checkpoints.py::test_his_words_are_stored_before_the_answer_to_the_earlier_message_is_read"
+    "tests/context/test_master_checkpoints.py::test_his_words_are_stored_before_the_answer_to_the_earlier_message_is_read",
+    "tests/context/test_master_checkpoints.py::test_an_automated_turn_after_a_withheld_answer_cannot_append_to_his_record",
+    "tests/context/test_master_checkpoints.py::test_a_transcript_line_of_an_unknown_shape_neither_fails_his_prompt_nor_loses_the_answer"
   ]
 }
