@@ -395,6 +395,20 @@ def test_scheduling_the_guard_opens_no_redis_of_its_own(
     opened.assert_not_called()
 
 
+@pytest.mark.feature("swarm-without-redis")
+def test_a_host_with_its_keys_in_nats_hands_the_scheduler_no_redis_address(
+    tmp_path: Path, scheduler: Any, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.scheduler import service
+
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL", raising=False)
+    assert sync.install(tmp_path, enable=True) == _installed(tmp_path)
+    started_with: dict[str, str] = service.ensure_running.call_args.args[0]  # pyright: ignore[reportFunctionMemberAccess]
+    assert "AGENTIHOOKS_SWARM_REDIS_URL" not in started_with
+    assert started_with["AGENTIHOOKS_SWARM_STORE"] == "records"
+
+
 def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, scheduler, capsys, calls):
     (tmp_path / "guard-config.json").write_text("{}")
     assert sync.run("check", tmp_path) == 1
