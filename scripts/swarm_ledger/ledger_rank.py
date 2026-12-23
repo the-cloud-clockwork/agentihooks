@@ -6,7 +6,6 @@ Distinct from the Priorities panel, which holds operator decisions. `next` is an
 import re
 from typing import Any
 
-from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.op_context import OpContext
 
 RANKS = ("urgent", "high", "normal", "low")
@@ -18,7 +17,6 @@ OPERATOR = "operator"
 QUOTE_WORDS = 3
 OPS = ("task_rank",)
 ITEM_RE = re.compile(r"^tasks/[^/]+$")
-HELD = "; move it to a phase that admits it or lift the hold first"
 
 
 def canonical(value) -> str:
@@ -67,7 +65,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         ctx.refused.append(refusal)
         return False
     ranked = {**task, "rank": rank}
-    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR, rank_route(task_id)) or urgent_refusal(ranked, doc):
+    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR, rank_route(task_id)):
         ctx.refused.append(refusal)
         return False
     if task.get("rank") != rank or author(ctx, path) != by:
@@ -110,13 +108,3 @@ def urgent_promotion_refusal(task: dict[str, Any], permitted: bool, route: str =
 def rank_route(task_id: str) -> str:
     """The command that relays the operator's words with an urgent rank on the task."""
     return f"task set {task_id} rank=urgent"
-
-
-def urgent_refusal(task: dict, doc: dict) -> str:
-    from scripts.swarm_ledger.repository import hierarchy
-
-    claim_hold = ports.swarm().claim_hold
-    if task.get("rank") != "urgent" or task.get("state", "open") != "open":
-        return ""
-    why = claim_hold.phased(task, doc) or claim_hold.freezes(task, doc, hierarchy.project(doc)[0])
-    return f"task {task['id']} cannot be urgent: {why}{HELD}" if why else ""

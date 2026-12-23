@@ -349,10 +349,6 @@ def _run_window(tick: Any, get: Get) -> Any:
     )
 
 
-def _verification_notices(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(tick.claim_hold.verification_notices, get("slug"), get("store"), get("doc"), get("now_ms"))
-
-
 def _size_pass(tick: Any, get: Get) -> Any:
     return tick.skip_refused(size_writes, tick, get("doc"))
 
@@ -567,7 +563,6 @@ STEPS = (
         lane=SLOW,
     ),
     CallStep("run window", TASK_PASSES, held(_run_window), RESUMED, CONFIG_DOC),
-    CallStep("verification notices", TASK_PASSES, held(_verification_notices), LISTED, DOC),
     WriteStep("size pass", TASK_PASSES, held(_size_pass), writes=frozenset({SIZES}), needs=LISTED, reads=DOC),
     WriteStep(
         "grouping release", TASK_PASSES, held(_grouping_release), writes=frozenset({GROUPS}), needs=LISTED, reads=DOC

@@ -6,7 +6,7 @@ from typing import Any
 
 import ledger_priorities  # pyright: ignore[reportMissingImports]
 
-from scripts.swarm_ledger import ledger_enhancement, ports, request_metrics
+from scripts.swarm_ledger import ledger_enhancement, request_metrics
 
 from . import mutation, outbox, refresh
 from .entry import thawed
@@ -189,10 +189,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     if task is None or not admitted(connection, slug, state, task, op):
         return None
     response_keys = tuple(state)
-    assigning = ledger_enhancement.assigning(task, op["fields"])
-    if assigning and ports.swarm().claim_hold.grading({**task, "state": "open"}):
-        return None
-    if assigning or op["fields"].get("claimed_by"):
+    if ledger_enhancement.assigning(task, op["fields"]) or op["fields"].get("claimed_by"):
         parts = (*parts, *claim_context(connection, slug, rows, task))
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
