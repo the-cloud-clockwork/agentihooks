@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import delivery_week
+from scripts.swarm import change_class, delivery_week
 from scripts.swarm.store import SwarmError
 
 WEEK = datetime(2026, 12, 7, tzinfo=UTC)
@@ -108,9 +108,92 @@ def test_recovery_needs_a_complete_week_above_three_hundred() -> None:
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     assert delivery_week.recovered(redis) is False
-    for merged, complete, expected in ((299, True, False), (300, True, False), (301, True, True), (900, False, False)):
-        delivery_week.save(redis, {"week": "2026-12-07", "merged": merged, "complete": complete})
+    for landed, complete, expected in ((299, True, False), (300, True, False), (301, True, True), (900, False, False)):
+        delivery_week.save(redis, {"week": "2026-12-07", "merged": 0, "landings": landed, "complete": complete})
         assert delivery_week.recovered(redis) is expected
+    delivery_week.save(redis, {"week": "2026-12-07", "merged": 900, "landings": 1, "complete": True})
+    assert delivery_week.recovered(redis) is False
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+@pytest.mark.parametrize(("landed", "lifted"), [(301, True), (300, False)])
+def test_a_week_of_direct_pushes_lifts_the_feature_hold(
+    monkeypatch: pytest.MonkeyPatch, landed: int, lifted: bool
+) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    pushes = [*(landing(n) for n in range(landed)), *(landing(1000 + n, note=False) for n in range(50))]
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([], [], tuple(pushes)))
+    delivery_week.finalize(redis, ".", datetime(2026, 12, 16, 12, tzinfo=UTC))
+    monkeypatch.setattr(change_class, "_cached", {})
+    monkeypatch.setattr(change_class, "_read", lambda: delivery_week.recovered(redis))
+    held = change_class.reason({"id": "t1", "territory": ["scripts/swarm/x.py"], "claimed_by": ""}, {"phases": []})
+    assert (held == "") is lifted
+    assert lifted or "landings on dev" in held
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_landing_is_one_push_with_a_new_note_and_the_last_three_weeks_are_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    pushes = (
+        landing(1, at="2026-12-14T00:00:00Z"),
+        landing(2, at="2026-12-13T23:59:59Z"),
+        landing(3, at="2026-12-07T00:00:00Z", kind="merge_queue_merge"),
+        landing(4, at="2026-12-07T00:00:00Z", note=False),
+        landing(5, at="2026-12-06T23:59:59Z", kind="pr_merge"),
+        landing(6, at="2026-12-06T00:00:00Z", kind="branch_creation"),
+        landing(7, at="2026-11-23T00:00:00Z"),
+        landing(8, at="2026-11-22T23:59:59Z"),
+    )
+    compared: list[str] = []
+
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        if "/compare/" in args[1]:
+            compared.append(args[1].rpartition("...")[2])
+        return answers([], [], pushes)(args, repo_dir, runner)
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    report = delivery_week.finalize(redis, ".", datetime(2026, 12, 16, 12, tzinfo=UTC)) or {}
+    assert (report["landings"], report["merged"]) == (2, 0)
+    assert report["landing_weeks"] == {"2026-11-23": 1, "2026-11-30": 1, "2026-12-07": 2}
+    assert sorted(compared) == ["note2", "note3", "note5", "note7", "repair4"]
+    line = delivery_week.render(report)
+    assert "2 landings on dev" in line and "2026-11-23 1, 2026-11-30 1, 2026-12-07 2" in line
+    assert "one push to dev" in line and "changelog note" in report["landing_rule"]
+    compared.clear()
+    later = delivery_week.finalize(redis, ".", datetime(2026, 12, 21, 12, tzinfo=UTC)) or {}
+    assert later["landing_weeks"] == {"2026-11-30": 1, "2026-12-07": 2, "2026-12-14": 1}
+    assert compared == ["note1"]
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_a_complete_report_without_landings_is_computed_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    now = datetime(2026, 12, 16, 12, tzinfo=UTC)
+    delivery_week.save(redis, {"week": "2026-12-07", "merged": 10, "complete": True})
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answers([], [], (landing(1),)))
+    assert delivery_week.due(redis, now) is True
+    assert (delivery_week.finalize(redis, ".", now) or {}).get("landings") == 1
+    assert delivery_week.due(redis, now) is False
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(args: list[str], repo_dir: str, runner: Any) -> str:
+        if "/compare/" in args[1]:
+            raise SwarmError("HTTP 404")
+        return answers([], [], (landing(1),))(args, repo_dir, runner)
+
+    monkeypatch.setattr(delivery_week.merge_path, "_gh", answer)
+    report = delivery_week.collect(".", WEEK, now=datetime(2026, 12, 15, tzinfo=UTC))
+    assert (report["landings"], report["complete"], report["error"]) == (None, False, "HTTP 404")
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
@@ -124,11 +207,19 @@ def test_an_older_week_never_moves_the_latest_pointer_back() -> None:
     assert (delivery_week.read(redis, "2026-11-30") or {}).get("merged") == 10
 
 
-def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]]) -> Any:
+def landing(n: int, at: str = "2026-12-08T00:00:00Z", note: bool = True, kind: str = "push") -> dict[str, Any]:
+    return {"activity_type": kind, "timestamp": at, "before": f"b{n}", "after": f"{'note' if note else 'repair'}{n}"}
+
+
+def answers(pulls: list[dict[str, Any]], runs: list[dict[str, Any]], landings: tuple[dict[str, Any], ...] = ()) -> Any:
     def answer(args: list[str], repo_dir: str, run: Any) -> str:
         joined = " ".join(args)
         if "full_name" in joined:
             return "o/r"
+        if "/activity?" in joined:
+            return "\n".join(json.dumps(found) for found in landings)
+        if "/compare/" in joined:
+            return "2" if "...note" in joined else "0"
         if "graphql" in joined:
             return json.dumps({"issueCount": len(pulls), "pageInfo": {}, "nodes": pulls})
         return json.dumps({"total_count": len(runs), "workflow_runs": runs})
