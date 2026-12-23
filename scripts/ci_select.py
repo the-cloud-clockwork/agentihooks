@@ -42,13 +42,13 @@ HARNESS = frozenset(
     }
 )
 SHORT_TESTS = (
-    "tests/test_ci_select.py",
-    "tests/test_flake_ledger.py",
-    "tests/test_hook_manager.py",
-    "tests/test_installer_isolation.py",
-    "tests/test_pass_record.py",
-    "tests/test_shards.py",
-    "tests/test_swarm_v2_isolation.py",
+    f"{TESTS}/test_ci_select.py",
+    f"{TESTS}/test_flake_ledger.py",
+    f"{TESTS}/test_hook_manager.py",
+    f"{TESTS}/test_installer_isolation.py",
+    f"{TESTS}/test_pass_record.py",
+    f"{TESTS}/test_shards.py",
+    f"{TESTS}/test_swarm_v2_isolation.py",
 )
 WHOLE_NOTICE = (
     "::notice title=Whole suite left to the gate::This change reaches every test. This run takes the tests its files "
@@ -120,7 +120,7 @@ def pyproject_reaches_tests(root: Path, base: str, head: str) -> bool:
     return harness_tables(root, fork) != harness_tables(root, head)
 
 
-def needs_full_suite(changed: list[str], pyproject: bool) -> bool:
+def needs_full_suite(changed: list[str], pyproject: bool = False) -> bool:
     return any(
         path in HARNESS
         or (path == PYPROJECT and pyproject)
@@ -173,7 +173,7 @@ def scoped_record(manifest: dict[str, Any], changed: list[tuple[str, str | None,
 def recorded_tests(manifest: dict[str, Any], changed: list[str]) -> set[str]:
     """Test files whose recorded run executed a changed unit or read a changed file that not every test reads, among
     its recorded files and the files it opened outside its record."""
-    changed = [path for path in changed if not needs_full_suite([path], False)]
+    changed = [path for path in changed if not needs_full_suite([path])]
     names: list[str] = manifest["units"]
     records: dict[str, Record] = manifest["tests"]
     units = {index for index, unit in enumerate(names) if unit.partition("::")[0] in changed}

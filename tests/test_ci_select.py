@@ -1278,6 +1278,17 @@ def test_a_short_run_adds_no_fixed_test_to_a_named_selection_or_a_documentation_
 
 
 @pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
+def test_a_short_run_of_an_added_file_takes_the_whole_tree_checks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write(repo, {ci_select.TREE_CHECKS[0]: "import os\n"})
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "tree check")
+    added = short_selection(repo, monkeypatch, tmp_path, {"hooks/fresh.py": "VALUE = 1\n"})
+    assert added == ("selected", {ci_select.TREE_CHECKS[0]})
+
+
+@pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")
 def test_the_record_of_a_short_run_leaves_out_the_harness_every_test_runs(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

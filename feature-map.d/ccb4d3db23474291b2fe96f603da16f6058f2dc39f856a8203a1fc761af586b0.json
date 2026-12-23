@@ -8,6 +8,7 @@
     "tests/test_ci_select.py::test_a_short_run_of_a_harness_change_tests_its_files_and_the_fixed_set",
     "tests/test_ci_select.py::test_a_short_run_of_a_change_no_test_names_runs_the_fixed_set",
     "tests/test_ci_select.py::test_a_short_run_adds_no_fixed_test_to_a_named_selection_or_a_documentation_change",
+    "tests/test_ci_select.py::test_a_short_run_of_an_added_file_takes_the_whole_tree_checks",
     "tests/test_ci_select.py::test_the_record_of_a_short_run_leaves_out_the_harness_every_test_runs",
     "tests/contracts/ci_tiers/test_dev_push.py::test_only_a_documentation_change_passes_the_short_set_without_a_test",
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_run_asks_the_selector_for_its_short_form"
