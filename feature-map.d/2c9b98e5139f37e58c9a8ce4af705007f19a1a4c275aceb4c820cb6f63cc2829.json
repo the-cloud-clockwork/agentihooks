@@ -2,7 +2,7 @@
   "id": "quota-recheck-decision-inputs-only",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-recheck-conflict",
-  "behaviour": "Quota authority compares account five_left and week_left at page whole percent precision, without mutating readings. Host samples, reason text, pending raises and observation times do not invalidate a reply. Real numeric drift in demand, ceilings, sessions or quota causes one recomputation from the fresh snapshot outside PLACING using the original deadline, then one validated apply. Further drift discards the reply without a third computation. Account state, panic, swarm settings, heads and reservation authority remain protected.",
+  "behaviour": "Quota authority compares account five_left and week_left at page whole percent precision, without mutating readings. Host samples, reason text, pending raises and observation times do not invalidate a reply. Real numeric drift in demand, ceilings, sessions, shared counts, reservation membership or quota causes one recomputation from the fresh snapshot outside PLACING using the original deadline, then one validated apply. Further drift discards the reply without a third computation. Account state, panic, swarm settings and heads remain protected.",
   "seam": "quota_path.snapshot_authority inside the quota_path.refresh staleness recheck",
   "tests": [
     "tests/tick/test_quota_parent_path.py::test_unrelated_prepared_churn_keeps_fresh_quota_application",

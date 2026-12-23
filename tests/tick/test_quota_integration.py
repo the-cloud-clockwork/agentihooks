@@ -158,13 +158,16 @@ def test_worker_refresh_keeps_parent_notice_dedupe_and_escalation(
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("changed", ["quota", "declared master", "reservation"])
-def test_real_parent_snapshot_rejects_changed_quota_and_master_authority(
+def test_real_parent_snapshot_protects_accounts_and_master_but_retries_reservations(
     real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
     parent = real_parent
     config = parent.store.config("sw")
+    calls = 0
 
     def run(job: str, payload: dict[str, Any], deadline: Deadline) -> SimpleNamespace:
+        nonlocal calls
+        calls += 1
         decision = quota_compute.compute(payload)
         if changed == "quota":
             parent.readings[0] = replace(parent.readings[0], week_left=1, state="CLOSED", cap=0)
@@ -177,10 +180,16 @@ def test_real_parent_snapshot_rejects_changed_quota_and_master_authority(
         return SimpleNamespace(value=decision, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
-    with pytest.raises(RevisionConflict):
+    if changed == "reservation":
         quota_notice.refresh("sw", config, parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(60))
-    assert not parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
-    assert messages(parent.store, parent.row) == []
+        assert calls == 2
+        assert parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+    else:
+        with pytest.raises(RevisionConflict):
+            quota_notice.refresh("sw", config, parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(60))
+        assert calls == 1
+        assert not parent.store.redis.exists(parent.store.key("sw", "quota-capacity"))
+        assert messages(parent.store, parent.row) == []
 
 
 class Delegating:
