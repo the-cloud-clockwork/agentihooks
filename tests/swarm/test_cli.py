@@ -1802,7 +1802,7 @@ def test_agent_prompt_ends_at_swarm_ready():
         "task. Then agentihooks swarm sw wait --on reply <id>. Leave the crew with agentihooks api --slug sw --as "
         "engineer@a1b2c3-0001 leave and stop once the master answers. In another repository that takes pull requests: "
         "open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
-        "both reviews closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
+        "its review closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
         "green and closes the task; red checks reopen the task for the next engineer with your handoff. The swarm then "
         "closes this session; stop working."
     )

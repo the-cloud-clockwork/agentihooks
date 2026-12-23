@@ -73,7 +73,6 @@ class GroupLedger(FakeLedger):
 @pytest.fixture(autouse=True)
 def delivery_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 20)
-    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 10)
 
 
 @pytest.fixture

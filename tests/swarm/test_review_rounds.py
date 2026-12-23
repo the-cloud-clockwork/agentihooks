@@ -12,7 +12,7 @@ from scripts.swarm.store import SwarmError
 from tests.swarm.review_ledger import ReviewLedger
 
 CLOSED = (
-    "Review is closed after three rounds: any finding still open gets one ruling from the other reader, "
+    "Review is closed after three rounds: any finding still open is fixed in a next push or filed as a follow up, "
     "then the merge proceeds."
 )
 ME = "engineer@a1b2c3-0001"
