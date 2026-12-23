@@ -457,6 +457,8 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     forced = forced or bool(pending.get("task", {}).get("forced"))
     if any(m.state != "finished" for m in masters) or tick.master_start.blocked(pending, now_ms):
         return []
+    if held := [m.name for m in masters if SEAT.operator_grace.held(store.redis, slug, m.name, now_ms)]:
+        return [f"holding the seat for {held[0]}: the operator messaged it in the last {SEAT.operator_grace.GRACE_S}s"]
     if any(m.name in runtime.live_names() for m in masters):
         return ["the old master is still running, waiting for it to end before starting the next"]
     if refused := tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
