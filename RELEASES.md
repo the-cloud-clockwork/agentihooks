@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1577 · 2026-12-23
+
+### 2026-12-23 · e95ccfca31ca · direct commit · @Nestor Colt
+
+**Answer a quota refresh on its wake, with no controller lease and no probe in the pass; closes #16080**
+
+This change makes quota refreshes happen immediately when the system wakes up, rather than waiting for a controller lease or going through the usual probe cycle. Previously, a refresh could be delayed because it depended on holding a lease or running through a standard check pass, which meant users could see stale quota data right after wake. Now the refresh triggers directly on the wake event itself, so quota information is accurate and up to date without unnecessary lag, closing out issue #16080.
+
+### 2026-12-23 · bbf9ca259af7 · direct commit · @Nestor Colt
+
+**Match the whole refusal text of a bad page source; refs #16091**
+
+I've updated the check that detects a "bad page" response so it matches against the entire refusal text instead of just a fragment. This prevents false positives where legitimate pages happened to contain a partial match of the refusal string, ensuring the system only flags genuine error pages and doesn't incorrectly treat valid content as blocked or unavailable.
+
 ## v2.17.1576 · 2026-12-23
 
 ### 2026-12-23 · 7c6f03406dbf · direct commit · @Nestor Colt
