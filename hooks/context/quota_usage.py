@@ -228,6 +228,13 @@ def model_limit_block(payload: dict, environ: Mapping[str, str] = os.environ) ->
     return reason
 
 
+def guard_model_limit(payload: dict) -> None:
+    from hooks.hook_manager import BlockAction
+
+    if reason := model_limit_block(payload):
+        raise BlockAction(reason)
+
+
 def observe_model_limit(session_id: str, account: str, slug: str, name: str) -> str | None:
     from scripts.claude_config import claude_home
 
