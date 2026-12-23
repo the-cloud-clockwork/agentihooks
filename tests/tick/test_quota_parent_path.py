@@ -604,7 +604,7 @@ def test_a_quota_conflict_names_every_changed_input_and_an_equal_snapshot_none(
             "numeric.observations.claude other.cap None to 2",
             "numeric.observations.claude other.state",
             "numeric.observations.codex nestorcolt_gmail_personal.sessions 0 to 1",
-            "numeric.observations.codex nestorcolt_gmail_personal.week_left 60.0 to 59.0",
+            "numeric.observations.codex nestorcolt_gmail_personal.week_left 60 to 59",
             "numeric.requirements.eng.1.0",
             "numeric.seats.codex gone removed",
             "numeric.warned.0.0",
