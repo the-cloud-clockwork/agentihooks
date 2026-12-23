@@ -287,14 +287,13 @@ def test_placement_carries_the_hive_checkout_path_into_launch(setup: SimpleNames
 
     from scripts.hive import placement
     from scripts.hive.orders import ORIGIN
-    from scripts.swarm.tick import ACK_LATER
     from scripts.swarm_v2.runtime.base import Status
 
     setup.config = replace(setup.config, repo="/home/iamroot/dev/tcc-ecosystem/agentihooks")
     setup.store.redis.hset(setup.store.key(setup.config.slug, "config"), "repo", setup.config.repo)
     write_hive(setup, repos=["/home/worker/dev/agentihooks"])
     request = request_for(setup)
-    request.task[ACK_LATER] = True
+    setup.launcher.wait = setup.launcher.poll
     selected = setup.launcher.select(setup.config, "eng", request.task)
     assert not isinstance(selected, placement.Wait)
     assert selected.hive == "remote"
@@ -925,11 +924,10 @@ def test_an_order_refused_for_a_stale_epoch_is_reissued_under_the_live_epoch_in_
 ) -> None:
     from scripts.hive.orders import Ack
     from scripts.swarm import lease
-    from scripts.swarm.tick import ACK_LATER
     from scripts.swarm_v2.runtime.base import Status
 
     request = request_for(setup)
-    request.task[ACK_LATER] = True
+    setup.launcher.wait = setup.launcher.poll
     stale = replace(
         order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task)),
         epoch=setup.held.epoch - behind,
@@ -1824,23 +1822,25 @@ def test_default_wait_sleep_and_exact_deadline_are_exercised(setup):
         )
 
 
-def test_deferred_launches_return_pending_at_once_and_a_replay_records_each_acknowledgement(setup, monkeypatch):
+def test_a_replay_records_the_acknowledgement_of_each_launch_left_pending(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.hive import launch
     from scripts.hive.orders import Consumer
     from scripts.swarm import launch_check
     from scripts.swarm.store import AgentRecord
-    from scripts.swarm.tick import ACK_LATER, Placed
+    from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
     store, slug = setup.store, setup.config.slug
-    setup.launcher.sleep = Mock(side_effect=AssertionError("a deferred launch must not wait"))
+    setup.launcher.wait = setup.launcher.poll
     requests = []
     for index in (1, 2, 3):
         name = store.next_name(slug, "eng")
         record = AgentRecord(name, "eng", f"task-{index}", seat=f"eng-{index}@{slug}", state="starting")
         store.put_agent(slug, record)
         store.seats.occupy(record.seat, name, 0)
-        task = {"id": record.task, "seat": record.seat, "controller_epoch": setup.held.epoch, ACK_LATER: True}
+        task = {"id": record.task, "seat": record.seat, "controller_epoch": setup.held.epoch}
         requests.append(SpawnRequest(setup.config, "eng", name, task))
     pending = [setup.launcher.spawn(request) for request in requests]
     assert pending == [Outcome("spawn", Status.PENDING, "hive", detail=launch.PENDING)] * 3

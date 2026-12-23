@@ -273,7 +273,6 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if (
         agent.state == "awaiting-decision"
         or (agent.lane == tick.MASTER and agent.state == "starting")
-        or tick.timing.timed(tick._acknowledging, slug, store, agent)
         or _grace_held(judging, agent)
     ):
         return []
@@ -333,7 +332,6 @@ def _reap_admitted(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if (
         agent.state in {"awaiting-decision", "retiring"}
         or (agent.lane == tick.MASTER and agent.state == "starting")
-        or tick.timing.timed(tick._acknowledging, slug, store, agent)
         or _grace_held(judging, agent)
     ):
         return []

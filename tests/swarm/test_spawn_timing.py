@@ -58,7 +58,6 @@ def test_a_reap_pass_times_each_live_agent_inside_the_reap_step(
     inside = [row for row in inside if row["started"] + row["wall_s"] <= reap["started"] + reap["wall_s"]]
     pass_wide = [timing.named(tick_module._live_names), timing.named(legacy_agents)]
     per_agent = [
-        timing.named(tick_module._acknowledging),
         timing.named(tick_module._remote_gone_reason),
         timing.named(tick_module._restore_owner),
         timing.named(tick_module._observe),
