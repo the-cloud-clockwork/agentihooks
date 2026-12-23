@@ -9,7 +9,10 @@ from scripts.review import record
 from scripts.swarm import cli
 from tests.helpers.seat import SLUG, seat_agent
 from tests.review.fakes import FakeForge
+from tests.swarm.test_cli import env as swarm_env
 from tests.swarm.test_cli import run
+
+env = swarm_env
 
 pytestmark = pytest.mark.feature("author-read-landed-findings")
 COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
