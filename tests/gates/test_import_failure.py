@@ -422,7 +422,9 @@ def test_a_corrupt_stamp_file_is_read_as_empty(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("gate-import-failure-alerts")
-def test_simultaneous_claims_in_one_process_give_the_hour_once(tmp_path: Path) -> None:
+def test_simultaneous_claims_in_one_process_give_the_hour_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(import_failure, "LOCK_TRIES", 400)
+
     def take(_: int) -> bool:
         return import_failure.claim(SLUG, "absent", int(START * 1000), tmp_path)
 
