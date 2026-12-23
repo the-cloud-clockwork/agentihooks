@@ -71,6 +71,20 @@ def test_slave_placement_check_rejects_broken_refusal_recording(monkeypatch: pyt
     assert not fresh_proof.CHECKS["slave-placement-refusal"]()
 
 
+@pytest.mark.feature("ledger-load-shard-ratio-grade")
+def test_the_load_shard_check_detects_per_shard_rejection_and_an_ignored_slowdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts import ci_load_ratio
+
+    check = fresh_proof.CHECKS["load-shard-median-ratio"]
+    assert check()
+    monkeypatch.setattr(ci_load_ratio, "grade", lambda ratios, bound: ["red"] if max(ratios) > bound else [])
+    assert not check()
+    monkeypatch.setattr(ci_load_ratio, "grade", lambda ratios, bound: [])
+    assert not check()
+
+
 @pytest.mark.feature("hive-rollout-start-probe")
 def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_for_good(
     monkeypatch: pytest.MonkeyPatch,

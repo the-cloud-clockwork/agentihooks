@@ -18998,6 +18998,11 @@
   ],
   "retired": [
     {
+      "id": "engineer-grades-coverage-before-ready",
+      "reason": "The engineer skill no longer asks for a full Tests run on the head before ready: finished work goes to dev at once and the coverage ratchet and the tree type gate hold the release instead.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks"
+    },
+    {
       "id": "swarm-health-false-positives",
       "reason": "Swarm status no longer prints the false positives line of judged findings per kind; health findings show as counts per kind only and no finding gets a verdict of its own, covered by swarm-status-no-judged-line.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/item9-finding-counts"

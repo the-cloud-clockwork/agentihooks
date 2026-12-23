@@ -74,12 +74,10 @@ def test_same_code_within_the_recorded_tolerance_is_green_and_says_how_it_was_gr
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
-def test_a_head_beyond_the_cpu_per_request_ratio_is_red_whatever_its_latency() -> None:
-    problems, _ = shard.grade(logs(base=measure(30.0, 4.0), head=measure(52.0, 1.0)), HISTORY)
-    assert problems == [
-        "head server CPU per request is 1.733x base on this runner, beyond the 1.21x bound of the recorded same code"
-        " pairs"
-    ]
+def test_a_head_beyond_the_cpu_per_request_ratio_is_reported_for_the_median() -> None:
+    problems, notes = shard.grade(logs(base=measure(30.0, 4.0), head=measure(52.0, 1.0)), HISTORY)
+    assert problems == []
+    assert notes[0] == "server CPU per request: base 30.000, head 52.000, head over base 1.733x, bound 1.21x"
 
 
 @pytest.mark.feature("ledger-load-shard-ratio-grade")
@@ -266,8 +264,8 @@ def test_the_command_prints_its_grading_and_fails_only_on_problems(
     assert "::notice::side by side budget breaches are graded by the runs alone instead" in out
     assert out.rstrip().endswith("shard grade: green")
     (tmp_path / "head.log").write_text(log(measure(40.0, 3.0)))
-    assert shard.main(argv) == 1
-    assert "::error::head server CPU per request is 1.333x base" in capsys.readouterr().out
+    assert shard.main(argv) == 0
+    assert "head over base 1.333x, bound 1.21x" in capsys.readouterr().out
 
 
 def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.CompletedProcess[str]:

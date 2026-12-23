@@ -56,6 +56,22 @@ def test_refusal_is_cached_reported_once_and_blocks_repeated_requests(
 
 
 @pytest.mark.feature("fable-runtime-observations")
+def test_a_long_transcript_and_an_unset_model_marker_warn_about_nothing_and_a_broken_line_does(
+    refusal: tuple[dict[str, Any], dict[str, str], list[str]], caplog: pytest.LogCaptureFixture
+) -> None:
+    payload, env, _ = refusal
+    transcript = Path(payload["transcript_path"])
+    event = transcript.read_text()
+    transcript.write_text(json.dumps({"type": "user", "text": "x" * 300000}) + "\n" + event)
+    blocked = quota_usage.model_limit_block(payload, env)
+    assert blocked and "Fable" in blocked
+    assert caplog.records == []
+    transcript.write_text("{broken\n" + event)
+    assert quota_usage.model_limit_block(payload, env) == blocked
+    assert [record.getMessage().split(":")[1] for record in caplog.records] == [" malformed transcript line"]
+
+
+@pytest.mark.feature("fable-runtime-observations")
 def test_a_changed_model_or_elapsed_reset_allows_work(
     refusal: tuple[dict[str, Any], dict[str, str], list[str]],
     monkeypatch: pytest.MonkeyPatch,

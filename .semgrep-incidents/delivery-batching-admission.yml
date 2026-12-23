@@ -83,11 +83,4 @@ rules:
       - pattern: |
           def render(...):
               ...
-      - pattern-not: |
-          def render(...):
-              ...
-              return (
-                  "Delivery requirements: finished work goes to dev at once, no pull request, and never waits to reach a size. "
-                  f"Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({$CAP}) changed files; "
-                  "above the cap, send the master the count. Deliver the source root fix."
-              )
+      - pattern-not-regex: '(?s)finished work goes to dev at once, no pull request.*ships whole, never split.*AGENTIHOOKS_CODEREVIEW_FILELIMIT\s*\(\{[^}]+\}\).*send the master the count'

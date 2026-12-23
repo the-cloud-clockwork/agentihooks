@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 from collections.abc import Mapping
@@ -156,15 +157,17 @@ def _transcript_limit(path: Path) -> dict[str, Any] | None:
     try:
         with path.open("rb") as stream:
             stream.seek(0, 2)
-            stream.seek(max(0, stream.tell() - 262144))
-            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+            start = max(0, stream.tell() - 262144)
+            stream.seek(start)
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()[1 if start else 0 :]
     except OSError:
         return None
     latest = dict[str, Any]()
     for line in lines:
         try:
             event = json.loads(line)
-        except ValueError:
+        except ValueError as error:
+            logging.getLogger(__name__).warning("quota_usage: malformed transcript line: %s", error)
             continue
         if isinstance(event, dict):
             current = cast("dict[str, Any]", event)
@@ -227,8 +230,10 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
         models = cast("list[object]", reported) if isinstance(reported, list) else list[object]()
         if len(models) > 2 and "fable" not in str(models[2]).lower():
             return None
-    except (OSError, ValueError):
-        pass
+    except FileNotFoundError:
+        return reason
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("quota_usage: unreadable model marker: %s", error)
     return reason
 
 
