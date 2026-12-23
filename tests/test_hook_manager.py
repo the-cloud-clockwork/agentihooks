@@ -326,7 +326,7 @@ def test_every_session_start_carries_the_delivery_requirements_summary(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
-    assert "Delivery requirements: related work goes to dev, no pull request," in context
+    assert "Delivery requirements: finished work goes to dev at once, no pull request," in context
     assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files without padding, never split." in context
     assert "Fold siblings before claim with fenced ownership." in context
     assert "Small deliveries need checked isolation or outage evidence." in context
