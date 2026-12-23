@@ -4,6 +4,8 @@ import json
 import os
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -93,6 +95,12 @@ def now_ms():
 def task_counts(tasks):
     tasks = [t for t in tasks if not t.get("out_of_scope")]
     return {s: sum(1 for t in tasks if t.get("state") == s) for s in ("open", "claimed", "blocked", "pr", "done")}
+
+
+def at_once(*reads: Callable[[], Any]) -> list[Any]:
+    """Each read's answer in the order given, with every read running at the same time."""
+    with ThreadPoolExecutor(len(reads)) as pool:
+        return [answer.result() for answer in [pool.submit(copy_context().run, read) for read in reads]]
 
 
 def section_lines(name: str, read: Callable[[], list[str]]) -> list[str]:

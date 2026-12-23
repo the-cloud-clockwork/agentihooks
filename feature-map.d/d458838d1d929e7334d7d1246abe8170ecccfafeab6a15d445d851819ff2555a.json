@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-stored-pr-view",
   "behaviour": "The plain swarm status command starts its slow independent reads together, the whole ledger, the ledger events, the live agents and the hive admission rooms, instead of one after another, and prints each answer in the place it always had.",
-  "seam": "scripts.swarm.cli.cmd_status running its reads through scripts.swarm.cli._at_once",
+  "seam": "scripts.swarm.cli.cmd_status running its reads through scripts.swarm.status.at_once",
   "tests": [
     "tests/swarm/test_status_tick_reads.py::test_plain_status_runs_its_slow_reads_at_the_same_time_and_prints_each_answer"
   ]
