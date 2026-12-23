@@ -191,8 +191,9 @@ def test_the_lookup_asks_for_successful_dev_push_runs_of_the_tests_workflow(look
     assert "37847322607" in result.stdout
     assert args[:2] == [
         "api",
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=1",
+        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=20",
     ]
+    assert '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0].id // empty' in args
     assert "repos/the-cloud-clockwork/agentihooks/actions/runs/37847322607/artifacts?name=durations-merged" in args
     assert '[.artifacts[] | select(.expired | not) | .name] | join(" ")' in args
 

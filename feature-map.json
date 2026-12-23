@@ -14810,7 +14810,8 @@
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_stored_manifests_fetch_a_newest_commit_stored_nowhere_and_keep_it_by_repository_and_commit",
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_stored_manifests_fetch_only_the_newest_commits_of_the_chain",
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_head_that_needs_test_units_expands_on_the_manifest_stored_from_its_base_dev_push_run",
-        "tests/ci_lab/test_scheduler.py::test_a_head_whose_manifest_fetch_github_refuses_is_dropped_with_its_reason"
+        "tests/ci_lab/test_scheduler.py::test_a_head_whose_manifest_fetch_github_refuses_is_dropped_with_its_reason",
+        "tests/ci_lab/test_manifests.py::test_fetch_never_reads_a_fork_pull_request_run_from_a_branch_named_dev"
       ]
     },
     {

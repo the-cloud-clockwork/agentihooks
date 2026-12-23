@@ -129,7 +129,7 @@ def test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_
     get = Mock(
         side_effect=[
             requests.ReadTimeout("read timed out"),
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1, "event": "workflow_dispatch"}]})),
             Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
             Mock(status_code=200, content=archive.getvalue()),
         ]
@@ -170,7 +170,7 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
         written.writestr("packed.json", packed)
     get = Mock(
         side_effect=[
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1, "event": "workflow_dispatch"}]})),
             Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
             Mock(status_code=200, content=archive.getvalue()),
         ]
