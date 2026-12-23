@@ -38,9 +38,10 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
         words = payload.get("prompt")
         if typed and words and not scan(words, mode="strict"):
             checkpoints.begin(slug, session, words, payload.get("transcript_path") or "")
-        answer = transcript_answer(turn.transcript, turn.offset) if turn is not None and turn.transcript else ""
-        if turn is not None and answer and not scan(answer, mode="strict"):
-            checkpoints.add_answer(slug, turn.record, answer)
+        if turn is not None and turn.transcript:
+            answer = transcript_answer(turn.transcript, turn.offset)
+            if answer and not scan(answer, mode="strict"):
+                checkpoints.add_answer(slug, turn.record, answer)
 
 
 def quick_folder(words: str) -> str:
