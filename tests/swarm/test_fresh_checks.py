@@ -52,3 +52,17 @@ def test_the_quota_answer_check_fails_if_the_runner_does_not_store_its_answer() 
         assert not check()
     with patch.object(quota_refresh, "store_page", side_effect=RuntimeError("write failed")):
         assert not check()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_type_diagnostic() -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "basedpyright", "--outputjson", "scripts/swarm/fresh_proof.py", "scripts/swarm/fresh_checks.py"],
+        capture_output=True, text=True,
+    )
+    report = json.loads(result.stdout)
+    errors = [row for row in report["generalDiagnostics"] if row["severity"] == "error"]
+    assert not errors, json.dumps(errors)
