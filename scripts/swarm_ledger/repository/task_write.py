@@ -192,7 +192,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     assigning = ledger_enhancement.assigning(task, op["fields"])
     if assigning and ports.swarm().claim_hold.grading({**task, "state": "open"}):
         return None
-    if assigning:
+    if assigning or op["fields"].get("claimed_by"):
         parts = (*parts, *claim_context(connection, slug, rows, task))
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
