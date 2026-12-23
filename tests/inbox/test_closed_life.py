@@ -16,6 +16,7 @@ from scripts.inbox.store import (
     InboxStore,
     now_ms,
 )
+from scripts.swarm.sooner import Sooner
 
 pytestmark = pytest.mark.unit
 
@@ -266,3 +267,82 @@ def test_the_one_time_command_takes_the_life_off_again(store: InboxStore) -> Non
     assert store.redis.zcard(store.key(ENDING)) == 0
     assert store.get(old).text == "kept as it was"
     assert closed_life.run(store.redis, False, now_ms())[closed_life.OLD] == 1
+
+
+def _given(first: int, last: int) -> Sooner:
+    return Sooner(first, last, 600)
+
+
+def _all(redis: Any) -> dict[str, tuple[Any, int]]:
+    return {key: (redis.dump(key), redis.pexpiretime(key)) for key in redis.keys("*")}
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_messages_given_seven_days_then_end_in_ten_minutes_and_no_other(redis: Any) -> None:
+    central, member = InboxStore(redis, world=""), InboxStore(redis, world="m1")
+    old, renewed, late = close(central), close(central, item_id="notice"), close(central)
+    central.about(old, "tasks/t-1")
+    for item_id in (old, renewed):
+        _old(central, item_id)
+    redis.hset(member.key("item", "relayed"), mapping=redis.hgetall(central.key("item", old)))
+    first = now_ms()
+    closed_life.run(redis, True, first)
+    last = now_ms() + 1
+    fresh, waiting = close(central), central.send("alice", "bob", "still open")
+    for kind in ITEM_KEYS:
+        redis.pexpireat(central.key(kind, renewed), last + 60_000 + CLOSED_LIFE_S * 1000)
+    _old(central, late)
+    given, before = _given(first, last), _all(redis)
+    counted = closed_life.run(redis, False, now_ms(), sooner=given)
+    assert counted[closed_life.MARKED] == 2 and closed_life.SOONER not in counted
+    assert _all(redis) == before
+    begun = now_ms()
+    done = closed_life.run(redis, True, now_ms(), sooner=given)
+    assert (done[closed_life.SOONER], done[closed_life.CHANGED]) == (2, 0)
+    ending = [*(central.key(kind, old) for kind in ITEM_KEYS), member.key("item", "relayed")]
+    assert all(begun + 600_000 <= redis.pexpiretime(key) <= now_ms() + 600_000 for key in ending)
+    indexes = {central.key(ENDING), member.key(ENDING)}
+    after = _all(redis)
+    assert {key for key in before if after[key] != before[key]} == {*ending, *indexes}
+    assert closed_life.run(redis, True, now_ms(), sooner=given)[closed_life.SOONER] == 0
+    assert _all(redis) == after
+    ended(central, old)
+    central.redeliver(begun + 600_000, WINDOW)
+    redis.delete(central.key(ENDING, "after"))
+    assert old in redis.zrange(central.key("address", "bob"), 0, -1)
+    central.redeliver(now_ms() + 600_000 + closed_life.SWEEP_AFTER_MS, WINDOW)
+    assert {*redis.zrange(central.key("address", "bob"), 0, -1)} == {renewed, late, fresh, waiting.id}
+    closed_life.run(redis, True, now_ms(), undo=True)
+    assert not redis.exists(*(central.key(kind, old) for kind in ITEM_KEYS))
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_an_open_or_recently_closed_message_never_ends_sooner(store: InboxStore) -> None:
+    recent, waiting = close(store), store.send("alice", "bob", "still open").id
+    ends = now_ms() + CLOSED_LIFE_S * 1000
+    for item_id in (recent, waiting):
+        store.redis.pexpireat(store.key("item", item_id), ends)
+    before = _all(store.redis)
+    counted = closed_life.run(store.redis, True, now_ms(), sooner=_given(0, now_ms() + 1000))
+    assert (counted[closed_life.MARKED], counted[closed_life.SOONER]) == (0, 0)
+    assert _all(store.redis) == before
+
+
+@pytest.mark.feature("inbox-closed-life")
+@pytest.mark.parametrize(
+    ("argv", "words"),
+    [
+        (["--end-in", "600"], "go together"),
+        (["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z"], "go together"),
+        (["--given", "2026-12-22T14:30Z", "2026-12-22T14:28Z", "--end-in", "600"], "earlier time first"),
+        (["--given", "2026-12-22T14:28", "2026-12-22T14:30Z", "--end-in", "600"], "names no time zone"),
+        (["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "59"], "60 seconds or more"),
+        (["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "604800"], "less than 7 days"),
+        (["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "600", "--undo"], "--undo does not go"),
+    ],
+)
+def test_the_sooner_end_refuses_half_or_wrong_options(argv: list[str], words: str, capsys: Any) -> None:
+    with pytest.raises(SystemExit) as refused:
+        closed_life.main([*argv, "--apply"])
+    assert refused.value.code == 2
+    assert words in capsys.readouterr().err

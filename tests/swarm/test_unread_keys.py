@@ -1,3 +1,4 @@
+import datetime
 from typing import Any
 
 import pytest
@@ -165,3 +166,29 @@ def test_a_lost_connection_asks_for_another_run(
 @pytest.mark.feature("unread-redis-keys")
 def test_the_command_is_delegated() -> None:
     assert cli_delegates.delegated_cli(["unread-keys"]) is unread_keys.main
+
+
+@pytest.mark.feature("unread-redis-keys")
+def test_the_keys_given_seven_days_then_end_in_ten_minutes_and_no_other(
+    client: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ends = int(datetime.datetime(2026, 12, 29, 14, 28, tzinfo=datetime.UTC).timestamp() * 1000)
+    marked = [key for keys in UNREAD.values() for key in keys if not key.endswith(":reclaims")]
+    for key in [*marked, READ[0]]:
+        client.pexpireat(key, ends)
+    client.pexpireat(marked[0], ends - 1)
+    client.pexpireat(marked[1], ends + 120_000)
+    before = {key: (client.dump(key), client.pexpiretime(key)) for key in client.keys("*")}
+    sooner = ["--given", "2026-12-22T14:28Z", "2026-12-22T14:30Z", "--end-in", "600"]
+    assert unread_keys.main(sooner) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "unread-keys: 17 keys to end in 600 s; nothing was written, add --apply"
+    )
+    assert {key: (client.dump(key), client.pexpiretime(key)) for key in client.keys("*")} == before
+    assert unread_keys.main([*sooner, "--apply"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "unread-keys: 17 keys made to end in 600 s"
+    assert all(540 < client.ttl(key) <= 600 for key in marked[2:])
+    kept = before.keys() - set(marked[2:])
+    assert {key: (client.dump(key), client.pexpiretime(key)) for key in kept} == {key: before[key] for key in kept}
+    assert unread_keys.main([*sooner, "--apply"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "unread-keys: 0 keys made to end in 600 s"
