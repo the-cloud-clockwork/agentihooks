@@ -6281,3 +6281,12 @@ static gates pass, since its twin carries that commit's tree.
 
 Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row
 with green and red GitHub check links, which remain usable outside the cluster.
+
+Both plants were graded on the deployed lab on 23 December 2026 by
+[Proofs run 51458060817](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51458060817), cut from dev
+commit `ec35d38bfe965d13ef29e878bddf12d3b9663abd`:
+
+| Plant | Gate | Named reason | Green twin | Red plant |
+|---|---|---|---|---|
+| `lint` | lint | `I001`: import block is unsorted | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159014844653) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159029642944) |
+| `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159017014844) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159031464513) |
