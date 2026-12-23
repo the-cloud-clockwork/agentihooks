@@ -81,13 +81,20 @@ class WaitEnds:
         the run going and the event is fresh so the hub redelivers it."""
         held = _on_suite(store, event)
         if not held:
+            self._report(event, 0, 0)
             return
         for _, wait in held:
             run_wait.forget(*run_wait.targets(wait["on"]))
         _end_each(store, event.swarm, held, self._pull_reads(store, event.swarm, held), self.clock())
         left = _on_suite(store, event)
+        self._report(event, len(held), len(held) - len(left))
         if left and self.clock() - event.time < SUITE_RETRY_MS:
             raise RunPending(left[0][1]["on"]["target"])
+
+    def _report(self, event: Envelope, held: int, ended: int) -> None:
+        """Leave one hub log line on the completed suite ``event``: the waits it matched, those it ended and its age."""
+        age = (self.clock() - event.time) / 1000
+        print(f"hub: finished suite {event.key}: {held} waits held, {ended} ended, {age:.1f} s old", file=sys.stderr)
 
     def _pull_reads(self, store: Any, slug: str, held: list[tuple[AgentRecord, dict[str, Any]]]) -> waits.Reads:
         """What ending the ``held`` waits reads, with the ledger row of each holder's task."""

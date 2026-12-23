@@ -5529,10 +5529,11 @@ agentihooks swarm <id> wait --on checks https://github.com/<owner>/<repo>/action
 ```
 
 - **What it waits on.** The stored wait holds one run as `target` and the others as `next`. When the target finishes, its outcome is kept under `finished` and the wait moves to the next run in the same pass. It ends once every run has finished, green or red, with one inbox item naming each outcome. A run named twice counts once. Any second target that is not a checks wait on an Actions run is refused with `one wait covers several targets only when each is a checks wait on an Actions run`.
-- **What ends it.** GitHub's own completed check suite event of the run. The [webhook receiver](../reference/ci-lab.md#lab-head-intake) publishes each completed GitHub Actions suite to every swarm the hub has seen a task event of, whether or not it names a pull request, and the hub's `wait-ends-checks` reactor ends the wait whose stored suite id it names. The hub drops the cached running read of the run first. While GitHub still reports the run going, the event is asked for again until it is two minutes old.
-- **What still needs the timed pass.** The pass stores the run's suite id on the wait the first time it reads the run, so a wait younger than one pass has no id to match. The pass also ends every wait whose event never came.
+- **What ends it.** GitHub's own completed check suite event of the run. The [webhook receiver](../reference/ci-lab.md#lab-head-intake) publishes each completed GitHub Actions suite to every swarm the hub has seen a task event of, whether or not it names a pull request, and the hub's `wait-ends-checks` reactor ends the wait whose stored suite id it names. The hub drops the cached running read of the run first. While GitHub still reports the run going, the event is asked for again until it is two minutes old. Each completed suite leaves one hub log line, `hub: finished suite <id>: <n> waits held, <n> ended, <s> s old`.
+- **What the wait is matched by.** The run's suite id, which `swarm wait` reads once from GitHub and stores as it declares the wait. When GitHub cannot be read then, and for each later run of a wait over several, the timed pass stores the id the first time it reads the run.
+- **What still needs the timed pass.** The pass ends every wait whose event never came.
 
-`tests/hub/test_wait_ends.py` and `tests/swarm/test_run_wait.py` pin this under the feature map entries `run-wait-ends-on-suite-event` and `run-wait-several-runs`.
+`tests/hub/test_wait_ends.py` and `tests/swarm/test_run_wait.py` pin this under the feature map entries `run-wait-ends-on-suite-event`, `run-wait-suite-from-declaration` and `run-wait-several-runs`.
 
 #### Troubleshooting a checks wait
 
