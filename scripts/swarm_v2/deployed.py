@@ -78,7 +78,10 @@ class WorkerSettingsRefused(SwarmError):
 
 SCALED_LANES = (("eng", ("engineer",)), ("ci", ("cicd",)), ("plan", ("planner",)))
 NO_HIVE_TAKES_SCALED_LANES = "hive admission room: no live hive takes eng, ci or plan"
-HIVE_READ_ERRORS = (SwarmError, ValueError, KeyError, TypeError, AttributeError, *store_errors())
+
+
+def _hive_read_errors() -> tuple[type[BaseException], ...]:
+    return (SwarmError, ValueError, KeyError, TypeError, AttributeError, *store_errors())
 
 
 def _hive_pool_room(store: RedisStore) -> Room:
@@ -100,13 +103,13 @@ class HivePoolRoom:
     def __call__(self) -> Room:
         try:
             placed = self.store.config(self.slug).hive_placement
-        except HIVE_READ_ERRORS:
+        except _hive_read_errors():
             return self.pool()
         if not placed:
             return self.pool()
         try:
             return _hive_pool_room(self.store)
-        except HIVE_READ_ERRORS:
+        except _hive_read_errors():
             return self.pool()
 
 

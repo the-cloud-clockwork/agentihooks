@@ -270,6 +270,14 @@ def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, bool]:
     return {name: stored.get(name) is True or passed for name, passed in fresh.items()}
 
 
+def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:
+    with redis.pipeline(transaction=False) as pipe:
+        for execution, ended_at in ends.items():
+            if ended_at is not None and (left := ended_at + ENDED_MS - at) > 0:
+                pipe.set(ended_key(hive, execution), rows[execution], px=left, nx=True)
+        pipe.execute()
+
+
 def clear_ended(redis: "Redis", hive: str, at: int) -> None:
     """Move out the ended rows an older release left, writing the hash anew since a split NATS hash never rejoins."""
     from redis.exceptions import WatchError
@@ -279,11 +287,7 @@ def clear_ended(redis: "Redis", hive: str, at: int) -> None:
             pipe.watch(key(hive))
             rows: dict[str, str] = pipe.hgetall(key(hive))
             ends = {execution: json.loads(raw).get("ended_at") for execution, raw in rows.items()}
-            with redis.pipeline(transaction=False) as kept:
-                for execution, ended_at in ends.items():
-                    if ended_at is not None and (left := ended_at + ENDED_MS - at) > 0:
-                        kept.set(ended_key(hive, execution), rows[execution], px=left, nx=True)
-                kept.execute()
+            keep_ended(redis, hive, rows, ends, at)
             pipe.multi()
             pipe.delete(key(hive))
             if still_open := {execution: raw for execution, raw in rows.items() if ends[execution] is None}:

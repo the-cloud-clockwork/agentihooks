@@ -91,7 +91,7 @@ def main() -> int:
             changes = named_files(root, args.paths)
         except ValueError as refused:
             parser.error(str(refused))
-        print(f"Named Python files: {len(changes)}", flush=True)
+        print(f"Named Python files: {len(changes)}")
     first = branch_tests(root, bases[0] if isinstance(bases, list) else bases, args.head) if changes else ()
     print(f"Tests new or changed on the branch, run first: {len(first)}")
     stats = None

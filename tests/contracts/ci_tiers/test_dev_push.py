@@ -77,7 +77,8 @@ def test_only_a_green_short_set_publishes_the_dev_images() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
     for name, recipe in IMAGES.items():
         assert "short-set" in _needs(jobs[name]), name
-        assert jobs[name]["if"] == "needs.short-set.outputs.publish == 'true'", name
+        green = " && ".join(f"needs.{need}.result == 'success'" for need in sorted(_needs(jobs[name]), reverse=True))
+        assert jobs[name]["if"] == f"${{{{ !cancelled() && {green} && needs.short-set.outputs.publish == 'true' }}}}"
         assert jobs[name]["concurrency"] == {
             "group": f"dev-image-{name.removesuffix('-image')}",
             "queue": "single",
@@ -91,11 +92,22 @@ def test_only_a_green_short_set_publishes_the_dev_images() -> None:
         assert "push" not in _events(_workflow(name)), name
 
 
+@pytest.mark.feature("dev-images-follow-the-short-set")
+def test_a_push_that_selects_no_test_still_publishes_and_starts_the_gate() -> None:
+    jobs = _workflow("dev-push.yml")["jobs"]
+    after = {"tests"}
+    while found := {name for name, job in jobs.items() if name not in after and _needs(job) & after}:
+        after |= found
+    assert after - {"tests"} == {"short-set", "gate", "hive-worker-contracts", *IMAGES}
+    for name in after - {"tests"}:
+        assert jobs[name]["if"].startswith(("always()", "${{ !cancelled() && ")), name
+
+
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 def test_the_short_run_starts_the_gate_with_the_app_token() -> None:
     gate = _workflow("dev-push.yml")["jobs"]["gate"]
     assert _needs(gate) == {"short-set"}
-    assert "if" not in gate
+    assert gate["if"] == "${{ !cancelled() && needs.short-set.result == 'success' }}"
     [mint] = [step for step in gate["steps"] if "create-github-app-token" in step.get("uses", "")]
     assert mint["with"]["permission-actions"] == "write"
     start = gate["steps"][-1]

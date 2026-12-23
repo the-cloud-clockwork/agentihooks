@@ -989,6 +989,73 @@ def test_the_claim_key_positions_the_doctor_fix_chain_before_watched_work(store)
     assert key(known["g"])[1] < key(known["b"])[1]
 
 
+def _claim_order_fixture() -> dict[str, Any]:
+    tasks = [
+        task("a", phase="", state="done"),
+        task("urgent1", phase="", rank="urgent", depends_on=["a"]),
+        task("ranked1", phase="", rank="high", depends_on=["a"]),
+        task("focus1", phase="p1", depends_on=["a"]),
+        task("followup1", phase="", follow_up=True, depends_on=["a"]),
+        task("frozen1", phase="", depends_on=["a"]),
+        task("plain1", phase="", depends_on=["a"]),
+        task("plain2", phase="", depends_on=["a"]),
+    ]
+    found = doc(
+        tasks,
+        phases=[{"id": "p1", "depends_on": []}],
+        freezes=[{"verb": "focus", "target": "phases/p1"}, {"verb": "freeze", "target": "tasks/frozen1"}],
+        _meta={"stamps": {"tasks/ranked1/rank": {"by": "operator"}}},
+    )
+    return found
+
+
+@pytest.mark.feature("quota-step-claim-order-once-per-document")
+def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(store, monkeypatch):
+    found = _claim_order_fixture()
+    config = store.update(SLUG, autonomy="delegate")
+    fix = dispatcher.freeze.fix_phase(config)
+    known = {t["id"]: t for t in found["tasks"]}
+    ids = [task_id for task_id in known if task_id != "a"]
+
+    back_ref = dispatcher.claim_order.deferred(found)
+    fixed_ref = dispatcher._banded(found)
+    guard_ref = dispatcher.guarded(found, fix)
+    lined_ref = dispatcher.queue(found, fix)
+    position_ref = {task_id: index for index, task_id in enumerate(lined_ref)}
+    expected = sorted(
+        ids,
+        key=lambda task_id: (
+            dispatcher._band(known[task_id], fixed_ref, guard_ref, back_ref),
+            position_ref.get(task_id, len(lined_ref)),
+        ),
+    )
+
+    counts = {"banded": 0, "guarded": 0, "deferred": 0}
+    real_banded, real_guarded, real_deferred = dispatcher._banded, dispatcher.guarded, dispatcher.claim_order.deferred
+
+    def counted_banded(*args, **kwargs):
+        counts["banded"] += 1
+        return real_banded(*args, **kwargs)
+
+    def counted_guarded(*args, **kwargs):
+        counts["guarded"] += 1
+        return real_guarded(*args, **kwargs)
+
+    def counted_deferred(*args, **kwargs):
+        counts["deferred"] += 1
+        return real_deferred(*args, **kwargs)
+
+    monkeypatch.setattr(dispatcher, "_banded", counted_banded)
+    monkeypatch.setattr(dispatcher, "guarded", counted_guarded)
+    monkeypatch.setattr(dispatcher.claim_order, "deferred", counted_deferred)
+
+    key = dispatcher.claim_key(config, found)
+    order = sorted(ids, key=lambda task_id: key(known[task_id]))
+
+    assert order == expected
+    assert counts == {"banded": 1, "guarded": 1, "deferred": 1}
+
+
 def test_a_master_urgent_fix_phase_leaf_outside_the_focus_gets_no_rank_write_and_no_head_comment(store, home, shipped):
     from scripts.doctor import loop, priming
 

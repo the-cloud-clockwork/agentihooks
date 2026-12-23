@@ -117,7 +117,12 @@ def graded(status: str) -> dict[str, object]:
     ],
 )
 def test_a_named_run_fails_only_when_it_is_incomplete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: dict[str, object], named: bool, code: int
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    report: dict[str, object],
+    named: bool,
+    code: int,
 ) -> None:
     targets: list[dict[str, set[int]]] = []
 
@@ -135,6 +140,18 @@ def test_a_named_run_fails_only_when_it_is_incomplete(
     monkeypatch.setattr("scripts.ci_mutation.__main__.run_gate", gate)
     assert main() == code
     assert targets == [{"hooks.a": {1}, "hooks.b": {1}} if named else {"hooks/changed.py": {7}}]
+    assert ("Named Python files: 2" if named else "Changed Python files: 1") in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.feature("mutation-run-over-named-paths")
+def test_the_help_says_what_a_named_path_does(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["gate", "--help"])
+    with pytest.raises(SystemExit):
+        main()
+    text = " ".join(capsys.readouterr().out.split())
+    assert "[PATHS ...] mutate every line of these files, directories or modules --output" in text
 
 
 @pytest.mark.feature("mutation-run-over-named-paths")

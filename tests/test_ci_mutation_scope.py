@@ -17,6 +17,9 @@ def named_tree(tmp_path: Path) -> Path:
         "hooks/context/sample.py": "a = 1\nb = 2\n",
         "hooks/context/other.py": "c = 3\n",
         "hooks/contextual.py": "d = 4\n",
+        "hooks/BOX/one.py": "f = 6\n",
+        "scripts/tool.py": "g = 7\n",
+        ".github/coverage/plugin.py": "h = 8\n",
         "hooks/notes.md": "text\n",
         "tests/test_sample.py": "pass\n",
         "outside.py": "e = 5\n",
@@ -38,6 +41,9 @@ def named_tree(tmp_path: Path) -> Path:
         (["hooks/context/"], {"hooks/context/sample.py": {1, 2}, "hooks/context/other.py": {1}}),
         (["hooks.context"], {"hooks/context/sample.py": {1, 2}, "hooks/context/other.py": {1}}),
         (["hooks/contextual.py", "hooks.contextual"], {"hooks/contextual.py": {1}}),
+        (["hooks/BOX"], {"hooks/BOX/one.py": {1}}),
+        (["scripts/tool.py"], {"scripts/tool.py": {1}}),
+        ([".github/coverage/plugin.py"], {".github/coverage/plugin.py": {1}}),
     ],
 )
 def test_a_named_file_directory_or_module_selects_every_line(
