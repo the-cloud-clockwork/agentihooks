@@ -158,7 +158,19 @@ def reuse_jobs(policy: object = None) -> list[dict]:
                 [install] = [step for step in job["steps"] if step.get("name") == "Install metadata dependencies"]
                 install["env"] = {"PYTHONNOUSERSITE": "1"}
             jobs.append(job)
-            jobs.append({**job, "if": "github.event_name != 'merge_group' && github.event_name != 'pull_request'"})
+            restricted = {**job, "if": "github.event_name != 'merge_group' && github.event_name != 'pull_request'"}
+            jobs.append(restricted)
+            jobs.append(
+                {
+                    **restricted,
+                    "steps": [
+                        step
+                        for step in job["steps"]
+                        if step.get("name")
+                        not in {"Mint the tcc main ci App token", "Fetch the evidence of recent passed runs"}
+                    ],
+                }
+            )
     return [*jobs, *(_pinned_tool_form(job) for job in jobs)]
 
 

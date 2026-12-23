@@ -269,6 +269,18 @@ def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_th
     if "hit" in keyed.get("outputs", {}):
         assert keyed["outputs"]["hit"] == "${{ steps.key.outputs.hit }}"
         assert keyed["outputs"]["key"] == "${{ steps.key.outputs.key }}"
+        if job == "hierarchy-cpu":
+            scenario = jobs["grade"]
+            assert set(scenario["needs"]) == {name, "load", "hierarchy"}
+            assert scenario["if"] == "${{ !cancelled() }}"
+            [save] = [step for step in scenario["steps"] if step.get("uses") == _SAVE]
+            assert scenario["steps"][-1] is save
+            assert "success()" in save["if"]
+            assert f"needs.{name}.outputs.hit != 'true'" in save["if"]
+            assert f"needs.{name}.outputs.key != ''" in save["if"]
+            assert "github.ref == 'refs/heads/dev'" in save["if"]
+            assert save["with"] == {"key": f"${{{{ needs.{name}.outputs.key }}}}"}
+            return
         [scenario] = [
             definition
             for definition in jobs.values()
