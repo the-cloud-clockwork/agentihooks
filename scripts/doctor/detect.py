@@ -105,7 +105,7 @@ def _master_prompts(store, slug, now_ms):
     return master_prompts.findings(masters, since, now_ms)
 
 
-def _starts(store, slug, now_ms):
+def _starts(store: Any, slug: str, now_ms: int) -> list[Finding]:
     agents = [asdict(a) for a in store.agents(slug)]
     beats = {
         a["name"]: beat["at"] for a in agents if a["hive"] and (beat := idle.heartbeat(store.redis, slug, a["name"]))
