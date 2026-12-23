@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -226,7 +227,7 @@ def _pushes_in(repo_dir: str, since: datetime, until: datetime, run: Runner) -> 
     ]
 
 
-def _adds_note(repo_dir: str, push: dict[str, Any], run: Runner) -> bool:
+def _adds_note(repo_dir: str, run: Runner, push: dict[str, Any]) -> bool:
     path = f"repos/{{owner}}/{{repo}}/compare/{push['before']}...{push['after']}"
     return int(READS._gh(["api", path, "--jq", NEW_NOTES], repo_dir, run)) > 0
 
@@ -242,7 +243,7 @@ def count_landings(repo_dir: str, weeks: list[datetime], run: Runner) -> dict[st
         if (name := _name(week_start(datetime.fromisoformat(push["timestamp"])))) in wanted
     ]
     with ThreadPoolExecutor(READERS) as readers:
-        noted = list(readers.map(lambda found: _adds_note(repo_dir, found[1], run), pushes))
+        noted = list(readers.map(partial(_adds_note, repo_dir, run), [push for _, push in pushes]))
     counts = Counter(name for (name, _), adds in zip(pushes, noted, strict=True) if adds)
     return {name: counts[name] for name in sorted(wanted)}
 
