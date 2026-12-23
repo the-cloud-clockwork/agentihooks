@@ -1,0 +1,11 @@
+{
+  "id": "hub-ledger-copies-before-claims",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "Every hub pod reads each events swarm's claim gate and running task rows before its slots responder subscribes, and again every 30 seconds, so a claim finds the pod's own ledger copies loaded whichever pod answers it. A read the ledger refuses leaves one line, and the hub goes on to the next swarm and serves.",
+  "seam": "Admission.copy called by scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_interval",
+    "tests/hub/test_runner.py::test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves"
+  ]
+}

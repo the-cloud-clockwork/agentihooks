@@ -1290,3 +1290,88 @@ def test_one_hub_process_hands_one_ledger_copy_to_admission_readiness_and_preemp
     assert admitter is not None
     assert getattr(holders["readiness"], "_source") is admitter.source
     assert getattr(holders["preemption"], "_source") is admitter.source
+
+
+class ReadLedger:
+    """A ledger that records each claim gate and task rows read and refuses the swarm named refused."""
+
+    def __init__(self, refused: str = "") -> None:
+        self.refused = refused
+        self.reads: list[tuple[str, str]] = []
+
+    def focus_verdicts(self, slug: str, target: str) -> None:
+        self.reads.append(("gate", slug))
+        if slug == self.refused:
+            raise SystemExit("the ledger refused the credential")
+
+    def tasks_where(self, slug: str, **filters: Any) -> list[dict[str, Any]]:
+        self.reads.append(("rows", slug))
+        return []
+
+
+class HeldInterval:
+    """An interval that never fires on its own; a test calls its callback."""
+
+    built: list["HeldInterval"] = []
+
+    def __init__(self, callback: Callable[[], None], *, every: float) -> None:
+        self.callback, self.every = callback, every
+        self.events: list[str] = []
+        HeldInterval.built.append(self)
+
+    def start(self) -> None:
+        self.events.append("start")
+
+    def close(self) -> None:
+        self.events.append("close")
+
+
+def _copied_hub(monkeypatch: pytest.MonkeyPatch, redis: Any, ledger: ReadLedger) -> list[tuple[str, str]]:
+    """Run a hub over two events swarms until its first pass ends; the reads its slots responder found done when it
+    subscribed."""
+    from scripts.hub import admission
+    from scripts.swarm import readiness
+    from scripts.swarm.store import RedisStore, SwarmConfig
+
+    store = RedisStore(redis)
+    for slug in ("one", "two"):
+        store.create(SwarmConfig(slug, "/repo", 2, 2))
+    before: list[tuple[str, str]] = []
+    HeldInterval.built = []
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(readiness, "connect", lambda: store)
+    monkeypatch.setattr(admission, "connect", lambda: store)
+    monkeypatch.setattr(readiness, "LedgerClient", lambda service: ledger)
+    monkeypatch.setattr(admission, "LedgerClient", lambda service: ledger)
+    monkeypatch.setattr(runner, "Interval", HeldInterval)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: before.extend(ledger.reads))
+    monkeypatch.setattr(runner.exits, "serve", lambda bus: None)
+    monkeypatch.setattr(runner.HubRunner, "run_once", stop_after(iter([{"page": ["handled"]}])))
+    with pytest.raises(Stop):
+        runner.main(["run"])
+    return before
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_interval(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    ledger = ReadLedger()
+    both = [("gate", "one"), ("rows", "one"), ("gate", "two"), ("rows", "two")]
+    assert _copied_hub(monkeypatch, hive, ledger) == both
+    [keeper] = [each for each in HeldInterval.built if each.every == 30.0]
+    assert keeper.events == ["start", "close"]
+    ledger.reads.clear()
+    keeper.callback()
+    assert ledger.reads == both
+
+
+@pytest.mark.feature("hub-ledger-copies-before-claims")
+def test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = ReadLedger(refused="one")
+    assert _copied_hub(monkeypatch, hive, ledger) == [("gate", "one"), ("gate", "two"), ("rows", "two")]
+    assert "hub: ledger copy swarm=one not read: SystemExit: the ledger refused" in capsys.readouterr().err
