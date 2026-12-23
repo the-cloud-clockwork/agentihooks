@@ -187,17 +187,12 @@ def _ledger_life_leftovers() -> bool:
     from unittest.mock import patch
 
     from hooks.context import keep_going
-    from scripts.swarm_ledger.repository import sqlite
+    from scripts.swarm_ledger import storage
 
-    stores: Any = sqlite
     hook: Any = keep_going
-    summary = {key: None for key in stores.SUMMARY_KEYS if key not in ("created_at", "arrived_at")}
     boundary = json.dumps({"type": "system", "subtype": hook.BOUNDARY})
     with TemporaryDirectory() as folder:
-        ledgers = stores.SQLiteLedgerRepository(Path(folder) / stores.DATABASE)
-        with ledgers.connect() as connection, connection:
-            connection.execute(stores.INSERT, ("old", 1, 1, "", json.dumps(summary), 1))
-        rows = ledgers.list_summaries()
+        rows = storage.ledger_life_probe(Path(folder))
         transcript = Path(folder) / "session.jsonl"
         transcript.write_text(f"unreadable {hook.BOUNDARY}\n{boundary}\n")
         with patch.object(hook.common, "log") as logged:

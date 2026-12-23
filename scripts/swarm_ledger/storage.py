@@ -59,6 +59,12 @@ def read_slugs(directory) -> list:
     return sqlite.read_slugs(store(directory))
 
 
+def ledger_life_probe(folder: Path) -> list[dict]:
+    """A fresh database under ``folder`` holding one old summary row with no ``created_at``, as fresh_proof's
+    ledger-life-leftovers check reads it."""
+    return sqlite.old_row_without_created_at(folder)
+
+
 def build(path: Path | None = None, domain: object | None = None) -> LedgerRepository:
     address = shared()
     if path is None and address:
