@@ -1,0 +1,10 @@
+{
+  "id": "worker-live-master-reservation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-master-account-line",
+  "behaviour": "Only accounts occupied by live master seats close to workers at seventy percent weekly quota left. The reservation follows account moves across swarms and harnesses, includes undeclared live accounts, excludes finished and API masters, and keeps all declared logins held when the live census or an occupied account identity cannot be read. An empty successful census holds no account.",
+  "seam": "reservation.slot_gate and master_account live master selection",
+  "tests": [
+    "tests/routing/test_live_master_reservation.py"
+  ]
+}
