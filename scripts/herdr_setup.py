@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -32,8 +33,6 @@ def choice(environ: dict[str, str] | None = None) -> bool | None:
     if environ is None:
         herdr = _install_module()._load_state().get("herdr")
     else:
-        import json
-
         home = Path(environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
         try:
             herdr = json.loads((home / "state.json").read_text()).get("herdr")
@@ -162,7 +161,7 @@ def _merge(table: TOMLDocument | Table, wanted: dict[str, Any], prefix: str, cha
             _merge(_table(table, key), cast(dict[str, Any], value), f"{prefix}{key}.", changed)
         elif key not in table or table[key] != value:
             table[key] = value
-            changed.append(f"{prefix}{key} = {str(value).lower()}")
+            changed.append(f"{prefix}{key} = {json.dumps(value)}")
 
 
 def apply_config(path: Path) -> list[str]:

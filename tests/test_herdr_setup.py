@@ -315,9 +315,9 @@ def test_configure_adds_a_ui_section_that_turns_copy_on_select_off(
     printed = capsys.readouterr().out.splitlines()[-1]
     path = tmp_path / "xdg" / "herdr" / "config.toml"
     assert printed == (
-        "[herdr] config: theme.auto_switch = false, ui.copy_on_select = false, ui.status_indicators = symbols, "
-        "ui.sound.enabled = false, keys.goto = ['ctrl+alt+s'], update.version_check = false, "
-        f"update.manifest_check = false in {path}"
+        "[herdr] config: theme.auto_switch = false, ui.copy_on_select = false, "
+        'ui.status_indicators = "symbols", ui.sound.enabled = false, keys.goto = ["ctrl+alt+s"], '
+        f"update.version_check = false, update.manifest_check = false in {path}"
     )
 
 
