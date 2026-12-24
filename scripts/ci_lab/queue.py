@@ -520,7 +520,7 @@ class Queue:
 
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt. It never waits for
-        the queue's turn: it changes only the finished job's own record, which no worker writes any more."""
+        the queue's turn: it changes only the job's own record, and runs again when another write changed that first."""
         return bool(self._tally(keys=[_job(job.id)], args=[job.attempts]))
 
     def extend(self, job: str, token: str, expires_ms: int, heartbeat_ms: int = 0) -> bool:

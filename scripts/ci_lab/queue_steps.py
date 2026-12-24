@@ -53,8 +53,8 @@ def on_records(client: Any) -> bool:
 @contextmanager
 def in_turn(client: Any, turn: Lock) -> Generator[None, None, None]:
     """One write of the queue at a time while its keys are records, where two at once refuse each other. The scheduler
-    is the queue's only writer. Redis takes them in turn by itself. The count of a finished job shares its record with no
-    other write and stays out of the turn."""
+    is the queue's only writer. Redis takes them in turn by itself. The count of a finished job stays out of the
+    turn: it changes one record, which no worker writes once the job finished."""
     if not on_records(client):
         yield
         return
