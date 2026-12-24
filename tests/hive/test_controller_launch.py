@@ -733,6 +733,48 @@ def test_expired_unacknowledged_order_is_retired_and_its_seat_relaunched(setup):
     assert (launched.name, launched.seat) == (other.name, request.task["seat"])
 
 
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("ending", ["expired", "abandoned", "stale"])
+def test_an_ended_start_frees_its_row_while_no_hive_takes_the_next(setup: SimpleNamespace, ending: str) -> None:
+    from scripts.swarm_v2.runtime.base import Status
+
+    request = request_for(setup)
+    start = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
+    if ending == "abandoned":
+        setup.store.redis.hdel(setup.store.key("fixture", "agents"), request.name)
+    elif ending == "stale":
+        start = replace(start, epoch=start.epoch - 1)
+    setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(start.__dict__))
+    write_hive(setup, draining="yes")
+    assert setup.launcher.spawn(request_for(setup)).status is not Status.OK
+    assert setup.store.execution_registry.get("fixture", start.execution_id).state == "ended"
+    assert setup.launcher.start_for("task") is None
+
+
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("placed", [True, False])
+def test_a_launch_left_on_a_seat_is_ended_from_its_deadline_only(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, placed: bool
+) -> None:
+    from scripts.hive import launch
+
+    request = request_for(setup)
+    start = order_for(setup, request, setup.launcher.select(setup.config, "eng", request.task))
+    left = setup.store.execution_registry.get("fixture", start.execution_id)
+    deadline = left.started_at + launch.TTL_MS
+    if placed:
+        deadline += 60000
+        row = json.dumps({**start.__dict__, "expires_at": deadline})
+        setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", row)
+    monkeypatch.setattr(launch.lease, "now_ms", lambda store: deadline - 1)
+    setup.launcher.end_leftover(request.task["seat"])
+    assert setup.store.execution_registry.get("fixture", start.execution_id).state == "launching"
+    monkeypatch.setattr(launch.lease, "now_ms", lambda store: deadline)
+    setup.launcher.end_leftover(request.task["seat"])
+    assert setup.store.execution_registry.get("fixture", start.execution_id).state == "ended"
+    assert setup.launcher.start_for("task") is None
+
+
 @pytest.mark.feature("hive-command-freshness")
 def test_a_later_expired_launch_of_the_same_name_is_reaped_by_its_own_execution(setup: SimpleNamespace) -> None:
     from scripts.hive.orders import Ack, Consumer
