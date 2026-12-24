@@ -65,6 +65,11 @@ def owned(session_uid: str, projects: Container[str]) -> bool:
     return owner_of(session_uid) in projects
 
 
+def shown(session_uid: str, named: bool, grant: Grant, asked: Container[str]) -> bool:
+    """Whether a reader sees a session of no refused project; one whose events name none shows where its owner is asked."""
+    return owned(session_uid, grant.projects) and (named or owned(session_uid, asked))
+
+
 def event_identity(session_uid: str, source_generation: str, event: dict) -> str:
     return digest([session_uid, source_generation, event["sequence"], event["byte_start"], event["byte_end"]])
 

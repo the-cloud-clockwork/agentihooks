@@ -15,7 +15,7 @@ from typing import Any
 from hooks.memory import archive
 from hooks.memory import search as core
 from hooks.memory.api import search as search_api
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, owned
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, shown
 from hooks.memory.catalog import COUNT, COUNTER, Catalog
 from hooks.memory.embeddings import Embedder
 
@@ -24,12 +24,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS session_cursor (
     position INTEGER NOT NULL, fingerprint TEXT NOT NULL, expires_at REAL NOT NULL,
     PRIMARY KEY (access_domain, cursor_id))"""
 VISIBLE = (
-    "SELECT r.session_uid, r.provider FROM session_record r WHERE r.access_domain = ? AND r.state = 'retained' "
+    "SELECT r.session_uid, r.provider, EXISTS (SELECT 1 FROM session_event e WHERE e.access_domain = r.access_domain "
+    "AND e.session_uid = r.session_uid AND e.project_id IS NOT NULL) FROM session_record r "
+    "WHERE r.access_domain = ? AND r.state = 'retained' "
     "AND (? IS NULL OR r.session_uid = ?) AND NOT EXISTS (SELECT 1 FROM session_event e "
     "WHERE e.access_domain = r.access_domain AND e.session_uid = r.session_uid AND e.project_id IS NOT NULL "
-    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM session_event e "
-    "WHERE e.access_domain = r.access_domain AND e.session_uid = r.session_uid "
-    "AND e.project_id IN (SELECT value FROM json_each(?))) ORDER BY r.session_uid"
+    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) ORDER BY r.session_uid"
 )
 CHUNK = "SELECT record FROM search_chunk WHERE access_domain = ? AND session_uid = ? AND chunk_id = ?"
 ISSUE = "INSERT OR IGNORE INTO session_cursor VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -164,10 +164,9 @@ class SessionTools:
         return sorted(projects or grant.projects)
 
     def _visible(self, grant: Grant, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
-        allowed = json.dumps(projects)
-        asked = (grant.corpus, session_uid, session_uid, allowed, allowed)
-        rows: Iterable[tuple[str, str]] = self.catalog.db.execute(VISIBLE, asked)
-        return [row for row in rows if owned(row[0], grant.projects)]
+        asked = (grant.corpus, session_uid, session_uid, json.dumps(projects))
+        rows: Iterable[tuple[str, str, bool]] = self.catalog.db.execute(VISIBLE, asked)
+        return [(uid, provider) for uid, provider, named in rows if shown(uid, named, grant, projects)]
 
     def _summary(self, domain: str, session_uid: str, provider: str) -> dict:
         found = {

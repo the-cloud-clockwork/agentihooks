@@ -7,21 +7,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from hooks.memory import embeddings
-from hooks.memory.api.ingest import Grant, owned
+from hooks.memory.api.ingest import Grant, shown
 from hooks.memory.catalog import COUNT, COUNTER, Catalog, Conflict
 from hooks.memory.chunking import locator
 from hooks.memory.embeddings import Embedder, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker
 
 SCOPED = (
-    "SELECT s.record FROM search_chunk s JOIN chunk_cutover c ON c.access_domain = s.access_domain "
+    "SELECT s.record, EXISTS (SELECT 1 FROM session_event e WHERE e.access_domain = s.access_domain "
+    "AND e.session_uid = s.session_uid AND e.project_id IS NOT NULL) "
+    "FROM search_chunk s JOIN chunk_cutover c ON c.access_domain = s.access_domain "
     "AND c.session_uid = s.session_uid AND c.chunker_version = s.chunker_version "
     "JOIN session_record r ON r.access_domain = s.access_domain AND r.session_uid = s.session_uid "
     "WHERE s.access_domain = ? AND r.state = 'retained' AND NOT EXISTS (SELECT 1 FROM session_event e "
     "WHERE e.access_domain = s.access_domain AND e.session_uid = s.session_uid AND e.project_id IS NOT NULL "
-    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM session_event e "
-    "WHERE e.access_domain = s.access_domain AND e.session_uid = s.session_uid "
-    "AND e.project_id IN (SELECT value FROM json_each(?))) "
+    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) "
     "ORDER BY s.session_uid, s.source_generation, s.first_sequence, s.chunk_id"
 )
 VECTORS = (
@@ -185,10 +185,9 @@ class SessionSearch:
         return sorted(query.projects or grant.projects)
 
     def _scoped(self, grant: Grant, projects: list[str]) -> list[dict[str, Any]]:
-        allowed = json.dumps(projects)
-        rows = self.catalog.db.execute(SCOPED, (grant.corpus, allowed, allowed)).fetchall()
-        chunks = [json.loads(row[0]) for row in rows]
-        return [chunk for chunk in chunks if owned(chunk["session_uid"], grant.projects)]
+        rows = self.catalog.db.execute(SCOPED, (grant.corpus, json.dumps(projects))).fetchall()
+        chunks = [(json.loads(record), named) for record, named in rows]
+        return [chunk for chunk, named in chunks if shown(chunk["session_uid"], named, grant, projects)]
 
     def _query_vector(self, domain: str, text: str, embedder: Embedder | None) -> tuple[dict, list[float]]:
         generation = self.worker.active(domain)["index_generation"]

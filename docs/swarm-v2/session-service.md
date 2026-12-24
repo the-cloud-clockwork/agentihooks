@@ -44,9 +44,11 @@ send the same `session_uid` or `batch_id` under different owners get two separat
 that the other exists. The answer echoes the identities as sent and adds `stored_session_uid`, the percent quoted
 owner, a colon and the `session_uid`. Register, archive, index and read a session under `stored_session_uid`.
 
-Events may name no project. A reader whose grant lacks the owner is answered as for an unknown session, whatever
-the events name. A session that holds an event of a project outside the grant is refused as `evidence_unavailable`
-with no watermark, count or project, also for a repeated batch; this concerns only writers that share its owner.
+Events may name no project. Listing and search show such a session to a reader whose grant holds its owner, unless
+the request narrows `projects` away from that owner. A reader whose grant lacks the owner is answered as for an
+unknown session, whatever the events name. A session that holds an event of a project outside the grant is refused
+as `evidence_unavailable` with no watermark, count or project, also for a repeated batch; this concerns only writers
+that share its owner.
 
 A catalog written before `owner_project` is not supported: its identities carry no owner, so their first part would
 be read as one. Import its history again into a new catalog.
