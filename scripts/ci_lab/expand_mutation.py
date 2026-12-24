@@ -30,7 +30,10 @@ from scripts.ci_mutation.scope import changes_since, module_name
 from scripts.ci_mutation.selection import created_mutations
 from scripts.ci_mutation.stats_cache import (
     CONFIGURATION,
+    CONSTRAINTS,
     CONTEXT_FIELDS,
+    EXCLUDES,
+    LOCKFILE,
     SCHEMA,
     TRACKED,
     UNKEYED,
@@ -211,7 +214,7 @@ def mutant_units(
     runs those files too. timeout is the sandbox bound one unit's mutants run under; a function whose mutants price
     over it gets several units.
     """
-    runner = digest([runner_digest(root), runtime_digest(root)])
+    runner = digest([runner_digest(root), *(runtime_digest(root, name) for name in (LOCKFILE, EXCLUDES, CONSTRAINTS))])
     return tuple(
         unit
         for path in sorted(changes)

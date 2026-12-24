@@ -226,8 +226,10 @@ class Mutation:
 
 
 def lockfile_digest(tree: Path) -> str:
-    """Return the sha256 of the tree's lockfile, the key of its venv."""
-    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes()).hexdigest()
+    """Return the sha256 of the tree's lockfile followed by its excludes list when it has one, the key of its venv."""
+    excludes = tree / venvs.EXCLUDES
+    excluded = excludes.read_bytes() if excludes.is_file() else b""
+    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes() + excluded).hexdigest()
 
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:

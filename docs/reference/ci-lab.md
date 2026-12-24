@@ -1234,7 +1234,7 @@ or from trees they already hold.
   `AGENTIHOOKS_LAB_REMOTE` nor `CI_LAB_REPOSITORY`, and the policy reaches neither GitHub nor the
   lab remote, so the executor of a head the node mirror does not hold yet raises at its fetch and
   leaves the unit's lease for the scheduler to reap.
-- A head whose `.github/test-requirements.lock` digest differs from the image's baked venv builds
+- A head whose lock and excludes digest differs from the image's baked venv builds
   its venv offline from the node's uv cache, which is warmed from dev's lock only. A head that
   needs a package dev's lock lacks fails with a named uv cache miss. See
   [Head venv builds](#head-venv-builds).
@@ -1272,7 +1272,7 @@ its done criteria name are not recorded:
 | A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | A build step failed for a reason other than a missing package, which reads `uv cache miss for <tree>` | The kept build log the error names, as in [Build failures](#build-failures) |
 | The worker log reads `ci-lab worker: unit <job> crashed: FileNotFoundError(2, 'No such file or directory')` and the traceback's last line names `<tree>/.github/test-requirements.lock` | The head does not track the test requirements lock, so `executors.lockfile_digest` cannot key the unit's venv. The unit never reports, its lease expires, and the [retry policy](#retry-policy) requeues it once and marks it lost on the second expiry | `git ls-tree <head> .github/test-requirements.lock` prints nothing; see [Which venv a unit gets](#which-venv-a-unit-gets) |
 | The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then roll the workers onto a release that carries the fix |
-| `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` differs from the lock the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
+| `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` or `.github/test-excludes.txt` differs from the one the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
 | A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names, as in [Build failures](#build-failures); no marker is written, so the next unit with that digest builds again |
 | Uploads time out or are refused | The MinIO egress rule does not match the object store's pods | `minio.namespace`, `minio.pods` and `minio.port` against `kubectl get pods -n <namespace> --show-labels` |
 | The worker log reads `ci-lab worker: unit <job> crashed: <HTTPError 403: 'Forbidden, storage code <code>'>` | The object store refused the result upload: `SignatureDoesNotMatch` means the scheduler signed the URL for other headers, see [Worker uploads](#worker-uploads); `AccessDenied` with `request has expired` means the unit outlived the URL's 900 seconds before its upload | The code and the expiry note come from the S3 error body; the URL, its key and the rest of the body never reach the log |
@@ -2569,8 +2569,9 @@ key; the builders are pure and read no file, clock or network.
 
 The `mutant` rows are the inputs of the `mutant_key` builder, which no scheduler path calls. The
 mutant keys the lab stores come from `expand_mutation.mutant_units`, which takes no toolchain: its
-runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha256 of
-`.github/test-requirements.lock`. Both put the kind's version in `SCHEMAS` in the prefix.
+runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha256 of each of
+`.github/test-requirements.lock`, `.github/test-excludes.txt` and
+`.github/test-constraints.txt`. Both put the kind's version in `SCHEMAS` in the prefix.
 
 | Kind | Input | What it is |
 |---|---|---|
@@ -2580,6 +2581,8 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 | `toolchain` | `pyproject` | Blob id of `pyproject.toml`, which holds the tool and pytest configuration |
 | `toolchain` | `image` | Digest of the worker image |
 | `toolchain` | `environment` | The environment key: each variable the unit reads, with its value |
+| `toolchain` | `excludes` | Blob id of `.github/test-excludes.txt`, left out of the record when the head has none |
+| `toolchain` | `constraints` | Blob id of `.github/test-constraints.txt`, left out of the record when the head has none |
 | `static` | `gate` | Gate name, such as `ruff` or `type_gate` |
 | `static` | `head` | Path to blob id of every head file the gate grades |
 | `static` | `base` | Path to blob id of every file the gate compares against, at the merge base of the head and its base |
@@ -2596,7 +2599,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
 | `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
-| `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
+| `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock`, `.github/test-excludes.txt` and `.github/test-constraints.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
 | `mutant` | `module` | Path of the module that holds the function |
@@ -2631,6 +2634,10 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
   the blob id of the file as the `lockfile` of their toolchain, stats and mutant keys take the
   sha256 of its bytes from `stats_cache.runtime_digest`, null without the file, and a grade is
   keyed by its head, which names the file.
+- A change to `.github/test-excludes.txt` or `.github/test-constraints.txt` also rekeys every unit
+  kind. Static and test keys take their blob ids in the toolchain, and test fingerprints take them
+  as global files of the manifest. Stats keys take their sha256 in `sources`, and mutant keys in
+  the runner digest.
 - A change to `pyproject.toml` rekeys static, test and stats units and grades. The mutant keys the
   expander builds take only the mutmut version it pins, so any other change to it leaves them as
   they are, apart from what it changes in the fingerprints of the tests they name.
@@ -3861,9 +3868,9 @@ A mutant unit's key is the sha256 of the JSON, object keys sorted, of a list hol
 3. `expand_mutation.module_digest`: the syntax tree of the module's code outside its functions and
    methods, so whitespace and comments do not count;
 4. the digest of the pair of `expand_mutation.runner_digest`, the mutmut pin and the sha256 of every
-   tracked file under `scripts/ci_mutation/`, and `stats_cache.runtime_digest`, the sha256 of the
-   head's `.github/test-requirements.lock` that picks the venv the mutants run on, or null without
-   the file;
+   tracked file under `scripts/ci_mutation/`, and `stats_cache.runtime_digest` of the head's
+   `.github/test-requirements.lock`, `.github/test-excludes.txt` and
+   `.github/test-constraints.txt`: the sha256 of each, or null without the file;
 5. the function's entry of `expand_mutation.covering`: test id to fingerprint;
 6. the unlisted test hashes described above.
 
@@ -5793,7 +5800,8 @@ Limitations:
 `venvs.venv_for(lockfile_digest, tree, root, build)` returns `(venv, built)`: the venv the unit
 runs on and whether this call built it. It returns the baked image venv with `built` false when
 its marker holds the digest. The executors pass the sha256 of the head's tracked
-`.github/test-requirements.lock` (`venvs.LOCKFILE`), the file the image hashes into that marker;
+`.github/test-requirements.lock` (`venvs.LOCKFILE`) followed by its `.github/test-excludes.txt`
+(`venvs.EXCLUDES`), the two files the install reads and the image hashes into that marker;
 `uv.lock` is not tracked and is never read. Otherwise it builds `root/<digest>` once (`root` is
 `Pod.venvs`, `/work/venvs` on the worker Deployment), under a lock per digest, by running uv
 in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist, time limit and node uv cache), and
@@ -5872,7 +5880,8 @@ from the shared head tree, and `mutation`, for both `stats` and `mutant` units, 
 trampolined copy of the head. Each calls
 `venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)`, where
 `executors.lockfile_digest(tree)` is the sha256 of the bytes of
-`<tree>/.github/test-requirements.lock`:
+`<tree>/.github/test-requirements.lock` followed by those of `<tree>/.github/test-excludes.txt`,
+or of the lock alone when the tree has no excludes list:
 
 | Case | Venv the unit runs on | uv cache lookup in the unit's report |
 |---|---|---|
@@ -5893,14 +5902,18 @@ worker's copy of it under `/work/venvs/uv-cache`.
 The image writes the marker when it bakes the venv. `docker/ci-lab/Dockerfile` installs the
 project with `--constraint .github/test-requirements.lock --excludes .github/test-excludes.txt`
 into `/opt/agentihooks-venv`, then runs
-`sha256sum .github/test-requirements.lock | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
-The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the sha256 of the
-lock it built from, and the smoke fails when the baked marker holds any other digest. A push to
+`cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256`.
+The `CI lab image` workflow runs `docker/ci-lab/smoke.sh <image> <digest>` with the same digest of
+the two files it built from, and the smoke fails when the baked marker holds any other digest. A push to
 `dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
 workflow and publishes the `dev` tag, which the chart's `worker.image.tag` names with
 `imagePullPolicy: Always`, so worker pods created after it carry a venv baked from the new lock.
-A head whose lock matches the commit the image was built from therefore runs on the baked venv,
-and any other lock costs one build per pod.
+A head whose lock and excludes match the commit the image was built from therefore runs on the
+baked venv, and any other pair costs one build per pod.
+
+A change to `.github/test-constraints.txt` gives a head's units new keys but no new venv, because no lab
+install reads that file: it shapes the lock when `.github/scripts/lock-test-deps.sh` writes it.
+A change to `.github/test-excludes.txt` gives new keys and a new venv.
 
 A change to `.github/test-requirements.lock` gives the head's units a new venv: the worker
 computes a new digest and builds that venv on each pod that leases one of them. It also rekeys
@@ -5936,7 +5949,7 @@ From a checkout, print the digest a head's units select their venv by:
 
 ```bash
 head=origin/dev
-git show "$head:.github/test-requirements.lock" | sha256sum | cut -d ' ' -f 1
+{ git show "$head:.github/test-requirements.lock"; git show "$head:.github/test-excludes.txt"; } | sha256sum | cut -d ' ' -f 1
 ```
 
 Read the digest the running worker image baked, and the venvs that pod built:
