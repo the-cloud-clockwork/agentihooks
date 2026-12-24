@@ -430,6 +430,20 @@ def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp:
     return {**{name: path for name, path in below.items() if name in front}, **_skills(bundle, dirs), **above}
 
 
+def _absent(
+    name: str, bundle: Path | None, dirs: list[tuple[str, Path]], stamp: dict[str, Any], strict: bool
+) -> dict[str, str]:
+    """The front door skills nobody ships: a strict render refuses them, a live one warns and goes on without them."""
+    if doctrine.KEY not in stamp:
+        return {}
+    missing = doctrine.absent(stamp[doctrine.KEY], _disclosure_skills(bundle, dirs, stamp))
+    if strict:
+        doctrine.refuse(missing)
+    for skill, near in missing.items():
+        _warn(f"profile {name}: {doctrine.unknown_skill(skill, near)}; the home goes without it")
+    return missing
+
+
 def _persona(
     root: Path,
     target: str,
@@ -449,6 +463,8 @@ def _persona(
     if disclosure is None:
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     else:
+        if skills is not None:
+            disclosure = replace(disclosure, skills=tuple(skill for skill in disclosure.skills if skill in skills))
         layers = doctrine.Layers(
             {"bundle": bundle, **later},
             dirs,
@@ -588,13 +604,16 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
     )
 
 
-def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) -> Path | None:
+def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
+    """Render the Claude home. A strict render refuses a front door skill nobody ships; a live launch passes
+    ``strict=False`` and gets a home without it."""
     _refuse_live_render_from_another_checkout(name)
     _i = cast("ModuleType", _install_module())
     _i._load_claude_runtime_env()
     bundle, dirs = _bundle(), _chain(name, overlays)
     key = home_key(name, overlays)
     current = _stamp(bundle, dirs)
+    missing = _absent(name, bundle, dirs, current, strict)
     declared = _mcp_servers("claude", bundle, dirs)
     connectors.require_environment(declared)
     required = {server for server, spec in declared.items() if spec.get("enabled_tools") is not None}
@@ -640,7 +659,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     if all(mounts[server]["mounted"] for server in required):
         _i.save_json(out / STAMP, _home_stamp(out, current))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
-    binding.write(out, name, "claude", tuple(bound))
+    binding.write(out, name, "claude", tuple(skill for skill in bound if skill not in missing), missing)
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)
@@ -753,13 +772,18 @@ def _target_skills(
 
 
 def render_codex(
-    name: str, force: bool = False, overlays: Sequence[str] = (), isolate: bool = False, push: bool = False
+    name: str,
+    force: bool = False,
+    overlays: Sequence[str] = (),
+    isolate: bool = False,
+    push: bool = False,
+    strict: bool = True,
 ) -> Path | None:
     import tomlkit
 
     _i = cast("ModuleType", _install_module())
     # render_claude binds the recorded bundle copy inside the home; resolve the chain only after it.
-    claude_fresh = render_claude(name, force=force, overlays=overlays) is None
+    claude_fresh = render_claude(name, force=force, overlays=overlays, strict=strict) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
     master = any(n.removeprefix("package:") == "master" for n, _ in dirs)
     operator = operator_codex_home()
@@ -792,7 +816,7 @@ def render_codex(
     ):
         return None
     if out.exists():
-        root = cast(Path, render_claude(name, force=True, overlays=overlays)).parent
+        root = cast(Path, render_claude(name, force=True, overlays=overlays, strict=strict)).parent
         out = root / "codex"
         bundle, dirs = _bundle(), _chain(name, overlays)
         below, above = _codex_skills(bundle, dirs, stamp)
@@ -824,18 +848,20 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    bound = stamp[doctrine.KEY] if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
-    binding.write(out, name, "codex", tuple(bound))
+    rendered = _read_json(claude / binding.FILE) or {}
+    front = rendered.get("skills", stamp.get(doctrine.KEY, ()))
+    bound = front if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
+    binding.write(out, name, "codex", tuple(bound), rendered.get("missing_skills"))
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()
     return out
 
 
-def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ()) -> Path | None:
+def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
     from scripts.targets.copilot_target import CopilotAdapter, copilot_home
 
-    claude_fresh = render_claude(name, force=force, overlays=overlays) is None
+    claude_fresh = render_claude(name, force=force, overlays=overlays, strict=strict) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
     current = _stamp(bundle, dirs)
     below = _codex_skills(bundle, dirs, current)[0] if doctrine.KEY in current else {}
@@ -857,7 +883,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
     ):
         return None
     if out.exists():
-        root = cast(Path, render_claude(name, force=True, overlays=overlays)).parent
+        root = cast(Path, render_claude(name, force=True, overlays=overlays, strict=strict)).parent
         out = root / "copilot"
         bundle, dirs = _bundle(), _chain(name, overlays)
         config = {
@@ -926,7 +952,7 @@ def render(
     renderers = {"claude": render_claude, "codex": render_codex, "copilot": render_copilot}
     if target not in renderers:
         raise ValueError(f"{target} per-run profiles are not supported")
-    options = {"isolate": isolate, "push": push} if target == "codex" else {}
+    options = {"strict": False, **({"isolate": isolate, "push": push} if target == "codex" else {})}
     if bundle_revision:
         root_revision, shared_revision, user_revision = bundle_copy.split_revision(bundle_revision)
         shared, shared_revision = _shared_pin(_shared(), shared_revision, root_revision)

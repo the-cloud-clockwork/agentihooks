@@ -8043,6 +8043,23 @@ The age counts from the first capacity pass that saw the pin, so a pin set while
 release that added this finding, reads younger than it is. `free` counts quota seats only; a free seat there does not
 mean a host has room to launch the agent.
 
+### Missing skill findings
+
+A `missing skill` health finding means a profile names a front door skill that nobody ships, and a live agent's home
+was rendered without it. The seat works; only that skill is gone. There is one finding per skill:
+
+```text
+finding  missing skill  fold-tasks: profiles dispatcher, master name the skill fold-tasks, which nobody ships
+  - nearest: fold-notes
+  - agents dispatcher@a1b2c3-0002, master@a1b2c3-0001
+  threshold every skill a profile names ships with the package, a bundle or a plugin
+  id missing-skill/fold-tasks
+```
+
+The names come from the profile validation each agent reports at launch, on a hive too. Take the skill out of the
+profile's `disclosure.skills`, correct it to the nearest match or ship it again. The finding clears once no live agent
+runs from a home without the skill. See [Missing skills](../reference/progressive-disclosure.md#missing-skills).
+
 ### Spawn stall findings
 
 A `spawn stall` health finding means the swarm could have launched an agent for ten minutes and launched none. The

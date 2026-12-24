@@ -160,6 +160,21 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Deleted skills stage
+
+When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate adds a `deleted skills`
+stage. It reads the profiles of the linked bundle, shared bundle and user bundle and every linked profile, and refuses
+when one still lists a deleted skill under `disclosure.skills` and no package, bundle or profile folder in its chain
+ships it:
+
+```text
+::error::/home/me/bundle/profiles/master/profile.yml still lists the skill fold-tasks, which this push deletes; nearest: handoff; take it out of that profile first
+deleted skills: 1 linked profiles still list one of fold-tasks
+```
+
+Take the name out of each profile it lists, then run the gate again. The stage reads the linked checkouts as they
+stand on this host, so it passes where nothing is linked, as in CI. A skill only a plugin ships does not count.
+
 ## How the size stage picks its base
 
 The gate computes `git merge-base <base> HEAD` and copies two files from that

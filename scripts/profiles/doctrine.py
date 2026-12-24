@@ -386,8 +386,7 @@ def place(
         found = resolve(wanted, ids, aliases)
         placed.update({member: "start" for member in groups.get(found, [found])})
     skills = {doc.id.removeprefix("skill/") for doc in docs if doc.skill is not None}
-    if missing := [name for name in plan.skills if name not in skills]:
-        raise DoctrineError(f"unknown front door skill {missing[0]}; nearest: {_near(missing[0], skills)}")
+    refuse(absent(plan.skills, skills))
     roles = role_layer(layers.dirs)
     owned = {f"profile/{_slug(name)}" for name, _ in roles}
     for name, (path, text) in layers.rules.items():
@@ -404,6 +403,20 @@ def place(
 
 def _near(name: str, names: Collection[str]) -> str:
     return ", ".join(difflib.get_close_matches(name, sorted(names), n=5, cutoff=0.4)) or "none"
+
+
+def absent(names: Iterable[str], skills: Collection[str]) -> dict[str, str]:
+    """Each front door skill nobody ships, with the nearest shipped names."""
+    return {name: _near(name, skills) for name in names if name not in skills}
+
+
+def unknown_skill(name: str, near: str) -> str:
+    return f"unknown front door skill {name}; nearest: {near}"
+
+
+def refuse(missing: Mapping[str, str]) -> None:
+    if missing:
+        raise DoctrineError(unknown_skill(*next(iter(missing.items()))))
 
 
 def _summary(text: str) -> str:

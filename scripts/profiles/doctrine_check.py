@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -12,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.profiles import doctrine, sidecar
+from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
 BUDGETS = {
@@ -172,6 +173,13 @@ def _documents(home: Path, found: Mapping[str, Any] | None) -> dict[str, str]:
     return {"persona": _persona(home), **{f"skill/{path.parent.name}": path.read_text() for path in skills}}
 
 
+def _front_door_faults(home: Path) -> Iterator[str]:
+    record = (home / doctrine.DIR).resolve().parent / binding.FILE
+    if record.is_file():
+        for name, near in json.loads(record.read_text()).get("missing_skills", {}).items():
+            yield doctrine.unknown_skill(name, near)
+
+
 def faults(home: Path) -> list[str]:
     """Every reference in the home's documents that names something missing, unsafe or ambiguous."""
     _persona(home)
@@ -179,7 +187,7 @@ def faults(home: Path) -> list[str]:
     registry = sidecar.registered(_layers(home))
     texts = _documents(home, found)
     held = _numbers(found, texts) if found else {}
-    problems: list[str] = []
+    problems = list(_front_door_faults(home))
     for name, text in texts.items():
         prose = _prose(text)
         problems += _guard_faults(name, prose, registry)

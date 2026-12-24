@@ -33,6 +33,7 @@ COMMENT_GRADER = "scripts/no_comments.py"
 COMMENT_FREE = "tests/COMMENT_FREE_PATHS.json"
 PACKAGE = "scripts/ci_prepush/"
 WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
+SKILL_GRADER = "scripts/ci_prepush/deleted_skills.py"
 GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
 UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
 
@@ -281,6 +282,19 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
 
 
+def _deleted_skill_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that looks for linked local profiles listing a skill the push deletes, or none when it deletes
+    no skill or the repository holds no such check."""
+    if not (root / SKILL_GRADER).is_file():
+        return []
+    gone = _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", f"{base}...HEAD", "--", "profiles")
+    manifests = [path for name in gone.splitlines() if (path := Path(name)).name == "SKILL.md"]
+    names = sorted({path.parent.name for path in manifests if path.parent.parent.name == "skills"})
+    if not names:
+        return []
+    return [("deleted skills", [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names])]
+
+
 def _fetch(root: Path) -> None:
     """Fetch dev and the last release in one round trip, dev alone where the origin holds no main."""
     command = ["git", "-C", str(root), "fetch", "--no-tags", "origin", "dev", "main"]
@@ -355,6 +369,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
+    steps.extend(_deleted_skill_step(root, base))
     steps.extend(_size_step(root, merge_base, grade, None if ALLOWLIST in own else moved))
     if moved is None or not _comments_stand(root, moved, own):
         steps.extend(_comment_step(root, merge_base, grade))

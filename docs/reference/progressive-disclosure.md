@@ -17,9 +17,31 @@ disclosure:
   skills: [swarm-engineer]
 ```
 
-The renderer combines both lists across the chain and removes duplicates. It refuses unknown keys, invalid lists,
-unrecognized document IDs and missing skills. Use `disclosure: {}` in a scratch bundle to discover the IDs before
+The renderer combines both lists across the chain and removes duplicates. It refuses unknown keys, invalid lists
+and unrecognized document IDs. A skill nobody ships is handled in [Missing skills](#missing-skills). Use `disclosure: {}` in a scratch bundle to discover the IDs before
 choosing a start set. Remove the key throughout the chain to return to the inline layout.
+
+## Missing skills
+
+A skill named in `skills` can disappear when the package, a bundle or a plugin stops shipping it. What happens next
+depends on who renders:
+
+| Render | Result |
+|---|---|
+| A launch, `agentihooks profile render`, a home renewed by the installer or a rules refresh | The home is completed without the skill |
+| A direct call of `render_claude`, `render_codex` or `render_copilot`, as a bundle's tests make, and `agentihooks profile persona` | Refused |
+
+Every live render, also of a home that is up to date, prints the name and its nearest matches to standard error:
+
+```text
+WARNING: profile master: unknown front door skill fold-tasks; nearest: fold-notes; the home goes without it
+```
+
+The home's `.profile-binding.json` keeps the names under `missing_skills`. While an agent runs from such a home,
+swarm status shows a [`missing skill` finding](../pillars/swarm.md#missing-skill-findings), and
+`agentihooks doctrine check` fails on the home. Take the name out of the profile, or ship the skill again: the next
+launch then renders the home anew. The [pre push gate](prepush-gate.md#deleted-skills-stage) refuses a push that
+deletes a skill a linked profile still names.
 
 ## What loads at startup
 
@@ -122,6 +144,7 @@ A size over budget is marked and does not fail the check. These faults do, with 
 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the
   home's layers has;
+- a skill the front door names that the home was rendered without;
 - a file a skill links that is missing or outside the skill;
 - a citation that two documents answer, or of a number the cited manifesto has no heading for;
 - an enforcement or asset of a sidecar that no longer exists.
