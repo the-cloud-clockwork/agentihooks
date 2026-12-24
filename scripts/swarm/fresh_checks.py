@@ -805,6 +805,58 @@ def reap_batched_reads() -> bool:
     return requests(8) == requests(1)
 
 
+def exits_batched_reads() -> bool:
+    """Whether an exits sweep over eight live agents, open mail at one seat, makes as many requests as over one."""
+    from dataclasses import replace
+
+    from scripts.hive import scope
+    from scripts.inbox import exits
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import name_state
+    from scripts.swarm.store import RedisStore
+
+    def requests(count: int) -> int:
+        counted, names, bare = _counting_store(count)
+        agents = [replace(agent, name=f"probe-eng-{n}", seat=f"eng-{n}@probe") for n, agent in enumerate(bare)]
+        holders = {agent.seat: agent.name for agent in agents}
+        client: Any = counted.redis
+        pipes: list[Any] = []
+
+        def answer(command: str, key: str) -> Any:
+            if command == "hgetall":
+                return {"occupant": holders[key.rpartition(":")[2]], "generation": "1"}
+            return int(command == "zcard" and key.endswith(":open:eng-0@probe"))
+
+        def pipeline(**options: Any) -> Any:
+            pipe: Any = MagicMock()
+
+            def answers() -> list[Any]:
+                return [answer(command, args[0]) for command, args, _ in pipe.method_calls[:-1]]
+
+            pipe.__enter__.return_value = pipe
+            pipe.configure_mock(**{"execute.side_effect": answers})
+            pipes.append(pipe)
+            return pipe
+
+        def unlisted(key: str) -> set[str]:
+            return set()
+
+        client.configure_mock(
+            **{"pipeline.side_effect": pipeline, "smembers.side_effect": unlisted, "hget.return_value": None}
+        )
+        store: Any = RedisStore(client)
+        with (
+            patch.object(scope, "member", return_value="probe"),
+            patch.object(name_state, "shared_store", return_value=names),
+            patch.object(store, "agents", return_value=agents) as listed,
+        ):
+            exits.sweep(InboxStore(client), "probe", store, dict)
+        seated = sum(command == "hgetall" for pipe in pipes for command, _, _ in pipe.method_calls)
+        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
+
+    return requests(8) == requests(1)
+
+
 def cleanup_batched_reads() -> bool:
     """Whether automated cleanup reads eight agents with an open question each in as many requests as one of them."""
     from scripts.hive import scope
