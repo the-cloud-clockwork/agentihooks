@@ -1114,6 +1114,10 @@ release, or `no configuration published`. The command exits 1 when any live hive
 required name it leaves out as missing: the OpenBao address and token for every hive, and the join keys for a hive the
 controller's member records list as joined, so a partial report never reads complete.
 
+Run `--required` on the workstation. The member records sit with the hive logins, which a joined hive may not read
+unless it is a state admin, so there the command prints `hive compare refused:` with that reason and exits 1. Plain
+`hive compare` never reads them and works on every hive.
+
 ## Placement
 
 Every launch places its agent on one hive. For a worker role, placement keeps the live hives that are not draining

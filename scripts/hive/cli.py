@@ -824,9 +824,18 @@ def _compare(base_id: str | None, required: bool, sections: tuple[str, ...] | No
         record["id"]: config.read(redis, record["id"]) for record in registry.hives(redis) if registry.live(record, now)
     }
     if required:
+        from redis.exceptions import NoPermissionError
+
+        from scripts.events.bus import StateRefused
         from scripts.hive import scope
 
-        members = set(scope.members(redis))
+        try:
+            members = set(scope.members(redis))
+        except (NoPermissionError, StateRefused) as exc:
+            raise auth.HiveError(
+                "--required reads the login record of every hive, which this machine's login may not read; "
+                "run it on the workstation. Plain hive compare works here"
+            ) from exc
         incomplete = [
             hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other, hive_id in members)
         ]
