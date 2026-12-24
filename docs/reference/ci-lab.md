@@ -3102,16 +3102,17 @@ parent. A bare head grade keeps the delivered base as its grader; the base a gra
 delivered base. A head that shares no history with its base fails expansion. The plan groups units by
 label, so each label is one gate with its own check run.
 
-On dev, `python -m scripts.ci_lab.static_gates --root .` lists 31 gate steps:
+On dev, `python -m scripts.ci_lab.static_gates --root .` lists the gate steps of seven gates:
 
-| Gate | Steps from | Gate steps |
-|---|---|---|
-| `lint` | The `lint` job of `test.yml` | 20 |
-| `type-gate` | The `type-gate` job of `test.yml` | 1 |
-| `semgrep/scan` | The `scan` job of `semgrep.yml` | 4 |
-| `semgrep/feature-tests` | The `feature-tests` job of `semgrep.yml` | 2 |
-| `semgrep/charts` | The `charts` job of `semgrep.yml` | 3 |
-| `test-count` | The `test-count` job of `test.yml` | 1 |
+| Gate | Steps from |
+|---|---|
+| `lint` | The `lint` job of `test.yml` |
+| `type-gate` | The `type-gate` job of `test.yml` |
+| `semgrep/scan` | The `scan` job of `semgrep.yml` |
+| `semgrep/gates` | The `gates` job of `semgrep.yml` |
+| `semgrep/feature-tests` | The `feature-tests` job of `semgrep.yml` |
+| `semgrep/charts` | The `charts` job of `semgrep.yml` |
+| `test-count` | The `test-count` job of `test.yml` |
 
 The `type-gate` gate step carries `TYPE_GATE_DIRECT_IMPORTERS: "1"` in its own step env, so this
 gate and the lab unit `discover` builds from it grade only a pull request's changed files and
@@ -3240,9 +3241,9 @@ before its step ran, so its unit was requeued once and then lost.
 
 | Class | Static gates with units |
 |---|---|
-| Pull request, hotfix | `lint`, `type-gate`, `test-count` and `semgrep`. The pull request rules name the job `semgrep` (`scheduler.PULL_REQUIRED`), and its frame takes the units filed under the `semgrep/scan`, `semgrep/feature-tests` and `semgrep/charts` labels, in that mapping's order: each required job grades its own units and those of every label that starts with the job and a slash |
+| Pull request, hotfix | `lint`, `type-gate`, `test-count` and `semgrep`. The pull request rules name the job `semgrep` (`scheduler.PULL_REQUIRED`), and its frame takes the units filed under the `semgrep/scan`, `semgrep/gates`, `semgrep/feature-tests` and `semgrep/charts` labels, in that mapping's order: each required job grades its own units and those of every label that starts with the job and a slash |
 | Merge group | `test-count`, the one static job the queue rules require (`scheduler.QUEUE_REQUIRED`) |
-| Promotion, backfill | All six |
+| Promotion, backfill | All seven |
 
 #### Jobs the lab leaves to Actions
 
@@ -3423,10 +3424,10 @@ python -m scripts.ci_lab.static_gates --root . \
 ```
 
 ```text
-['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/scan', 'test-count', 'type-gate']
+['lint', 'semgrep/charts', 'semgrep/feature-tests', 'semgrep/gates', 'semgrep/scan', 'test-count', 'type-gate']
 ```
 
-The `checks` of a promotion grade hold one key per gate with units, so the six static gates
+The `checks` of a promotion grade hold one key per gate with units, so the seven static gates
 appear there beside `unit`, the mutation gates the head has units for and `required`:
 
 ```bash

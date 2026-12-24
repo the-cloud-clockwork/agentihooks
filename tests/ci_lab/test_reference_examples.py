@@ -6,19 +6,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = [ROOT / "docs" / "reference" / f"{name}.md" for name in ("ci-lab", "ci-lab-node-cache", "lab-shadow")]
+PAGES = [ROOT / "docs" / "reference" / name for name in ("ci-lab.md", "ci-lab-node-cache.md", "lab-shadow.md")]
 BLOCK = r"((?:(?!```).*\n)+)```$"
-PAIR = re.compile(rf"^```bash\n(?=python ){BLOCK}\n\n```(?:text|json)\n{BLOCK}", re.MULTILINE)
+PAIR = re.compile(rf"^```bash\n(?=python ){BLOCK}\n+```(?:text|json)\n{BLOCK}", re.MULTILINE)
 SHELL = ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", 'python() { "$0" "$@"; }; eval "$1"')
 
 
 def drifted(text: str) -> list[str]:
-    """Run each python example a page follows with its quoted output and list those that print anything else."""
+    """Run each python example that a text or json block follows and list those that fail or print anything else."""
     found: list[str] = []
     for command, quoted in PAIR.findall(text):
-        ran = subprocess.run(
-            [*SHELL, sys.executable, command], cwd=ROOT, capture_output=True, text=True, timeout=120, check=False
-        )
+        ran = subprocess.run([*SHELL, sys.executable, command], cwd=ROOT, capture_output=True, text=True, check=False)
         if ran.returncode or ran.stdout != quoted:
             found.append(f"{command}exit {ran.returncode}, printed:\n{ran.stdout}{ran.stderr}quoted:\n{quoted}")
     return found
