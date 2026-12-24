@@ -282,7 +282,7 @@ def rank_payload(found: Gathered) -> Gathered:
     for key, fields in (
         ("tasks", task_fields),
         ("plans", ("id", "depends_on")),
-        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "planning", "review", "ordered", "title")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title")),
         ("slices", ("id", "phase", "depends_on")),
         ("freezes", ("target", "verb", "by", "quote")),
     ):

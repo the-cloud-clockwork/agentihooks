@@ -36,7 +36,7 @@ export function withDefaults(d) {
   const sources = (withDefaults.sources ||= new WeakMap());
   const list = (name, fields, threads) => (Array.isArray(d[name]) ? d[name] : []).map((i) => {
     const item = { ...i };
-    for (const f of fields) if (item[f] === undefined && !["depends_on", "planning", "release"].includes(f)) item[f] = f === "done" || f === "out_of_scope" ? false : "";
+    for (const f of fields) if (item[f] === undefined && !["depends_on", "release"].includes(f)) item[f] = f === "done" || f === "out_of_scope" ? false : "";
     for (const t of threads) item[t] = entries(item[t]);
     sources.set(item, i);
     return item;
@@ -57,7 +57,7 @@ export function withDefaults(d) {
     freezes: entries(d.freezes).filter((r) => ["freeze", "focus"].includes(r.verb) && typeof r.target === "string"),
     phase_status: d.phase_status && typeof d.phase_status === "object" ? d.phase_status : {}, pending: {},
     marks: rowMarks(d),
-    phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "planning", "release"], ["comments"]),
+    phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "release"], ["comments"]),
     questions: list("questions", ["text", "out_of_scope"], ["answers", "comments"]),
     followups: list("followups", ["text", "done", "out_of_scope"], ["comments"]),
     tasks: list("tasks", ["title", "description", "phase", "lane", "state", "claimed_by", "issue_url", "pr_url", "plan_url", "done", "out_of_scope", "rank"], ["comments"]),
@@ -74,7 +74,7 @@ function threadOf(d, path) {
 }
 
 function pendingKey(op) {
-  if (["verdict", "phase_review", "task_rank"].includes(op.op)) return op.item;
+  if (["verdict", "task_rank"].includes(op.op)) return op.item;
   if (["alert_claim", "alert_close"].includes(op.op)) return `alerts/${op.target}`;
   if (["artifact_delete", "artifact_restore"].includes(op.op)) return `artifacts/${op.target}`;
   if (op.op === "priority_clear") return `priorities/${op.target}`;

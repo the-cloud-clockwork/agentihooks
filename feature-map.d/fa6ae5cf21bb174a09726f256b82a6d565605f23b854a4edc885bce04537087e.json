@@ -1,0 +1,11 @@
+{
+  "id": "phase-planning-field-dropped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "A phase stores no planning and no plan review. The ledger still accepts the planning an older client sends when it adds, appends or updates a phase and drops it, and a plan file that names planning on a phase is read with the key ignored.",
+  "seam": "scripts.swarm_ledger.ledger_phases.check and apply over a real ledger file, and scripts.plans.normalize.normalize",
+  "tests": [
+    "tests/swarm_ledger/test_phases.py::test_the_planning_an_older_client_sends_is_accepted_and_never_stored",
+    "tests/plans/test_normalize.py::test_the_planning_an_older_plan_names_is_read_and_dropped"
+  ]
+}

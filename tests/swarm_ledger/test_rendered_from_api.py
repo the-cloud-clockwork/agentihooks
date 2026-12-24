@@ -83,7 +83,7 @@ def apply_ops(doc, ops):
 
 
 DOC = {
-    "phases": [phase("p1", "Plan", planning="auto", review={"state": "pending"})],
+    "phases": [phase("p1", "Plan")],
     "tasks": [{"id": "t1", "title": "T", "rank": "normal", "comments": []}],
     "priorities": [{"id": "pr1", "item": "tasks/t1", "text": "approve"}],
     "alerts": [{"id": "a1", "text": "too big", "state": "open"}],
@@ -91,7 +91,6 @@ DOC = {
 }
 OPS = [
     {"op": "verdict", "id": "c1", "item": "tasks/t1", "verdict": "approved"},
-    {"op": "phase_review", "id": "r1", "item": "phases/p1", "state": "approved"},
     {"op": "task_rank", "id": "k1", "item": "tasks/t1", "rank": "next"},
     {"op": "alert_claim", "id": "l1", "target": "a1"},
     {"op": "artifact_delete", "id": "d1", "target": "x1"},
@@ -102,13 +101,11 @@ OPS = [
 def test_an_action_the_server_decides_is_marked_pending_instead_of_replayed():
     d = apply_ops(DOC, OPS)
     assert d["priorities"] == DOC["priorities"]
-    assert d["phases"][0]["review"] == {"state": "pending"}
     assert d["tasks"][0]["rank"] == "normal"
     assert d["alerts"][0]["state"] == "open"
     assert [a["id"] for a in d["artifacts"]] == ["x1"] and d["artifact_trash"] == []
     assert {key: op["op"] for key, op in d["pending"].items()} == {
         "tasks/t1": "task_rank",
-        "phases/p1": "phase_review",
         "alerts/a1": "alert_claim",
         "artifacts/x1": "artifact_delete",
         "priorities/all": "priority_clear",

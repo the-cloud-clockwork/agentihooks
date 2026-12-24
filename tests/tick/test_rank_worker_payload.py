@@ -158,8 +158,8 @@ def test_payload_retains_terminal_relationships_and_only_consumed_document_field
     assert projected["plans"] == [{"id": "plan", "depends_on": []}]
     assert projected["slices"] == [{"id": "s1", "phase": "p1", "depends_on": []}]
     assert projected["phases"] == [
-        {k: v for k, v in source["phases"][0].items() if k != "description"}
-        | {"review": {"state": "approved"}, "ordered": {"at": 1}}
+        {k: v for k, v in source["phases"][0].items() if k not in ("description", "planning", "review")}
+        | {"ordered": {"at": 1}}
     ]
     assert projected["freezes"] == [{"target": "tasks/completed", "verb": "freeze", "by": "operator", "quote": "hold"}]
     assert projected["watched_focus"] == ["tasks/a"]

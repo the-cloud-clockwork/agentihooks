@@ -756,9 +756,9 @@ PHASES = [{"id": "p1"}]
         ),
         ([ledger("back in scope", at(9), "tasks/t3")], {}, 3600.0),
         ([ledger("task open", at(8, 30), "tasks/t3")], {}, 5400.0),
-        ([ledger("review changed", at(9), "phases/p1")], {}, 3600.0),
-        ([ledger("planning changed", at(9), "phases/p1")], {}, 3600.0),
-        ([ledger("review changed", at(9), "phases/p9")], {}, 10800.0),
+        ([ledger("depends_on changed", at(9), "phases/p1")], {}, 3600.0),
+        ([ledger("review changed", at(9), "phases/p1")], {}, 10800.0),
+        ([ledger("depends_on changed", at(9), "phases/p9")], {}, 10800.0),
         ([ledger("checked", at(9), "phases/p9")], {}, 10800.0),
     ],
 )
@@ -776,14 +776,6 @@ def test_a_focus_on_the_lane_of_the_task_opens_it():
     task = {**OPEN_TASK, "lane": "eng"}
     focus = {"freezes": [{"verb": "focus", "target": "lane:eng"}]}
     assert waited(task, ledger("focused", at(8), "lane:eng"), phases=PHASES, **focus) == {("seat_wait", ""): 7200.0}
-
-
-def test_a_task_waits_from_the_approval_of_its_planned_phase():
-    task = {"id": "t3", "state": "open", "phase": "p1"}
-    plan = {"id": "tp", "state": "done", "kind": "plan", "phase": "p1"}
-    phases = [{"id": "p1", "planning": "auto", "review": {"state": "approved"}}]
-    events = (ledger("task done", at(8), "tasks/tp"), ledger("review changed", at(9), "phases/p1"))
-    assert waited(task, *events, phases=phases, tasks=[plan, task]) == {("seat_wait", ""): 3600.0}
 
 
 def test_clearing_one_focus_while_another_still_excludes_the_task_does_not_open_it():

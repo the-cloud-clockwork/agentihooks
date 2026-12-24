@@ -38,7 +38,7 @@ def apply(kind, **fields):
 
 def test_phase_add_and_update_store_fields():
     make_ledger()
-    state, rejected = apply("phase_add", phase="p2", title="Second", depends_on=["p1"], planning="auto", release=True)
+    state, rejected = apply("phase_add", phase="p2", title="Second", depends_on=["p1"], release=True)
     assert rejected == []
     assert state["phases"][1] == {
         "id": "p2",
@@ -47,30 +47,37 @@ def test_phase_add_and_update_store_fields():
         "done": False,
         "comments": [],
         "depends_on": ["p1"],
-        "planning": "auto",
         "release": True,
     }
     state, rejected = apply(
         "phase_update",
         item="phases/p2",
-        fields={"title": "Changed", "description": "Intent", "planning": "manual", "release": False, "depends_on": []},
+        fields={"title": "Changed", "description": "Intent", "release": False, "depends_on": []},
     )
     assert rejected == []
     assert state["phases"][1]["title"] == "Changed"
     assert state["phases"][1]["description"] == "Intent"
-    assert state["phases"][1]["planning"] == "manual"
     assert state["phases"][1]["release"] is False
     assert state["phases"][1]["depends_on"] == []
 
 
-def test_a_phase_added_without_a_planning_value_is_planned_automatically():
+@pytest.mark.feature("phase-planning-field-dropped")
+@pytest.mark.parametrize("planning", ["auto", "manual"])
+def test_the_planning_an_older_client_sends_is_accepted_and_never_stored(planning: str) -> None:
     make_ledger()
-    state, rejected = apply("phase_add", phase="p2", title="Second")
-    assert rejected == []
-    assert state["phases"][1]["planning"] == "auto"
-    state, rejected = apply("phase_add", phase="p3", title="Third", planning="manual")
-    assert rejected == []
-    assert state["phases"][2]["planning"] == "manual"
+    entry = {"phase": "p3", "title": "Third", "planning": planning}
+    for kind, fields in (
+        ("phase_add", {"phase": "p2", "title": "Second", "planning": planning}),
+        ("phase_append", {"phases": [entry]}),
+        ("phase_update", {"item": "phases/p2", "fields": {"planning": planning, "description": "Intent"}}),
+        ("phase_update", {"item": "phases/p3", "fields": {"planning": planning}}),
+    ):
+        op = {**operation(kind, **fields), "id": f"{kind}-{fields.get('item', 'new')}".replace("/", "-")}
+        core.check_op(op)
+        assert core.sync(SLUG, ops=[op])[1] == []
+    phases = core.sync(SLUG)[0]["phases"]
+    assert [(p["id"], p.get("description")) for p in phases[1:]] == [("p2", "Intent"), ("p3", "")]
+    assert not any("planning" in p or "review" in p for p in phases)
 
 
 @pytest.mark.parametrize(
@@ -79,8 +86,6 @@ def test_a_phase_added_without_a_planning_value_is_planned_automatically():
         ("depends_on", "p1"),
         ("depends_on", [1]),
         ("depends_on", [""]),
-        ("planning", "automatic"),
-        ("planning", 1),
         ("release", 1),
         ("release", "true"),
         ("title", 1),
@@ -110,34 +115,18 @@ def test_unknown_dependency_and_cycle_are_refused_without_changes():
     assert rejected == ["phase-operation"]
     assert "p1 -> p2 -> p1" in " ".join(state["_meta"]["warnings"])
     assert "depends_on" not in state["phases"][0]
-    state, rejected = apply("phase_update", item="phases/absent", fields={"planning": "auto"})
+    state, rejected = apply("phase_update", item="phases/absent", fields={"description": "x"})
     assert rejected == ["phase-operation"]
-
-
-def test_phase_review_op_changes_only_the_review_field():
-    before = make_ledger()["phases"][0]
-    state, rejected = apply("phase_review", item="phases/p1", state="approved", rounds=2, note="Reviewed")
-    assert rejected == []
-    phase = state["phases"][0]
-    review = phase["review"]
-    assert {k: v for k, v in phase.items() if k != "review"} == before
-    assert review == {
-        "state": "approved",
-        "by": "engineer",
-        "at": state["_meta"]["updated_at"],
-        "rounds": 2,
-        "note": "Reviewed",
-    }
 
 
 def test_content_builds_phase_fields_and_rejects_bad_graph():
     content = {
         "title": "Demo",
-        "phases": [{"title": "First"}, {"title": "Second", "depends_on": ["p1"], "planning": "auto", "release": True}],
+        "phases": [{"title": "First"}, {"title": "Second", "depends_on": ["p1"], "release": True}],
     }
     assert new_ledger.check(content) == []
     phase = new_ledger.build_doc(content)["phases"][1]
-    assert (phase["depends_on"], phase["planning"], phase["release"]) == (["p1"], "auto", True)
+    assert (phase["depends_on"], phase["release"]) == (["p1"], True)
     bad = copy.deepcopy(content)
     bad["phases"][0]["depends_on"] = ["p2"]
     assert "p1 -> p2 -> p1" in " ".join(new_ledger.check(bad))
@@ -158,8 +147,8 @@ def test_phase_cli_preserves_old_command_and_sends_new_ops(capsys):
     ):
         for command in (
             ["phase", "p1", "done"],
-            ["phase", "add", "p2", "Second", "--depends-on", "p1", "--planning", "auto", "--release"],
-            ["phase", "set", "p2", "depends_on=p1", "planning=manual", "release=false"],
+            ["phase", "add", "p2", "Second", "--depends-on", "p1", "--release"],
+            ["phase", "set", "p2", "depends_on=p1", "release=false"],
         ):
             args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "engineer", *command])
             ledger.cmd_phase(args)
@@ -171,10 +160,9 @@ def test_phase_cli_preserves_old_command_and_sends_new_ops(capsys):
             "title": "Second",
             "description": "",
             "depends_on": ["p1"],
-            "planning": "auto",
             "release": True,
         },
-        {"item": "phases/p2", "fields": {"depends_on": ["p1"], "planning": "manual", "release": False}},
+        {"item": "phases/p2", "fields": {"depends_on": ["p1"], "release": False}},
     ]
     assert sent == [
         ("set", {"path": "phases/p1/done", "value": True}),
@@ -185,13 +173,12 @@ def test_phase_cli_preserves_old_command_and_sends_new_ops(capsys):
                 "title": "Second",
                 "description": "",
                 "depends_on": ["p1"],
-                "planning": "auto",
                 "release": True,
             },
         ),
         (
             "phase_update",
-            {"item": "phases/p2", "fields": {"depends_on": ["p1"], "planning": "manual", "release": False}},
+            {"item": "phases/p2", "fields": {"depends_on": ["p1"], "release": False}},
         ),
     ]
 
@@ -206,7 +193,6 @@ def test_page_round_trip_preserves_phase_fields_and_old_phases() -> None:
             "done": False,
             "out_of_scope": False,
             "depends_on": ["p1"],
-            "planning": "auto",
             "release": True,
             "review": {"state": "approved"},
             "comments": [],
@@ -256,42 +242,7 @@ def test_phase_add_rejects_invalid_identity(fields):
 )
 def test_phase_update_rejects_invalid_target_or_fields(fields):
     with pytest.raises(ValueError):
-        core.check_op({**operation("phase_update", item="phases/p1", fields={"planning": "auto"}), **fields})
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"state": "done"},
-        {"rounds": -1},
-        {"rounds": True},
-        {"rounds": 1.5},
-        {"note": 1},
-        {"escalated": 1},
-        {"title": "Changed"},
-    ],
-)
-def test_review_validation(fields):
-    with pytest.raises(ValueError):
-        core.check_op({**operation("phase_review", item="phases/p1", state="pending"), **fields})
-
-
-def test_review_defaults_operator_and_escalation():
-    make_ledger()
-    op = {**operation("phase_review", item="phases/p1", state="pending", escalated=True), "by": "operator"}
-    core.check_op(op)
-    state, rejected = core.sync(SLUG, ops=[op])
-    assert rejected == []
-    assert state["phases"][0]["review"] == {
-        "state": "pending",
-        "by": "operator",
-        "at": state["_meta"]["updated_at"],
-        "rounds": 0,
-        "note": "",
-        "escalated": True,
-    }
-    state, rejected = apply("phase_review", item="phases/missing", state="approved")
-    assert rejected == ["phase-operation"]
+        core.check_op({**operation("phase_update", item="phases/p1", fields={"release": True}), **fields})
 
 
 def test_phase_add_retry_and_no_change_update_are_idempotent():
@@ -303,7 +254,6 @@ def test_phase_add_retry_and_no_change_update_are_idempotent():
         "description": "",
         "done": False,
         "comments": [],
-        "planning": "auto",
     }
     events = state["_meta"]["events"]
     state, rejected = apply("phase_add", phase="p2", title="Another")
@@ -350,7 +300,7 @@ def test_cli_old_command_rejects_invalid_state(command):
     assert str(error.value) == "phase takes ID done|open, add ID TITLE, or set ID FIELD=VALUE"
 
 
-@pytest.mark.parametrize("fields", [{"depends_on": "p1"}, {"depends_on": [1]}, {"planning": "bad"}, {"release": 1}])
+@pytest.mark.parametrize("fields", [{"depends_on": "p1"}, {"depends_on": [1]}, {"release": 1}])
 def test_content_and_seed_reject_invalid_fields(fields):
     content = {"title": "Demo", "phases": [{"title": "First", **fields}]}
     assert new_ledger.check(content)
@@ -366,19 +316,16 @@ def test_phase_cli_refusal_names_the_dependency_chain():
             ledger.cmd_phase(args)
 
 
-def test_cli_add_defaults_auto_planning_and_no_release():
+def test_cli_add_defaults_to_no_release_and_takes_no_planning():
     args = ledger.build_parser().parse_args(["phase", "add", "p2", "Second"])
     assert ledger_phase_cli.operation(args) == (
         "phase_add",
-        {"phase": "p2", "title": "Second", "description": "", "depends_on": [], "planning": "auto", "release": False},
+        {"phase": "p2", "title": "Second", "description": "", "depends_on": [], "release": False},
     )
-    args = ledger.build_parser().parse_args(
-        ["phase", "add", "p2", "Second", "--planning", "manual", "--description", "Intent"]
-    )
+    args = ledger.build_parser().parse_args(["phase", "add", "p2", "Second", "--description", "Intent"])
     assert ledger_phase_cli.operation(args)[1]["description"] == "Intent"
-    assert args.planning == "manual"
     with pytest.raises(SystemExit) as error:
-        ledger.build_parser().parse_args(["phase", "add", "p2", "Second", "--planning", "bad"])
+        ledger.build_parser().parse_args(["phase", "add", "p2", "Second", "--planning", "auto"])
     assert error.value.code == 2
 
 
@@ -404,7 +351,7 @@ def test_content_preserves_titles_descriptions_and_optional_fields():
     content = {
         "title": "Demo",
         "phases": [
-            {"title": "First", "description": "First intent", "planning": "manual"},
+            {"title": "First", "description": "First intent"},
             {"title": "Second", "description": "Next intent", "release": False},
         ],
     }
@@ -416,7 +363,6 @@ def test_content_preserves_titles_descriptions_and_optional_fields():
             "description": "First intent",
             "done": False,
             "comments": [],
-            "planning": "manual",
         },
         {"id": "p2", "title": "Second", "description": "Next intent", "done": False, "comments": [], "release": False},
     ]
@@ -428,7 +374,6 @@ def test_content_preserves_titles_descriptions_and_optional_fields():
         ("phase_update", {"fields": {"title": 1}}, "title must be a string"),
         ("phase_update", {"fields": {"description": 1}}, "description must be a string"),
         ("phase_update", {"fields": {"depends_on": "p1"}}, "depends_on must be a list of nonempty phase ids"),
-        ("phase_update", {"fields": {"planning": "bad"}}, "planning must be manual or auto"),
         ("phase_update", {"fields": {"release": 1}}, "release must be a boolean"),
         ("phase_add", {"by": ""}, "phase ops need by, an agent name or operator"),
         ("phase_add", {"phase": ""}, "phase_add needs a phase id"),
@@ -438,19 +383,12 @@ def test_content_preserves_titles_descriptions_and_optional_fields():
             "phase_update",
             {"fields": {"review": {}}},
             "phase fields may set only "
-            "('title', 'description', 'depends_on', 'planning', 'release', 'plan_url', 'plan_ref', 'plan')",
+            "('title', 'description', 'depends_on', 'release', 'plan_url', 'plan_ref', 'plan')",
         ),
-        ("phase_review", {"title": "bad"}, "phase_review writes only the review record"),
-        ("phase_review", {"state": "bad"}, "review state must be one of ('pending', 'approved', 'sent_back')"),
-        ("phase_review", {"rounds": -1}, "review rounds must be a nonnegative integer"),
-        ("phase_review", {"note": 1}, "review note must be a string"),
-        ("phase_review", {"escalated": 1}, "review escalated must be a boolean"),
     ],
 )
 def test_phase_diagnostics_explain_the_refusal(kind, fields, message):
     values = {"phase": "p2", "title": "Second"} if kind == "phase_add" else {"item": "phases/p1"}
-    if kind == "phase_review":
-        values["state"] = "pending"
     with pytest.raises(ValueError) as error:
         core.check_op(operation(kind, **{**values, **fields}))
     assert str(error.value) == message
@@ -474,15 +412,15 @@ def test_phase_operations_record_actor_events_and_stamps():
         "target": "phases/p2",
         "text": "Second",
     }
-    state, _ = apply("phase_update", item="phases/p2", fields={"planning": "manual"})
+    state, _ = apply("phase_update", item="phases/p2", fields={"release": True})
     assert state["_meta"]["events"][-1] == {
         "rev": state["_meta"]["rev"],
         "at": state["_meta"]["updated_at"],
         "by": "engineer",
-        "kind": "planning changed",
+        "kind": "release changed",
         "target": "phases/p2",
     }
-    assert state["_meta"]["stamps"]["phases/p2/planning"] == {
+    assert state["_meta"]["stamps"]["phases/p2/release"] == {
         "at": state["_meta"]["updated_at"],
         "rev": state["_meta"]["rev"],
         "by": "engineer",
@@ -503,7 +441,7 @@ def test_large_ordered_phase_graph_validates_without_revisiting():
     ],
 )
 def test_phase_cli_reports_refusal_without_warning_details(reply):
-    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "engineer", "phase", "set", "p1", "planning=auto"])
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "engineer", "phase", "set", "p1", "release=true"])
     with patch.object(ledger, "call", return_value=reply):
         with pytest.raises(SystemExit) as error:
             ledger.cmd_phase(args)
@@ -511,7 +449,7 @@ def test_phase_cli_reports_refusal_without_warning_details(reply):
 
 
 def test_phase_cli_reports_all_refusal_details():
-    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "engineer", "phase", "set", "p1", "planning=auto"])
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "engineer", "phase", "set", "p1", "release=true"])
     reply = {"rejected": ["phase-operation"], "_meta": {"warnings": ["First refusal", "Second refusal"]}}
     with patch.object(ledger, "call", return_value=reply):
         with pytest.raises(SystemExit) as error:
@@ -543,5 +481,5 @@ def test_new_phase_add_can_use_a_state_word_as_its_id():
     with patch.object(ledger, "send") as sent:
         ledger.cmd_phase(args)
     sent.assert_called_once_with(
-        args, "phase_add", phase="done", title="Final", description="", depends_on=[], planning="auto", release=False
+        args, "phase_add", phase="done", title="Final", description="", depends_on=[], release=False
     )

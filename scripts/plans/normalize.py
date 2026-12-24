@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from scripts.swarm_ledger import ledger_phases, plan_ranges
-from scripts.swarm_ledger.ledger_phases import PLANNING_DEFAULT
 
 PHASE_KEYS = {"id", "depends", "planning", "not_duplicate"}
 DESCRIPTION_LIMIT = 800
@@ -93,7 +92,6 @@ def _json_phase(position: int, entry: Any, errors: list[str]) -> dict:
     phase = {
         "title": _json_title(entry, where, errors),
         "description": _json_description(entry, where, errors),
-        "planning": _json_planning(entry, where, errors),
     }
     _json_depends_on(entry, phase, where, errors)
     _json_id(entry, phase, where, errors)
@@ -118,13 +116,6 @@ def _json_description(entry: dict, where: str, errors: list[str]) -> str:
     ):
         errors.append(f"{where}: description must not hold headings or plan markers")
     return description
-
-
-def _json_planning(entry: dict, where: str, errors: list[str]) -> str:
-    planning = entry.get("planning", PLANNING_DEFAULT)
-    if planning not in ("manual", "auto"):
-        errors.append(f"{where}: planning must be manual or auto")
-    return planning
 
 
 def _json_depends_on(entry: dict, phase: dict, where: str, errors: list[str]) -> None:
@@ -175,15 +166,14 @@ def _render_markdown(title: str, phases: list[dict]) -> str:
 
 
 def _marker_line(phase: dict) -> str:
-    parts = []
+    parts = ["<!-- phase:"]
     if "id" in phase:
         parts.append(f"id={phase['id']}")
     if phase.get("depends_on"):
         parts.append(f"depends={','.join(str(dep) for dep in phase['depends_on'])}")
-    parts.append(f"planning={phase['planning']}")
     if "not_duplicate" in phase:
         parts.append(f'not_duplicate="{phase["not_duplicate"]}"')
-    return f"<!-- phase: {' '.join(parts)} -->"
+    return " ".join([*parts, "-->"])
 
 
 def _from_markdown(text: str, name: str, existing: set[str]) -> Normalized:
@@ -278,10 +268,7 @@ def _marker_fields(body: str, where: str, errors: list[str]) -> dict:
 
 
 def _marked_phase(title: str, fields: dict, where: str, errors: list[str]) -> dict:
-    planning = fields.get("planning", PLANNING_DEFAULT)
-    if planning not in ("manual", "auto"):
-        errors.append(f"{where}: planning must be manual or auto")
-    phase = {"title": title, "planning": planning}
+    phase: dict[str, Any] = {"title": title}
     if fields.get("depends"):
         tokens = [token.strip() for token in fields["depends"].split(",") if token.strip()]
         phase["depends_on"] = [int(token) if token.isdecimal() else token for token in tokens]
@@ -314,7 +301,7 @@ def _phase_description(entries: list, marker_line: int, end: int) -> str:
 
 def _raw(text: str, name: str, entries: list) -> Normalized:
     title = next((entry[2] for entry in entries if entry[1] == 1), None) or _stem(name)
-    phase = {"title": title, "description": _first_paragraph(entries), "planning": PLANNING_DEFAULT}
+    phase = {"title": title, "description": _first_paragraph(entries)}
     return Normalized(
         kind="raw", title=title, markdown=text, content={"title": title, "phases": [phase]}, slices={title: []}
     )

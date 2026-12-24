@@ -20,7 +20,6 @@ def test_planner_steering_carries_transitive_evidence(tmp_path, monkeypatch):
                 "title": "Current phase",
                 "description": "Current mission",
                 "depends_on": ["p2"],
-                "review": {"state": "sent_back", "note": "Split the large task"},
             },
         ],
         "tasks": [
@@ -58,7 +57,6 @@ def test_planner_steering_carries_transitive_evidence(tmp_path, monkeypatch):
         "First verified",
         "Second build",
         "Second verified",
-        "Split the large task",
         "comment 2",
         "comment 6",
     ):
@@ -70,9 +68,9 @@ def test_planner_steering_carries_transitive_evidence(tmp_path, monkeypatch):
     assert "cut" in capped.lower()
     assert len(capped) < len(text)
     (folder / "progress.md").write_text("Existing progress")
-    doc["phases"][2]["review"]["note"] = "Revised slice requested"
+    doc["phases"][2]["description"] = "Revised mission"
     ledger_workspace.scaffold("demo", task, doc)
-    assert "Revised slice requested" in (folder / "steering.md").read_text()
+    assert "Revised mission" in (folder / "steering.md").read_text()
     assert (folder / "progress.md").read_text() == "Existing progress"
 
 
@@ -108,7 +106,7 @@ def test_planner_evidence_default_cap_and_dependency_comments(monkeypatch):
     assert "x" * 6000 not in text
 
 
-def test_plan_evidence_text_includes_each_dependency_and_review():
+def test_plan_evidence_text_includes_each_dependency_and_no_stored_review():
     task = {"id": "plan", "title": "Slice", "kind": "plan", "phase": "current"}
     doc = {
         "overview": "Intent",
@@ -139,11 +137,11 @@ def test_plan_evidence_text_includes_each_dependency_and_review():
         'Dependency tasks for Alpha\n[{"title": "Diseño", "state": "done", "pr_url": "", "proof": ""}]\n\n'
         "Last five comments for Alpha\nOne\nTwo\n\n"
         'Dependency tasks for Beta\n[{"title": "Build", "state": "pr", "pr_url": "https://example.com/pr", "proof": {"output": "Passed"}}]\n\n'
-        "Last five comments for Beta\n\n\nReview note\nRevise\n"
+        "Last five comments for Beta\n\n"
     )
 
 
-def test_plan_evidence_without_dependencies_or_review_note():
+def test_plan_evidence_without_dependencies():
     task = {"id": "plan", "title": "Slice", "kind": "plan", "phase": "current"}
     doc = {
         "overview": "Intent",
@@ -152,7 +150,7 @@ def test_plan_evidence_without_dependencies_or_review_note():
     }
     assert (
         ledger_workspace.steering(task, doc)
-        == "# plan: Slice\n\nPlan evidence\n\nProject intent\nIntent\n\nMission intent\nCurrent\n\n\nReview note\n\n"
+        == "# plan: Slice\n\nPlan evidence\n\nProject intent\nIntent\n\nMission intent\nCurrent\n\n"
     )
 
 

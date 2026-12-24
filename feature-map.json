@@ -6038,16 +6038,6 @@
       ]
     },
     {
-      "id": "swarm-phase-admits-enhancement",
-      "origin": "inventory",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-tick-step",
-      "behaviour": "A sent back slice review that is still written to the ledger reopens the phase's own plan task and never a plan task that enhances another.",
-      "seam": "scripts.swarm_ledger.ledger_phases.decided",
-      "tests": [
-        "tests/swarm_ledger/test_phase_review.py::test_a_send_back_never_reopens_a_task_that_enhances_another"
-      ]
-    },
-    {
       "id": "swarm-claim-dependencies",
       "origin": "inventory",
       "behaviour": "A task stacked on a live dependency is claimable while work parked on it waits.",
@@ -8797,12 +8787,12 @@
     {
       "id": "plan-phases-append",
       "origin": "inventory",
-      "behaviour": "An accepted plan is appended as new phases, automatic unless it names manual; a taken phase id or an invalid graph refuses the whole plan.",
+      "behaviour": "An accepted plan is appended as new phases; a taken phase id or an invalid graph refuses the whole plan.",
       "seam": "agentihooks ledger plan phases",
       "tests": [
-        "tests/swarm_ledger/test_plan_phases.py::test_a_plan_phase_is_appended_auto_unless_it_names_manual_and_only_manual_waits_in_review",
+        "tests/swarm_ledger/test_plan_phases.py::test_plan_phases_are_appended_with_their_fields_and_no_review",
         "tests/swarm_ledger/test_plan_phases.py::test_a_taken_phase_id_refuses_the_whole_plan_and_changes_nothing",
-        "tests/swarm_ledger/test_plan_phases.py::test_plan_phases_command_appends_a_two_phase_plan_in_review"
+        "tests/swarm_ledger/test_plan_phases.py::test_plan_phases_command_appends_a_two_phase_plan"
       ]
     },
     {
@@ -19076,6 +19066,11 @@
     {
       "id": "auto-phase-build-ready-skips-planner",
       "reason": "The operator cut phases with automatic planning (point E54 of his doc): no phase waits for a planner, whatever its stored planning says; swarm-phase-release-task covers it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-phase-admits-enhancement",
+      "reason": "The operator cut phases with automatic planning (point E54 of his doc): no plan review sends a phase's plan task back, so no send back can reopen another plan task.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     },
     {

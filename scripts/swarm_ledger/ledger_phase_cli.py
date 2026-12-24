@@ -1,16 +1,14 @@
+import argparse
 import sys
 
-from scripts.swarm_ledger import ledger_phases
 
-
-def operation(args) -> tuple[str, dict]:
+def operation(args: argparse.Namespace) -> tuple[str, dict]:
     if args.id == "add":
         return "phase_add", {
             "phase": args.state,
             "title": " ".join(args.values),
             "description": args.description,
             "depends_on": comma_list(args.depends_on),
-            "planning": args.planning,
             "release": args.release,
             **({"not_duplicate": args.not_duplicate} if args.not_duplicate else {}),
         }
@@ -56,7 +54,6 @@ def phase_entry(position: int, entry: dict, ids: list[str]) -> dict:
         "title": entry.get("title", ""),
         "description": entry.get("description", ""),
         "depends_on": depends_on,
-        "planning": entry.get("planning", ledger_phases.PLANNING_DEFAULT),
     }
     for key in ("release", "not_duplicate"):
         if key in entry:

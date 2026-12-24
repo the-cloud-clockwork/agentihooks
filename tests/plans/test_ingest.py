@@ -134,12 +134,6 @@ def test_batch_refuses_more_than_the_operation_cap() -> None:
     assert str(raised.value) == "the plan needs 102 operations; one ingest holds at most 100"
 
 
-def test_planning_override_applies_to_every_phase() -> None:
-    plan = normalize(MARKED, "plan.md")
-    assert [entry["planning"] for entry in ingest.entries(plan, [], "manual")] == ["manual", "manual"]
-    assert [entry["planning"] for entry in ingest.entries(plan, [])] == ["auto", "manual"]
-
-
 def test_dry_run_writes_nothing(served: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     before = core.sync(served["slug"])[0]
     result = run(tmp_path, capsys, "--dry-run")
@@ -291,19 +285,19 @@ def test_parser_contract(capsys: pytest.CaptureFixture[str]) -> None:
     assert vars(parser.parse_args(["-", "--ledger", "proof"])) == {
         "path": "-",
         "ledger": "proof",
-        "planning": "",
         "dry_run": False,
         "repo": "",
     }
-    assert vars(
-        parser.parse_args(["plan.json", "--ledger", "proof", "--planning", "manual", "--dry-run", "--repo", "org/repo"])
-    ) == {"path": "plan.json", "ledger": "proof", "planning": "manual", "dry_run": True, "repo": "org/repo"}
-    assert parser.parse_args(["plan.md", "--ledger", "proof", "--planning", "auto"]).planning == "auto"
+    assert vars(parser.parse_args(["plan.json", "--ledger", "proof", "--dry-run", "--repo", "org/repo"])) == {
+        "path": "plan.json",
+        "ledger": "proof",
+        "dry_run": True,
+        "repo": "org/repo",
+    }
     assert {action.dest: action.help for action in parser._actions} == {
         "help": "show this help message and exit",
         "path": "plan file, or - for standard input",
         "ledger": "target ledger slug",
-        "planning": "planning for every phase",
         "dry_run": "print what would be written and write nothing",
         "repo": "OWNER/NAME for the plan issue; default the current repo",
     }
@@ -311,7 +305,6 @@ def test_parser_contract(capsys: pytest.CaptureFixture[str]) -> None:
     for text in [
         "plan file, or - for standard input",
         "target ledger slug",
-        "planning for every phase",
         "print what would be written and write nothing",
         "OWNER/NAME for the plan issue; default the current repo",
     ]:
@@ -319,7 +312,7 @@ def test_parser_contract(capsys: pytest.CaptureFixture[str]) -> None:
     for args in [
         [],
         ["plan.md"],
-        ["plan.md", "--ledger", "proof", "--planning", "wrong"],
+        ["plan.md", "--ledger", "proof", "--planning", "auto"],
         ["plan.md", "--ledger", "proof", "--as", "operator"],
     ]:
         with pytest.raises(SystemExit) as raised:
@@ -437,7 +430,7 @@ def test_publish_refusal_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_ingest_dry_run_preserves_normalization_and_batch_inputs(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store
 
-    args = ingest.argparse.Namespace(ledger="plan-proof", path=path, planning="manual", dry_run=True)
+    args = ingest.argparse.Namespace(ledger="plan-proof", path=path, dry_run=True)
     env = dict(SEAT)
     original = normalize(MARKED, "plan.md")
     phases = [{"phase": "new"}]
@@ -462,10 +455,9 @@ def test_ingest_dry_run_preserves_normalization_and_batch_inputs(path: str, monk
         seen.append("normalize")
         return original
 
-    def entries(plan: Any, taken: list[str], planning: str) -> Any:
+    def entries(plan: Any, taken: list[str]) -> Any:
         assert plan is original
         assert taken == ["p1"]
-        assert planning == "manual"
         seen.append("entries")
         return phases
 

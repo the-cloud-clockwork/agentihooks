@@ -297,7 +297,7 @@ def test_the_planner_prompt_plans_with_the_operator_then_registers_the_plan_and_
         "Plan with the operator here. Ask what you need, edit no code, and revise until he accepts the plan. On his "
         "accept, in this order:",
         "1. Write the plan as markdown, giving each phase its own heading whose text is exactly that phase's title, "
-        "and its phases as JSON, the init-swarm content phases shape with planning manual on each phase, in a folder "
+        "and its phases as JSON, the init-swarm content phases shape, in a folder "
         "from agentihooks scratch new.",
         f"2. Join the ledger crew: {led} join.",
         f"3. Append the phases: {led} plan phases <phases file>. Note the phase ids it prints.",

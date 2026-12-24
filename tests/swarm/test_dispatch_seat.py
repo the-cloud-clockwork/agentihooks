@@ -207,7 +207,6 @@ OPERATOR_ONLY = {
     "questions/q1": {},
     "tasks/t1": {"state": "pr", "awaiting": "approval"},
     "followups/f1": {"needs_operator": True},
-    "phases/p1": {"review": {"escalated": True}},
 }
 
 
@@ -216,7 +215,6 @@ def operator_only_doc(*extra):
     found = doc(*rows, *extra)
     found["tasks"] = [{"id": "t1", **OPERATOR_ONLY["tasks/t1"]}]
     found["followups"] = [{"id": "f1", **OPERATOR_ONLY["followups/f1"]}]
-    found["phases"] = [{"id": "p1", **OPERATOR_ONLY["phases/p1"]}]
     return found
 
 

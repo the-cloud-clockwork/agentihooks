@@ -9,9 +9,9 @@ def content():
     return {
         "title": "Automatic phase intake",
         "phases": [
-            {"title": "Prepare", "planning": "manual"},
-            {"title": "Build", "planning": "auto", "depends_on": [1]},
-            {"title": "Verify", "planning": "auto", "depends_on": [1, 2]},
+            {"title": "Prepare"},
+            {"title": "Build", "depends_on": [1]},
+            {"title": "Verify", "depends_on": [1, 2]},
         ],
     }
 
@@ -22,14 +22,13 @@ def test_dependency_positions_become_phase_ids_without_mutating_content():
     assert new_ledger.check(seed) == []
     doc = new_ledger.build_doc(seed, "swarm")
     assert doc["phases"] == [
-        {"id": "p1", "title": "Prepare", "description": "", "comments": [], "done": False, "planning": "manual"},
+        {"id": "p1", "title": "Prepare", "description": "", "comments": [], "done": False},
         {
             "id": "p2",
             "title": "Build",
             "description": "",
             "comments": [],
             "done": False,
-            "planning": "auto",
             "depends_on": ["p1"],
         },
         {
@@ -38,7 +37,6 @@ def test_dependency_positions_become_phase_ids_without_mutating_content():
             "description": "",
             "comments": [],
             "done": False,
-            "planning": "auto",
             "depends_on": ["p1", "p2"],
         },
     ]

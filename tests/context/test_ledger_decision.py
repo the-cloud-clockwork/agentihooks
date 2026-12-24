@@ -6,7 +6,6 @@ import pytest
 import hooks.context.ledger_decision as decision
 from hooks import hook_manager
 from hooks.targets.emitter import flush
-from scripts.swarm_ledger import ledger_phases
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDED = json.loads((ROOT / "tests" / "fixtures" / "ledger_decision_payloads.json").read_text(encoding="utf-8"))
@@ -264,13 +263,11 @@ def test_a_planner_seat_leaving_plan_mode_gets_nothing(isolated: Path, monkeypat
     assert decision.directive(recorded("claude_plan_accept", session_id="s1")) == ""
 
 
-def test_the_directive_names_the_planning_default_and_no_review(
-    isolated: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_directive_names_no_planning_and_no_review(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     bind(isolated, "s1")
     out = decision.directive(recorded("claude_plan_accept", session_id="s1"))
-    assert f"planned {ledger_phases.PLANNING_DEFAULT}" in out
+    assert "--planning" not in out and "land planned" not in out
     assert "in review" not in out
     assert "plan phases" not in out
 

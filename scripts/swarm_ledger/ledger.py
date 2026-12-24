@@ -127,7 +127,6 @@ import watch_ledger  # noqa: E402
 from scripts.gates.base import Who
 from scripts.inbox import outbox
 from scripts.swarm_ledger import (
-    ledger_phases,
     ledger_plans,
     ledger_task_duplicates,
     ports,
@@ -684,7 +683,7 @@ def publish_task_plan(args: argparse.Namespace) -> None:
     print(json.dumps({"plan_url": url, "published_to": where, "task": args.task, "plan_slice": anchors[0]}))
 
 
-def cmd_plan(args):
+def cmd_plan(args: argparse.Namespace) -> None:
     from scripts.swarm_ledger import ledger_phase_cli
 
     plan = json.loads(Path(args.path).read_bytes())
@@ -695,14 +694,7 @@ def cmd_plan(args):
     repeats = ledger_phase_cli.repeats(state.get("_meta", {}).get("warnings", []), phases)
     for warning in repeats.values():
         print(warning, file=sys.stderr)
-    print(
-        json.dumps(
-            {
-                "appended": [phase["phase"] for phase in phases if phase["phase"] not in repeats],
-                "planning": {p["phase"]: p["planning"] for p in phases if p["phase"] not in repeats},
-            }
-        )
-    )
+    print(json.dumps({"appended": [phase["phase"] for phase in phases if phase["phase"] not in repeats]}))
 
 
 def cmd_artifact_purge(args):
@@ -1197,7 +1189,6 @@ def build_parser() -> argparse.ArgumentParser:
     phase.add_argument("--status")
     phase.add_argument("--description", default="")
     phase.add_argument("--depends-on", default="")
-    phase.add_argument("--planning", choices=["manual", "auto"], default=ledger_phases.PLANNING_DEFAULT)
     phase.add_argument("--release", action="store_true")
     phase.add_argument(
         "--not-duplicate", default="", help="why the phase differs from the one it resembles; skips the duplicate check"
