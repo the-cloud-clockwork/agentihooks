@@ -5,7 +5,6 @@ import json
 import multiprocessing
 import os
 import re
-import shutil
 import sys
 import tempfile
 import traceback
@@ -378,19 +377,13 @@ def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> li
         return sorted({test for _, output in processes for test in json.loads(output.read_text())})
 
 
-def copy_sandbox_files(runner: Any) -> None:
-    """Copy the configured extra paths under mutants/ like mutmut, which would turn every link into a plain file.
-    Configured folders may nest, so a link an earlier folder made is left as it is."""
-
-    def linked(folder: str, names: list[str]) -> set[str]:
-        return {name for name in names if (Path("mutants") / folder / name).is_symlink()}
-
-    for name in runner.Config.get().also_copy:
-        source, target = Path(name), Path("mutants") / name
-        if source.is_dir():
-            shutil.copytree(source, target, symlinks=True, ignore=linked, dirs_exist_ok=True)
-        elif source.exists():
-            shutil.copy2(source, target)
+def restore_links() -> None:
+    """Make each file under mutants/ whose source is a link that link again, since mutmut copies what a link names."""
+    for path in list(Path("mutants").rglob("*")):
+        source = path.relative_to("mutants")
+        if source.is_symlink() and path.is_file() and not path.is_symlink():
+            path.unlink()
+            path.symlink_to(source.readlink())
 
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
@@ -885,7 +878,8 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
         out.write("".join(source_lines[:index]) + bootstrap + "".join(source_lines[index:]))
         return names
 
-    def collect_selected_stats(test_runner):
+    def collect_selected_stats(test_runner: Any) -> None:
+        restore_links()
         load_or_collect_stats(runner, test_runner, list(changes), mode, stats)
         related.update(keep_selected_tests(runner.mutmut.tests_by_mangled_function_name, tests_by_prefix))
 
@@ -920,7 +914,6 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     runner.PytestRunner.execute_pytest = memory.wrap(runner.PytestRunner.execute_pytest)
     # mutmut 3.6.0 writes one copy of a whole function per selected mutant.
     runner.write_all_mutants_to_file = write_selected
-    runner.copy_also_copy_files = partial(copy_sandbox_files, runner)
     with retry_timeouts(runner, memory, shard[0], run_tests, run_unit) as retry:
         runner.os = forked_children(retry)
         for name in [name for name in sys.modules if name == "scripts" or name.startswith("scripts.")]:

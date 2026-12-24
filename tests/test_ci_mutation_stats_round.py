@@ -2,6 +2,7 @@
 for the Docker-less batch runner or for reading the trampolined copies mutmut writes under mutants/."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -165,16 +166,17 @@ def test_a_repository_link_stays_a_link_in_the_workspace_and_in_the_mutants_copy
     work.mkdir()
     runner.prepare_workspace(root, work, ["hooks/sample.py"], ["tests/test_plain.py"])
     assert (work / policy).readlink() == target
-    (work / "mutants").mkdir()
-    (work / "root.txt").write_text("kept\n")
-    monkeypatch.chdir(work)
-    config = SimpleNamespace(also_copy=["scripts/", "docker/", "docker/swarm-node/", "root.txt", "absent/"])
-    selection.copy_sandbox_files(SimpleNamespace(Config=SimpleNamespace(get=lambda: config)))
+    for name in ("scripts", "docker"):
+        shutil.copytree(work / name, work / "mutants" / name)
     copied = work / "mutants" / policy
+    assert not copied.is_symlink()
+    monkeypatch.chdir(work)
+    selection.restore_links()
     assert copied.readlink() == target
     assert copied.read_text() == "{}\n"
     assert (work / "mutants" / "docker/swarm-node/health.py").read_text() == "VALUE = 1\n"
-    assert (work / "mutants" / "root.txt").read_text() == "kept\n"
+    selection.restore_links()
+    assert copied.readlink() == target
 
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")
