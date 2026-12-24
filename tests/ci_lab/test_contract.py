@@ -18,7 +18,6 @@ from scripts.ci_lab import contract, lease_api
 DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
 LAB = Path(contract.__file__).resolve().parent
 SERIES_TABLE = "### Lab series the rules read"
-METRICS_HEADING = "\n## Metrics\n"
 MISMATCH_SERIES = "`ci_lab_verdict_mismatch_total`"
 SETTER = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
 STALE_SHADOW_CLAIMS = (
@@ -454,7 +453,7 @@ def _reached(module: str, function: FunctionType) -> set[str]:
 
 
 def _mismatch_paragraph() -> str:
-    section = DOC.read_text().split(METRICS_HEADING, 1)[1].split("\n## ", 1)[0]
+    section = _doc_section("## Metrics")
     paragraphs = [
         text for text in section.split("\n\n") if MISMATCH_SERIES in text and not text.lstrip().startswith("|")
     ]
