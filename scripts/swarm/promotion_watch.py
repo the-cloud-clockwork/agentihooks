@@ -273,7 +273,7 @@ def test_causes(
             for s in named[job].get("steps") or []
         ):
             remaining.append((job, why))
-        for test in sorted(tests):
+        for test in sorted(tests or ()):
             groups.setdefault(test, []).append(job)
     jobs = [job for jobs in groups.values() for job in jobs]
     consequences = [(job, why) for job, why in remaining if coverage_consequence(job, why, jobs)]
