@@ -75,6 +75,7 @@ def rows(page):
     )
 
 
+@pytest.mark.browser
 def test_each_phase_row_shows_its_lifecycle_and_a_waiting_phase_names_its_blockers(context):
     page = context.new_page()
     page.goto(URL)
@@ -82,6 +83,7 @@ def test_each_phase_row_shows_its_lifecycle_and_a_waiting_phase_names_its_blocke
     assert rows(page) == [["Building", "first"], ["Planning", "second"], ["Waits for phase Inbox, Seats", "third"]]
 
 
+@pytest.mark.browser
 def test_a_phase_row_never_folds_and_always_shows_its_description(context):
     page = context.new_page()
     page.goto(URL)
@@ -130,12 +132,14 @@ def review_ops(page, sent):
     return [{k: v for k, v in op.items() if k != "id"} for op in sent if op["op"] == "phase_review"]
 
 
+@pytest.mark.browser
 def test_only_a_phase_in_review_shows_the_review_buttons(review_page):
     page, _ = review_page
     assert page.locator("#item-phases-p1 .phase-review button").all_text_contents() == ["Approve plan", "Send back"]
     assert page.locator("#item-phases-p2 .phase-review, #item-phases-p3 .phase-review").count() == 0
 
 
+@pytest.mark.browser
 def test_approve_sends_the_review_op_as_the_operator_and_waits_for_the_served_status(review_page):
     page, sent = review_page
     page.click("#item-phases-p1 .phase-review button:has-text('Approve plan')")
@@ -149,6 +153,7 @@ def test_approve_sends_the_review_op_as_the_operator_and_waits_for_the_served_st
     ]
 
 
+@pytest.mark.browser
 def test_send_back_needs_a_note_and_sends_it(review_page):
     page, sent = review_page
     back = "#item-phases-p1 .phase-review button:has-text('Send back')"
@@ -172,6 +177,7 @@ def test_send_back_needs_a_note_and_sends_it(review_page):
 
 
 @pytest.mark.parametrize("escalated, shown", [(True, 1), (False, 0)])
+@pytest.mark.browser
 def test_a_sent_back_phase_shows_the_buttons_only_once_escalated(browser, escalated, shown):
     review = {"state": "sent_back", "rounds": 3, "escalated": escalated}
     doc = {**REVIEW_DOC, "phases": [{**REVIEW_DOC["phases"][0], "review": review}, *REVIEW_DOC["phases"][1:]]}

@@ -44,10 +44,12 @@ def capture(browser: Any, body: str, removed: Collection[str] = ()) -> tuple[dic
         context.close()
 
 
+@pytest.mark.browser
 def test_without_a_contract_the_removal_stays_a_byte_difference(browser):
     assert capture(browser, BASE)[1] != capture(browser, HEAD)[1]
 
 
+@pytest.mark.browser
 def test_a_contract_naming_each_removed_element_makes_base_and_head_identical(browser):
     seen, base = capture(browser, BASE, REMOVED)
     assert seen == REMOVED
@@ -55,17 +57,20 @@ def test_a_contract_naming_each_removed_element_makes_base_and_head_identical(br
     assert base == capture(browser, HEAD)[1]
 
 
+@pytest.mark.browser
 def test_a_contract_still_fails_any_difference_it_does_not_name(browser):
     _, base = capture(browser, BASE, REMOVED)
     assert base != capture(browser, HEAD.replace("After", "Changed"))[1]
     assert base != capture(browser, HEAD.replace('<p id="after">After</p>', ""))[1]
 
 
+@pytest.mark.browser
 def test_a_contract_does_not_hide_an_element_the_head_still_shows(browser):
     _, base = capture(browser, BASE, REMOVED)
     assert base != capture(browser, BASE)[1]
 
 
+@pytest.mark.browser
 def test_a_named_selector_the_base_page_never_shows_fails_the_contract(browser):
     contract = {**REMOVED, "#never": 1}
     seen, _ = capture(browser, BASE, contract)
@@ -75,6 +80,7 @@ def test_a_named_selector_the_base_page_never_shows_fails_the_contract(browser):
     ]
 
 
+@pytest.mark.browser
 def test_a_selector_broader_than_its_named_count_fails_the_contract(browser):
     contract = {"main": 1, "p": 1}
     seen, _ = capture(browser, BASE, contract)
@@ -220,6 +226,7 @@ def save(chat: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
+@pytest.mark.browser
 def test_a_capture_keeps_every_stored_entry_of_the_elements_it_shows_as_written(browser: Any) -> None:
     spaced = '{"notes-box": true, "after": false}'
     body = SHOWN.replace("</main>", '<p id="drop">Old</p></main>')
@@ -271,6 +278,7 @@ def test_the_fake_api_records_each_request_and_hands_each_step_its_requests_sort
 
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
+@pytest.mark.browser
 def test_a_contract_naming_each_added_element_makes_head_and_base_identical(browser: Any) -> None:
     seen, head = capture(browser, ADDED, {"#sec-orders": 1})
     assert head == capture(browser, SHOWN)[1]
@@ -278,18 +286,21 @@ def test_a_contract_naming_each_added_element_makes_head_and_base_identical(brow
 
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
+@pytest.mark.browser
 def test_an_added_element_the_contract_does_not_name_still_fails(browser: Any) -> None:
     unnamed = ADDED.replace('<p id="after">', '<p id="extra">New</p><p id="after">')
     assert capture(browser, unnamed, {"#sec-orders": 1})[1] != capture(browser, SHOWN)[1]
 
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
+@pytest.mark.browser
 def test_naming_an_element_the_base_also_shows_cannot_hide_a_change_to_it(browser: Any) -> None:
     changed = ADDED.replace("<summary>Notes</summary>", "<summary>Changed</summary>")
     assert capture(browser, changed, {"#sec-orders": 1, "#notes-box": 1})[1] != capture(browser, SHOWN)[1]
 
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
+@pytest.mark.browser
 def test_added_counts_the_head_page_does_not_match_fail_naming_the_head(browser: Any) -> None:
     named = {"#sec-orders": 1, "#never": 1, "details": 1}
     seen, _ = capture(browser, ADDED, named)

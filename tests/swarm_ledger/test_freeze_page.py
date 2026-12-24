@@ -142,6 +142,7 @@ def slow_background_paint(tab):
 
 
 @pytest.mark.feature("ledger-freeze-controls")
+@pytest.mark.browser
 def test_every_plan_phase_slice_and_task_row_carries_a_freeze_button(page):
     tab, _ = page
     for selector in ("#item-plans-hier", "#item-phases-p1", "#item-slices-hier\\.hy-page", "#item-tasks-t1"):
@@ -151,6 +152,7 @@ def test_every_plan_phase_slice_and_task_row_carries_a_freeze_button(page):
 
 
 @pytest.mark.feature("ledger-freeze-controls")
+@pytest.mark.browser
 def test_freezing_a_plan_from_its_row_sends_the_freeze_and_disables_its_rows(page):
     tab, sent = page
     tab.click("#item-plans-v2 > .plan-head .freeze")
@@ -161,6 +163,7 @@ def test_freezing_a_plan_from_its_row_sends_the_freeze_and_disables_its_rows(pag
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_a_frozen_plan_dims_and_disables_everything_under_it_while_comments_stay_open(page):
     tab, _ = page
     assert tab.evaluate("() => document.querySelector('#item-plans-v2').classList.contains('frozen')") is True
@@ -191,6 +194,7 @@ def test_a_frozen_plan_dims_and_disables_everything_under_it_while_comments_stay
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
 @pytest.mark.feature("ledger-freeze-controls")
+@pytest.mark.browser
 def test_unfreeze_sends_the_clear_and_restores_the_rows(page):
     tab, sent = page
     slow_background_paint(tab)
@@ -206,6 +210,7 @@ def test_unfreeze_sends_the_clear_and_restores_the_rows(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("phases/p1"), freeze("tasks/t1")]], indirect=True)
+@pytest.mark.browser
 def test_unfreezing_a_phase_keeps_the_freezes_on_its_tasks_on_the_page(page):
     tab, sent = page
     tab.click('[data-focus="freeze:phases/p1"]')
@@ -218,6 +223,7 @@ def test_unfreezing_a_phase_keeps_the_freezes_on_its_tasks_on_the_page(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/hier", verb="focus")]], indirect=True)
+@pytest.mark.browser
 def test_a_focus_puts_the_snowflake_on_items_outside_it_only(page):
     tab, _ = page
     outside = row_state(tab, "#item-phases-p2")
@@ -231,6 +237,7 @@ def test_a_focus_puts_the_snowflake_on_items_outside_it_only(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("lane:ci")]], indirect=True)
+@pytest.mark.browser
 def test_a_lane_freeze_holds_the_tasks_in_that_lane(page):
     tab, _ = page
     assert row_state(tab, "#item-tasks-t3")["frozen"] is True
@@ -238,6 +245,7 @@ def test_a_lane_freeze_holds_the_tasks_in_that_lane(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("slices/hier.hy-page")]], indirect=True)
+@pytest.mark.browser
 def test_a_frozen_slice_holds_its_tasks_and_reads_unfreeze(page):
     tab, _ = page
     assert freeze_text(tab, "#item-slices-hier\\.hy-page") == "unfreeze"
@@ -245,6 +253,7 @@ def test_a_frozen_slice_holds_its_tasks_and_reads_unfreeze(page):
     assert row_state(tab, "#item-tasks-t3")["frozen"] is False
 
 
+@pytest.mark.browser
 def test_marking_a_plan_out_of_scope_sends_its_change(page):
     tab, sent = page
     tab.click("#item-plans-v2 > .plan-head .scope")
@@ -256,6 +265,7 @@ def test_marking_a_plan_out_of_scope_sends_its_change(page):
     assert tab.evaluate("() => document.querySelector('#item-plans-v2').classList.contains('out')") is True
 
 
+@pytest.mark.browser
 def test_the_snowflake_colour_is_a_palette_token_without_glow(page):
     tab, _ = page
     style = tab.evaluate(
@@ -273,6 +283,7 @@ def test_the_snowflake_colour_is_a_palette_token_without_glow(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("tasks/t1")]], indirect=True)
+@pytest.mark.browser
 def test_freezing_a_group_lead_holds_its_members(page):
     tab, _ = page
     state = row_state(tab, "#item-tasks-t5")
@@ -281,6 +292,7 @@ def test_freezing_a_group_lead_holds_its_members(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("phases/p4")]], indirect=True)
+@pytest.mark.browser
 def test_an_out_of_scope_item_keeps_its_freeze_button(page):
     tab, sent = page
     assert freeze_text(tab, "#item-phases-p4") == "unfreeze"
@@ -290,6 +302,7 @@ def test_an_out_of_scope_item_keeps_its_freeze_button(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("lane:ci", verb="focus")]], indirect=True)
+@pytest.mark.browser
 def test_a_lane_focus_holds_tasks_outside_the_lane_and_no_phase(page):
     tab, _ = page
     assert row_state(tab, "#item-tasks-t1")["held"] is True
@@ -300,6 +313,7 @@ def test_a_lane_focus_holds_tasks_outside_the_lane_and_no_phase(page):
 
 
 @pytest.mark.parametrize("page", [{"freezes": [freeze("phases/p1")]}], indirect=True)
+@pytest.mark.browser
 def test_a_folded_task_without_stored_ancestry_follows_its_merged_target(page):
     tab, _ = page
     assert row_state(tab, "#item-tasks-t5")["frozen"] is True
@@ -312,6 +326,7 @@ MERGE_CYCLE = {
 
 
 @pytest.mark.parametrize("page", [{"freezes": [freeze("phases/p3")], "doc": MERGE_CYCLE}], indirect=True)
+@pytest.mark.browser
 def test_folded_tasks_merged_into_each_other_render_and_share_their_freezes(page):
     tab, _ = page
     assert row_state(tab, "#item-tasks-t6")["frozen"] is True
@@ -326,6 +341,7 @@ BAD_PHASE = {
 
 
 @pytest.mark.parametrize("page", [{"freezes": [], "doc": BAD_PHASE}], indirect=True)
+@pytest.mark.browser
 def test_one_malformed_item_leaves_the_other_sections_rendered(page):
     tab, _ = page
     assert tab.locator("#item-tasks-t2").count() == 1
@@ -333,6 +349,7 @@ def test_one_malformed_item_leaves_the_other_sections_rendered(page):
 
 
 @pytest.mark.parametrize("page", [[]], indirect=True)
+@pytest.mark.browser
 def test_the_page_marks_its_first_full_render_once(page):
     tab, _ = page
     marks = tab.evaluate("() => performance.getEntriesByName('ledger-rendered').map((m) => m.entryType)")

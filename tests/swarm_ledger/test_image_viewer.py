@@ -45,6 +45,7 @@ def image_page(browser, request):
 
 @pytest.mark.parametrize("image_page", [0, 250], indirect=True)
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.browser
 def test_comment_images_are_small_thumbnails_that_keep_ratio_and_never_grow(image_page, width):
     tab = image_page
     tab.set_viewport_size({"width": width, "height": 900})
@@ -64,6 +65,7 @@ def test_comment_images_are_small_thumbnails_that_keep_ratio_and_never_grow(imag
     assert small["height"] == 80
 
 
+@pytest.mark.browser
 def test_viewer_keeps_page_full_size_navigation_and_three_close_paths(image_page):
     tab = image_page
     first = tab.locator("#item-phases-p1 .thumb").first
@@ -89,6 +91,7 @@ def test_viewer_keeps_page_full_size_navigation_and_three_close_paths(image_page
     assert not viewer.is_visible()
 
 
+@pytest.mark.browser
 def test_phone_viewer_preserves_full_size_with_scroll_and_chat_opens_viewer(image_page):
     tab = image_page
     tab.set_viewport_size({"width": 390, "height": 844})

@@ -25,6 +25,7 @@ RECORD_LAYOUT_WRITES = """() => {
 
 
 @pytest.mark.feature("ledger-layout-unload-save")
+@pytest.mark.browser
 def test_a_resize_followed_at_once_by_leaving_the_page_still_saves_the_new_layout(visit: Callable[..., Tab]) -> None:
     page = visit()
     before = page.box("handoff-box")["height"]
@@ -34,6 +35,7 @@ def test_a_resize_followed_at_once_by_leaving_the_page_still_saves_the_new_layou
 
 
 @pytest.mark.feature("ledger-layout-unload-save")
+@pytest.mark.browser
 def test_page_hide_sends_a_pending_layout_save_at_once_as_a_keepalive_request(visit: Callable[..., Tab]) -> None:
     page = visit()
     page.tab.evaluate(RECORD_LAYOUT_WRITES)
@@ -46,6 +48,7 @@ def test_page_hide_sends_a_pending_layout_save_at_once_as_a_keepalive_request(vi
 
 
 @pytest.mark.feature("ledger-layout-unload-save")
+@pytest.mark.browser
 def test_a_hidden_page_sends_a_pending_layout_save_at_once_as_a_keepalive_request(visit: Callable[..., Tab]) -> None:
     page = visit()
     page.tab.evaluate(RECORD_LAYOUT_WRITES)

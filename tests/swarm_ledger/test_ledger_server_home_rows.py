@@ -81,6 +81,7 @@ def row_attrs(page):
     return {m.group(1): m.group(0) for m in re.finditer(r'<li class="row"[^>]* data-slug="(\w)"[^>]*>', page)}
 
 
+@pytest.mark.browser
 def test_home_rows_carry_the_values_their_columns_sort_by(home_html):
     rows = row_attrs(home_html())
     assert set(rows) == set(LEDGERS)
@@ -91,10 +92,12 @@ def test_home_rows_carry_the_values_their_columns_sort_by(home_html):
 
 
 @pytest.mark.parametrize(("slug", "rank"), [("a", 0), ("d", 1), ("g", 1), ("e", 2), ("f", 3), ("b", 4), ("c", 5)])
+@pytest.mark.browser
 def test_swarm_rank_runs_running_paused_drained_stopped_none_closed(home_html, slug, rank):
     assert f'data-swarm="{rank}"' in row_attrs(home_html())[slug]
 
 
+@pytest.mark.browser
 def test_unknown_swarm_state_ranks_with_no_swarm(browser):
     with listed(states={"a": "rebooting"}):
         rows = row_attrs(rendered_home(server, browser, "home", NOW))
@@ -102,6 +105,7 @@ def test_unknown_swarm_state_ranks_with_no_swarm(browser):
     assert 'data-swarm="4"' in rows["b"]
 
 
+@pytest.mark.browser
 def test_exactly_kind_open_done_swarm_and_activity_headers_sort(home_html):
     page = home_html()
     assert re.findall(r'data-sort="(\w+)"', page) == ["kind", "open", "done", "swarm", "at"]
@@ -109,12 +113,14 @@ def test_exactly_kind_open_done_swarm_and_activity_headers_sort(home_html):
     assert 'id="fold-all"' not in page
 
 
+@pytest.mark.browser
 def test_a_ledger_without_activity_sorts_as_oldest(browser):
     with listed(rows=[{**summaries()[0], "updated_at": None}]):
         page = rendered_home(server, browser, "home", NOW)
     assert ' data-at="0">' in page
 
 
+@pytest.mark.browser
 def test_a_row_title_is_escaped(browser):
     with listed(rows=[{**summaries()[1], "title": "Beta <plan><img src=x>"}]):
         page = rendered_home(server, browser, "home", NOW)
@@ -122,6 +128,7 @@ def test_a_row_title_is_escaped(browser):
     assert 'data-tip="Beta &lt;plan&gt;&lt;img src=x&gt;"' in page
 
 
+@pytest.mark.browser
 def test_bin_has_no_fold_or_sort_controls(home_html):
     page = home_html("bin")
     assert '<li class="row" role="row"><span class="title" role="cell"><a href="/a"' in page
@@ -171,6 +178,7 @@ def heights(tab):
     return tab.evaluate("() => [...document.querySelectorAll('li.row')].map((r) => r.getBoundingClientRect().height)")
 
 
+@pytest.mark.browser
 def test_home_side_margins_are_192_pixels_each_on_a_wide_screen(tab):
     pads = tab.evaluate(
         "() => { const s = getComputedStyle(document.querySelector('main')); return [s.paddingLeft, s.paddingRight]; }"
@@ -178,6 +186,7 @@ def test_home_side_margins_are_192_pixels_each_on_a_wide_screen(tab):
     assert pads == ["192px", "192px"]
 
 
+@pytest.mark.browser
 def test_rows_render_on_one_line_of_equal_height_with_no_fold_control(tab):
     assert len(set(heights(tab))) == 1
     assert tab.locator("#fold-all").count() == 0
@@ -187,11 +196,13 @@ def test_rows_render_on_one_line_of_equal_height_with_no_fold_control(tab):
     )
 
 
+@pytest.mark.browser
 def test_default_order_is_activity_newest_first_and_every_sortable_header_shows_an_arrow(tab):
     assert order(tab) == "gbdaecf"
     assert arrows(tab) == {"kind": "↕", "open": "↕", "done": "↕", "swarm": "↕", "at": "▼"}
 
 
+@pytest.mark.browser
 def test_a_header_click_sorts_by_it_and_a_second_click_reverses(tab):
     tab.locator(".sort[data-sort=done]").click()
     assert order(tab) == "cgfedab"
@@ -202,6 +213,7 @@ def test_a_header_click_sorts_by_it_and_a_second_click_reverses(tab):
     assert arrows(tab)["done"] == "▲"
 
 
+@pytest.mark.browser
 def test_open_and_kind_sort(tab):
     tab.locator(".sort[data-sort=open]").click()
     assert order(tab) == "bfeagcd"
@@ -209,12 +221,14 @@ def test_open_and_kind_sort(tab):
     assert order(tab) == "bdgaecf"
 
 
+@pytest.mark.browser
 def test_swarm_sort_runs_running_paused_drained_stopped_none_closed(tab):
     tab.locator(".sort[data-sort=swarm]").click()
     assert order(tab) == "agdefbc"
     assert arrows(tab)["swarm"] == "▲"
 
 
+@pytest.mark.browser
 def test_the_sort_choice_is_remembered_across_reloads(tab):
     tab.locator(".sort[data-sort=swarm]").click()
     tab.locator(".sort[data-sort=swarm]").click()
@@ -223,12 +237,14 @@ def test_the_sort_choice_is_remembered_across_reloads(tab):
     assert arrows(tab)["swarm"] == "▼"
 
 
+@pytest.mark.browser
 def test_a_corrupt_stored_sort_falls_back_to_activity(context):
     context.add_init_script("""localStorage.setItem("home-sort", JSON.stringify({ key: "nope", dir: 7 }));""")
     tab = opened_page(context)
     assert order(tab) == "gbdaecf"
 
 
+@pytest.mark.browser
 def test_blocked_storage_still_sorts(context):
     context.add_init_script(BLOCKED_STORAGE)
     tab = opened_page(context)

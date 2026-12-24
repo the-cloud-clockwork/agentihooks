@@ -1,4 +1,5 @@
 import new_ledger
+import pytest
 
 from tests.swarm_ledger.ledger_page import ledger_state, shell_html, show
 from tests.swarm_ledger.test_comment_author_lines import browser as browser
@@ -10,6 +11,7 @@ TEXT = (
 )
 
 
+@pytest.mark.browser
 def test_chat_and_comments_render_web_links_safely_and_open_a_new_tab(browser):
     doc = new_ledger.build_doc(
         {

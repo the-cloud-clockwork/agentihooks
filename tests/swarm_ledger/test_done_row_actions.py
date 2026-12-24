@@ -77,18 +77,21 @@ def serve(page, served, rev, phases, tasks, followups=DOC["followups"]):
     served["doc"] = {**DOC, "phases": phases, "tasks": tasks, "followups": followups, "_meta": {"rev": rev}}
 
 
+@pytest.mark.browser
 def test_done_phase_and_done_task_offer_no_approve_or_deny(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-phases-p1") == []
     assert verdicts(page, "#item-tasks-t1") == []
 
 
+@pytest.mark.browser
 def test_open_phase_and_open_task_keep_approve_and_deny(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-phases-p2") == ["Approve", "Deny"]
     assert verdicts(page, "#item-tasks-t2") == ["Approve", "Deny"]
 
 
+@pytest.mark.browser
 def test_checking_an_open_phase_drops_its_verdicts_and_unchecking_brings_them_back(ledger):
     page, _ = ledger
     page.check("#item-phases-p2 input[type=checkbox]")
@@ -97,6 +100,7 @@ def test_checking_an_open_phase_drops_its_verdicts_and_unchecking_brings_them_ba
     assert verdicts(page, "#item-phases-p2") == ["Approve", "Deny"]
 
 
+@pytest.mark.browser
 def test_a_live_update_to_done_drops_the_verdicts_and_a_reopen_restores_them(ledger):
     page, served = ledger
     phases = [DOC["phases"][0], {**DOC["phases"][1], "done": True}]
@@ -111,12 +115,14 @@ def test_a_live_update_to_done_drops_the_verdicts_and_a_reopen_restores_them(led
     assert verdicts(page, "#item-tasks-t2") == ["Approve", "Deny"]
 
 
+@pytest.mark.browser
 def test_an_out_of_scope_follow_up_shows_only_its_scope_toggle(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-followups-f2") == []
     assert scope_dot(page, "#item-followups-f2").get_attribute("aria-pressed") == "true"
 
 
+@pytest.mark.browser
 def test_bringing_an_out_of_scope_follow_up_back_restores_approve_and_deny(ledger):
     page, _ = ledger
     scope_dot(page, "#item-followups-f2").click()
@@ -127,6 +133,7 @@ def test_bringing_an_out_of_scope_follow_up_back_restores_approve_and_deny(ledge
     assert scope_dot(page, "#item-followups-f2").get_attribute("aria-pressed") == "false"
 
 
+@pytest.mark.browser
 def test_marking_a_follow_up_out_of_scope_drops_its_verdicts(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-followups-f1") == ["Approve", "Deny"]
@@ -137,12 +144,14 @@ def test_marking_a_follow_up_out_of_scope_drops_its_verdicts(ledger):
     assert scope_dot(page, "#item-followups-f1").get_attribute("aria-pressed") == "true"
 
 
+@pytest.mark.browser
 def test_a_done_follow_up_offers_no_verdicts_and_no_scope_toggle(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-followups-f3") == []
     assert scope_dot(page, "#item-followups-f3").count() == 0
 
 
+@pytest.mark.browser
 def test_a_live_update_out_of_scope_drops_the_verdicts_and_back_in_scope_restores_them(ledger):
     page, served = ledger
     out = [{**DOC["followups"][0], "out_of_scope": True}, *DOC["followups"][1:]]
@@ -158,6 +167,7 @@ def test_a_live_update_out_of_scope_drops_the_verdicts_and_back_in_scope_restore
     assert verdicts(page, "#item-followups-f2") == ["Approve", "Deny"]
 
 
+@pytest.mark.browser
 def test_every_out_of_scope_item_list_hides_the_verdicts(ledger):
     page, _ = ledger
     assert verdicts(page, "#item-tasks-t3") == []
@@ -169,6 +179,7 @@ def test_every_out_of_scope_item_list_hides_the_verdicts(ledger):
     assert verdicts(page, "#item-questions-q1") == ["Approve", "Deny"]
 
 
+@pytest.mark.browser
 def test_bringing_an_out_of_scope_task_back_restores_approve_and_deny(ledger):
     page, _ = ledger
     scope_dot(page, "#item-tasks-t3").click()

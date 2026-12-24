@@ -20,6 +20,7 @@ def toggle_state(tab):
     )
 
 
+@pytest.mark.browser
 def test_the_toggle_starts_off_and_shows_every_row(page):
     tab, _ = page
     assert toggle_state(tab) == ["false", "Hide frozen"]
@@ -27,6 +28,7 @@ def test_the_toggle_starts_off_and_shows_every_row(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_hiding_frozen_drops_frozen_and_held_rows_and_counts_them(page):
     tab, _ = page
     hide_frozen(tab)
@@ -43,6 +45,7 @@ def test_hiding_frozen_drops_frozen_and_held_rows_and_counts_them(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("phases/p1"), freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_a_plan_whose_rows_are_all_hidden_hides_with_them(page):
     tab, _ = page
     hide_frozen(tab)
@@ -57,6 +60,7 @@ def test_a_plan_whose_rows_are_all_hidden_hides_with_them(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_show_all_brings_the_frozen_rows_back(page):
     tab, _ = page
     hide_frozen(tab)
@@ -67,6 +71,7 @@ def test_show_all_brings_the_frozen_rows_back(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_the_choice_survives_a_reload(page):
     tab, _ = page
     hide_frozen(tab)
@@ -78,6 +83,7 @@ def test_the_choice_survives_a_reload(page):
 
 
 @pytest.mark.parametrize("page", [[freeze("plans/v2")]], indirect=True)
+@pytest.mark.browser
 def test_jumping_to_a_hidden_task_reveals_it(page):
     tab, _ = page
     hide_frozen(tab)

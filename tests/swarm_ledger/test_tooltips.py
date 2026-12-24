@@ -141,6 +141,7 @@ def assert_every_control_has_a_short_tip(page, least):
     assert [html for html, tip in found["extra"] if tip] == []
 
 
+@pytest.mark.browser
 def test_every_button_like_control_on_the_ledger_page_has_a_tip_of_at_most_25_words(tab):
     page = tab(ledger_html(), "#swarm")
     loaded(page)
@@ -159,6 +160,7 @@ def test_every_button_like_control_on_the_ledger_page_has_a_tip_of_at_most_25_wo
 
 
 @pytest.mark.parametrize("view", ["home", "bin"])
+@pytest.mark.browser
 def test_every_button_like_control_on_home_and_the_bin_has_a_tip_of_at_most_25_words(browser, view):
     row = {"slug": "s", "title": "T", "overview": "o", "size": "swarm", "open": 1, "done": 0, "updated_at": 0}
     with (
@@ -196,6 +198,7 @@ def hover_stop_now(page):
     return button
 
 
+@pytest.mark.browser
 def test_the_tip_appears_exactly_one_second_after_the_pointer_rests(tab):
     page = tab(ledger_html())
     loaded(page)
@@ -215,6 +218,7 @@ ROW_TIPS = {
 
 
 @pytest.mark.parametrize("cell", ROW_TIPS)
+@pytest.mark.browser
 def test_a_home_row_shows_its_full_text_in_the_tip_exactly_one_second_after_the_pointer_rests(tab, cell):
     page = tab(home_html("home"))
     page.clock.install(time=0)
@@ -229,6 +233,7 @@ def test_a_home_row_shows_its_full_text_in_the_tip_exactly_one_second_after_the_
 
 
 @pytest.mark.parametrize("leave", ["click", "scroll"])
+@pytest.mark.browser
 def test_a_home_row_tip_hides_on_click_or_scroll(tab, leave):
     page = tab(home_html("home"))
     page.clock.install(time=0)
@@ -245,6 +250,7 @@ def test_a_home_row_tip_hides_on_click_or_scroll(tab, leave):
     assert tip_shown(page) is None
 
 
+@pytest.mark.browser
 def test_an_empty_row_tip_leaves_the_enclosing_control_its_own_tip(tab):
     page = tab(home_html("home"))
     page.locator("li.row .title a").first.wait_for()
@@ -259,6 +265,7 @@ def test_an_empty_row_tip_leaves_the_enclosing_control_its_own_tip(tab):
 
 
 @pytest.mark.parametrize("view", ["home", "bin"])
+@pytest.mark.browser
 def test_ledger_rows_carry_no_native_hover_text(tab, view):
     page = tab(home_html(view), "?view=bin" if view == "bin" else "")
     cells = page.locator("li.row :is(.title, .ov, .when)")
@@ -286,6 +293,7 @@ BUTTONS = {"home": 1 + 2, "archive": 2 + 3, "bin": 1 + 3}
 
 
 @pytest.mark.parametrize("view", ROW_BUTTONS)
+@pytest.mark.browser
 def test_ledger_row_buttons_carry_no_native_hover_text_and_keep_their_label(tab, view):
     page = tab(home_html(view), "" if view == "home" else f"?view={view}")
     page.locator("li.row .act").first.wait_for()
@@ -298,6 +306,7 @@ def test_ledger_row_buttons_carry_no_native_hover_text_and_keep_their_label(tab,
 
 
 @pytest.mark.parametrize("view", ROW_BUTTONS)
+@pytest.mark.browser
 def test_a_ledger_row_button_shows_the_ledger_tip_exactly_one_second_after_the_pointer_rests(tab, view):
     selector, _, tip = ROW_BUTTONS[view]
     page = tab(home_html(view), "" if view == "home" else f"?view={view}")
@@ -313,6 +322,7 @@ def test_a_ledger_row_button_shows_the_ledger_tip_exactly_one_second_after_the_p
 
 
 @pytest.mark.parametrize("leave", ["pointer", "click", "scroll"])
+@pytest.mark.browser
 def test_the_tip_hides_on_pointer_leave_click_or_scroll(tab, leave):
     page = tab(ledger_html())
     loaded(page)

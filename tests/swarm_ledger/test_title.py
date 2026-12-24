@@ -2,6 +2,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import pytest
+
 from tests.swarm_ledger.ledger_page import browser_home, page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
@@ -57,6 +59,7 @@ class TitleOp(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.check_body({"ops": [op]})
 
+    @pytest.mark.browser
     def test_home_lists_the_new_title(self):
         rename("Fresh name")
         found = {s["slug"]: s for s in server.ledger_summaries()}

@@ -11,6 +11,7 @@ from tests.swarm_ledger.test_page_events import browser as browser
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_cold_start_revision_frame_keeps_each_tabs_required_orders_reads(browser: Any) -> None:
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     context.add_init_script("""(() => {

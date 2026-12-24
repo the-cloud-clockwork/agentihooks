@@ -72,6 +72,7 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_a_tip_waits_for_its_values_and_then_quotes_them(tab):
     read = "(id) => window.ledgerTip(document.querySelector(id))"
     assert tab.evaluate(read, "#bin-fab") is None

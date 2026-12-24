@@ -1,5 +1,6 @@
 from urllib.parse import urlsplit
 
+import pytest
 from playwright.sync_api import Page
 
 from tests.swarm_ledger.ledger_page import fulfill_events, is_events
@@ -23,6 +24,7 @@ def roles(tab):
     )
 
 
+@pytest.mark.browser
 def test_a_status_with_agents_of_every_role_renders_one_row_per_role_with_its_live_count(tab: Page) -> None:
     agents = [
         {"name": "m", "lane": "master"},
@@ -50,6 +52,7 @@ def test_a_status_with_agents_of_every_role_renders_one_row_per_role_with_its_li
     assert tab.locator("#capacity-unavailable").is_hidden()
 
 
+@pytest.mark.browser
 def test_an_unreadable_status_renders_the_unavailable_notice_and_no_empty_inputs(tab):
     tab.route("**/api/v1/**", lambda route: fulfill_events(route, swarm=None))
     tab.reload()
@@ -64,6 +67,7 @@ def test_an_unreadable_status_renders_the_unavailable_notice_and_no_empty_inputs
     assert visible == []
 
 
+@pytest.mark.browser
 def test_a_failed_read_after_a_status_keeps_the_last_counts_under_the_unavailable_notice(tab):
     reads = []
 

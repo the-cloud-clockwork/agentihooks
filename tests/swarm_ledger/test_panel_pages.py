@@ -85,6 +85,7 @@ def page_through(page, box, label, ids):
 
 
 @pytest.mark.parametrize(("opener", "box", "label", "ids"), PANELS)
+@pytest.mark.browser
 def test_an_open_panel_with_more_rows_than_one_page_renders_one_page(page, opener, box, label, ids):
     show(page, shell_html(), ledger=ledger_state(panels_doc()), swarm=SWARM)
     page.click(opener)
@@ -92,6 +93,7 @@ def test_an_open_panel_with_more_rows_than_one_page_renders_one_page(page, opene
 
 
 @pytest.mark.parametrize(("box", "label", "ids"), TABLES)
+@pytest.mark.browser
 def test_a_swarm_table_with_more_rows_than_one_page_renders_one_page(page, box, label, ids):
     show(page, shell_html(), ledger=ledger_state(panels_doc()), swarm=SWARM)
     page.get_by_role("tab", name="Swarm", exact=False).click()
@@ -99,6 +101,7 @@ def test_a_swarm_table_with_more_rows_than_one_page_renders_one_page(page, box, 
 
 
 @pytest.mark.parametrize("target", DEEP_LINKS)
+@pytest.mark.browser
 def test_a_deep_link_past_the_first_page_opens_its_panel_and_reveals_the_row(page, target):
     page.route(PAGE_URL, lambda route: route.fulfill(body=shell_html(), content_type="text/html; charset=utf-8"))
     serve_modules(page, ledger_state(panels_doc()), SWARM)
@@ -109,6 +112,7 @@ def test_a_deep_link_past_the_first_page_opens_its_panel_and_reveals_the_row(pag
     assert row.is_visible()
 
 
+@pytest.mark.browser
 def test_a_deep_link_reveals_its_alert_while_an_alert_outcome_has_focus(page):
     show(page, shell_html(), ledger=ledger_state(panels_doc()), swarm=SWARM)
     page.click("#alert-fab")

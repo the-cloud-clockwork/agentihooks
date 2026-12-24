@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tests.swarm_ledger.ledger_page import fulfill_events, is_events
 from tests.swarm_ledger.test_tabs import SWARM, browser, tab
 
@@ -34,6 +36,7 @@ def open_swarm(tab, puts):
     tab.get_by_role("tab", name="Swarm", exact=False).click()
 
 
+@pytest.mark.browser
 def test_each_active_gate_shows_a_lift_button_or_its_lifted_label(tab):
     open_swarm(tab, [])
     actions = tab.locator("#swarm-agents tr", has_text="engineer").locator(".sw-acts")
@@ -43,6 +46,7 @@ def test_each_active_gate_shows_a_lift_button_or_its_lifted_label(tab):
     assert tab.locator("#swarm-agents tr", has_text="master").locator("[data-lift]").count() == 0
 
 
+@pytest.mark.browser
 def test_a_click_sends_the_lift_for_that_agent_and_gate(tab):
     puts = []
     open_swarm(tab, puts)

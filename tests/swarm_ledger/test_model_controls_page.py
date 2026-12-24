@@ -26,6 +26,7 @@ def model_page(open_page, catalog=CATALOG):
 
 
 @pytest.mark.feature("ledger-model-controls")
+@pytest.mark.browser
 def test_select_options_come_only_from_catalog_route(open_page):
     page = model_page(open_page)
     for harness in ("claude", "codex"):
@@ -36,6 +37,7 @@ def test_select_options_come_only_from_catalog_route(open_page):
         ]
 
 
+@pytest.mark.browser
 def test_empty_catalog_shows_only_current_value(open_page):
     page = model_page(open_page, {"claude": [], "codex": []})
     for harness, current in (("claude", "opus"), ("codex", "gpt-6.1-sol")):
@@ -43,6 +45,7 @@ def test_empty_catalog_shows_only_current_value(open_page):
         expect(page.tab.locator(f"#cap-{harness}_model")).to_have_value(current)
 
 
+@pytest.mark.browser
 def test_populated_catalog_does_not_add_an_absent_current_model(open_page):
     page = model_page(open_page)
     page.context.route(
@@ -54,6 +57,7 @@ def test_populated_catalog_does_not_add_an_absent_current_model(open_page):
 
 
 @pytest.mark.feature("ledger-model-controls")
+@pytest.mark.browser
 def test_apply_sends_changed_models_and_xhigh_in_one_body(open_page):
     page = model_page(open_page)
     page.tab.locator("#cap-claude_model").select_option("future-claude")
@@ -70,6 +74,7 @@ def test_apply_sends_changed_models_and_xhigh_in_one_body(open_page):
     ]
 
 
+@pytest.mark.browser
 def test_unknown_model_is_refused_before_apply(open_page):
     page = model_page(open_page)
     page.tab.locator("#cap-claude_model").evaluate(
@@ -92,6 +97,7 @@ def apply_effort_ci_and_model(page):
     assert page.puts == [{"action": "set", "max_ci": 2, "effort_max": "xhigh", "claude_model": "future-claude"}]
 
 
+@pytest.mark.browser
 def test_apply_keeps_the_sent_values_while_the_answer_still_carries_the_old_config(open_page):
     page = model_page(open_page)
     page.payload["commands"] = [
@@ -106,6 +112,7 @@ def test_apply_keeps_the_sent_values_while_the_answer_still_carries_the_old_conf
 
 
 @pytest.mark.feature("ledger-model-controls")
+@pytest.mark.browser
 def test_a_failed_apply_returns_the_panel_to_the_stored_config(open_page):
     page = model_page(open_page)
     page.payload["commands"] = [
@@ -117,6 +124,7 @@ def test_a_failed_apply_returns_the_panel_to_the_stored_config(open_page):
     expect(page.tab.locator("#cap-claude_model")).to_have_value("opus")
 
 
+@pytest.mark.browser
 def test_the_panel_shows_the_stored_config_once_the_acknowledging_tick_published(open_page):
     page = model_page(open_page)
     page.payload["last_tick"] = 2000
@@ -137,6 +145,7 @@ def test_the_panel_shows_the_stored_config_once_the_acknowledging_tick_published
     expect(page.tab.get_by_role("button", name="Apply capacity")).to_be_disabled()
 
 
+@pytest.mark.browser
 def test_the_panel_keeps_the_sent_values_until_the_acknowledging_tick_published(open_page):
     page = model_page(open_page)
     page.payload["last_tick"] = 1000
@@ -157,6 +166,7 @@ def test_the_panel_keeps_the_sent_values_until_the_acknowledging_tick_published(
     expect(page.tab.get_by_role("button", name="Apply capacity")).to_be_disabled()
 
 
+@pytest.mark.browser
 def test_a_typed_cap_settles_on_the_number_it_sent(open_page):
     page = model_page(open_page)
 
@@ -180,6 +190,7 @@ def test_a_typed_cap_settles_on_the_number_it_sent(open_page):
     expect(page.tab.get_by_role("button", name="Apply capacity")).to_be_disabled()
 
 
+@pytest.mark.browser
 def test_a_value_typed_after_apply_survives_the_failed_set(open_page):
     page = model_page(open_page)
     pending = {"id": "new", "command": "swarm", "argv": ["set", "max-ci-agents=2"], "state": "pending"}

@@ -82,6 +82,7 @@ def monitor_rows(browser: Any, masters: list[dict[str, str]] | None) -> tuple[li
         ),
     ],
 )
+@pytest.mark.browser
 def test_home_shows_the_front_door_master_quota_from_the_monitor_read(
     browser: Any, masters: list[dict[str, str]] | None, rows: list[list[str]]
 ) -> None:
@@ -92,6 +93,7 @@ def test_home_shows_the_front_door_master_quota_from_the_monitor_read(
 @pytest.mark.parametrize(
     ("age_ms", "stale", "tip"), [(4000, "no", ""), (45000, "yes", "These figures were read 45 seconds ago")]
 )
+@pytest.mark.browser
 def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
     browser: Any, age_ms: int, stale: str, tip: str
 ) -> None:

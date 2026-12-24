@@ -83,6 +83,7 @@ def test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them(
 
 
 @pytest.mark.feature("ledger-page-reply-size")
+@pytest.mark.browser
 def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
     live: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,6 +120,7 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
 
 
 @pytest.mark.feature("ledger-page-reply-size")
+@pytest.mark.browser
 def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
     doc = document()
     doc["marks"] = {"frozen": ["tasks/t-open"], "held": []}

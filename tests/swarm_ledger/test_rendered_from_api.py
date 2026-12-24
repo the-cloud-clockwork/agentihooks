@@ -164,6 +164,7 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_only_the_folds_the_design_record_allows_render(tab):
     show(tab, shell_html(), ledger=folding_doc())
     tab.click("#tasks-box > summary")

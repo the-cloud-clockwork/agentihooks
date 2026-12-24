@@ -38,6 +38,7 @@ def acts_opacity(page, name):
     return row(page, name).locator(".sw-acts").evaluate("el => getComputedStyle(el).opacity")
 
 
+@pytest.mark.browser
 def test_agents_table_has_a_profile_column(open_page):
     page = open_page(with_profiles())
     heads = page.tab.eval_on_selector_all("#agents-table thead th", "ths => ths.map(t => t.innerText.trim())")
@@ -49,6 +50,7 @@ def test_agents_table_has_a_profile_column(open_page):
     assert [cells[2] for cells in open_page().table("swarm-agents")] == ["—", "—"]
 
 
+@pytest.mark.browser
 def test_row_actions_hide_at_rest_and_show_on_hover_and_keyboard_focus(open_page):
     page = open_page(with_profiles())
     assert acts_opacity(page, "eng-58") == "0"
@@ -60,12 +62,14 @@ def test_row_actions_hide_at_rest_and_show_on_hover_and_keyboard_focus(open_page
     assert acts_opacity(page, "eng-58") == "1"
 
 
+@pytest.mark.browser
 def test_row_actions_stay_visible_on_a_touch_screen(open_page):
     page = open_page(with_profiles(), 390, has_touch=True, is_mobile=True)
     assert acts_opacity(page, "eng-58") == "1"
 
 
 @pytest.mark.feature("ledger-agent-row-actions")
+@pytest.mark.browser
 def test_message_opens_the_chat_addressed_to_the_row(open_page):
     page = open_page(with_profiles())
     row(page, "eng-58").hover()
@@ -79,6 +83,7 @@ def test_message_opens_the_chat_addressed_to_the_row(open_page):
 
 
 @pytest.mark.feature("ledger-agent-row-actions")
+@pytest.mark.browser
 def test_terminate_asks_then_sends_only_once_confirmed(open_page):
     page = open_page(with_profiles())
     button = row(page, "eng-58").get_by_role("button", name="terminate")
@@ -98,6 +103,7 @@ def test_terminate_asks_then_sends_only_once_confirmed(open_page):
     ("label", "action", "consequence"), [("stop now", "stop_now", STOP_NOW), ("close ledger", "close", CLOSE)]
 )
 @pytest.mark.feature("ledger-agent-row-actions")
+@pytest.mark.browser
 def test_header_stop_now_and_close_ledger_ask_then_send(open_page, label, action, consequence):
     page = open_page()
     button = page.tab.locator("#swarm-ctl").get_by_role("button", name=label)
@@ -113,6 +119,7 @@ def test_header_stop_now_and_close_ledger_ask_then_send(open_page, label, action
     assert page.puts == [{"action": action}]
 
 
+@pytest.mark.browser
 def test_stop_doctor_still_asks_then_sends(open_page):
     page = open_page(status(doctor={"slug": "rig-doctor", "state": "running", "last_check": 0, "findings": 0}))
     button = page.tab.locator("[data-swarm=doctor_stop]")
@@ -126,6 +133,7 @@ def test_stop_doctor_still_asks_then_sends(open_page):
     assert page.puts == [{"action": "doctor_stop"}]
 
 
+@pytest.mark.browser
 def test_stop_now_is_disabled_once_the_swarm_is_stopped(open_page):
     payload = status()
     payload["config"]["state"] = "stopped"

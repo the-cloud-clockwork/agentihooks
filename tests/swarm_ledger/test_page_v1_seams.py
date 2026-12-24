@@ -3,6 +3,8 @@ import re
 from io import BytesIO
 from unittest.mock import patch
 
+import pytest
+
 from scripts.swarm import freeze
 from scripts.swarm_ledger import api_service
 from scripts.swarm_ledger.api.resources import revision
@@ -346,6 +348,7 @@ SWARM = {
 }
 
 
+@pytest.mark.browser
 def test_the_page_renders_the_marks_the_server_sends_without_judging_freezes(browser):
     ledger = ledger_state({**DOC, "freezes": [], "marks": {"frozen": ["tasks/t2"], "held": ["tasks/t3"]}})
     tab = rendered(browser, ledger, SWARM)
@@ -361,6 +364,7 @@ def test_the_page_renders_the_marks_the_server_sends_without_judging_freezes(bro
         tab.close()
 
 
+@pytest.mark.browser
 def test_capacity_steppers_stop_at_the_bounds_the_server_publishes(browser):
     capacity = {"max_eng": [0, 3], "max_ci": [0, 2], "max_plan": [0, 2], "masters_step": [0, 2]}
     limits = {

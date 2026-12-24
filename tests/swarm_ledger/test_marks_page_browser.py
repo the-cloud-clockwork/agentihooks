@@ -22,6 +22,7 @@ __all__ = ["browser"]
 
 @pytest.mark.feature("ledger-page-row-marks")
 @pytest.mark.parametrize(("field", "before", "after"), [("enhances", "t00001", "t00002"), ("rank", "normal", "urgent")])
+@pytest.mark.browser
 def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
     browser: Any, field: str, before: str, after: str
 ) -> None:

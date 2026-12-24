@@ -3478,6 +3478,18 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
+The lab has no Chromium, so a test that needs it would skip there and its batch would still pass.
+Such a test carries `@pytest.mark.browser` itself, never through its module or class.
+`expand_tests.plain` reads the marker from the head's test sources and leaves those tests out of the
+batches and out of the merge group choice, while the plain tests of the same module stay.
+`PYTEST_INVOCATION` also deselects the marker, for a module that runs whole. A module that holds only
+marked tests makes no unit, since a run that collects no test fails. The marked tests run in the
+Tests jobs on GitHub Actions, which install Chromium.
+
+`tests/browser_marker.py` holds the rule on every test run: a test without its own marker fails when
+it skips for a missing Chromium, or when a fixture it uses is an open browser. A test that opens the
+browser in its own body is caught only where Chromium is missing.
+
 | Head | Unit job |
 |---|---|
 | Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |

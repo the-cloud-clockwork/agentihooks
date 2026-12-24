@@ -7,9 +7,11 @@ manifest's invalidation by workflow files. A broad test, whose closure escaped t
 outside the manifest, is keyed on every file under the measured trees and the test trees instead of its own units.
 """
 
+import ast
 import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -27,7 +29,10 @@ PYTEST_INVOCATION = (
     "tests.pass_record",
     "-p",
     "tests.flake_ledger",
+    "-m",
+    "not browser",
 )
+MARK = "mark.browser"
 BROAD_TREES = (*dep_manifest.MEASURED, "tests/")
 KIND = "test"
 BATCH_SECONDS = 60.0
@@ -155,6 +160,48 @@ def fingerprints(
     return keys
 
 
+@lru_cache(maxsize=1024)
+def _marked(content: bytes) -> tuple[frozenset[str], bool]:
+    """Return the names, as `test` or `Class::test`, of a module's tests that carry the browser marker, and whether
+    it holds a test without it."""
+    marked: set[str] = set()
+    others: set[str] = set()
+
+    def visit(body: Iterable[ast.stmt], prefix: str) -> None:
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                visit(node.body, f"{prefix}{node.name}::")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                carries = any(ast.unparse(decorator).endswith(MARK) for decorator in node.decorator_list)
+                (marked if carries else others).add(prefix + node.name)
+
+    visit(ast.parse(content).body, "")
+    return frozenset(marked), bool(others)
+
+
+def _browser_tests(tree: Mapping[str, bytes], path: str) -> tuple[frozenset[str], bool]:
+    """Return _marked of a tree's module, reading as plain one the tree lacks, that names no marker or that does not
+    parse."""
+    content = tree.get(path, b"")
+    if MARK.encode() not in content:
+        return frozenset(), True
+    try:
+        return _marked(content)
+    except SyntaxError:
+        return frozenset(), True
+
+
+def plain(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> dict[str, Any]:
+    """Return the manifest without the tests that carry the browser marker in the tree: the lab has no Chromium."""
+    marked = {path: _browser_tests(tree, path)[0] for path in {test.partition("::")[0] for test in manifest["tests"]}}
+    kept: dict[str, Any] = {}
+    for test, record in manifest["tests"].items():
+        path, _, name = dep_manifest.node(test).partition("::")
+        if name.partition("[")[0] not in marked[path]:
+            kept[test] = record
+    return {**manifest, "tests": kept}
+
+
 def unlisted_modules(manifest: Mapping[str, Any], tree: Mapping[str, bytes]) -> list[str]:
     """List the test modules of the tree that hold no manifest test."""
     listed = {test.partition("::")[0] for test in manifest["tests"]}
@@ -180,9 +227,11 @@ def unlisted_units(
 ) -> tuple[Unit, ...]:
     """Return one test unit per test module among the paths that the tree holds and that holds no manifest test, its
     member the module's path, keyed as a broad test over the tree and the files the manifest's `UNLISTED` notes say
-    the module opened outside it, with the pytest invocation and the toolchain."""
+    the module opened outside it, with the pytest invocation and the toolchain. A module whose every test carries the
+    browser marker makes none, since its run would collect no test and fail."""
     noted: Mapping[str, Sequence[str]] = manifest.get(UNLISTED, {})
-    files = sorted(set(paths).intersection(unlisted_modules(manifest, tree)))
+    modules = set(paths).intersection(unlisted_modules(manifest, tree))
+    files = sorted(path for path in modules if _browser_tests(tree, path)[1])
     keys = fingerprints({"units": [], "tests": {path: {"files": list(noted.get(path, ()))} for path in files}}, tree)
     payload = json.dumps({"tests": {}})
     return tuple(
@@ -237,8 +286,10 @@ def units(
     durations: Mapping[str, float],
     toolchain: Toolchain,
 ) -> tuple[Unit, ...]:
-    """Return one test unit per batch of the manifest's tests, keyed by its tests' fingerprints over the tree, the
-    blob ids of the files they opened outside the manifest, the pytest invocation and the toolchain."""
+    """Return one test unit per batch of the manifest's tests without the browser marker, keyed by its tests'
+    fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
+    the toolchain."""
+    manifest = plain(manifest, tree)
     keys = fingerprints(manifest, tree)
     found: list[Unit] = []
     for batch in batches(manifest, durations, BATCH_SECONDS):
