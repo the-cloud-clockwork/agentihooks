@@ -1939,6 +1939,7 @@ PINNED = '[project]\nname = "suite"\n\n[project.optional-dependencies]\ndev = ["
 FIRST = "scripts.alpha.x_first"
 SECOND = "scripts.alpha.x_second"
 GAMMA = "tests/test_gamma.py"
+EVERY_PAGE = tuple(f"tests/test_pages.py::test_page_{index}" for index in range(4))
 
 
 @dataclass(frozen=True)
@@ -2072,6 +2073,22 @@ def test_a_merge_group_head_runs_only_the_batches_its_entries_invalidate(tmp_pat
     assert found == replace(expected, manifest="dev")
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
     assert port.looked == [(batch.kind, batch.key) for batch in every]
+
+
+@pytest.mark.feature("lab-leaves-browser-tests-out")
+@pytest.mark.usefixtures("staticless")
+def test_browser_tests_do_not_count_as_uncached_when_a_merge_group_chooses_its_batches(tmp_path: Path) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    pages = "".join(
+        f"@pytest.mark.browser\ndef test_page_{index}(browser):\n    pass\n\n\n" for index in range(len(EVERY_PAGE))
+    )
+    _git(suite.repo, "switch", "-q", "-c", "pages", suite.base)
+    base = _commit(suite.repo, {"tests/test_pages.py": f"import pytest\n\n\n{pages}"})
+    head = _commit(suite.repo, {"scripts/alpha.py": ALPHA.replace("return 2", "return 3")})
+    tests = {**SUITE_MANIFEST["tests"], **{test: {"units": [1], "files": [], "escapes": False} for test in EVERY_PAGE}}
+    port = Port({**SUITE_MANIFEST, "tests": tests})
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.QUEUE, head), base=base))
+    assert [unit.members for unit in found.gates["unit"]] == [(SECOND_TEST,)]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

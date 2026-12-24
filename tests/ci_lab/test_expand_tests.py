@@ -481,6 +481,67 @@ def test_unlisted_units_key_each_changed_test_module_the_manifest_lacks_as_a_bro
     assert _unlisted(repository) == tuple(unit(path) for path in sorted(UNLISTED))
 
 
+MIXED = """import pytest
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("wide", [True, False])
+def test_page(browser, wide):
+    pass
+
+
+def test_plain():
+    pass
+
+
+class TestRows:
+    @pytest.mark.browser
+    def test_row(self, browser):
+        pass
+
+    def test_plain(self):
+        pass
+"""
+PAGES = "import pytest\n\n\n@pytest.mark.browser\ndef test_page(browser):\n    pass\n"
+
+
+@pytest.mark.feature("lab-leaves-browser-tests-out")
+def test_browser_marked_tests_leave_the_units_and_plain_tests_of_the_same_module_stay() -> None:
+    tree = {name: text.encode() for name, text in FILES.items()}
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_pages.py": PAGES.encode()})
+    manifest = {
+        "units": [],
+        **_manifest(
+            "tests/test_mixed.py::test_page[True]",
+            "tests/test_mixed.py::test_page[False]@group",
+            "tests/test_mixed.py::test_plain",
+            "tests/test_mixed.py::TestRows::test_row",
+            "tests/test_mixed.py::TestRows::test_plain",
+            "tests/test_pages.py::test_page",
+            "tests/test_gone.py::test_page",
+        ),
+    }
+    found = expand_tests.units(manifest, tree, {}, {}, TOOLCHAIN)
+    assert [unit.members for unit in found] == [
+        ("tests/test_gone.py::test_page",),
+        ("tests/test_mixed.py::TestRows::test_plain", "tests/test_mixed.py::test_plain"),
+    ]
+
+
+@pytest.mark.feature("lab-leaves-browser-tests-out")
+def test_an_unlisted_module_makes_a_unit_only_when_it_holds_a_plain_test() -> None:
+    tree = {name: text.encode() for name, text in FILES.items()}
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_pages.py": PAGES.encode()})
+    found = expand_tests.unlisted_units(MANIFEST, tree, ["tests/test_mixed.py", "tests/test_pages.py"], TOOLCHAIN)
+    assert [unit.members for unit in found] == [("tests/test_mixed.py",)]
+
+
+@pytest.mark.feature("lab-leaves-browser-tests-out")
+def test_the_lab_pytest_run_deselects_browser_marked_tests() -> None:
+    at = expand_tests.PYTEST_INVOCATION.index("-m")
+    assert expand_tests.PYTEST_INVOCATION[at + 1] == "not browser"
+
+
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.parametrize(
     ("path", "rekeyed"),
