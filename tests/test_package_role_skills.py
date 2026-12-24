@@ -26,7 +26,6 @@ ROLE_SKILLS = {
 }
 COMMON = (
     "agentihooks api --slug <slug> --as <name> join",
-    "agentihooks ledger watch <slug> --as <name>",
     "agentihooks api --slug <slug> --as <name> ack",
     "agentihooks msg reply <id>",
     "agentihooks msg close <id>",
@@ -163,7 +162,21 @@ def test_role_skill_covers_its_loop(role):
 @pytest.mark.feature("role-skill-commands-parse")
 @pytest.mark.parametrize("role", ROLE_SKILLS)
 def test_every_role_skill_command_parses(role: str) -> None:
-    _parse_each([c for c in _commands(_skill(role).read_text()) if not c.startswith("agentihooks ledger watch")])
+    _parse_each(_commands(_skill(role).read_text()))
+
+
+@pytest.mark.feature("swarm-roles-keep-no-ledger-watch")
+@pytest.mark.parametrize("role", ROLE_SKILLS)
+def test_a_swarm_role_is_told_the_inbox_brings_operator_writes_and_to_keep_no_ledger_watch(role: str) -> None:
+    told = {
+        str(path.relative_to(ROLES)): path.read_text()
+        for path in (ROLES / role).rglob("*")
+        if path.suffix in (".md", ".json")
+    }
+
+    asked = re.compile(r"ledger\s+watch\s+<slug>|keeps?\s+(?:its|the ledger)\s+watch")
+    assert [name for name, text in told.items() if asked.search(text)] == []
+    assert "operator writes reach you as inbox messages" in " ".join(_skill(role).read_text().split())
 
 
 def _parse_each(commands: list[str]) -> None:

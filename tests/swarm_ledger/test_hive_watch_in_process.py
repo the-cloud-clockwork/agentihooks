@@ -16,6 +16,8 @@ from scripts.swarm.keyspace import ROOT
 from scripts.swarm_ledger import storage, watch_ledger
 
 NAME = "engineer@323133-0901"
+OTHER = "engineer@323133-0902"
+MASTER = "master@323133-0001"
 CONTENT = {
     "title": "Hive watch",
     "overview": "o",
@@ -98,10 +100,14 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 
 
 def watched(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slug: str, between: Callable[[], None]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    slug: str,
+    between: Callable[[], None],
+    *flags: str,
 ) -> tuple[str, list[float]]:
-    """What a watch of every event since revision zero prints over two reads, and the pauses it took; between runs
-    at the first pause."""
+    """What a watch since revision zero, of every event unless flags say otherwise, prints over two reads, and the
+    pauses it took; between runs at the first pause."""
     pauses: list[float] = []
 
     def pause(seconds: float) -> None:
@@ -112,8 +118,11 @@ def watched(
 
     monkeypatch.setattr(watch_ledger, "time", types.SimpleNamespace(sleep=pause))
     monkeypatch.setattr(
-        sys, "argv", ["watch_ledger.py", slug, "--as", NAME, "--all", "--since-rev", "0", "--interval", "7"]
+        sys,
+        "argv",
+        ["watch_ledger.py", slug, "--since-rev", "0", "--interval", "7", *(flags or ("--as", NAME, "--all"))],
     )
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
     capsys.readouterr()
     with pytest.raises(Stopped):
         watch_ledger.main()
@@ -198,26 +207,134 @@ def test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledge
     assert fetched == ["near"]
 
 
-@pytest.mark.feature("hive-watch-in-process")
-def test_a_remote_poll_reads_the_ledger_in_process_with_the_kept_exports(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("ledger-watch-reads-named-parts")
+def test_a_remote_poll_reads_only_named_parts_and_only_after_the_ledger_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generations = iter([4, 4, 5, 5])
+    reads: list[tuple[str, ...]] = []
+
+    def read(slug: str, *keys: str) -> dict[str, Any]:
+        reads.append(keys)
+        return {"_meta": {"rev": len(reads)}}
+
+    repository = types.SimpleNamespace(generation=lambda slug: next(generations), read=read)
+    monkeypatch.setattr(storage, "default", lambda: repository)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+
+    frames = [list(watch_ledger.polled("far")) for _ in range(4)]
+
+    assert frames == [
+        [("parts", {"ledger": {"_meta": {"rev": 1}}}, None)],
+        [("heartbeat", {}, None)],
+        [("parts", {"ledger": {"_meta": {"rev": 2}}}, None)],
+        [("heartbeat", {}, None)],
+    ]
+    assert reads == [watch_ledger.READS] * 2
+    assert not [key for key in watch_ledger.READS if key in ("tasks", "_meta") or key.startswith("tasks/")]
+
+
+@pytest.mark.feature("ledger-watch-reads-named-parts")
+def test_a_poll_whose_parts_were_not_shown_reads_them_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[str] = []
+
+    def read(slug: str, *keys: str) -> dict[str, Any]:
+        reads.append(slug)
+        return {"_meta": {"rev": 1}}
+
+    repository = types.SimpleNamespace(generation=lambda slug: 4, read=read)
+    monkeypatch.setattr(storage, "default", lambda: repository)
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+
+    failed = watch_ledger.polled("far")
+    next(failed)
+    failed.close()
+
+    assert [name for name, _, _ in watch_ledger.polled("far")] == ["parts"]
+    assert reads == ["far", "far"]
+
+
+def task(slug: str, item: str, claimant: str) -> None:
+    """A task of the ledger claimed by claimant, who joined to its crew beside a master."""
+    ops = [
+        {"op": "join", "id": f"j-{item}-1", "by": MASTER, "role": "orchestrator"},
+        {"op": "join", "id": f"j-{item}-2", "by": claimant},
+        {
+            "op": "task_add",
+            "id": f"a-{item}",
+            "by": MASTER,
+            "task": item,
+            "title": "Do it",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        },
+        {
+            "op": "task_update",
+            "id": f"u-{item}",
+            "by": MASTER,
+            "item": f"tasks/{item}",
+            "fields": {"claimed_by": claimant},
+        },
+    ]
+    _, rejected = storage.default().apply_ops(slug, ops=ops)
+    assert rejected == []
+
+
+@pytest.mark.feature("ledger-watch-reads-named-parts")
+def test_a_comment_on_a_claimed_task_reaches_its_claimant_with_no_other_task_read(
+    hive: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.tick.adapters import database_ledger
 
-    built: list[tuple[str, float]] = []
-    reads: list[tuple[str, dict[Any, Any]]] = []
+    slug, repository = hive["slug"], storage.default()
+    task(slug, "t1", NAME)
+    task(slug, "t2", OTHER)
+    read = repository.read
+    keys: list[str] = []
 
-    class Client:
-        def export(self, slug: str, kept: dict[Any, Any]) -> dict[str, Any]:
-            reads.append((slug, kept))
-            return {"read": len(reads)}
+    def recorded(slug: str, *asked: str) -> dict[str, Any]:
+        keys.extend(asked)
+        return read(slug, *asked)
 
-    def client(base: str, timeout: float) -> Client:
-        built.append((base, timeout))
-        return Client()
+    def exported(*_: object) -> None:
+        raise AssertionError("the watch asked for the whole ledger")
 
-    monkeypatch.setattr(database_ledger, "client", client)
+    def between() -> None:
+        ops = [
+            {"op": "add", "id": "c-mine", "by": "operator", "thread": "tasks/t1/comments", "text": "mine"},
+            {"op": "add", "id": "c-other", "by": "operator", "thread": "phases/p1/comments", "text": "not mine"},
+        ]
+        _, rejected = repository.apply_ops(slug, ops=ops)
+        assert rejected == []
 
-    assert list(watch_ledger.polled("far")) == [("snapshot", {"ledger": {"read": 1}}, None)]
-    assert list(watch_ledger.polled("far")) == [("snapshot", {"ledger": {"read": 2}}, None)]
-    assert built == [(watch_ledger.IN_PROCESS, watch_ledger.STREAM_TIMEOUT_S)] * 2
-    assert reads == [("far", watch_ledger.EXPORTS)] * 2
-    assert all(kept is watch_ledger.EXPORTS for _, kept in reads)
+    monkeypatch.setattr(repository, "read", recorded)
+    monkeypatch.setattr(database_ledger, "client", exported)
+    out, _ = watched(monkeypatch, capsys, slug, between, "--as", NAME)
+
+    assert (out.count("[c-mine]"), out.count("[c-other]")) == (1, 0), out
+    assert [key for key in keys if key.startswith("tasks")] == ["tasks/t1"]
+
+
+@pytest.mark.feature("ledger-watch-reads-named-parts")
+def test_a_watch_of_a_deleted_ledger_prints_why_and_exits_non_zero(
+    hive: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    slug = hive["slug"]
+    pauses: list[float] = []
+
+    def purge(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) > 1:
+            raise Stopped
+        with storage.default().transaction() as stored:
+            stored.purge(slug)
+
+    monkeypatch.setattr(watch_ledger, "GENERATIONS", {}, raising=False)
+    monkeypatch.setattr(watch_ledger, "time", types.SimpleNamespace(sleep=purge))
+    monkeypatch.setattr(sys, "argv", ["watch_ledger.py", slug, "--as", NAME])
+
+    with pytest.raises(SystemExit) as stopped:
+        watch_ledger.main()
+
+    assert stopped.value.code == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f"STOPPED ledger watch: no ledger {slug}"
