@@ -392,8 +392,18 @@ def _cached_wheel(folder: Path) -> None:
     (package / "index.html").write_text(f'<a href="../{name}">{name}</a>')
 
 
-@pytest.mark.parametrize("missing", [False, True], ids=["warm", "missing"])
-def test_a_real_uv_build_uses_the_read_only_node_cache_without_network(tmp_path: Path, missing: bool) -> None:
+@pytest.mark.parametrize(
+    ("needs", "missing"),
+    [
+        (["cached-dependency==1.0"], ""),
+        (["cached-dependency==1.0", "uncached-dependency==1.0"], "uncached-dependency"),
+        (["cached-dependency==2.0"], "cached-dependency==2.0"),
+    ],
+    ids=["warm", "missing", "bumped"],
+)
+def test_a_real_uv_build_uses_the_read_only_node_cache_without_network(
+    tmp_path: Path, needs: list[str], missing: str
+) -> None:
     if not _bwrap_isolates():
         pytest.skip("bubblewrap cannot create a network namespace on this runner")
     uv = shutil.which("uv")
@@ -402,12 +412,11 @@ def test_a_real_uv_build_uses_the_read_only_node_cache_without_network(tmp_path:
     _cached_wheel(index)
     tree.mkdir()
     (tree / ".github").mkdir()
-    (tree / venvs.LOCKFILE).write_text("cached-dependency==1.0\nuncached-dependency==1.0\n")
+    (tree / venvs.LOCKFILE).write_text("\n".join(needs) + "\n")
     (tree / venvs.EXCLUDES).write_text("")
-    dependencies = ["cached-dependency==1.0", *(["uncached-dependency==1.0"] if missing else [])]
     (tree / "pyproject.toml").write_text(
         '[project]\nname = "offline-fixture"\nversion = "1.0"\n'
-        f"dependencies = {json.dumps(dependencies)}\n"
+        f"dependencies = {json.dumps(needs)}\n"
         "[project.optional-dependencies]\ndev = []\nall = []\n"
     )
     with _package_index(index) as (url, requests):
@@ -440,7 +449,7 @@ def test_a_real_uv_build_uses_the_read_only_node_cache_without_network(tmp_path:
         build = venvs.Build(sandbox.PortAllocator(20000, 20099, 100), {"UV_DEFAULT_INDEX": url}, 30.0, source)
         try:
             if missing:
-                message = f"^uv cache miss for {re.escape(str(tree))}: uncached-dependency; its log is "
+                message = f"^uv cache miss for {re.escape(str(tree))}: {re.escape(missing)}; its log is "
                 with pytest.raises(sandbox.CannotRun, match=message):
                     venvs.venv_for("missing", tree, root, build, tmp_path / "no-baked")
                 assert not (root / "missing" / venvs.MARKER).exists()

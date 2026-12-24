@@ -6,7 +6,7 @@ The node's warmer fills its cache in place and then writes the warmed-lock marke
 import fcntl
 import hashlib
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -94,7 +94,7 @@ def cache_for(source: Path, root: Path) -> Path:
 
 
 @contextmanager
-def lent(source: Path, root: Path) -> Iterator[Path]:
+def lent(source: Path, root: Path) -> Generator[Path, None, None]:
     """Yield the copy cache_for returns, kept from removal until the block ends."""
     while True:
         copy = cache_for(source, root)

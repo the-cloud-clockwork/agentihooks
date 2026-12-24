@@ -5,6 +5,7 @@ import re
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -35,12 +36,12 @@ for _ in range(200):
     if not config["hold"] or os.path.exists(config["hold"]):
         break
     time.sleep(0.05)
+if config["say"]:
+    print(config["say"], flush=True)
 time.sleep(config["sleep"])
 if sys.argv[1] == "venv":
     pathlib.Path(sys.argv[-1]).mkdir(parents=True, exist_ok=True)
 code = config["code"] if config["step"] in ("", sys.argv[1]) else 0
-if code and config["say"]:
-    print(config["say"])
 print("uv answered", code)
 sys.exit(code)
 """
@@ -68,7 +69,7 @@ class Uv:
 
 
 @pytest.fixture
-def uv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Uv:
+def uv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Uv]:
     folder = tmp_path / "bin"
     folder.mkdir()
     script = folder / "uv"
@@ -85,7 +86,9 @@ def uv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Uv:
     fake.answer()
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CI_LAB_HOST_SECRET", "leak")
-    return fake
+    yield fake
+    networked = [call for call in fake.seen() if "UV_OFFLINE" not in call["env"]]
+    assert not (networked and fake.isolations())
 
 
 def _build(whitelist: dict[str, str] | None = None, timeout: float = 30.0) -> venvs.Build:
@@ -286,6 +289,15 @@ def test_an_offline_build_that_fails_for_another_reason_names_its_step(tmp_path:
     uv.answer(code=4, step="pip")
     with pytest.raises(sandbox.CannotRun, match=f"^uv pip install for {re.escape(str(tree))} ended with code 4; "):
         venvs.venv_for(DIGEST, tree, root, _cached_build(tmp_path), _baked(tmp_path, None))
+
+
+@pytest.mark.feature("lab-venv-offline-cache")
+def test_an_offline_build_past_its_time_limit_is_no_cache_miss(tmp_path: Path, uv: Uv) -> None:
+    tree, root = _tree(tmp_path), tmp_path / "venvs"
+    uv.answer(sleep=10.0, say=MISSES)
+    build = replace(_cached_build(tmp_path), timeout=2.0)
+    with pytest.raises(sandbox.CannotRun, match=f"^uv venv for {re.escape(str(tree))} ended with code None; "):
+        venvs.venv_for(DIGEST, tree, root, build, _baked(tmp_path, None))
 
 
 @pytest.mark.feature("lab-venv-offline-cache")

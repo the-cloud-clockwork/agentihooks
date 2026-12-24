@@ -15,6 +15,7 @@
     "tests/ci_lab/test_venvs.py::test_venv_builds_run_offline_without_network_on_the_worker_copy_of_the_node_cache",
     "tests/ci_lab/test_venvs.py::test_a_build_the_cache_cannot_serve_names_each_miss",
     "tests/ci_lab/test_venvs.py::test_an_offline_build_that_fails_for_another_reason_names_its_step",
+    "tests/ci_lab/test_venvs.py::test_an_offline_build_past_its_time_limit_is_no_cache_miss",
     "tests/ci_lab/test_venvs.py::test_a_worker_without_a_node_cache_builds_as_before"
   ]
 }

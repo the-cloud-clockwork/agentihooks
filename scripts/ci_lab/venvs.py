@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,7 +51,7 @@ def _misses(log: Path) -> list[str]:
 
 
 @contextmanager
-def _offline(root: Path, build: Build) -> Iterator[dict[str, str]]:
+def _offline(root: Path, build: Build) -> Generator[dict[str, str], None, None]:
     """Yield the variables that keep uv offline on the worker's copy of the node cache, none without a node cache."""
     if build.node_cache is None:
         yield {}
@@ -91,7 +91,7 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build) -> None:
         for step, argv in steps.items():
             outcome = Sandbox(runs, tree, build.ports, whitelist).run(argv, build.timeout, net=networked)
             if outcome.code != 0:
-                misses = [] if networked else _misses(outcome.log)
+                misses = [] if networked or outcome.code is None else _misses(outcome.log)
                 if misses:
                     raise CannotRun(f"uv cache miss for {tree}: {', '.join(misses)}; its log is {outcome.log}")
                 raise CannotRun(f"uv {step} for {tree} ended with code {outcome.code}; its log is {outcome.log}")
