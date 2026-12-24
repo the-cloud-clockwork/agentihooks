@@ -667,6 +667,37 @@ def _seat_launch_lines_kept() -> bool:
         launch_lines.REMOVALS.reset(token)
 
 
+def _doctor_dev_workflow_no_checkout() -> bool:
+    """Whether the Doctor finds a red dev workflow by the repository name in the settings of a swarm whose checkout
+    folder is missing, and reports a failed read as a failed detector."""
+    from functools import partial
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from scripts.doctor import ci, ci_read, detect
+    from scripts.swarm.store import SwarmConfig
+
+    config = SwarmConfig("probe", "/gone", 1, 0, repo_origin="github.com/o/r")
+    store = SimpleNamespace(redis=Mock(), config=Mock(return_value=config))
+    red = {"name": "probe", "path": ".github/workflows/probe.yml", "conclusion": "failure"}
+    runs = [red | {"id": number, "created_at": "", "html_url": ""} for number in range(ci.DEV_STREAK)]
+
+    def answers(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if "cwd" in options or options["env"]["GH_REPO"] != "o/r":
+            raise FileNotFoundError(options.get("cwd"))
+        rows = runs if command[2] == ci_read.DEV_PUSHES else []
+        return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, rows)), "")
+
+    def read(run: Runner) -> tuple[list[str], int]:
+        with patch.object(ci_read, "dev_pushes", partial(ci_read.dev_pushes, run=run)):
+            reader = detect.readers(store, None, "probe", 1, environ={})["dev workflow"]
+            found, failed = cast(Any, detect).collect({"dev workflow": reader})
+        return [finding.id for finding in found], len(failed)
+
+    down = Mock(side_effect=subprocess.CalledProcessError(1, "gh"))
+    return read(answers) == (["red-dev-workflow/probe.yml"], 0) and read(down) == ([], 1)
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
@@ -677,6 +708,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
+    "doctor-dev-workflow-no-checkout": _doctor_dev_workflow_no_checkout,
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
     "documentation-own-evidence": fresh_checks.documentation_own_evidence,
     "exits-batched-reads": fresh_checks.exits_batched_reads,
