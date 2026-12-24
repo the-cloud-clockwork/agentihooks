@@ -803,6 +803,7 @@ def test_the_controller_carries_the_opening_by_redis_key(setup, homes):
         slots=[{"harness": "claude", "account": "account", "kind": "subscription"}],
         repos=[setup.config.repo],
         heartbeat_at=orders.lease.now_ms(setup.store),
+        starts_claimed_at=orders.lease.now_ms(setup.store),
         max_agents=3,
     )
     setup.redis.hset(registry.key("host"), mapping={k: registry._encode(k, v) for k, v in hive.items()})
@@ -823,7 +824,7 @@ def test_the_controller_carries_the_opening_by_redis_key(setup, homes):
     task = {**TASK, "seat": "eng-2@fixture", "controller_epoch": setup.held.epoch}
     with at(homes.controller), pytest.raises(StopIteration):
         launcher.spawn(SpawnRequest(setup.config, "eng", name, task))
-    payload = json.loads(setup.redis.get(launcher.orders_for("task").prompt_ref))
+    payload = json.loads(setup.redis.get(launcher.start_for("task").prompt_ref))
     assert payload[orders.OPENING] == f"opening for {name}"
     assert payload[orders.DIGEST] == hashlib.sha256(f"opening for {name}".encode()).hexdigest()
 
