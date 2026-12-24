@@ -1,11 +1,13 @@
 """The sweep of old parts on a real server: only while the gate says NATS, never a part in use, some at a time."""
 
+import json
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from nats.aio.client import Client
 from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError, NotFoundError
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -17,6 +19,7 @@ from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.record_names import LAB_BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_sweep
+from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_layout import PARTS
 from scripts.inbox.record_store import Answering, RecordStore, as_redis
@@ -223,6 +226,52 @@ def test_no_part_of_a_generation_goes_while_another_one_is_young(
         )
     assert Sweeper(records).sweep() == Swept(1000, 500, False)
     assert {name.split(".")[2] for name in records.under(PARTS)} == {"0a"} and len(records.under(PARTS)) == 500
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_a_sweep_over_more_names_than_a_page_never_lists_every_part(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_parts(records, "a", "b", "c")
+    monkeypatch.setattr(records_module, "PAGE", 100, raising=False)
+    publish, asked = Client.publish, list[dict[str, Any]]()
+
+    async def noted(self: Client, subject: str, payload: bytes = b"", *args: Any, **kwargs: Any) -> None:
+        if ".STREAM.INFO." in subject or ".DIRECT.GET." in subject:
+            asked.append(json.loads(payload or b"{}"))
+        await publish(self, subject, payload, *args, **kwargs)
+
+    monkeypatch.setattr(Client, "publish", noted)
+    assert Sweeper(records).sweep() == Swept(1500, 1500, False)
+    root = f"$KV.{records.bucket}."
+    assert [body for body in asked if body.get("subjects_filter") in (f"{root}>", f"{root}{PARTS}.>")] == []
+    pages = [body["batch"] for body in asked if "batch" in body]
+    assert len(pages) >= 15 and set(pages) == {100}
+    assert records.under(PARTS) == {}
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_a_new_sweeper_goes_on_where_the_last_one_stopped(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
+    leave_parts(records, "a", "b", "c")
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
+    allowed = iter([True, False])
+    assert Sweeper(records).sweep(lambda: next(allowed)) == Swept(500, 0, True)
+    assert Sweeper(records).sweep() == Swept(1000, 0, False)
+    assert Sweeper(records).sweep() == Swept(1500, 0, False)
+
+
+@pytest.mark.feature("swarm-record-sweep")
+@pytest.mark.parametrize("young", ["f000", "f499"])
+def test_a_generation_cut_by_a_page_end_is_judged_whole(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, young: str
+) -> None:
+    monkeypatch.setattr(records_module, "PAGE", 100, raising=False)
+    monkeypatch.setattr(record_sweep, "UNNAMED_MS", 60_000)
+    now = records.now_ms()
+    ages = {name: 0 if name == young else 3_600_000 for name in map("f{:03}".format, range(500))}
+    records.load({f"{PARTS}.old.0a.{name}": Write(b"1", notes={WRITTEN: str(now - age)}) for name, age in ages.items()})
+    assert Sweeper(records).sweep() == Swept(500, 0, False)
+    assert len(records.under(PARTS)) == 500
 
 
 @pytest.mark.feature("swarm-record-sweep")
