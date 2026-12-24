@@ -8,7 +8,7 @@ from scripts import ci_prepush
 from tests.test_ci_prepush import _commit, _git
 from tests.test_size_limits import EIGHT_PARAMETERS, SEVEN_PARAMETERS
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("prepush-size-step-changed-files")]
+pytestmark = pytest.mark.unit
 
 GRADER = Path(ci_prepush.__file__).resolve().parents[1] / "size_limits.py"
 NINE_PARAMETERS = "def planted(a, b, c, d, e, f, g, h, i):\n    return a\n"

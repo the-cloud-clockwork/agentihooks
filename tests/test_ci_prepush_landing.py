@@ -62,6 +62,7 @@ def _sized(commands: list[list[str]]) -> list[str]:
     return size[size.index("--files") + 1 :]
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_a_landing_check_grades_the_branch_sizes_and_leaves_comments_dev_moved_alone(
     green: tuple[Path, Path],
 ) -> None:
@@ -78,6 +79,7 @@ def test_a_landing_check_grades_the_branch_sizes_and_leaves_comments_dev_moved_a
     assert commands[-1][-1] == "tests/test_alpha.py"
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_the_second_landing_check_starts_from_the_first(green: tuple[Path, Path]) -> None:
     repo, other = green
     _commit(repo, {"scripts/long.py": "".join(["MINE = 1\n", *LINES])}, "mine")
@@ -89,6 +91,17 @@ def test_the_second_landing_check_starts_from_the_first(green: tuple[Path, Path]
     assert _named(_rebased(repo, other), "no_comments.py") is None
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
+@pytest.mark.parametrize(
+    "theirs",
+    [
+        {"scripts/size_limits.py": "OPTION = '--files'\nG = 2\n"},
+        {"tests/SIZE_ALLOWLIST.json": "{}\n"},
+        {COMMENTS: "G = 2\n"},
+        {REGISTRY: '["scripts/beta.py"]\n'},
+        {"scripts/ci_prepush/extra.py": "E = 1\n"},
+    ],
+)
 def test_a_landing_check_grades_every_comment_once_a_grader_or_its_list_moved(
     green: tuple[Path, Path], theirs: dict[str, str]
 ) -> None:
@@ -120,6 +133,7 @@ def test_a_landing_check_grades_comments_when_dev_moved_a_file_the_branch_holds_
     assert _named(_rebased(repo, other), "no_comments.py")
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_a_branch_that_changes_the_lists_is_graded_on_the_entries_it_edits(green: tuple[Path, Path]) -> None:
     repo, other = green
     _commit(repo, {"tests/SIZE_ALLOWLIST.json": "{}\n", REGISTRY: '["scripts/beta.py"]\n'}, "mine")
@@ -132,6 +146,7 @@ def test_a_branch_that_changes_the_lists_is_graded_on_the_entries_it_edits(green
     assert _named(commands, "no_comments.py")
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_a_landing_check_counts_the_branch_commits_dev_took_since_the_recorded_base(green: tuple[Path, Path]) -> None:
     repo, other = green
     _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "first")
@@ -146,6 +161,7 @@ def test_a_landing_check_counts_the_branch_commits_dev_took_since_the_recorded_b
     assert _named(commands, "no_comments.py")
 
 
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_a_landing_check_without_a_green_head_grades_comments_and_leaves_the_fetch_to_the_landing(
     green: tuple[Path, Path],
 ) -> None:
