@@ -266,6 +266,10 @@ def test_an_unreadable_repository_or_project_gives_nothing(repo: Path, tmp_path:
 @pytest.mark.feature("lab-head-packages-loaded")
 def test_the_scheduler_request_names_the_grade_it_repeats(runs: Callable[..., Run]) -> None:
     state = start(runs, Source()).grade(HEAD_A)
-    asked = loads.request(replace(state, pull_number=7, ref=scheduler.DEV_REF), plant=True, again=True)
+    plain = loads.request(state, again=False)
+    assert (plain.head, plain.pull_number) == (HEAD_A, 0)
+    assert not (plain.plant or plain.gate or plain.bypass_negative)
+    plant = replace(state, pull_number=7, ref=scheduler.DEV_REF, outputs={"select": {"scope": "full"}})
+    asked = loads.request(plant, again=True)
     assert (asked.head, asked.pull_number) == (HEAD_A, 7)
     assert asked.plant and asked.gate and asked.bypass_negative

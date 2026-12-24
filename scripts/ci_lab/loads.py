@@ -107,8 +107,9 @@ class Packages:
         return hashlib.sha256(lock + excludes).hexdigest(), texts
 
 
-def request(state: State, plant: bool, again: bool) -> GradeRequest:
-    """Return the scheduler's own request to grade a grade's head once more, past its stored verdicts when again."""
+def request(state: State, again: bool) -> GradeRequest:
+    """Return the scheduler's own request to grade a grade's head once more, past its stored verdicts when again. A
+    grade that selected the full scope is a plant's."""
     return GradeRequest(
         state.repo,
         state.head,
@@ -116,7 +117,7 @@ def request(state: State, plant: bool, again: bool) -> GradeRequest:
         Priority(state.tier),
         "scheduler",
         again,
-        plant=plant,
+        plant=state.outputs.get("select", {}).get("scope") == "full",
         pull_number=state.pull_number,
         promotion=state.promotion,
         gate=state.ref == DEV_REF,
@@ -194,7 +195,7 @@ def _again(scheduler: Scheduler, held: Mapping[str, Any], now_ms: int) -> list[s
         if scheduler.client.get(s.LANES + name) != run or scheduler.client.hget(s.WAITING, name) is not None:
             actions.append(f"left {run} refused: its lane moved on")
             continue
-        scheduler.hold(request(state, s.scope_of(state) == "full", True), state.lane, state.ref, now_ms)
+        scheduler.hold(request(state, again=True), state.lane, state.ref, now_ms)
         actions.append(f"grading {held['head']} again: the node cache holds its packages")
     return actions
 

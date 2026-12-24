@@ -790,9 +790,6 @@ def _scope(state: State) -> str:
     return state.outputs.get("select", {}).get("scope", "none")
 
 
-scope_of = _scope
-
-
 def _concluded(state: State) -> str:
     """Return the required check's conclusion over the grade's gates by its tier's rules: success when they pass,
     neutral when they would pass had each neutral gate passed, and failure otherwise."""
@@ -1912,7 +1909,7 @@ class Scheduler:
         scope = _scope(state)
         if not state.superseded and state.required != list(_frame_required(state.tier, scope)):
             self._keep(state)
-            return self._regrade(state, loads.request(state, scope == "full", False), now_ms)
+            return self._regrade(state, loads.request(state, again=False), now_ms)
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
             self._drop(run)
@@ -2905,8 +2902,11 @@ def listen(
     api, steering, exposition = ports
     bundler = scheduler.ports.bundle if scheduler.ports.bundle is not None else lease_api.unbundled
     lease = partial(lease_api.answer, leases, Uploads(scheduler.objects), bundler=bundler)
-    asked = partial(loads.respond, scheduler.client)
-    port = service.Routes(lease, capacity, scheduler.grades_of, lambda *call: asked(clock(), *call))
+
+    def asked(method: str, query: str, raw: bytes) -> lease_api.Reply:
+        return loads.respond(scheduler.client, clock(), method, query, raw)
+
+    port = service.Routes(lease, capacity, scheduler.grades_of, asked)
     stored = partial(unit_reports.read, scheduler.objects)
     servers = (
         service.serve("", api, port),
