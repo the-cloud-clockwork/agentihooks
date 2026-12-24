@@ -363,10 +363,6 @@
   "step size pass: no lane",
   "step sleeping: no effects",
   "step sleeping: no feature",
-  "step sleeping: no lane",
-  "step verification notices: no effects",
-  "step verification notices: no feature",
-  "step verification notices: no lane",
-  "step verification notices: no writes"
+  "step sleeping: no lane"
  ]
 }

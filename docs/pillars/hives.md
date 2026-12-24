@@ -2025,11 +2025,11 @@ A task is offered when all of these hold:
 
 - It names a lane.
 - It is not a workstation task, or it is pinned to no hive or to the root hive.
-- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, its
-  phase, a freeze or a focus elsewhere, or its post merge proof window (see
-  [How a freeze hold is named](swarm.md#how-a-freeze-hold-is-named)).
+- It is `open`, in scope and not merged into another task, and no claim hold keeps it: an open dependency, a focus
+  the operator ordered elsewhere, the receipt a fix waits for or the restriction on new features (see
+  [Why a task cannot be claimed](swarm.md#why-a-task-cannot-be-claimed)).
 - No running agent and no recorded claimant holds it.
-- The swarm is `running`, and no release wait, apply wait, fleet red hold or lab wait holds the task.
+- The swarm is `running`, and no release wait, apply wait or fleet red hold holds the task.
 
 The offers are sorted by three keys, in this order:
 
@@ -2218,8 +2218,8 @@ steps (`admission_view.withdrawal`):
 1. The local checks of `readiness.withdrawal` on the narrow rows: the task is gone; it is claimed, because an
    unfinished agent of the swarm holds it or the swarm store names a claimant; it is not `open`; it is at another
    claim generation or moved to another lane; it is out of scope or merged into another task; a dependency is not
-   done; a claim hold holds it, such as a thin task or one waiting for its post merge proof window; the swarm is not
-   `running`; or a release, apply, fleet red or lab wait holds it.
+   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; the swarm is not
+   `running`; or a release, apply or fleet red wait holds it.
 2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, freezes, focus
    records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
    hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,

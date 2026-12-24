@@ -391,8 +391,8 @@ alerts and panels that read each one.
 predicted queue wait per scheduling class. `scripts.ci_lab.capacity.document` builds it from a
 `Load` snapshot, and `scripts.ci_lab.metrics.respond` serves it; a `GET /metrics` on the same
 snapshot sets the queue, slot and `ci_lab_queue_wait_seconds` gauges through
-`scripts.ci_lab.metrics.observe_load`. The swarm tick reads the document to decide the
-[lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold).
+`scripts.ci_lab.metrics.observe_load`. The swarm tick reads the document for the Doctor's
+[lab behind](swarm-thresholds.md#lab-behind) verdict.
 
 The scheduler service builds the snapshot with `scripts.ci_lab.scheduler.Scheduler.load` and
 serves it through `scripts.ci_lab.scheduler.listen`. Ports 8800 and 9108 serve `/capacity`
@@ -547,7 +547,7 @@ its own; a queued hotfix does not add to the pull request wait.
 | `ci_lab_queue_wait_seconds{class="<class>"}` | `+Inf` |
 | The swarm's `lab_capacity` ClickHouse row | `-1.0` |
 | The ledger page Lab stat | `no free slot` beside the class |
-| The lab behind claim hold and the `lab_wait` stage finding | 0 minutes, so it never holds a claim |
+| The Doctor's lab behind verdict | 0 minutes, so it never fires |
 
 ### How the swarm reads it
 
@@ -562,7 +562,7 @@ Each tick pass, `scripts.swarm.lab_capacity.capture` reads `<lab-url>/capacity` 
 second timeout. It stores the swarm's lab block in Redis as `url`, `at`, `capacity`, `error` and
 `error_at`, and ships one `lab_capacity` row per class. A failed read keeps the last capacity
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
-claim hold reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
+Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
 at most ten minutes old.
 
 ### Verify
@@ -662,7 +662,7 @@ inhibit_rules:
 
 | Alert | Fires when | Holds for | One alert per | First check |
 |---|---|---|---|---|
-| `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
+| `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the Doctor's [lab behind](swarm-thresholds.md#lab-behind) verdict fires. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the Doctor reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |

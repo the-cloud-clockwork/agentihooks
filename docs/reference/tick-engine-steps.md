@@ -1208,7 +1208,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 6 | `drained resume` | After the masters | sleeping, drained resume |
 | 7 | `tasks` | After `drained resume` | orphans |
 | 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, release alert, [fleet red notice](fleet-red-notice.md) (slow lane), autoscaler alert (slow lane) |
-| 9 | **`task passes`** | After `reopen passes` | run window, verification notices, size pass, grouping release, dispatcher group |
+| 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release, dispatcher group |
 | 10 | `place` | First line inside the placing lock | |
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
@@ -1225,7 +1225,7 @@ The group order and the context each site hands its steps are covered in
 
 Each step makes the same call with the same arguments, through `skip_refused`,
 as the hand written line it replaced. The call looks the module up on the tick
-module (`tick.claim_hold`, `tick.bottleneck_remedy`), so a test
+module (`tick.bottleneck_remedy`), so a test
 that patches one of those names on `scripts.swarm.tick` reaches the step. Where the old line carried a condition,
 the step checks it and returns no actions when it does not hold.
 
@@ -1234,7 +1234,6 @@ the step checks it and returns no actions when it does not hold.
 | Step | Call |
 | --- | --- |
 | run window | `run_window.step` |
-| verification notices | `claim_hold.verification_notices` |
 | size pass | `tasks.size_writes` returns a `sizes` task write per task `difficulty.sizes` sizes, applied by `tasks.task_writer` only while the task is still unsized |
 | grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds stopped, applied by `tasks.group_writer` only while the lead still holds the members it read |
 | dispatcher group | `dispatcher.group` |
