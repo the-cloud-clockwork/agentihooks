@@ -69,14 +69,12 @@ An unknown category is skipped with a warning on stderr; if every requested cate
 
 ## Transport
 
-stdio by default: Claude Code spawns one server process per session. Where a
-policy filters stdio MCP servers out of the client, `MCP_TRANSPORT` switches
-`agentihooks` to `sse` or `streamable-http` and `agentihooks init` runs it as a
-daemon instead. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
+One server per machine answers every session over HTTP; `agentihooks init` starts
+it and registers its url in each harness. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
 Two consequences of one process serving every session:
 
-- `channel_acknowledge` needs an explicit `session_id`, because no environment
-  lookup can identify the caller. SessionStart names it for each session.
-- `MCP_CATEGORIES` becomes machine-wide. Per-profile tool subsetting is
-  stdio-only, since a url entry in `~/.claude.json` carries no `env` block.
+- The server reads who calls from the request, not from its environment. Pass
+  `session_id` to `channel_acknowledge`; SessionStart names it for each session.
+- `MCP_CATEGORIES` is machine-wide, since a url entry in `~/.claude.json` carries
+  no `env` block.

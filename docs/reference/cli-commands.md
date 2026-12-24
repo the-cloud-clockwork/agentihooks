@@ -48,10 +48,8 @@ agentihooks init [--bundle <path>] [--profile <name>]
 9. Installs the `agentihooks` CLI globally via `uv tool install --editable .[nats]`
 10. Writes managed bashrc block (`agentienv` function + `agenti` alias)
 
-Step 8 has one extra behaviour when `MCP_TRANSPORT` names a network transport:
-it renders the systemd unit and **starts the agentihooks daemon**, restarting it
-unconditionally. Reverting to `stdio` stops the daemon and removes the unit, so a
-downgrade cannot leave a process serving a port nothing points at. See
+Step 8 also renders the systemd unit and **starts the agentihooks daemon**,
+restarting it unconditionally. See
 [`agentihooks mcp`](#agentihooks-mcp) and
 [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
@@ -1512,9 +1510,8 @@ agentihooks mcp stop
 
 ### The daemon subcommands
 
-These do nothing under stdio, which is the default — Claude Code spawns
-agentihooks per session and there is no daemon. They exist for the network
-transports; see [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
+They drive the one server every session of this machine connects to; see
+[MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
 `agentihooks init` starts the daemon itself, so `start` is only needed after a
 reboot on a machine with no systemd user session, where the fallback backend has

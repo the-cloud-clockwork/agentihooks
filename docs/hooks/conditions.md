@@ -139,8 +139,8 @@ took the seat with `agentihooks swarm <slug> take-master`. The master profile al
 does not make one. For every other session:
 
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
-  MCP server itself. A server on a network transport cannot tell which session
-  calls, so it refuses them for a master too;
+  MCP server itself. The server asks which process opened the connection, never a
+  header, and refuses when it finds no master behind it;
 - `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and the Serena edit tools on a path in
   a conditions folder are denied: `.claude/conditions/`, `.agentihooks/conditions/`,
   `profiles/package/conditions/` and the runtime folder, in a worktree too;

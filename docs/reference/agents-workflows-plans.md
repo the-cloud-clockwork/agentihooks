@@ -68,9 +68,8 @@ outcome ends the run. With `wait=false` a detached `agentihooks workflow resume`
 carries the run on; read it with `agentihooks workflow status <run id>`.
 
 `agent_run` is refused inside a worker run (`agent_run is refused inside a
-worker run, so runs cannot nest`). Every rendered home sets
-`MCP_CATEGORIES=all` for the stdio transport, so specialists see the tool and the refusal is what keeps
-runs flat.
+worker run, so runs cannot nest`). The server reads the worker run flag from the
+caller's request. Specialists see the tool, and the refusal is what keeps runs flat.
 
 ## Workflows
 

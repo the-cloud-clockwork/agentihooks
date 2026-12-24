@@ -64,8 +64,8 @@ An introduction before the first section has the suffix `/preamble` or `#preambl
 do not split a document. The citation `CI Manifesto §2.1` and the alias `ci#2.1` select the same section.
 
 Without `--home`, the CLI looks for `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. The [MCP tools](../mcp-tools/index.md)
-`doctrine_index(home)` and `doctrine_read(id, home)` use the same lookup under stdio. On a shared network server,
-pass the caller's home explicitly. The server cannot infer it from its own environment.
+`doctrine_index(home)` and `doctrine_read(id, home)` read the home from the headers of the
+caller's request. Pass `home` where the harness sends none, such as Copilot. The server never uses its own environment.
 
 ## Measuring the start load
 

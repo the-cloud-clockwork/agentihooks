@@ -26,9 +26,9 @@ Create `hooks/mcp/<category>.py`. Use the `register()` pattern with `@server.too
 ```python
 # hooks/mcp/mytools.py
 
-from mcp.server import Server
+from fastmcp import FastMCP
 
-def register(server: Server) -> None:
+def register(server: FastMCP) -> None:
     """Register mytools category tools."""
 
     @server.tool()
@@ -42,7 +42,7 @@ def register(server: Server) -> None:
 ```
 
 Key conventions:
-- The module must define a `register(server: Server)` function
+- The module must define a `register(server: FastMCP)` function
 - Each tool is a nested function decorated with `@server.tool()`
 - Tools return JSON strings (use `json.dumps`)
 - Parameter types are inferred by MCP from type annotations
@@ -91,13 +91,16 @@ Create `docs/mcp-tools/<category>.md` following the per-category template. Updat
 Add tests in `tests/test_mcp_<category>.py`:
 
 ```python
-from mcp.server import Server
-from hooks.mcp.mytools import register
+import json
 
-def test_my_new_tool():
-    server = Server("test")
-    register(server)
-    # assert tool is registered and returns expected JSON
+from fastmcp import Client
+
+from hooks.mcp import build_server
+
+async def test_my_new_tool():
+    async with Client(build_server(["mytools"])) as client:
+        reply = await client.call_tool("my_new_tool", {"param1": "x"})
+    assert json.loads(reply.content[0].text)["success"] is True
 ```
 
 ---
