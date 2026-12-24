@@ -55,9 +55,10 @@ class FakeLedger:
 
 
 @pytest.fixture
-def rig(tmp_path: Path) -> Any:
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     from tests.store_double import StoreDouble
 
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000} +0000")
     origin, seed, root = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "worktrees"
     git(tmp_path, "init", "--bare", "-b", "dev", str(origin))
     git(tmp_path, "clone", str(origin), str(seed))
@@ -380,7 +381,10 @@ def test_a_ledger_line_by_the_agent_after_the_push_lets_the_stop_through(rig):
     assert rig.stop().allowed
 
 
-def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(rig):
+def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pushed", NOW - 10)
@@ -390,7 +394,10 @@ def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(rig):
     assert rig.ledger.comments == []
 
 
-def test_another_outcome_after_the_push_lets_the_stop_through(rig):
+def test_another_outcome_after_the_push_lets_the_stop_through(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pull request opened", NOW - 10)
@@ -1403,6 +1410,7 @@ def test_resolved_red_closed_queued_or_unstarted_checks_still_demand_the_push(
 
 def test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push(rig: SimpleNamespace) -> None:
     refuse_the_push(rig)
+    line_at(rig, NOW // 1000 + 1)
     rig.ledger.task["pr_url"] = "https://github.com/o/elsewhere/pull/3"
     rig.gate._github = lambda url: running_pull()
     assert rig.stop().reason == TEMPLATE
@@ -1630,3 +1638,35 @@ def test_a_continuation_this_stop_pushes_to_the_retained_branch_still_owes_a_lin
     monkeypatch.setenv("GIT_COMMITTER_DATE", "@4500 +0000")
     assert rig.stop().reason == PROGRESS.format(swarm=SLUG)
     assert remote(rig, PREDECESSOR) == head
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+@pytest.mark.parametrize("earlier", ["", "pushed", "pull request opened"])
+def test_a_push_the_tick_has_not_marked_is_refused_until_a_line_follows_it(
+    rig: SimpleNamespace, push_at: Callable[..., str], earlier: str
+) -> None:
+    progress = Progress(rig.store.redis, SLUG)
+    push_at(rig.tree, 4_000)
+    rig.store.redis.delete(progress.key(ME))
+    if earlier:
+        progress.outcome(ME, earlier, 3_980_000)
+    line_at(rig, 3_990)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_010)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+def test_an_unmarked_push_in_the_second_repository_is_refused_until_a_line_follows_it(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_010)
+    push_at(second, 4_020)
+    mark_at(rig, 4_000)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_030)
+    assert rig.stop().allowed

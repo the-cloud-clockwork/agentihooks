@@ -814,6 +814,22 @@ def test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old
         assert not check()
 
 
+@pytest.mark.feature("push-stop-unmarked-push")
+def test_the_late_push_mark_check_fails_once_a_push_with_no_mark_asks_for_no_line() -> None:
+    from scripts.gates import progress, push_stop
+
+    real = push_stop.PushStop.unrecorded
+
+    def marked_only(gate: Any, store: Any, doc: Any, who: Any, tree: Any, task: Any) -> bool:
+        mark = progress.Progress(store.redis, who.swarm).read(who.name)
+        return mark.outcome == push_stop.PUSHED and real(gate, store, doc, who, tree, task)
+
+    check = fresh_proof.CHECKS["push-stop-late-push-mark"]
+    assert check()
+    with patch.object(push_stop.PushStop, "unrecorded", marked_only):
+        assert not check()
+
+
 @pytest.mark.feature("intent-check-task-without-phase")
 @pytest.mark.parametrize("found", [{}, {"title": "Own title", "description": "Own text"}])
 def test_the_intent_own_text_check_fails_once_a_phase_text_is_empty_or_ignored(found: dict[str, str]) -> None:
