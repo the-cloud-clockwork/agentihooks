@@ -1,0 +1,18 @@
+{
+  "id": "agent-record-older-copy-never-wins",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agent-record-late-copies",
+  "behaviour": "An older copy of an agent record never replaces a newer pane, launch or agent list row. A copy that holds an earlier launch time than its execution keeps everything the recorded launch wrote and any state it carries but finished or ended, while its other fields land; a pane moved within one launch, by a reopened viewer, a rebind or a recovered master, counts as newer than every copy read before it. The list row is written from the execution as the registry holds it at that moment, so two servers changing one record leave the newer row and a drop in between is not undone. A rename moves the row as it is listed when it moves, not as it was before the pane calls. None of it adds a store request to a changed put, a launch write or a pane write of a swarm on per record keys.",
+  "seam": "scripts.swarm.execution.ExecutionRegistry put, set_launch and set_pane read through store.agents and store.execution, and scripts.swarm.rename.rename_swarm",
+  "tests": [
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_resume_keeps_the_resumed_launch",
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane",
+    "tests/swarm/test_execution_archive.py::test_a_list_row_overtaken_by_a_second_server_holds_the_newer_record",
+    "tests/swarm/test_execution_archive.py::test_a_list_row_overtaken_by_a_drop_never_lists_the_agent_again",
+    "tests/swarm/test_execution_unchanged_put.py::test_no_agent_write_of_a_tick_or_a_launch_asks_the_store_more_often",
+    "tests/swarm/test_master_launch.py::test_a_recovered_master_is_listed_in_the_pane_it_was_found_in",
+    "tests/tick/test_agents.py::test_a_write_from_a_copy_read_before_a_rebind_keeps_the_pane_of_the_resumed_process",
+    "tests/swarm/test_rename.py::test_a_rename_keeps_what_was_written_during_its_pane_calls",
+    "tests/swarm/test_fresh_checks.py::test_the_recorded_launch_check_fails_once_a_copy_of_an_earlier_launch_wins"
+  ]
+}
