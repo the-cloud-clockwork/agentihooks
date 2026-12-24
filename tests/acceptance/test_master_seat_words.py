@@ -335,6 +335,19 @@ def test_a_handoff_given_after_keep_going_counts(pane: Pane) -> None:
 
 @BOTH
 @pytest.mark.feature("master-seat-words")
+def test_keep_going_typed_to_the_old_master_lifts_nothing_for_its_successor(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("keep going")
+    pane.answers()
+    assert pane.limited() == STAYS
+    pane.clock.seconds += 900
+    new = pane.environ | ({"AGENTIHOOKS_AGENT_NAME": "master@a1b2c3-0002"} if isinstance(pane, Normal) else {})
+    assert not keep_going.held("sid-2")
+    assert context_recycle.gate(*WORK, "sid-2", new) is not None
+
+
+@BOTH
+@pytest.mark.feature("master-seat-words")
 def test_keep_going_ends_at_the_first_compaction_and_never_by_the_hold(pane: Pane) -> None:
     pane.enter("working")
     pane.types("keep going")

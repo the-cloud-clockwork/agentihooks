@@ -2,12 +2,15 @@
 fresh session check reads. No session, herdr or store server runs here."""
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from scripts.quick import paths, registry
+from scripts.quick.layout import MASTER
 from scripts.swarm import fresh_proof, idle
 from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -58,6 +61,24 @@ class Scene(smoke.Master):
     def successor(self) -> str:
         return "next" if self.now > self.ends_at + 20 and self.wrong != "nobody follows" else ""
 
+    def listed(self) -> bool:
+        return self.wrong != "keep going leaves it finished" or idle.KEEP not in self.kept("word")
+
+    def seated(self) -> tuple[str, str, dict[str, str]]:
+        return "master", "sid", {}
+
+    def limit(self) -> dict[str, Any]:
+        if self.successor():
+            planted: dict[str, dict[str, Any]] = {
+                "it inherits keep going": {"going": True},
+                "it inherits the lifted limit": {"at": False},
+                "it starts under a lower limit": {"below": True},
+                "its session is never known": {"session": ""},
+            }
+            return {"session": "new", "going": False, "below": False, "at": True, **planted.get(self.wrong, {})}
+        lifted = self.wrong != "keep going lifts nothing"
+        return {"session": "old", "going": lifted, "below": False, "at": not lifted}
+
 
 def _run(monkeypatch: pytest.MonkeyPatch, wrong: str = "") -> smoke.Play:
     run = smoke.Play(Scene(monkeypatch, wrong), lambda text: None)
@@ -78,6 +99,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         "handoff word kept",
         "left after five quiet minutes",
         "successor seated",
+        "successor under the normal context limit",
     ]
     assert run.times["still there after five quiet minutes"] - run.times["keep going kept"] >= 300
     assert run.times["left after five quiet minutes"] - run.times["handoff word kept"] >= 300
@@ -91,6 +113,12 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("it leaves early", "left after five quiet minutes"),
         ("it never leaves", "left after five quiet minutes"),
         ("nobody follows", "successor seated"),
+        ("keep going lifts nothing", "keep going kept"),
+        ("keep going leaves it finished", "keep going kept"),
+        ("it inherits keep going", "successor under the normal context limit"),
+        ("it inherits the lifted limit", "successor under the normal context limit"),
+        ("it starts under a lower limit", "successor under the normal context limit"),
+        ("its session is never known", "successor under the normal context limit"),
     ],
 )
 @pytest.mark.feature("master-seat-words-smoke")
@@ -101,6 +129,34 @@ def test_the_live_run_is_red_at_the_stage_that_does_not_come(
     with pytest.raises(smoke.Red):
         run.run()
     assert run.stage == stage
+
+
+@pytest.mark.parametrize(
+    ("window", "going", "refused"), [("", False, True), ("old", False, True), ("new", True, False)]
+)
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_probe_reads_the_limit_of_the_session_in_the_seat_from_the_real_gate(
+    tmp_path: Path, window: str, going: bool, refused: bool
+) -> None:
+    home, project = tmp_path / "home", tmp_path / "project"
+    kept = home / ".agentihooks" / "keep_going"
+    for folder in (kept, project):
+        folder.mkdir(parents=True)
+    if window:
+        (kept / f"{window}.on").touch()
+    environ = {
+        "HOME": str(home),
+        "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
+        "PYTHONPATH": str(smoke.ROOT),
+        "PATH": os.environ["PATH"],
+    }
+    master = smoke.Quick(smoke.Rig(tmp_path, environ, pane="w1:p1"))
+    master.folder, master.first = home / "quick-words", "old"
+    seat = registry.Seat(1, MASTER, "w1:p1", "claude", master.name, session_id="new", state=registry.READY)
+    registry.save(master.folder, registry.Swarm("quick-words", str(project), (seat,)))
+    paths.create(master.folder, [MASTER])
+    assert master.limit() == {"session": "new", "going": going, "below": False, "at": refused}
+    assert not list((home / ".agentihooks" / "context_usage").glob("new.json"))
 
 
 @pytest.fixture
