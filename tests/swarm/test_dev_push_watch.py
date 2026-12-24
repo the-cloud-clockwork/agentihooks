@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -79,12 +78,12 @@ class Swarm:
 
     def lander(self, sha: str, task: str, live: bool = True) -> str:
         """An agent whose commit of the round names its task; one that is not live left before the round ended."""
-        name = self.store.next_name(SLUG, "ci")
+        name, seat = self.store.next_name(SLUG, "ci"), f"ci-{len(self.tasks) + 1}@{SLUG}"
         if live:
-            self.store.start_execution(SLUG, AgentRecord(name, "ci", task, seat=f"{name}-seat", state="working"))
+            self.store.start_execution(SLUG, AgentRecord(name, "ci", task, seat=seat, state="working"))
         self.tasks.append({"id": task, "state": "claimed" if live else "done", "claimed_by": name})
         self.github.commits.append({"sha": sha, "message": f"Change it; task {task}, refs #1"})
-        return f"{name}-seat"
+        return seat
 
     def refresh(self) -> list[str]:
         self.passes += 1
@@ -95,9 +94,13 @@ class Swarm:
         return [item.text for item in InboxStore(self.store.redis).inbox(address)]
 
 
+def _no_repository(_: SwarmConfig) -> str:
+    return ""
+
+
 @pytest.fixture
-def swarm(monkeypatch: pytest.MonkeyPatch) -> Iterator[Swarm]:
-    monkeypatch.setattr(watch.release_wait, "repository", lambda config: "")
+def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
+    monkeypatch.setattr(watch.release_wait, "repository", _no_repository)
     return Swarm()
 
 

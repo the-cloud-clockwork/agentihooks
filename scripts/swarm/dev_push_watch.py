@@ -134,7 +134,7 @@ def _round(
     slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], before: str, run: Any
 ) -> tuple[list[str], bool]:
     """Tell the new errors of a round and say whether the round is finished with every failed job read."""
-    redis = cast(Any, store.redis)
+    redis = store.redis
     read, errors = key(slug, f"read:{last['id']}"), key(slug, f"errors:{last['id']}")
     listed = f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100"
     failed = [job for job in _read(repo, listed, FAILED_JQ, run, ("--paginate",)) if job["name"] != SHORT_SET]
@@ -171,7 +171,7 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
     actions: list[str] = []
     try:
         rounds = sorted(_read(repo, RUNS, RUNS_JQ, run), key=lambda found: found["id"])
-        done = int(cast(Any, store.redis).get(key(slug, "done")) or 0)
+        done = int(store.redis.get(key(slug, "done")) or 0)
         for at, last in enumerate(rounds):
             if last["id"] <= done or (not done and at < len(rounds) - 1):
                 continue
@@ -194,7 +194,7 @@ def refresh(
     now_ms: int,
     run: Callable[..., Any] = subprocess.run,
 ) -> list[str]:
-    redis = cast(Any, store.redis)
+    redis = store.redis
     if naming.PROOF_RE.fullmatch(slug) or now_ms - int(redis.get(key(slug, "checked")) or 0) < REFRESH_MS:
         return []
     with promotion_owner.intake(slug, config.repo, store) as owner:
