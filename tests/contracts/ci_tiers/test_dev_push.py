@@ -199,6 +199,13 @@ def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
 
 
+@pytest.mark.feature("gate-statistics-leave-runners-to-dev-pushes")
+def test_the_gates_statistics_parts_take_at_most_twelve_runners_at_once() -> None:
+    strategy = _workflow("test.yml")["jobs"]["mutation-stats"]["strategy"]
+    assert strategy["max-parallel"] == 12
+    assert strategy["matrix"] == {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"}
+
+
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 def test_every_job_the_dev_push_had_runs_on_the_gate() -> None:
     jobs = _workflow("test.yml")["jobs"]

@@ -828,6 +828,7 @@ described under
 
 ### Inspect a plan
 
+At most twelve statistics parts run at once, so a gate leaves main pool runners to pushes to dev.
 The plan step prints `Mutation shards: N` and `Stats parts: P`; the
 `mutation-refine` job prints `Measured mutation worker seconds` and `Measured mutation shards`.
 The measured plan carries the worker count it was sized with:

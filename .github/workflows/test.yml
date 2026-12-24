@@ -4944,6 +4944,7 @@ jobs:
     timeout-minutes: 26
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         part: ${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}
     env:
