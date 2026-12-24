@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -1548,6 +1549,100 @@ def test_an_unreadable_unit_log_leaves_the_run_unhandled(store):
     assert refresh(store, ledger, run) == []
     assert ledger.added == []
     assert not store.redis.get(promotion_watch.key(SLUG, "seen"))
+
+
+WINDOW = 60_000
+LOG_GONE = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404: log is unavailable")
+LOG_SLOW = subprocess.TimeoutExpired(["gh"], 60)
+
+
+def unread_logs(shards: list[int], failures: dict[int, list[Exception | None]], reads: list[int]) -> Callable[..., Any]:
+    """Run 900 with one failed unit job per shard, each log read failing with the next error listed for its job."""
+    recorded = recorded_test_failure(900, [("3.12", shard) for shard in shards], missing=False)
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[2].endswith("/logs"):
+            job_id = int(argv[2].split("/jobs/")[1].split("/")[0])
+            reads.append(job_id)
+            if failures.get(job_id) and (error := failures[job_id].pop(0)):
+                raise error
+        return recorded(argv, **kwargs)
+
+    return run
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_unit_log_unreadable_for_three_passes_files_the_job_and_raises_one_alert(store: RedisStore) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2], {1: [LOG_GONE] * 9}, reads)
+    for n in range(2):
+        assert refresh(store, ledger, run, NOW + n * WINDOW) == []
+        assert (ledger.added, ledger.raised) == ([], [])
+    refresh(store, ledger, run, NOW + 2 * WINDOW)
+    assert refresh(store, ledger, run, NOW + 3 * WINDOW) == []
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 2)"]
+    assert "its log could not be read in 3 passes" in ledger.added[0][1]["description"]
+    assert len(ledger.raised) == 1
+    alert = ledger.raised[0][2]
+    assert "gate run 900 " in alert
+    assert "unit (3.12, 2): Run tests; its log could not be read in 3 passes" in alert
+    assert reads == [1, 1, 1]
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
+    assert not store.redis.exists(promotion_watch.key(SLUG, "unread-logs"))
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_unit_log_readable_on_the_second_pass_raises_nothing_about_the_log(store: RedisStore) -> None:
+    ledger = Ledger()
+    run = unread_logs([2], {1: [LOG_GONE]}, [])
+    assert refresh(store, ledger, run) == []
+    assert (ledger.added, ledger.raised) == ([], [])
+    refresh(store, ledger, run, NOW + WINDOW)
+    assert len(ledger.added) == 1
+    assert "test_no_script_a_step_runs_calls_the_api" in ledger.added[0][1]["description"]
+    assert "could not be read" not in ledger.added[0][1]["description"] + ledger.raised[0][2]
+    assert not store.redis.exists(promotion_watch.key(SLUG, "unread-logs"))
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_two_unreadable_unit_logs_count_the_same_passes_beside_a_readable_one(store: RedisStore) -> None:
+    ledger = Ledger()
+    run = unread_logs([2, 5, 7], {1: [LOG_GONE] * 3, 2: [LOG_GONE] * 3}, [])
+    for n in range(3):
+        assert ledger.added == []
+        refresh(store, ledger, run, NOW + n * WINDOW)
+    titles = [fields["title"] for _, fields, _ in ledger.added]
+    assert len(titles) == 3
+    assert {"Promotion red: unit (3.12, 2)", "Promotion red: unit (3.12, 5)"} < set(titles)
+    assert len(ledger.raised) == 1
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_log_read_that_times_out_ends_its_pass_until_its_third(store: RedisStore) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2, 5], {1: [LOG_SLOW] * 3}, reads)
+    for n in range(3):
+        assert ledger.added == []
+        refresh(store, ledger, run, NOW + n * WINDOW)
+    assert reads == [1, 1, 1, 2]
+    assert "Promotion red: unit (3.12, 2)" in [fields["title"] for _, fields, _ in ledger.added]
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2], {1: [LOG_GONE] * 3}, reads)
+    with monkeypatch.context() as refused:
+        refused.setattr(ledger, "add_task", Mock(side_effect=LedgerRefused("offline")))
+        for n in range(2):
+            assert refresh(store, ledger, run, NOW + n * WINDOW) == []
+        with pytest.raises(LedgerRefused):
+            refresh(store, ledger, run, NOW + 2 * WINDOW)
+    refresh(store, ledger, run, NOW + 3 * WINDOW)
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 2)"]
+    assert reads == [1, 1, 1]
 
 
 def test_different_tests_together_explain_all_missing_sonar_shards(store):

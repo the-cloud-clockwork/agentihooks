@@ -1,0 +1,14 @@
+{
+  "id": "promotion-unread-log-files-fixer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promotion-watch-unread-log",
+  "behaviour": "When the log of a failed unit job of a red dev gate run cannot be read, the promotion watch counts the pass for that run and job and leaves the run unhandled. On the third such pass it stops reading that log, files the fixer by job name, saying the log could not be read, and raises one promotion alert naming the run and the job. A log readable on an earlier pass files its failing tests as usual. Every unreadable log of a run is counted in the same pass, except that a read that times out before its third pass ends the pass.",
+  "seam": "promotion_watch.refresh through the job log read: the count per run and job in the unread-logs hash, deleted when the run is handled",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_a_unit_log_unreadable_for_three_passes_files_the_job_and_raises_one_alert",
+    "tests/swarm/test_promotion_watch.py::test_a_unit_log_readable_on_the_second_pass_raises_nothing_about_the_log",
+    "tests/swarm/test_promotion_watch.py::test_two_unreadable_unit_logs_count_the_same_passes_beside_a_readable_one",
+    "tests/swarm/test_promotion_watch.py::test_a_log_read_that_times_out_ends_its_pass_until_its_third",
+    "tests/swarm/test_promotion_watch.py::test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer"
+  ]
+}
