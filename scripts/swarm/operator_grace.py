@@ -4,8 +4,12 @@ The counter is ``idle.last_prompt``, which only words he typed restart; a swarm 
 notification never does. Past 300 seconds the master still stays until the turn his message started ends, unless its
 session shows no tool call for the minutes after which the stall check calls a master stalled. Every path that would
 end or replace a live master asks this module first; a dead one is replaced at once.
+
+His last word wins between keep going and a handoff: keep going takes back a handoff accepted before it, his handoff
+word after it makes the same handoff count again.
 """
 
+import time
 from collections.abc import Container, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -23,6 +27,7 @@ GRACE_S = GRACE_MS // 1000
 LATE_MS = 120_000
 KIND = "held handoff"
 HANDED_OFF = "handed off its seat"
+HANDED, LEFT = "operator-grace-handoff", "operator-grace-left"
 TALKING = f"the operator messaged it inside the last {GRACE_S}s or still waits for its answer"
 STAYS = "{name} stays in its seat: " + TALKING + "; try again later"
 ENDED = ("handoff", "stop now; a successor continues from your document")
@@ -42,6 +47,19 @@ def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
         return now_ms < freed_at(redis, slug, name)
     except StoreError:
         return True
+
+
+def talks(slug: str, name: str, redis: Any = None) -> bool:
+    """``held`` now. With no store to read, the time kept on this machine decides, and a master with none stays."""
+    from scripts.swarm import store
+
+    now_ms = time.time_ns() // 1_000_000
+    try:
+        redis = store.connect().redis if redis is None else redis
+    except SwarmError:
+        last = typed_time.last(slug, name)
+        return last is None or now_ms < last + GRACE_MS
+    return held(redis, slug, name, now_ms)
 
 
 def freed_at(redis: Any, slug: str, name: str) -> int:
@@ -95,32 +113,75 @@ def refuse(store: RedisStore, slug: str, agents: Iterable[AgentRecord], live: Co
         raise SwarmError(STAYS.format(name=names[0]))
 
 
-def _key(store: RedisStore, slug: str, name: str) -> str:
-    return store.key(slug, "operator-grace-handoff", name)
+def lifted_at(redis: Any, slug: str, name: str) -> int:
+    """When he last typed keep going to ``name``; 0 when his handoff word came after it or he said neither."""
+    at, word = max(idle.last_order(redis, slug, name), typed_time.last_word(slug, name))
+    return at if word == idle.KEEP else 0
+
+
+def withdraws(kept_at: int, handed_at: int | None) -> bool:
+    """Whether a keep going typed at ``kept_at`` takes back the handoff accepted at ``handed_at``."""
+    return handed_at is not None and kept_at >= handed_at
+
+
+def withdrawn(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
+    """Whether his keep going took back the held handoff of ``agent``, until his handoff word makes it count again."""
+    marked = _at(store, slug, agent, HANDED)
+    return marked is not None and withdraws(lifted_at(store.redis, slug, agent.name), marked)
+
+
+def _key(store: RedisStore, slug: str, name: str, kind: str) -> str:
+    return store.key(slug, kind, name)
+
+
+def _at(store: RedisStore, slug: str, agent: AgentRecord, kind: str) -> int | None:
+    raw = store.redis.get(_key(store, slug, agent.name, kind)) if agent.lane == MASTER else None
+    return int(raw) if raw else None
 
 
 def hand_off(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> None:
     """End ``agent`` after its accepted handoff, or mark that handoff for ``due`` while the operator talks to it."""
     if keeps(store, slug, agent, True, now_ms):
-        store.redis.set(_key(store, slug, agent.name), now_ms)
+        store.redis.set(_key(store, slug, agent.name, HANDED), now_ms)
     else:
-        _finish(store, slug, agent)
+        _finish(store, slug, agent, now_ms)
 
 
 def answer(store: RedisStore, slug: str, agent: AgentRecord) -> tuple[str, str]:
     """The state and the next step the handoff command prints."""
-    return HELD if _marked(store, slug, agent) else ENDED
+    return ENDED if _at(store, slug, agent, HANDED) is None else HELD
 
 
-def _marked(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
-    return agent.lane == MASTER and store.redis.get(_key(store, slug, agent.name)) is not None
+def answering(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
+    """Whether ``agent`` handed off and stays only to answer the operator, so its context limit takes no tool away."""
+    handed = _at(store, slug, agent, HANDED) or _at(store, slug, agent, LEFT)
+    return handed is not None and held(store.redis, slug, agent.name, now_ms)
 
 
 def due(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> AgentRecord:
-    """``agent``, finished when it is a master whose marked handoff nothing holds any longer."""
-    if agent.state == "finished" or not _marked(store, slug, agent) or keeps(store, slug, agent, live, now_ms):
+    """``agent``, finished when it is a master whose marked handoff nothing holds or took back any longer, and working
+    again when his keep going came after a handoff that had already finished it."""
+    if agent.state == "finished":
+        return _taken_back(store, slug, agent, now_ms) if live else agent
+    marked = _at(store, slug, agent, HANDED)
+    if marked is None or keeps(store, slug, agent, live, now_ms) or (live and withdrawn(store, slug, agent)):
         return agent
-    return _finish(store, slug, agent)
+    return _finish(store, slug, agent, marked)
+
+
+def _taken_back(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> AgentRecord:
+    left = _at(store, slug, agent, LEFT)
+    if left is None or not withdraws(lifted_at(store.redis, slug, agent.name), left):
+        return agent
+    others: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    if any(one.seat == agent.seat and one.name != agent.name and one.state != "finished" for one in others):
+        return agent
+    back = replace(agent, state="working")
+    store.put_agent(slug, back)  # pyright: ignore[reportUnknownMemberType]
+    store.redis.set(_key(store, slug, agent.name, HANDED), left)
+    store.redis.delete(_key(store, slug, agent.name, LEFT))
+    store.seats.occupy(agent.seat, agent.name, now_ms)
+    return back
 
 
 def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
@@ -129,10 +190,10 @@ def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
 
     found: list[Finding] = []
     for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
-        marked = store.redis.get(_key(store, slug, agent.name)) if agent.lane == MASTER else None
-        if marked is None or agent.state == "finished":
+        marked = _at(store, slug, agent, HANDED)
+        if marked is None or agent.state == "finished" or withdrawn(store, slug, agent):
             continue
-        late = now_ms - max(int(marked), freed_at(store.redis, slug, agent.name))
+        late = now_ms - max(marked, freed_at(store.redis, slug, agent.name))
         if late < LATE_MS:
             continue
         found.append(
@@ -148,10 +209,11 @@ def findings(store: RedisStore, slug: str, now_ms: int) -> list["Finding"]:
     return found
 
 
-def _finish(store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:
+def _finish(store: RedisStore, slug: str, agent: AgentRecord, handed_at: int) -> AgentRecord:
     done = replace(agent, state="finished")
     store.put_agent(slug, done)  # pyright: ignore[reportUnknownMemberType]
     if agent.lane == MASTER:
-        store.redis.delete(_key(store, slug, agent.name))
+        store.redis.delete(_key(store, slug, agent.name, HANDED))
+        store.redis.set(_key(store, slug, agent.name, LEFT), handed_at, ex=idle.BEAT_TTL_S)
     exits.settle(InboxStore(store.redis), agent.name, agent.seat, HANDED_OFF)  # pyright: ignore[reportUnknownMemberType]
     return done

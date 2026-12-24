@@ -302,7 +302,7 @@ def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: 
         return "", {"worker_command": issued["command_id"]}
     if live_binding.managed(agent):
         return _retire_managed(agent), {}
-    target = ["terminate-agent", agent.name, "--type", "any"]
+    target = ["terminate-agent", agent.name, "--type", "any", "--now"]
     return run([*target, "--dry-run"]) or run(target), {}
 
 

@@ -1,7 +1,8 @@
-"""The time the operator last typed to an agent, kept in a file on the agent's machine until the store has it.
+"""The time the operator last typed to an agent and his last keep going or handoff word to it, kept in files on the
+agent's machine until the store has them.
 
 A prompt hook writes the file before it asks the store for anything, so message servers that do not answer never lose
-the time; every later hook call and hive heartbeat sends a kept time the store has not taken yet.
+the time; every later hook call and hive heartbeat sends what the store has not taken yet.
 """
 
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 from scripts.swarm import idle
 
 TYPED, SENT = ".typed", ".sent"
+WORD, WORD_SENT = ".word", ".word-sent"
 
 
 def _home() -> Path:
@@ -22,18 +24,25 @@ def _file(slug: str, name: str, kind: str) -> Path:
     return _home() / slug / "typed" / f"{name}{kind}"
 
 
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+
+
 def _read(path: Path) -> int | None:
     try:
-        return int(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return int(_text(path))
+    except ValueError:
         return None
 
 
-def _write(path: Path, at: int) -> None:
+def _write(path: Path, kept: int | str) -> None:
     from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(path, str(at))
+    atomic_write(path, str(kept))
 
 
 def keep(slug: str, name: str, at: int) -> None:
@@ -46,9 +55,28 @@ def last(slug: str, name: str) -> int | None:
     return _read(_file(slug, name, TYPED))
 
 
+def keep_word(slug: str, name: str, word: idle.Word) -> None:
+    """Keep his last keep going or handoff word to ``name``, with its time, on this machine."""
+    _write(_file(slug, name, WORD), f"{word[0]} {word[1]}")
+
+
+def last_word(slug: str, name: str) -> idle.Word:
+    """The word kept on this machine; no word when the agent runs elsewhere or he said neither."""
+    return idle.said(_text(_file(slug, name, WORD)))
+
+
+def _send_word(redis: Any, slug: str, name: str) -> None:
+    word = last_word(slug, name)
+    if word == idle.NO_WORD or word == idle.said(_text(_file(slug, name, WORD_SENT))):
+        return
+    idle.order(redis, slug, name, word)
+    _write(_file(slug, name, WORD_SENT), f"{word[0]} {word[1]}")
+
+
 def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
-    """Write the kept time to the store unless the store already took it; ``typed`` stands in for a file that could
-    not be written."""
+    """Write the kept word and time to the store unless the store already took them; ``typed`` stands in for a time
+    whose file could not be written."""
+    _send_word(redis, slug, name)
     kept = last(slug, name)
     at = max(kept or 0, typed)
     if not at or at == _read(_file(slug, name, SENT)):

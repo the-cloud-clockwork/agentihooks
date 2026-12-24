@@ -11,10 +11,12 @@ import os
 import shutil
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from hooks.context import master_coding
 from hooks.lifecycle.guard import _home
 from hooks.lifecycle.refresh import _closing_marker
 from scripts.quick import grace, registry
@@ -58,7 +60,7 @@ def quick_pending(environ: Mapping[str, str]) -> Member | None:
     found = find_member(environ)
     if found is None or found.seat.state != PENDING or found.seat.pane_id != environ.get("HERDR_PANE_ID"):
         return None
-    return found
+    return None if found.seat.seat == MASTER and grace.withdrawn(found.folder) else found
 
 
 def relaunch_command(found: Member) -> list[str]:
@@ -92,9 +94,9 @@ def close_and_relaunch(close_argv: list[str], relaunch_argv: list[str], claim: P
     _ran(relaunch_argv, RELAUNCH_S, "relaunch")
 
 
-def _outlast(folder: Path, pid: int, claim: Path) -> bool:
-    """Wait while the operator talks to the live master of the quick swarm in ``folder``; whether it still runs."""
-    while (alive := Path(f"/proc/{pid}").exists()) and grace.held(folder):
+def _outlast(held: Callable[[], bool], pid: int, claim: Path) -> bool:
+    """Wait while the operator talks to the live master, as ``held`` tells; whether it still runs."""
+    while (alive := Path(f"/proc/{pid}").exists()) and held():
         claim.touch()
         time.sleep(HOLD_POLL_S)
     return alive
@@ -102,11 +104,11 @@ def _outlast(folder: Path, pid: int, claim: Path) -> bool:
 
 def close_master(close_argv: list[str], relaunch_argv: list[str], claim: Path, folder: Path, pid: int) -> None:
     """``close_and_relaunch`` for a quick master once the operator lets it go, or its successor alone when it has died
-    meanwhile; nothing when its handoff was taken back."""
-    alive = _outlast(folder, pid, claim)
+    meanwhile; nothing when its handoff was taken back, by his keep going too."""
+    alive = _outlast(partial(grace.held, folder), pid, claim)
     swarm = registry.load(folder)
     seat = swarm.seat(MASTER) if swarm else None
-    if seat is None or seat.state != PENDING:
+    if seat is None or seat.state != PENDING or (alive and grace.withdrawn(folder)):
         claim.unlink(missing_ok=True)
     elif alive:
         close_and_relaunch(close_argv, relaunch_argv, claim)
@@ -122,10 +124,26 @@ def close(command: list[str], marker: Path, record: Path, claim: Path) -> None:
         claim.unlink(missing_ok=True)
 
 
-def close_held(command: list[str], marker: Path, record: Path, claim: Path, folder: Path, pid: int) -> None:
-    """``close`` for a quick master whose session moved to another account, once the operator lets it go."""
-    _outlast(folder, pid, claim)
+def close_held(command: list[str], marker: Path, record: Path, claim: Path, held: Callable[[], bool], pid: int) -> None:
+    """``close`` for a master whose session moved to another account, once the operator lets it go."""
+    _outlast(held, pid, claim)
     close(command, marker, record, claim)
+
+
+def _hold(session_id: str, environ: Mapping[str, str]) -> Callable[[], bool] | None:
+    """What tells whether the operator still talks to this session's master; None for a session that is no master."""
+    if folder := master_folder(environ):
+        return partial(grace.held, Path(folder))
+    if not master_coding.is_master(session_id):
+        return None
+    slug, name = master_coding.bound(session_id, environ)
+    return partial(_talks, slug, name) if slug and name else None
+
+
+def _talks(slug: str, name: str) -> bool:
+    from scripts.swarm import operator_grace
+
+    return operator_grace.talks(slug, name)
 
 
 def _claim(pid: int, session_id: str) -> Path:
@@ -172,9 +190,9 @@ def on_stop(payload: dict[str, Any]) -> bool:
             fork_and_call(*job, timeout_sec=RELAUNCH_S + 180, task_name="quick-handoff-close")
         return True
     ending = (close_command(pid), _closing_marker(pid, dict(os.environ)), handoff_record(pid, session_id), claim)
-    if folder := master_folder(os.environ):
-        held = (close_held, *ending, Path(folder), pid)
-        fork_and_call(*held, timeout_sec=HOLD_LIMIT_S, task_name="quick-master-close")
+    if hold := _hold(session_id, os.environ):
+        held = (close_held, *ending, hold, pid)
+        fork_and_call(*held, timeout_sec=HOLD_LIMIT_S, task_name="master-close")
     else:
         fork_and_call(close, *ending, timeout_sec=180, task_name="handoff-close")
     return True

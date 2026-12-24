@@ -660,7 +660,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.context import keep_going
 
     run = budget.run
-    _keep_typed_time(payload)
+    his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
@@ -675,7 +675,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
         run("gate_lifts", _arm_gate_lifts, payload)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
-    run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""))
+    run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
@@ -1088,9 +1088,16 @@ def _inject_after_tool(payload: dict) -> None:
         inject_context(quota, also_log=False, skip_compression=True, kind="alert")
 
 
-def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None = None) -> None:
+def _swarm_heartbeat(
+    state: str,
+    prompt: str | None = None,
+    payload: dict[str, Any] | None = None,
+    session: str = "",
+    typed: bool | None = None,
+) -> None:
     if sys.platform == "win32":
         return
+    session = session or (payload or {}).get("session_id", "")
     if payload is not None:
         _quick_grace("answered" if state == "idle" else "worked", payload)
     try:
@@ -1098,28 +1105,25 @@ def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None
         from scripts.swarm.safety_nudge import record
 
         record(os.environ)
-        beat(state)
+        beat(state, session=session)
         if prompt is not None:
-            heard(prompt)
+            heard(prompt, session=session, typed=typed)
         if payload is not None and not payload.get("agent_id"):
             report(payload.get("model", ""))
         if payload is not None:
             follow_limit(payload.get("session_id", ""))
     except Exception as e:
-        session = {
-            "agent": os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
-            "session_id": (payload or {}).get("session_id", ""),
-        }
-        log("swarm heartbeat failed", {**session, "error": str(e)})
+        agent = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
+        log("swarm heartbeat failed", {"agent": agent, "session_id": session, "error": str(e)})
 
 
-def _keep_typed_time(payload: dict[str, Any]) -> None:
+def _keep_typed_time(payload: dict[str, Any]) -> bool:
     """Keep the time the operator typed on this machine before any step that can fail, stall or be cut."""
     if sys.platform == "win32":
-        return
+        return False
     from hooks.context.swarm_heartbeat import keep_typed
 
-    keep_typed(payload.get("prompt", ""))
+    return keep_typed(payload.get("prompt", ""), session=payload.get("session_id", ""))
 
 
 def _quick_grace(moment: str, payload: dict[str, Any]) -> None:

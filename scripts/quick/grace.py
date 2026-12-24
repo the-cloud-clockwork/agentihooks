@@ -1,5 +1,5 @@
 """The operator's 300 second grace for the master of a quick swarm: the rule of scripts.swarm.operator_grace, read from
-three times the hooks keep in the master's seat folder, because a quick swarm asks no store."""
+the times and his last word kept in the master's seat folder, because a quick swarm asks no store."""
 
 import time
 from pathlib import Path
@@ -8,7 +8,8 @@ from scripts.quick import paths
 from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 
-TYPED, WORKED, ANSWERED = "typed", "worked", "answered"
+TYPED, WORKED, ANSWERED, HANDED = "typed", "worked", "answered", "handed"
+WORD = "word"
 
 
 def _file(folder: Path, moment: str) -> Path:
@@ -27,10 +28,18 @@ def _now_ms() -> int:
 
 
 def keep(folder: Path, moment: str) -> None:
-    """Keep now as the time the operator last typed to the master, it last worked or its last turn ended."""
+    """Keep now as the time the operator last typed to the master, it last worked, its last turn ended or its handoff
+    was accepted."""
     from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     atomic_write(_file(folder, moment), str(_now_ms()))
+
+
+def keep_word(folder: Path, word: str) -> None:
+    """Keep his last keep going or handoff word to the master, with its time."""
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
+
+    atomic_write(_file(folder, WORD), f"{_now_ms()} {word}")
 
 
 def held(folder: Path) -> bool:
@@ -42,6 +51,14 @@ def held(folder: Path) -> bool:
         return False
     beat = {"state": idle.WORKING, "at": max(typed, _at(folder, WORKED) or 0)}
     return _now_ms() < operator_grace.released_at(typed, _at(folder, ANSWERED), beat)
+
+
+def withdrawn(folder: Path) -> bool:
+    """Whether his keep going took back the master's accepted handoff, until his handoff word makes it count again."""
+    from scripts.swarm import idle, operator_grace
+
+    at, word = idle.said(paths.read_text(_file(folder, WORD)))
+    return word == idle.KEEP and operator_grace.withdraws(at, _at(folder, HANDED))
 
 
 def holds(found: Member | None) -> bool:
