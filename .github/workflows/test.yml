@@ -46,6 +46,21 @@ jobs:
           graded=$(jq -c 'del(."refresh-durations", ."coverage-baseline", ."flake-budget", ."sonar-after-unit", ."hierarchy-cpu", ."tick-scale", ."feature-suite", ."tick-pattern-tree", ."type-gate-tree", ."launch-hotfix")' <<< "$ALL")
           echo "NEEDS=$graded" >> "$GITHUB_ENV"
 
+      - name: Let two releases at most go out beside a red Gate Required
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST: 47dfe22480b6e2c115781b3ca395c5ecf26a2f7c
+        run: |
+          if ! releases=$(gh api "repos/$GITHUB_REPOSITORY/compare/$LAST...main" --jq .ahead_by) || [[ ! "$releases" =~ ^[0-9]+$ ]]; then
+            echo "::error::The releases on main since $LAST cannot be counted, so none may go out beside a red Gate Required."
+            exit 1
+          fi
+          if (( releases >= 2 )); then
+            echo "::error::$releases releases went out since $LAST. The operator allowed two beside a red Gate Required, so this one is held."
+            exit 1
+          fi
+          echo "Releases on main since $LAST: $releases of the two the operator allowed beside a red Gate Required."
+
       - name: Require every gate but mutation to succeed
         env:
           MUTATION: "false"

@@ -30,6 +30,8 @@ Surviving mutants are worked off beside a release and hold none. The operator de
 
 `Gate — Required` still needs `mutation-plan`, `mutation-stats` and `mutation`, so it is red with them, on a pull request and in the full gate. In the full gate it no longer decides the release. `Promotion ready` does: the job runs the same check on every other need of `Gate — Required`, `promote` needs it, and `.github/scripts/promote.cjs` reads it as the grade. The `EXEMPT` list of that script names the mutation jobs and `Gate — Required`; every other job holds a release by its name, a new and unknown one too. `stage-budget` does not wait for mutation, or it would hold the release.
 
+Two releases at most may go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026. The first step of `Promotion ready` after it reads its needs asks GitHub for the number of commits on `main` since the last release before the decision, `47dfe22480`, and each release is one commit there. The job is red at two or more, and red when the number cannot be read. The landing that takes the mutation jobs out of `Gate — Required` removes that step and the exception with it.
+
 `Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
 
 The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
