@@ -15,6 +15,7 @@
     "tests/inbox/test_exits_batch.py::test_a_notice_to_an_agent_whose_execution_ended_goes_to_its_master",
     "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
     "tests/tick/steps/test_exits_sweep.py::test_a_quiet_sweep_makes_at_most_fifteen_round_trips_for_any_number_of_agents",
-    "tests/tick/steps/test_exits_sweep.py::test_a_sweep_with_open_seat_mail_makes_the_same_round_trips_for_any_number_of_agents"
+    "tests/tick/steps/test_exits_sweep.py::test_a_sweep_with_open_seat_mail_makes_the_same_round_trips_for_any_number_of_agents",
+    "tests/swarm/test_fresh_checks.py::test_the_exits_reads_check_fails_once_the_seat_or_the_inbox_home_of_each_agent_is_read_alone"
   ]
 }

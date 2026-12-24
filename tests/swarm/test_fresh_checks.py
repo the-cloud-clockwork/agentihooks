@@ -2,7 +2,7 @@ import json
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -500,6 +500,27 @@ def test_the_reap_reads_check_fails_once_the_starts_or_the_session_values_of_eac
     with patch.object(reconciler.name_state, "read_many", starts_alone):
         assert not check()
     with patch.object(agent_reads, "load", load_nothing):
+        assert not check()
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_the_exits_reads_check_fails_once_the_seat_or_the_inbox_home_of_each_agent_is_read_alone() -> None:
+    from scripts.inbox.seats import SeatRegistry
+    from scripts.inbox.store import InboxStore
+
+    occupants, homes = SeatRegistry.occupants, InboxStore.homes
+
+    def occupants_alone(seats: SeatRegistry, addresses: Iterable[str]) -> dict[str, Any]:
+        return {key: held for address in addresses for key, held in occupants(seats, [address]).items()}
+
+    def homes_alone(inbox: InboxStore, addresses: list[str]) -> dict[str, str]:
+        return {key: home for address in addresses for key, home in homes(inbox, [address]).items()}
+
+    check = fresh_proof.CHECKS["exits-batched-reads"]
+    assert check()
+    with patch.object(SeatRegistry, "occupants", occupants_alone):
+        assert not check()
+    with patch.object(InboxStore, "homes", homes_alone):
         assert not check()
 
 
