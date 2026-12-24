@@ -107,6 +107,7 @@ def seat(host: Host, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_handoff_is_accepted_and_held_while_the_operator_talks(
     seat: Seat, capsys: pytest.CaptureFixture[str], age: int, held: bool
 ) -> None:
@@ -118,6 +119,7 @@ def test_a_handoff_is_accepted_and_held_while_the_operator_talks(
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_an_accepted_handoff_completes_itself_once_he_has_been_quiet(seat: Seat, age: int, held: bool) -> None:
     seat.talked(age)
     assert seat.run("handoff") == 0
@@ -131,6 +133,7 @@ def test_an_accepted_handoff_completes_itself_once_he_has_been_quiet(seat: Seat,
     assert (seat.host.record().state, seat.host.record().session_id) == (registry.READY, "successor-session")
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_message_typed_while_the_handoff_waits_restarts_the_counter(seat: Seat) -> None:
     seat.talked(10)
     assert seat.run("handoff") == 0
@@ -161,6 +164,7 @@ def test_a_message_typed_while_the_handoff_waits_restarts_the_counter(seat: Seat
         f"{binding.PROMPT}\n\n{OPENING}",
     ],
 )
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_cron_a_delivery_a_tick_text_and_an_opening_never_restart_the_counter(seat: Seat, words: str) -> None:
     order = {"tool_name": "CronCreate", "session_id": SESSION, "tool_input": {"prompt": "check the queue"}}
     assert scheduled_prompts.record(order)
@@ -172,6 +176,7 @@ def test_a_cron_a_delivery_a_tick_text_and_an_opening_never_restart_the_counter(
     assert seat.run("stop") == 0
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_an_answer_that_still_runs_holds_until_it_ends_or_the_session_hangs(seat: Seat) -> None:
     seat.types()
     seat.clock.seconds = 290
@@ -186,6 +191,7 @@ def test_an_answer_that_still_runs_holds_until_it_ends_or_the_session_hangs(seat
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_forced_relaunch_is_refused_while_the_operator_talks(
     seat: Seat, capsys: pytest.CaptureFixture[str], age: int, held: bool
 ) -> None:
@@ -196,6 +202,7 @@ def test_a_forced_relaunch_is_refused_while_the_operator_talks(
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_stop_is_refused_while_the_operator_talks_and_now_acts_at_once(
     seat: Seat, capsys: pytest.CaptureFixture[str], age: int, held: bool
 ) -> None:
@@ -209,6 +216,7 @@ def test_a_stop_is_refused_while_the_operator_talks_and_now_acts_at_once(
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_the_close_after_a_quota_handoff_waits_for_the_operator(
     seat: Seat, monkeypatch: pytest.MonkeyPatch, age: int, held: bool
 ) -> None:
@@ -221,6 +229,7 @@ def test_the_close_after_a_quota_handoff_waits_for_the_operator(
 
 
 @AGES
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_session_refresh_waits_for_a_later_stop_while_the_operator_talks(
     seat: Seat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: int, held: bool
 ) -> None:
@@ -231,6 +240,7 @@ def test_a_session_refresh_waits_for_a_later_stop_while_the_operator_talks(
     assert refresh.due({"session_id": SESSION}, environ, tmp_path, 1) is not held
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_past_the_context_limit_only_a_held_master_that_handed_off_keeps_its_tools(
     seat: Seat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -250,6 +260,7 @@ def test_past_the_context_limit_only_a_held_master_that_handed_off_keeps_its_too
     assert refused()
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_dead_master_is_replaced_at_once(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
     ended = subprocess.Popen(["true"])
     ended.wait()
@@ -262,6 +273,7 @@ def test_a_dead_master_is_replaced_at_once(seat: Seat, monkeypatch: pytest.Monke
     assert seat.clock.sleeps == 0 and seat.host.record().session_id == "successor-session"
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_forced_relaunch_of_a_dead_master_is_never_held(seat: Seat) -> None:
     seat.talked(10)
     seat.host.alive = False
@@ -270,6 +282,7 @@ def test_a_forced_relaunch_of_a_dead_master_is_never_held(seat: Seat) -> None:
 
 
 @pytest.mark.parametrize("taken_back", ["adopted", "stopped"])
+@pytest.mark.feature("quick-master-operator-grace")
 def test_a_handoff_taken_back_while_it_waits_ends_nothing(seat: Seat, tmp_path: Path, taken_back: str) -> None:
     seat.talked(10)
     assert seat.run("handoff") == 0
@@ -284,6 +297,7 @@ def test_a_handoff_taken_back_while_it_waits_ends_nothing(seat: Seat, tmp_path: 
 
 
 @pytest.mark.parametrize("host", ["eng-1"], indirect=True)
+@pytest.mark.feature("quick-master-operator-grace")
 def test_an_engineers_handoff_is_never_held(seat: Seat, capsys: pytest.CaptureFixture[str]) -> None:
     seat.talked(10)
     assert seat.run("handoff") == 0
@@ -292,6 +306,7 @@ def test_an_engineers_handoff_is_never_held(seat: Seat, capsys: pytest.CaptureFi
     assert seat.started == [handoff_close.close_and_relaunch]
 
 
+@pytest.mark.feature("quick-master-operator-grace")
 def test_the_grace_is_the_one_of_a_ledger_swarm(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(operator_grace, "GRACE_MS", 5_000)
     seat.talked(10)
