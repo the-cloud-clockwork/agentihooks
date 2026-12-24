@@ -62,6 +62,7 @@ from scripts.ci_lab import (
     metrics,
     open_pulls,
     reconciliation,
+    refused_posts,
     rerun_rows,
     service,
     shadow,
@@ -1920,8 +1921,7 @@ class Scheduler:
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
         if all(slot.outcome for slot in state.units.values()) and not _moved(state):
             self._drop(run)
-            refused = state.refused_checks.get(REQUIRED)
-            state.conclusion = refused["conclusion"] if refused else str(state.posted[REQUIRED][1])
+            state.conclusion = refused_posts.conclusion(state, REQUIRED)
             if state.tier == Priority.QUEUE and state.conclusion == "success":
                 self.client.set(f"{TREES}{state.repo}|{state.tree}", run)
             evidence.record(self.objects, _evidence(state))
@@ -2010,8 +2010,7 @@ class Scheduler:
         the relay pushes it. A post the App token or the network refuses holds every post of the repository for
         POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
         check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
-        body and lets the grade's other checks post in the same pass; on a completed check run it is kept on the
-        grade with the check's conclusion, and that check run is posted no more and holds nothing."""
+        body and lets the grade's other checks post in the same pass."""
         moved = _moved(state)
         if not moved:
             return []
@@ -2034,20 +2033,10 @@ class Scheduler:
             try:
                 state.runs[check] = poster.post(state.head, gate, status, conclusion, output, shadow)
             except (GitAuthRefused, PostRefused, OSError) as error:
-                if isinstance(error, PostInvalid) and status == "completed":
-                    state.refused_checks[check] = {"conclusion": str(conclusion), "reason": str(error)}
-                    actions.append(f"refused {check} {status} on {state.head} for good: {error}")
-                    continue
-                until = now_ms + POST_HOLD_MS
-                if isinstance(error, PostRefused):
-                    state.hold = until
-                else:
-                    self.held[state.repo] = until
+                move, until = (check, status, conclusion), now_ms + POST_HOLD_MS
+                actions += refused_posts.take(state, move, error, self.held, until)
                 if isinstance(error, PostInvalid):
-                    if not error.repeated:
-                        actions.append(f"refused {check} {status} on {state.head} until its body changes: {error}")
                     continue
-                actions.append(f"held {check} {status} on {state.head} for a later pass: {error}")
                 break
             state.posted[check] = [status, conclusion]
             actions.append(f"posted {check} {status} on {state.head}")
