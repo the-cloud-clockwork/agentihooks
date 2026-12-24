@@ -458,13 +458,12 @@ def cleanup_batched_reads() -> bool:
                 return [["probe", "swarm", "", "delivered", "", ""]] * (len(pipe.method_calls) - 1)
 
             pipe.__enter__.return_value = pipe
-            pipe.execute.side_effect = answers
+            pipe.configure_mock(**{"execute.side_effect": answers})
             pipes.append(pipe)
             return pipe
 
-        client.pipeline.side_effect = pipeline
-        client.mget.side_effect = stored
-        names.get_many.side_effect = unnamed
+        client.configure_mock(**{"pipeline.side_effect": pipeline, "mget.side_effect": stored})
+        names.get_many = Mock(side_effect=unnamed)
         agents = [
             AgentRecord(
                 f"probe-{n}",
