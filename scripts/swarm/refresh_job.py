@@ -74,14 +74,14 @@ def refreshes(store: RedisStore, slug: str, ledger: "LedgerClient", now_ms: int)
     from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority, release_wait
 
     config = store.config(slug)
-    named = replace(config, repo=release_wait.repository(config) or config.repo)
+    located = replace(config, repo=release_wait.repository(config) or config.repo)
     from scripts.swarm import timing
 
     steps = [
         ("queue priority", lambda: queue_priority.refresh(store, slug, ledger.state(slug)["tasks"], ledger)),
-        ("ci speed", lambda: ci_speed.refresh(slug, named, store, now_ms)),
-        ("defects", lambda: defects.refresh(slug, named, store, now_ms)),
-        ("flakes", lambda: flakes.refresh(slug, named, store, ledger, now_ms)),
+        ("ci speed", lambda: ci_speed.refresh(slug, located, store, now_ms)),
+        ("defects", lambda: defects.refresh(slug, located, store, now_ms)),
+        ("flakes", lambda: flakes.refresh(slug, located, store, ledger, now_ms)),
         ("langfuse", lambda: langfuse.refresh(store, slug, now_ms)),
         ("grafana alerts", lambda: grafana_alerts.refresh(store.redis, slug, now_ms)),
     ]

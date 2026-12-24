@@ -3,9 +3,11 @@
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
+from scripts.ci_budget import defects, flakes
 from scripts.swarm import ci_speed, commands, grafana_alerts, langfuse, lease, queue_priority, refresh_job
 from scripts.swarm.health import standing
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -94,3 +96,27 @@ def test_the_job_reads_speed_overruns_and_flaky_tests_with_no_checkout_folder(
         "filed a ledger follow up for a test flaky in 2 dev runs within seven days",
     ]
     assert not store.redis.exists(refresh_job.lock_key(store, "sw"))
+
+
+@pytest.mark.feature("refresh-job-no-checkout")
+@pytest.mark.parametrize("remote", ["git@github.com:o/r.git", "git@gitlab.com:o/r.git"])
+def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str
+) -> None:
+    from tests.store_double import StoreDouble
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {remote}\n')
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path), 2, 1))
+    seen: list[str] = []
+
+    def refresh(slug: str, config: SwarmConfig, *rest: object) -> list[str]:
+        seen.append(config.repo)
+        return []
+
+    for module in (ci_speed, defects, flakes):
+        monkeypatch.setattr(module, "refresh", refresh)
+    for step in refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS)[1:4]:
+        step()
+    assert seen == ["o/r" if "github" in remote else str(tmp_path)] * 3
