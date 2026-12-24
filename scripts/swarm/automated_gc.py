@@ -156,8 +156,8 @@ def _still_idle(store: "RedisStore", slug: str, agent: "AgentRecord", observed: 
     """Whether agent, read alone again, still counts idle with the pane it showed."""
     if outage.held(store, slug, agent.name):
         return False
-    beat, wait = idle.heartbeat(store.redis, slug, agent.name), idle.wait(store.redis, slug, agent.name)
-    return idle.verdict(observed.state, beat, wait, now_ms) == idle.IDLE
+    beats, waits = (read(store.redis, slug, [agent.name]) for read in (idle.heartbeats, idle.waits))
+    return idle.verdict(observed.state, beats[agent.name], waits[agent.name], now_ms) == idle.IDLE
 
 
 def _deliver(inbox, runtime, agent, record):
@@ -237,6 +237,11 @@ def run(
                     release(agent)
                 actions.append(f"collected automated agent {agent.name} after three idle answers")
             continue
-        if record["request"] or _due(agent, record, beats[agent.name], prompts[agent.name], now_ms):
+        asks = (
+            not record.get("delivered")
+            if record["request"]
+            else _due(agent, record, beats[agent.name], prompts[agent.name], now_ms)
+        )
+        if asks and _still_idle(store, slug, agent, observed, now_ms):
             actions += _probe(inbox, store, slug, runtime, agent, record, now_ms)
     return actions

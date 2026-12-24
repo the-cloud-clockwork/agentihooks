@@ -2,11 +2,12 @@
   "id": "automated-cleanup-batched-reads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-automated-cleanup-batched-reads",
-  "behaviour": "Automated cleanup reads the cleanup states, outage holds, heartbeats, waits, last prompts and open activity questions of all its owned agents in batched reads, a fixed number per inbox world, asks, records and ends the same agents in the same order as before, and reads an agent alone again just before ending it.",
+  "behaviour": "Automated cleanup reads the cleanup states, outage holds, heartbeats, waits, last prompts and open activity questions of all its owned agents in batched reads, a fixed number per inbox world, asks, records and ends the same agents in the same order as before, and reads an agent alone again just before asking or ending it.",
   "seam": "automated_gc.run, _ready and _held with idle.heartbeats and idle.last_prompts",
   "tests": [
     "tests/swarm/test_automated_gc_batched_reads.py::test_a_mixed_swarm_is_asked_recorded_and_ended_in_the_order_it_was",
     "tests/swarm/test_automated_gc_batched_reads.py::test_an_agent_that_begins_work_after_the_reads_is_not_ended",
+    "tests/swarm/test_automated_gc_batched_reads.py::test_an_agent_that_changes_after_the_reads_is_not_asked",
     "tests/swarm/test_automated_gc_batched_reads.py::test_a_sweep_over_forty_agents_makes_no_more_requests_than_one_over_ten"
   ]
 }
