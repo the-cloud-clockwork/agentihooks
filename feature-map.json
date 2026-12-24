@@ -8069,7 +8069,7 @@
     },
     {
       "id": "lab-image-tag-thirty-minutes",
-      "origin": "task",
+      "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-image-loop",
       "behaviour": "After a dev build publishes its lab worker image, the job moves the tag lab to that image, unless the image the tag holds was built less than thirty minutes before it. A missing lab tag is made; any other registry error fails the step and moves nothing.",
       "seam": ".github/jobs/ci-lab-image/image/action.yml, step Move the lab tag at most every thirty minutes",
