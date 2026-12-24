@@ -1,0 +1,13 @@
+{
+  "id": "gate-runs-on-dev-one-at-a-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The full suite and the promotion run as one dispatched Tests run on dev at a time, started with the CI App token after a green short set; a newer head replaces the waiting run and never the running one, and every job the dev push had runs there.",
+  "seam": ".github/workflows/test.yml and dev-push.yml",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_run_starts_the_gate_with_the_app_token",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_one_gate_runs_at_a_time_and_only_the_newest_waits",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_every_job_the_dev_push_had_runs_on_the_gate",
+    "tests/test_ci_gate_dispatch.py::test_a_head_the_gate_already_holds_is_not_graded_twice"
+  ]
+}

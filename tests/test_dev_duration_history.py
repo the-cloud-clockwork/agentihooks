@@ -114,7 +114,8 @@ def test_queue_duration_history_runs_from_the_group_head_after_collection() -> N
     plan = next(step for step in steps if step.get("id") == "queue-size")
     command = next(line for line in plan["run"].splitlines() if "tests.dev_durations" in line)
     assert '--history "$history"' in command
-    assert "branch=dev&event=push&status=success&per_page=3" in plan["run"]
+    assert "branch=dev&status=success&per_page=20" in plan["run"]
+    assert 'select(.event == "push" or .event == "workflow_dispatch")][:3][].id' in plan["run"]
     assert 'pids+=("$!")' in plan["run"]
     assert 'for pid in "${pids[@]}"; do wait "$pid"; done' in plan["run"]
     assert "--collection collected.json" in command

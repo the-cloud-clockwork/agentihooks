@@ -1,9 +1,9 @@
-"""Dev promotion watch: the newest finished push run of Tests on dev files one urgent ci task per failed job and
+"""Dev promotion watch: the newest finished gate run, Tests dispatched on dev, files one urgent ci task per failed job and
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded closes those
 tasks and the alert. A run whose only failure is the Sonar job finding dev already moved
-past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev push run that no
+past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev gate run that no
 runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
@@ -84,20 +84,22 @@ NOT_DUPLICATE = (
 HASH = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,}\b")
 NUMBER = re.compile(r"\d+(?:[.:]\d+)*[A-Za-z]*")
 MASTER_ITEM = (
-    "Dev push run {run_id} of Tests failed on new causes, so the swarm filed {tasks} in the {lane} lane and raised a "
+    "Dev gate run {run_id} of Tests failed on new causes, so the swarm filed {tasks} in the {lane} lane and raised a "
     "promotion alert: {url}"
 )
 CLOSABLE = ("open", "blocked")
 WORKING = ("claimed", "pr")
-CLEARED = "A later dev push run of Tests passed, so the swarm closed this promotion task."
-REPLACED = "Dev push run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
+CLEARED = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
+REPLACED = "Dev gate run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
 PROMOTE_JOB = "promote"
-HELD = "dev push run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
-NEWER_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=20"
+HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
+NEWER_RUNS = (
+    f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
+)
 NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
 CONTAINS = ("ahead", "identical")
-REPAIRED = "dev push run {run_id} failed only on checks a newer dev push run already passed"
-UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=100"
+REPAIRED = "dev gate run {run_id} failed only on checks a newer dev gate run already passed"
+UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
 UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
@@ -302,7 +304,7 @@ def _live_alerts(doc: dict) -> list[dict]:
 
 def _alerted(doc: dict, run_id: int) -> bool:
     return bool(_live_alerts(doc)) or any(
-        a.get("source") == SOURCE and f"push run {run_id} " in a["text"] for a in doc.get("alerts", [])
+        a.get("source") == SOURCE and f"gate run {run_id} " in a["text"] for a in doc.get("alerts", [])
     )
 
 
@@ -340,9 +342,9 @@ def _red(
             continue
         detail = why.removeprefix(job).removeprefix(": ").removesuffix(".")
         description = (
-            f"The dev push run {run_id} of Tests failed in the job {job} at commit {sha}: {url}. "
+            f"The dev gate run {run_id} of Tests failed in the job {job} at commit {sha}: {url}. "
             + (f"Its cause: {detail}. " if detail else "")
-            + "Fix it on dev; the swarm closes this task when a later dev push run passes."
+            + "Fix it on dev; the swarm closes this task when a later dev gate run passes."
         )
         lane = lane or _lane(store, slug)
         fields = {"task": task_id, "title": title(job), "lane": lane, "kind": "ci", "rank": "urgent"}
@@ -358,22 +360,22 @@ def _red(
     return actions
 
 
-def _alert(slug, ledger, doc, last, named):
+def _alert(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any], named: list[str]) -> list[str]:
     run_id = last["id"]
     for alert in _live_alerts(doc):
         ledger.close_alert(slug, alert["id"], REPLACED.format(run_id=run_id))
-    head = f"Dev promotion is red: push run {run_id} at commit {last['head_sha']} failed"
+    head = f"Dev promotion is red: gate run {run_id} at commit {last['head_sha']} failed"
     tail = f". {last['html_url']}"
     where = f" in {', '.join(named)}" if named else ""
     ledger.raise_alert(slug, SOURCE, head + where[: ledger_alerts.MAX_OUTCOME - len(head) - len(tail)] + tail)
-    return [f"raised the promotion alert for dev push run {run_id}"]
+    return [f"raised the promotion alert for dev gate run {run_id}"]
 
 
-def _tell_master(slug, store, last, new, lane):
+def _tell_master(slug: str, store: RedisStore, last: dict[str, Any], new: list[str], lane: str) -> list[str]:
     mail = Mail(InboxStore(store.redis), store, slug)
     text = MASTER_ITEM.format(run_id=last["id"], tasks=", ".join(new), lane=lane, url=last["html_url"])
     if mail.send(f"promotion-{last['id']}", mail.master, text, ref=new[0]):
-        return [f"told the master about the new promotion causes of dev push run {last['id']}"]
+        return [f"told the master about the new promotion causes of dev gate run {last['id']}"]
     return []
 
 
@@ -382,16 +384,17 @@ def _lane(store, slug: str) -> str:
     return "eng" if seats == 0 else "ci"
 
 
-def _green(slug, ledger, doc, last):
-    run_id, actions = last["id"], []
+def _green(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any]) -> list[str]:
+    run_id = last["id"]
+    actions: list[str] = []
     for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE]:
         live = ledger.update_task(slug, task["id"], dict(done_gate.DONE), by=SENDER, if_state=CLOSABLE)
         if live.get("state") == "done":
             ledger.comment(slug, task["id"], CLEARED, by=SENDER)
-            actions.append(f"closed {task['id']}, dev push run {run_id} passed")
+            actions.append(f"closed {task['id']}, dev gate run {run_id} passed")
     for alert in _live_alerts(doc):
-        ledger.close_alert(slug, alert["id"], f"Dev push run {run_id} of Tests passed.")
-        actions.append(f"cleared the promotion alert, dev push run {run_id} passed")
+        ledger.close_alert(slug, alert["id"], f"Dev gate run {run_id} of Tests passed.")
+        actions.append(f"cleared the promotion alert, dev gate run {run_id} passed")
     return actions
 
 
@@ -440,10 +443,10 @@ def _refresh(
         causes = test_causes(causes, named, repo, run)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
-        print(f"promotion watch skipped, reading dev push runs failed: {error}", file=sys.stderr)
+        print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
         return []
     if stale:
-        actions = [f"dev push run {last['id']} was superseded before Sonar analysis"]
+        actions = [f"dev gate run {last['id']} was superseded before Sonar analysis"]
     elif held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
     elif last["conclusion"] == "failure":

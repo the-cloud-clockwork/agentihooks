@@ -1,8 +1,8 @@
 """The lab-verdict job: the base branch's lab authority and the lab App's verdict on each authoritative gate.
 
 `authority` reads the gates the lab grades from the protected grader's delivery.yaml, so a pull request head can
-never widen them, and AGENTIHOOKS_LAB_OFF empties them: lab.authoritative on pull requests, lab.queue.authoritative on
-merge groups and nothing on any other event. `verdict` waits for the head's completed `lab/<gate>` check run from the
+never widen them, and AGENTIHOOKS_LAB_OFF empties them: lab.authoritative on pull requests
+and on the gate run of dev, lab.queue.authoritative on merge groups and nothing on any other event. `verdict` waits for the head's completed `lab/<gate>` check run from the
 lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authoritative gate: success or skipped as
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
@@ -25,6 +25,7 @@ from scripts.ci_lab.delivery import OUTPUT, cutover, lab, queue_cutover
 gh_api = cast("Callable[..., subprocess.CompletedProcess[str]]", scripts.ci_budget.rate_limit.gh_api)
 
 PULL_REQUEST = "pull_request"
+GATE = "workflow_dispatch"
 MERGE_GROUP = "merge_group"
 COMPLETED = "completed"
 PASSED = ("success", "skipped")
@@ -42,9 +43,9 @@ Fetch = Callable[[str], list[dict[str, Any]]]
 
 
 def authority(grader_root: Path, event: str, environ: Mapping[str, str]) -> dict[str, str]:
-    """Return the authoritative output: the base's gates as a JSON object on pull requests and merge groups, nothing
-    elsewhere."""
-    readers = {PULL_REQUEST: cutover, MERGE_GROUP: queue_cutover}
+    """Return the authoritative output: the base's gates as a JSON object on pull requests, merge groups and
+    dispatched gate runs, nothing elsewhere."""
+    readers = {PULL_REQUEST: cutover, GATE: cutover, MERGE_GROUP: queue_cutover}
     if event not in readers:
         return {}
     gates = readers[event](grader_root, environ)

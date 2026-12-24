@@ -614,7 +614,6 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         "count-record",
         "split",
         "test-count",
-        "type-gate-tree",
         "unit",
         "unit-rerun",
         "unit-selected",
@@ -626,14 +625,7 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         saves = [
             step for step in steps if step.get("uses") == "actions/cache/save@v4" and step["with"]["path"] == "~/venv"
         ]
-        guards = {
-            "unit-selected": "github.event_name == 'pull_request'",
-            "collect": "github.event_name != 'push'",
-            "test-count": "github.event_name != 'push'",
-            "type-gate": "github.event_name != 'push'",
-        }
-        if name in guards:
-            assert guards[name] in jobs[name]["if"]
+        if name in {"unit-selected", "collect", "test-count", "type-gate"}:
             assert saves == []
             continue
         [save] = saves
@@ -641,9 +633,10 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         assert save["name"] == "Save the test environment from dev"
         assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.venv.outputs.cache-primary-key }}"}
         installed = "steps.install.outcome == 'success' && " if name == "count-record" else ""
+        event = "push" if name == "count-record" else "workflow_dispatch"
         assert save["if"] == (
             f"{installed}env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true'"
-            " && github.event_name == 'push' && github.ref == 'refs/heads/dev'"
+            f" && github.event_name == '{event}' && github.ref == 'refs/heads/dev'"
         )
         assert steps.index(restore) < steps.index(install) < steps.index(save)
     assert not any(
@@ -753,13 +746,15 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
 def test_tests_keep_dev_pull_request_and_integration_triggers():
     triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
     assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
-    assert triggers["push"]["branches"] == ["dev"]
+    assert "push" not in triggers
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
 
 
-def test_ruff_runs_in_the_tests_workflow_only():
+def test_ruff_runs_in_the_gate_and_the_short_run_only() -> None:
     workflows = sorted((_ROOT / ".github/workflows").glob("*.yml"))
     assert [w.name for w in workflows if "ruff" in w.read_text()] == ["test.yml"]
+    composites = sorted((_ROOT / ".github/jobs").glob("*/*/action.yml"))
+    assert [c.parent.name for c in composites if "ruff" in c.read_text()] == ["lint"]
 
 
 def _browser_install(steps):
@@ -1267,9 +1262,11 @@ def test_promotion_shard_reports_use_the_pushed_grader_and_prs_keep_the_base():
     steps = _workflow()["jobs"]["shard-check"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     ref = checkout["with"]["ref"]
-    assert "github.event_name == 'push' && github.sha" in ref
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha" in ref
     assert "github.event_name == 'pull_request' && github.base_ref" in ref
-    assert ref.index("github.event_name == 'push' && github.sha") < ref.index("github.event.before")
+    assert ref.index(
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
+    ) < ref.index("github.event.before")
 
 
 def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports():
@@ -1521,7 +1518,9 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
     assert job["needs"] == ["unit"]
-    assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
+    assert (
+        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    )
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
@@ -2305,6 +2304,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     )
 
 
+GATE_GRADER = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
 GRADER_FALLBACK = (
     '[[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }\n'
     '[[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"'
@@ -2317,7 +2317,9 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
     dispatch = steps[names.index("Check out the protected mutation grader")]
     held = steps[names.index("Hold the planned mutation bases to the protected grader")]
     assert dispatch["if"] == "github.event_name == 'workflow_dispatch'"
-    assert dispatch["env"] == {"GRADER": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}"}
+    assert dispatch["env"] == {
+        "GRADER": f"${{{{ {GATE_GRADER} || inputs.base == 'origin/dev' && 'dev' || inputs.base }}}}"
+    }
     assert "if" not in held
     assert held["env"] == {
         "BASE": "${{ inputs.base || 'origin/dev' }}",
@@ -2364,7 +2366,8 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     checkout = steps[names.index("Check out the protected mutation grader")]
     grade = steps[names.index("Grade the shard report from the protected grader")]
     assert checkout["env"] == {
-        "GRADER": "${{ github.event.pull_request.base.sha || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
+        "GRADER": f"${{{{ github.event.pull_request.base.sha || {GATE_GRADER}"
+        " || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
     }
     assert checkout["run"] == (
         'git fetch --no-tags origin "$GRADER"\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n'

@@ -488,9 +488,12 @@ def test_size_runs_in_lint_graded_by_the_base_with_the_pinned_ruff() -> None:
     )
     assert base["run"] == 'git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE" HEAD)"'
     assert grader["run"] == (
-        'git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"'
+        'git worktree add --detach "$RUNNER_TEMP/grader" "$(if [[ "$GATE" == true ]]; then git rev-parse HEAD; '
+        'else git -C "$RUNNER_TEMP/base" rev-parse HEAD; fi)"'
     )
-    assert "env" not in grader
+    assert grader["env"] == {
+        "GATE": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    }
     assert grade["if"] == "${{ !cancelled() }}"
     assert grade["run"] == (
         'if [[ -f "$RUNNER_TEMP/grader/scripts/size_limits.py" ]]; then\n'

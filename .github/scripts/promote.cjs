@@ -1,5 +1,6 @@
 const { runJobs } = require('./executor_jobs.cjs');
 
+const GATE_EVENT = 'workflow_dispatch';
 const GRADE = 'Gate — Required';
 const HOTFIX_GRADE = 'Launch hotfix grade';
 const HOTFIX_STEP = 'Confirm the launch hotfix route';
@@ -68,11 +69,11 @@ async function supersededBy(github, api, graded, main) {
 async function newerGreenGrade(github, context, api) {
   const current = (await github.rest.actions.getWorkflowRun({ ...api, run_id: context.runId })).data;
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
-    ...api, workflow_id: current.workflow_id, branch: 'dev', event: 'push',
+    ...api, workflow_id: current.workflow_id, branch: 'dev', event: GATE_EVENT,
     created: `>=${current.created_at}`, per_page: 100,
   });
   for (const run of runs.filter(run => run.run_number > current.run_number &&
-      run.event === 'push' && run.head_branch === 'dev' && !(run.run_attempt === 1 && run.status === 'queued'))
+      run.event === GATE_EVENT && run.head_branch === 'dev' && !(run.run_attempt === 1 && run.status === 'queued'))
     .sort((a, b) => b.run_number - a.run_number)) {
     const jobs = await runJobs(github, api, run.id);
     if (!jobs.some(job => job.run_id === run.id && job.name === 'Promotion ready' &&
@@ -101,7 +102,7 @@ async function hotfixRoute(github, context, api) {
 module.exports = async ({ github, context, core, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) => {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
-  if (context.eventName !== 'push' || context.ref !== 'refs/heads/dev' ||
+  if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   const api = { owner, repo };
   const triggering = context;
@@ -216,7 +217,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
 module.exports.closeAbandoned = async ({ github, context, core, app, deadline = Infinity }) => {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
-  if (context.eventName !== 'push' || context.ref !== 'refs/heads/dev' ||
+  if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   if (!app) throw new Error('The promotion App slug is required to recognise its own pull requests');
   const api = { owner, repo };

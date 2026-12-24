@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from scripts import ci_input_key
+from tests.carried_jobs import carried
 
 _ROOT = Path(__file__).resolve().parents[1]
 _KEY = "./.github/actions/input-key"
@@ -189,11 +190,18 @@ def test_main_needs_the_job_and_an_explicit_base(repo, args):
     assert exit_info.value.code == 2
 
 
-def test_every_declared_input_exists_and_covers_its_own_workflow():
+_RECIPES = {
+    "tick-scale": ".github/actions/tick-scale",
+    "type-gate-tree": ".github/jobs/dev-push/type-gate-tree",
+}
+
+
+def test_every_declared_input_exists_and_covers_its_own_workflow() -> None:
     for job, entry in _registry().items():
         assert set(entry) <= {"paths", "base_paths", "tools"}
         assert entry["tools"]
-        assert f".github/workflows/{job}.yml" in entry["paths"]
+        own = _RECIPES.get(job, f".github/workflows/{job}.yml")
+        assert own in entry["paths"], job
         for path in entry["paths"] + entry.get("base_paths", []):
             assert (_ROOT / path).exists(), path
 
@@ -236,13 +244,19 @@ def test_the_lookup_only_checks_the_key_and_reports_a_hit_as_true_or_false():
     assert save[-1]["with"]["key"] == "${{ inputs.key }}"
 
 
-@pytest.mark.parametrize("job", sorted(_registry()))
-def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_they_pass(job):
-    jobs = yaml.safe_load((_ROOT / f".github/workflows/{job}.yml").read_text())["jobs"]
+def _keyed() -> list[tuple[str, str]]:
+    """Every keyed job with each workflow that runs it."""
+    homes = {"tick-scale": ["test.yml"], "type-gate-tree": ["dev-push.yml", "test.yml"]}
+    return [(job, home) for job in sorted(_registry()) for home in homes.get(job, [f"{job}.yml"])]
+
+
+@pytest.mark.parametrize(("job", "home"), _keyed())
+def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_they_pass(job: str, home: str) -> None:
+    jobs = carried(yaml.safe_load((_ROOT / ".github/workflows" / home).read_text()))["jobs"]
     [(name, keyed)] = [
         (name, job_def)
         for name, job_def in jobs.items()
-        if any(s.get("uses") == _KEY for s in job_def.get("steps", []))
+        if any(s.get("uses") == _KEY and s["with"]["job"] == job for s in job_def.get("steps", []))
     ]
     steps = keyed["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("uses") == _KEY)

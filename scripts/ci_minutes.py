@@ -34,7 +34,9 @@ def tier(run: dict[str, Any]) -> str:
     if run["event"] in TIERS:
         return TIERS[run["event"]]
     if run["event"] == "push":
-        return "promotion" if run["head_branch"] == "dev" else "branch push"
+        return "dev push" if run["head_branch"] == "dev" else "branch push"
+    if run["event"] == "workflow_dispatch" and run["head_branch"] == "dev":
+        return "promotion"
     return run["event"]
 
 

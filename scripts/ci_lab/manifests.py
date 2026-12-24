@@ -42,7 +42,7 @@ TIMEOUT = 30
 OK = 200
 GONE = 410
 SERVER_ERROR = 500
-DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?event=push&branch=dev&head_sha="
+DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&head_sha="
 ARTIFACT = "dep-manifest-packed"
 ARTIFACTS_BY_NAME_QUERY = f"artifacts?name={ARTIFACT}"
 PACKED = "packed.json"
@@ -132,8 +132,13 @@ def _read_packed(data: bytes, path: str) -> tuple[bytes, Any]:
 
 
 def fetch(github: GitHub, commit: str) -> bytes | None:
-    """Return the packed manifest file the dev push Tests run of a commit kept, None when no run kept a live one."""
+    """Return the packed manifest file the dev Tests run of a commit kept, None when no run kept a live one.
+
+    A fork's pull request from a branch named dev is listed under the same branch, so its runs are left out.
+    """
     for run in github.json(f"{DEV_PUSH_RUNS_PATH}{commit}")["workflow_runs"]:
+        if run["event"] not in ("push", "workflow_dispatch"):
+            continue
         for artifact in github.json(f"actions/runs/{run['id']}/{ARTIFACTS_BY_NAME_QUERY}")["artifacts"]:
             path = f"actions/artifacts/{artifact['id']}/zip"
             data = None if artifact["expired"] else github.archive(path)

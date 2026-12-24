@@ -8,7 +8,7 @@ from scripts.swarm import dev_red
 from scripts.swarm.store import PREFIX, RedisStore
 from tests.swarm.test_tick import FakeLedger
 
-ENDPOINT = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=20"
+ENDPOINT = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
 JQ = ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"
 GREEN = [{"id": 42, "conclusion": "success"}]
 

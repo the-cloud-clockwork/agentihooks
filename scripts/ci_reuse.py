@@ -159,6 +159,11 @@ QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
     'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
 )
 
+GATE_LAB_VERDICT = LAB_VERDICT.replace(
+    'if $event != "pull_request" then .',
+    'if $event != "pull_request" and $event != "merge_group" and $event != "workflow_dispatch" then .',
+)
+
 
 def gate_steps(
     selected: bool = False,
@@ -378,6 +383,12 @@ def queue_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests and merge groups."""
     [aggregation, *rest] = steps
     return [{**aggregation, "run": QUEUE_LAB_VERDICT + aggregation["run"]}, *rest]
+
+
+def gate_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the lab verdict that also grades authoritative gates on the gate run of dev."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": GATE_LAB_VERDICT + aggregation["run"]}, *rest]
 
 
 def reuse_job() -> dict[str, Any]:

@@ -20,11 +20,11 @@ SOURCE = "release"
 ALERT = "The release tag lookup for {repo} failed: {why}. Tasks {tasks} stay held for a newer release until it works."
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 RELEASED = (
-    "Release {tag} is out from dev push run {run_id} of Tests: {url}. "
+    "Release {tag} is out from dev gate run {run_id} of Tests: {url}. "
     "Check that the hub, controller and hive images rolled out to {tag}."
 )
 UNREAD = (
-    "Dev push run {run_id} of Tests promoted dev, but the release tag lookup failed: {url}. "
+    "Dev gate run {run_id} of Tests promoted dev, but the release tag lookup failed: {url}. "
     "Check the newest release and that the hub, controller and hive images rolled out to it."
 )
 HOST = "github.com"
@@ -124,4 +124,4 @@ def announce(mail: Mail, config: SwarmConfig, run_id: int, url: str) -> list[str
     key, text = (f"release-{tag}", RELEASED) if tag else (f"promotion-green-{run_id}", UNREAD)
     if not mail.send(key, mail.master, text.format(tag=tag, run_id=run_id, url=url)):
         return []
-    return [f"told the master to check the rollout of {tag or f'dev push run {run_id}'}"]
+    return [f"told the master to check the rollout of {tag or f'dev gate run {run_id}'}"]

@@ -15,7 +15,7 @@ function fixture(options = {}) {
   const outputs = {};
   const infos = [];
   const context = {
-    repo: { owner: 'owner', repo: 'repo' }, eventName: 'push', ref: 'refs/heads/dev',
+    repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev',
     sha: 'graded', payload: { repository: { full_name: 'owner/repo' } },
     serverUrl: 'https://github.com', runId: 42,
     ...options.context,
@@ -367,7 +367,7 @@ test('promotes the graded tree as one commit on main and records both revisions'
 });
 
 for (const context of [
-  { eventName: 'workflow_dispatch' }, { eventName: 'pull_request' },
+  { eventName: 'push' }, { eventName: 'pull_request' },
   { ref: 'refs/heads/diffcheck/plant' }, { payload: { repository: { full_name: 'foreign/repo' } } },
 ]) {
   test(`ignores an untrusted trigger ${JSON.stringify(context)}`, async () => {
@@ -490,9 +490,9 @@ function batchFixture({ ready = true, order = 'ahead', late = false, marker = {}
       selections++;
       assert.equal(args.workflow_id, 10);
       assert.equal(args.branch, 'dev');
-      assert.equal(args.event, 'push');
+      assert.equal(args.event, 'workflow_dispatch');
       assert.equal(args.created, '>=2026-10-28T01:00:00Z');
-      return [{ id: 43, run_number: 43, head_sha: newer, event: 'push', head_branch: 'dev', ...candidate }];
+      return [{ id: 43, run_number: 43, head_sha: newer, event: 'workflow_dispatch', head_branch: 'dev', ...candidate }];
     }
     if (method === f.github.rest.actions.listJobsForWorkflowRun && args.run_id === 43) {
       return [{ name: 'Promotion ready', run_id: 43, status: 'completed',
@@ -645,7 +645,7 @@ for (const options of [
   { marker: { status: 'in_progress', conclusion: null } },
   { marker: { conclusion: 'cancelled' } }, { marker: { conclusion: 'skipped' } },
   { marker: { run_id: 44 } }, { marker: { name: 'Gate — Required' } },
-  { candidate: { run_number: 41 } }, { candidate: { event: 'workflow_dispatch' } },
+  { candidate: { run_number: 41 } }, { candidate: { event: 'push' } },
   { candidate: { head_branch: 'main' } },
 ]) {
   test(`keeps the current green grade eligible ${JSON.stringify(options)}`, async () => {
@@ -818,7 +818,7 @@ function cleanupFixture(open, options = {}) {
   };
   const summary = { addHeading() { return this; }, addTable(rows) { tables.push(rows); return this; }, async write() {} };
   const context = {
-    repo: { owner: 'owner', repo: 'repo' }, eventName: 'push', ref: 'refs/heads/dev', sha: current,
+    repo: { owner: 'owner', repo: 'repo' }, eventName: 'workflow_dispatch', ref: 'refs/heads/dev', sha: current,
     payload: { repository: { full_name: 'owner/repo' } }, serverUrl: 'https://github.com', runId: 42, ...options.context,
   };
   return { github, context, core: { summary }, app: 'app' in options ? options.app : 'promotion-app', writes, tables, pulls };
@@ -889,7 +889,7 @@ test('refuses to choose pull requests without the promotion app identity', async
 });
 
 for (const context of [
-  { eventName: 'workflow_dispatch' }, { eventName: 'pull_request' },
+  { eventName: 'push' }, { eventName: 'pull_request' },
   { ref: 'refs/heads/diffcheck/plant' }, { payload: { repository: { full_name: 'foreign/repo' } } },
 ]) {
   test(`cleanup ignores an untrusted trigger ${JSON.stringify(context)}`, async () => {
