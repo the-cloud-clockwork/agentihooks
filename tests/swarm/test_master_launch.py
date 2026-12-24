@@ -453,6 +453,31 @@ def test_a_record_write_refused_after_the_pane_resumed_retires_that_pane_before_
     assert handoff_identity(store, launched["master"]).seat == "master@sw"
 
 
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+@pytest.mark.parametrize("earlier", [gone_master, registered_master])
+def test_a_resumed_master_that_will_not_end_keeps_its_seat_and_no_new_master_starts(
+    up: tuple[RedisStore, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    earlier: Callable[[RedisStore], str],
+) -> None:
+    store, _, rt = up
+    old = earlier(store)
+    rt.stuck.add(old)
+
+    def refused(self: RedisStore, slug: str, agent: AgentRecord) -> None:
+        raise SwarmError("the message store timed out")
+
+    monkeypatch.setattr(RedisStore, "revive_agent", refused)
+    answers(monkeypatch, "1", "y")
+    assert run("sw", "master", "up") == 1
+    assert f"the front door seat master@sw is held by the live {old}" in capsys.readouterr().err
+    assert (rt.masters, old in rt.live) == ([], True)
+    assert store.seats.occupant("master@sw").occupant == old
+    tick_module._recover_master("sw", store.config("sw"), store, rt, AT)
+    assert [a.name for a in masters(store)] == [old]
+
+
 def test_choice_new_launches_a_fresh_master_reading_the_seat_handoff_recap_and_learned(up, monkeypatch, capsys):
     store, ledger, rt = up
     gone_master(store)

@@ -1,0 +1,15 @@
+{
+  "id": "tick-master-start-keeps-opened-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-master-start-keeps-session",
+  "behaviour": "The automatic start of the front door master, when its spawn call raises after the session opened, keeps the starting record and its pending start mark, so the next pass starts no second master and the first report of that session finishes the record; a runtime that cannot say whether the session lives keeps the record too. A start whose session is not alive, that the hives refused for room, or that failed before the spawn call drops the record at once, so the next pass fills the seat. A resumed master whose session will not end after its record was refused keeps its record and seat, so no new master takes the seat.",
+  "seam": "scripts.tick.steps.masters._launch_master, scripts.swarm.master_launch._resume, scripts.swarm.seat_spawn.may_live, scripts.swarm.master_start.observe",
+  "tests": [
+    "tests/swarm/test_master_start.py::test_an_automatic_start_that_raises_after_its_session_opened_keeps_its_master_and_starts_no_second",
+    "tests/swarm/test_master_start.py::test_a_failed_automatic_start_keeps_its_master_while_the_runtime_cannot_say_whether_it_lives",
+    "tests/swarm/test_master_start.py::test_an_automatic_start_whose_session_never_opened_leaves_no_master_and_the_next_pass_fills_the_seat",
+    "tests/swarm/test_master_start.py::test_an_automatic_start_that_opened_no_session_leaves_no_master_even_when_the_runtime_cannot_say",
+    "tests/swarm/test_master_launch.py::test_a_resumed_master_that_will_not_end_keeps_its_seat_and_no_new_master_starts",
+    "tests/swarm/test_fresh_checks.py::test_the_automatic_master_start_check_fails_once_every_failed_start_is_kept_or_dropped"
+  ]
+}

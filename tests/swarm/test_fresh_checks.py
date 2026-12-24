@@ -602,6 +602,17 @@ def test_the_master_start_check_fails_once_every_failed_start_is_kept_or_dropped
         assert not check()
 
 
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_automatic_master_start_check_fails_once_every_failed_start_is_kept_or_dropped(answer: bool) -> None:
+    from scripts.swarm import seat_spawn
+
+    check = fresh_proof.CHECKS["tick-master-start-keeps-session"]
+    assert check()
+    with patch.object(seat_spawn, "may_live", return_value=answer):
+        assert not check()
+
+
 @pytest.mark.feature("launch-slot-refusals")
 def test_the_launch_slot_check_fails_once_a_small_ceiling_binds_or_a_slow_answer_ends_the_launch() -> None:
     from scripts import session_bands
