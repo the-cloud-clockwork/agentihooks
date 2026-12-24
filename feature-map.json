@@ -3350,10 +3350,10 @@
       "id": "hive-label-reserves-identifier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-label-reserve-id",
-      "behaviour": "Machine label reservations retain both the registered hive identifier and its settled name, including interface hives named swarm-master.",
+      "behaviour": "Machine label reservations retain both the registered hive identifier and its name, interface hives included.",
       "seam": "scripts.hive.machine.held_names with registry interface records",
       "tests": [
-        "tests/hive/test_machine_names.py::test_an_interface_hive_reserves_its_settled_name_and_identifier"
+        "tests/hive/test_machine_names.py::test_an_interface_hive_reserves_its_name_and_identifier"
       ]
     },
     {
@@ -13152,37 +13152,10 @@
       ]
     },
     {
-      "id": "hive-registry-unique-name-suffix",
-      "origin": "inventory",
-      "behaviour": "A hive registry update that sets a name or ui setting derives a unique name with the first free numeric suffix when the settled name collides with another live hive's name, so a second headed hive reads as swarm-master-2 instead of also reading as swarm-master, a derived name survives a restart or a later setting that does not rename it while its base stays held, and a headless hive renamed to a held name takes the next free suffix.",
-      "seam": "scripts.hive.registry.update through _settle, _read_name, _held and _unique",
-      "tests": [
-        "tests/hive/test_registry.py::test_two_headed_hives_joining_take_unique_names",
-        "tests/hive/test_registry.py::test_a_restarted_headed_hive_keeps_its_derived_name",
-        "tests/hive/test_registry.py::test_a_headless_hive_renamed_to_a_held_name_takes_the_next_free_suffix",
-        "tests/hive/test_registry.py::test_a_second_seeded_headed_hive_gets_a_unique_name_on_its_next_named_set"
-      ]
-    },
-    {
-      "id": "hive-registry-name-returns-to-base",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-render-responsive",
-      "behaviour": "Only a live hive holds a name, so a never beaten settings record or a stale hive leaves its name free, and a hive carrying a derived numeric suffix returns to its base name at its next heartbeat once no other live hive holds that base; the root hive reads swarm-master again instead of keeping swarm-master-2 forever.",
-      "seam": "scripts.hive.registry.update and scripts.hive.registry.beat through _held, _base, _named and _healed",
-      "tests": [
-        "tests/hive/test_registry.py::test_a_suffixed_master_name_returns_to_its_base_once_no_other_live_hive_holds_it",
-        "tests/hive/test_registry.py::test_a_suffixed_headless_name_returns_to_its_base_once_its_holder_goes_stale",
-        "tests/hive/test_registry.py::test_a_never_beaten_settings_record_holds_no_name",
-        "tests/hive/test_registry.py::test_a_stored_master_suffix_with_no_live_holder_returns_on_the_next_heartbeat",
-        "tests/hive/test_registry.py::test_an_interface_hive_turned_headless_keeps_its_name_and_chases_no_master_name",
-        "tests/hive/test_registry.py::test_a_derived_name_stays_while_its_base_is_held_and_a_rename_drops_its_base"
-      ]
-    },
-    {
       "id": "monitor-hive-names-match-registry",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-render-responsive",
-      "behaviour": "The home resource monitor names each live hive row by the name the hive registry holds, the same name hive list prints, so an interface hive with a derived name is never shown as plain swarm-master, and the swarm-master row still sorts first.",
+      "behaviour": "The home resource monitor names each live hive row by the name the hive registry holds, the same name hive list prints, and the rows of headed hives, read from the ui setting of their records, sort first.",
       "seam": "scripts.swarm_ledger.api.monitor.labels and tally behind the monitor route",
       "tests": [
         "tests/swarm_ledger/test_api_monitor.py::test_each_live_hive_row_reads_the_registry_name_hive_list_prints"
@@ -19124,6 +19097,16 @@
       "id": "sonar-queue-watch-dev-push-bound-token",
       "reason": "The gate's Sonar job starts after every unit leg has ended, so the queue watch and its token step are gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-scan-watch-remove"
+    },
+    {
+      "id": "hive-registry-unique-name-suffix",
+      "reason": "The operator ordered on 24 December 2026 that every hive carries its own random code for life, so no name is derived from another with a number.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-code-names"
+    },
+    {
+      "id": "hive-registry-name-returns-to-base",
+      "reason": "The operator ordered on 24 December 2026 that every hive carries its own random code for life, so no name is derived from another with a number.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-code-names"
     }
   ]
 }

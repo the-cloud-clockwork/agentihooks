@@ -9,7 +9,7 @@ import pytest
 from scripts.hive import auth, cli, code_names, invite, machine, names, registry, remove, rollout_halts
 from scripts.swarm.store import RedisStore
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-code-names")]
+pytestmark = pytest.mark.unit
 
 PUBLIC = "redis://hive.example:6380/2"
 SLUG = "demo"
@@ -75,6 +75,7 @@ def member(redis: Any, hive_id: str) -> dict[str, Any]:
     return found
 
 
+@pytest.mark.feature("hive-code-names")
 def test_every_hive_gets_one_code_everywhere_and_keeps_the_rest(redis: Any, fleet: dict[str, str]) -> None:
     herdr = Herdr("swarm-hive-003", "swarm-hive-004", "swarm-hive-001", "devbox")
     before = {key: shown(redis, fleet[key]) for key in ("root", "vm", "pod")}
@@ -103,6 +104,7 @@ def test_every_hive_gets_one_code_everywhere_and_keeps_the_rest(redis: Any, flee
     assert f"hive {fleet['pod']}: swarm-hive-003 is now {codes['pod']}" in lines
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_rerun_leaves_every_name_alone(redis: Any, fleet: dict[str, str]) -> None:
     herdr = Herdr("swarm-hive-003", "swarm-hive-004", "swarm-hive-001")
     code_names.assign(redis, herdr)
@@ -114,6 +116,7 @@ def test_a_rerun_leaves_every_name_alone(redis: Any, fleet: dict[str, str]) -> N
     assert herdr.changes == []
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_rerun_finishes_a_run_herdr_stopped_with_the_same_codes(redis: Any, fleet: dict[str, str]) -> None:
     herdr = Herdr("swarm-hive-003", "swarm-hive-004", "swarm-hive-001")
     herdr.down = True
@@ -130,6 +133,7 @@ def test_a_rerun_finishes_a_run_herdr_stopped_with_the_same_codes(redis: Any, fl
     assert all(names.valid(label) for label in herdr.labels().values())
 
 
+@pytest.mark.feature("hive-code-names")
 def test_an_unowned_counted_herdr_entry_gets_a_code_too(redis: Any) -> None:
     herdr = Herdr("swarm-hive-009", "devbox")
     code_names.assign(redis, herdr)
@@ -137,6 +141,7 @@ def test_an_unowned_counted_herdr_entry_gets_a_code_too(redis: Any) -> None:
     assert herdr.labels()["id-devbox"] == "devbox"
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_dry_run_writes_nothing(redis: Any, fleet: dict[str, str]) -> None:
     herdr = Herdr("swarm-hive-003", "swarm-hive-004", "swarm-hive-001")
     before = [registry.hives(redis), auth.members(redis), redis.hgetall(machine.MACHINES), herdr.labels()]
@@ -148,12 +153,14 @@ def test_a_dry_run_writes_nothing(redis: Any, fleet: dict[str, str]) -> None:
     assert f"would give hive {fleet['pod']} a code in place of swarm-hive-003" in lines
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_member_host_is_refused(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(code_names.scope, "member", lambda: "member")
     with pytest.raises(auth.HiveError, match="hive code-names runs where the member records are written"):
         code_names.assign(redis, Herdr())
 
 
+@pytest.mark.feature("hive-code-names")
 def test_the_command_prints_each_change(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -166,6 +173,7 @@ def test_the_command_prints_each_change(
     assert f"swarm-hive-003 is now {shown(redis, fleet['pod'])['name']}" in capsys.readouterr().out
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_renamed_hive_still_raises_its_rollout_halt(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,6 +187,7 @@ def test_a_renamed_hive_still_raises_its_rollout_halt(
     ]
 
 
+@pytest.mark.feature("hive-code-names")
 @pytest.mark.parametrize("given", ["id", "code", "old name"])
 def test_a_renamed_hive_is_removed_with_the_files_it_was_made_under(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch, given: str
@@ -197,6 +206,7 @@ def test_a_renamed_hive_is_removed_with_the_files_it_was_made_under(
     assert plan.bao_path == "k8s/agentihooks-hive-swarm-hive-003"
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_removal_deletes_the_manifests_of_the_name_the_hive_was_made_under() -> None:
     owned = "k8s/manifests/swarm-hive-003/hive.yaml"
     other = "k8s/manifests/hive-jr63/hive.yaml"
@@ -210,6 +220,7 @@ def test_a_removal_deletes_the_manifests_of_the_name_the_hive_was_made_under() -
     assert owned in line and other not in line
 
 
+@pytest.mark.feature("hive-code-names")
 def test_a_renamed_hive_is_invited_again_under_its_code_and_its_own_record(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
