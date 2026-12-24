@@ -1,6 +1,7 @@
 """agentihooks hive add: a UI hive saves a machine in herdr and delivers its member credential over SSH."""
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 REMOTE_SESSION = "default"
 MACHINES = f"{auth.PREFIX}:machines"
 LIST = ("herdr", "machine", "list", "--json")
+POD = re.compile(r"(?P<hive>.+)-[01]")
 HERDR_TIMEOUT_S = 300
 SSH_TIMEOUT_S = 60
 # The remote shell resolves its own home; a worker hive's sshd sets AGENTIHOOKS_HOME.
@@ -85,13 +87,13 @@ def made_as(redis: "Redis", hive_id: str, name: str) -> str:
 
 
 def host(target: str) -> str:
-    found = _hostname(target)
+    found = endpoint(target)
     if not found:
         raise auth.HiveError(f"the SSH target {target!r} names no host")
     return found
 
 
-def _hostname(target: str) -> str | None:
+def endpoint(target: str) -> str | None:
     try:
         parsed = urlsplit(target if "://" in target else f"ssh://{target}")
         port = parsed.port
@@ -137,7 +139,7 @@ def add(
 def _one_per_machine(listed: list[dict], target: str, label: str) -> None:
     machine = host(target)
     for saved in listed:
-        if saved.get("label") != label and _hostname(saved.get("target") or "") == machine:
+        if saved.get("label") != label and endpoint(saved.get("target") or "") == machine:
             raise auth.HiveError(
                 f"{machine} already runs hive {saved.get('label')}; one machine runs one hive, "
                 "so grow it with more max agents"
@@ -150,6 +152,20 @@ def named_member(redis: "Redis", label: str) -> str | None:
     named = [member_id for member_id, member in found.items() if member["name"] == label]
     made = [member_id for member_id, member in found.items() if member.get("made_as") == label]
     return next(iter([*named, *made]), None)
+
+
+def pod_hive(label: str) -> str | None:
+    """The hive whose pod a herdr label names, by its text alone: hive-jr63-1 is a pod of hive-jr63."""
+    found = POD.fullmatch(label)
+    if found and (names.valid(found["hive"]) or found["hive"].startswith("swarm-hive-")):
+        return found["hive"]
+    return None
+
+
+def label_member(redis: "Redis", label: str) -> str | None:
+    """The member a herdr label belongs to: the one it names, else the one whose pod it names."""
+    hive = pod_hive(label)
+    return named_member(redis, label) or (named_member(redis, hive) if hive else None)
 
 
 def save(
@@ -215,11 +231,11 @@ def forget(
     dry_run: bool,
     reason: str = "hive removed",
 ) -> list[str]:
-    found = [machine for machine in _listed(run) if machine.get("label") == label]
+    found = [m for m in _listed(run) if (held := m.get("label")) and label in (held, pod_hive(held))]
     if not found:
         return [f"herdr holds no machine {label}"]
     if dry_run:
-        return [f"would remove herdr machine {label} and the host key of {known_host(m['target'])}" for m in found]
+        return [f"would remove herdr machine {m['label']} and the host key of {known_host(m['target'])}" for m in found]
     done = []
     for machine in found:
         host = known_host(machine["target"])
@@ -227,7 +243,7 @@ def forget(
         if trusted:
             run_checked(run, ["ssh-keygen", "-R", host, "-f", str(known_hosts)], None, SSH_TIMEOUT_S)
         run_checked(run, ["herdr", "machine", "remove", machine["id"]], None, HERDR_TIMEOUT_S)
-        done.append(f"removed herdr machine {label}: {reason}")
+        done.append(f"removed herdr machine {machine['label']}: {reason}")
         if trusted:
             done.append(f"removed the host key of {host}")
     return done

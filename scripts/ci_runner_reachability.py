@@ -31,6 +31,7 @@ MINIO = ADDRESSES["minio"]
 MINIO_SERVICE = "minio.anton-prod.svc.cluster.local"
 SWARM_NAMESPACE = "agentihooks-swarm.svc.cluster.local"
 HIVES = {"001": 2227, "003": 2225, "005": 2224}
+HIVE_PODS = {("003", 0): 2230, ("003", 1): 2231, ("005", 0): 2250, ("005", 1): 2251}
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,16 @@ TARGETS: tuple[Target, ...] = (
         for hive, port in HIVES.items()
         for target in _lan(
             f"hive-{hive}-service", f"swarm-hive-{hive}-ssh-lan.swarm-hive-{hive}.svc.cluster.local", port
+        )
+    ),
+    *(target for (hive, pod), port in HIVE_PODS.items() for target in _lan(f"hive-{hive}-pod-{pod}-lan", SWARM, port)),
+    *(
+        target
+        for (hive, pod), port in HIVE_PODS.items()
+        for target in _lan(
+            f"hive-{hive}-pod-{pod}-service",
+            f"swarm-hive-{hive}-{pod}-ssh-lan.swarm-hive-{hive}.svc.cluster.local",
+            port,
         )
     ),
     *_lan("minio-lan", MINIO, 9000, 9001),
