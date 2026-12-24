@@ -889,7 +889,8 @@ def live_agents_sampled() -> bool:
     from scripts.swarm.store import AgentRecord
 
     def written(*agents: AgentRecord) -> list[tuple[str, str, str, int]]:
-        store, box, logs = MagicMock(), MagicMock(), metrics_swarm.LogBatch("", 0, [])
+        measured, store, box = cast(Any, metrics_swarm), cast(Any, MagicMock()), cast(Any, MagicMock())
+        logs = measured.LogBatch("", 0, [])
         store.redis.lrange.return_value = []
         store.redis.get.return_value = ""
         store.launches.return_value = []
@@ -906,7 +907,7 @@ def live_agents_sampled() -> bool:
             patch.object(metrics_swarm, "read_review_events", return_value=logs),
             patch.object(metrics_swarm, "read_classifier_calls", return_value=logs),
         ):
-            metrics_swarm.record_pass(box, "probe", 1, store, {"tasks": []}, [], {})
+            measured.record_pass(box, "probe", 1, store, {"tasks": []}, [], {})
         return [
             (row["lane"], row["harness"], row["account"], row["live"])
             for table, rows in (sent.args for sent in box.append.call_args_list)
