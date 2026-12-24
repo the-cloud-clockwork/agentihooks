@@ -229,6 +229,37 @@ def test_a_swarm_paused_during_a_launch_reports_its_result_and_starts_no_other(
 
 
 @pytest.mark.feature("dispatch-seat-launch-detached")
+def test_a_launch_that_outlives_its_reservation_gets_no_second_dispatcher(
+    store: RedisStore, runtime: SlowRuntime, child: Child
+) -> None:
+    _pass(store, runtime, doc(priority()))
+    try:
+        assert runtime.launching.wait(WAIT_S)
+        store.redis.delete(seat_launch.key(store, SLUG, SEAT))
+        _pass(store, runtime, doc(priority()), NOW + 1)
+        assert len(child.started) == 1
+    finally:
+        runtime.release.set()
+        child.join()
+    [seat] = seats(store)
+    assert (len(runtime.spawned), seat.state) == (1, "working")
+
+
+@pytest.mark.feature("dispatch-seat-launch-detached")
+def test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_ends(
+    store: RedisStore, runtime: SlowRuntime, child: Child, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = Mock(return_value=SimpleNamespace(pid=4321))
+    monkeypatch.setattr(seat_launch.subprocess, "Popen", started)
+    assert _pass(store, runtime, doc(priority())) == [STARTED]
+    assert 0 < store.redis.pttl(seat_launch.key(store, SLUG, SEAT)) <= seat_launch.LIFETIME_MS
+    assert _pass(store, runtime, doc(priority()), NOW + 1) == []
+    store.redis.delete(seat_launch.key(store, SLUG, SEAT))
+    assert _pass(store, runtime, doc(priority()), NOW + 2) == [STARTED]
+    assert started.call_count == 2
+
+
+@pytest.mark.feature("dispatch-seat-launch-detached")
 def test_the_dispatch_step_stays_kept_and_placing_with_its_feature() -> None:
     step = _registered()
     assert (step.feature, step.kept, step.placing) == ("dispatch-seat-launch-detached", True, True)

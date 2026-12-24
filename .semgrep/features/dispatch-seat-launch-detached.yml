@@ -4,8 +4,8 @@ rules:
     severity: ERROR
     message: The dispatch seat pass starts its launch detached through the seat launch module, so a slow launch never holds the placement lock.
     patterns:
-      - pattern-inside: |
-          def run(...):
+      - pattern-not-inside: |
+          def launch(...):
             ...
       - pattern-either:
           - pattern: launch(...)

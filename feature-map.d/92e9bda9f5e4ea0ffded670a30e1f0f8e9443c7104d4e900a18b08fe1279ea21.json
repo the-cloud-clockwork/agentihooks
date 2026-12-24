@@ -12,6 +12,8 @@
     "tests/tick/steps/test_dispatch_launch_detached.py::test_a_failed_launch_is_reported_by_the_next_pass_and_tried_again",
     "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_that_finds_no_room_says_the_dispatcher_waits",
     "tests/tick/steps/test_dispatch_launch_detached.py::test_a_swarm_paused_during_a_launch_reports_its_result_and_starts_no_other",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_that_outlives_its_reservation_gets_no_second_dispatcher",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_ends",
     "tests/tick/steps/test_dispatch_launch_detached.py::test_the_dispatch_step_stays_kept_and_placing_with_its_feature"
   ]
 }
