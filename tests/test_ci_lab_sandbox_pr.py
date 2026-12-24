@@ -36,6 +36,8 @@ def fake(folder: Path, name: str, body: str) -> None:
         ("scripts/ci_lab/sandbox.py", "true"),
         ("scripts/ci_lab/run_static.py", "true"),
         ("scripts/ci_lab/run_tests.py", "true"),
+        ("scripts/ci_lab/uv_cache.py", "true"),
+        ("scripts/ci_lab/venvs.py", "true"),
         ("tests/ci_lab/test_sandbox.py", "true"),
         ("tests/ci_lab/test_run_static.py", "true"),
         ("tests/ci_lab/test_run_tests.py", "true"),

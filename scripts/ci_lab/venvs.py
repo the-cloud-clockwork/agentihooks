@@ -22,11 +22,13 @@ BUILDS = "builds"
 
 @dataclass(frozen=True)
 class Build:
-    """The sandbox a venv build runs in: its port ranges, the whitelisted environment and the time limit."""
+    """The sandbox a venv build runs in: its port ranges, the whitelisted environment, the time limit, and the node's
+    read only uv cache when the build must run offline from it."""
 
     ports: PortAllocator
     whitelist: Mapping[str, str]
     timeout: float
+    node_cache: Path | None = None
 
 
 def _marked(venv: Path, digest: str) -> bool:

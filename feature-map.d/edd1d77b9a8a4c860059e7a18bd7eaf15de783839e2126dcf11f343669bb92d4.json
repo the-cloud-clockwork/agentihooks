@@ -1,0 +1,20 @@
+{
+  "id": "lab-venv-offline-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2751",
+  "behaviour": "A lab worker whose environment names a node uv cache builds a head's venv offline: uv venv and uv pip install run without network and without Python downloads on a writable copy of that read only cache under the venv folder. A copy is reused until the node's warmed-lock marker changes, made once more when a warming tears it, and removed once a newer copy exists and no build reads it. A node cache without the marker, and each package the cache does not hold, fail as a uv cache miss by name, and no package index is asked. The variable reaches no ordinary unit, and a worker without a node cache builds with network as before.",
+  "seam": "scripts.ci_lab.uv_cache cache_for and lent, scripts.ci_lab.venvs venv_for with Build.node_cache, scripts.ci_lab.executors settings and Pod.build",
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_the_node_cache_reaches_only_the_venv_build",
+    "tests/ci_lab/test_uv_cache.py::test_the_worker_copy_is_writable_and_leaves_the_node_cache_as_it_was",
+    "tests/ci_lab/test_uv_cache.py::test_a_copy_is_reused_until_the_node_warms_again_and_then_removed",
+    "tests/ci_lab/test_uv_cache.py::test_a_copy_a_build_still_reads_outlives_the_next_warming",
+    "tests/ci_lab/test_uv_cache.py::test_a_copy_torn_by_a_warming_is_made_once_more",
+    "tests/ci_lab/test_uv_cache.py::test_a_copy_that_fails_names_the_error",
+    "tests/ci_lab/test_uv_cache.py::test_a_node_cache_that_never_finished_warming_fails_by_name",
+    "tests/ci_lab/test_venvs.py::test_venv_builds_run_offline_without_network_on_the_worker_copy_of_the_node_cache",
+    "tests/ci_lab/test_venvs.py::test_a_build_the_cache_cannot_serve_names_each_miss",
+    "tests/ci_lab/test_venvs.py::test_an_offline_build_that_fails_for_another_reason_names_its_step",
+    "tests/ci_lab/test_venvs.py::test_a_worker_without_a_node_cache_builds_as_before"
+  ]
+}
