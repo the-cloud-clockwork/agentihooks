@@ -310,6 +310,99 @@ def test_the_hub_logs_every_execution_of_the_lost_hive_on_one_line(rig, capsys):
     ]
 
 
+def two_pods(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Hive hive-a with execution-a started on pod-0 and execution-b on pod-1; the pod this process then beats as."""
+    from scripts.events.envelope import Envelope
+    from scripts.hive import pod_identity, registry
+
+    beating_as = ["pod-0"]
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    monkeypatch.setattr(registry, "member_name", lambda: beating_as[0])
+    assert rig.first.spoke.poll() == "started"
+    rig.hub.run_once()
+    rig.bus.state("spoke-work").create("claim-b", json.dumps({"state": "started", "claim_revision": 1}).encode())
+    data = {"claim_key": "claim-b", "claim_revision": 1, "hive": "hive-a", "task": "task-b", "member": "pod-1"}
+    rig.loss.handle(
+        Envelope("started:b", "execution.started", "rig", "execution", "execution-b", 1, T0, "hive-a", data)
+    )
+    rig.loss._emit = Mock()
+    beating_as[0] = "pod-1"
+    return beating_as
+
+
+def ended(rig: SimpleNamespace) -> list[str]:
+    return [call.args[1].key for call in rig.loss._emit.call_args_list]
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_only_the_executions_of_a_quiet_pod_end_while_its_sibling_beats(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+    from scripts.hub import hive_loss
+
+    two_pods(rig, monkeypatch)
+    drive(rig, T0 + presence.TTL_MS + hive_loss.GAP_MS - 5_000, beating=("hive-a",))
+    assert ended(rig) == []
+
+    drive(rig, T0 + 4 * presence.TTL_MS, beating=("hive-a",))
+
+    assert ended(rig) == ["execution-a"]
+    assert capsys.readouterr().err.splitlines() == [
+        "hub: hive hive-a pod pod-0 of swarm rig lost; exited execution execution-a of task task"
+    ]
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_a_pod_that_beats_again_within_one_beat_of_its_lapse_keeps_its_executions(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import presence
+
+    beating_as = two_pods(rig, monkeypatch)
+    drive(rig, T0 + presence.TTL_MS + 5_000, beating=("hive-a",))
+    beating_as[0] = "pod-0"
+    drive(rig, T0 + presence.TTL_MS + 10_000, beating=("hive-a",))
+    beating_as[0] = "pod-1"
+    drive(rig, T0 + 2 * presence.TTL_MS, beating=("hive-a",))
+
+    assert ended(rig) == []
+
+
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize("off", ["hub", "sibling"])
+def test_a_quiet_pod_is_judged_by_its_hive_while_the_hub_or_the_sibling_has_the_switch_off(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, off: str
+) -> None:
+    from scripts.hive import pod_identity, presence
+
+    two_pods(rig, monkeypatch)
+    if off == "hub":
+        monkeypatch.delenv(pod_identity.SETTING)
+    else:
+        monkeypatch.setattr(pod_identity, "own", dict)
+    drive(rig, T0 + 4 * presence.TTL_MS, beating=("hive-a",))
+
+    assert ended(rig) == []
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_a_hive_whose_pods_all_went_quiet_is_lost_at_the_presence_timeout_with_one_line(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+
+    two_pods(rig, monkeypatch)
+    drive(rig, T0 + presence.TTL_MS - 1)
+    assert ended(rig) == []
+    drive(rig, T0 + presence.TTL_MS)
+
+    assert ended(rig) == ["execution-a", "execution-b"]
+    assert capsys.readouterr().err.splitlines() == [
+        "hub: hive hive-a of swarm rig lost; exited execution execution-a of task task, execution execution-b of task task-b"
+    ]
+
+
 def test_a_beating_hive_logs_no_loss(rig, capsys):
     from scripts.hive import presence
 

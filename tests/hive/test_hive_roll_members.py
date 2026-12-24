@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.hive import handoff_order, join_report, lanes, placement, registry, remove, reports
+from scripts.hive import handoff_order, join_report, lanes, placement, pod_identity, registry, remove, reports
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_v2.runtime import process
 from tests.hive.test_controller_launch import setup  # noqa: F401
@@ -461,6 +461,78 @@ def test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order(client
 
     assert polled == []
     assert _shown(client)["members"][NEW]["draining"] == "no"
+
+
+def _held_beat(client: Any, monkeypatch: pytest.MonkeyPatch, until: int) -> set[str]:
+    """The pods of the hive ``until`` ms after the old pod's last whole beat, while its ten second thread runs and the
+    new pod beats."""
+    own = [OLD]
+    monkeypatch.setattr(registry, "member_name", lambda: own[0])
+    registry.join(client, HIVE, OLD, NOW)
+    for later in range(10_000, until + 1, 10_000):
+        own[0] = OLD
+        registry.touch(client, HIVE, NOW + later)
+        own[0] = NEW
+        registry.join(client, HIVE, NEW, NOW + later)
+    return set(_shown(client)["members"])
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_a_pod_whose_beat_is_held_for_two_minutes_stays_in_the_hive_while_its_thread_runs(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+
+    assert _held_beat(client, monkeypatch, 120_000) == {OLD, NEW}
+    assert _shown(client)["members"][OLD] == {"heartbeat_at": NOW + 120_000, "draining": "no"}
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_the_thread_leaves_the_pod_heartbeat_alone_while_the_switch_is_off(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _held_beat(client, monkeypatch, 120_000) == {NEW}
+
+
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize(("past", "kept"), [(0, {OLD, NEW}), (10_000, {NEW})])
+def test_a_pod_whose_beat_never_ends_leaves_the_hive_after_the_beat_window(
+    client: Any, monkeypatch: pytest.MonkeyPatch, past: int, kept: set[str]
+) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+
+    assert _held_beat(client, monkeypatch, registry.BEAT_WINDOW_MS + registry.LIVE_MS + past) == kept
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_the_thread_never_adds_a_pod_the_hive_does_not_list(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    monkeypatch.setattr(registry, "member_name", lambda: "never-joined")
+
+    registry.touch(client, HIVE, NOW)
+
+    assert "members" not in _shown(client)
+
+
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize("on", [True, False])
+def test_the_daemon_beat_keeps_the_release_of_its_own_pod_only_while_the_switch_is_on(
+    client: Any, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.hive import daemon
+
+    report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    monkeypatch.setenv(pod_identity.SETTING, str(on))
+    monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
+    monkeypatch.setattr(daemon.time, "time", lambda: NOW / 1000)
+    monkeypatch.setattr(daemon.updater, "installed_version", lambda: "2.17.843")
+    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
+    monkeypatch.setattr(registry, "member_name", lambda: NEW)
+
+    daemon.beat(client, HIVE)
+
+    release = {"version": "2.17.843"} if on else {}
+    assert _shown(client)["members"][NEW] == {"heartbeat_at": NOW, "draining": "no", **release}
 
 
 @pytest.mark.feature("hive-roll-member-drain")
