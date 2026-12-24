@@ -32,11 +32,16 @@ def test_units(source: bytes | None) -> dict[str, str]:
 
 
 def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
-    """Name every test function the branch adds or changes since it left base, as pytest node ids."""
+    """Name every test function the branch adds or changes since it left base, as pytest node ids.
+
+    A CI checkout leaves old contents on the server. The line counts make git fetch them all at once, where reading
+    each file would fetch it alone.
+    """
     fork = subprocess.check_output(["git", "merge-base", base, head], cwd=root).decode().strip()
-    command = ["git", "diff", "--name-only", "--no-renames", "-z", fork, head, "--", "tests"]
+    command = ["git", "diff", "--numstat", "--no-renames", "-z", fork, head, "--", "tests"]
     found: set[str] = set()
-    for name in subprocess.check_output(command, cwd=root).decode().split("\0"):
+    for row in subprocess.check_output(command, cwd=root).decode().split("\0"):
+        name = row.rpartition("\t")[2]
         if not is_test_file(name):
             continue
         before = test_units(blob(root, fork, name))
