@@ -1276,6 +1276,7 @@ def test_a_pushed_file_that_breaks_a_design_rule_since_the_release_is_refused(
         "design rules: 1 errors in 1 pushed files\n"
         "::error::untyped: scripts/alpha.py::load lacks type hints on path, return\n"
         "swallowed exceptions: 0 errors in 1 pushed files\n"
+        "line limits: 0 errors in 1 pushed files\n"
     )
 
 
@@ -1293,6 +1294,23 @@ def test_a_pushed_file_that_swallows_an_exception_is_refused(
 
 
 @pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_swarm_command_file_at_its_line_limit_is_refused(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"scripts/swarm/cli.py": "K = 1\n" * 2849}, "one line below the limit")
+    assert _gate_lint(released, tmp_path / "below") == 0
+    assert "line limits: 0 errors in 1 pushed files\n" in capsys.readouterr().out
+
+    _commit(released, {"scripts/swarm/cli.py": "K = 1\n" * 2850}, "at the limit")
+    assert _gate_lint(released, tmp_path / "at") == 1
+    assert (
+        "line limits: 1 errors in 1 pushed files\n"
+        "::error::scripts/swarm/cli.py has 2850 lines and must stay below 2850; "
+        "move the addition into the module it calls\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-gate-lint")
 def test_errors_in_files_the_push_leaves_alone_do_not_hold_it(
     released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1304,6 +1322,7 @@ def test_errors_in_files_the_push_leaves_alone_do_not_hold_it(
 
     assert capsys.readouterr().out == (
         "design rules: 0 errors in 1 pushed files\nswallowed exceptions: 0 errors in 1 pushed files\n"
+        "line limits: 0 errors in 1 pushed files\n"
     )
 
 
