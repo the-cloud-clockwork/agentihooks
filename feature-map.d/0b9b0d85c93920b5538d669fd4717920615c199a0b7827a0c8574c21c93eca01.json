@@ -1,7 +1,7 @@
 {
   "id": "instruction-ttl-notes",
   "origin": "inventory",
-  "behaviour": "A new note, insight or data seat note carries ends_at seven days after its at; a canon note carries the operator's warrant and no end. SeatMemory.prune with ended retires every live non canon note whose end has come, a note without ends_at by its at plus seven days, with retired.by ttl through the same write path as the cap, and unindexes it; canon notes stay live. A promotion or demotion restamps the end: to a level below canon the note ends seven days after the change, to canon it carries none.",
+  "behaviour": "A new note, insight or data seat note carries ends_at seven days after its at; a canon note carries the operator's warrant and no ends_at of its own, its end follows standing-instructions-end. SeatMemory.prune with ended retires every live non canon note whose end has come, a note without ends_at by its at plus seven days, with retired.by ttl through the same write path as the cap, and unindexes it; a canon note before its own end stays live. A promotion or demotion restamps the end: to a level below canon the note ends seven days after the change, to canon it carries the day of the change, from which its end counts.",
   "seam": "scripts.inbox.seats.SeatMemory learn and prune(ended=True) through _write_learned",
   "tests": [
     "tests/swarm/test_learned_ttl.py::test_a_new_note_ends_seven_days_out_and_canon_carries_no_end",

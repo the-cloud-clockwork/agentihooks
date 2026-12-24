@@ -1,7 +1,7 @@
 {
   "id": "instruction-ttl-conditions",
   "origin": "inventory",
-  "behaviour": "A condition created in the runtime store records ends_at seven days out in the store's .ttl.json; the condition scan skips a runtime condition whose end has come (a file without a record ends seven days after it was last written) and the cached index lapses at the earliest runtime end. Package, bundle and profile conditions are code in git and never end. expire_runtime deletes ended runtime condition files.",
+  "behaviour": "A condition created in the runtime store records ends_at seven days out in the store's .ttl.json; the condition scan skips a runtime condition whose end has come (a file without a record ends seven days after it was last written) and the cached index lapses at the earliest end of a live condition. Package, bundle and profile conditions end by standing-instructions-end, never by the runtime store's records. expire_runtime deletes ended runtime condition files.",
   "seam": "hooks.context.conditions create_condition, runtime_ends, scan_layers, load_index and expire_runtime",
   "tests": [
     "tests/test_conditions_ttl.py::test_a_runtime_condition_records_an_end_seven_days_out",
