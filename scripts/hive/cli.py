@@ -285,12 +285,15 @@ def _revoke_member(redis: "Redis", member_id: str) -> None:
 
 
 def _ending(redis: "Redis", given: str) -> str:
-    """The member id a hive revoke means: an id, or the name of one member, or of one NATS has yet to end."""
+    """The member id a hive revoke means: an id, or the name of one member, or the one it was made under before it got
+    its code, or of one NATS has yet to end."""
     from scripts.hive import bus_revocations
 
     if auth.recorded_name(redis, given) is not None:
         return given
-    named = [member_id for member_id, found in auth.members(redis).items() if found["name"] == given]
+    found = auth.members(redis).items()
+    named = [member_id for member_id, member in found if member["name"] == given]
+    named = named or [member_id for member_id, member in found if member.get("made_as") == given]
     if len(named) > 1:
         raise auth.HiveError(f"{given} names the members {', '.join(sorted(named))}; pass the id of one")
     return next(iter([*named, *bus_revocations.unsent(redis, given)]), given)
@@ -902,8 +905,10 @@ def _run(args: argparse.Namespace) -> int:
     try:
         if args.command == "add":
             from scripts.hive import machine
+            from scripts.swarm.commands import hive_id
 
             redis = redis_client()
+            machine.check_ui(redis, hive_id())
             label = machine.name(redis, machine.host(args.target), subprocess.run)
             grant = _add(args, redis, label)
             print(f"added {args.target} to herdr as {label}; its hive member is {grant['id']}")

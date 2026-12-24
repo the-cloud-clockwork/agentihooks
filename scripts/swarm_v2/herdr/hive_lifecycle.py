@@ -130,6 +130,7 @@ def restore(
         entry = saved[label]
         if live[label].get("draining") == "yes" or _host(entry.target) in held or waiting(entry, now_ms):
             continue
+        held.add(_host(entry.target))
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
         try:
             trust(known_hosts, entry.host_keys)

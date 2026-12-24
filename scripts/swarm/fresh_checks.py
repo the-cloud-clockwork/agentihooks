@@ -2627,9 +2627,9 @@ def hive_code_names() -> bool:
     from scripts.hive import code_names
     from scripts.swarm import store as stores
 
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], timeout: int, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if shutil.which(argv[0]) is None:
             return subprocess.CompletedProcess(argv, 0, "[]", "")
-        return subprocess.run(argv, **kwargs)
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
 
     return not code_names.outside(stores.redis_client(), run)

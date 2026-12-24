@@ -204,7 +204,7 @@ def recorded_name(client: Any, member_id: str) -> str | None:
     return found["name"] if found else None
 
 
-def members(client) -> dict[str, dict]:
+def members(client: Any) -> dict[str, dict[str, Any]]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 

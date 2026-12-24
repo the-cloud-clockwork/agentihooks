@@ -85,7 +85,8 @@ def _herdr(labels: dict[str, str], held: set[str] | None, run: Run, dry_run: boo
 
 
 def outside(redis: "Redis", run: Run) -> list[str]:
-    """Every live hive, page row and saved herdr hive whose name is outside the rule."""
+    """Every live hive, page row and saved herdr hive whose name is outside the rule, and every code herdr holds that
+    is no hive's; a joined host reads no member records, so it leaves that last one out."""
     from scripts.swarm.store import RedisStore
     from scripts.swarm_ledger.api import monitor
 
@@ -94,7 +95,13 @@ def outside(redis: "Redis", run: Run) -> list[str]:
     found = [f"hive {hive['id']} is named {hive['name']}" for hive in live if not names.valid(str(hive["name"]))]
     rows = [name for hive_id, name, _ in monitor.seats(RedisStore(redis), hives, live) if hive_id in _ids(live)]
     found += [f"the page shows {name}" for name in rows if not names.valid(name)]
-    return found + [f"herdr holds {label}" for label in machine.saved_machines(run) if names.COUNTED.fullmatch(label)]
+    labels = list(machine.saved_machines(run))
+    found += [f"herdr holds {label}" for label in labels if names.COUNTED.fullmatch(label)]
+    if scope.member():
+        return found
+    carried = {str(record["name"]) for record in (*hives, *auth.members(redis).values())}
+    codes = [label for label in labels if names.valid(label) and label not in carried]
+    return found + [f"herdr holds {label}, a code no hive carries" for label in codes]
 
 
 def _ids(hives: list[dict[str, Any]]) -> set[str]:

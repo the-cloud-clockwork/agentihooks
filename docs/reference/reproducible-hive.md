@@ -106,15 +106,16 @@ agentihooks hive code-names
 Run it on the workstation. Each hive still named `swarm-hive-NNN` or `swarm-master` gets a code once, in its registry
 record, its member record, the machine map and its saved herdr entry, which `herdr machine rename` changes in place. The
 hive keeps its id, its login, its release, namespace, home folder and OpenBao record; those carry the old name, which
-the record keeps as `made_as`. So `hive remove`, `hive invite` and the rollout halt alarm still find the hive, by its
-code or by its old name. A rerun finishes a run that stopped half way with the same codes, and prints
-`every hive already has its code` when nothing is left.
+the record keeps as `made_as`. So `hive remove`, `hive invite`, `hive revoke`, `hive end-logins` and the rollout halt
+alarm still find the hive, by its code or by its old name. A rerun finishes a run that stopped half way with the same
+codes, and prints `every hive already has its code` when nothing is left.
 
 On a joined machine that has herdr entries of its own, run the same command there after the workstation: it changes only
 that machine's herdr entries, to the codes the registry already holds.
 
 The fresh session check `hive-code-names` and `python -m scripts.hive.code_names` fail while any live hive, any row of
-the page or any saved herdr entry carries an old name.
+the page or any saved herdr entry carries an old name, or a saved herdr entry carries a code no hive has. Such an entry
+had a counted name no record knew: `herdr machine rename --label <code> <id>` gives it the name its hive has on the page.
 
 ### One machine, one hive
 

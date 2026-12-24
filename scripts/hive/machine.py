@@ -78,9 +78,10 @@ def held_names(redis: "Redis", run: Callable[..., subprocess.CompletedProcess[st
 
 
 def made_as(redis: "Redis", hive_id: str, name: str) -> str:
-    """The name a hive's release, namespace, folder and OpenBao record carry: the stored one, else its name."""
+    """The name a hive's release, namespace, folder and OpenBao record carry: the one its worker last started under,
+    else the one its member was renamed from, else its name."""
     member, record = auth.member(redis, hive_id) or {}, registry.show(redis, hive_id) or {}
-    return str(member.get("made_as") or record.get("made_as") or name)
+    return str(record.get("made_as") or member.get("made_as") or name)
 
 
 def host(target: str) -> str:
@@ -110,7 +111,7 @@ def add(
     delivery: Delivery,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> dict:
-    _ui(redis, local_id)
+    check_ui(redis, local_id)
     listed = _listed(run)
     _one_per_machine(listed, target, label)
     member = named_member(redis, label)
@@ -154,12 +155,12 @@ def named_member(redis: "Redis", label: str) -> str | None:
 def save(
     redis: "Redis", local_id: str, target: str, label: str, run: Callable[..., subprocess.CompletedProcess]
 ) -> None:
-    _ui(redis, local_id)
+    check_ui(redis, local_id)
     _keep(_listed(run), target, label, run)
     removal(redis, label, None)
 
 
-def _ui(redis: "Redis", local_id: str) -> None:
+def check_ui(redis: "Redis", local_id: str) -> None:
     local = registry.show(redis, local_id)
     if local is None or local["ui"] != YES:
         raise auth.HiveError(f"hive {local_id} is headless; only a UI hive adds machines")
