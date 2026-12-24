@@ -20,7 +20,7 @@ GRANT = Grant("collector", "corpus-a", frozenset({"project-a", "project-b"}))
 PROJECT_B = Grant("collector-b", "corpus-a", frozenset({"project-b"}))
 
 
-def event(sequence, start=None, end=None, project="project-a", text=None):
+def event(sequence, start=None, end=None, project: str | None = "project-a", text=None):
     start = sequence * 10 if start is None else start
     end = start + 10 if end is None else end
     return {

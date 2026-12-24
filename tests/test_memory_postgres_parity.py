@@ -3,10 +3,12 @@
 import hashlib
 import json
 import os
+from typing import Any
 
 import pytest
 
 from hooks.memory import postgres
+from hooks.memory.api.ingest import ingest
 from hooks.memory.catalog import Catalog
 from tests import sv2_idx02_cases, sv2_idx04_cases, sv2_idx05_cases
 from tests.sv2_idx05_cases import Bank, body, grant
@@ -46,6 +48,14 @@ def on_postgres(monkeypatch):
     admin.close()
 
 
+def append(bank: Bank, name: str) -> dict[str, Any]:
+    narrow = grant(bank.inputs, narrow=True)
+    [project] = narrow.projects
+    added = {"sequence": 1, "byte_start": 0, "byte_end": 1, "project_id": project, "record": {"kind": "meta"}}
+    fields = {"batch_id": f"append-{name}", "session_uid": bank.uid(name), "source_generation": "appended"}
+    return ingest(bank.corpus.catalog, narrow, body(bank.inputs, **fields, events=[added]))
+
+
 def tools_script(bank):
     inputs = bank.inputs
     first = bank.ask("session_list", body(inputs, limit=2))
@@ -61,6 +71,7 @@ def tools_script(bank):
         bank.ask("session_get", body(inputs, session_uid=cited["session_uid"])),
         bank.ask("session_list", body(inputs), granted=grant(inputs, narrow=True)),
         bank.ask("session_list", {**body(inputs), "access_domain": inputs["foreign_corpus"]}),
+        *(append(bank, name) for name in ("lock", "kernel")),
     ]
     bank.revoke("readme")
     bank.restart()
@@ -76,6 +87,8 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     assert isinstance(bank.corpus.catalog.db, postgres.Connection)
     assert tools_script(bank) == on_sqlite
     assert on_sqlite[0][1]["total"] == 3 and on_sqlite[2] >= 1
+    foreign, own = on_sqlite[0][7:9]
+    assert foreign["error"]["class"] == "evidence_unavailable" and own["state"] == "committed"
 
 
 def normalized(rows):

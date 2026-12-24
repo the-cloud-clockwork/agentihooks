@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from hooks.memory import postgres
 
@@ -312,7 +313,7 @@ class Catalog:
         )
         return {**result, "state": "committed", "durable_through": self._advance(batch)}
 
-    def commit(self, batch: BatchCommit) -> dict:
+    def commit(self, batch: BatchCommit) -> dict[str, Any]:
         with self._transaction():
             granted = json.dumps(sorted(batch.projects))
             if self.db.execute(FOREIGN, (batch.access_domain, batch.session_uid, granted)).fetchone():
