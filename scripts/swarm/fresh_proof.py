@@ -440,6 +440,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
     "quick-master-grace": fresh_checks.quick_master_grace,
+    "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,

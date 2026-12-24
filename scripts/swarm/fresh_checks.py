@@ -1284,6 +1284,25 @@ def quick_master_grace() -> bool:
     return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
 
 
+def quick_room_after_read() -> bool:
+    """Whether an idle quick swarm seat that read an older room line is told of the next line, and told once."""
+    from tempfile import TemporaryDirectory
+
+    from scripts.quick import paths, registry, room, tick
+
+    seat = registry.Seat(1, "master", "probe", "claude", "probe")
+    ready: dict[str, Any] = {"bare.return_value": False, "status.return_value": "idle", "typed.return_value": ""}
+    herdr = Mock(**ready)
+    with TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        paths.create(folder, [seat.seat])
+        room.post(folder, "probe", seat.seat, "half the time", 1)
+        first = tick.tell(folder, seat, herdr)
+        room.unread(folder, seat.seat)
+        room.post(folder, "probe", seat.seat, "the limit has passed", 2)
+        return [first, tick.tell(folder, seat, herdr), tick.tell(folder, seat, herdr)] == ["room", "room", "idle"]
+
+
 def master_seat_words() -> bool:
     """Whether the last live run of the master's seat words passed for both kinds of swarm on the code loaded here."""
     from scripts.swarm import seat_words_smoke

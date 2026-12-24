@@ -576,6 +576,21 @@ def test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_re
         assert not check()
 
 
+@pytest.mark.feature("quick-room-notice-after-read")
+def test_the_quick_room_check_fails_once_the_stamp_counts_lines_or_a_line_is_told_twice() -> None:
+    from scripts.quick import room, tick
+
+    def counted(folder: Path, seat: str) -> list[int]:
+        return list(range(1, room.waiting(folder, seat) + 1))
+
+    check = fresh_proof.CHECKS["quick-room-after-read"]
+    assert check()
+    with patch.object(room, "places", counted):
+        assert not check()
+    with patch.object(tick, "_number", return_value=0.0):
+        assert not check()
+
+
 @pytest.mark.feature("inbox-outbox-nats-stall")
 def test_the_kept_message_check_fails_once_a_timeout_is_not_kept_or_a_landed_send_is_refused() -> None:
     from nats.errors import TimeoutError as Unanswered
