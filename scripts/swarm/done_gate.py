@@ -154,9 +154,11 @@ def refuse(
     landed: Callable[[str], str | None],
 ) -> str:
     """Why `swarm done` must refuse: `off_dev` for a direct landing's commit, then `refusal` for its pull request."""
-    if commit and (refused := off_dev(task, commit, landed)):
-        return refused
-    return refusal(proven, url, pull_reader) if url or not commit else ""
+    if commit:
+        refused = off_dev(task, commit, landed)
+        if refused or not url:
+            return refused
+    return refusal(proven, url, pull_reader)
 
 
 def gated(task):

@@ -909,8 +909,8 @@ def ops_commit_close() -> bool:
 
     def refused(recorded: str, given: str, message: str) -> str:
         task = {"id": "probe", "kind": "ops", "pr_url": recorded, "proof": proof}
-        url, landed = done_gate.landing(task, task, None, given)
-        return done_gate.refuse(task, task, url, landed, lambda _: SimpleNamespace(state="OPEN"), lambda _: message)
+        url, judged = done_gate.landing(task, task, None, given)
+        return done_gate.refuse(task, task, url, judged, lambda _: SimpleNamespace(state="OPEN"), lambda _: message)
 
     closes = not refused(commit, "", "task probe") and not refused("", commit, "task probe")
     return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")

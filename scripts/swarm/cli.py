@@ -2289,7 +2289,8 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
         raise SwarmError(_unproven(ledger_kinds.kind(row), missing))
     url, commit = done_gate.landing(row, proven, args.pr, args.commit)
     if commit:
-        proof = {**(row.get("proof") or {}), "evidence": commit, **proof}
+        kept = proven["proof"] if ledger_kinds.kind(row) == "ops" else proof
+        proof = {**kept, "evidence": proof.get("evidence", commit)}
     pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
     if pull is not None and pull.state == "OPEN" and pull.queued:
         at = now_ms()

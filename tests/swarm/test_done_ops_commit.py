@@ -113,10 +113,11 @@ def test_a_commit_never_closes_an_operations_task_past_its_open_pull_request(
 @pytest.mark.feature("ops-landing-closes-its-task")
 def test_a_code_task_closes_on_its_commit_whatever_pull_request_it_records(ops: Any) -> None:
     rows = ops[1]
-    rows.rows["t1"].update(kind="code", pr_url=PULL)
+    rows.rows["t1"].update(kind="code", pr_url=PULL, proof={"command": "probe"})
     rows.pulls[PULL] = PullRequest("OPEN", None, 1, False)
     assert run("sw", "done", "--commit", COMMIT) == 0
     assert rows.rows["t1"]["state"] == "done"
+    assert rows.rows["t1"]["proof"] == {"evidence": COMMIT}
 
 
 @pytest.mark.feature("ops-landing-closes-its-task")
