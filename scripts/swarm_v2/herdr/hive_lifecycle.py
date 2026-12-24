@@ -111,15 +111,14 @@ def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) ->
     return found
 
 
-def retirements(redis: "Redis", own: set[str], labels: set[str]) -> dict[str, str]:
-    """The removal reason of each label: its own, else that of the hive it is a terminal of."""
+def retirements(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, str]:
+    """The removal reason of each label: its own, else that of the hive it is a terminal of. The member records, which
+    a joined host may not read, are read only when a pod of a removed hive is named."""
     removed = machine.removed(redis)
-    pods = {
-        label: removed[hive]
-        for label in labels - removed.keys()
-        if (hive := machine.terminal_hive(label, own)) in removed
-    }
-    return {**removed, **pods}
+    pods = {label for label in labels - removed.keys() if machine.pod_hive(label) in removed}
+    own = machine.carried([*records, *auth.members(redis).values()]) if pods else set[str]()
+    retired = {label: removed[hive] for label in pods if (hive := machine.terminal_hive(label, own)) in removed}
+    return {**removed, **retired}
 
 
 def replaced(label: str, targets: dict[str, str]) -> bool:
@@ -169,7 +168,7 @@ def reconcile(
     listed = machine.saved_machines(run)
     targets = {label: entry["target"] for label, entry in listed.items()}
     records, labels = registry.hives(redis), targets.keys() | saved.keys()
-    retired = retirements(redis, machine.carried([*records, *auth.members(redis).values()]), labels)
+    retired = retirements(redis, records, labels)
     hives = by_label(redis, records, labels)
     live = {label: hive for label, hive in hives.items() if registry.live(hive, now_ms)}
     record(saved, targets, set(hives), retired, known_hosts)

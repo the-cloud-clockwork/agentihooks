@@ -785,6 +785,19 @@ def test_a_hive_named_like_a_pod_outlives_the_removal_of_the_hive_it_resembles(t
     assert labels(client) == ["devbox", "swarm-hive-003-1"]
 
 
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_sync_whose_machines_all_carry_a_hive_name_reads_no_member_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    del client.machines[1]
+    monkeypatch.setattr(auth, "members", lambda redis: pytest.fail("a joined host may not read member records"))
+
+    service.run_pass()
+
+    assert labels(client) == [LABEL]
+
+
 @pytest.mark.feature("herdr-hive-pod-terminals")
 def test_the_single_terminal_a_hive_had_does_not_come_back_beside_its_pod_terminals(tmp_path: Path) -> None:
     service, client, _ = setup(tmp_path, NOW)
