@@ -2600,6 +2600,10 @@ function ownership, dependency mappings and 5611 discovered fixture inputs.
 This measures part three of a ten-part recorded workload, not whole pull request
 latency or queue wait.
 
+That replay used a test list recorded on 3 December. The proof now builds its list
+when it starts, from the tests that reach `scripts/ci_gate_queue.py`, so its times
+are not comparable with the ones below. Each job's `inputs.json` holds its list.
+
 ### Historical pull request baseline
 
 All runs below use attempt one and ten successful matrix parts on the batch

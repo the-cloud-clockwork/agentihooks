@@ -1,0 +1,10 @@
+{
+  "id": "mutation-stats-proof-current-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-speed-recording",
+  "behaviour": "The mutation statistics proof builds its test list from the tests in the tree when it starts, so a renamed or removed test never stops it.",
+  "seam": "tests.mutation_stats_probe.current_selection",
+  "tests": [
+    "tests/test_ci_proofs.py::test_the_statistics_proof_lists_the_tests_that_reach_its_source_now"
+  ]
+}

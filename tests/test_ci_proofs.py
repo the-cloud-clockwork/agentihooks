@@ -872,3 +872,17 @@ def test_the_before_leg_selects_merge_base_setup_files_that_differ(tmp_path: Pat
     assert result.returncode == 0, result.stdout + result.stderr
     assert [(workspace / path).read_text() for path in _STATS_SETUP] == ["before"] * len(_STATS_SETUP)
     assert (tmp_path / "github.env").read_text() == f"MUTATION_STATS_SETUP_REF={base}\n"
+
+
+@pytest.mark.feature("mutation-stats-proof-current-tests")
+def test_the_statistics_proof_lists_the_tests_that_reach_its_source_now(tmp_path: Path) -> None:
+    from tests.mutation_stats_probe import SOURCE, current_selection
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_other.py").write_text("import json\n")
+    first = tests / "test_first.py"
+    first.write_text("from scripts import ci_gate_queue\n")
+    assert current_selection(tmp_path) == {SOURCE: ["tests/test_first.py"]}
+    first.rename(tests / "test_renamed.py")
+    assert current_selection(tmp_path) == {SOURCE: ["tests/test_renamed.py"]}

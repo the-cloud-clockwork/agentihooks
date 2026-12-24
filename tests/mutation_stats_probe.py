@@ -14,6 +14,8 @@ from time import monotonic
 from typing import Any
 from unittest.mock import patch
 
+SOURCE = "scripts/ci_gate_queue.py"
+
 
 def timed(function: Callable[..., Any], label: str, folder: Path) -> Callable[..., Any]:
     @functools.wraps(function)
@@ -82,18 +84,23 @@ def worker(arguments: list[str]) -> None:
     )
 
 
-def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
+def current_selection(root: Path) -> dict[str, list[str]]:
+    from scripts.ci_mutation.scope import select_tests
+
+    return {SOURCE: select_tests(root, Path(SOURCE))}
+
+
+def test_profile_mutation_statistics(tmp_path: Path) -> None:
     from scripts.ci_mutation import runner
     from scripts.ci_mutation.stats import SharedStats
 
     root = Path(__file__).resolve().parents[1]
     folder = Path(os.environ["PROOF_REPORT_DIR"]) / "mutation-stats-profile"
     folder.mkdir(parents=True)
-    selection = json.loads((root / "tests/fixtures/mutation-stats-selection.json").read_text())
-    source = "scripts/ci_gate_queue.py"
+    selection = current_selection(root)
     function = next(
         node
-        for node in ast.parse((root / source).read_text()).body
+        for node in ast.parse((root / SOURCE).read_text()).body
         if isinstance(node, ast.FunctionDef) and node.name == "normalize"
     )
     (root / ".mutation-selection.json").write_text(json.dumps(selection))
@@ -120,7 +127,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         "variant": os.environ.get("MUTATION_STATS_VARIANT", "profile"),
         "setup_revision": os.environ.get("MUTATION_STATS_SETUP_REF"),
         "lock_sha256": hashlib.sha256((root / ".github/test-requirements.lock").read_bytes()).hexdigest(),
-        "workload_sha256": hashlib.sha256((root / source).read_bytes()).hexdigest(),
+        "workload_sha256": hashlib.sha256((root / SOURCE).read_bytes()).hexdigest(),
         "setup_sha256": {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
@@ -153,7 +160,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
     ):
         report = runner.run_gate(
             root,
-            {source: {function.body[0].lineno}},
+            {SOURCE: {function.body[0].lineno}},
             tmp_path / "gate",
             1080,
             stats=SharedStats(folder, str(metadata["head"]), (3, 10)),
