@@ -413,6 +413,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     budget = _Recorder(typed)
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())
     monkeypatch.setattr(hm, "_operator_words", Mock(return_value=typed))
+    monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=typed))
 
     hm._prompt_steps(budget, payload, "s")
 
@@ -424,7 +425,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         ("amygdala", hm._prompt_amygdala, ("s",)),
         ("confirm_inbox", hm._confirm_inbox, ("s",)),
-        ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p")),
+        ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p", None, "s", typed)),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),
         ("trace_flush", hm._request_trace_flush, (payload, "prompt")),
         ("quota_refresh", hm._inject_quota_refresh, ("s",)),

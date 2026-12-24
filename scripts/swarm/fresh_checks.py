@@ -830,12 +830,15 @@ def exits_batched_reads() -> bool:
     from scripts.hive import scope
     from scripts.inbox import exits
     from scripts.inbox.store import InboxStore
-    from scripts.swarm import name_state
+    from scripts.swarm import name_state, naming
     from scripts.swarm.store import RedisStore
 
     def requests(count: int) -> int:
         counted, names, bare = _counting_store(count)
-        agents = [replace(agent, name=f"probe-eng-{n}", seat=f"eng-{n}@probe") for n, agent in enumerate(bare)]
+        agents = [
+            replace(agent, name=naming.build("engineer", "abc123", n + 1), seat=f"eng-{n}@probe")
+            for n, agent in enumerate(bare)
+        ]
         holders = {agent.seat: agent.name for agent in agents}
         client: Any = counted.redis
         pipes: list[Any] = []

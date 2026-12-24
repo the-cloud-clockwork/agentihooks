@@ -38,6 +38,6 @@ def test_an_unmanaged_terminate_still_runs_terminate_agent(monkeypatch):
         {},
     )
     assert ran == [
-        ["terminate-agent", "sw-eng-2", "--type", "any", "--dry-run"],
-        ["terminate-agent", "sw-eng-2", "--type", "any"],
+        ["terminate-agent", "sw-eng-2", "--type", "any", "--now", "--dry-run"],
+        ["terminate-agent", "sw-eng-2", "--type", "any", "--now"],
     ]

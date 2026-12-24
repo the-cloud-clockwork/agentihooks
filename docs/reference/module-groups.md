@@ -250,7 +250,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Operator limits, grace and mail
 
-- `scripts/swarm`: `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `typed_time`
+- `scripts/swarm`: `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `seat_words_smoke`, `typed_time`
 - `scripts/tick/steps`: `instruction_expiry`
 
 ### Phases, planning and plan trace
