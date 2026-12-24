@@ -323,7 +323,7 @@ def _spans(row: str) -> list[str]:
 def _raised(module: ModuleType, step: str) -> set[str]:
     """Every message module's CannotRun raises can give for step, its values written the way the page writes them,
     leaving out the copies a mutation run adds."""
-    words = {
+    placeholders = {
         "MARKER": module.MARKER,
         "step": step,
         "tree": "<tree>",
@@ -343,7 +343,7 @@ def _raised(module: ModuleType, step: str) -> set[str]:
                 parts = message.values if isinstance(message, ast.JoinedStr) else [message]
                 messages.add(
                     "".join(
-                        words[ast.unparse(part.value)]
+                        placeholders[ast.unparse(part.value)]
                         if isinstance(part, ast.FormattedValue)
                         else ast.literal_eval(part)
                         for part in parts
@@ -353,9 +353,12 @@ def _raised(module: ModuleType, step: str) -> set[str]:
 
 
 @pytest.mark.feature("lab-venv-doc-drift")
-def test_the_reference_page_gives_the_commands_and_offline_variables_of_a_build(tmp_path: Path, uv: Uv) -> None:
-    tree, root = _tree(tmp_path), tmp_path / "venvs"
-    venvs.venv_for(DIGEST, tree, root, _cached_build(tmp_path), _baked(tmp_path, None))
+@pytest.mark.parametrize("offline", [True, False])
+def test_the_reference_page_gives_the_commands_and_offline_variables_of_a_build(
+    tmp_path: Path, uv: Uv, offline: bool
+) -> None:
+    tree, root, cached = _tree(tmp_path), tmp_path / "venvs", _cached_build(tmp_path)
+    venvs.venv_for(DIGEST, tree, root, cached if offline else _build(), _baked(tmp_path, None))
     names = {
         str(root / DIGEST): "root/<digest>",
         str(tree): "<tree>",
@@ -370,10 +373,10 @@ def test_the_reference_page_gives_the_commands_and_offline_variables_of_a_build(
 
     calls = uv.seen()
     assert _spans("Commands") == ["uv", *(written(" ".join(call["argv"])) for call in calls)]
-    documented = {span for span in _spans("Environment") if span.startswith("UV_")}
+    documented = {span for span in _spans("Environment") if span.startswith("UV_")} if offline else set()
     for call in calls:
-        offline = {f"{name}={value}" for name, value in call["env"].items() if name.startswith("UV_")}
-        assert {written(variable) for variable in offline} == documented
+        given = {f"{name}={value}" for name, value in call["env"].items() if name.startswith("UV_")}
+        assert {written(variable) for variable in given} == documented
 
 
 @pytest.mark.feature("lab-venv-doc-drift")
