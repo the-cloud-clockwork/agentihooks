@@ -1601,8 +1601,17 @@ def test_when_trust_cannot_be_set_the_caller_is_told(monkeypatch, tmp_path, caps
         (None, "herdr"),
         ("ah/claude-ai/quick_master/claude", None),
         ("ah/master-login-2/claude", None),
+        ("ah/master-token/master_1/claude", None),
+        ("ah/profiles/.homes/native-default-claude/a-1/claude", None),
     ],
-    ids=["caller-profile-home", "pane-foreign-home", "caller-slot-folder", "caller-master-login-folder"],
+    ids=[
+        "caller-profile-home",
+        "pane-foreign-home",
+        "caller-slot-folder",
+        "caller-master-login-folder",
+        "caller-master-token-folder",
+        "caller-native-default-folder",
+    ],
 )
 def test_the_launched_claude_reads_the_config_holding_the_recorded_trust(monkeypatch, tmp_path, caller_home, pane_home):
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "ah")

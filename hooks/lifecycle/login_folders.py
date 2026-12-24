@@ -48,7 +48,7 @@ def _live(directory: Path, proc: Path) -> bool:
 
 
 def _remove(directory: Path, shared: Path, proc: Path) -> bool:
-    with login._locked(directory.parent) as folder:
+    with login._locked(directory.parent) as folder:  # pyright: ignore[reportPrivateUsage]
         if _live(directory, proc):
             return False
         _share(directory, shared)

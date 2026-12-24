@@ -425,7 +425,16 @@ def test_native_exec_preserves_routed_environment_and_literal_wrapper_prefix(tmp
 
 
 @pytest.mark.feature("claude-ai-slot-links-home")
-@pytest.mark.parametrize("folder", ["claude-ai/quick_master/claude", "master-login/claude", "master-login-3/claude"])
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "claude-ai/quick_master/claude",
+        "master-login/claude",
+        "master-login-3/claude",
+        "master-token/master_1/claude",
+        "profiles/.homes/native-default-claude/a-1/claude",
+    ],
+)
 def test_a_seat_started_by_a_slot_master_never_inherits_its_login_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
 ) -> None:
