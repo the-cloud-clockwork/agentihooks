@@ -95,12 +95,11 @@ def reports_shell_cwd(target: str | None = None) -> bool:
     return (target or current_target()) in _SHELL_CWD_TARGETS
 
 
-# How each host says the operator accepted a plan. Claude and Copilot run their
-# plan-exit tool only once the operator approves; Codex 0.160 has no such tool.
 _PLAN_ACCEPT_TOOLS = {"claude": frozenset({"ExitPlanMode"}), "copilot": frozenset({"exit_plan_mode"})}
 
 
 def plan_accept_tools(target: str | None = None) -> frozenset[str]:
+    """Name the tools a host runs only once the operator accepted a plan; Codex has none."""
     return _PLAN_ACCEPT_TOOLS.get(target or current_target(), frozenset())
 
 

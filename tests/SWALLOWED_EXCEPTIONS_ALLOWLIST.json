@@ -39,7 +39,7 @@
   "S110": 2
  },
  "hooks/context/ci_manifesto.py": {
-  "BLE001": 2
+  "BLE001": 1
  },
  "hooks/context/claim_fence.py": {
   "BLE001": 1,
@@ -93,8 +93,7 @@
   "S110": 1
  },
  "hooks/context/project_bridge.py": {
-  "S110": 2,
-  "S112": 1
+  "S110": 1
  },
  "hooks/context/project_sessions.py": {
   "S112": 3
@@ -127,7 +126,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 109,
+  "BLE001": 106,
   "S110": 18,
   "S112": 1
  },
@@ -273,7 +272,7 @@
   "BLE001": 1
  },
  "hooks/statusline.py": {
-  "BLE001": 8,
+  "BLE001": 7,
   "S110": 5
  },
  "hooks/targets/normalizer.py": {
