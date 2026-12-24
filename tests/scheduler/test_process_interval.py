@@ -32,18 +32,15 @@ def test_an_interval_starts_and_joins_its_owned_worker(monkeypatch):
     worker.join.assert_called_once_with(timeout=15)
 
 
-def test_signal_stop_sets_the_event_without_joining_or_raising(monkeypatch):
+def test_signal_stop_sets_the_event_without_joining_or_raising():
     from scripts.scheduler import process_interval
 
-    worker = Mock()
-    worker.is_alive.return_value = True
-    factory = Mock(return_value=worker)
-    monkeypatch.setattr(process_interval.threading, "Thread", factory)
     interval = process_interval.Interval(Mock(), every=15)
-    interval.start()
+    interval._worker = Mock()
+    interval._worker.is_alive.return_value = True
     assert interval.signal_stop() is None
     assert interval._stop.is_set()
-    worker.join.assert_not_called()
+    interval._worker.join.assert_not_called()
 
 
 def test_callback_errors_reach_the_health_check_and_close(monkeypatch):
