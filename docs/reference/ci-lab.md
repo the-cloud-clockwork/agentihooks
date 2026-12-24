@@ -3266,7 +3266,12 @@ not parse, as mutation expansion compares that file with its base. It records
 the action `cannot expand <head>: <error>` and drops the head: the head has already left
 `agentihooks-ci:waiting` and is not put back, so it gets no grade. `Scheduler._refuse` then posts
 one completed `lab-shadow/required` check run with conclusion `failure` on the head, whose summary
-reads `cannot expand <head> against <base>: <error>`, so the head still shows a lab status. A head
+reads `cannot expand <head> against <base>: <error>`, so the head still shows a lab status. For a
+failed git command, `<error>` is the command and its exit status followed by git's error output,
+such as `fatal: Authentication failed` or `fatal: unable to access ...: Could not resolve host`,
+collapsed to one line and cut to 600 characters; `git_auth.failure` masks any credential in a URL,
+in the command or its output, as `***@` before that cut. The refusal of a plant head whose dev
+merge base git cannot resolve carries the same text. A head
 with no plan has no authoritative gates, so the check posts under the shadow name. A post of that
 check that the App token, GitHub or the network refuses is recorded as
 `cannot post the failed required check on <head>: <error>` and not retried, since the dropped head

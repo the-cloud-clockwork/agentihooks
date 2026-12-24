@@ -1,9 +1,23 @@
 import base64
 import os
+import re
+import subprocess
 
 from scripts.ci_lab.checks import Token
 
 GITHUB = "https://github.com/"
+ERROR_CHARS = 600
+CREDENTIAL = re.compile(r"(?<=://)[^/@\s]+@")
+
+
+def failure(error: BaseException) -> str:
+    """Return an expansion failure as text: a failed git command adds its error output collapsed to one line and cut
+    to `ERROR_CHARS`, and any credential in a URL is masked, before that cut too."""
+    text = str(error)
+    if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+        output = error.stderr.decode(errors="replace") if isinstance(error.stderr, bytes) else error.stderr
+        text = f"{text}: {CREDENTIAL.sub('***@', ' '.join(output.split()))[:ERROR_CHARS]}"
+    return CREDENTIAL.sub("***@", text)
 
 
 def environ(auth: Token) -> dict[str, str]:

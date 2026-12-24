@@ -1181,7 +1181,7 @@ class Scheduler:
         try:
             return replace(request, base=self.ports.expander.merge_base(request.repo, request.head))
         except subprocess.CalledProcessError as error:
-            actions.append(f"cannot resolve the dev merge base of plant head {request.head}: {error}")
+            actions.append(f"cannot resolve the dev merge base of plant head {request.head}: {git_auth.failure(error)}")
             return None
 
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
@@ -1431,7 +1431,7 @@ class Scheduler:
                 ) as error:
                     started += 1
                     self.client.hdel(WAITING, name)
-                    actions.append(f"cannot expand {request.head}: {error}")
+                    actions.append(f"cannot expand {request.head}: {git_auth.failure(error)}")
                     actions.extend(self._refuse(request, ref, error, now_ms))
                 except Exception:
                     self.client.hdel(WAITING, name)
@@ -1445,7 +1445,7 @@ class Scheduler:
         so the head shows a lab status; a head pushed to a grade ref posts nothing, since GitHub does not hold it."""
         if ref.startswith(GRADE_REFS):
             return []
-        reason = f"cannot expand {request.head} against {request.base}: {error}"
+        reason = f"cannot expand {request.head} against {request.base}: {git_auth.failure(error)}"
         return self._fail(request, f"{CLASSES[request.tier]} grade cannot expand", reason, f"unexpanded-{now_ms}")
 
     def _fail(self, request: GradeRequest, title: str, reason: str, external: str) -> list[str]:
