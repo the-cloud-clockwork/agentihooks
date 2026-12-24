@@ -23,6 +23,8 @@ The control catalog, levels, thresholds and `delivery.yaml` declaration the tier
 
 Each tier has a wall time budget. A check outside the minimum moves to promotion.
 
+In this repository mutation runs in the promotion tier and holds no release: survivors are worked off beside it, by the operator's decision of 24 December 2026 in `delivery.yaml` ([Beside the release](mutation-gate.md#beside-the-release)).
+
 The sections below describe the jobs of this repository's workflows as they run today.
 
 How a green promotion run merges `dev` into `main` and creates the release is in [Promotion and releases](promotion.md).

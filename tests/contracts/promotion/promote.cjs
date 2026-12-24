@@ -983,6 +983,14 @@ test('never promotes a launch hotfix whose own grade failed', async () => {
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
 
+test('the status of a launch hotfix names the grade that decided it and the red mutation job', async () => {
+  const f = fixture();
+  hotfixRun(f);
+  f.jobs.push({ id: 75, run_id: 42, name: 'mutation', status: 'completed', conclusion: 'failure' });
+  await promote(f);
+  assert.equal(f.grades.at(-1).description, 'Launch hotfix grade passed. Red beside it: mutation.');
+});
+
 test('waits for every launch hotfix run job to finish before promoting', async () => {
   const f = fixture();
   hotfixRun(f);
