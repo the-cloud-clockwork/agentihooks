@@ -1,0 +1,16 @@
+{
+  "id": "profile-missing-skill-live-render",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-missing-skill-keeps-seats",
+  "behaviour": "A live render of a profile whose front door names a skill nobody ships leaves the skill out, completes the Claude, Codex or Copilot home with its instruction file, warns with the nearest match on every render and keeps the name in the binding record; a strict render, the persona preview and the doctrine check still refuse it.",
+  "seam": "scripts.profiles.render.render beside render_claude, render_codex, render_copilot and persona, scripts.targets.claude_target.refresh_rules and agentihooks doctrine check",
+  "tests": [
+    "tests/profiles/test_missing_skill.py::test_a_live_master_home_that_names_a_deleted_skill_gets_its_instruction_file_and_the_report",
+    "tests/profiles/test_missing_skill.py::test_the_binding_record_keeps_the_missing_skill_and_never_claims_it",
+    "tests/profiles/test_missing_skill.py::test_a_fresh_home_reports_again_until_the_skill_is_back",
+    "tests/profiles/test_missing_skill.py::test_the_strict_render_still_refuses_even_over_a_live_home",
+    "tests/profiles/test_missing_skill.py::test_the_persona_preview_still_refuses",
+    "tests/profiles/test_missing_skill.py::test_the_doctrine_check_fails_a_home_rendered_without_a_named_skill",
+    "tests/profiles/test_missing_skill.py::test_a_rules_refresh_of_a_live_home_leaves_the_missing_skill_out"
+  ]
+}
