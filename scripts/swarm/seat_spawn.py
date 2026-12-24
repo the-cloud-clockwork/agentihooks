@@ -1,6 +1,7 @@
 """Spawn one named seat of a swarm, the master or the dispatcher, behind the session slot and host checks."""
 
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -42,6 +43,15 @@ def room_refused(error: BaseException) -> bool:
         rf"|{re.escape(NO_MASTER_LOGIN)}"
     )
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
+
+
+def may_live(runtime: Any, name: str) -> bool:
+    """Whether a session of this name is alive after its spawn raised; a runtime that cannot say counts as alive."""
+    try:
+        return name in runtime.live_names()
+    except Exception as exc:
+        print(f"could not tell whether {name} is alive: {exc}", file=sys.stderr)
+        return True
 
 
 def place(slug: str, config, store, runtime, lane: str, now_ms: int, prepare: Callable[[AgentRecord], dict]):

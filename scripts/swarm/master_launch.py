@@ -62,6 +62,8 @@ STARTING = (
     "raise the count with set masters=N, or run master up --replace to retire it first"
 )
 
+KEPT = "the start of master {name} failed while its session may be running, so its record stays starting: {error}"
+
 
 @dataclass(frozen=True)
 class Launched:
@@ -207,6 +209,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     record = AgentRecord(name, MASTER, MASTER, started_at=at, state="starting", seat=seat_address(slug, MASTER))
     pending = master_start.read(store, slug)
     store.put_agent(slug, record)
+    spawning = False
     try:
         store.seats.occupy(record.seat, name, at)
         transfer = transfers.attach(store, slug, record)
@@ -218,8 +221,12 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         capacity.feed_spent(runtime, store, at)
         if reader := getattr(runtime, "quota_capacity", None):
             reader(config, store.agents(slug), at / 1000)
+        spawning = True
         placed = runtime.spawn(config, MASTER, name, task)
     except Exception as exc:
+        if spawning and seat_spawn.may_live(runtime, name):
+            store.redis.hdel(store.key(slug, "launch-assignments"), MASTER)
+            raise SwarmError(KEPT.format(name=name, error=exc)) from exc
         transfers.failed(store, slug, record)
         store.drop_agent(slug, name)
         affinity.failed(store, slug, str(exc))

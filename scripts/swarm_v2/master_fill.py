@@ -103,7 +103,8 @@ def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
 
 
 def place(slug, config, store, runtime, seat_name, now_ms, prepare):
-    """The master launched in seat_name; a failed launch drops its record and raises seat_spawn.SeatFailed."""
+    """The master launched in seat_name; a failed launch raises seat_spawn.SeatFailed and drops its record unless its
+    session may be alive, so retire_stuck ends that session with its record."""
     from scripts.swarm import tick
 
     try:
@@ -111,7 +112,8 @@ def place(slug, config, store, runtime, seat_name, now_ms, prepare):
             slug, config, store, runtime, seat_spawn.Seat(MASTER, seat_name), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        store.drop_agent(slug, failed.record.name)
+        if not seat_spawn.may_live(runtime, failed.record.name):
+            store.drop_agent(slug, failed.record.name)
         raise
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)
