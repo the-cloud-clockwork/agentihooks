@@ -84,7 +84,7 @@ def settled(bus: Bus, event: Envelope) -> bool:
 
 
 def request(event: Envelope, reason: str, member: str = "") -> Envelope:
-    """The stop event for one started execution, naming the pod its agent record does, which a resume may have moved
+    """The stop event for one started execution, naming the pod its agent record does, which a resume may have named
     since the execution started."""
     named = {"name": _fields(event)["name"], "hive": _fields(event)["hive"], "reason": reason}
     data = {**named, **pod_owner.field(member)}
@@ -117,9 +117,9 @@ class Stopper:
     """A hive's reader of the stops addressed to it in one swarm, which every pod of the hive shares; ``redis`` holds
     the hive record that lists them."""
 
-    def __init__(self, bus: Bus, swarm: str, hive: str, runtime: NamedRuntime, redis: Any = None) -> None:
+    def __init__(self, bus: Bus, swarm: str, hive: str, runtime: NamedRuntime) -> None:
         self.bus, self.swarm, self.hive, self.runtime = bus.for_swarm(swarm), swarm, hive, runtime
-        self.redis = redis
+        self.redis: Any = None
         self._consumer: Consumer | None = None
 
     def poll(self, timeout_ms: int = 0) -> list[str]:
