@@ -457,3 +457,19 @@ def test_the_intent_own_text_check_fails_once_a_phase_text_is_empty_or_ignored(f
     assert check()
     with patch.object(intent, "_parent", parent):
         assert not check()
+
+
+@pytest.mark.feature("metrics-live-agent-samples")
+@pytest.mark.parametrize("live", [None, 0, 3])
+def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(live: int | None) -> None:
+    from scripts.swarm import metrics_swarm
+
+    real = metrics_swarm.live_rows
+
+    def wrong(slug: str, now_ms: int, agents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [] if live is None else [{**row, "live": live} for row in real(slug, now_ms, agents)]
+
+    check = fresh_proof.CHECKS["live-agents-sampled"]
+    assert check()
+    with patch.object(metrics_swarm, "live_rows", wrong):
+        assert not check()
