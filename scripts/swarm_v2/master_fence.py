@@ -10,8 +10,9 @@ follows its phase owner.
 import functools
 import json
 import os
-from collections.abc import Collection
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Collection
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from scripts.inbox.store import InboxStore
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 from scripts.gates import log
 from scripts.gates.base import Who
 from scripts.swarm.store import MASTER
+from scripts.swarm_ledger.op_context import WriteGate
 from scripts.swarm_v2 import masters
 
 NAME = "master-fence"
@@ -206,7 +208,13 @@ class Seats:
 
 
 class Fence:
-    def __init__(self, slug: str, inner=None, connect=None, home=None) -> None:
+    def __init__(
+        self,
+        slug: str,
+        inner: WriteGate | None = None,
+        connect: Callable[[], Any] | None = None,
+        home: Path | None = None,
+    ) -> None:
         self.slug, self.inner, self.connect, self.home = slug, inner, connect or _connect, home
         self.decided = []
         self._redis = None

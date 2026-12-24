@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 
 from scripts.swarm_ledger import ledger_freezes, ports
-from scripts.swarm_ledger.op_context import OpContext
+from scripts.swarm_ledger.op_context import OpContext, WriteGate
 
 OPS = ("blocker_attempt", "blocker_critic", "blocker_escalate")
 ITEM_RE = re.compile(r"^(phases|questions|followups|tasks)/[^/]+$")
@@ -215,7 +215,7 @@ def asked_item(op: dict) -> str:
 class Gate:
     """At delegate or full autonomy, an agent write that puts an item before the operator waits on the protocol."""
 
-    def __init__(self, slug: str, inner=None) -> None:
+    def __init__(self, slug: str, inner: WriteGate | None = None) -> None:
         self.slug, self.inner = slug, inner
 
     def apply(self, doc: dict, op: dict, ctx: OpContext, apply: Callable[..., bool]) -> bool:

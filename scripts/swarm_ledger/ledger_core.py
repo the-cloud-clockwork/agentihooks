@@ -51,7 +51,7 @@ from scripts.swarm_ledger import (
     ports,
 )
 from scripts.swarm_ledger.ledger_files import LOG_MAX_BYTES, append_capped, atomic_write, rotate_if_full  # noqa: F401
-from scripts.swarm_ledger.op_context import OpContext
+from scripts.swarm_ledger.op_context import OpContext, WriteGate
 from scripts.swarm_ledger.page_assets import (  # noqa: F401
     HOME,
     MODULES,
@@ -605,7 +605,7 @@ def load_state(json_path, seed):
     return read_state(json_path, seed, sys.modules[__name__])
 
 
-def gated(gate: Any, doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+def gated(gate: WriteGate | None, doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     return gate.apply(doc, op, ctx, apply_op) if gate else apply_op(doc, op, ctx)
 
 
