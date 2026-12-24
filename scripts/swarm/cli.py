@@ -119,7 +119,6 @@ from scripts.swarm import (
     review_rounds,
     run_window,
     seat_crons,
-    seat_fence,
     seat_heads,
     snapshot,
     stack,
@@ -2790,23 +2789,12 @@ def typed(argv):
     return main(argv)
 
 
-def _refuse_replaced(store: RedisStore, who: Who, handler: Callable[..., Any]) -> None:
-    """Refuse every swarm command but exit from a master that another one replaced while it was silent."""
-    if who.name and handler is not cmd_exit and (text := seat_fence.refusal(store.redis, who.name)):
-        raise SwarmError(text)
-
-
 def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
-        if len(argv) > 1 and argv[1].partition("=")[0] in (
-            *SETTABLE,
-            *LANE_KEYS,
-            *EFFORT_KEYS,
-            *SCALING_KEYS,
-            "autonomy",
-        ):
+        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, "autonomy"}
+        if len(argv) > 1 and argv[1].partition("=")[0] in settings:
             argv = [argv[0], "set", *argv[1:]]
         elif len(argv) == 3 and argv[2] == "up" and argv[1] != "master":
             argv = [argv[0], "agent-up", argv[1]]
@@ -2820,10 +2808,10 @@ def dispatch(argv: list[str]) -> Any:
     from scripts.storage.errors import StoreError
 
     try:
-        store = _tick_store() if handler in (cmd_tick, cmd_waits) else connect()
+        opened = _tick_store() if handler in (cmd_tick, cmd_waits) else connect()
+        store = clearance.admitted(opened, who.name, handler is cmd_exit)
         if store is None:
             return 0
-        _refuse_replaced(store, who, handler)
         if "slug" in args:
             args.slug = store.names.swarm_slug(args.slug)
         action = getattr(args, "command", "")

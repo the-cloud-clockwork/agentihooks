@@ -3,9 +3,18 @@
 import os
 from typing import Any
 
+from scripts.swarm import seat_fence
 from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SLAVE, SwarmError
 
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
+
+
+def admitted(store: Any, name: str, leaving: bool) -> Any:
+    """The store a swarm command opened, refused to a master that another one replaced while it was silent; only its
+    exit command passes."""
+    if store is not None and name and not leaving and (text := seat_fence.refusal(store.redis, name)):
+        raise SwarmError(text)
+    return store
 
 
 def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:

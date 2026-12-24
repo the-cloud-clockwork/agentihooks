@@ -125,7 +125,7 @@ def master_fence_before_fallback() -> bool:
     from scripts.inbox import cli as inbox_cli
     from scripts.inbox.store import InboxError
     from scripts.swarm import (
-        cli,
+        clearance,
         master_critical,
         master_fallback,
         master_launch,
@@ -187,11 +187,10 @@ def master_fence_before_fallback() -> bool:
         op = {"op": "add", "thread": "notes", "by": name}
         ctx = SimpleNamespace(author=str, refused=[])
         fence = cast(Any, master_fence).Fence("probe", connect=Mock(return_value=redis))
-        commands = cast(Any, cli)
         return [
             fence.apply({}, op, ctx, Mock(return_value=True)),
             door(inbox_cli.refuse_replaced, store, name),
-            door(commands._refuse_replaced, store, SimpleNamespace(name=name), commands.cmd_master),
+            door(clearance.admitted, store, name, False),
         ]
 
     with (
