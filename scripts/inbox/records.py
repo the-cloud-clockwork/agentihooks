@@ -26,6 +26,7 @@ from scripts.events import nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
+from scripts.inbox import store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -222,7 +223,8 @@ class Records:
     def _run(self, call: Any) -> Any:
         since = time.monotonic()
         try:
-            return (self._run_call or self._bus._loop.run)(call)
+            with store_calls.request():
+                return (self._run_call or self._bus._loop.run)(call)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise

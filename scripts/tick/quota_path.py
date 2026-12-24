@@ -14,10 +14,12 @@ RESET_JITTER_S = 60
 
 
 def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
-    found = capacity.prepare(slug, config, store, ledger, runtime, now_ms)
-    numeric, details = runtime.quota_snapshot(
-        config, found["agents"], now_ms / 1000, found["demand"], found["requirements"]
-    )
+    with timing.step("quota prepare", report=False):
+        found = capacity.prepare(slug, config, store, ledger, runtime, now_ms)
+    with timing.step("quota accounts", report=False):
+        numeric, details = runtime.quota_snapshot(
+            config, found["agents"], now_ms / 1000, found["demand"], found["requirements"]
+        )
     return {
         "prepared": deepcopy(found),
         "numeric": numeric,

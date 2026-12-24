@@ -7591,7 +7591,9 @@ The batch size of 1,000 and the detector list are fixed in code.
 #### Measure the timer step
 
 Every step writes a `swarm_tick_step` record to the user journal when it finishes, with `wall_s`, `own_cpu_s` and
-`reaped_child_cpu_s`. The timer step and each detector step carry the Doctor swarm's id in `slug`:
+`reaped_child_cpu_s`. A step that asked the record store also names its `store_calls`, the requests it made, and
+`store_s`, the seconds it waited on them; both include nested steps and work fanned out to the pass's threads, so
+`store_s` can exceed `wall_s`. The timer step and each detector step carry the Doctor swarm's id in `slug`:
 
 ```bash
 D=rig-grade-swarm-doctor

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from scripts.inbox import store_calls
 from scripts.swarm import tick_stop
 from scripts.tick import metrics as tick_metrics
 
@@ -262,8 +263,10 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         record["agent"] = agent
     emit(sys.stderr, json.dumps(record))
     outcome = "success"
+    requests = store_calls.Count(store_calls.CURRENT.get())
     try:
-        yield record
+        with store_calls.into(requests):
+            yield record
     except tick_stop.Stopped:
         outcome = "stopped"
         raise
@@ -287,6 +290,8 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             own_cpu_s=(own_end.ru_utime - own.ru_utime) + (own_end.ru_stime - own.ru_stime),
             reaped_child_cpu_s=(child_end.ru_utime - child.ru_utime) + (child_end.ru_stime - child.ru_stime),
         )
+        if requests.calls:
+            record.update(store_calls=requests.calls, store_s=requests.seconds)
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)
         if outcome not in ("success", "waiting", ABANDONED) and (current := PASS.get()) is not None:
