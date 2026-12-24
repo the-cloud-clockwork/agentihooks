@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_mutation import kept
+from scripts.ci_mutation import beside, kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.report import evaluate, survivor_text
 
@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "report.json").write_text(json.dumps(merged) + "\n")
     kept.save(args.output / kept.RECORD, reports, whole_files(reports, bool(missing)))
+    beside.summarize(beside.describe(merged))
     print(f"Merged {args.shards - len(missing)} of {args.shards} mutation shard reports")
     if missing:
         print(f"missing mutation shard reports: {', '.join(missing)}")

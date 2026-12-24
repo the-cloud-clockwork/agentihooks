@@ -229,6 +229,13 @@ def inline_mutation(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "env": env, "run": run}, *rest]
 
 
+def mutation_beside(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the gate steps for a gate that needs no mutation job: mutation is never due and no input is read."""
+    [aggregation, *rest] = inline_mutation(steps)
+    env = {name: value for name, value in aggregation["env"].items() if name != "INLINE"}
+    return [{**aggregation, "env": {**env, "MUTATION": "false"}}, *rest]
+
+
 def lost_rerun(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     [aggregation, *rest] = steps
     run = aggregation["run"]

@@ -264,6 +264,7 @@ def test_a_block_for_another_reason_stays_after_its_dependency_is_done(
     ledger.rows["t1"]["depends_on"] = ["t2"]
     ledger.rows["t2"]["title"] = "Auth"
     monkeypatch.setattr(cli.dev_red, "latest", lambda *args: {"id": 41, "conclusion": "failure"})
+    monkeypatch.setattr(cli.dev_red, "passed", lambda *args: False)
     assert run("sw", "--as", ME, "block", *words) == 0
     ledger.rows["t2"]["state"] = "done"
     assert prerequisite_wait.reopen_pass("sw", store, ledger, ledger.rows) == []

@@ -49,6 +49,7 @@ BUDGETS = {
     "mutation-replan": 30,
     "mutation-shard": 210,
     "mutation": 60,
+    "mutation-outcome": 60,
     "worker-image": 300,
     "swarm-image": 180,
     "semgrep": 120,

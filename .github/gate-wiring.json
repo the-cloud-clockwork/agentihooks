@@ -5,15 +5,15 @@
       "owner": "ci-1@rig-grade-swarm-doctor"
     },
     "test.yml/mutation-refine": {
-      "reason": "Writes the measured mutation plan the shards run; its result reaches Gate Required through the mutation job, which fails when refinement or any shard does not succeed.",
+      "reason": "Writes the measured mutation plan the shards run; its result reaches the mutation job, which works beside a release and fails when refinement or any shard does not succeed.",
       "owner": "ci-5@rig-grade-swarm"
     },
     "test.yml/mutation-probe": {
-      "reason": "Runs each split mutant's head tests once so the shards skip them; its results reach Gate Required through the mutation job, which fails when the early stage, the replan or any shard does not succeed.",
+      "reason": "Runs each split mutant's head tests once so the shards skip them; its results reach the mutation job, which works beside a release and fails when the early stage, the replan or any shard does not succeed.",
       "owner": "ci-3@rig-grade-swarm"
     },
     "test.yml/mutation-replan": {
-      "reason": "Sizes the shards from the mutants the early stage left; its result reaches Gate Required through the mutation job, which fails when the replan or any shard does not succeed.",
+      "reason": "Sizes the shards from the mutants the early stage left; its result reaches the mutation job, which works beside a release and fails when the replan or any shard does not succeed.",
       "owner": "ci-3@rig-grade-swarm"
     },
     "test.yml/mutation-shard": {
@@ -23,6 +23,22 @@
     "test.yml/lab-authority": {
       "reason": "Reads protected lab authority without waiting; the required lab verdict repeats the read and grades every authoritative result.",
       "owner": "ci-2@rig-grade-swarm"
+    },
+    "test.yml/mutation-plan": {
+      "reason": "Plans the mutation shards and may collect the statistics; mutation is worked off beside a release, so it holds neither a merge nor a release.",
+      "owner": "ci-1@rig-grade-swarm"
+    },
+    "test.yml/mutation-stats": {
+      "reason": "Collects the test statistics the mutation shards read; mutation is worked off beside a release, so it holds neither a merge nor a release.",
+      "owner": "ci-1@rig-grade-swarm"
+    },
+    "test.yml/mutation": {
+      "reason": "Merges the shard reports and names every survivor and every file not graded; the operator decided on 24 December 2026 that survivors are worked off beside a release.",
+      "owner": "ci-1@rig-grade-swarm"
+    },
+    "test.yml/mutation-outcome": {
+      "reason": "Repeats the mutation rule Gate Required held pull requests to and says not graded where nothing ran; nothing may need it.",
+      "owner": "ci-1@rig-grade-swarm"
     }
   },
   "outside_gate": {

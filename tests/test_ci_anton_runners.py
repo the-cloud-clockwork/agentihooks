@@ -112,6 +112,7 @@ MOVED = {
     ("test.yml", "lint"): QUEUED,
     ("test.yml", "lint-actions"): QUEUED,
     ("test.yml", "mutation"): LIGHT,
+    ("test.yml", "mutation-outcome"): LIGHT,
     ("test.yml", "mutation-plan"): QUEUED,
     ("test.yml", "mutation-refine"): LIGHT,
     ("test.yml", "mutation-probe"): BATCH,

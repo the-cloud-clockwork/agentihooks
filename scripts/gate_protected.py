@@ -227,7 +227,7 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
         )
         for ledger in (list[dict[str, Any]], ci_reuse.ledger_required)
         for rerun in (list, ci_reuse.lost_rerun)
-        for shape in (list, ci_reuse.inline_mutation)
+        for shape in (list, ci_reuse.inline_mutation, ci_reuse.mutation_beside)
         for finish in (list, ci_reuse.pipefail_summary)
     ]
 

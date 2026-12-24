@@ -69,7 +69,7 @@ def gate(event, needs, mutation="true", scope="full"):
 def test_each_tier_accepts_its_required_jobs_and_skipped_other_jobs(event, required, scope):
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     needs = {name: {"result": "success" if name in required else "skipped"} for name in jobs["gate-required"]["needs"]}
-    result = gate(event, needs, scope=scope)
+    result = gate(event, needs, mutation="false", scope=scope)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

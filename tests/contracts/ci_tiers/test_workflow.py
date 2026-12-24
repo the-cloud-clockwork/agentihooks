@@ -39,6 +39,7 @@ PULL_REQUEST = (
         "mutation-replan",
         "mutation-shard",
         "mutation",
+        "mutation-outcome",
         "writer-lock",
         "lab-verdict",
         "lab-authority",
@@ -259,6 +260,7 @@ def test_main_pull_requests_keep_their_nonmutation_checks() -> None:
         "mutation-replan",
         "mutation-shard",
         "mutation",
+        "mutation-outcome",
     }
 
 
@@ -284,7 +286,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
                             forward(
                                 finish(
                                     rerun(
-                                        ci_reuse.inline_mutation(
+                                        ci_reuse.mutation_beside(
                                             ci_reuse.postgres_required(
                                                 lab(
                                                     ci_reuse.gate_steps(
