@@ -32,7 +32,7 @@ def report(cap: int, sessions: int = 0, kind: str = "subscription", harness: str
 @pytest.fixture
 def hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv(session_bands.HIVE_CEILING_ENV, "3")
-    bus = open_bus(BusConfig(scoped=True), clock=lambda: 1_000)
+    bus: Any = open_bus(BusConfig(scoped=True), clock=lambda: 1_000)
     slots.serve(bus, clock=lambda: 1_000)
     yield bus
     bus.close()

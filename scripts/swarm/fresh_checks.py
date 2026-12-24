@@ -800,7 +800,7 @@ def launch_slot_refusals() -> bool:
             "sessions": {"claude:probe": 0},
         }
 
-    bus = open_bus(BusConfig())
+    bus: Any = open_bus(BusConfig())
     try:
         with patch.dict(os.environ, {session_bands.HIVE_CEILING_ENV: "2"}):
             old, new = (

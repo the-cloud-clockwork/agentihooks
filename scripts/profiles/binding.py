@@ -89,8 +89,9 @@ def names_refused_slot(launch: Callable[[list[str]], None]) -> Callable[[list[st
         try:
             launch(extra_args)
         except Unavailable as exc:
-            reports, _ = install._extract_internal_values(extra_args, "--agentihooks-report")
-            install._write_route_report(reports[-1] if reports else "", status="failed", error=str(exc))
+            command = cast(Any, install)
+            reports, _ = command._extract_internal_values(extra_args, "--agentihooks-report")
+            command._write_route_report(reports[-1] if reports else "", status="failed", error=str(exc))
             refuse_launch(os.environ, str(exc))
             print(f"agentihooks: {exc}", file=sys.stderr)
             raise SystemExit(3) from exc
