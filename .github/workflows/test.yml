@@ -1,5 +1,5 @@
 name: Tests
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && (inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || format('Tests since {0}', inputs.base)) || '' }}
 
 on:
   pull_request:
@@ -18,6 +18,10 @@ on:
         description: Base revision for mutation scope
         required: true
         default: origin/dev
+      head:
+        description: Commit of dev the gate grades and promotes; empty grades the commit the run starts on
+        required: false
+        default: ''
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' && 'promotion-dev' || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c')) || format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}
@@ -58,10 +62,20 @@ jobs:
         env:
           GATE_PLANT: ${{ inputs.gate_plant }}
           GATE_BASE: ${{ inputs.base }}
+          GATE_HEAD: ${{ inputs.head }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/heads/dev ]] && [[ ! "$GATE_BASE" =~ ^[0-9a-f]{40}$ || "$GATE_BASE" == "$GITHUB_SHA" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/dev ]] && [[ ! "$GATE_BASE" =~ ^[0-9a-f]{40}$ || "$GATE_BASE" == "${GATE_HEAD:-$GITHUB_SHA}" ]]; then
             echo '::error::A run on dev is the gate: give it the full commit of the last promoted dev revision as base.'
             exit 1
+          fi
+          if [[ -n "$GATE_HEAD" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/dev && "$GATE_HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Only a run on dev takes a head, and it is a full commit.'; exit 1; }
+            order="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GATE_HEAD...$GITHUB_SHA" --jq .status)"
+            [[ "$order" == ahead || "$order" == identical ]] || { echo "::error::Head $GATE_HEAD is outside the history of dev."; exit 1; }
+            folder() { gh api "repos/$GITHUB_REPOSITORY/git/trees/$1" --jq '.tree[] | select(.path == ".github") | .sha'; }
+            graded="$(folder "$GATE_HEAD")"
+            [[ -n "$graded" && "$graded" == "$(folder "$GITHUB_SHA")" ]] || { echo "::error::The workflow files of dev changed after $GATE_HEAD, so this run cannot grade it."; exit 1; }
           fi
           [[ "$GATE_PLANT" == true ]] || { echo '::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch requires gate_plant=true.'; exit 1; }
 
@@ -230,6 +244,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5
@@ -293,7 +308,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
       - name: Key the declared inputs
         id: key
         uses: ./.github/actions/input-key
@@ -320,7 +335,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - name: Mint the tcc main ci App token
@@ -342,7 +357,8 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python -m scripts.ci_launch_hotfix --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          GRADED: ${{ github.event.inputs.head || github.sha }}
+        run: python -m scripts.ci_launch_hotfix --repo "$GITHUB_REPOSITORY" --sha "$GRADED" >> "$GITHUB_OUTPUT"
 
       - name: Confirm the launch hotfix route
         if: steps.grade.outputs.promote == 'true'
@@ -357,7 +373,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -376,7 +392,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - name: Look up the chart proof input key
         id: key
@@ -579,7 +595,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.event.inputs.head || github.sha }}
           restore-keys: durations-merged-
           lookup-only: true
 
@@ -727,18 +743,25 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BASE: ${{ inputs.base }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
         run: |
           filter="status=completed"
+          wanted=""
           if [[ "${BASE#origin/}" == "$GITHUB_REF_NAME" ]]; then
-            filter+="&head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')"
+            wanted="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GRADED" --jq '.parents[0].sha')"
           elif [[ "${BASE#origin/}" != dev ]]; then
             sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/${BASE#origin/}" --jq .sha)
-            if [[ "$sha" == "$GITHUB_SHA" ]]; then
-              sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')
+            if [[ "$sha" == "$GRADED" ]]; then
+              sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GRADED" --jq '.parents[0].sha')
             fi
-            filter+="&head_sha=$sha"
+            wanted="$sha"
           fi
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&$filter&per_page=20" --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"')
+          graded_runs() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&$1" --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | "\(.id) \(((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)"'; }
+          if [[ -n "$wanted" ]]; then
+            runs=$( { graded_runs "$filter&event=workflow_dispatch&per_page=100"; graded_runs "$filter&head_sha=$wanted&per_page=20"; } | awk -v wanted="$wanted" '$2 == wanted && !seen[$1]++')
+          else
+            runs=$(graded_runs "$filter&per_page=20")
+          fi
           while read -r run head; do
             [[ -n "$run" ]] || continue
             kept=" "
@@ -830,7 +853,7 @@ jobs:
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           path: .upload-action
           sparse-checkout: .github/actions/retry-upload
           sparse-checkout-cone-mode: false
@@ -1082,7 +1105,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with: &count-checkout-depth
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -1170,7 +1193,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ${{ runner.temp }}/count-collections
-          key: ${{ steps.day.outputs.key }}-counts-v1-${{ github.sha }}
+          key: ${{ steps.day.outputs.key }}-counts-v1-${{ github.event.inputs.head || github.sha }}
           restore-keys: ${{ steps.day.outputs.key }}-counts-v1-
 
       - &count-token
@@ -1259,12 +1282,13 @@ jobs:
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GRADER: ${{ github.event.merge_group.base_sha || github.event_name == 'pull_request' && 'origin/dev' || github.sha }}
+          GRADER: ${{ github.event.merge_group.base_sha || github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
           PYTHON_PATH: ${{ steps.python.outputs.python-path }}
           PULL: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           ENVIRONMENT: ${{ steps.day.outputs.key }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
           PYTHONUNBUFFERED: "1"
         run: |
           git worktree add --detach "$RUNNER_TEMP/planner" "$GRADER"
@@ -1289,7 +1313,7 @@ jobs:
             else
               before=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             fi
-            "$PYTHON_PATH" -m scripts.ci_test_plan --repository "$GITHUB_REPOSITORY" --head "$GITHUB_SHA" \
+            "$PYTHON_PATH" -m scripts.ci_test_plan --repository "$GITHUB_REPOSITORY" --head "$GRADED" \
               --repo "$GITHUB_WORKSPACE" --before "$before" --out "$GITHUB_WORKSPACE/reused-tests.json"
             if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
               return 0
@@ -1446,7 +1470,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
 
       - *python
@@ -1645,7 +1669,7 @@ jobs:
         uses: actions/checkout@v4
         env: *low-speed
         with: &unit-checkout
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -1842,7 +1866,7 @@ jobs:
         env:
           ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
           COMMIT: ${{ needs.split.outputs.commit }}
-          GRADER: ${{ github.event_name == 'pull_request' && 'origin/dev' || github.sha }}
+          GRADER: ${{ github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
           cd "$RUNNER_TEMP/grader"
@@ -2065,7 +2089,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - name: Mint the tcc main ci App token
@@ -2124,7 +2148,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 2
 
       - name: Start the pinned nats server download
@@ -2389,7 +2413,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.event.merge_group.base_sha || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha || github.event.before || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.event.merge_group.base_sha || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && (github.event.inputs.head || github.sha) || github.event.before || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
           persist-credentials: false
 
       - *python
@@ -2548,7 +2572,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
 
       - uses: actions/setup-python@v5
@@ -2638,14 +2662,14 @@ jobs:
       - uses: actions/checkout@v4
         if: env.SONAR_HAND_OFF != 'true'
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
 
       - name: Decide whether Sonar has changed source
         id: source
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.sha }}
+          HEAD: ${{ github.event.inputs.head || github.sha }}
           EVENT: ${{ github.event_name }}
         run: |
           test_only=false
@@ -3099,13 +3123,14 @@ jobs:
       - name: Build the test dependency manifest
         env:
           ENVIRONMENT: py3.12-${{ hashFiles('pyproject.toml') }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-manifest"
           shopt -s nullglob
           python -m coverage combine --rcfile=.github/coverage/coverage.ini --data-file="$RUNNER_TEMP/dep-manifest/.coverage" \
             .coverage-shards/coverage-3.12-*/.coverage .coverage-shards/coverage-3.12-*/reused-coverage/.coverage
           python -m scripts.dep_manifest build --coverage "$RUNNER_TEMP/dep-manifest/.coverage" --inputs .coverage-shards --root . \
-            --commit "$GITHUB_SHA" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-manifest/manifest.json" \
+            --commit "$GRADED" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-manifest/manifest.json" \
             --packed "$RUNNER_TEMP/dep-manifest/packed.json"
 
       - name: Upload the test dependency manifest
@@ -3138,7 +3163,7 @@ jobs:
         uses: actions/checkout@v4
         env: *low-speed
         with: &docs-checkout
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
@@ -3165,7 +3190,7 @@ jobs:
           INPUT_DESTINATION: ./_site
           INPUT_FUTURE: 'false'
           INPUT_VERBOSE: 'true'
-          INPUT_BUILD_REVISION: ${{ github.sha }}
+          INPUT_BUILD_REVISION: ${{ github.event.inputs.head || github.sha }}
           INPUT_TOKEN: ''
         run: |
           docker run --rm \
@@ -3205,7 +3230,7 @@ jobs:
         uses: actions/checkout@v4
         env: *low-speed
         with: &lint-checkout
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -3327,7 +3352,7 @@ jobs:
       - name: Require trusted actors before private runner admission
         if: ${{ !cancelled() }}
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.inputs.head || github.sha }}
         run: |
           if [[ -f "$RUNNER_TEMP/grader/scripts/ci_runner_trust.py" ]]; then
             cd "$RUNNER_TEMP/grader"
@@ -3810,7 +3835,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
       - name: Key the declared inputs
         id: key
         uses: ./.github/actions/input-key
@@ -3952,7 +3977,8 @@ jobs:
           }
           ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...${TIP:-dev}" --jq .status)
           [[ "$ancestry" == ahead || "$ancestry" == identical ]] || { echo "::error::Base $BASE is outside dev history."; exit 1; }
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$BASE&per_page=20" --jq '.workflow_runs[] | select(((.event == "push" or .event == "workflow_dispatch") and .head_branch == "dev") or (.event == "merge_group" and (.head_branch | startswith("gh-readonly-queue/dev/")))) | "\(.id) \(.event)"')
+          graded_runs() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?$1" --jq '.workflow_runs[] | select(((.event == "push" or .event == "workflow_dispatch") and .head_branch == "dev") or (.event == "merge_group" and (.head_branch | startswith("gh-readonly-queue/dev/")))) | "\(.id) \(.event) \(((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)"'; }
+          runs=$( { graded_runs "branch=dev&event=workflow_dispatch&per_page=100"; graded_runs "head_sha=$BASE&per_page=20"; } | awk -v base="$BASE" '$3 == base && !seen[$1]++ { print $1, $2 }')
           while read -r run event; do
             [[ -n "$run" ]] || continue
             kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=coverage-baseline" --jq '[.artifacts[] | select(.expired | not)] | length')
@@ -3964,7 +3990,8 @@ jobs:
             exit 0
           done <<< "$runs"
           published=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-baseline&per_page=100" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "dev") | [.workflow_run.head_sha, .workflow_run.id]]')
-          candidates=$(git rev-list --first-parent --skip=1 --max-count=1000 "$BASE" -- | jq -R -r --argjson published "$published" '. as $commit | $published[] | select(.[0] == $commit) | "\(.[0]) \(.[1])"')
+          heads=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100" --jq '[.workflow_runs[] | {key: (.id | tostring), value: (((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)}] | from_entries')
+          candidates=$(git rev-list --first-parent --skip=1 --max-count=1000 "$BASE" -- | jq -R -r --argjson published "$published" --argjson heads "$heads" '. as $commit | $published[] | select(($heads[.[1] | tostring] // .[0]) == $commit) | "\($commit) \(.[1])"')
           while read -r commit run; do
             [[ -n "$run" ]] || continue
             jobs=$(run_jobs "$run")
@@ -4112,7 +4139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - name: Mint the tcc main ci App token
@@ -4297,7 +4324,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -4321,7 +4348,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ~/durations-samples
-          key: durations-samples-${{ github.sha }}
+          key: durations-samples-${{ github.event.inputs.head || github.sha }}
           restore-keys: durations-samples-
 
       - name: Download this run's shard durations
@@ -4364,13 +4391,13 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.sha }}
+          key: durations-merged-${{ github.event.inputs.head || github.sha }}
 
       - name: Save recent shard durations
         uses: actions/cache/save@v4
         with:
           path: ~/durations-samples
-          key: durations-samples-${{ github.sha }}
+          key: durations-samples-${{ github.event.inputs.head || github.sha }}
 
   # Pull request caches stay on their own ref, so dev carries the merged pull requests' records for first runs to restore.
   mutation-stats-seed:
@@ -4383,7 +4410,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -4412,7 +4439,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BEFORE: ${{ inputs.base }}
-        run: python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"
+          GRADED: ${{ github.event.inputs.head || github.sha }}
+        run: python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GRADED" --before "$BEFORE"
 
       - name: Save the dev test stats
         uses: actions/cache/save@v4
@@ -4430,7 +4458,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -4612,7 +4640,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - name: Take the upload action from the workflow revision
         run: |
@@ -4666,7 +4694,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha || github.sha }}
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.inputs.head || github.sha }}
           restore-keys: durations-merged-
 
       - name: Adopt latest dev durations
@@ -5001,7 +5029,7 @@ jobs:
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -5225,7 +5253,7 @@ jobs:
         with: &refine-checkout
           fetch-depth: 2147483647
           filter: blob:none
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - name: Check out the head history without file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
@@ -5343,7 +5371,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         with:
@@ -5490,7 +5518,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         with:
@@ -5600,7 +5628,7 @@ jobs:
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - name: Restore compatible test stats
         if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
@@ -5731,7 +5759,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
           path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha || github.sha }}
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.inputs.head || github.sha }}
           restore-keys: durations-merged-
 
       - name: Adopt latest dev durations
@@ -5939,7 +5967,7 @@ jobs:
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'

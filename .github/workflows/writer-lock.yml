@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - name: Key the declared inputs
         id: key
@@ -183,7 +183,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5
@@ -250,7 +250,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
