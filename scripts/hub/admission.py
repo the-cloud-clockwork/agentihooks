@@ -481,21 +481,20 @@ class Admission:
 
     def _full(self, hive: str, reserved: int) -> str:
         """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
-        takes and, on a hive that takes experts, one for each running expert lineage of every swarm with no live
-        expert, against its registry max agents; empty below the cap or when none is set. The tick places an expert
-        successor, never this admission, so the slot kept for it holds lane offers until the expert seats step seats
-        it."""
+        takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
+        when none is set and no room is kept."""
         from scripts.hive import placement, registry
         from scripts.swarm import expert_launch, expert_lineage
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         cap = record.get("max_agents")
-        if cap is None:
-            return ""
         slugs = cast(list[str], self.store.slugs())  # pragma: no mutate
         hosts = {hive, ""} if hive == readiness.ROOT else {hive}
-        experts = placement.hosts(expert_launch.LANE, record)
-        live = waiting = 0
+        experts = bool(record) and placement.hosts(expert_launch.LANE, record)
+        if cap is None and not experts:
+            return ""
+        live = 0
+        waiting: list[tuple[str, str]] = []
         for slug in slugs:
             agents = self.store.execution_registry.agents(slug)
             live += sum(
@@ -503,10 +502,46 @@ class Admission:
                 for agent in agents
                 if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
-            waiting += expert_lineage.waiting(self.store, slug, agents) if experts else 0
+            if experts:
+                waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
-        kept += f" with {waiting} kept for expert lineages waiting for an expert" if waiting else ""
-        return f"{live} of {cap} agents on the hive{kept}" if live + reserved + waiting >= cap else ""
+        if cap is not None and live + reserved >= cap:
+            return f"{live} of {cap} agents on the hive{kept}"
+        free = None if cap is None else cap - live - reserved
+        return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
+
+    def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        """Why the hive keeps its next room for the running expert lineages, of any swarm, that have no live expert:
+        the slots free under its cap, or the room an expert launch reads on it, do not exceed them. The tick places
+        an expert, never this admission, so that room is held from lane offers until the expert seats step takes it
+        or the hold of the lineage runs out. Empty with no such lineage or with room for one more beside them."""
+        from scripts.swarm import expert_lineage
+
+        room = self._expert_room(hive) if waiting else None
+        rooms = [count for count in (free, room) if count is not None]
+        if not waiting or not rooms or min(rooms) > len(waiting):
+            return ""
+        now = self.clock()
+        held = sum(expert_lineage.room_held(self.store, slug, lineage, hive, now) for slug, lineage in waiting)
+        if not held or min(rooms) > held:
+            return ""
+        shown = capped if free is not None and free <= held else f"room for {room} more on the hive"
+        return f"{shown} with {held} kept for expert lineages waiting for an expert"
+
+    def _expert_room(self, hive: str) -> int | None:
+        """The room an expert launch reads on the hive; None without a fresh headroom reading."""
+        from scripts.hive import headroom, placement
+        from scripts.hive.launch import loaded_hives
+        from scripts.swarm import expert_launch
+        from scripts.swarm import lease as swarm_lease
+
+        if headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store)) is None:
+            return None
+        found = next((each for each in loaded_hives(self.store) if each["id"] == hive), None)
+        if found is None:
+            return None
+        room: int = found[placement.FIRST_ROOM if placement.first(expert_launch.LANE, found) else "room"]
+        return room
 
     def _claim(
         self,
