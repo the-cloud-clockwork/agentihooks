@@ -211,6 +211,16 @@ class RecordStore:
                     unlent.append((body, revision))
         return unlent
 
+    def _unmoved(self, lists: list[tuple[Items, int]]) -> list[tuple[Items, int]]:
+        """The lists whose heads are still at the revision they were read at, so a read that runs again asks for the
+        elements of the changed ones alone."""
+        found = self.records.many([cast(Parts, body.parts).head for body, _ in lists]) if lists else {}
+        return [(body, at) for body, at in lists if found[cast(Parts, body.parts).head].revision == at]
+
+    def _keep(self, lists: list[tuple[Items, int]]) -> None:
+        for body, revision in lists:
+            self._copies.keep(body, revision)
+
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
@@ -230,9 +240,9 @@ class RecordStore:
                 if not self._torn(step):
                     raise
             else:
-                if not step.split and not (together and step.moments > 1) or not self._torn(step):
-                    for body, revision in unlent:
-                        self._copies.keep(body, revision)
+                whole = not step.split and not (together and step.moments > 1) or not self._torn(step)
+                self._keep(unlent if whole else self._unmoved(unlent))
+                if whole:
                     return answers
             self._still(watched)
             _pause(attempt)

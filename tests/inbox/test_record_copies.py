@@ -4,7 +4,9 @@ from typing import Any
 
 import pytest
 
+from scripts.events.bus import StateConflict
 from scripts.inbox import record_store
+from scripts.inbox.record_layout import parts_root
 from scripts.inbox.record_store import RecordStore
 from scripts.inbox.records import Record, Step
 
@@ -106,6 +108,26 @@ def test_a_read_under_watch_uses_no_copy(held: Held, store: RecordStore) -> None
     held.asked.clear()
     assert store.read([("lrange", (KEY, 0, -1), {})], watched) == [ROWS]
     assert len(held.asked) >= len(ROWS)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_list_that_changes_during_a_read_is_the_only_one_read_again(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore
+) -> None:
+    other = f"{KEY}-other"
+    store.transact([("rpush", (other, *ROWS), {})])
+    held.asked.clear()
+    verify = held.verify
+
+    def changed(step: Step, keys: list[str]) -> None:
+        monkeypatch.setattr(held, "verify", verify)
+        store.transact([("rpush", (other, "new"), {})])
+        raise StateConflict
+
+    monkeypatch.setattr(held, "verify", changed)
+    assert store.read([("lrange", (key, 0, -1), {}) for key in (KEY, other)]) == [ROWS, [*ROWS, "new"]]
+    element = parts_root(KEY, "").rstrip(".")
+    assert sum(key.startswith(f"{element}.") for key in held.asked) == len(ROWS)
 
 
 @pytest.mark.feature("record-list-copies")

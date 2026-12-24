@@ -2,13 +2,13 @@
   "id": "root-slot-count-one-gate-read",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "When the root hive asks for a task any hive can run, the hub counts the waiting tasks only the root hive takes with one claim gate read per swarm, however many wait. The read judges each task it names as a read of that task alone does, a held or claimed task keeps no slot, and only for a task that gate lets start is the store asked who holds it and GitHub for the release tags.",
+  "behaviour": "When the root hive asks for a task any hive can run, the hub counts the waiting tasks only the root hive takes with one claim gate read per swarm, however many wait. The read judges each task it names as a read of that task alone does, a held or claimed task keeps no slot, the release tags are asked from GitHub only for a task that gate lets start, and the store is asked who holds only a task the swarm's own checks pass too.",
   "seam": "admission_view.Narrow.waiting over the ids target of scripts.swarm.health.focus_check.read",
   "tests": [
     "tests/swarm/test_admission_view.py::test_many_waiting_root_tasks_cost_one_claim_gate_read",
     "tests/swarm/test_admission_view.py::test_the_root_waiting_count_leaves_out_only_the_tasks_the_claim_gate_holds",
     "tests/swarm/test_admission_view.py::test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags",
-    "tests/swarm/test_admission_view.py::test_the_store_is_asked_who_holds_only_the_root_tasks_the_claim_gate_lets_start",
+    "tests/swarm/test_admission_view.py::test_the_store_is_asked_who_holds_only_the_root_tasks_that_could_start",
     "tests/swarm/test_focus_check.py::test_an_ids_target_judges_each_task_it_names_as_its_own_read_does"
   ]
 }

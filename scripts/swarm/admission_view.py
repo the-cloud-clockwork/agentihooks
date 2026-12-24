@@ -139,8 +139,8 @@ class Narrow:
 
     def waiting(self, slug: str, capabilities: Callable[[], Iterable[str]]) -> int:
         """The swarm's open tasks only the root hive takes and can place that its claim gate, read once for all
-        of them, would let start now. The store's claimants and the swarm's own checks, one of which may ask GitHub for
-        the release tags, judge only the tasks that gate lets start."""
+        of them, would let start now. The swarm's own checks, one of which may ask GitHub for the release tags, judge
+        only the tasks that gate lets start, and the store is asked who holds only the ones those checks pass."""
         pinned: list[dict[str, Any]] = self._ledger.tasks_where(
             slug, states=("open",), pinned=True, fields=WAITING_FIELDS
         )
@@ -163,8 +163,8 @@ class Narrow:
             return 0
         target = f"tasks/{waiting[0]}" if len(waiting) == 1 else f"{focus_check.IDS}:{','.join(waiting)}"
         found = self._ledger.focus_verdicts(slug, target)
-        free = (task_id for task_id in waiting if not verdict(found, task_id) and not snapshot.claimed(task_id))
-        return sum(checks(rows[task_id]) for task_id in free)
+        startable = [task_id for task_id in waiting if not verdict(found, task_id) and checks(rows[task_id])]
+        return sum(not snapshot.claimed(task_id) for task_id in startable)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
