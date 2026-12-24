@@ -4,12 +4,14 @@ import asyncio
 import hashlib
 import json
 import os
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from hooks.mcp import _session
+from hooks.mcp._library import LIBRARY
 from tests.mcp_homes import caller, reply, skill, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -32,6 +34,8 @@ sections:
 @pytest.fixture(autouse=True)
 def network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(LIBRARY, "_changed", False)
     for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
         monkeypatch.delenv(name, raising=False)
 
