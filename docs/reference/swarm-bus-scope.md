@@ -471,6 +471,8 @@ admission and a hive that gave up gets the same admission when it asks again for
 hub: events admission swarm=rig task=t1 hive=one late: finished after 9120 ms, past the 8000 ms answer budget, claim kept release=3 held=1 stopped=0 row=4 rows=5 parts=2 withdrawal=1 placement=40 cap=2 turn=0 full=1 claim=10 seat=8 execution=9 ledger=4 continuation=3 seeds=6 primed=9 transfer=2
 ```
 
+An `admit` that claims inside the budget prints `in time: finished after <n> ms` and its step timings instead.
+
 `finished after` counts from receipt, queue wait included. The step timings after `claim kept` count from when the
 handler started, so their sum falls short of `finished after` by at least the time the request spent in the queue. In this
 example the request queued for 9 000 ms of its 9 120 ms. A late line with small steps therefore points at a full serve

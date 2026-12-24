@@ -2319,8 +2319,9 @@ print(LedgerClient().tasks_where("<slug>", ids=["<task id>"], fields=["state", "
 #### Admission timing marks
 
 An admission that claims the task and finishes past its answer budget logs its step timings after `claim kept` (see
-[Late admissions keep their claim](#late-admissions-keep-their-claim)). A refused, held, withdrawn or kept answer
-logs no `late:` line, however long it took. Each timing is the milliseconds since the mark before it, in this order:
+[Late admissions keep their claim](#late-admissions-keep-their-claim)). One that finishes inside the budget prints
+`in time: finished after <n> ms` with the same timings. A refused, held, withdrawn or kept answer logs neither line,
+however long it took. Each timing is the milliseconds since the mark before it, in this order:
 
 | Mark | Time spent on |
 |---|---|
@@ -2334,7 +2335,7 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `placement` | Whether the asking hive may run the task |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
-| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, a free account seat, then waiting for the swarm's admission lock and counting its live workers against its max agents |
+| `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, what is left of the check for a free account seat, which starts beside `turn`, then waiting for the swarm's admission lock and counting its live workers against its max agents |
 | `claim` | Naming the agent and claiming the task in the swarm store |
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, then letting the swarm's admission lock go |
@@ -2356,6 +2357,9 @@ left untimed. A line whose marks sum to far less than `finished after` waited in
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'hub: events admission .* late:'
 # hub: events admission swarm=<slug> task=<task id> hive=<hive> late: finished after 8412 ms, past the 8000 ms
 #   answer budget, claim kept release=2 held=1 stopped=0 row=41 rows=96 parts=38 withdrawal=55 ...
+
+# Claims granted inside the answer budget, with the same timings
+kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'hub: events admission .* in time:'
 
 # Offers the admission withdrew, with the reason the local checks or the claim gate gave
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: the offer is withdrawn'
@@ -2382,7 +2386,9 @@ and read again whole once its head changed.
 The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
 read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two
 masters on 24 December. It now reads the hive reports in one request and the master seats in a fixed number of them
-(`aggregate.read`, `masters.held`). Nothing of it is kept between two claims, since it counts live sessions and guards the
+(`aggregate.read`, `masters.held`). Until the same day it still looked up the live masters of every swarm once for Claude
+and once for Codex, 62 of the 92 reads behind `full`. One check now looks them up once for both
+(`master_account.one_reading`) and runs beside the count of the hive's agents. Nothing of it is kept between two claims, since it counts live sessions and guards the
 master's account.
 
 #### Narrow read guards

@@ -22,6 +22,7 @@ from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease, release
+from scripts.routing import master_account
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -244,17 +245,13 @@ class Admission:
         if self._unclaimable(slug, request, view.rows):
             return None
         timer.mark("cap")
+        account_hold = self._aside(partial(self._account_hold, slug, lane, view.rows[task_id]))
         reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
                 return kept
-            if (
-                full := busy
-                or self._full(request["hive"], reserved)
-                or self._account_hold(slug, lane, view.rows[task_id])
-                or swarm.full()
-            ):
+            if full := busy or self._full(request["hive"], reserved) or account_hold.result() or swarm.full():
                 refused(slug, request, full)
                 held: dict[str, str] = {hive_admission.HELD: full}
                 return held
@@ -277,7 +274,8 @@ class Admission:
 
     def _account_hold(self, slug: str, lane: str, task: dict[str, Any]) -> str:
         environ = dict(os.environ)
-        rows = offer_quota.accounts(environ, time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
+        with master_account.one_reading():
+            rows = offer_quota.accounts(environ, time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
         return ACCOUNT_HOLD if not offer_quota.available(self.store.config(slug), lane, task, rows, environ) else ""
 
     def _held(self, offer: str) -> dict[str, Any] | None:
@@ -326,15 +324,19 @@ class Admission:
     def _answered(
         self, slug: str, request: dict[str, Any], started: int, admitted: dict[str, Any], timer: _StepTimer
     ) -> dict[str, Any]:
-        """The admission for the asking hive; one finished past the answer budget keeps its claim, so a hive still
-        waiting gets it and a hive that stopped waiting gets the same admission when it asks again for the offer."""
+        """The admission for the asking hive, printed with its time and steps; one finished past the answer budget keeps
+        its claim, so a hive still waiting gets it and a hive that stopped waiting gets the same admission when it asks
+        again for the offer."""
         elapsed = self.clock() - started
+        asked = f"hub: events admission swarm={slug} task={request['task']} hive={request['hive']}"
         if elapsed >= ANSWER_MS:
             print(
-                f"hub: events admission swarm={slug} task={request['task']} hive={request['hive']} late: "
-                f"finished after {elapsed} ms, past the {ANSWER_MS} ms answer budget, claim kept {timer.line()}",
+                f"{asked} late: finished after {elapsed} ms, past the {ANSWER_MS} ms answer budget, "
+                f"claim kept {timer.line()}",
                 file=sys.stderr,
             )
+        else:
+            print(f"{asked} in time: finished after {elapsed} ms {timer.line()}", flush=True)
         return admitted
 
     def _outdated(self, hive: str) -> str:
