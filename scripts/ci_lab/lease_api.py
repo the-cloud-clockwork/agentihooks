@@ -309,7 +309,7 @@ def _log_request(request: BaseHTTPRequestHandler, code: int | str = "-", size: i
 
 
 class Server(ThreadingHTTPServer):
-    """A server that holds the connections of many units delivering at once until it accepts them."""
+    """An HTTP server whose listen backlog has room for the units of several full pods connecting at once."""
 
     request_queue_size = 128
 
