@@ -106,13 +106,13 @@ def on_failure(callback: Callable[[str, BaseException], None]) -> Generator[None
 
 
 def append_record(store: Any, slug: str, stream: str, record: dict[str, Any]) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         store.redis.xadd(
             store.key(slug, stream), {"record": json.dumps(record)}, maxlen=HISTORY_LIMIT, approximate=False
         )
-    except RedisError:
+    except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": stream}))
 
 
@@ -162,7 +162,7 @@ def append_step(store: Any, slug: str, record: dict[str, Any], nested: Sequence[
     if not budgeted and not nested:
         append_record(store, slug, "tick:steps", record)
         return
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     walls = store.key(slug, WALLS + record["step"])
     try:
@@ -175,7 +175,7 @@ def append_step(store: Any, slug: str, record: dict[str, Any], nested: Sequence[
             pipe.lpush(walls, repr(record["wall_s"]))
             pipe.ltrim(walls, 0, WINDOW - 1)
         pipe.execute()
-    except RedisError:
+    except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": "tick:steps"}))
 
 
@@ -184,22 +184,22 @@ STEP_RAN = "tick:step-ran"
 
 def step_ends(store: Any, slug: str) -> dict[str, float]:
     """Return the end time of each step's last ok or failed run for swarm ``slug``, empty when Redis fails."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         found = store.redis.hgetall(store.key(slug, STEP_RAN))
-    except RedisError:
+    except StoreError:
         return {}
     return {name: float(ended) for name, ended in found.items()}
 
 
 def step_ended(store: Any, slug: str, name: str, ended: float) -> None:
     """Record ``ended`` as the end time of step ``name``'s last run for swarm ``slug``."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         store.redis.hset(store.key(slug, STEP_RAN), name, repr(ended))
-    except RedisError:
+    except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": STEP_RAN}))
 
 
@@ -242,12 +242,12 @@ def pass_record(store: Any, slug: str) -> Generator[None, None, None]:
 
 
 def finish_pass(store: Any, slug: str, record: dict[str, Any]) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         record["agent_count"] = sum(agent.state != "finished" for agent in store.agents(slug))
         append_record(store, slug, "tick:passes", record)
-    except RedisError:
+    except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": "tick:passes"}))
 
 
@@ -258,23 +258,23 @@ PASS_ERROR_CHARS = 2000
 
 def pass_error(store: Any, slug: str, entry: dict[str, Any]) -> None:
     """Push ``entry`` onto the swarm's pass errors, newest first, keeping the newest ``PASS_ERRORS_KEPT``."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     key = store.key(slug, PASS_ERRORS)
     try:
         store.redis.lpush(key, json.dumps({**entry, "error": entry["error"][:PASS_ERROR_CHARS]}))
         store.redis.ltrim(key, 0, PASS_ERRORS_KEPT - 1)
-    except RedisError:
+    except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": PASS_ERRORS}))
 
 
 def pass_errors(store: Any, slug: str) -> list[dict[str, Any]]:
     """Return the swarm's kept pass errors, newest first, empty when Redis fails."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         rows = store.redis.lrange(store.key(slug, PASS_ERRORS), 0, -1)
-    except RedisError:
+    except StoreError:
         return []
     return [json.loads(row) for row in rows]
 

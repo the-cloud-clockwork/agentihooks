@@ -145,7 +145,7 @@ def _migration_owner(services: Services, slug: str, payload: dict) -> dict:
 
 
 def migrate(services: Services, slug: str, payload: dict) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     owner = _migration_owner(services, slug, payload)
     store = services.swarm.store()
@@ -160,7 +160,7 @@ def migrate(services: Services, slug: str, payload: dict) -> dict:
                 pipe.multi()
                 pipe.hset(key, mapping=owner)
                 pipe.execute()
-    except WatchError:
+    except Changed:
         raise APIError(409, "ownership_conflict", "Proof creator changed during migration") from None
     return {"data": owner}
 

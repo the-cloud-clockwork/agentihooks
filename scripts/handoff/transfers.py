@@ -174,7 +174,7 @@ def _change(
 ) -> dict[str, Any]:
     """Writes the changed row, trying again on the row read fresh when any transfer of the swarm was written between.
     A row whose successor changed between two tries is another writer's and is refused at once."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     redis: Any = store.redis
     key, successor = store.key(slug, "transfers"), None
@@ -195,7 +195,7 @@ def _change(
                 _write(pipe, store, slug, row, held)
                 pipe.execute()
                 return row
-            except WatchError:
+            except Changed:
                 continue
     raise SwarmError("The transfer changed; retry the command")
 

@@ -47,9 +47,8 @@ def report(
     redis: Redis | None = None,
     now_ms: int | None = None,
 ) -> bool:
-    from redis.exceptions import RedisError
-
     from scripts.hive import scope
+    from scripts.storage.errors import StoreError
 
     env = os.environ if environ is None else environ
     slug, name = env.get("AGENTIHOOKS_SWARM"), env.get("AGENTIHOOKS_AGENT_NAME")
@@ -61,7 +60,7 @@ def report(
 
             redis = redis_client(env)
         record(redis, slug, name, code, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
-    except (RedisError, OSError):
+    except (StoreError, OSError):
         return False
     return True
 

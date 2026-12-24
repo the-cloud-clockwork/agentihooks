@@ -85,9 +85,9 @@ def test_a_refusal_with_another_cause_stays_a_403(port, monkeypatch):
 
 
 def test_any_redis_error_on_the_credential_lookup_is_a_refusal(admin, port, monkeypatch):
-    from redis.exceptions import RedisError
+    from redis.exceptions import InvalidResponse
 
-    monkeypatch.setattr(admin, "hget", _raises(RedisError("unknown reply from the server")))
+    monkeypatch.setattr(admin, "hget", _raises(InvalidResponse("unknown reply from the server")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (
         403,

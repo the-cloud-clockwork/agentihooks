@@ -473,7 +473,7 @@ def ticking(store: RedisStore, slug: str) -> bool:
 def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int, caller: str = "unnamed") -> str | None:
     """The token of the lock, or None while another holds it or the swarm is restored or half restored. A restore looks
     for the lock once it holds its lease, so whoever takes the lock looks for a restore once it holds that."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = store.key(slug, "tick-lock")
     token = json.dumps({"epoch": held.epoch, "token": uuid.uuid4().hex, **_holder()})
@@ -488,7 +488,7 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         pipe.set(key, token, px=ttl_ms)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "refused", raw)
             return None
         _LIVE.add(token)
@@ -518,7 +518,7 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
 
 
 def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "unnamed") -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     if (running := _RENEWALS.pop(token, None)) is not None:
         running.stop()
@@ -534,7 +534,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
         pipe.delete(key)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "found another holder", raw)
             return
         _journal_lock(slug, caller, "released", raw)
@@ -543,7 +543,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
 def keep_tick(
     store: RedisStore, slug: str, held: lease.Lease, token: str, ttl_ms: int, caller: str = "unnamed"
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     lease.renew(store, slug, held)
     key = store.key(slug, "tick-lock")
@@ -560,7 +560,7 @@ def keep_tick(
                 pipe.pexpire(key, ttl_ms)
                 pipe.execute()
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 

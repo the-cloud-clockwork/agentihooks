@@ -66,7 +66,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     arguments = parser.parse_args(argv)
     if not arguments.redis:
         parser.error(f"--redis or {contract.REDIS_URL} names the lab Redis")
-    import redis
+    from scripts.storage.redis_backend import redis
 
     factory: Any = redis.Redis
     client = factory.from_url(arguments.redis, decode_responses=True)

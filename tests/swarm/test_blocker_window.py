@@ -152,10 +152,10 @@ def test_the_blocker_window_denies_the_master_nothing_while_blockers_sustain(sto
 
 
 def test_a_store_failure_fails_open(master, monkeypatch):
-    import redis
+    from scripts.storage.errors import StoreError
 
     def broken(environ=None):
-        raise redis.RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr("scripts.swarm.store.redis_client", broken)
     assert blocker_window.pretool("Bash", {"command": "echo hi"}, SID) == (None, None)

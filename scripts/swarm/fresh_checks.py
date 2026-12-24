@@ -334,9 +334,8 @@ def lab_count_outside_turn() -> bool:
 
 def transfer_write_retries() -> bool:
     """Whether a handoff transfer is written when one write came between and refused once every try conflicts."""
-    from redis.exceptions import WatchError
-
     from scripts.handoff import transfers
+    from scripts.storage.errors import Changed
     from scripts.swarm.store import SwarmError
 
     row = {"id": "probe", "seat": "", "task": "", "successor": "", "at": 1, "binding": {"state": "pending"}}
@@ -345,7 +344,7 @@ def transfer_write_retries() -> bool:
         store = MagicMock()
         store.redis.hget.return_value = json.dumps(row)
         pipe = store.redis.pipeline.return_value.__enter__.return_value
-        pipe.execute.side_effect = [WatchError()] * conflicts + [None]
+        pipe.execute.side_effect = [Changed()] * conflicts + [None]
         try:
             transfers.fresh(store, "probe", "probe", 1)
         except SwarmError:

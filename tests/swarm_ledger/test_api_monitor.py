@@ -223,9 +223,9 @@ def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_
 
 
 def test_an_unreachable_store_answers_503() -> None:
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
-    services = SimpleNamespace(swarm=SimpleNamespace(store=mock.Mock(side_effect=RedisError("down"))))
+    services = SimpleNamespace(swarm=SimpleNamespace(store=mock.Mock(side_effect=StoreError("down"))))
     with pytest.raises(APIError) as caught:
         monitor.route(services)
     assert (caught.value.status, caught.value.code, str(caught.value)) == (
@@ -296,7 +296,7 @@ def test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_it
 
 
 @pytest.mark.feature("monitor-answers-stored-reading")
-@pytest.mark.parametrize("error", [monitor.RedisError("nats did not answer"), KeyError("name")])
+@pytest.mark.parametrize("error", [monitor.StoreError("nats did not answer"), KeyError("name")])
 def test_a_failed_read_keeps_the_stored_rows_and_is_logged(
     error: Exception, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -322,7 +322,7 @@ def test_a_read_that_dies_ends_its_attempt_so_the_next_request_reads_again() -> 
 @pytest.mark.feature("monitor-answers-stored-reading")
 def test_each_failed_first_read_answers_its_own_waiters_with_its_reason() -> None:
     readings = monitor.Readings()
-    for error, status in ((monitor.RedisError("down"), 503), (KeyError("name"), 500), (monitor.SwarmError("no"), 503)):
+    for error, status in ((monitor.StoreError("down"), 503), (KeyError("name"), 500), (monitor.SwarmError("no"), 503)):
         with pytest.raises(APIError) as caught:
             readings.answer(mock.Mock(side_effect=error))
         assert (caught.value.status, caught.value.code) == (status, "storage_error")

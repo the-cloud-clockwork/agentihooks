@@ -298,12 +298,12 @@ def test_listed_masters_names_each_comma_separated_member_id() -> None:
 def test_a_refused_master_member_write_names_the_underlying_refusal(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     _, admin = clients
 
     def _amend(*_args: object, **_kwargs: object) -> None:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(hive_state, "amend", _amend)
 

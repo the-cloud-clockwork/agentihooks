@@ -9,8 +9,7 @@ from dataclasses import dataclass, field
 from threading import Event, Lock, Thread
 from typing import Any
 
-from redis import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ports
 
 from . import resources
@@ -97,7 +96,7 @@ def view(store: object, now_ms: int) -> dict:
 def refusal(error: Exception) -> APIError:
     if isinstance(error, SwarmError):
         return APIError(503, "storage_error", str(error))
-    if isinstance(error, RedisError):
+    if isinstance(error, StoreError):
         return APIError(503, "storage_error", "The swarm store is unreachable")
     return APIError(500, "storage_error", "Resource could not be read or written")
 

@@ -2791,7 +2791,7 @@ def typed(argv):
     return main(argv)
 
 
-def dispatch(argv):
+def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
@@ -2812,7 +2812,7 @@ def dispatch(argv):
         print(f"swarm: {text}", file=sys.stderr)
         return 1
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         store = _tick_store() if handler in (cmd_tick, cmd_waits) else connect()
@@ -2829,7 +2829,7 @@ def dispatch(argv):
         panic.settle()
         if action in control_notifications.CONTROLS:
             control_notifications.notify(store, args, LedgerClient(), before, action)
-    except (SwarmError, InboxError, RedisError) as exc:
+    except (SwarmError, InboxError, StoreError) as exc:
         panic.settle()
         if handler is cmd_status and outage.show(args.slug, args.json):
             return 0
@@ -2837,13 +2837,13 @@ def dispatch(argv):
     return 0
 
 
-def failed(args, who, exc) -> int:
+def failed(args: argparse.Namespace, who: Who, exc: Exception) -> int:
     """A say to agents that met a Redis outage is queued; any other failure is reported, a bare Redis error raised."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    if isinstance(exc, (Unreachable, RedisError)) and queued_say(args, who):
+    if isinstance(exc, (Unreachable, StoreError)) and queued_say(args, who):
         return 0
-    if isinstance(exc, RedisError):
+    if isinstance(exc, StoreError):
         raise exc
     print(f"swarm: {exc}", file=sys.stderr)
     return 1

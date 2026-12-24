@@ -29,6 +29,7 @@ CODE_DIRS = (
             "hive",
             "codex_session",
             "scheduler",
+            "storage",
             "events",
             "hub",
             "workflows",

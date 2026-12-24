@@ -320,7 +320,7 @@ def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, 
     """Move a pull request that just entered the merge queue ahead of the waiting entries when its task is urgent or
     focused, leaving the groups under test in place; None when no such task names it. When the ledger goes offline
     during the pass the decision is deferred to the next refresh."""
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     try:
         tasks: list[dict[str, Any]] = ledger.tasks_targeting(slug, url)
@@ -331,7 +331,7 @@ def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, 
         return {"url": url, "deferred": DEFERRED_NOTE}
     try:
         return apply(store, slug, url, SWARM, tasks, queue_record.Journal(url))
-    except (SwarmError, NoPermissionError) as exc:
+    except (SwarmError, NotPermitted) as exc:
         return {"url": url, "errors": [str(exc)]}
 
 
