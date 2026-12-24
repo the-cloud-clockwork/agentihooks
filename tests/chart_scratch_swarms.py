@@ -70,6 +70,19 @@ def proof_placement_problems(chart: str) -> list[str]:
     return found
 
 
+def master_service_problems(chart: str, default: str) -> list[str]:
+    declared = render(chart, {"workers": {"masterServices": ["openbao", "gws", "claude-login"]}})
+    if declared.returncode:
+        return [f"the declared master services fail to render: {declared.stderr.strip()}"]
+    found = []
+    if "HIVE_MASTER_SERVICES" in env(default, "-worker-hive", "worker-hive"):
+        found.append("the default hive declares a master service")
+    services = env(declared.stdout, "-worker-hive", "worker-hive").get("HIVE_MASTER_SERVICES")
+    if services != "openbao gws claude-login":
+        found.append(f"the hive reads master services {services!r}")
+    return found
+
+
 def problems(chart: str) -> list[str]:
     found = []
     default = render(chart, {})
@@ -82,14 +95,7 @@ def problems(chart: str) -> list[str]:
         found.append("the default release sets scratch swarms on the controller")
     if env(default.stdout, "-worker-hive", "worker-hive").get("HIVE_MASTER_SWARMS") != "":
         found.append("the default hive names a master swarm")
-    if "HIVE_MASTER_SERVICES" in env(default.stdout, "-worker-hive", "worker-hive"):
-        found.append("the default hive declares a master service")
-    declared = render(chart, {"workers": {"masterServices": ["openbao", "gws", "claude-login"]}})
-    if declared.returncode:
-        return [*found, f"the declared master services fail to render: {declared.stderr.strip()}"]
-    services = env(declared.stdout, "-worker-hive", "worker-hive").get("HIVE_MASTER_SERVICES")
-    if services != "openbao gws claude-login":
-        found.append(f"the hive reads master services {services!r}")
+    found.extend(master_service_problems(chart, default.stdout))
     listed = render(
         chart, {"controller": {"scratchSwarms": [SCRATCH]}, "workers": {"masterSwarms": [SCRATCH["swarm"], "b"]}}
     )
