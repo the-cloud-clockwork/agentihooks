@@ -227,8 +227,6 @@ else
       || nb "instructions load not visible in the log at this level"
     printf '%s' "$OUT" | grep -q "ALPHA" && ok "live turn completed (model replied)" || no "live turn produced no reply"
 
-    # Project bridge: copilot must NOT get the .agents/skills link (it scans
-    # .claude/skills itself).
     mkdir -p "$WORK/repo/.claude/skills/demo"
     (cd "$WORK/repo" && timeout 150 copilot -p "Print the word ALPHA and nothing else." \
       --allow-all-tools --no-color >/dev/null 2>&1) || true
