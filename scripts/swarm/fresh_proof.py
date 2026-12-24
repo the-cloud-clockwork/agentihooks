@@ -390,6 +390,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "login-quota-account": fresh_checks.login_quota_account,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
