@@ -514,11 +514,11 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
 
     if not master_bare:
         return
-    inbox = InboxStore(store.redis)  # pyright: ignore[reportUnknownMemberType]
-    front = seat_address(slug, master_bare)
-    for item in inbox.inbox(slave_seat):
-        if item.state not in CLOSED:
-            inbox.redirect(item.id, SWARM, front, f"its slave {slave_seat} retired")
+    front, reason = seat_address(slug, master_bare), f"its slave {slave_seat} retired"
+    for inbox in InboxStore(store.redis).worlds():  # pyright: ignore[reportUnknownMemberType]
+        for item in inbox.inbox(slave_seat):
+            if item.state not in CLOSED:
+                inbox.redirect(item.id, SWARM, front, reason, expected_address=slave_seat)
 
 
 def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:

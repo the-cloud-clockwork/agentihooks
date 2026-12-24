@@ -79,15 +79,17 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
         return []
     live: set[str] = runtime.live_names()
     actions: list[str] = []
-    inbox = InboxStore(store.redis)
+    worlds = InboxStore(store.redis).worlds()
     front = seat_address(slug, MASTER)
     for agent in found:
         if agent.name in live and not runtime.retire(agent, homes=reaper.scratch_homes(slug, agent.task)):
             actions.append(f"could not retire stuck master {agent.name}, retrying next tick")
             continue
-        for item in inbox.inbox(agent.seat):
-            if item.state not in CLOSED:
-                inbox.redirect(item.id, SWARM, front, f"master {agent.name} never started")
+        reason = f"master {agent.name} never started"
+        for inbox in worlds:
+            for item in inbox.inbox(agent.seat):
+                if item.state not in CLOSED:
+                    inbox.redirect(item.id, SWARM, front, reason, expected_address=agent.seat)
         store.drop_agent(slug, agent.name)
         actions.append(f"retired stuck master {agent.name} in seat {agent.seat}")
     return actions

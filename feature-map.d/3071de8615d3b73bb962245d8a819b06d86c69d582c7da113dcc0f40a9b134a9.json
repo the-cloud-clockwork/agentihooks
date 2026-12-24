@@ -4,6 +4,9 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-retire-inbox",
   "behaviour": "When a backend master seat retires as the swarm shrinks, a seat master that never started is dropped, an orphaned slave seat retires, or an expert lineage ends, the step reads the seat's messages from every inbox that can hold them, the controller's and each joined hive's, and moves each open one once: to the lead master seat, or for a slave to its own master seat. A retire ask is withdrawn where it sits.",
   "seam": "scripts.swarm_v2.master_scale.run, scripts.swarm_v2.master_fill.retire_stuck, scripts.swarm_v2.slave_seats._retire_orphans, scripts.swarm.expert_seat.returned",
+  "rules": [
+    "seat-mail-moved-from-one-inbox-world"
+  ],
   "tests": [
     "tests/test_swarm_v2_master_scale.py::test_a_retiring_master_hands_its_open_message_to_the_lead_once_from_the_inbox_that_holds_it",
     "tests/swarm/test_master_fill.py::test_a_stuck_seat_master_placed_on_a_hive_leaves_its_message_with_the_front_door_once",
