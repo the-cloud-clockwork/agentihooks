@@ -141,7 +141,6 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           LAB_SANDBOX_INPUTS: >-
             scripts/ci_lab/sandbox.py scripts/ci_lab/run_static.py scripts/ci_lab/run_tests.py
-            scripts/ci_lab/uv_cache.py scripts/ci_lab/venvs.py
             tests/ci_lab/test_sandbox.py tests/ci_lab/test_run_static.py tests/ci_lab/test_run_tests.py
             .github/workflows/writer-lock.yml
         run: |
