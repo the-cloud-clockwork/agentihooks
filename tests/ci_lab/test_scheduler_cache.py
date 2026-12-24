@@ -297,10 +297,11 @@ def test_a_replacement_pod_adopts_the_mirror_without_stale_locks_or_leftover_che
         refs.mkdir(parents=True)
         (refs / "sha.lock").touch()
         (generation / "store/repo.git/packed-refs.lock").touch()
-        (generation / "store/tmpcheckout").mkdir()
+        bare(generation / "store/repo", "kept")
+        subprocess.run(["git", "init", "--quiet", str(generation / "store/tmpcheckout")], check=True)
 
     store, names = replaced(policy, leave)
-    assert names == ["repo.git"]
+    assert names == ["repo", "repo.git"]
     assert (store / "repo.git/description").read_text() == "kept"
     assert (store / "repo.git/refs/lab").is_dir()
     assert list(store.rglob("*.lock")) == []
