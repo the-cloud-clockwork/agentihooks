@@ -500,6 +500,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "ops-commit-close": fresh_checks.ops_commit_close,
     "batch-read-current": fresh_checks.batch_read_current,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "recorded-launch-kept": fresh_checks.recorded_launch_kept,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,

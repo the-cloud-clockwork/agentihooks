@@ -9,6 +9,7 @@
     "tests/tick/test_agents.py::test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded",
     "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_the_launch_still_lands_the_state_it_changes",
     "tests/swarm/test_execution_archive.py::test_a_put_puts_a_listed_row_that_fell_behind_the_launch_right",
-    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_the_launch_never_lists_an_unlisted_agent"
+    "tests/swarm/test_execution_archive.py::test_a_put_from_a_copy_read_before_the_launch_never_lists_an_unlisted_agent",
+    "tests/swarm/test_fresh_checks.py::test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_state_is_dropped"
   ]
 }

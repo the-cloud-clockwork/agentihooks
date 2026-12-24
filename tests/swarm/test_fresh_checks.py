@@ -857,6 +857,25 @@ def test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts(answ
         assert not check()
 
 
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_state_is_dropped() -> None:
+    from scripts.swarm import execution
+    from scripts.swarm.store import AgentRecord
+
+    def never(*_: object) -> bool:
+        return False
+
+    def unmoved(current: AgentRecord, _agent: AgentRecord, *, revive: bool = False) -> tuple[AgentRecord, bool]:
+        return current, not revive
+
+    check = fresh_proof.CHECKS["recorded-launch-kept"]
+    assert check()
+    with patch.object(execution, "_read_before_launch", never):
+        assert not check()
+    with patch.object(execution, "_resolve", unmoved):
+        assert not check()
+
+
 @pytest.mark.feature("quick-master-operator-grace")
 @pytest.mark.parametrize("answer", [True, False])
 def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts(answer: bool) -> None:
