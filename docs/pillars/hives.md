@@ -5932,8 +5932,9 @@ Re-measure the node and update both constants when the node's memory or its othe
 One hive credential is one hive. The hive id inside a member credential is fixed when the member is minted, and the
 member's Redis user writes only that hive's own keys and the shared worker keys, so every pod that mounts the same
 credential registers as the same hive with the same `max-agents`. Placement would then see one hive and one agent
-limit however many pods run. The chart therefore renders each hive as exactly one pod and refuses two hives in one
-release that share a credential Secret.
+limit however many pods run. The chart therefore refuses `workers.replicas` above 1 and two hives in one release that
+share a credential Secret. The pods of one hive are set by `workers.members` instead, see
+[One hive as two pods](#one-hive-as-two-pods).
 
 To run more hives, mint one member per hive and give each its own Secret:
 
@@ -5986,6 +5987,59 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml | grep -E '^ 
 `maxAgents` 3 and asserts its `2100Mi` request, `6144Mi` limit and that the pod has no `nodeSelector`, `affinity`,
 `nodeName` or `hostNetwork`. It also asserts that a missing credential, `workers.replicas=2` with one credential, a per
 agent limit below its request and a memory value under `workers.resources` are each refused.
+
+### One hive as two pods
+
+`workers.members` is the number of pods of one hive, 1 or 2. The default, 1, renders the one pod Deployment described
+above. 2 renders:
+
+- A StatefulSet `<fullname>-worker-hive` with the pods `-0` and `-1` and a headless Service. An update replaces pod 1
+  first and pod 0 only once pod 1 is Ready, which means a whole heartbeat finished after its start and was refreshed in
+  the last 60 seconds. The name holds at most 52 characters.
+- One home and one `/tmp` folder per pod, `<homes>/<pod name>` and `<tmp>/<pod name>` on the node of `workers.node`, made
+  by the storage Job. Without `workers.node` only an `emptyDir` home renders.
+- A PodDisruptionBudget that keeps one pod. A pod that is not ready may always be evicted.
+- Half of the hive's CPU and memory requests and limits per pod. `ephemeral-storage` stays per pod, and `maxAgents`
+  stays the hive's.
+
+Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller,
+the hive endpoint and the hive before a hive gets its second pod.
+
+Per pod sizes, by the values of two hives:
+
+| Hive values | CPU request and limit per pod | Memory request and limit per pod | Agents one pod admits by CPU | by memory |
+|---|---|---|---|---|
+| 87 agents, 422 and 918 MiB each, CPU `4500m` and `14` | `2250m` and `7` | 18357Mi and 39933Mi | 11 | 37 |
+| 16 agents, 384 and 1931 MiB each, CPU `15` and `16` | `7500m` and `8` | 3072Mi and 15448Mi | 12 | 14 |
+
+Admission counts 0.5 CPU and 850 MiB per agent and fills a pod to 80 percent of its limits, so `maxAgents` is a ceiling
+and the lower of the two figures decides. With two members the chart refuses a `memoryPerAgentMi.limit` below 850,
+because such pods could not hold the agents the cap names.
+
+**Moving a running hive to two pods.** One values change at a time, each after the rollout of the last one finished. The
+server needs room for one pod's requests beside the running pod.
+
+1. `members: 2`, `firstMember: 1`, `keepDeployment: true`. Pod 1 joins beside the Deployment, which is not restarted.
+2. `keepDeployment: false`. The Deployment leaves and its agents hand off.
+3. `firstMember: 0`. Pod 0 starts on a new home. The old home stays in `<homes>/<release>`: check its worktrees before
+   removing it.
+
+The way back from any step is to put the values of the step before it back.
+
+**A broken release.** Pod 1 stays down on the new release, pod 0 keeps serving on the old one, and the sync does not
+finish, because a StatefulSet has no progress deadline. End the running sync and put the old values back: pod 1 returns
+to the old release with no delete by hand and pod 0 is never restarted.
+
+**What the budget does not cover.** It refuses the eviction of the second pod. It does not cover a lost server, a pod
+deleted directly or a kill for memory. Both homes are folders of one server, so `kubectl drain` of that server hangs: an
+evicted pod can start nowhere else, and the budget then refuses the eviction of the other one. To empty the server:
+
+1. Drain the hive with `agentihooks hive set <hive> draining=yes` and wait until its agents are gone.
+2. Remove the PodDisruptionBudget by setting `workers.replicas: 0`, which removes both pods with it.
+3. Drain the server. Put the replicas back when the server returns.
+
+`gh workflow run hive-worker.yml --ref <branch> -f two_pods=true` proves the move, an ordered update, a refused second
+eviction, a broken pod and its revert in kind.
 
 ### Reaching a total agent count in stages
 
@@ -6106,8 +6160,13 @@ it at eight agents while the worker hives carry the rest.
 | `workers.maxAgents must be positive` | `workers.maxAgents`, or an entry's `maxAgents`, is 0 or below. | Set it to the number of agents the hive may run, 1 or more. |
 | `workers.memoryPerAgentMi needs a positive request and a limit no lower than it` | `memoryPerAgentMi.request` is below 1, or `.limit` is below `.request`. An entry that sets only one of the two keys drops the other. | Set both keys, with `limit` at or above `request`. |
 | `set worker hive memory with workers.memoryPerAgentMi, not workers.resources` | `workers.resources.requests.memory` or `.limits.memory` is set. | Remove the memory key from `resources` and size memory per agent with `memoryPerAgentMi`. |
+| `workers.members must be 1 or 2` | `workers.members` holds another number. | Set 1 or 2. |
+| `workers.members 2 needs workers.node or an emptyDir homeVolume` | Two pods would share a home volume set by hand. | Set `workers.node` with its `hiveStorage` entry. |
+| `is below the 850 MiB the admission budget counts per agent` | `memoryPerAgentMi.limit` is too low for the agents `maxAgents` names, with two members. | Raise the limit or lower `maxAgents`. |
+| `workers.keepDeployment needs workers.firstMember 1` | The Deployment and both pods would run together. | Set `firstMember: 1` while the Deployment stays. |
+| `a rollout of 2 pods takes up to ... seconds, longer than its 5400 second lease` | The drain and the start probe of both pods do not fit the lease. | Lower `workers.rollout.drainSeconds` or `startProbeSeconds`. |
 
-If `agentihooks hive list` shows fewer hives than worker pods, two pods mount the same credential through a path the
+If `agentihooks hive list` shows fewer hives than worker pods and no hive has two members, two pods mount the same credential through a path the
 chart does not check, such as two releases pointed at one Secret. Compare `credentialSecret.name` across the
 releases and give each its own member.
 
@@ -6189,7 +6248,10 @@ It refuses a different owner or a Lease that is neither expired nor marked relea
 version on its update. Clearing a missing Lease changes nothing. A Lease held by an open operation blocked by a sync
 window does not prove a failed PostSync release: inspect the ArgoCD operation before recovery.
 
-Each hook Job has 5500 seconds in total, its retries included, which holds the 5400 second acquire wait. The hook Jobs
+Each hook Job has 5500 seconds in total, its retries included, which holds the 5400 second acquire wait. A hive with
+two members updates its pods one after the other, so its rollout budget is doubled, it holds the Lease for 5400 seconds,
+waits up to 7200 seconds for it and its hook Jobs have 7300 seconds. Its pods restart at every release: the restamp
+that keeps a current Deployment pod does not exist for a StatefulSet. The hook Jobs
 run the hive worker image at the chart's `appVersion` tag. A chart whose `appVersion` is neither a
 release version such as `2.17.467` nor `dev` fails the render; at `dev` the hooks use `workers.image.tag`.
 
