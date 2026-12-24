@@ -2,7 +2,8 @@
 `ci-lab-records` once `CI_LAB_RECORDS` is the string true. Nothing is copied from one to the other."""
 
 import sys
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -10,8 +11,11 @@ from scripts.ci_lab import contract
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.record_names import LAB_BUCKET
+from scripts.swarm import redis_grace
 
-__all__ = ["opened", "provision"]
+__all__ = ["opened", "provision", "reached"]
+
+STORE_WAIT_S = 2.0
 
 
 def opened(environ: Mapping[str, str]) -> Any:
@@ -35,6 +39,22 @@ def opened(environ: Mapping[str, str]) -> Any:
         records = Answering(open_bus(config), LAB_BUCKET)
         records.run(gated)
     return StoreClient(None, lambda: records)
+
+
+def reached[T](step: Callable[[], T], grace_s: float) -> T:
+    """Return what a step of the start answers. When the lab's store does not answer it, print the error, wait
+    STORE_WAIT_S and run the step again; an error that comes after errors for grace_s seconds is raised."""
+    from redis import RedisError
+
+    outage = redis_grace.Outage(grace_s, time.monotonic)
+    while True:
+        try:
+            return step()
+        except RedisError as error:
+            if not outage.tolerated():
+                raise
+            print(f"starting again in {STORE_WAIT_S:g}s: {type(error).__name__}: {error}", flush=True)
+            time.sleep(STORE_WAIT_S)
 
 
 def provision(bus: Bus, replicas: int) -> None:

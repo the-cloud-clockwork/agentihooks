@@ -2883,7 +2883,6 @@ def listen(
     finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
     per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
-
     scheduler.index_heads()
     latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
 
@@ -2947,7 +2946,8 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     from scripts.events.factory import open_bus
 
     _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
-    client = lab_records.opened(environ)
+    grace_s = float(environ.get(REDIS_GRACE) or redis_grace.DEFAULT_GRACE_S)
+    client = lab_records.reached(partial(lab_records.opened, environ), grace_s)
     objects = storage(environ)
     heads = open_bus(replace(BusConfig.from_environ(environ), provision=False)).lab_heads
     scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))
@@ -2969,9 +2969,9 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     )
     routes = lease_api.ControlRoutes(client, environ.get(contract.CONTROL_TOKEN, ""), _now_ms)
     ports = (contract.SCHEDULER_PORT, contract.CONTROL_PORT, contract.METRICS_PORT)
-    for server in listen(scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
+    listening = partial(listen, scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR]))
+    for server in lab_records.reached(listening, grace_s):
         Thread(target=server.serve_forever, daemon=True).start()
-    grace_s = float(environ.get(REDIS_GRACE) or redis_grace.DEFAULT_GRACE_S)
     return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep, grace_s=grace_s)
 
 
