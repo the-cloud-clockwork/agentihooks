@@ -42,7 +42,7 @@ fi
 
 newest_published >/dev/null
 docker buildx imagetools create --tag "$version_image" "$repository:sha-$commit"
-for move in 1 2 3 4 5 none; do
+for ((moves = 0; moves <= 5; moves++)); do
     newest="$(newest_published)"
     wanted="$(manifest "$repository:${newest#v}")"
     held=""
@@ -52,7 +52,7 @@ for move in 1 2 3 4 5 none; do
     if [[ "$held" == "$wanted" ]]; then
         echo "the release tag holds $newest, the newest published release"
         exit 0
-    elif [[ "$move" != none ]]; then
+    elif ((moves < 5)); then
         docker buildx imagetools create --tag "$repository:release" "$repository:${newest#v}"
     fi
 done

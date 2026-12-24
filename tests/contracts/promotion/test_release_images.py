@@ -247,13 +247,12 @@ def _release_step(image: str) -> str:
 
 
 def _release_step_run(image: str, env: dict[str, str], tag: str) -> subprocess.CompletedProcess[str]:
-    held = {"IMAGE": image, "WORKER": image, "CANDIDATE": "candidate", "RELEASE": tag, "GITHUB_SHA": COMMITS[tag]}
+    job_env = {"IMAGE": image, "WORKER": image, "CANDIDATE": "candidate", "RELEASE": tag, "GITHUB_SHA": COMMITS[tag]}
     argv = ["bash", "-e", "-c", _release_step(image)]
-    return subprocess.run(argv, env={**env, **held}, cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run(argv, env={**env, **job_env}, cwd=ROOT, capture_output=True, text=True)
 
 
 def _overlapping_releases(tmp_path: Path, image: str, first: str, rival: str, before: str) -> dict[str, str]:
-    """The registry left when the rival release runs whole just before the first one creates the named tag."""
     registry, env = _fakes(tmp_path, "v2.1.6 v2.1.7 v2.1.8", SEEDED)
     hook = {
         "RIVAL_BEFORE": before,
