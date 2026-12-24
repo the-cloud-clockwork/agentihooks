@@ -195,8 +195,8 @@ class LaunchChecks:
 
     def _halt(self, slug: str, agent: AgentRecord, entry: dict[str, Any], now: int) -> str:
         """Stops the agent on its hive, keeping the check until its exit drops the agent; keeps an agent no hive
-        started while its hive's live report names it, and frees it otherwise. A raising stop leaves the check
-        stopping, so the next deadline sends it again."""
+        started while its hive's live report names it, and frees it otherwise. A raising stop, or a store that
+        refuses to retire the agent, leaves the check stopping, so the next deadline tries again."""
         self._save(slug, agent.name, {**entry, STOPPING: now})
         outcome = self._stop(self._bus, slug, agent, str(entry[REASON]))
         if outcome != execution_stop.UNKNOWN:
@@ -204,6 +204,9 @@ class LaunchChecks:
         if live(self._connected(), agent):
             launch_check.forget(self._connected(), slug, agent.name)
             return f"kept {agent.name} on {agent.task}: {entry[REASON]}, but hive {agent.hive} lists it"
-        self._freer().free(slug, agent)
+        if not self._freer().free(slug, agent):
+            return (
+                f"kept {agent.name} on {agent.task}: {entry[REASON]}, but the store refused to retire it; trying again"
+            )
         launch_check.forget(self._connected(), slug, agent.name)
         return f"freed {agent.name} and reopened {agent.task} because {entry[REASON]} and no hive started it"

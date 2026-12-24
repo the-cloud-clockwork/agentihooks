@@ -18,7 +18,7 @@ from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots
 from scripts.hive import admission as hive_admission
-from scripts.hub import admission_seats, branch_heads, lease
+from scripts.hub import admission_seats, branch_heads, lease, release
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -708,8 +708,7 @@ class Admission:
         return live
 
     def _unclaim(self, slug: str, task_id: str, name: str) -> None:
-        self.store.release(slug, task_id, name)
-        self.store.drop_agent(slug, name)
+        release.unclaim(self.store, slug, task_id, name, self.clock())
 
     def reopen(self, slug: str, request: dict[str, Any]) -> bool:
         """Reopens the task the asking hive's admission claimed and forgets that admission, answering True only then;
@@ -726,11 +725,11 @@ class Admission:
         admitted: dict[str, Any] = json.loads(held)
         if admitted["hive"] != request["hive"]:
             return False
-        self._release(slug, request["task"], admitted["name"])
+        opened = self._release(slug, request["task"], admitted["name"])
         redis.delete(key)
         if refused := request.get("refused") or self._unnamed(request["hive"]):
             self._hold(slug, request, refused)
-        return True
+        return opened
 
     def _unnamed(self, hive: str) -> str:
         """The refusal a hive reporting a final release below NAMED_REFUSALS gives back unnamed, since its spoke reopens
@@ -765,26 +764,16 @@ class Admission:
                 file=sys.stderr,
             )
 
-    def _release(self, slug: str, task_id: str, name: str) -> None:
-        """Returns a claimed task to open: its pending life, its transfer, its claim and agent, then its ledger row."""
-        self.store.cancel_pending_life(slug, task_id)
-        transfers.detach(self.store, slug, SimpleNamespace(name=name, task=task_id))
-        self._unclaim(slug, task_id, name)
-        self.ledger.update_task(
-            slug,
-            task_id,
-            {"state": "open", "claimed_by": ""},
-            if_state=("claimed", "pr"),
-            if_match={"claimed_by": name},
-        )
+    def _release(self, slug: str, task_id: str, name: str) -> bool:
+        return release.release(self.store, self.ledger, slug, task_id, name, self.clock())
 
-    def free(self, slug: str, agent: AgentRecord) -> None:
+    def free(self, slug: str, agent: AgentRecord) -> bool:
         """Returns the claimed task of an admitted agent whose hive never started it to open, releasing its hive slot,
-        claim and seat."""
-        from scripts.hive.launch import release
+        claim and seat; False when the store refused to retire the agent, whose task then stays closed."""
+        from scripts.hive.launch import release as release_slot
 
-        release(self.store, slug, agent)
-        self._release(slug, agent.task, agent.name)
+        release_slot(self.store, slug, agent)
+        return self._release(slug, agent.task, agent.name)
 
     def unsent(self, slug: str, request: dict[str, Any], reason: str) -> dict[str, str]:
         """The held answer for an admission whose answer cannot reach the asking hive; that hive's own admission of the
