@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -2984,10 +2985,11 @@ def hive_image_release() -> bool:
     none reports the placeholder of the worker base."""
     from packaging.version import Version
 
-    from scripts.hive import placement, registry
+    from scripts.hive import registry
     from scripts.swarm import store as stores
 
     now_ms = int(time.time() * 1000)
     live = [record for record in registry.hives(stores.redis_client()) if registry.live(record, now_ms)]
-    found = [reported for record in live if (reported := placement.release(record.get("version"))) is not None]
+    texts = [str(record.get("version")) for record in live]
+    found = [Version(text) for text in texts if re.fullmatch(r"\d+\.\d+\.\d+(\.dev\d+)?", text)]
     return bool(found) and max(found) >= Version("2.17.1582.dev808") and min(found) > Version("0.0.0")
