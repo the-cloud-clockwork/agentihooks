@@ -395,6 +395,20 @@ def test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags(
     assert len(asked) == 1
 
 
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_the_store_is_asked_who_holds_only_the_root_tasks_the_claim_gate_lets_start(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_only_tasks(narrow)
+    assert narrow.store.claim(SLUG, "w2", "sw-eng-1", 60_000)
+    asked: list[str] = []
+    claimant = narrow.store.claimant
+    monkeypatch.setattr(narrow.store, "claimant", lambda slug, key: asked.append(key) or claimant(slug, key))
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 1
+    assert asked == ["w1", "w2"]
+
+
 def test_a_swarm_with_no_pinned_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
     assert narrow.view.waiting(SLUG, lambda: []) == 0
     assert narrow.ledger.judged == []
