@@ -2350,6 +2350,12 @@ Then it reads only the elements that were added or rewritten since, which the he
 ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
 wrote is still read whole.
 
+The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
+read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two
+masters on 24 December. It now reads the hive reports in one request and the master seats in a fixed number of them
+(`aggregate.read`, `masters.held`). Nothing of it is kept between two claims, since it counts live sessions and guards the
+master's account.
+
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
