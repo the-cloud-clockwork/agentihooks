@@ -95,6 +95,7 @@ LEASE_CONTEXT = {
     "github.sha": "h1",
     "github.event.pull_request.head.sha": "h1",
     "github.event.pull_request.base.sha": "b1",
+    "github.event.inputs.head": "",
     "github.event_name": "pull_request",
     "github.run_id": "job",
     "github.run_attempt": "1",

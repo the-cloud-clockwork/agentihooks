@@ -1040,6 +1040,38 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
         assert found == ["job untrusted has no shared hosted lane concurrency group"]
 
 
+@pytest.mark.feature("lane-grader-admits-the-graded-head-input")
+@pytest.mark.parametrize(
+    "change", [None, "name", "required", "default", "other-input", "base", "schedule", "removed", "untrusted"]
+)
+def test_the_tests_workflow_may_take_the_head_the_gate_grades(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["workflow_dispatch"]["inputs"].pop("head", None)
+    updated = copy.deepcopy(baseline)
+    inputs = updated[trigger]["workflow_dispatch"]["inputs"]
+    head = {"description": "Commit the gate grades", "required": False, "default": ""}
+    inputs["head"] = head
+    if change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "required":
+        head["required"] = True
+    elif change == "default":
+        head["default"] = "dev"
+    elif change == "other-input":
+        inputs["ref"] = inputs.pop("head")
+    elif change == "base":
+        inputs["base"]["default"] = "main"
+    elif change == "schedule":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "removed":
+        del inputs["gate_plant"]
+    found = lanes.problems(updated, None if change == "untrusted" else baseline)
+    assert bool(found) == (change is not None)
+
+
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
 def test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch() -> None:
     from tests.test_ci_hosted_lanes import _resolve
