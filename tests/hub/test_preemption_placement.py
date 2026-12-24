@@ -189,7 +189,8 @@ def test_preemption_credits_only_the_departing_holders_account(
     rig: SimpleNamespace, account: str, sessions: int, expected: list[str]
 ) -> None:
     rig.store.put_agent(SLUG, replace(rig.holder, account=account))
-    value = {"holders": {}, "hives": {"remote": {"sessions": sessions, "observed": [], "expires_ms": 700_000}}}
+    row = {"cap": 1, "sessions": sessions, "observed": [], "expires_ms": 700_000}
+    value = {"holders": {}, "hives": {"remote": row}}
     key = account_slots.key("claude", "a")
     bucket = rig.bus.state("account-slots")
     bucket.create(key, json.dumps(value).encode())
