@@ -125,14 +125,13 @@ class TestServerNetworkSettings:
         ("transport", "path", "stateless"), [("streamable-http", "/mcp", True), ("sse", "/sse", False)]
     )
     def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str, stateless: bool) -> None:
+        """The host is the name the installer's url uses, not merely loopback: a bind on 127.0.0.1 under a url naming
+        `localhost` breaks wherever that name resolves to ::1 first."""
         from hooks.mcp import network_settings
 
         for var in ("MCP_HOST", "MCP_PORT", "MCP_SSE_PATH", "MCP_STREAMABLE_HTTP_PATH", "MCP_STATELESS_HTTP"):
             monkeypatch.delenv(var, raising=False)
 
-        # Must match the installer's url default, not merely be loopback: a bind
-        # on 127.0.0.1 under a url naming `localhost` breaks wherever that name
-        # resolves to ::1 first.
         assert network_settings(transport) == {
             "host": "localhost",
             "port": 8642,
