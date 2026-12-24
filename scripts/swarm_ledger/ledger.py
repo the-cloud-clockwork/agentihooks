@@ -98,6 +98,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       proof.command=C proof.output=O; contract pairs update only the keys they
                                       name, e.g. contract.push=yes; --quote with rank=R relays the
                                       operator's words so the rank stays his and the dispatcher keeps it
+  fresh-checks                        print every registered fresh session check a fix can name, one per line
   plan-backfill                       compute missing plan lines for linked unfinished tasks; list missing slices
   prompt                              print the join paragraph for a launch prompt
   url                                 print the ledger page link for the operator (no --as needed)
@@ -819,6 +820,10 @@ def order_command(args: argparse.Namespace) -> None:
     print(json.dumps({"cleared" if args.clear else "ordered": args.item, **held(state)}))
 
 
+def fresh_checks_command(args: argparse.Namespace) -> None:
+    print("\n".join(sorted(ports.swarm().fresh_proof.CHECKS)))
+
+
 def cmd_relay(args: argparse.Namespace) -> None:
     his_words(args, "relay")
     queued = held(send(args, "relay", item=args.item, text=args.text, quote=args.quote))
@@ -1191,6 +1196,8 @@ def build_parser() -> argparse.ArgumentParser:
     order.add_argument("--request", help="id of the operator chat line or comment that ordered the work")
     order.add_argument("--clear", action="store_true", help="remove the mark, with --quote")
     order.set_defaults(handler=order_command)
+    checks = sub.add_parser("fresh-checks", help="print the registered checks --fresh-check takes, one per line")
+    checks.set_defaults(handler=fresh_checks_command)
     followup = sub.add_parser("followup")
     followup.add_argument("action", choices=["add", "done", "open", "flag", "unflag"])
     followup.add_argument("value")
@@ -1323,7 +1330,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     task.add_argument("--change", choices=("fix", "feature", "diagnostic"), help="the task's class, set by planners")
     task.add_argument("--repairs", help="for a fix: the proven cause or failing behaviour it repairs")
-    task.add_argument("--fresh-check", help="for a fix: the registered check a fresh session runs to show it")
+    task.add_argument("--fresh-check", help="for a fix: its registered check; the command fresh-checks prints them")
     task.add_argument(
         "--quote",
         help="task set rank=...: the operator's words, so the rank stays his, "

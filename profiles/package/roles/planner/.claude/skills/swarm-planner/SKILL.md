@@ -92,12 +92,8 @@ in step 3. Never publish that plan again.
    Mark every fix as a fix: an unmarked fix skips the new session proof,
    and in the swarm, tick, hive, gates or ledger code it waits as a feature.
    Add `--change fix --repairs "<proven cause>" --fresh-check <check>` to `task
-   add`. The check is a registered fresh session check: `blocked-task-reopens`, `branch-lanes-checkout-imports`,
-   `cleanup-batched-reads`, `commit-close-outcome`, `cut-holds-and-groups`, `delivery-week-median`,
-   `documentation-own-evidence`, `done-recheck-dev-commit`, `expert-room-hold`, `fast-to-dev-rule`, `feature-restriction`, `fresh-receipt-rule`, `graphql-protection-refused`, `hand-started-master-record`,
-   `hive-rollout-start-probe`, `hive-store-outage`, `hold-expiry-verdict`, `hook-caches-without-redis`, `host-copy-in-pieces`, `how-we-work-open`, `inbox-every-hive`, `intent-own-text`, `ledger-life-leftovers`,
-   `lab-count-outside-turn`, `lab-missing-inputs-named`, `lab-plant-without-delivery`, `lab-unexpanded-grade`, `landing-tries-again`, `launch-check-store-error`, `live-agents-sampled`, `login-quota-account`, `master-fallback-slow-start`, `master-fence-before-fallback`, `master-loop-pooled-item`, `message-kept-nats-timeout`, `message-step-expiry`, `nats-member-accounts`, `openbao-header-refusal`, `ops-commit-close`, `plan-own-document`, `planner-outbox-folder`, `promotion-red-quoting-outage`, `promotion-unread-unit-log`, `progress-email-letter-case`, `push-stop-late-push-mark`, `quick-master-grace`, `quota-refreshed-notice`, `quota-pass-recovery`, `quota-refresh-answer`, `reap-batched-reads`, `record-sweep-pages`,
-   `root-slot-count-one-gate-read`, `scope-ruling-verdict`, `slave-placement-refusal`, `slave-reply-route`, `status-batched-reads`, `step-starvation-rounds`, `storage-own-errors`, `transfer-write-retries`, `troubleshoot-commit-close`, `unmarked-landing-judged`, `unstarted-session-freed`, `worker-question-route`, `fable-swarm-launch` or `load-shard-median-ratio`. A feature takes
+   add`. The check is a registered fresh session check:
+   `agentihooks api --slug <slug> --as <name> fresh-checks` prints every name. A feature takes
    `--change feature`, a diagnostic `--change diagnostic`.
 4. Work beyond code carries its proof contract, what must be true, how it is
    checked and who judges it:
