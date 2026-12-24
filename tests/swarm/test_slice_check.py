@@ -99,7 +99,7 @@ def test_a_slice_with_nine_areas_passes() -> None:
     wide = task("a", territory=[f"area{i}" for i in range(9)])
     assert not thin_task.build_ready(wide)
     assert check(doc(wide)) == []
-    assert slice_check.task_problems(wide, doc(wide), Limits.from_env({"AGENTIHOOKS_PLAN_MAX_AREAS": "2"})) == []
+    assert check(doc(wide), Limits.from_env({"AGENTIHOOKS_PLAN_MAX_AREAS": "2"})) == []
 
 
 def test_a_dependency_on_an_unfinished_other_phase_is_named():

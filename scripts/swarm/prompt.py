@@ -876,7 +876,7 @@ def plan_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         f"4. Add one task per slice with {led} task add <id> <title> --phase {phase} --plan-slice <slice name> "
         '--lane <eng or ci> --kind <kind> --description "<scope and Done when sentence>" '
         "--depends-on <ids> --territory <areas>; include --must, --check and --judge for work beyond code.",
-        "5. Keep each code or ci task to one delivery, at most six territory areas and twelve tasks in the slice.",
+        "5. Keep each code or ci task to one delivery, and at most twelve tasks in the slice.",
         f'6. Propose work outside this phase as a follow up: {led} followup add "<plain words>".',
         f"7. Leave the crew with {led} leave, then close with {me} done --slice <ids>, the comma separated ids "
         f"of the tasks you added in this phase. The ledger refuses invalid slice ids and slice tasks without the "

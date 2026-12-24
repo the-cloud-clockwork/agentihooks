@@ -9,7 +9,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFESTO = ROOT / "profiles" / "package" / "manifestos" / "DEVELOPMENT-MANIFESTO.md"
-RULE = "Every fix carries one regression test and its feature map entry, and nothing more is asked of it before `dev`"
+RULE = "The protection a fix carries is one regression test and its feature map entry; the gates at main stay"
 FOUR_PROTECTIONS = re.compile(
     r"regression test, (?:a |its )?feature map entry, (?:a )?Semgrep rule|carries its own protections|\bfour protections\b",
     re.IGNORECASE,

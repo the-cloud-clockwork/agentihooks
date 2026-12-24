@@ -82,7 +82,7 @@ in step 3. Never publish that plan again.
    `agentihooks api --slug <slug> --as <name> publish-plan <file> --phase <phase>`.
    Publication stores a plan artifact and computes the phase range. Done when
    the phase carries its plan artifact and computed range.
-3. One task per landing, at most twelve tasks and six territory areas each:
+3. One task per landing, at most twelve tasks:
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --phase <phase> --plan-slice <id> --lane eng --kind code --description "<seams and done when>" --depends-on <ids> --territory <areas>`.
    Depends on names the tasks that finish first; territory names the files or
    areas a task touches. Work across two repositories is two tasks, one

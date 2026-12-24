@@ -69,7 +69,7 @@ def test_a_build_ready_task_is_not_graded_by_the_slice_rules() -> None:
     phase = {"id": "p", "planning": "auto"}
     document = doc(phase, ready, early, {**plan("done"), "proof": {"slice": "ready"}})
     assert thin_task.build_ready(ready)
-    assert slice_check.task_problems(ready, document, slice_check.Limits()) == []
+    assert slice_check.task_problems(ready, document) == []
     assert slice_check.check(phase, document, slice_check.Limits()) == []
 
 
@@ -90,7 +90,7 @@ def test_a_build_ready_task_in_the_plan_lane_is_still_reported() -> None:
     phase = {"id": "p", "planning": "auto"}
     document = doc(phase, misplaced, {**plan("done"), "proof": {"slice": "ready"}})
     assert thin_task.build_ready(misplaced)
-    assert slice_check.task_problems(misplaced, document, slice_check.Limits()) == ["Task ready is in the plan lane."]
+    assert slice_check.task_problems(misplaced, document) == ["Task ready is in the plan lane."]
 
 
 @pytest.mark.parametrize(

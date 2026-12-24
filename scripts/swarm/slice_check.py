@@ -17,14 +17,12 @@ RELEASE = "release-{}"
 @dataclass(frozen=True)
 class Limits:
     max_tasks: int = 12
-    max_areas: int = 6
     flag_confidence: float = 0.7
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Limits":
         return cls(
             int(env.get("AGENTIHOOKS_PLAN_MAX_TASKS", 12)),
-            int(env.get("AGENTIHOOKS_PLAN_MAX_AREAS", 6)),
             float(env.get("AGENTIHOOKS_PLAN_FLAG_CONFIDENCE", 0.7)),
         )
 
@@ -59,13 +57,13 @@ def check(phase, doc, limits):
             problems.append(f"Task {tid} is not in this phase.")
             continue
         mine.append(task)
-        problems += _task(task, phase, doc, limits)
+        problems += _task(task, phase, doc)
     return problems + _cycle(mine) + _unlined(phase, doc)
 
 
-def task_problems(task: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
+def task_problems(task: dict[str, Any], doc: dict[str, Any]) -> list[str]:
     """The slice check's single task rules for one task, graded in the task's own phase."""
-    return _task(task, {"id": task.get("phase")}, doc, limits)
+    return _task(task, {"id": task.get("phase")}, doc)
 
 
 def _count(ids, limits):
@@ -76,16 +74,16 @@ def _count(ids, limits):
     return []
 
 
-def _task(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
+def _task(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any]) -> list[str]:
     from scripts.swarm import thin_task
 
-    problems = [] if thin_task.build_ready(task) else _slice_rules(task, phase, doc, limits)
+    problems = [] if thin_task.build_ready(task) else _slice_rules(task, phase, doc)
     if task.get("lane") == "plan":
         problems.append(f"Task {task['id']} is in the plan lane.")
     return problems
 
 
-def _slice_rules(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
+def _slice_rules(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any]) -> list[str]:
     tid, kind, description = task["id"], ledger_kinds.kind(task), task.get("description", "")
     problems: list[str] = []
     if short(description):
@@ -95,11 +93,8 @@ def _slice_rules(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any
     contract = task.get("contract") or {}
     if kind not in CODE_KINDS and not all(contract.get(key) for key in ledger_kinds.CONTRACT_KEYS):
         problems.append(f"Task {tid} is {kind} work without must, check and judge in its contract.")
-    areas = task.get("territory") or []
-    if kind in CODE_KINDS and not areas:
+    if kind in CODE_KINDS and not task.get("territory"):
         problems.append(f"Task {tid} names no territory.")
-    elif kind in CODE_KINDS and len(areas) > limits.max_areas:
-        problems.append(f"Task {tid} names {len(areas)} areas, more than {limits.max_areas}.")
     problems += _dependencies(task, phase, doc)
     return problems
 
