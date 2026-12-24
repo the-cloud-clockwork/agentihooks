@@ -1,9 +1,9 @@
 """The dispatcher's own LLM seat, `dispatcher@<slug>`, woken only on triggers the deterministic passes could not settle.
 
-At full autonomy a trigger wakes the live seat through its inbox or, unless the swarm is paused, spawns it through the
-seat spawn helper; below full, once every trigger closes, or once the seat left the ledger, the seat is marked finished
-and the reap pass retires it. Triggers that a departed seat had received spawn no new seat; a new trigger spawns one
-primed with every open trigger. A trigger is a priority the sweep left unresolved for fifteen minutes, a bottleneck no
+At full autonomy a trigger wakes the live seat through its inbox or, unless the swarm is paused, starts its launch in a
+detached child whose result the next pass reports; below full, once every trigger closes, or once the seat left the
+ledger, the seat is marked finished and the reap pass retires it. Triggers that a departed seat had received spawn no
+new seat; a new trigger spawns one primed with every open trigger. A trigger is a priority the sweep left unresolved for fifteen minutes, a bottleneck no
 lane rule covers named by three reports running, or a red dev holding blocked tasks, where a focus may be worth
 proposing. A priority that waits on an operator decision, or that a dispatcher seat handed to him by raising it
 again under its own name, is no trigger.
@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import Any
 
 from scripts.inbox import store as inbox_store
+from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxError
 from scripts.swarm import (
     bottleneck,
@@ -40,6 +41,7 @@ SENT = "dispatch-sent"
 LEFT = "dispatch-left"
 CLOSED = "its triggers closed"
 DEPARTED = "it left the ledger"
+SKIPPED = f"dispatcher launch skipped: {CLOSED}"
 ENDED_STATES = ("stopping", "stopped")
 WAITING = ("pending", "delivered")
 PAUSED = "paused"
@@ -169,8 +171,23 @@ def refusal(slug: str, config, store, doc: dict, now_ms: int) -> str:
 
 
 def run(slug: str, config, store, runtime, doc: dict, now_ms: int, sleeping: bool = False) -> list[str]:
-    seats = [a for a in store.agents(slug) if a.lane == LANE and a.state != "finished"]
+    """Settle the seat on the open triggers. The seats are read after the reservation, which a child drops only once
+    its agent record is stored, so a pass never starts a second dispatcher beside a launch that just ended."""
+    from scripts.swarm import seat_launch
+
     found = open_triggers(slug, config, store, doc, now_ms, sleeping)
+    launched = seat_launch.results(store, slug, LANE)
+    if seat_address(slug, SEAT) in seat_launch.reserved(store, slug):
+        return launched
+    return launched + _settle(slug, config, store, runtime, doc, found, now_ms)
+
+
+def _settle(
+    slug: str, config: Any, store: RedisStore, runtime: Any, doc: dict[str, Any], found: list[dict[str, Any]], now: int
+) -> list[str]:
+    from scripts.swarm import seat_launch
+
+    seats = [a for a in store.agents(slug) if a.lane == LANE and a.state != "finished"]
     if not found:
         store.redis.delete(store.key(slug, SENT), store.key(slug, LEFT))
         return [_end(slug, store, seat) for seat in seats]
@@ -191,10 +208,13 @@ def run(slug: str, config, store, runtime, doc: dict, now_ms: int, sleeping: boo
     if refused := (
         seat_spawn.placed_elsewhere(runtime, LANE, {"id": SEAT})
         or seat_spawn.no_slot(config, runtime, SEAT)
-        or seat_spawn.host_hold(slug, store, now_ms, SEAT)
+        or seat_spawn.host_hold(slug, store, now, SEAT)
     ):
         return [refused]
-    return _spawn(slug, config, store, runtime, found, now_ms)
+    if not (live := _launch_triggers(store, slug, found)):
+        return []
+    claim = seat_launch.SeatClaim(LANE, SEAT, {"triggers": live})
+    return seat_launch.start(slug, config, store, runtime, claim, now)
 
 
 def left(seat, doc: dict) -> bool:
@@ -222,15 +242,13 @@ def _launch_triggers(store: RedisStore, slug: str, found: list[dict[str, Any]]) 
     return live
 
 
-def _spawn(
-    slug: str, config: Any, store: RedisStore, runtime: Any, found: list[dict[str, Any]], now_ms: int
-) -> list[str]:
-    found = _launch_triggers(store, slug, found)
-    if not found:
-        return []
+def launch(slug: str, config: Any, store: RedisStore, runtime: Any, payload: dict[str, Any], now_ms: int) -> str:
+    """The detached child's body: place the dispatcher on the reserved triggers that are still open."""
     from scripts.swarm import tick
 
-    def prepare(record):
+    found: list[dict[str, Any]] = payload["triggers"]
+
+    def prepare(record: AgentRecord) -> dict[str, Any]:
         nonlocal found
         task = tick.primed(store, slug, record.seat, {"id": SEAT, "title": "Dispatch"})
         found = _launch_triggers(store, slug, found)
@@ -244,14 +262,14 @@ def _spawn(
     except seat_spawn.SeatFailed as failed:
         store.drop_agent(slug, failed.record.name)
         if isinstance(failed.error, _NoTriggers):
-            return []
+            return SKIPPED
         if seat_spawn.room_refused(failed.error):
-            return [f"the dispatcher waits: {failed.error}"]
-        return [f"dispatcher spawn failed: {failed.error}"]
+            return f"the dispatcher waits: {failed.error}"
+        return f"dispatcher spawn failed: {failed.error}"
     store.put_agent(slug, tick.placed_record(record, placed))
     _sent(store, slug, found)
     move_mail_home(store, record)
-    return [f"spawned dispatcher {record.name} for {_count(found)}"]
+    return f"spawned dispatcher {record.name} for {_count(found)}"
 
 
 def move_mail_home(store: RedisStore, record: AgentRecord) -> None:

@@ -1,5 +1,5 @@
-"""Seat launches for slave seats and master seats two and up: the placing step reserves the seat and starts a detached
-child, and the next pass reads the child's result, so init-agent never holds the placement worker."""
+"""Seat launches for slave seats, master seats two and up and the dispatcher: the placing step reserves the seat and
+starts a detached child, and the next pass reads the child's result, so init-agent never holds the placement worker."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from typing import Any
 
 from scripts.master_login_chain import BUDGET
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
-from scripts.swarm.store import SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
+from scripts.swarm.store import DISPATCH, SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.seat_launch"
@@ -124,6 +124,10 @@ def place(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, no
         from scripts.swarm_v2 import slave_seats
 
         return slave_seats.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)
+    if claim.lane == DISPATCH:
+        from scripts.swarm import dispatch_seat
+
+        return dispatch_seat.launch(slug, config, store, runtime, claim.payload, now_ms)
     from scripts.swarm_v2 import master_fill
 
     return master_fill.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)

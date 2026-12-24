@@ -1238,7 +1238,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
 | 13 | `master seats` | Inside the placing lock, only when the swarm is not sleeping | master down, tick master, master scale, seat alarm |
-| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement so a pending dispatcher trigger takes the next free hive slot | dispatch seat, expert seats |
+| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement. The step reserves the dispatcher seat and starts its launch in a detached child, which takes a free hive slot | dispatch seat, expert seats |
 | 15 | **`placement`** | Last site inside the placing lock, only when the swarm is not sleeping | rank pass, bottleneck remedy |
 | 16 | `master watch` | After the placing lock | night watch, master alarm |
 | 17 | `close` | Last line of the pass | conversations, session models, handoff transfers, **settle**, **close space** |
@@ -1271,7 +1271,7 @@ the step checks it and returns no actions when it does not hold.
 | `placement` | bottleneck remedy | `bottleneck_remedy.step` |
 
 The placement sites launch only seats: the `master seats` steps place the
-master through `seat_spawn.place`, the `dispatch seat` step launches the
+master through `seat_spawn.place`, the `dispatch seat` step starts the
 dispatcher seat and the `expert seats` step keeps one expert on the seat of
 each running [expert lineage](expert-lineage.md). A new lane agent comes from the hub: hives pull lane work and
 the hub admits each launch, see
@@ -1279,6 +1279,14 @@ the hub admits each launch, see
 The one tick step that starts a lane agent is `recover outages` in the
 `agents` group, which restarts a dead agent in its own lane from its handoff
 through `resume.recover_outages`.
+
+The `dispatch seat` step starts the dispatcher as `master scale` starts a
+numbered master, with `seat_launch.start`: it reserves the seat, starts a
+detached child and returns, so a slow launch does not hold the placement lock.
+While the seat is reserved a pass starts no second dispatcher and neither wakes
+nor ends the seat. The next pass prints the child's line, such as `spawned
+dispatcher` or `dispatcher spawn failed`, and starts a failed launch again. The
+child writes its output to `seat-launch.log` in the swarm's folder.
 
 ### Close (`scripts.tick.steps.tasks`)
 

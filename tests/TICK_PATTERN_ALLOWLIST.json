@@ -130,7 +130,6 @@
  ],
  "scripts/tick/steps/masters.py": [
   "step dispatch seat: no effects",
-  "step dispatch seat: no feature",
   "step dispatch seat: no lane",
   "step dispatch seat: no writes",
   "step master alarm: no effects",

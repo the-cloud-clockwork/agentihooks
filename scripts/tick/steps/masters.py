@@ -352,6 +352,7 @@ STEPS = (
         pass_domains("config", "doc", "sleeping"),
         kept=True,
         placing=True,
+        feature="dispatch-seat-launch-detached",
     ),
     CallStep(
         "night watch",

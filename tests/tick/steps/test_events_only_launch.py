@@ -21,7 +21,6 @@ SPAWN_HELPERS = frozenset(
     {
         ("scripts/hive/spoke.py", "Spoke._spawn"),
         ("scripts/swarm/controller.py", "FencedRuntime._spawn"),
-        ("scripts/swarm/dispatch_seat.py", "_spawn"),
         ("scripts/swarm/delivery_week.py", "_spawn"),
         ("scripts/swarm/hold_expiry.py", "_spawn"),
     }
