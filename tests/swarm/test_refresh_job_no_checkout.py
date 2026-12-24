@@ -1,6 +1,8 @@
 """The refresh job reads the swarm's repository by the name its settings hold, on a machine with no checkout folder."""
 
+import os
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -8,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.ci_budget import defects, flakes
-from scripts.swarm import ci_speed, commands, grafana_alerts, langfuse, lease, queue_priority, refresh_job
+from scripts.swarm import ci_speed, commands, grafana_alerts, lab_control, langfuse, lease, queue_priority, refresh_job
 from scripts.swarm.health import standing
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -120,3 +122,26 @@ def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_
     for step in refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS)[1:4]:
         step()
     assert seen == ["o/r" if "github" in remote else str(tmp_path)] * 3
+
+
+@pytest.mark.feature("lab-flakes-reach-tick-budget")
+def test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path), 2, 1, lab_url="http://lab:8800"))
+    asked: list[tuple[str, bool]] = []
+
+    def rows(url: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
+        asked.append((url, environ is os.environ))
+        return []
+
+    def refresh(slug: str, config: SwarmConfig, *rest: Any) -> list[str]:
+        return rest[3]()
+
+    monkeypatch.setattr(lab_control, "flakes", rows)
+    monkeypatch.setattr(flakes, "refresh", refresh)
+    refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS)[3]()
+    assert asked == [("http://lab:8800", True)]

@@ -1246,7 +1246,9 @@ def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, _ = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
     try:
-        assert [_status(f"{api}{path}", "Bearer tok") for path in ("/priority", "/pause", "/resume")] == [404] * 3
+        assert [_status(f"{api}{path}", "Bearer tok") for path in lease_api.CONTROL] == [404] * len(lease_api.CONTROL)
+        assert _status(f"{control}/flakes", None) == 401
+        assert _status(f"{control}/flakes", "Bearer tok") == 200
         assert _status(f"{control}/resume", None) == 401
         assert _status(f"{control}/resume", "Bearer other") == 401
         assert _status(f"{control}/resume", "Bearer tok") == 200
