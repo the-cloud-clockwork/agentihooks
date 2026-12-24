@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
@@ -19,6 +22,28 @@ def served(server: FastMCP[Any]) -> dict[str, Callable[..., str]]:
     from fastmcp.tools import FunctionTool
 
     return {tool.name: tool.fn for tool in asyncio.run(server.list_tools()) if isinstance(tool, FunctionTool)}
+
+
+@contextmanager
+def caller_identity_kept() -> Iterator[None]:
+    """Serving drops the identity of the calling process: the switch and the variables come back with the block's end."""
+    from hooks.mcp._session import env_fallback_allowed, set_env_fallback_allowed
+
+    before = env_fallback_allowed()
+    try:
+        with mock.patch.dict(os.environ):
+            yield
+    finally:
+        set_env_fallback_allowed(before)
+
+
+@pytest.fixture
+def serve() -> Iterator[Callable[[], None]]:
+    """The server's own serve, for a test whose process gets its identity back however the test ends."""
+    from hooks.mcp import serve
+
+    with caller_identity_kept():
+        yield serve
 
 
 class Gateway:

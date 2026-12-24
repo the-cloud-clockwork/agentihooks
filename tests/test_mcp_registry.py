@@ -1,13 +1,13 @@
 """Tests for hooks.mcp module."""
 
 import json
-import os
 from collections.abc import Callable
 from unittest import mock
 
 import pytest
 
-from tests.mcp_doubles import served
+from tests.mcp_doubles import caller_identity_kept, served
+from tests.mcp_doubles import serve as serve
 
 # build_server loads the MCP SDK: every file that loads it shares one worker.
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -147,18 +147,13 @@ class TestToolFilters:
         assert tool_names(build_server(["channels", "culture"])) == ["channel_list"]
 
     def test_a_selection_that_serves_no_tool_warns(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], serve: Callable[[], None]
     ) -> None:
         from fastmcp import FastMCP
 
-        from hooks.mcp import serve
-        from hooks.mcp._session import set_env_fallback_allowed
-
         monkeypatch.setattr(FastMCP, "run", lambda self, **options: None)
         monkeypatch.setenv("MCP_CATEGORIES", "nonsense")
-        with mock.patch.dict(os.environ):
-            serve()
-        set_env_fallback_allowed(True)
+        serve()
         assert "ZERO tools" in capsys.readouterr().err
 
     def test_a_server_that_fails_early_gives_the_caller_its_identity_back(
@@ -169,7 +164,7 @@ class TestToolFilters:
 
         monkeypatch.setattr("hooks.mcp._current.serve_state", mock.Mock(side_effect=RuntimeError("no state")))
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "own-session")
-        with pytest.raises(RuntimeError, match="no state"), mock.patch.dict(os.environ):
+        with pytest.raises(RuntimeError, match="no state"), caller_identity_kept():
             serve()
 
         assert resolve_session_id() == "own-session"

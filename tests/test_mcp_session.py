@@ -6,9 +6,11 @@ sessions from one process can trust.
 """
 
 import os
-from unittest import mock
+from collections.abc import Callable
 
 import pytest
+
+from tests.mcp_doubles import serve as serve
 
 # build_server loads the MCP SDK, so hooks.mcp is imported inside the tests and one worker runs every file that loads it.
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -106,20 +108,19 @@ class TestServeSetsFallbackPolicy:
 
     @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
     def test_serving_drops_the_identity_of_the_shell_that_started_it(
-        self, monkeypatch: pytest.MonkeyPatch, transport: str
+        self, monkeypatch: pytest.MonkeyPatch, transport: str, serve: Callable[[], None]
     ) -> None:
         from fastmcp import FastMCP
 
-        from hooks.mcp import network_settings, serve
+        from hooks.mcp import network_settings
 
         runs = []
         monkeypatch.setattr(FastMCP, "run", lambda self, **options: runs.append(options))
         monkeypatch.setenv("MCP_TRANSPORT", transport)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "inherited-from-shell")
         monkeypatch.setenv("AGENTIHOOKS_SWARM", "shells-swarm")
-        with mock.patch.dict(os.environ):
-            serve()
+        serve()
 
-            assert resolve_session_id() == ""
-            assert not {"CLAUDE_CODE_SESSION_ID", "AGENTIHOOKS_SWARM"} & os.environ.keys()
+        assert resolve_session_id() == ""
+        assert not {"CLAUDE_CODE_SESSION_ID", "AGENTIHOOKS_SWARM"} & os.environ.keys()
         assert runs == [{"transport": transport, "show_banner": False, **network_settings(transport)}]
