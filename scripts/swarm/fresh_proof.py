@@ -377,6 +377,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "delivery-week-median": _delivery_week,
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
+    "documentation-own-evidence": fresh_checks.documentation_own_evidence,
     "expert-room-hold": fresh_checks.expert_room_hold,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,

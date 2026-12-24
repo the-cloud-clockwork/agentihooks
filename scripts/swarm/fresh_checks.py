@@ -1154,6 +1154,25 @@ def plan_own_document() -> bool:
     return shared == [["second"], ["first"], []]
 
 
+def documentation_own_evidence() -> bool:
+    """Whether a documentation task takes the commits its own source closed with, else that source's pull request."""
+    from hooks.context import documentation_evidence
+
+    commit, pull = f"https://github.com/probe/probe/commit/{'a' * 40}", "https://github.com/probe/probe/pull/1"
+    sources: list[dict[str, Any]] = [
+        {"kind": "code", "pr_url": pull, "proof": {"evidence": commit}},
+        {"kind": "troubleshoot", "pr_url": commit},
+        {"kind": "code", "pr_url": pull},
+        {"kind": "code"},
+    ]
+    with (
+        patch.object(documentation_evidence, "commit_diff", return_value="diff --git a/commit.py b/commit.py\n"),
+        patch.object(documentation_evidence, "pull_request_diff", return_value="diff --git a/pull.py b/pull.py\n"),
+    ):
+        files = [documentation_evidence.delivered_changes(source)[0] for source in sources]
+    return files == [["commit.py"], ["commit.py"], ["pull.py"], []]
+
+
 def ops_commit_close() -> bool:
     """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
     recorded pull request still waits for that pull request."""

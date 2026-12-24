@@ -628,6 +628,17 @@ def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_
             assert not check()
 
 
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source() -> None:
+    from hooks.context import documentation_evidence
+
+    check = fresh_proof.CHECKS["documentation-own-evidence"]
+    assert check()
+    for commits in ([], ["https://github.com/probe/probe/commit/" + "a" * 40]):
+        with patch.object(documentation_evidence, "delivered_commits", return_value=commits):
+            assert not check()
+
+
 @pytest.mark.feature("ops-landing-closes-its-task")
 def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
     from scripts.swarm import done_gate
