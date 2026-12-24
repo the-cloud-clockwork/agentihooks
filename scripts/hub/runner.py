@@ -19,7 +19,7 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import auth, buckets
-from scripts.hub import exits, lease, registry, slots
+from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.registry import Reactor, Registry
 from scripts.scheduler.process_interval import Interval
@@ -387,6 +387,7 @@ def main(argv: list[str]) -> int:
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
     slots.serve(bus, admitter=admission)
     exits.serve(bus)
+    master_grants.serve(bus)
     if serving:
         Path(serving).touch()
     verdict_bus.provision(bus)

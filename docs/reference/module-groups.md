@@ -382,7 +382,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub admission and lifecycle
 
-- `scripts/hub`: `admission`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `preemption`, `readiness`, `release`
+- `scripts/hub`: `admission`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `preemption`, `readiness`, `release`
 
 ### Hub pull request events and waits
 

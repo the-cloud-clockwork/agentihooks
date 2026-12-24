@@ -170,6 +170,7 @@ bus swarm is refused on offer and publish: `event swarm 'other' does not match b
 For each listed swarm the credential allows publishing to:
 
 - `swarm.<swarm>.>`, except the stop and exit subjects every member is denied
+- its own request subjects to the hub: `slots.<swarm>.<hive>`, `exits.<swarm>.<hive>` and `grants.<swarm>.<hive>`
 - for each of the swarm's streams above: `$JS.API.STREAM.INFO.<stream>`, `$JS.API.STREAM.MSG.GET.<stream>`,
   `$JS.API.CONSUMER.INFO.<stream>.*`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.*` and `$JS.ACK.<stream>.>`, except the
   stop stream
@@ -434,8 +435,9 @@ nats-py runs the callbacks of one subscription one after another, so a handler r
 later request on `slots.*.*` behind a slow one. The NATS bus therefore hands each request to its own pool of
 `SERVE_WORKERS` threads, 8, and returns at once. A slow admission holds one thread while the other seven keep
 answering takes, heartbeats and releases. Once all eight are busy, further requests wait in the pool's queue in the
-order they arrived. The pool belongs to the bus, and the hub runner serves `slots.*.*` and its `exits.*.*` subscription
-(queue group `hub-exits`) from one bus, so slot and exit requests share the same eight threads.
+order they arrived. The pool belongs to the bus, and the hub runner serves `slots.*.*`, its `exits.*.*` subscription
+(queue group `hub-exits`) and its `grants.*.*` subscription (queue group `hub-master-grants`) from one bus, so slot,
+exit and grant requests share the same eight threads.
 
 The hub records when each request arrived. When a thread picks the request up, `NatsBus.serve` measures how long it
 waited in the queue and compares that with the `wait_ms` its caller passed:
@@ -444,6 +446,7 @@ waited in the queue and compares that with the `wait_ms` its caller passed:
 |---|---|---|
 | `slots.*.*`, queue group `hub-slots` | `account_slots.REQUEST_TIMEOUT_MS`, 10 000 ms: how long a hive waits for a slot answer | Dropped: its handler never runs, so it claims no account slot and no task, and nothing is sent back |
 | `exits.*.*`, queue group `hub-exits` | None | Never dropped; it runs whenever a thread frees |
+| `grants.*.*`, queue group `hub-master-grants` | `master_grants.REQUEST_TIMEOUT_MS`, 30 000 ms | Dropped, so no token is minted for a launch that stopped waiting |
 
 The hive has stopped waiting by the time the hub drops a request. Its own call has already raised
 `TimeoutError: request to 'slots.<swarm>.<hive>' timed out after 10000 ms`. For `admit` the spoke keeps the offer as

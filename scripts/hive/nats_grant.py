@@ -73,6 +73,7 @@ MEMBER_DENY = (
     f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",
     *(f"{subjects.PREFIX}.*.{family}execution.exited" for family in ("", "events.")),
 )
+HUB_REQUESTS = (subjects.SLOTS, subjects.EXITS, subjects.GRANTS)
 MEMBER_SUB_DENY = (f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",)
 SCHEDULER_BUCKET = "scheduler"
 SCHEDULER_STREAM_VERBS = ("INFO", "MSG.GET")
@@ -93,6 +94,7 @@ CONTROLLER_BUCKETS = (
     "hub-versions",
     "hub-leases",
     "hub-hive-loss",
+    "hub-master-grants",
     "hub-timers",
     "hub-github",
     "hub-reconciler",
@@ -338,7 +340,7 @@ def member_claims(
         return {
             **base,
             "pub": {
-                "allow": [*MEMBER_PUBLISH, f"{subjects.SLOTS}.*.{member}", f"{subjects.EXITS}.*.{member}", *own],
+                "allow": [*MEMBER_PUBLISH, *(f"{root}.*.{member}" for root in HUB_REQUESTS), *own],
                 "deny": list(MEMBER_DENY),
             },
             "sub": {"allow": [f"{subjects.inbox(user)}.>", *bells]},
@@ -350,6 +352,7 @@ def member_claims(
             *swarm_publish(swarm),
             subjects.slot_request(swarm, member),
             subjects.exit_report(swarm, member),
+            subjects.grant_request(swarm, member),
         )
     ]
     publish += own
@@ -381,7 +384,7 @@ def controller_claims() -> dict:
     return {
         **user_claims(),
         "pub": {"allow": list(CONTROLLER_PUBLISH)},
-        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", f"{subjects.SLOTS}.*.*", f"{subjects.EXITS}.*.*", BELLS]},
+        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", *(f"{root}.*.*" for root in HUB_REQUESTS), BELLS]},
     }
 
 
