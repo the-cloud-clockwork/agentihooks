@@ -692,7 +692,8 @@ def slave_lane_held() -> bool:
         name: {"id": name, "title": name, "state": "open", "lane": lane} for name, lane in lanes.items()
     }
     doc: dict[str, Any] = {"overview": "o", "tasks": list(rows.values()), "phases": [], "freezes": []}
-    if [name for name, row in rows.items() if readiness.ready(row, rows, doc, {}, "", slug="probe")] != ["free"]:
+    ready: Callable[..., bool] = cast(Any, readiness).ready
+    if [name for name, row in rows.items() if ready(row, rows, doc, {}, "", slug="probe")] != ["free"]:
         return False
     check: Callable[[dict[str, Any]], None] = cast(Any, ledger_tasks).check_task
     check({**rows["held"], "claimed_by": "slave@a1b2c3-0001"})

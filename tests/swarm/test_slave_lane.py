@@ -132,6 +132,17 @@ def test_a_task_an_engineer_holds_moves_to_the_slave_lane_only_once_released(rev
 
 
 @pytest.mark.feature("swarm-slave-lane-held")
+def test_no_worker_lifts_the_hold_and_a_master_does(review_ledger: str) -> None:
+    add(review_ledger, "held", lane="slave", kind="ops")
+    state, rejected = write(review_ledger, ENGINEER, 1, lane="eng")
+    assert ("cannot set a task lane" in str(rejected), row(state)["lane"]) == (True, "slave")
+    state, rejected = write(review_ledger, MASTER, 2, lane="eng")
+    assert (rejected, row(state)["lane"]) == ([], "eng")
+    with pytest.raises(ValueError, match="^lane must be one of"):
+        write(review_ledger, MASTER, 3, lane="unknown")
+
+
+@pytest.mark.feature("swarm-slave-lane-held")
 def test_the_slave_seat_takes_and_closes_a_held_task(review_ledger: str) -> None:
     add(review_ledger, "held", lane="slave", kind="ops")
     state, rejected = write(review_ledger, SLAVE, 1, state="claimed", claimed_by=SLAVE)
@@ -161,7 +172,7 @@ def test_the_task_command_takes_the_slave_lane() -> None:
 def test_the_fresh_session_check_needs_the_claim_and_the_ledger_to_hold_the_task(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    def always(*_: Any) -> bool:
+    def always(*_: Any, **__: Any) -> bool:
         return True
 
     if fault == "claimable":

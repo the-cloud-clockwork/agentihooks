@@ -8781,7 +8781,8 @@ agentihooks api --slug <slug> --as <name> task set <task> lane=slave state=open
 agentihooks api --slug <slug> --as <name> task set <task> lane=eng
 ```
 
-The first command holds the task, the second gives it back to the engineers. While it is held, the task:
+The first command holds the task, the second gives it back to the engineers. An engineer or a CI agent may not
+change a lane, so only a master, a slave or a planner lifts the hold. While it is held, the task:
 
 - is claimed by no worker lane, and an offer queued before the hold is withdrawn,
 - stays `open`, so it raises no blocked priority,

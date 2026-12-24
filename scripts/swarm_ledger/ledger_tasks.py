@@ -29,6 +29,7 @@ UPDATABLE = (
     "description",
     "depends_on",
     "territory",
+    "lane",
     "kind",
     "contract",
     "proof",
@@ -232,6 +233,8 @@ def check(op: dict[str, Any]) -> None:
         )
     if "state" in fields and fields["state"] not in STATES:
         raise ValueError(f"state must be one of {STATES}")
+    if fields.get("lane", "eng") not in LANES:
+        raise ValueError(f"lane must be one of {LANES}")
     check_guards(op)
     check_generation(op)
     check_quote(op)
@@ -687,7 +690,7 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         and any(key in op["fields"] for key in ("state", "proof", "pr_url", "claimed_by"))
     ):
         return "committed outcomes require controller reconciliation"
-    for field in ("rank", "difficulty", "phase"):
+    for field in ("rank", "difficulty", "phase", "lane"):
         if field in op["fields"] and (refusal := rank_refusal(op["by"], field)):
             return refusal
     if refusal := pinned_refusal(op, meta):
