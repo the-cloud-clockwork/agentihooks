@@ -61,9 +61,10 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     from scripts.swarm import store as stores
     from tests.swarm.test_fresh_checks import progress_email_bundle, starvation_store
 
-    state, rounds = progress_email_bundle(tmp_path / "bundle"), starvation_store([23] * 5)
+    state = progress_email_bundle(tmp_path / "bundle")
+    rounds = starvation_store([23] * 5).redis
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
-    monkeypatch.setattr(stores, "connect", lambda: rounds)
+    monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",

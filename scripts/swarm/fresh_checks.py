@@ -1569,21 +1569,25 @@ def openbao_header_refusal() -> bool:
     return named and openbao_kv.header_token("fixture") == "fixture"
 
 
-def _starvation_rounds(store: Any, slug: str) -> list[int]:
-    """The store calls of each finished step starvation round in the swarm's newest passes of the last hour, newest
-    first. Reads only the rows journaled in the 30 seconds before each pass ended, where that closing step lies."""
+def _starvation_rounds(store: Any, slug: str) -> list[float]:
+    """The store calls of the step starvation round in each of the swarm's newest passes of the last hour, newest first,
+    empty when none ran it. The step closes a pass, so its row lies in the last 30 seconds; a pass that shows no finished
+    round there counts as endless calls, never as a round left out."""
     now = int(time.time() * 1000)
     newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000), count=8)
-    ended = {row["pass_id"]: row["end_ms"] for _, fields in newest for row in [json.loads(fields["record"])]}
+    passes: list[Any] = [json.loads(fields["record"]) for _, fields in newest]
+    if not passes:
+        return []
     pipe = store.redis.pipeline(transaction=False)
-    for end in ended.values():
-        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(end + 1000), min=str(end - 30_000), count=32)
-    found: dict[str, int] = {}
-    for rows in pipe.execute() if ended else []:
-        for row in (json.loads(fields["record"]) for _, fields in rows):
-            if row["step"] == "step starvation" and row.get("outcome") == "success" and row.get("pass_id") in ended:
-                found[row["pass_id"]] = row.get("store_calls", 0)
-    return [found[name] for name in ended if name in found]
+    for row in passes:
+        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(row["end_ms"] + 1000), min=str(row["end_ms"] - 30_000))
+    steps: list[Any] = [json.loads(fields["record"]) for rows in pipe.execute() for _, fields in rows]
+    calls: dict[Any, float] = {
+        row.get("pass_id"): row.get("store_calls", 0)
+        for row in steps
+        if row["step"] == "step starvation" and row.get("outcome") == "success"
+    }
+    return [calls.get(row["pass_id"], float("inf")) for row in passes] if calls else []
 
 
 def step_starvation_rounds() -> bool:
