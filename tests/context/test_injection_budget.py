@@ -16,17 +16,9 @@ def _enforcements() -> str:
     )
 
 
-def _write_memory(path, count=15):
-    entries = [
-        {"ts": "2026-10-15T17:10:00Z", "tool": "Bash", "error": "boom\n" + "e" * 200, "input": "i" * 150}
-        for _ in range(count)
-    ]
-    path.write_text("".join(json.dumps(e) + "\n" for e in entries))
-
-
 @pytest.fixture
-def claude_pretool(monkeypatch, tmp_path):
-    from hooks import config, hook_manager, tool_memory
+def claude_pretool(monkeypatch):
+    from hooks import config, hook_manager
     from hooks.targets import emitter
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
@@ -48,11 +40,6 @@ def claude_pretool(monkeypatch, tmp_path):
     monkeypatch.setattr(hook_manager, "_inbox_blocks", Mock(return_value=[]))
     monkeypatch.setattr(hook_manager, "_wait_nudge_blocks", Mock(return_value=[]))
     monkeypatch.setattr(hook_manager, "_refocus_blocks", Mock(return_value=["=== SWARM REFOCUS ===\n" + "r" * 1500]))
-    memory = tmp_path / "memory.ndjson"
-    _write_memory(memory)
-    monkeypatch.setattr(tool_memory, "MEMORY_PATH", memory)
-    monkeypatch.setattr(tool_memory, "_is_tool_seen", Mock(return_value=False))
-    monkeypatch.setattr(tool_memory, "_mark_tool_seen", Mock())
     return hook_manager
 
 
@@ -65,7 +52,7 @@ def test_over_budget_tool_call_keeps_every_enforcement_in_the_preview(claude_pre
         end = context.index(f"Rule {enforcement_id} must reach the model.")
         assert end < PREVIEW, f"{enforcement_id} lands at {end}, past the preview"
     assert "[context budget:" in context
-    assert "tool memory" in context.splitlines()[-1]
+    assert "shortened brain feed and broadcasts" in context.splitlines()[-1]
 
 
 def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, capsys):
@@ -75,8 +62,8 @@ def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, c
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     emitter.force_buffer(plain=True)
-    inject_context("BRAIN CONTEXT\n" + "b" * 7000, also_log=False, skip_compression=True, kind="brain")
-    inject_context("TOOL MEMORY\n" + "t" * 4000, also_log=False, skip_compression=True, kind="tool_memory")
+    inject_context("NOTICE\n" + "n" * 7000, also_log=False, skip_compression=True, kind="other")
+    inject_context("BRAIN CONTEXT\n" + "b" * 4000, also_log=False, skip_compression=True, kind="brain")
     inject_context(_enforcements(), also_log=False, skip_compression=True, kind="enforcement")
     emitter.flush("SessionStart")
 
@@ -84,21 +71,21 @@ def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, c
     assert not out.lstrip().startswith("{"), "session start stays plain stdout"
     assert units(out) < CLAUDE_CAP
     assert out.index(f"Rule {ENFORCEMENT_IDS[-1]} must reach the model.") < PREVIEW
-    assert "left out tool memory" in out
+    assert "left out brain feed and broadcasts" in out
 
 
 def test_under_budget_keeps_every_block_in_priority_order():
     from hooks.context.injection_budget import fit
 
-    blocks = [("tool_memory", "memory"), ("brain", "brain"), ("enforcement", "rule"), ("alert", "operator")]
-    assert fit(blocks, 9000) == "operator\nrule\nbrain\nmemory"
+    blocks = [("brain", "brain"), ("other", "notice"), ("enforcement", "rule"), ("alert", "operator")]
+    assert fit(blocks, 9000) == "operator\nrule\nnotice\nbrain"
 
 
 def test_unknown_kind_ranks_last():
     from hooks.context.injection_budget import fit
 
-    blocks = [("tool_memory", "memory"), ("mystery", "note"), ("other", "notice"), ("brain", "brain")]
-    assert fit(blocks, 9000) == "notice\nbrain\nmemory\nnote"
+    blocks = [("mystery", "note"), ("other", "notice"), ("brain", "brain")]
+    assert fit(blocks, 9000) == "notice\nbrain\nnote"
 
 
 @pytest.mark.parametrize(
@@ -125,7 +112,7 @@ def test_claimed_inbox_block_is_never_shortened_or_dropped():
 def test_without_a_budget_blocks_keep_arrival_order():
     from hooks.context.injection_budget import fit
 
-    assert fit([("tool_memory", "memory"), ("", "skipped"), ("enforcement", "rule")], None) == "memory\nskipped\nrule"
+    assert fit([("brain", "brain"), ("", "skipped"), ("enforcement", "rule")], None) == "brain\nskipped\nrule"
     assert fit([("brain", ""), ("alert", "a")], None) == "a"
 
 
@@ -167,22 +154,3 @@ def test_budget_applies_only_to_claude(monkeypatch):
     assert budget_chars("codex") is None
     monkeypatch.setattr(config, "HOOK_INJECTION_MAX_CHARS", 0)
     assert budget_chars("claude") is None
-
-
-def test_tool_memory_is_plain_short_and_few(monkeypatch, tmp_path):
-    from hooks import tool_memory
-
-    memory = tmp_path / "memory.ndjson"
-    _write_memory(memory, count=20)
-    monkeypatch.setattr(tool_memory, "MEMORY_PATH", memory)
-    injected = Mock()
-    monkeypatch.setattr("hooks.common.inject_context", injected)
-
-    tool_memory.inject_memory()
-
-    text = injected.call_args.args[0]
-    assert injected.call_args.kwargs["kind"] == "tool_memory"
-    assert not set(text) & set("╔║╠╚═")
-    entries = text.splitlines()[1:]
-    assert len(entries) == tool_memory.MAX_SHOW <= 5
-    assert all(len(line) == tool_memory.ENTRY_CHARS and line.startswith("- [") for line in entries)

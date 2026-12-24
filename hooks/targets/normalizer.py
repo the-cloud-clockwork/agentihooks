@@ -62,8 +62,7 @@ def codex_rollout_path(session_id: str) -> str:
     """Locate the rollout jsonl for *session_id*, or "" if there is none.
 
     Codex omits ``transcript_path`` from its hook payloads, so every
-    transcript-driven feature (brain markers, auto-save, tool-memory error
-    scanning, session metrics) would silently no-op. Rollouts are written to
+    transcript-driven feature (brain markers, auto-save, session metrics) would silently no-op. Rollouts are written to
     ``<codex home>/sessions/YYYY/MM/DD/rollout-<stamp>-<session id>.jsonl``,
     and the session id is unique, so the first match is the file.
 
@@ -294,9 +293,6 @@ def _normalize_copilot(payload: dict[str, Any]) -> dict[str, Any]:
         elif payload.get(snake):
             payload[camel] = payload[snake]
 
-    # postToolUse sends singular toolName/toolArgs, args stringified and the
-    # tool named in copilot's vocabulary — same translation as toolCalls so
-    # pre/post pairs (retry breaker, tool memory) agree on the name.
     if payload.get("tool_name"):
         name, args = _copilot_tool_call(str(payload["tool_name"]), payload.get("tool_input"))
         payload["tool_name"] = name

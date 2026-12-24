@@ -1,0 +1,11 @@
+{
+  "id": "hook-modules-marked",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3048",
+  "behaviour": "The hook modules deleted for only injecting text are gone: a session start, a prompt and twenty tool calls carry no tool memory, dependency banner, seat notes reminder, effort guidance, MCP hygiene line or MCP tool count warning.",
+  "seam": "hooks.hook_manager.EVENT_HANDLERS for SessionStart, UserPromptSubmit, PreToolUse and PostToolUse",
+  "tests": [
+    "tests/test_no_deleted_injections.py::test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module",
+    "tests/test_no_deleted_injections.py::test_a_deleted_hook_module_is_gone"
+  ]
+}

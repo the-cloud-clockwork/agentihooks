@@ -109,7 +109,6 @@ include:
 | Production lockdown | Only CI creates releases and merges promotion pull requests |
 | Retry breaker | Directs research after 5 identical failures, blocks at 10 |
 | Kubernetes mutation guard | Blocks live behavior changes such as `kubectl edit`, `patch` and `set`, and Helm upgrades outside CI |
-| Dependency banner | Prints a banner on every package install |
 | Version guard | Blocks agent edits to version fields |
 
 Operator controls sit beside the guards: **enforcements** tell a rule once at

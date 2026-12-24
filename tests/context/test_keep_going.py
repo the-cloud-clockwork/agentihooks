@@ -344,7 +344,7 @@ def transcript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(hook_manager, "_inject_refocus", Mock())
     monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
     monkeypatch.setattr("hooks.context.operator_mode.reset", Mock())
-    monkeypatch.setattr(hook_manager.seat_notes, "forget", Mock(side_effect=Started))
+    monkeypatch.setattr(hook_manager, "_run_start_conditions", Mock(side_effect=Started))
     path = tmp_path / "project" / f"{SID}.jsonl"
     path.parent.mkdir()
     path.write_text(json.dumps({"type": "user", "message": {"content": "work"}}) + "\n")

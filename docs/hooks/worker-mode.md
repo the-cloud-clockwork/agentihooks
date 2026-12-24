@@ -99,7 +99,7 @@ Every guardrail runs exactly as in a pane session, including:
 - the credential guard, which blocks reading `.env` and other credential files;
 - the retry circuit breaker, which hard stops repeated identical failures;
 - branch, production and kubectl mutation guards, enforcements and conditions;
-- tool memory, the Bash output filter and the context preprocessor;
+- the Bash output filter and the context preprocessor;
 - the brain adapter's own session start injection.
 
 A block in a worker run ends the tool call the same way it does in a pane: the
