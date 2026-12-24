@@ -62,39 +62,46 @@ def _seen(handle: IO[str]) -> dict[str, Any]:
     return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
 
 
-def _compared(session_id: str, at: float, used: dict[str, float]) -> list[str]:
-    """Keep the highest use of each window and return the windows whose live use fell well below it."""
+def _compared(session_id: str, reading: Reading) -> tuple[list[str], str]:
+    """Keep the highest use of each window; return the windows whose live use fell well below it and the account the
+    highest use was seen on."""
+    at, account, used = reading
     path = _path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         seen = _seen(handle)
+        before = str(seen.get("account") or "")
         if at < float(seen.get("at") or 0):
-            return []
+            return [], before
         highest = cast("dict[str, float]", seen.get("used") or {})
         fell = [name for name, now in used.items() if highest.get(name, 0.0) - now >= DROP_PCT]
         kept = {**highest, **{name: now for name, now in used.items() if name in fell or now > highest.get(name, -1)}}
-        if kept != highest:
+        if kept != highest or before != account:
             handle.seek(0)
             handle.truncate(0)
-            handle.write(json.dumps({"at": at, "used": kept}))
-    return fell
+            handle.write(json.dumps({"at": at, "account": account, "used": kept}))
+    return fell, before
 
 
 def notice(session_id: str) -> str | None:
-    """The one message a session gets when a live reading shows its quota was refreshed."""
+    """The one message a session gets when a live reading shows its quota was refreshed, or that it now runs on an
+    account with more room than the one its warnings were about."""
     reading = _reading(session_id) if session_id else None
     if reading is None or not reading[2]:
         return None
-    at, account, used = reading
-    fell = _compared(session_id, at, used)
+    _, account, used = reading
+    fell, before = _compared(session_id, reading)
     if not fell:
         return None
     for name in fell:
         (_folder() / "warned" / f"codex-{account}-{LABELS[name]}").unlink(missing_ok=True)
     left = " and ".join(f"{100 - now:.0f}% of its {LABELS[name]} quota" for name, now in used.items())
+    head = f"QUOTA REFRESHED — {f'account {account}' if account else 'this login'} now has"
+    if before and account and before != account:
+        head = f"QUOTA CHANGED — this session now runs on account {account}, which has"
     return (
-        f"QUOTA REFRESHED — {f'account {account}' if account else 'this login'} now has {left} left. "
+        f"{head} {left} left. "
         "Every earlier quota warning or percentage in this conversation is out of date: ignore it, go by this "
         "reading and keep working."
     )

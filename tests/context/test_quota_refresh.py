@@ -141,6 +141,23 @@ def test_a_probe_of_another_account_never_replaces_the_session_reading(
 
 
 @pytest.mark.feature("quota-refreshed-notice")
+def test_a_session_resumed_on_another_account_hears_of_the_move_and_not_of_a_refresh(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_ROUTE_ACCOUNT", "one")
+    answered(clock, 97, 1)
+    assert quota_refresh.notice(SID) is None
+    monkeypatch.setenv("AGENTIHOOKS_ROUTE_ACCOUNT", "two")
+    answered(clock, 20, 2)
+    told = quota_refresh.notice(SID)
+    assert told is not None
+    assert told.startswith("QUOTA CHANGED — this session now runs on account two, which has 80% of its 7-day quota")
+    answered(clock, 3, 3)
+    told = quota_refresh.notice(SID)
+    assert told is not None and told.startswith("QUOTA REFRESHED — account two now has 97%")
+
+
+@pytest.mark.feature("quota-refreshed-notice")
 def test_the_record_outlives_the_session_end_and_goes_after_a_month(clock: Clock, tmp_path: Path) -> None:
     answered(clock, 97, 1)
     assert quota_refresh.notice(SID) is None

@@ -842,7 +842,8 @@ the session gets one message at its next prompt or tool call:
 QUOTA REFRESHED — account work now has 92% of its 7-day quota left. Every earlier quota warning or percentage in this conversation is out of date: ignore it, go by this reading and keep working.
 ```
 
-It needs no swarm and no router: a session on the native login compares its own
+A conversation resumed on another account with more room gets the same message
+with the head `QUOTA CHANGED`. It needs no swarm and no router: a session on the native login compares its own
 readings. A subagent never gets the message, because the warnings are in the
 main conversation. The record outlives the session's end, since a resumed
 conversation still carries the warnings, and is removed after 30 days.
