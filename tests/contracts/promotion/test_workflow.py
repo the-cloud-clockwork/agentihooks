@@ -143,7 +143,7 @@ def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, Si
 @pytest.mark.parametrize(
     "job",
     [
-        "gate-required",
+        "promotion-ready",
         "refresh-durations",
         "coverage-baseline",
         "flake-budget",
