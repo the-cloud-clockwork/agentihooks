@@ -8,7 +8,7 @@ import pytest
 
 from scripts.hub import slots
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")]
+pytestmark = pytest.mark.unit
 SLUG = "fixture"
 
 
@@ -53,15 +53,18 @@ def ask(rig: SimpleNamespace, pod: str, hive: str = "one", **fields: Any) -> Any
     return answer["result"]
 
 
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_the_first_pod_that_asks_gets_the_start_and_a_second_pod_gets_nothing(rig: SimpleNamespace) -> None:
     assert ask(rig, "pod-a") == asdict(rig.start)
     assert ask(rig, "pod-b") is None
 
 
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_a_pod_whose_answer_was_lost_gets_the_same_start_again(rig: SimpleNamespace) -> None:
     assert ask(rig, "pod-a") == ask(rig, "pod-a") == asdict(rig.start)
 
 
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_a_start_claimed_by_a_pod_that_is_gone_goes_to_the_next_pod(rig: SimpleNamespace) -> None:
     ask(rig, "pod-a")
     rig.store.redis.delete(rig.orders.pod("one", "pod-a"))
@@ -73,6 +76,7 @@ def test_a_start_claimed_by_a_pod_that_is_gone_goes_to_the_next_pod(rig: SimpleN
 @pytest.mark.parametrize(
     "fields", [{"hive": "two"}, {"execution": "execution-two"}, {"task": "other"}], ids=["hive", "execution", "task"]
 )
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_a_start_is_given_to_no_other_hive_and_for_no_other_execution(
     rig: SimpleNamespace, fields: dict[str, str]
 ) -> None:
@@ -80,6 +84,7 @@ def test_a_start_is_given_to_no_other_hive_and_for_no_other_execution(
     assert ask(rig, "pod-b") == asdict(rig.start)
 
 
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_a_start_past_its_deadline_is_given_to_nobody(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import lease
 
@@ -87,6 +92,7 @@ def test_a_start_past_its_deadline_is_given_to_nobody(rig: SimpleNamespace, monk
     assert ask(rig, "pod-a") is None
 
 
+@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_the_claim_of_a_start_ends_with_its_deadline(rig: SimpleNamespace) -> None:
     from scripts.hive import starts
 

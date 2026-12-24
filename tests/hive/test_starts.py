@@ -10,7 +10,7 @@ import pytest
 from tests.hive.test_daemon_checkout_restart import _connect, _hive
 from tests.hive.test_orders import setup as setup
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-claims-its-placed-starts")]
+pytestmark = pytest.mark.unit
 
 
 def place(setup: SimpleNamespace, **fields: Any) -> Any:
@@ -46,6 +46,7 @@ def running(start: Any) -> Any:
     return SimpleNamespace(poll=lambda: None)
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs(setup: SimpleNamespace, hub: Any) -> None:
     start = place(setup)
     launch = Mock(side_effect=running)
@@ -55,6 +56,7 @@ def test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs(setup: 
     launch.assert_called_once_with(start)
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_two_pods_of_one_hive_launch_a_start_once(setup: SimpleNamespace, hub: Any) -> None:
     start = place(setup)
     first, second = Mock(side_effect=running), Mock(side_effect=running)
@@ -64,6 +66,7 @@ def test_two_pods_of_one_hive_launch_a_start_once(setup: SimpleNamespace, hub: A
     second.assert_not_called()
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_hive_leaves_the_starts_of_another_hive(setup: SimpleNamespace, hub: Any) -> None:
     place(setup, hive="other")
     launch = Mock(side_effect=running)
@@ -71,6 +74,7 @@ def test_a_hive_leaves_the_starts_of_another_hive(setup: SimpleNamespace, hub: A
     launch.assert_not_called()
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_an_answered_start_is_not_launched_again(setup: SimpleNamespace, hub: Any) -> None:
     from scripts.hive.orders import Ack
 
@@ -81,6 +85,7 @@ def test_an_answered_start_is_not_launched_again(setup: SimpleNamespace, hub: An
     launch.assert_not_called()
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_launch_that_ended_without_an_answer_is_tried_again_one_beat_later(
     setup: SimpleNamespace, hub: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,6 +106,7 @@ def test_a_launch_that_ended_without_an_answer_is_tried_again_one_beat_later(
     assert launch.call_count == 2
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_hub_that_does_not_answer_holds_no_other_start(
     setup: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -115,6 +121,7 @@ def test_a_hub_that_does_not_answer_holds_no_other_start(
     assert "hive start of task in swarm fixture not claimed (TimeoutError: no answer)" in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_claimed_start_binds_a_live_session_through_the_launch_checks(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -138,6 +145,7 @@ def test_a_claimed_start_binds_a_live_session_through_the_launch_checks(
     setup.runtime.spawn.assert_called_once()
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_start_whose_pod_died_mid_launch_is_answered_restarted_by_the_next_pod(setup: SimpleNamespace) -> None:
     start = place(setup)
     setup.redis.hset(setup.orders.receipt(start), mapping={"started": "1", "pod": "pod-gone"})
@@ -146,6 +154,7 @@ def test_a_start_whose_pod_died_mid_launch_is_answered_restarted_by_the_next_pod
     setup.runtime.spawn.assert_not_called()
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_retired_start_launches_nothing(setup: SimpleNamespace) -> None:
     start = place(setup)
     setup.redis.hset(setup.orders.receipt(start), "retired", "1")
@@ -155,6 +164,7 @@ def test_a_retired_start_launches_nothing(setup: SimpleNamespace) -> None:
 
 
 @pytest.mark.parametrize("why", ["draining", "fenced"])
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing(setup: SimpleNamespace, why: str) -> None:
     from scripts.hive import registry, starts
     from scripts.swarm import master_move
@@ -168,6 +178,7 @@ def test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing(setup: Si
     assert starts.held(setup.redis, "host")
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_hive_reports_when_it_last_looked_for_starts_and_nothing_while_it_never_did(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -180,6 +191,7 @@ def test_a_hive_reports_when_it_last_looked_for_starts_and_nothing_while_it_neve
     assert starts.FIELD in registry.INT_FIELDS
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_a_running_launch_of_a_start_holds_the_restart_of_its_hive(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -212,6 +224,7 @@ def test_a_running_launch_of_a_start_holds_the_restart_of_its_hive(
     assert len(roots) == 2
 
 
+@pytest.mark.feature("hive-claims-its-placed-starts")
 def test_the_start_loop_begins_again_after_a_failed_pass(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
