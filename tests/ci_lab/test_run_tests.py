@@ -382,7 +382,7 @@ def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_f
         "CI_LAB_TREE": str(tree),
         "CI_LAB_OPENED": str(folder / "opened"),
     }
-    assert default["PATH"] == f"{venv / 'bin'}:{os.defpath}"
+    assert default["PATH"] == f"{venv / 'bin'}:/usr/local/bin:{os.defpath}"
 
 
 def test_a_flake_with_no_failed_test_writes_one_row_per_batch_test(tmp_path: Path) -> None:
