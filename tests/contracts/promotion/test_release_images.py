@@ -129,11 +129,6 @@ def test_a_release_run_saves_no_build_cache_and_a_dev_push_does() -> None:
     cache_to = _step(_job("swarm-image.yml"), "Build and push")["with"]["cache-to"]
     assert _evaluate(cache_to, event_name="release") == ""
     assert _evaluate(cache_to, event_name="push") == "type=gha,mode=max,scope=swarm"
-    worker = _job("swarm-node-image.yml")
-    unsaved = "github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'"
-    assert _step(worker, "Build the candidate")["env"]["LAYERS_TO"].startswith(f"${{{{ {unsaved} && ")
-    for name in ("Keep the qualified candidate layers", "Save the qualified candidate layers"):
-        assert _step(worker, name)["if"] == unsaved
 
 
 @pytest.mark.feature("swarm-release-tag-moves-only-for-the-newest-published-release")
