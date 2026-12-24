@@ -42,7 +42,6 @@ def _answers(
     message: str = "",
     tip: str = "",
     gates: list[dict[str, Any]] | None = None,
-    files: dict[str, str] | None = None,
 ) -> list[str]:
     """Answer GitHub: the short runs' heads newest first, the heads whose short set passed, main and dev, the gates."""
     asked: list[str] = []
@@ -62,8 +61,7 @@ def _answers(
                 ]
             }
         if "/git/trees/" in path:
-            tree = (files or {}).get(path.rsplit("/", 1)[1], "same")
-            return {"tree": [{"path": "README.md", "sha": path}, {"path": ".github", "sha": tree}]}
+            return {"tree": [{"path": "README.md", "sha": path}, {"path": ".github", "sha": "same"}]}
         if "/test.yml/" in path:
             return {"workflow_runs": gates or []}
         return {"commit": {"message": message}} if path.endswith("/commits/main") else {"sha": tip}
@@ -160,8 +158,13 @@ def test_no_gate_starts_for_a_commit_whose_workflow_files_dev_has_changed(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(gate, "_run", lambda *command: pytest.fail(f"started {command}"))
-    files = {commits[2]: "old", commits[3]: "new"}
-    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], files=files)
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3])
+    answer = gate._api
+
+    def moved(path: str) -> Any:
+        return {"tree": [{"path": ".github", "sha": path}]} if "/git/trees/" in path else answer(path)
+
+    monkeypatch.setattr(gate, "_api", moved)
     assert gate.start(REPOSITORY, commits[2]).startswith(f"dev changed its workflow files after {commits[2]}")
 
 
