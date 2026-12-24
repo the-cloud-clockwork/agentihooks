@@ -191,6 +191,8 @@ Never write `_gate` by hand: once it says `records` the hub and the hive join en
 buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
+A state admin and the hive join endpoint may also publish on `$JS.API.DIRECT.GET.KV_<bucket>` for both buckets, so the
+record client reads up to 500 keys in one request. Any other hive login in the swarm account reads them one by one.
 
 The hub and the controllers, which sign in as `swarm-controller`, and the ledger and its API, which sign in as
 `swarm-ledger`, read both buckets and write every record of `swarm-records` but `_gate`. Of the login keys each writes
