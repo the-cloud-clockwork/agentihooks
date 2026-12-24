@@ -122,6 +122,27 @@ def test_a_plant_head_whose_dev_merge_base_fails_is_named_and_the_next_head_stil
     assert list(run.lab.client.hkeys(scheduler.WAITING)) == [f"{REPO}|other|{int(Priority.PROMOTION)}"]
 
 
+@pytest.mark.feature("lab-expansion-names-the-git-error")
+def test_a_plant_head_whose_dev_listing_fails_names_the_masked_git_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bases = Bases({})
+    run = started(tmp_path, bases)
+    remote = "https://x-access-token:ghs_secret@github.com/owner/repo"
+
+    def unlisted(repo: str, head: str) -> str:
+        stderr = f"fatal: unable to access '{remote}/': Could not resolve host: github.com\n"
+        raise subprocess.CalledProcessError(128, ["git", "ls-remote", remote, head], stderr=stderr)
+
+    monkeypatch.setattr(bases, "merge_base", unlisted)
+    planted(run, HEAD_A)
+    command = ["git", "ls-remote", "https://***@github.com/owner/repo", HEAD_A]
+    assert run.tick(1000) == [
+        f"cannot resolve the dev merge base of plant head {HEAD_A}: Command '{command}' returned non-zero exit status"
+        " 128.: fatal: unable to access 'https://***@github.com/owner/repo/': Could not resolve host: github.com"
+    ]
+
+
 @pytest.mark.feature("lab-plant-push-intake")
 def test_both_twins_of_a_plant_grade_on_their_dev_merge_base_and_an_unrelated_head_is_named(
     tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
