@@ -222,6 +222,47 @@ def test_an_unrelated_block_with_an_unfinished_dependency_stays_blocked(
     assert ledger.rows["t1"]["state"] == "blocked"
 
 
+@pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
+@pytest.mark.parametrize("note", ["Needs t2 and t3 first", "Needs the shared parser first, then t3"])
+def test_a_block_behind_open_tasks_reopens_in_the_pass_after_the_last_one_is_done(
+    waiting: tuple[RedisStore, Any, dict[str, Any]],
+    env: tuple[RedisStore, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    note: str,
+) -> None:
+    store, ledger, _ = waiting
+    ledger.rows["t1"].update(depends_on=["t2", "t3"], claim_generation=5)
+    ledger.rows["t2"].update(title="The shared parser", state="blocked")
+    ledger.rows["t3"] = {**ledger.rows["t2"], "id": "t3", "title": "The report page"}
+    monkeypatch.setattr(cli.ledger_events, "view", lambda url: pytest.fail("a task dependency needs no GitHub read"))
+    assert run("sw", "--as", ME, "block", note) == 0
+    ledger.rows["t2"]["state"] = "done"
+    cli.tick("sw", store, ledger, env[2], 2_000)
+    assert ledger.rows["t1"]["state"] == "blocked"
+    ledger.rows["t3"]["state"] = "done"
+    cli.tick("sw", store, ledger, env[2], 3_000)
+    assert ledger.rows["t1"]["state"] == "open"
+    assert ledger.rows["t1"]["claimed_by"] == ""
+    assert ("t1", prerequisite_wait.UNBLOCKED, "swarm") in ledger.comments
+    assert not store.redis.hexists(prerequisite_wait.key("sw"), "t1")
+
+
+@pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
+@pytest.mark.parametrize(
+    "words", [["Waiting for credentials"], ["Needs t22 first"], ["--dev-red", "Dev is red and t2 is open"]]
+)
+def test_a_block_for_another_reason_stays_after_its_dependency_is_done(
+    waiting: tuple[RedisStore, Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, words: list[str]
+) -> None:
+    store, ledger, _ = waiting
+    ledger.rows["t1"]["depends_on"] = ["t2"]
+    monkeypatch.setattr(cli.dev_red, "latest", lambda *args: {"id": 41, "conclusion": "failure"})
+    assert run("sw", "--as", ME, "block", *words) == 0
+    ledger.rows["t2"]["state"] = "done"
+    assert prerequisite_wait.reopen_pass("sw", store, ledger, ledger.rows) == []
+    assert ledger.rows["t1"]["state"] == "blocked"
+
+
 def test_a_queue_that_grows_long_clears_the_previous_idle_wait(waiting):
     store, _, state = waiting
     state["entry"]["position"] = 1

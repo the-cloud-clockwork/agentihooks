@@ -1,0 +1,11 @@
+{
+  "id": "block-behind-a-task-reopens-when-it-is-done",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-blocked-behind-task-reopens",
+  "behaviour": "A task blocked with a note that names its open dependencies, by id or by title, reopens in the pass after the last of them is done; a block for any other reason, a dev red block included, stays until someone lifts it.",
+  "seam": "agentihooks swarm block and the prerequisite reopen step of the tick",
+  "tests": [
+    "tests/swarm/test_prerequisite_wait.py::test_a_block_behind_open_tasks_reopens_in_the_pass_after_the_last_one_is_done",
+    "tests/swarm/test_prerequisite_wait.py::test_a_block_for_another_reason_stays_after_its_dependency_is_done"
+  ]
+}
