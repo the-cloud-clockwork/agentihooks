@@ -102,7 +102,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     assert steps.index(restore) == steps.index(adopt) - 1
     assert "restore-keys" not in restore["with"]
     assert restore["with"]["path"] == save["with"]["path"] == "~/dev-durations"
-    assert save["with"]["key"] == "durations-merged-${{ github.sha }}"
+    assert save["with"]["key"] == "durations-merged-${{ github.event.inputs.head || github.sha }}"
     producer = "durations" if "durations" in jobs else "select"
     assert restore["with"]["key"] == "${{ needs." + producer + ".outputs.key }}"
     assert restore["if"] == f"needs.{producer}.outputs.key != ''"
@@ -128,7 +128,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     assert lookup["with"] == {
         "path": "~/dev-durations",
         "key": "durations-merged-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha"
-        " || github.event.before || github.sha }}",
+        " || github.event.before || github.event.inputs.head || github.sha }}",
         "restore-keys": "durations-merged-",
         "lookup-only": True,
     }
@@ -154,7 +154,10 @@ def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(
     assert names.index("Restore latest dev durations") + 1 == names.index("Adopt latest dev durations") < mutate
     assert restore["uses"] == "actions/cache/restore@v4"
     assert restore["with"]["path"] == "~/dev-durations"
-    assert restore["with"]["key"] == "durations-merged-${{ github.event.pull_request.base.sha || github.sha }}"
+    assert (
+        restore["with"]["key"]
+        == "durations-merged-${{ github.event.pull_request.base.sha || github.event.inputs.head || github.sha }}"
+    )
     assert restore["if"].removeprefix("(").startswith(MEASURED)
     assert restore["with"]["restore-keys"] == "durations-merged-"
     assert "from tests.dev_durations import adopt" in adopt["run"]

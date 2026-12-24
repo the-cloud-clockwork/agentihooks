@@ -63,7 +63,7 @@ def test_documentation_builder_preserves_action_inputs_and_failure(tmp_path, sta
         "INPUT_DESTINATION": "./_site",
         "INPUT_FUTURE": "false",
         "INPUT_VERBOSE": "true",
-        "INPUT_BUILD_REVISION": "${{ github.sha }}",
+        "INPUT_BUILD_REVISION": "${{ github.event.inputs.head || github.sha }}",
         "INPUT_TOKEN": "",
         "GITHUB_REPOSITORY": "owner/repo",
     }.items():
