@@ -1,1 +1,0 @@
-A batch read of the message server asks it to remove the read's consumer as soon as the read ends, also after an error or a cancel, and does not wait for the answer. A login that may not remove consumers leaves its own to the server, which now ends it one second after the read in place of five.
