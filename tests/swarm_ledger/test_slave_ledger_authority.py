@@ -34,12 +34,12 @@ def test_the_slave_may_join_as_orchestrator(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.feature("slave-master-authority")
-def test_the_joined_slave_adds_a_master_artifact_and_records_outage_evidence() -> None:
+def test_the_joined_slave_adds_a_master_artifact_and_records_an_over_cap_decision() -> None:
     _, state = _slave_joined()
     members = state["_meta"]["members"]
     assert ledger_artifacts.refusal({"tasks": []}, {"by": SLAVE, "task": "master", "plan": True}, members) == ""
-    outage = {"op": "task_update", "by": SLAVE, "item": "tasks/t1", "fields": {"batching_outage": {}}}
-    assert ledger_tasks.outage_refusal(outage, state["_meta"]) == ""
+    oversize = {"op": "task_update", "by": SLAVE, "item": "tasks/t1", "fields": {"batching_oversize": {}}}
+    assert ledger_tasks.outage_refusal(oversize, state["_meta"]) == ""
 
 
 @pytest.mark.feature("slave-master-authority")

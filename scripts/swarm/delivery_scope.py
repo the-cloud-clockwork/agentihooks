@@ -1,8 +1,6 @@
 from collections.abc import Callable
 from typing import Any, Concatenate, Protocol, TypeGuard
 
-from scripts.swarm import delivery_batching
-
 
 class ScopeContext(Protocol):
     at: int
@@ -97,11 +95,3 @@ def flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: Sc
         thread.append({"id": entry_id, **entry, "at": ctx.at})
         details = {key: value for key, value in entry.items() if key != "by"}
         ctx.record(entry["by"], "comment added", target, id=entry_id, **details)
-
-
-def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
-    fold = delivery_batching.fold_target(task, {t["id"]: t for t in tasks})
-    if not fold:
-        return ""
-    other = next(t for t in tasks if t["id"] == fold)
-    return delivery_batching.fold_message(f"task {task['id']}", fold, other.get("state", "open"), "a new task")

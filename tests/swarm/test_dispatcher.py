@@ -7,7 +7,7 @@ import pytest
 from scripts.gates import log as gate_log
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, dispatcher, grouping, metrics, priority_sweep
+from scripts.swarm import capacity, dispatcher, metrics, priority_sweep
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 
@@ -1206,31 +1206,6 @@ def test_below_delegate_an_own_rank_is_never_lowered(store, home, shipped):
     assert [a.split(":")[0] for a in actions] == [f"proposed rank high for task {t} to the master" for t in "pbq"]
 
 
-def test_grouping_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
-    calls = []
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: calls.append(a) or ["grouped tasks b under a"])
-    config = store.config(SLUG)
-    found = doc([task("a")])
-    assert dispatcher.group(SLUG, config, store, "L", found, NOW) == ["grouped tasks b under a"]
-    assert calls == [(SLUG, config, store, "L", found)]
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["gate"], row["tool"], row["reason"], row["task"]) == (
-        "dispatcher",
-        "grouping",
-        "grouped tasks b under a",
-        "",
-    )
-    assert [(r["rule"], r["action"]) for r in shipped[0][1]] == [("grouping", "grouped tasks b under a")]
-
-
-def test_a_refused_grouping_is_returned_but_not_logged_as_an_action(store, home, shipped, monkeypatch):
-    skipped = "skipped grouping under task a: the ledger refused its write"
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: [skipped, "grouped tasks d under c"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [skipped, "grouped tasks d under c"]
-    assert [r["reason"] for r in gate_log.recent(SLUG, None, home)] == ["grouped tasks d under c"]
-    assert [r["action"] for r in shipped[0][1]] == ["grouped tasks d under c"]
-
-
 def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
     calls = []
     monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: calls.append(a) or ["cleared one"])
@@ -1241,10 +1216,10 @@ def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shi
 
 
 def test_a_failed_metrics_write_is_reported_as_an_action(store, home, monkeypatch):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped"])
+    monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: ["cleared one"])
     monkeypatch.setattr(metrics, "record", lambda table, rows, now_ms: ["metrics outbox failed: boom"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [
-        "grouped",
+    assert dispatcher.priorities(store, SLUG, doc([]), "L", "V", NOW) == [
+        "cleared one",
         "metrics outbox failed: boom",
     ]
 
@@ -1257,7 +1232,7 @@ def test_the_tick_runs_the_dispatcher_steps(monkeypatch: pytest.MonkeyPatch) -> 
     from scripts.tick.steps import place, report, tasks
 
     source = inspect.getsource(tick.tick) + inspect.getsource(tasks) + inspect.getsource(place)
-    assert "grouping.group_pass" not in source and "dispatcher.group" in source
+    assert "dispatcher.group" not in source
     placing = [step.name for step in engine.group_steps(place.PLACEMENT)]
     assert "rank pass" in placing
     steps = inspect.getsource(report)
@@ -1307,17 +1282,6 @@ def test_the_dispatch_row_carries_the_task_path_or_empty_strings():
     assert {k: swept[k] for k in ("plan", "phase", "slice", "task")} == dict.fromkeys(
         ("plan", "phase", "slice", "task"), ""
     )
-
-
-@pytest.mark.parametrize(
-    ("autonomy", "mode"), [("delegate", "apply"), ("full", "apply"), ("assist", "propose"), ("manual", "propose")]
-)
-def test_grouping_rows_name_the_mode_its_autonomy_gives(store, home, shipped, monkeypatch, autonomy, mode):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped tasks b under a"])
-    dispatcher.group(SLUG, store.update(SLUG, autonomy=autonomy), store, "L", doc([]), NOW)
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["kind"], row["at"]) == (mode, NOW)
-    assert [(r["mode"], r["ts_ms"]) for r in shipped[0][1]] == [(mode, NOW)]
 
 
 def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, home, shipped, monkeypatch):

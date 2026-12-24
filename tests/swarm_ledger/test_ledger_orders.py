@@ -227,25 +227,20 @@ def test_clearing_an_item_that_carries_no_order_changes_nothing_and_still_needs_
 
 
 @pytest.mark.feature("ledger-order-mark")
-def test_updates_a_split_and_a_group_keep_the_order():
-    for name, title in (("g1", "Wire the reviewer panes"), ("g2", "Record the seat costs")):
-        added = {"task": name, "title": title, "lane": "eng", "phase": "p1", "difficulty": "S"}
-        assert write("task_add", by=MASTER, **added)[1] == []
-    marked = ("phases/p1", "tasks/t1", "tasks/g1", "tasks/g2")
+def test_updates_and_a_split_keep_the_order() -> None:
+    marked = ("phases/p1", "tasks/t1")
     for item in marked:
         assert order(item, quote=QUOTE)[1] == []
     assert write("phase_update", by=MASTER, item="phases/p1", fields={"title": "Build the seats"})[1] == []
     assert write("task_update", by=MASTER, item="tasks/t1", fields={"description": "Seats first"})[1] == []
-    assert write("task_split", by=MASTER, item="tasks/t1", halves=["first", "second"])[1] == []
-    state, rejected = write("task_group", by=MASTER, item="tasks/g1", members=["g2"])
+    state, rejected = write("task_split", by=MASTER, item="tasks/t1", halves=["first", "second"])
     assert rejected == []
     assert row(state, "phases/p1")["title"] == "Build the seats"
     assert (row(state, "tasks/t1")["description"], row(state, "tasks/t1")["split"]) == (
         "Seats first",
         ["first", "second"],
     )
-    assert row(state, "tasks/g2")["merged_into"] == "g1"
-    assert [row(state, item)["ordered"]["quote"] for item in marked] == [HEARD] * 4
+    assert [row(state, item)["ordered"]["quote"] for item in marked] == [HEARD] * 2
 
 
 @pytest.mark.feature("ledger-order-mark")

@@ -38,8 +38,8 @@ goes to a lane as a task.
 
 ## Dispatcher and operator
 
-- The dispatcher owns rank by leverage, grouping and Priorities triage. Its
-  triage clears resolved priorities on every tick. Rank and grouping it
+- The dispatcher owns rank by leverage and Priorities triage. Its
+  triage clears resolved priorities on every tick. Rank it
   applies at delegate and full autonomy; below delegate each arrives in your
   inbox as a proposal. It never moves seats between lanes: lane caps change
   only through `swarm set`, on the operator's order or yours.
@@ -47,7 +47,7 @@ goes to a lane as a task.
   uncovered bottleneck stay yours to raise with the operator.
 - Apply a proposal's named command only on the operator's agreement; decline
   it with `agentihooks msg close <id> cancel "<why>"`.
-- Change rank, grouping or lane caps only on the operator's order, and relay
+- Change rank or lane caps only on the operator's order, and relay
   that order onto the ledger. Set his rank with `task set <id> rank=<rank>
   --quote "<his words>"`; the dispatcher reorders any rank set without them.
 - At full autonomy the dispatcher seat reports what it settled; raise to the

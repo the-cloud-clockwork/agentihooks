@@ -230,17 +230,15 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "review_rounds",
         "pending_comments",
         "pending_release",
-        "batching_outage",
         "batching_oversize",
     )
-    assert ledger_tasks.UPDATABLE[-11:] == (
+    assert ledger_tasks.UPDATABLE[-10:] == (
         "recovery",
         "review_rounds",
         "review_readers",
         "pending_scope",
         "pending_comments",
         "pending_release",
-        "batching_outage",
         "batching_oversize",
         "change",
         "repairs",
@@ -248,75 +246,8 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
     )
 
 
-OUTAGE = {
-    "incident": "https://status.example/incidents/one",
-    "evidence": "https://status.example/proofs/one",
-    "head": "abc",
-    "approved_by": "master@sw",
-}
-
-
-def outage_update(by: str, value: object) -> dict[str, object]:
-    return {"op": "task_update", "id": "u1", "by": by, "item": "tasks/t1", "fields": {"batching_outage": value}}
-
-
-@pytest.mark.feature("delivery-queue-admission")
-def test_the_current_master_records_checked_outage_evidence() -> None:
-    ledger_tasks.check(outage_update("master@sw", OUTAGE))
-
-
-@pytest.mark.parametrize(
-    ("by", "value", "refusal"),
-    [
-        ("master@sw", "outage", "outage admission evidence must be an object"),
-        (
-            "engineer@sw",
-            {**OUTAGE, "approved_by": "engineer@sw"},
-            "only the current master may record outage admission evidence",
-        ),
-        (
-            "master@sw",
-            {**OUTAGE, "approved_by": "master@other"},
-            "only the current master may record outage admission evidence",
-        ),
-        (
-            "master@sw",
-            {**OUTAGE, "incident": "http://status.example/incidents/one"},
-            "outage admission needs an incident, proof, exact head and master approval",
-        ),
-        (
-            "master@sw",
-            {key: OUTAGE[key] for key in ("incident", "evidence", "approved_by")},
-            "outage admission needs an incident, proof, exact head and master approval",
-        ),
-    ],
-)
-@pytest.mark.feature("delivery-queue-admission")
-def test_unchecked_outage_evidence_is_refused(by: str, value: object, refusal: str) -> None:
-    with pytest.raises(ValueError, match=f"^{refusal}$"):
-        ledger_tasks.check(outage_update(by, value))
-
-
 NOT_CURRENT_MASTER = "only the current master may record batching admission evidence"
-OUTAGE_LEDGER: dict[str, object] = {"phases": [], "tasks": [{"id": "t1"}]}
-
-
-@pytest.mark.parametrize("by", ["master@old", "master@gone"])
-@pytest.mark.feature("delivery-queue-admission")
-def test_a_master_writer_that_is_not_the_current_master_cannot_record_an_outage(by: str) -> None:
-    meta = {"members": {"master@sw": {"role": "orchestrator"}, "master@old": {"role": "member"}}}
-    op = outage_update(by, {**OUTAGE, "approved_by": by})
-    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, op, meta) == NOT_CURRENT_MASTER
-    assert ledger_tasks.outage_refusal(op, None) == NOT_CURRENT_MASTER
-
-
-@pytest.mark.feature("delivery-queue-admission")
-def test_the_current_master_passes_the_outage_writer_check() -> None:
-    meta = {"members": {"master@sw": {"role": "orchestrator"}}}
-    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, outage_update("master@sw", OUTAGE), meta) == ""
-    assert ledger_tasks.outage_refusal({"by": "engineer@sw", "fields": {"state": "pr"}}, meta) == ""
-
-
+ONE_TASK: dict[str, object] = {"phases": [], "tasks": [{"id": "t1"}]}
 OVERSIZE = {"head": "abc", "files": 28, "approved_by": "master@sw"}
 
 
@@ -328,7 +259,7 @@ def oversize_update(by: str, value: object) -> dict[str, object]:
 def test_the_current_master_records_an_over_cap_decision() -> None:
     ledger_tasks.check(oversize_update("master@sw", OVERSIZE))
     meta = {"members": {"master@sw": {"role": "orchestrator"}}}
-    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, oversize_update("master@sw", OVERSIZE), meta) == ""
+    assert ledger_tasks.update_refusal(ONE_TASK, oversize_update("master@sw", OVERSIZE), meta) == ""
 
 
 @pytest.mark.parametrize(
@@ -367,7 +298,9 @@ def test_an_unchecked_over_cap_decision_is_refused(by: str, value: object, refus
 def test_a_master_writer_that_is_not_the_current_master_cannot_admit_an_over_cap_head() -> None:
     meta = {"members": {"master@sw": {"role": "orchestrator"}, "master@old": {"role": "member"}}}
     op = oversize_update("master@old", {**OVERSIZE, "approved_by": "master@old"})
-    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, op, meta) == NOT_CURRENT_MASTER
+    assert ledger_tasks.update_refusal(ONE_TASK, op, meta) == NOT_CURRENT_MASTER
+    assert ledger_tasks.outage_refusal(op, None) == NOT_CURRENT_MASTER
+    assert ledger_tasks.outage_refusal({"by": "engineer@sw", "fields": {"state": "pr"}}, meta) == ""
 
 
 @pytest.mark.parametrize(

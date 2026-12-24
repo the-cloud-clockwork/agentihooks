@@ -71,7 +71,6 @@ UPDATABLE = (
     "pending_scope",
     "pending_comments",
     "pending_release",
-    "batching_outage",
     "batching_oversize",
     "change",
     "repairs",
@@ -128,10 +127,9 @@ OBJECT_FIELDS = (
     "review_rounds",
     "pending_comments",
     "pending_release",
-    "batching_outage",
     "batching_oversize",
 )
-MASTER_RECORDS = frozenset({"batching_outage", "batching_oversize"})
+MASTER_RECORDS = frozenset({"batching_oversize"})
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -219,7 +217,6 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
-    _check_outage(by, fields)
     _check_oversize(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
@@ -246,21 +243,6 @@ def check(op: dict[str, Any]) -> None:
     check_rank(fields)
     ledger_kinds.check(fields)
     ports.swarm().change_class.check(fields)
-
-
-def _check_outage(by: str, fields: dict[str, Any]) -> None:
-    if "batching_outage" not in fields:
-        return
-    delivery_batching = ports.swarm().delivery_batching
-
-    value = fields["batching_outage"]
-    if not isinstance(value, dict):
-        raise ValueError("outage admission evidence must be an object")
-    proof: dict[str, Any] = {**value}
-    if not by.startswith("master@") or proof.get("approved_by") != by:
-        raise ValueError("only the current master may record outage admission evidence")
-    if not delivery_batching.outage(fields, str(proof.get("head")), {by}):
-        raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 
 def _check_oversize(by: str, fields: dict[str, Any]) -> None:
@@ -615,7 +597,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         task["plan_slice"] = op["plan_slice"]
     from scripts.swarm_ledger import ledger_freezes
 
-    if refusal := (ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or fold_refusal(task, tasks)) or (
+    if refusal := (ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task)) or (
         task.get("follow_up") and ledger_freezes.filing_refusal(task, sent, ctx)
     ):
         ctx.refused.append(refusal)
@@ -1041,12 +1023,8 @@ def shared_refusal(doc: dict, task: dict) -> str:
         return ""
     return (
         f"plan slice {task['plan_slice']} already belongs to open task {', '.join(others)}: give each task its own "
-        "slice anchor, a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
+        "slice anchor, a <!-- slice: name --> line above its own row or section"
     )
-
-
-def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
-    return ports.swarm().delivery_scope.fold_refusal(task, tasks)
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

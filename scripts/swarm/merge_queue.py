@@ -210,23 +210,22 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
 
 
 def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
-    """The batching evidence that admits the observed head, recorded on the journal: an exemption the journal context
-    carries or a head the journal already admitted skips the sibling checks."""
+    """The size evidence that admits the observed head, recorded on the journal: an exemption the journal context
+    carries or a head the journal already admitted skips the check."""
     exempt = (getattr(journal, "context", None) or {}).get("exempt")
     if not exempt and journal is not None and journal.admitted(raw["headRefOid"]):
         exempt = "admitted"
     if exempt:
         evidence = {"head": raw["headRefOid"], "files": raw.get("changedFiles"), "exempt": exempt}
     else:
-        evidence = sibling_admission(url, raw, journal)
+        evidence = size_admission(url, raw, journal)
     if journal is not None:
         journal.context["batching"] = evidence
     return evidence
 
 
-def sibling_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, Any]:
+def size_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, Any]:
     slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
-    rows: list[dict[str, Any]] = []
     subjects: list[dict[str, Any]] = []
     members: list[dict[str, Any]] = []
     if slug:
@@ -234,17 +233,13 @@ def sibling_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, 
         try:
             subjects = ledger.tasks_targeting(slug, url)
             if not subjects:
-                raise SwarmError("sibling evidence has no task owning this pull request")
-            selected: dict[str, dict[str, Any]] = {}
-            for task in subjects:
-                selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
-            rows.extend(selected.values())
-            if any(row.get("batching_outage") or row.get("batching_oversize") for row in rows):
-                members.extend(ledger.members(slug))
+                raise SwarmError("no task of the swarm owns this pull request")
+            if any(row.get("batching_oversize") for row in subjects):
+                members = ledger.members(slug)
         except (ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone) as exc:
-            raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
+            raise SwarmError(f"the tasks owning this pull request are unreadable: {exc}") from exc
     masters = {member["id"] for member in members if member.get("role") == "orchestrator"}
-    return delivery_batching.admission(raw, rows, {task["id"] for task in subjects}, masters)
+    return delivery_batching.admission(raw, subjects, masters)
 
 
 def operate(

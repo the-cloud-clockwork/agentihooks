@@ -1,5 +1,5 @@
 """An expert works one mission and takes no part in the ledger's planning: it adds no task and no follow up, changes
-no task and neither groups nor splits tasks."""
+no task and neither ends a stored group nor splits tasks."""
 
 from typing import Any
 
@@ -7,6 +7,7 @@ import pytest
 
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_groups, ledger_splits, ledger_tasks, new_ledger
+from scripts.swarm_ledger.storage import default as default_repository
 from tests.swarm_ledger import legacy_page
 
 pytestmark = pytest.mark.unit
@@ -26,7 +27,6 @@ def ledger_dir(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     for name, module in (
         ("task_add", ledger_tasks),
         ("task_update", ledger_tasks),
-        ("task_group", ledger_groups),
         ("task_ungroup", ledger_groups),
         ("task_split", ledger_splits),
     ):
@@ -66,10 +66,6 @@ def followed(by: str) -> dict[str, Any]:
 
 def changed(by: str, fields: dict[str, Any]) -> dict[str, Any]:
     return {"op": "task_update", "id": "change-t1", "by": by, "item": "tasks/t1", "fields": fields}
-
-
-def grouped(by: str) -> dict[str, Any]:
-    return {"op": "task_group", "id": "group-1", "by": by, "item": "tasks/t1", "members": ["t2"]}
 
 
 @pytest.mark.feature("expert-claims-nothing")
@@ -127,12 +123,13 @@ def test_a_task_change_that_names_no_author_is_judged_as_before() -> None:
 
 
 @pytest.mark.feature("expert-claims-nothing")
-def test_an_expert_neither_groups_nor_releases_nor_splits_tasks() -> None:
-    state, rejected, warning = sent(grouped(EXPERT))
-    assert rejected == ["group-1"] and "merged_into" not in rows(state)["t2"]
-    assert warning == f"{EXPERT} works in the expert lane and cannot set a task group"
-    state, rejected, _ = sent(grouped("swarm"))
-    assert rejected == [] and rows(state)["t2"]["merged_into"] == "t1"
+def test_an_expert_neither_releases_nor_splits_tasks() -> None:
+    repository = default_repository().bound(core)
+    doc = repository.export_document(SLUG)
+    stored = {task["id"]: task for task in doc["tasks"]}
+    stored["t1"]["group_members"] = ["t2"]
+    stored["t2"]["merged_into"] = "t1"
+    repository.import_document(SLUG, doc, replace=True)
     state, rejected, warning = sent({"op": "task_ungroup", "id": "ungroup-1", "by": EXPERT, "item": "tasks/t1"})
     assert rejected == ["ungroup-1"] and rows(state)["t2"]["merged_into"] == "t1"
     assert warning == f"{EXPERT} works in the expert lane and cannot release a task group"

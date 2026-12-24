@@ -53,7 +53,6 @@ and Relay cases; direct operator interaction retains its current behavior.
 |---|---|---|
 | Bundle operator behavior, understanding and elaboration meta-phrases | Route | Answer the master; send doubts by inbox instead of waiting for pane confirmation. |
 | Package master role and master role rule, operator presence and question tool | Route | Workers use the inbox; the master's own interaction policy stays in place. |
-| Package master and dispatcher fold-tasks skills and evals | Route | Missing grouping decisions go to the master; refusal does not require worker pane input. |
 | Package triage-priorities skill and evals | Route | Route missing decisions to the master and continue independent work. |
 | Package init-swarm skill, missing name | Route | Obtain missing information from the master. An explicit swarm order remains required. |
 | Package quick-swarm-init skill and quick-swarm-init and quick-swarm-master evals | Route | Engineers answer the master and continue instead of waiting for operator input. |

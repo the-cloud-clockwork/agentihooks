@@ -5,7 +5,7 @@ import pytest
 from scripts.gates import intent, push_stop
 from scripts.inbox import wake
 from scripts.inbox.store import Item
-from scripts.swarm import capacity, done_gate, grouping, notice_text, priority_sweep, trace_plan
+from scripts.swarm import capacity, done_gate, notice_text, priority_sweep, trace_plan
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, _ledger
 from scripts.swarm.store import SwarmConfig
 from scripts.swarm_ledger import ledger_comments
@@ -40,7 +40,6 @@ def _unread():
 def templates() -> list[tuple[str, str, str]]:
     return [
         ("capacity status", "comment", _worst_capacity()),
-        ("group proposal", "priority", grouping.PROPOSE.format(n=12)),
         ("plan followup", "item", trace_plan.followup_text("stall1", NOISE)),
         ("intent failed", "comment", intent.FAIL_COMMENT),
         ("intent shortfall", "comment", intent.SHORTFALL_COMMENT),

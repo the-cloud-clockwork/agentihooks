@@ -2,7 +2,7 @@ import pytest
 
 from hooks.classifier import code_rules, definitions, runner
 from hooks.classifier.result import Answer
-from scripts.swarm import difficulty, grouping, priority_sweep, trace_plan
+from scripts.swarm import difficulty, priority_sweep, trace_plan
 from scripts.swarm_ledger import ledger_duplicates
 
 
@@ -23,11 +23,11 @@ def verdicts(module, name, answers, params=None):
 
 
 def test_asked_builds_the_runner_questions_from_the_params():
-    definition = definitions.load("task-grouping")
-    params = {"groups": ["t1 and t2", "t3 and t4"]}
+    definition = definitions.load("ledger-duplicate")
+    params = {"pairs": [{"new": 0, "slot": n, "kind": "task", "id": f"t{n}", "title": "x"} for n in range(2)]}
     asked = code_rules.asked(definition, {}, params)
     assert asked == runner.questions_for(definition, params)
-    assert sorted(asked) == ["group_0", "group_1"]
+    assert sorted(asked) == ["new_0_existing_0", "new_0_existing_1"]
 
 
 @pytest.mark.parametrize(
@@ -49,12 +49,6 @@ PAIRS = {"pairs": [{"new": 0, "slot": 0}, {"new": 0, "slot": 1}]}
 def test_ledger_duplicate_is_any_pair_above_the_floor(first, second, expected):
     answers = {"new_0_existing_0": noul(first), "new_0_existing_1": noul(second)}
     assert verdicts(ledger_duplicates, "ledger-duplicate", answers, PAIRS) == {"duplicate": expected}
-
-
-@pytest.mark.parametrize(("second", "expected"), [(0.6, True), (0.59, False)])
-def test_task_grouping_needs_every_group_confirmed(second, expected):
-    answers = {"group_0": noul(0.9), "group_1": noul(second)}
-    assert verdicts(grouping, "task-grouping", answers, {"groups": ["a", "b"]}) == {"group": expected}
 
 
 @pytest.mark.parametrize(("value", "expected"), [(0.5, True), (0.49, False), (None, False)])

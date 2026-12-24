@@ -98,7 +98,6 @@ FLOORS: dict[str, Timing] = {
     "run window": Timing(LIGHT_S, CRITICAL_S),
     "size pass": Timing(LIGHT_S, CRITICAL_S),
     "grouping release": Timing(LIGHT_S, CRITICAL_S),
-    "dispatcher group": Timing(LIGHT_S, CRITICAL_S),
     "settle": Timing(LIGHT_S, CRITICAL_S),
     "close space": Timing(LIGHT_S, CRITICAL_S),
     "codex hook order": Timing(LIGHT_S, CRITICAL_S),

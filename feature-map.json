@@ -8379,7 +8379,6 @@
         "tests/swarm_ledger/test_ledger_orders.py::test_a_second_order_keeps_the_first_mark_and_still_needs_its_proof",
         "tests/swarm_ledger/test_ledger_orders.py::test_only_the_operator_or_his_words_clear_an_order",
         "tests/swarm_ledger/test_ledger_orders.py::test_clearing_an_item_that_carries_no_order_changes_nothing_and_still_needs_its_proof",
-        "tests/swarm_ledger/test_ledger_orders.py::test_updates_a_split_and_a_group_keep_the_order",
         "tests/swarm_ledger/test_ledger_orders.py::test_a_malformed_order_is_refused_at_check",
         "tests/swarm_ledger/test_ledger_orders.py::test_a_well_formed_order_passes_check",
         "tests/swarm_ledger/test_ledger_orders.py::test_order_ops_are_in_the_api_contract_and_target_their_item",
@@ -8387,7 +8386,8 @@
         "tests/swarm_ledger/test_ledger_orders.py::test_the_ledger_entry_point_runs_an_order_the_outbox_holds_as_queued",
         "tests/swarm_ledger/test_ledger_orders.py::test_the_order_command_takes_a_request_and_refuses_words_he_never_said",
         "tests/swarm_ledger/test_ledger_orders.py::test_the_order_command_needs_exactly_one_proof_and_clears_only_on_his_words",
-        "tests/swarm_ledger/test_ledger_orders.py::test_the_help_names_the_order_command_and_its_flags"
+        "tests/swarm_ledger/test_ledger_orders.py::test_the_help_names_the_order_command_and_its_flags",
+        "tests/swarm_ledger/test_ledger_orders.py::test_updates_and_a_split_keep_the_order"
       ]
     },
     {
@@ -16055,9 +16055,9 @@
         "tests/swarm_ledger/test_expert_refusals.py::test_an_expert_adds_no_task",
         "tests/swarm_ledger/test_expert_refusals.py::test_an_expert_files_no_follow_up",
         "tests/swarm_ledger/test_expert_refusals.py::test_an_expert_changes_no_task_and_so_claims_none",
-        "tests/swarm_ledger/test_expert_refusals.py::test_an_expert_neither_groups_nor_releases_nor_splits_tasks",
         "tests/test_expert_claims_check.py::test_each_swarm_whose_tasks_no_expert_claims_passes_and_is_listed",
-        "tests/test_expert_claims_check.py::test_a_task_claimed_by_an_expert_fails_by_name"
+        "tests/test_expert_claims_check.py::test_a_task_claimed_by_an_expert_fails_by_name",
+        "tests/swarm_ledger/test_expert_refusals.py::test_an_expert_neither_releases_nor_splits_tasks"
       ],
       "live_check": [
         "python",
@@ -18635,77 +18635,17 @@
       "id": "delivery-sibling-query",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-sibling-query",
-      "behaviour": "A bounded projected relation query retains active repository scoped siblings, transitive group ownership and explicit unknown evidence without exporting the active ledger.",
-      "seam": "task_list.selecting and delivery_relations.select through the ledger swarm port",
+      "behaviour": "A task's repository names and intended files are checked when they are written and kept, and the sibling query a merge queue of an earlier release still sends answers that task alone and takes no other filter.",
+      "seam": "delivery_relations.validate through ledger_tasks.check_lists, and task_list.selecting",
       "tests": [
-        "tests/swarm_ledger/test_delivery_siblings.py::test_query_selects_repository_scoped_siblings",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_query_keeps_each_active_state_and_excludes_completed_work",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_territory_nesting_matches_without_false_prefixes",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_query_resolves_transitive_and_hidden_group_members",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_query_does_not_infer_siblings_from_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_repository_evidence_is_bounded_and_explicit",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_query_subject_is_refused",
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_schema_accepts_only_a_bounded_subject",
         "tests/swarm_ledger/test_delivery_siblings.py::test_task_update_preserves_structured_relation_and_file_evidence",
         "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_batching_evidence_is_rejected",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_selected_members_keep_their_evidence_marker",
         "tests/swarm_ledger/test_delivery_siblings.py::test_sibling_query_cannot_hide_work_with_other_filters",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_explicit_out_of_scope_and_closed_rows_are_excluded",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_repository_spelling_does_not_split_the_same_identity",
         "tests/swarm_ledger/test_delivery_siblings.py::test_api_task_creation_persists_relation_evidence",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_shared_relation_read_preserves_input_scope_and_proof",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_live_territory_scope_needs_no_new_metadata",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_live_plan_slices_match_only_their_own_plan",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_live_scope_is_not_required_metadata",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_territory_relations_stay_inside_declared_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_document_and_complete_plan_identity_cross_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_relation_index_normalizes_each_territory_once",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_legacy_and_structured_identity_share_one_delivery",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_local_repository_paths_preserve_delivery_scope",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_legal_path_suffixes_do_not_join_unrelated_territory",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_malformed_scope_lists_are_explicit_unknown_evidence",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_unphased_scope_cannot_join_seams_or_territory",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_merged_member_link_preserves_the_owner_without_reciprocal_metadata",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_rows_keep_the_first_bounded_marker_in_source_order",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_repository_scope_retains_matching_unknown_delivery",
         "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_evidence_names_the_contract_to_repair",
         "tests/swarm_ledger/test_delivery_siblings.py::test_omitted_optional_batching_fields_require_no_file_evidence",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_child_territory_query_finds_its_parent_delivery",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_or_closed_subject_returns_a_client_error",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_mixed_repository_identities_return_bounded_unknown_evidence",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_resolved_repository_identities_preserve_known_evidence"
-      ],
-      "rules": [
-        "delivery-sibling-query-bypass",
-        "delivery-phase-scope-bypass",
-        "delivery-relation-normalization-bypass"
-      ]
-    },
-    {
-      "id": "fold-scope-in-flight",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
-      "behaviour": "scripts.swarm_ledger.ledger_tasks.apply and scripts.swarm_ledger.ledger_splits.apply refuse a task_add or task_split whose scope, by the same doc item, phase seam or overlapping territory relation scripts.swarm.delivery_batching.held already uses, reaches a task already claimed or in pull request, and name that task to fold the scope into instead; a review lane or kind task, a plan lane or kind task, a task carrying covers_job, or a critical task is exempt from the check.",
-      "seam": "scripts.swarm.delivery_scope.fold_refusal through the ledger swarm port and scripts.swarm_ledger.ledger_splits.fold_refusal through scripts.swarm.delivery_batching.fold_target and exempt",
-      "tests": [
-        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_task_add_is_refused_and_names_the_fold_target",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_split_is_refused_and_names_the_fold_target",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_task_add_still_passes",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_split_still_passes",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check",
-        "tests/swarm/test_delivery_scope.py::test_fold_refusal_names_the_related_inflight_target",
-        "tests/swarm/test_delivery_scope.py::test_fold_refusal_preserves_delivery_exceptions",
-        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld",
-        "tests/swarm/test_pending_scope_survivors.py::test_exemption_uses_kind_even_in_the_engineering_lane",
-        "tests/swarm/test_pending_scope_survivors.py::test_closed_subject_has_no_fold_target",
-        "tests/swarm/test_pending_scope_survivors.py::test_split_refusal_uses_the_related_target_and_exact_message",
-        "tests/swarm/test_pending_scope_survivors.py::test_split_application_refuses_without_changing_the_task",
-        "tests/swarm/test_pending_scope_survivors.py::test_missing_tasks_leaves_a_comment_unheld",
-        "tests/swarm/test_pending_scope_survivors.py::test_missing_comment_text_passes_empty_text_to_authorization",
-        "tests/swarm/test_pending_scope_survivors.py::test_duplicate_held_comment_does_not_skip_the_next_comment",
-        "tests/swarm/test_pending_scope_survivors.py::test_deleted_entries_cannot_be_edited_or_deleted_again"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_the_sibling_query_of_an_earlier_release_answers_the_task_alone"
       ]
     },
     {
@@ -19068,6 +19008,26 @@
     {
       "id": "swarm-followup-filing-frozen",
       "reason": "The operator cut the freeze (point E54 of his doc): a new follow up task is filed open; swarm-followup-urgent-words keeps the rule that urgency needs his words.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "delivery-claim-folding",
+      "reason": "The operator cut fold batching (points E3 and E54 of his doc): the ledger refuses the group op, so no group has a fence or an owner transfer.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "delivery-claim-time-folding",
+      "reason": "The operator cut fold batching (points E3 and E54 of his doc): nothing proposes related work for one delivery; swarm-related-work-unheld keeps that such work stays claimable.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "dispatcher-group-bounded",
+      "reason": "The operator cut fold batching (points E3 and E54 of his doc): the dispatcher group step is deleted.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "fold-scope-in-flight",
+      "reason": "The operator cut fold batching (points E3 and E54 of his doc): a task or split related to work in flight is filed; swarm-related-work-unheld holds that.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     }
   ]

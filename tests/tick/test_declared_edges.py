@@ -95,7 +95,7 @@ def test_a_slow_lane_writer_is_no_edge_of_a_later_site() -> None:
 @pytest.mark.feature("swarm-tick-value-edges")
 def test_the_pass_graph_holds_no_step_on_an_earlier_step_whose_values_it_does_not_use() -> None:
     needs = _pass_needs()
-    assert not needs["quota notice"] & {"dispatcher group", "size pass", "grouping release", "run window"}
+    assert not needs["quota notice"] & {"size pass", "grouping release", "run window"}
     assert not needs["merge pass"] & {"settle", "close space", "rank pass", "quota notice"}
     assert "page relay" in needs["tick view"] and "intent check" in needs["page relay"]
     assert "stopped branch" in needs["quota notice"] and "ledger health" not in needs

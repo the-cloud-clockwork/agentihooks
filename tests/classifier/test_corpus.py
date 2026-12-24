@@ -40,7 +40,6 @@ KNOWN_MISSES = {
         "rig-grade-swarm-doctor-priority-365247e55c",
     ],
     "task-difficulty": ["rig-grade-swarm-vprf5"],
-    "task-grouping": ["rig-grade-swarm-asc1,asc8", "rig-grade-swarm-tc105,tc111"],
     "trace-plan": ["rig-grade-swarm-doctor-fx-a66a8ac4-code"],
 }
 ON = {"AGENTIHOOKS_METRICS_URL": "http://ch:8123", "AGENTIHOOKS_METRICS_USER": "writer", "AGENTIHOOKS_SWARM": "sw"}

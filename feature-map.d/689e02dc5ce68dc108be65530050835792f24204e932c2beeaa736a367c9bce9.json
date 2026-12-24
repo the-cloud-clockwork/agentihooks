@@ -13,8 +13,8 @@
     "tests/swarm/test_slave_authority.py::test_a_routed_master_or_slave_spawn_joins_the_ledger_as_orchestrator",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_slave_joins_as_orchestrator_and_answers_a_ledger_question",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_slave_may_join_as_orchestrator",
-    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_adds_a_master_artifact_and_records_outage_evidence",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_writes_a_focus",
-    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_ledger_owner_is_the_master_when_master_and_slave_are_both_orchestrators"
+    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_ledger_owner_is_the_master_when_master_and_slave_are_both_orchestrators",
+    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_adds_a_master_artifact_and_records_an_over_cap_decision"
   ]
 }
