@@ -207,8 +207,8 @@ def fill(
     shard_room: float,
     stats_room: float,
 ) -> list[str]:
-    """Choose files, those with the fewest selected tests first, until the shards or the statistics parts are full.
-    A file no gate has room for goes last and alone, so it holds up no other."""
+    """Choose files, those with the fewest selected tests first, and stop at the first the shards or the statistics
+    parts have no room for. A file no gate has room for goes last and alone, so it holds up no other."""
 
     def order(path: str) -> tuple[bool, int, str]:
         alone = sum(seconds[test] for test in selection[path])
@@ -220,7 +220,7 @@ def fill(
     for path in sorted(costs, key=order):
         added = sum(seconds[test] for test in set(selection[path]) - tests)
         if chosen and (cost + costs[path] > shard_room or spent + added > stats_room):
-            continue
+            break
         chosen.append(path)
         tests.update(selection[path])
         cost += costs[path]

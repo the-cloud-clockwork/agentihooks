@@ -214,8 +214,9 @@ def test_the_files_with_the_fewest_selected_tests_go_first_until_the_room_is_use
     costs = {"wide": 2.0, "narrow": 3.0, "costly": 50.0, "last": 1.0}
     assert kept.fill(costs, selection, seconds, 100.0, 100.0) == ["narrow", "costly", "last", "wide"]
     assert kept.fill(costs, selection, seconds, 5.0, 100.0) == ["narrow", "last"]
+    assert kept.fill(costs, selection, seconds, 50.0, 100.0) == ["narrow"]
     assert kept.fill(costs, selection, seconds, 100.0, 7.0) == ["narrow", "costly"]
-    assert kept.fill(costs, selection, seconds, 100.0, 8.0) == ["narrow", "costly", "wide"]
+    assert kept.fill(costs, selection, seconds, 100.0, 14.0) == ["narrow", "costly"]
     assert kept.fill(costs, selection, seconds, 1.0, 1.0) == ["narrow"]
     assert kept.fill({}, selection, seconds, 1.0, 1.0) == []
 
