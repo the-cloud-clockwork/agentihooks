@@ -31,6 +31,9 @@
   "freeze expiry": [
    "running"
   ],
+  "generated task cleanup": [
+   "running"
+  ],
   "health findings": [
    "running"
   ],
@@ -106,10 +109,6 @@
   ],
   "step starvation": [
    "running"
-  ],
-  "thin task pass": [
-   "running",
-   "thin-accepted"
   ],
   "tick master": [
    "running"

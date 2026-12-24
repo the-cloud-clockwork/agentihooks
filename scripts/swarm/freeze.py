@@ -131,17 +131,12 @@ def _admit(doc: dict[str, Any], graph: dict[str, Any]) -> frozenset[str] | None:
     for task_id in queue:
         _reach(task_id, rows, set(), waits_on, seen)
     phases = {rows[task_id].get("phase") for task_id in queue} - {None}
-    return frozenset(seen | _planning(tasks, phases, seen))
+    return frozenset(seen | _planning(tasks, phases))
 
 
-def _planning(tasks: list[dict[str, Any]], phases: set[Any], seen: set[str]) -> set[str]:
-    """The plan lane tasks of focused work: a phase's planning while it holds open focused work, and the enhancement
-    of an admitted task."""
-    return {
-        task["id"]
-        for task in tasks
-        if task.get("lane") == "plan" and (task.get("phase") in phases or task.get("enhances") in seen)
-    }
+def _planning(tasks: list[dict[str, Any]], phases: set[Any]) -> set[str]:
+    """The plan lane tasks of the phases that hold open focused work."""
+    return {task["id"] for task in tasks if task.get("lane") == "plan" and task.get("phase") in phases}
 
 
 def _reach(

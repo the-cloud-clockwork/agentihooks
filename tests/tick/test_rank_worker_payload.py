@@ -32,8 +32,6 @@ def _terminal() -> dict[str, Any]:
         "slice": "s1",
         "kind": "code",
         "lane": "ci",
-        "enhances": "p2",
-        "enhancement": True,
         "pr_url": "https://github.com/example/project/pull/1",
         "awaiting": "release",
         "contract": {"after_at": 10},

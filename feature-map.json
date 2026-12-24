@@ -296,7 +296,7 @@
       "id": "ledger-focus-release-write-cost",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
-      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, a write with nothing to reconcile never copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, no write copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
       "seam": "scripts.swarm_ledger.ledger_freezes.apply",
       "tests": [
         "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
@@ -306,9 +306,7 @@
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
         "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
         "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_a_write_with_nothing_to_reconcile_never_copies_the_ledger",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_a_refused_thaw_undoes_planning_that_changed_rows_in_place",
-        "tests/swarm_ledger/test_focus_release_cost.py::test_a_reconcile_changing_rows_twice_copies_the_ledger_once",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_freeze_write_never_copies_the_ledger",
         "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
         "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
       ]
@@ -834,11 +832,10 @@
       "id": "swarm-focus-plan-work",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-focus",
-      "behaviour": "Under an exclusive focus the claim gate admits a plan lane task whose phase holds open focused work or whose enhances target is admitted, while every other unfocused task, the plan task's own dependencies and a phaseless plan task stay held.",
+      "behaviour": "Under an exclusive focus the claim gate admits a plan lane task whose phase holds open focused work, while every other unfocused task, the plan task's own dependencies and a phaseless plan task stay held.",
       "seam": "scripts.swarm.freeze.claim_gate through scripts.swarm.freeze.admitted",
       "tests": [
         "tests/swarm/test_freeze.py::test_a_plan_task_of_a_phase_holding_focused_work_passes_the_focus",
-        "tests/swarm/test_freeze.py::test_an_enhancement_task_passes_the_focus_when_its_target_is_admitted",
         "tests/swarm/test_freeze.py::test_a_focus_still_holds_the_work_beside_the_plan_work_it_admits"
       ]
     },
@@ -6029,44 +6026,6 @@
       ]
     },
     {
-      "id": "thin-task-enhancement-snapshot",
-      "behaviour": "The thin task pass sends the enhancement value from its task snapshot with its needed mark. A refreshed resource revision retains that expectation and cannot overwrite a concurrent planned or skipped decision or emit a success notice.",
-      "seam": "scripts.tick.steps.thin.enhance and _marking through ClientLedger and ResourceClient",
-      "rules": [
-        "thin-enhancement-without-expected"
-      ],
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2885",
-      "tests": [
-        "tests/tick/steps/test_thin_task_pass.py::test_the_thin_mark_carries_the_enhancement_value_read",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_revision_retry_preserves_the_thin_snapshot_and_refuses_a_concurrent_decision"
-      ]
-    },
-    {
-      "id": "tick-thin-task-pass",
-      "origin": "inventory",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-tick-step",
-      "behaviour": "Every 120 seconds the thin task pass checks each open engineer or ci task whose enhancement field is empty; a thin one gets one enhancement plan task in its phase, its enhancement set to needed in the same ledger write, and one master notice, and a thin one with no phase first gets in that write a manual planning phase of its own, named like its enhancement task, and a move into it, and a second pass queues nothing more; a task the swarm freeze check reads as frozen, held by a freeze on itself, its phase or its plan, gets no write and no place in the notice.",
-      "seam": "scripts.tick.steps.thin._thin_task_pass registered as tick step thin task pass in group wrapper phases",
-      "tests": [
-        "tests/tick/steps/test_thin_task_pass.py::test_thin_task_pass",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_thin_open_task_gets_one_enhancement_task_on_the_first_pass_and_none_on_the_next",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_task_that_is_not_an_unmarked_thin_open_engineer_task_gets_no_write",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_thin_ci_or_engineer_task_is_queued_whatever_its_lane_field",
-        "tests/tick/steps/test_thin_task_pass.py::test_an_existing_enhancement_task_skips_the_add_and_still_marks_the_task",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_task_with_no_description_field_is_checked_as_an_empty_description",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_refused_write_is_reported_and_the_pass_goes_on_to_the_next_task",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_title_the_ledger_would_refuse_falls_back_to_a_plain_title",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_task_with_no_title_gets_the_plain_title",
-        "tests/tick/steps/test_thin_task_pass.py::test_two_thin_tasks_are_both_queued_and_named_in_one_master_notice",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_thin_task_with_no_phase_gets_a_manual_phase_of_its_own_holding_it_and_its_enhancement",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_spent_deadline_takes_no_task",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_thin_task_held_by_a_freeze_gets_no_enhancement_write",
-        "tests/tick/steps/test_thin_task_pass.py::test_an_unfrozen_thin_task_beside_a_frozen_phase_still_gets_its_enhancement",
-        "tests/tick/steps/test_thin_task_pass.py::test_every_write_of_a_pass_is_one_the_ledger_api_accepts"
-      ]
-    },
-    {
       "id": "swarm-phase-admits-enhancement",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-tick-step",
@@ -6128,22 +6087,6 @@
         "tests/swarm/test_task_kinds.py::test_a_review_task_gets_the_reviewer_launch_steps",
         "tests/swarm/test_task_kinds.py::test_a_reviewer_that_cannot_finish_blocks_without_a_branch",
         "tests/swarm/test_task_kinds.py::test_every_lane_template_kind_has_launch_steps"
-      ]
-    },
-    {
-      "id": "planner-enhancement-prompt",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-prompt",
-      "behaviour": "A plan lane task that enhances a thin task gets its own spawn prompt naming the target, the rules the thin check failed and the steps to scout it, write one anchored plan section with seams, the six recon headings, the pull request body sections and a Done when sentence, publish it into the target's phase, set the target's plan slice and description and close with swarm done, and its steering pastes the target's title, phase, territory and description, or tells the planner to block when the target is missing from the ledger; a phase plan prompt stays byte identical to its recorded golden and its steering carries no target block.",
-      "seam": "The spawn prompt in scripts.swarm.prompt through its task step builder, and the steering text in scripts.swarm_ledger.ledger_workspace",
-      "tests": [
-        "tests/swarm/test_enhance_prompt.py::test_phase_plan_prompt_matches_its_golden_byte_for_byte",
-        "tests/swarm/test_enhance_prompt.py::test_phase_plan_steering_carries_no_enhancement_block",
-        "tests/swarm/test_enhance_prompt.py::test_enhancement_prompt_names_target_failed_rules_and_every_step",
-        "tests/swarm/test_enhance_prompt.py::test_enhancement_prompt_matches_its_golden_byte_for_byte",
-        "tests/swarm/test_enhance_prompt.py::test_enhancement_steering_pastes_target_title_description_territory_and_phase",
-        "tests/swarm/test_enhance_prompt.py::test_enhancement_steering_names_a_target_missing_from_the_ledger",
-        "tests/swarm/test_enhance_prompt.py::test_enhancement_steering_leaves_unset_target_fields_blank"
       ]
     },
     {
@@ -7081,80 +7024,6 @@
         "tests/profiles/test_hub_import.py::test_a_workstation_path_with_no_portable_form_refuses_the_import",
         "tests/profiles/test_hub_import.py::test_workstation_paths_outside_instructions_are_left_alone",
         "tests/profiles/test_hub_import.py::test_undecodable_instruction_bytes_survive_a_path_rewrite"
-      ]
-    },
-    {
-      "id": "thin-skip-open-pr",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-skip-open-pr",
-      "behaviour": "An open eng or ci task that carries a pull request link or a branch is never selected by the thin check, so the thin task pass and the enhance sweep never mark it needing enhancement; empty pull request and branch values keep the thin selection.",
-      "seam": "scripts.tick.steps.thin.unchecked and scripts.swarm.claim_hold.thin, read by the thin task pass, the enhance sweep and scripts.swarm.readiness.claimable",
-      "tests": [
-        "tests/tick/steps/test_thin_task_pass.py::test_only_an_open_task_without_a_pull_request_or_branch_gets_the_thin_mark",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_skips_a_thin_task_that_carries_a_pull_request_or_a_branch"
-      ]
-    },
-    {
-      "id": "swarm-enhance-sweep",
-      "origin": "inventory",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-sweep",
-      "behaviour": "agentihooks swarm <slug> enhance sweep reads every task of the swarm through the ledger API, selects per lane the open eng and ci tasks the thin task pass would queue, leaving out every task the swarm freeze check reads as frozen (a freeze on the task, its slice, its phase or its plan, judged by the thin task pass's own freeze check over the tasks, freezes, plans, phases and slices collections), and queues each through the thin task pass writer with the same ledger writes, under its own thirty second deadline and three seconds after the previous one; with --dry-run it prints the thin task count and ids per lane and builds no ledger writer.",
-      "seam": "agentihooks swarm <slug> enhance sweep [--dry-run] through scripts.swarm.cli.main into scripts.swarm.enhance_sweep.command, thin_by_lane and sweep",
-      "tests": [
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_selects_per_lane_the_thin_tasks_the_tick_step_would",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_makes_the_same_ledger_writes_as_the_thin_task_pass_on_one_task_list",
-        "tests/swarm/test_enhance_sweep.py::test_each_thin_task_writes_under_its_own_thirty_second_deadline",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_pauses_three_seconds_between_thin_tasks_and_never_before_the_first",
-        "tests/swarm/test_enhance_sweep.py::test_the_dry_run_prints_the_thin_task_count_and_ids_per_lane_and_writes_nothing",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_queues_each_thin_task_through_the_swarm_ledger_with_paced_writes",
-        "tests/swarm/test_enhance_sweep.py::test_an_unfrozen_thin_task_beside_a_frozen_phase_is_still_listed",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_lists_and_queues_no_thin_task_a_freeze_holds",
-        "tests/swarm/test_ledger_client_task.py::test_a_work_tree_read_asks_the_ledger_for_its_plans_phases_and_slices_alone",
-        "tests/swarm/test_enhance_sweep.py::test_a_refused_enhancement_write_leaves_the_sweep_writing_the_next_thin_task",
-        "tests/swarm/test_enhance_sweep.py::test_a_sweep_where_every_write_lands_reports_one_queued_line_per_thin_task_in_ledger_order"
-      ]
-    },
-    {
-      "id": "swarm-enhance-sweep-continues-past-timeout",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-sweep-timeout-continue",
-      "behaviour": "The enhance sweep reports ordered task outcomes and counts, continues after timeout, transport, unreachable or refused writes with fresh deadlines and pacing, skips frozen thin tasks without writing, and flushes each line to stderr while retaining one stdout JSON document with actions and counts.",
-      "seam": "scripts.swarm.enhance_sweep.sweep and command through scripts.swarm.cli.main",
-      "tests": [
-        "tests/swarm/test_enhance_sweep.py::test_a_failed_second_write_is_counted_and_the_sweep_continues",
-        "tests/swarm/test_enhance_sweep.py::test_the_sweep_leaves_programming_errors_visible",
-        "tests/swarm/test_enhance_sweep.py::test_a_frozen_thin_task_is_reported_in_order_without_a_write_or_extra_pause",
-        "tests/swarm/test_enhance_sweep.py::test_the_command_flushes_each_outcome_to_stderr_before_the_next_write",
-        "tests/swarm/test_enhance_sweep.py::test_the_command_reports_frozen_skips_without_constructing_a_writer_in_a_dry_run"
-      ]
-    },
-    {
-      "id": "swarm-thin-task-check",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-check",
-      "behaviour": "The thin task check names each rule a task misses (under 40 words, no done when sentence, no territory, a code or ci task naming no seam) and spares a sliced, plan kind, planned or skipped task; a task that states its proof through a contract carrying must, check and judge, a proof label followed by at least three words or a done when sentence fails only the 40 word rule, so the live specs of two held urgent tasks pass and a vague task stays thin; the enhancement section grader names a missing seam under the Seams heading, each missing recon heading, each missing pull request body section and a missing done when sentence.",
-      "seam": "scripts.swarm.thin_task.thin and scripts.swarm.thin_task.section_complete",
-      "tests": [
-        "tests/swarm/test_thin_task.py::test_a_full_task_is_not_thin",
-        "tests/swarm/test_thin_task.py::test_a_held_urgent_task_whose_spec_states_its_proof_is_not_thin",
-        "tests/swarm/test_thin_task.py::test_a_task_stating_its_proof_one_way_alone_fails_no_rule_but_length",
-        "tests/swarm/test_thin_task.py::test_a_proof_label_with_fewer_than_three_words_after_it_states_no_proof",
-        "tests/swarm/test_thin_task.py::test_a_partial_contract_states_no_proof",
-        "tests/swarm/test_thin_task.py::test_a_truly_vague_task_is_still_thin",
-        "tests/swarm/test_thin_task.py::test_a_short_task_stating_its_done_condition_still_fails_the_length_rule",
-        "tests/swarm/test_thin_task.py::test_each_seam_shape_names_a_seam",
-        "tests/swarm/test_thin_task.py::test_a_thin_seam_needs_a_boundary_and_observation",
-        "tests/swarm/test_thin_task.py::test_a_section_seam_needs_a_boundary_and_observation",
-        "tests/swarm/test_thin_task.py::test_a_description_under_forty_words_is_named_and_forty_pass",
-        "tests/swarm/test_thin_task.py::test_a_description_without_a_done_when_sentence_is_named",
-        "tests/swarm/test_thin_task.py::test_a_task_without_territory_is_named",
-        "tests/swarm/test_thin_task.py::test_code_and_ci_work_without_a_named_seam_is_named",
-        "tests/swarm/test_thin_task.py::test_a_sliced_plan_planned_or_skipped_task_is_never_thin",
-        "tests/swarm/test_thin_task.py::test_a_complete_section_passes",
-        "tests/swarm/test_thin_task.py::test_a_section_without_a_named_seam_is_named",
-        "tests/swarm/test_thin_task.py::test_each_missing_recon_heading_is_named",
-        "tests/swarm/test_thin_task.py::test_each_missing_pull_request_body_section_is_named",
-        "tests/swarm/test_thin_task.py::test_a_section_without_a_done_when_sentence_is_named"
       ]
     },
     {
@@ -9272,19 +9141,6 @@
       ]
     },
     {
-      "id": "task-enhancement-expected-value",
-      "behaviour": "The task enhancement operation compares an optional expected value with the current enhancement and refuses mismatches before assignment, stamping or events. Null matches an absent enhancement, empty remains distinct, and omission preserves legacy callers.",
-      "seam": "scripts.swarm_ledger.ledger_enhancement.check and apply through the versioned operation schema",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2885",
-      "tests": [
-        "tests/swarm/test_enhance_close.py::test_a_stale_enhancement_expectation_refuses_without_effects",
-        "tests/swarm/test_enhance_close.py::test_a_matching_enhancement_expectation_passes_the_api_and_writes",
-        "tests/swarm/test_enhance_close.py::test_an_omitted_enhancement_expectation_keeps_legacy_writes",
-        "tests/swarm/test_enhance_close.py::test_the_enhancement_expectation_rejects_invalid_values"
-      ]
-    },
-    {
       "id": "lab-test-manifest-identity",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2752",
@@ -9295,37 +9151,6 @@
         "tests/ci_lab/test_manifest_identity.py::test_a_swapped_stored_manifest_is_refused_and_the_next_unit_still_runs",
         "tests/ci_lab/test_manifest_identity.py::test_manifest_refusal_precedes_all_test_execution_resources",
         "tests/ci_lab/test_manifest_identity.py::test_old_records_without_identity_are_parsed_then_refused_after_claiming"
-      ]
-    },
-    {
-      "id": "swarm-enhance-close",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-close",
-      "behaviour": "Swarm done on a plan task that enhances a thin task refuses unless the target carries a plan slice whose section names a seam and holds every recon heading, pull request body section and a done when sentence. A complete close releases the target from its thin claim hold at full autonomy when the slice check finds nothing; otherwise the master approves or sends it back with plan approve or send-back and a task option at delegate and full, and the operator decides at manual and assist by setting the enhancement planned. A send back reopens the enhancement task with the note and keeps the target held, only the master or the operator may skip an enhancement, an eng or ci worker never sets one, only the closed enhancement plan task's planner, the master or the operator marks it planned, the task enhancement ledger operation is the only write of the field and takes only empty, needed, planned or skipped, and an ordinary plan task still closes on its slice proof.",
-      "seam": "scripts.swarm.enhance_review close, settle and review, called by swarm done and swarm plan approve or send-back --task, with the ledger_tasks enhancement field rules",
-      "tests": [
-        "tests/swarm/test_enhance_close.py::test_an_ordinary_plan_task_still_closes_on_its_slice_proof",
-        "tests/swarm/test_enhance_close.py::test_done_refuses_an_enhancement_whose_target_carries_no_plan_slice",
-        "tests/swarm/test_enhance_close.py::test_done_refuses_an_enhancement_of_a_task_the_ledger_does_not_hold",
-        "tests/swarm/test_enhance_close.py::test_done_refuses_an_incomplete_section_and_names_every_missing_part",
-        "tests/swarm/test_enhance_close.py::test_full_autonomy_closes_a_complete_enhancement_and_releases_the_target",
-        "tests/swarm/test_enhance_close.py::test_the_close_reads_the_target_section_through_the_hosted_loader",
-        "tests/swarm/test_enhance_close.py::test_full_autonomy_asks_the_master_when_the_slice_check_faults_the_target",
-        "tests/swarm/test_enhance_close.py::test_delegate_holds_the_target_until_the_master_approves_the_task",
-        "tests/swarm/test_enhance_close.py::test_the_operator_decides_an_enhancement_at_manual_and_assist",
-        "tests/swarm/test_enhance_close.py::test_send_back_reopens_the_enhancement_with_the_note_and_keeps_the_target_held",
-        "tests/swarm/test_enhance_close.py::test_a_review_refuses_an_enhancement_that_is_not_in_review",
-        "tests/swarm/test_enhance_close.py::test_a_review_names_exactly_one_of_a_phase_or_a_task",
-        "tests/swarm/test_enhance_close.py::test_the_enhancement_op_refuses_a_malformed_write",
-        "tests/swarm/test_enhance_close.py::test_only_the_master_or_the_operator_may_skip_an_enhancement",
-        "tests/swarm/test_enhance_close.py::test_an_eng_or_ci_worker_never_sets_an_enhancement",
-        "tests/swarm/test_enhance_close.py::test_only_a_closed_enhancement_the_master_or_the_operator_marks_a_task_planned",
-        "tests/swarm/test_enhance_close.py::test_the_master_or_the_operator_skips_an_enhancement",
-        "tests/swarm/test_enhance_close.py::test_the_enhancement_op_refuses_a_task_the_ledger_does_not_hold",
-        "tests/swarm/test_enhance_close.py::test_a_task_update_never_writes_an_enhancement",
-        "tests/swarm/test_enhance_close.py::test_enhances_survives_task_add_and_the_hosted_schemas_accept_the_fields",
-        "tests/swarm/test_enhance_close.py::test_the_task_slice_check_grades_a_target_in_its_own_phase",
-        "tests/swarm/test_enhance_close.py::test_the_plan_reader_fetches_a_hosted_ledger_with_its_loader"
       ]
     },
     {
@@ -9410,13 +9235,12 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-planners-first-rule",
-      "behaviour": "A package rule sends a build ready spec straight to build, which the master may write, and sends work without one that is small in context, vague or wider than one pull request to a planner before any engineer or ci agent claims it: the master opens a phase with automatic planning, keeps the plan lane cap above zero and focuses the plan task; the planner writes the whole plan with slice markers; only a small self explanatory change stays standalone; the plan publishing roles and skills point at the rule and no package file makes operator orders or follow ups standalone tasks; the swarm planner skill plans one thin task as well as a phase.",
-      "seam": "profiles/package/rules/planners-first.md, the Plans versus standalone tasks sections of the master and planner roles and skills and the take-master and init-swarm skills, and the swarm planner skill",
+      "behaviour": "A package rule sends a build ready spec straight to build, which the master may write, and sends work without one that is small in context, vague or wider than one pull request to a planner before any engineer or ci agent claims it: the master opens a phase with automatic planning, keeps the plan lane cap above zero and focuses the plan task; the planner writes the whole plan with slice markers; only a small self explanatory change stays standalone; the plan publishing roles and skills point at the rule and no package file makes operator orders or follow ups standalone tasks.",
+      "seam": "profiles/package/rules/planners-first.md, the Plans versus standalone tasks sections of the master and planner roles and skills and the take-master and init-swarm skills",
       "tests": [
         "tests/test_package_planners_first_rule.py::test_rule_sends_thin_vague_or_wide_work_to_a_planner_first",
         "tests/test_package_planners_first_rule.py::test_plan_publishers_point_at_the_rule_instead_of_the_standalone_line",
-        "tests/test_package_planners_first_rule.py::test_no_package_file_keeps_the_standalone_line",
-        "tests/test_package_planners_first_rule.py::test_planner_skill_plans_one_thin_task_as_well_as_a_phase"
+        "tests/test_package_planners_first_rule.py::test_no_package_file_keeps_the_standalone_line"
       ]
     },
     {
@@ -12513,7 +12337,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -13476,14 +13300,13 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/comments/relay-6310d1adbf",
-      "behaviour": "Among the tasks a lane may claim, the hub readiness pass offers urgent and focused tasks first as before, then the tasks under an operator order, oldest order first, then the rest, each by ledger rank band. A task's order time is the earlier of its own mark and its phase's; the work an ordered task waits on, the plan task that enhances it and the lead it is merged into carry the earliest such time, through every such link in turn, and a mark that is not well formed counts as none. A waiting offer at least one dedupe window old moves behind a later offer the hub would offer before it: one of a higher class, an ordered one whose order is older or that has the same order time and a higher rank, and among the rest one of a higher rank, so a task raised to high passes the normal offers queued before it. Inside the urgent or focused class a waiting offer no focus covers moves behind a later offer a focus covers, a waiting offer moves behind a later offer of the same focus standing and a higher ledger rank, and focus record order alone moves none; after a move a second pass moves nothing. An order never changes which tasks are offered: under a focus an ordered task outside it is not offered, and an order mark leaves the order of focused offers as it is.",
+      "behaviour": "Among the tasks a lane may claim, the hub readiness pass offers urgent and focused tasks first as before, then the tasks under an operator order, oldest order first, then the rest, each by ledger rank band. A task's order time is the earlier of its own mark and its phase's; the work an ordered task waits on and the lead it is merged into carry the earliest such time, through every such link in turn, and a mark that is not well formed counts as none. A waiting offer at least one dedupe window old moves behind a later offer the hub would offer before it: one of a higher class, an ordered one whose order is older or that has the same order time and a higher rank, and among the rest one of a higher rank, so a task raised to high passes the normal offers queued before it. Inside the urgent or focused class a waiting offer no focus covers moves behind a later offer a focus covers, a waiting offer moves behind a later offer of the same focus standing and a higher ledger rank, and focus record order alone moves none; after a move a second pass moves nothing. An order never changes which tasks are offered: under a focus an ordered task outside it is not offered, and an order mark leaves the order of focused offers as it is.",
       "seam": "scripts.swarm.orders.stamps, the walk it runs on (scripts.swarm.freeze.waits and reached), scripts.swarm.readiness.offers and behind, and readiness.publish on the memory work queue read back through readiness.take",
       "tests": [
         "tests/swarm/test_orders.py::test_a_ledger_with_no_order_mark_has_no_order_time",
         "tests/swarm/test_orders.py::test_a_task_carries_the_earlier_of_its_own_order_time_and_its_phases",
         "tests/swarm/test_orders.py::test_the_work_an_ordered_task_waits_on_carries_its_order_time",
         "tests/swarm/test_orders.py::test_every_task_of_a_phase_an_ordered_phase_waits_on_carries_its_order_time",
-        "tests/swarm/test_orders.py::test_the_plan_task_that_enhances_ordered_work_and_what_it_waits_on_carry_the_order_time",
         "tests/swarm/test_orders.py::test_the_lead_an_ordered_task_is_merged_into_and_what_it_waits_on_carry_the_order_time",
         "tests/swarm/test_orders.py::test_the_order_time_travels_through_every_link_of_the_work_it_reaches",
         "tests/swarm/test_orders.py::test_the_earliest_order_wins_wherever_two_orders_meet",
@@ -14194,7 +14017,9 @@
         "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_refused_hub_claim_answers_with_the_stored_warnings_and_the_refusal",
         "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_hub_claim_with_a_stale_guard_is_refused_by_its_write_gate",
         "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_hub_claim_hands_its_hooks_the_task_an_operator_wrote_since_a_held_revision",
-        "tests/swarm/test_ledger_client_task_guard.py::test_a_narrow_claim_reply_holding_only_the_claimed_row_returns_that_row"
+        "tests/swarm/test_ledger_client_task_guard.py::test_a_narrow_claim_reply_holding_only_the_claimed_row_returns_that_row",
+        "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_claim_context_reads_linked_tasks_and_each_parent_chain_once",
+        "tests/swarm_ledger/test_task_update_narrow_write.py::test_a_claim_context_link_into_a_missing_collection_ends_its_chain"
       ]
     },
     {
@@ -18330,23 +18155,20 @@
       "id": "tick-generated-task-cleanup",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-closes-with-target",
-      "behaviour": "The thin task pass scopes out open unclaimed enhancements with done or out of scope targets and generated documentation with an out of scope source. Documentation for done sources remains open. Cleanup shares a fifty write cap across both kinds, honors its deadline and preserves ordinary generation and observed claimed work.",
-      "seam": "scripts.tick.steps.thin._thin_task_pass through the registered thin task pass and ledger mutate",
+      "behaviour": "The generated task cleanup scopes out open unclaimed plan tasks once queued for a thin task, whatever their target reads, since the operator cut the planning a thin task waited for, and generated documentation whose one source task is out of scope. A phase's own plan task and documentation of done sources stay open, as does claimed work. Each pass writes at most fifty in ledger order and stops at its deadline.",
+      "seam": "scripts.tick.steps.generated through the registered generated task cleanup step and ledger mutate",
       "tests": [
-        "tests/tick/steps/test_thin_task_pass.py::test_a_finished_target_scopes_out_its_open_enhancement",
-        "tests/tick/steps/test_thin_task_pass.py::test_an_unfinished_or_missing_target_keeps_its_enhancement",
-        "tests/tick/steps/test_thin_task_pass.py::test_an_abandoned_source_scopes_out_its_documentation",
-        "tests/tick/steps/test_thin_task_pass.py::test_documentation_for_an_in_scope_or_missing_source_stays_open",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_generated_tasks_that_are_not_open_and_unclaimed",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_requires_generated_documentation_with_one_source",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_caps_enhancements_and_documentation_together_in_ledger_order",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_runs_for_generated_tasks_in_a_frozen_phase",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_stops_when_its_shared_deadline_expires",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_with_a_spent_deadline_writes_nothing",
-        "tests/tick/steps/test_thin_task_pass.py::test_a_refused_cleanup_write_leaves_the_next_candidate_attempted",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_scope_operations_are_accepted_by_the_ledger_api",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
-        "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
+        "tests/tick/steps/test_generated_cleanup.py::test_the_step_reads_the_ledger_and_writes_only_the_ledger",
+        "tests/tick/steps/test_generated_cleanup.py::test_an_open_plan_of_a_thin_task_is_scoped_out_whatever_its_target_reads",
+        "tests/tick/steps/test_generated_cleanup.py::test_a_phase_plan_and_a_thin_task_stay_as_they_are",
+        "tests/tick/steps/test_generated_cleanup.py::test_an_abandoned_source_scopes_out_its_documentation",
+        "tests/tick/steps/test_generated_cleanup.py::test_documentation_for_an_in_scope_or_missing_source_stays_open",
+        "tests/tick/steps/test_generated_cleanup.py::test_generated_tasks_that_are_not_open_and_unclaimed_stay",
+        "tests/tick/steps/test_generated_cleanup.py::test_only_generated_documentation_with_one_source_is_scoped_out",
+        "tests/tick/steps/test_generated_cleanup.py::test_a_pass_scopes_out_at_most_fifty_in_ledger_order",
+        "tests/tick/steps/test_generated_cleanup.py::test_a_pass_stops_when_its_deadline_expires_and_writes_nothing_on_a_spent_one",
+        "tests/tick/steps/test_generated_cleanup.py::test_a_refused_write_is_reported_and_the_next_one_is_still_sent",
+        "tests/tick/steps/test_generated_cleanup.py::test_the_ledger_api_accepts_every_write"
       ]
     },
     {
@@ -19214,6 +19036,31 @@
       "id": "dependency-banner-installs-without-asking",
       "reason": "The operator's reply of 14 December keeps the hooks that block harm and deletes the ones that inject text; the banner only injected text, so its module and its test are gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3048"
+    },
+    {
+      "id": "tick-thin-task-pass",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no tick step queues a plan task for a thin task any more; the generated task cleanup closes the leftovers.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-enhance-sweep",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): the enhance sweep command is gone with the plan tasks it queued.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-enhance-close",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): a plan task no longer enhances another task, so its close asks no review.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-unfrozen-task-grading",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no claim or freeze write grades a task's text.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "swarm-thin-task-check",
+      "reason": "The operator kept four holds on a claim and cut planning a thin task waits for (points E3 and E54 of his doc): no check marks a task thin; whether a text is build ready is covered by swarm-build-ready.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
     }
   ]
 }

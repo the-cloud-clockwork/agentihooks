@@ -2207,7 +2207,7 @@ offered task right after the claims stopped check:
 | Read | Ledger request | What it returns | Timing mark |
 |---|---|---|---|
 | The task | `GET tasks/<task id>` | The task row, or none when the task is gone | `row` |
-| The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `enhances` and `merged_into` targets. Skipped when it names none. | `rows` |
+| The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `merged_into` target. Skipped when it names none. | `rows` |
 | The running rows | `GET tasks?states=claimed,pr` | Every task claimed or in a pull request, which the claim reads for the task's overlaps | `rows` |
 | Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task reads the whole document instead; see below. | `parts` |
 | The claim gate verdict | `GET focus/tasks/<task id>` | The verdict the ledger judges for the task over its whole stored state | inside `withdrawal` |
@@ -2363,7 +2363,7 @@ master's account.
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
   admissions on a ledger whose revision moves and count its export reads at zero, refuse a frozen, unfocused, phased,
-  waiting or thin task without claiming it, and claim a task once its dependency is done.
+  or waiting task without claiming it, and claim a task once its dependency is done.
   `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query

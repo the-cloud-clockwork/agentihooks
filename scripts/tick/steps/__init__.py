@@ -315,7 +315,7 @@ MODULES = (
     "scripts.tick.steps.orders",
     "scripts.tick.steps.experts",
     "scripts.tick.steps.review",
-    "scripts.tick.steps.thin",
+    "scripts.tick.steps.generated",
     "scripts.tick.steps.focus_push",
     "scripts.tick.steps.master_loop",
     "scripts.tick.steps.live_agents",

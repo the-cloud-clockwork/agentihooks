@@ -1392,7 +1392,6 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> status [--json]` | Config, task counts, when the last automatic snapshot was taken (`snapshots  last automatic snapshot 2026-10-05 13:15 UTC  every 30 min  kept 4`), one row per agent with its [transport capabilities](#transport-capabilities), and the health findings. An agent's model and effort are what its running session last reported (the Claude status line, a Codex hook) once that differs from the launch, with model source `session`, so a manual `/model` or `/effort` switch shows on the next tick. It also prints the host room (`host room 3: <reason>`, or `host room None: <reason>` when capacity is unavailable; see [Local host room](#local-host-room) and [Deployed host capacity](#deployed-host-capacity)) and, when the last spawn pass stopped at that room, the hold (`holding spawns: host memory room 3, 3 spawned since it was granted: <reason>`). The host room gates every spawn in manual and auto scaling after the quota seat check; master seats pass it, as they pass workstation admission, though each master launch still counts against the room. Spawns from every swarm on the host count against the room from thirty seconds before it was granted, since a new agent takes that long to show in a reading; a room held between the load watermarks keeps its first grant time, so spawns made under it keep counting. An unknown host lets spawns pass and keeps the last known room for the next reading. An operator's own master start and restore relaunches after a reboot are not gated. |
 | `agentihooks swarm <id> autoscale [--fixture <file>] [--json]` | Read only: the autoscale decision (lane ceilings, pending raise, host room and reason) and the local slots, the smaller of `local-max-agents` and this machine's hive `max-agents` (`local_slots` in `--json`), for the live swarm, or for a fixture of accounts and host readings. It never refreshes quota or writes the stored decision; `applied` is false when the swarm runs manual scaling; the preview then leads with the configured caps in force (`caps` in `--json`) and names the ceilings automatic scaling would hold after them. Under manual scaling preemption, the claim queue heads and `status` read the configured caps too, never the caps of the last stored quota decision. `swarm create` stores `scaling=auto` and prints it, caps given at create included, so a new swarm's lane ceilings follow free quota seats, host room and ready work; a master keeps it on and reads this preview with `agentihooks balance` before stating capacity. In deployed mode it reads the Kubernetes worker namespace or reports why host room is off; see [Deployed host capacity](#deployed-host-capacity). |
 | `agentihooks swarm <id> names [--json]` | The swarm code, its herdr space and every agent name the swarm gave, each with its type, number, session id and spawn and retire times. |
-| `agentihooks swarm <id> enhance sweep [--dry-run]` | Grade eligible unfrozen eng and ci tasks and queue needed planning, pacing writes by three seconds. Release a held target whose current specification passes only when the caller is the operator or a master. Release validates both current records before changing either; a refusal preserves the target and its planner. JSON includes `dry_run`, `held`, `lanes`, `actions`, `counts` and `release`, whose fields are `count`, `ids`, `released` and `failed`. Dry run reports candidates without writes. Repeated runs reuse the linked planner identity. |
 | `agentihooks swarm <id> launches` | Read only: a JSON list with each current agent's `agent`, acknowledged `hive` and `launched_at` in epoch milliseconds and its `source`, ordered by agent name. Reads the public events interface; an acknowledged start has source `acknowledged start`. A worker whose acknowledgement is missing or names another execution has null hive, launch time and source. A master, slave, dispatcher or expert seat writes no acknowledgement, so without one its row comes from its own agent record, its hive or runtime target host and its launch time, with source `seat record`. Reconstructed starts use the event timestamp when no launch timestamp is recorded. A failed read exits nonzero without printing a partial report. |
 | `agentihooks swarm <id> tasks` | Read only: one JSON document, `{"tasks": [...], "freezes": [...]}`, with every task row of the swarm and every freeze and focus record, as the swarm's ledger reads them. A tool outside agentihooks reads tasks and freezes through this command and names only the swarm. An unreachable ledger exits 1 with the reason on stderr and prints nothing on stdout. |
 | `agentihooks swarm <id> merge-path [--hours N] [--json] [--post ITEM]` | The merge path into dev of the swarm's repository over the last N hours (default 24): merges an hour, Tests runs per merge by event, cancelled head runs, reruns, enqueues, queue removals by cause, head failure rate, failed queue runs, queue cycle, standard jobs per queue run, open ready pull requests and lead time. A window GitHub cannot list in full is refused, never undercounted. `--post` writes the plain line as a ledger comment on ITEM. |
@@ -1571,7 +1570,7 @@ Agent commands take the agent name from `--as` or `AGENTIHOOKS_AGENT_NAME`:
 | `agentihooks swarm <id> ready DOC` | Release the seat of a task of any kind whose reviewed pull request waits only on checks and the merge queue ([Ready on a task of any kind](#ready-on-a-task-of-any-kind)). Refuses at manual or assist autonomy, without a recorded open pull request, or unless the worktree is clean and its head is the pull request head. Checks the document like `handoff`, records the pull request, head and worktree, marks the task `awaiting` `merge` (still `pr`), stores the handoff and ends the session; the finished agent no longer holds a seat and the tick never reopens the task as an orphan. Each tick the merge pass watches its checks like a checks wait, queues its green head as is like `merge queue`, with the same [automatic priority](../reference/delivery-tiers.md#automatic-priority-on-queue-entry) for an urgent or focused task, waits on the queue like a merge wait, then writes the same done fields `done` writes, closes its group members and removes the worktree with `wt.sh done`. A task of a kind other than code or ci is not closed on the merge: it goes back to `open` with no claimant, its pull request and handoff kept and a comment that it awaits its proof, and the worktree is removed. Red checks, a closed pull request or a queue ejection reopen the task for the next engineer with the handoff and leave the worktree in place; a green ejection with no failed merge group run of its own is queued again instead ([Ready merge pass queue exits](#ready-merge-pass-queue-exits)). Five refusals GitHub returns (a GraphQL error, or a base other than `dev`) reopen it too; any other queue failure, an outage or checks still running, is retried and never counted. The intent gate holds `ready` like `done` in its enforce and coach modes; off and observe let it pass without a verdict. |
 | `agentihooks swarm <id> block NOTE` | At delegate or full autonomy, refused until the task's blocker record has escalated through `resolve` (`--dev-red` is exempt). Comment the blocker, mark the task `blocked`, end the session. A task with a dependency that is not `done` blocks the same way and frees its claim; to keep the claim and wait for that dependency use `wait --on task ID`. Nothing reopens the blocked task when the dependency finishes; use `park` when it must resume then. Before blocking, refuses while a task worktree holds commits its remote branch lacks, naming the push to run, and records a pushed branch on the task; see [Blocking with unpushed commits](#blocking-with-unpushed-commits). |
 | `agentihooks swarm <id> trace-plan` | Trace `plan.md` in your task work folder, one piece per line (`- what \| area, area \| why`), to the task, its phase and the project intent through the classifier. A piece under 0.3 is cut and, once the plan passes, filed as a follow-up. The task's latest five scope authorizations, master relays of operator words and operator or master comments starting `In scope:`, travel in the trace intent, and the classifier asks whether each covers each piece that is not a clearance; a piece covered at 0.7 is kept, its row and the report's `authorized` name the authorization and it is never filed as a cut. A new authorization rechecks intent and coverage without sizing unchanged pieces from a passing plan. Only new or changed pieces are sized while task text, recon and repositories stay the same; each size question names their piece numbers. An unchanged plan counts no new failed attempt, and a follow up filed before the authorization stays filed. See [Task scope authorizations](#task-scope-authorizations) for recording scope, report examples and troubleshooting. A plan with more than half its pieces cut, or sized above one pull request at confidence 0.7, fails; the second failed plan blocks the task when `trace-plan-gate=deny` (default `log only` logs it). A piece appended to a passing plan is traced alone when the task title, description and scope authorizations are unchanged; a task text rewrite retraces every piece. See [Retrace a plan after rewriting a task](#retrace-a-plan-after-rewriting-a-task) for reuse, configuration and upgrade recovery. Before the task's pull request opens, a plan that does not fail is also judged by the intent check as a plan, on its kept pieces and plan slice: whether the planned work serves the phase, covers the task and weakens nothing, with no demand for shipped code or proof; that verdict is printed as `intent` and logged like a pull request verdict. The verdict lands in `plan-verdict.json`; no classifier answer gives `unchecked`, counted in the gate log. The `build` gate (`python -m scripts.gates build`, on Edit, Write, MultiEdit, NotebookEdit, Serena edit tools and `git commit`) refuses an engineer's or CI agent's edit before a passing verdict for the current `plan.md`, and an edit or staged file outside the kept pieces' areas and the task territory; the work folder, `~/scratchpad` and files outside any git work tree are exempt, and an `unchecked` verdict lets edits through, counted. `build-gate` defaults to `log only`. |
-| `agentihooks swarm <id> plan approve PHASE [--note TEXT]` / `plan send-back PHASE --note TEXT` / `plan approve --task TASK` / `plan send-back --task TASK --note TEXT` | Decide the slice of a phase in review. At `manual` and `assist` autonomy the operator decides with the **Approve plan** and **Send back** buttons on the phase row, and the command refuses an agent naming them (at `assist` the master posts its recommendation as a phase comment). At `delegate` and `full` only the master decides. Approve moves the phase to building and the tick claims its tasks on the same pass. Send back reopens the plan task, records the note for the planner's steering and counts a round; when the planner finishes again the tick reopens the review. The third send back leaves the plan task done, marks the review escalated and raises a priority naming the notes; only the operator decides after that, and an operator send back reopens the plan task whatever the count. With `--task TASK` in place of the phase, the command decides a closed enhancement of a thin task: the master approves or sends back the enhancement plan task TASK at `delegate` and `full` autonomy, and refuses at `manual` and `assist`, where the operator decides ([Closing the enhancement](#closing-the-enhancement-and-releasing-the-target)). Exactly one of the phase or `--task` is named. |
+| `agentihooks swarm <id> plan approve PHASE [--note TEXT]` / `plan send-back PHASE --note TEXT` | Decide the slice of a phase in review. At `manual` and `assist` autonomy the operator decides with the **Approve plan** and **Send back** buttons on the phase row, and the command refuses an agent naming them (at `assist` the master posts its recommendation as a phase comment). At `delegate` and `full` only the master decides. Approve moves the phase to building and the tick claims its tasks on the same pass. Send back reopens the plan task, records the note for the planner's steering and counts a round; when the planner finishes again the tick reopens the review. The third send back leaves the plan task done, marks the review escalated and raises a priority naming the notes; only the operator decides after that, and an operator send back reopens the plan task whatever the count. |
 | `agentihooks swarm <id> wait [MINUTES] [--on checks PR_URL\|RUN_URL\|merge PR_URL\|reply ITEM\|task ID\|lab CHECK_RUN_URL] [--reason TEXT]` | Declare a wait. While it holds, the tick counts no idle tick for you, so you are neither nudged nor retired. A checked wait (`--on`) lasts until the tick sees its thing resolve (the checks finish or the pull request closes or merges, a queued pull request merges or leaves the merge queue, an Actions run completes, is cancelled or is missing, a lab check run completes or is missing, the inbox item closes, the task is done or blocked), or until it expires after MINUTES, or 12 hours when MINUTES is omitted. When the thing resolves the tick ends the wait and sends you an inbox item; expiry sends none. For a red Actions run the item names its conclusion and each failed, timed out or cancelled job, or says its jobs could not be read. A lab wait takes any check run, such as that of a `lab/<gate>` or `lab-shadow/<gate>` check, as `https://github.com/<owner>/<repo>/runs/<id>` or a pull request checks link with `check_run_id=<id>`; its item reads `lab check <url>, now green`, or `lab check <url>, now red; gate <gate> concluded <conclusion>`, and a running check run holds the wait. [When a checks wait ends](#when-a-checks-wait-ends) gives the green and red rule for pull request checks. Repeat `--on checks RUN_URL` to [wait on several Actions runs at once](#when-a-wait-on-actions-runs-ends). A bare wait lasts MINUTES, at most 60. An accepted checked wait prints a `next` field telling the agent to finish its turn; [Wait notice and end of turn](#wait-notice-and-end-of-turn) covers it and the notice a worker gets for an undeclared wait. The `claim-stop` gate (`python -m scripts.gates claim-stop`, run from a Stop condition) refuses an eng or ci agent's stop while it holds a claimed or pr task with work owed: its pull request merged (run `done`), checks failed (fix or block) or green (merge), or no pull request and no live wait. Pending checks pass the stop and record a checked wait on them, unless a live wait on a reply or a task already holds, which is kept with its reason. The third block in a row with no outcome between blocks the task. The `push-stop` gate, beside it in the engineer, cicd and qa roles, pushes the agent's task branches itself (any worktree `~/dev/worktrees/<repo>/<agent>[-N]` on its own branch, never `dev` or `main`), writes the branch and head as a ledger comment on the task, and refuses the stop with one fixed message, also sent to the agent's inbox, over uncommitted changes, a push origin refused, or pushed work with no pull request and no ledger line since the push. Planners, plan tasks, the master and the operator's sessions pass. The `one-push` gate, in the same roles on Bash calls running `git` or `gh`, keeps a pull request to one push: an eng or ci agent's `gh pr create` or `gh pr ready` is refused until one reader sub-agent, `standards-reader` or `spec-reader`, ran for its task (Claude sessions only) and its checkout is committed and on origin, with `--draft` open for the block path; a `git push` to the task branch is refused while the task's open pull request has checks running or waits in the merge queue, unless a check is red; a required check that has not reported yet counts as running. A reader counts once launched; the gate cannot see a review close. See [One push per pull request](#one-push-per-pull-request) for the refusals, configuration and troubleshooting. |
 | `agentihooks swarm <id> progress --doing TEXT --ends-when TEXT` | Say what you are doing and when it ends: a ledger line on your task, a line in its work folder `progress.md` and an outcome on the progress signal. The tick raises a quiet flag (`gates/quiet/<agent>`, a gate log `count` row) on an eng or ci agent holding a claimed or pr task with no progress signal (last outcome, work folder progress line, start) for 30 minutes and no live checked wait. While it stands the `quiet` gate (`python -m scripts.gates quiet`, behind a bash flag test on every tool call) refuses every call except `agentihooks ledger`, `swarm` and `msg` commands; `progress` clears it. The stale claim finding reads the same quiet minutes, and each idle tick is a gate log `count` row (`idle-ticks`) for `doctor rates`. |
 | `agentihooks swarm <id> handoff DOC [--recap FILE]` | Finish the session but keep the task: the next tick spawns a successor with the document in its prompt. `--recap` adds the recap (what you did, where you stopped, what you promised) to your seat; older recaps are kept. A hook asks for it when the session reaches `AGENTIHOOKS_COMPACT_LIMIT` thousand tokens (default 600). An expert's document is held to the expert handoff instead of Handoff v2: the line `# Expert handoff`, then Mission, Done, Pending, Assumptions, Tests, Validation, Stopped at, Decisions and promises, Next and Read first, once each and in that order. Mission opens with the mission line that `expert mission` prints, every deliverable of the mission is named once by a Done or a Pending bullet that starts `D` and its number, and every Done, Tests and Validation bullet carries evidence or the word hypothesis. At the context limit an expert is told that form and may still run `expert mission`. |
@@ -4632,286 +4631,6 @@ A task that shares nothing gets no such lines. The agent coordinates with each c
 merges `dev` into its branch only on a real conflict. The engineer skill adds one case the prompt line leaves out:
 where the repo has a merge queue, a green head is queued as it stands, because the merge group tests it on top of
 the newest `dev`, and the agent also merges `dev` when GitHub refuses the enqueue.
-
-### Opening prompt for a plan task that enhances a thin task
-
-A thin task is one too thin or vague for an engineer to claim. A plan lane task whose record carries
-`enhances: <target task id>` hands a planner that one target: the planner scouts it, writes one plan section for it,
-publishes the section and points the target at it. Pull request
-[#12925](https://github.com/the-cloud-clockwork/agentihooks/pull/12925) gives such a task its own steps in the opening
-prompt and an Enhancement target block in `steering.md`.
-
-#### Which steps the prompt carries
-
-The spawn prompt reads `enhances` before the task's kind. When it is set, the enhancement steps replace the per kind
-steps. Every other prompt line is the one any plan task gets: identity, task line and description, work folder, seat
-history, crew and ledger lines, handoff and block lines. A plan task without `enhances` keeps the phase plan steps
-exactly as they were: slice only its phase and close with `done --slice <ids>`, naming the tasks it cut.
-
-The prompt does not work out why the target is thin. Its first enhancement line points at the enhancement task's own
-description, which is expected to list the rules the thin check failed. The thin check,
-`scripts.swarm.thin_task.thin`, returns one line per failed rule:
-
-| Rule | Line the thin check returns |
-|---|---|
-| Description under 40 words | `Task <id> has a description under 40 words.` |
-| No done when sentence | `Task <id> has no done when sentence.` |
-| No territory | `Task <id> names no territory.` |
-| A `code` or `ci` task that names no seam | `Task <id> is <kind> work that names no seam.` |
-
-A description names a seam with the word seam or seams, a backticked name, a call shape such as `refresh(`, a dotted
-or snake case name, an endpoint path, or an `agentihooks` or `python -m` command. A task is never thin when it has a
-`plan_slice`, is itself a `plan` task, or has its `enhancement` field set to `planned` or `skipped`.
-
-A complete contract carrying `must`, `check` and `judge` independently states proof. Otherwise, a proof label
-or an affirmative done when clause must begin a line or sentence and contain at least three words within that
-clause. Narrative mentions, words borrowed from a later sentence, empty or negative completion clauses and
-placeholders such as `Proof: to be decided.`, `Proof: will add later.` and `Proof: n/a n/a` do not qualify.
-Stated proof removes the other thin failures; the forty word floor still applies.
-
-Effective unfreeze and each authoritative assignment grade the current eligible task before it becomes
-claimable. Remaining freezes still hold it, and focus receives the same grading when it actually thaws work.
-Thin work receives one linked enhancement planner and remains held. Frozen targets receive no new planning;
-their existing active enhancement planners are withdrawn, including claimed, parked and blocked work. Thaw
-reuses planning withdrawn by this lifecycle when it is still needed. Completed plans and published evidence
-remain intact. Late completion or review cannot replace a current skipped or planned decision or reopen
-withdrawn work. The periodic pass reconciles existing records; it is not the assignment enforcement boundary.
-
-For swarm `demo`, planner `planner@abcdef-0001` and target `t-login` in phase `p1`, the enhancement steps read:
-
-```text
-This plan task enhances task t-login, too thin or vague for an engineer to claim: the thin check failed it on the rules this task's description lists. steering.md holds its title, phase, territory and description.
-Work it end to end, then stop:
-1. Read steering.md: the target task's record and the project and mission intent.
-2. Read task t-login with agentihooks api --slug demo --as planner@abcdef-0001 get tasks/t-login, then have scouter sub agents read the code it names: the code areas and their callers, the tests and feature map entries that cover them, and what might break. Edit no code.
-3. Write one plan section for task t-login in plan.md in your work folder: a slice anchor line <!-- slice: <anchor> --> above its heading, the seams the tests observe, the six recon headings What will be built, Code areas touched, What might break, Regression tests, Resources needed and Protection plan, the delivery sections Summary, Seams, Tests and Proof, and a Done when sentence.
-4. Publish it into the target's phase: agentihooks api --slug demo --as planner@abcdef-0001 publish-plan <plan file> --phase p1.
-5. Point task t-login at its section and clarify it: agentihooks api --slug demo --as planner@abcdef-0001 task set t-login plan_url=<plan link> plan_slice=<anchor> description="<clarified scope, seams and Done when sentence>".
-6. Propose work outside task t-login as a follow up: agentihooks api --slug demo --as planner@abcdef-0001 followup add "<plain words>".
-7. Leave the crew with agentihooks api --slug demo --as planner@abcdef-0001 leave, then close with agentihooks swarm demo done --slice t-login. The swarm then closes this session; stop working.
-```
-
-The commands carry the planner's own prefixes: `agentihooks api --slug <slug> --as <planner>` for ledger reads and
-writes, and `agentihooks swarm <slug>` for `done`. The phase in step 4 is the enhancement task's own phase, which is
-its target's phase: the thin task check gives a target with no phase a manual planning phase of its own, named like its
-enhancement task, in the same ledger write that queues the enhancement.
-
-Each step leaves this behind:
-
-| Step | Result |
-|---|---|
-| 2 | Scouter findings on the target's code areas, callers, tests, feature map entries and risks; no code edits. |
-| 3 | One section in `plan.md` in the work folder, under a `<!-- slice: <anchor> -->` line. |
-| 4 | The plan published as a ledger plan; `publish-plan --phase` points the phase's plan link at it, replacing the link the phase had. |
-| 5 | The target's `plan_url`, `plan_slice` and clarified `description`. The ledger works out the target's `plan_lines` from the anchor and refuses an anchor the plan lacks. |
-| 6 | A ledger follow up for work outside the target. |
-| 7 | The enhancement task done, its proof slice naming the target, once the enhancement close accepts the target's section ([Closing the enhancement](#closing-the-enhancement-and-releasing-the-target)). |
-
-`publish-plan` asks for a slice marker above every heading at the plan's task level. That level is the shallowest
-heading level, or the one below it when the shallowest level holds a single heading such as the plan title. Give
-`plan.md` one title above the section, so the section heading is the task level and its parts sit below it without
-markers of their own. The target's `plan_lines` then run from the marker to the end of the section. A `plan.md` that
-holds only the section, with its parts one level below its heading, is refused with
-`plan task sections need a slice marker above each heading`. A `plan.md` that carries every part step 3 asks for:
-
-```markdown
-# Login enhancement plan
-
-<!-- slice: login-session -->
-## Login page keeps the session
-
-### Summary
-The login page keeps the session across a reload.
-
-### Seams
-`scripts.auth.session.refresh` renews the session cookie; `tests/auth/test_session.py` observes it.
-
-### What will be built
-A session refresh on page load, so a reload keeps the signed in user.
-
-### Code areas touched
-`scripts/auth/session.py` and its caller in `scripts/auth/login.py`.
-
-### What might break
-Sign out, which clears the same cookie.
-
-### Regression tests
-`tests/auth/test_session.py` covers refresh; sign out has no test, so the task adds one first.
-
-### Resources needed
-No new service; the session store keeps its current size.
-
-### Protection plan
-Land the sign out test against the current code, then change the refresh.
-
-### Tests
-A reload test and the new sign out test.
-
-### Proof
-The CI run with both tests green.
-
-Done when a reload of the login page keeps the session and the session tests pass in CI.
-```
-
-#### The Enhancement target block in steering.md
-
-Hub admission writes `steering.md` into the work folder before each launch, from the current ledger document, and
-replaces any copy an earlier life left, so the block shows the target as it stands at that launch.
-`task add --scaffold` also writes the file when the task is added. The block follows the task heading, its
-description, the plan pointer line when the task has a plan, and any proof contract rows. It comes before Plan
-evidence, which holds the project and mission intent:
-
-```text
-# enhance-t-login: Plan the login task
-
-The thin check failed task t-login on: description under 40 words, no done when sentence, no named seam. Its description: Fix login.
-
-Enhancement target
-- Task: t-login: Login page keeps the session
-- Phase: p1
-- Territory: scripts/auth, tests/auth
-- Description: Fix login.
-
-Plan evidence
-```
-
-A title, phase or description the target does not set prints empty after its label, and a target with no territory
-prints `- Territory: none`. When `enhances` names a task that is not on the ledger, the block holds one task line
-that tells the planner to block:
-
-```text
-Enhancement target
-- Task: t-login is not in the ledger: block this task.
-```
-
-The prompt still lists all seven steps in that case; only `steering.md` says to block. Block before step 2:
-
-```bash
-agentihooks swarm <slug> block "<plain words naming the missing target>"
-```
-
-A phase plan task's `steering.md` carries no Enhancement target block.
-
-#### Closing the enhancement and releasing the target
-
-The target's `enhancement` field no longer keeps it from being claimed: since the operator kept four holds on a
-claim on 14 December, the claim answer does not ask it ([Why a task cannot be claimed](#why-a-task-cannot-be-claimed)).
-`swarm done` on the plan task still grades the target's plan section and turns its enhancement `planned`, at once at
-`full` autonomy with a clean slice check, otherwise after a review.
-
-| Autonomy | Slice check findings | Result |
-|---|---|---|
-| `full` | none | The planner's close sets the target's enhancement to `planned`. |
-| `full` | one or more | The master seat gets the review ask in its inbox. |
-| `delegate` | any | The master seat gets the review ask. |
-| `manual`, `assist` | any | The master seat gets the relay ask: the operator decides. The target stays held. |
-
-For swarm `demo`, plan task `enhance-t-login` and target `t-login`, the review ask reads:
-
-```text
-Plan task enhance-t-login closed the enhancement of task t-login, which stays held from claims until it is approved. Review its plan section, then run agentihooks swarm demo plan approve --task enhance-t-login or agentihooks swarm demo plan send-back --task enhance-t-login --note "<what to change>". The slice check found no problems.
-```
-
-At `manual` autonomy the relay ask reads:
-
-```text
-Plan task enhance-t-login closed the enhancement of task t-login, which stays held from claims until it is approved. Relay it to the operator: the operator decides it at manual autonomy, approving it by setting the enhancement of task t-login to planned. The slice check found no problems.
-```
-
-The last sentence of either ask is the slice check findings joined by spaces, or
-`The slice check found no problems.` when there are none.
-
-##### Reviewing an enhancement
-
-The master decides an enhancement at `delegate` autonomy, and at `full` autonomy when the slice check found
-something. `--task` names the enhancement plan task, not the target:
-
-```bash
-agentihooks swarm demo plan approve --task enhance-t-login
-agentihooks swarm demo plan send-back --task enhance-t-login --note "Name the session cookie seam"
-```
-
-`plan approve` and `plan send-back` take exactly one of a phase or `--task`. Both, or neither, is refused with
-`name exactly one of a phase or --task <enhancement task id>`. The review (`scripts.swarm.enhance_review.review`)
-then refuses in this order:
-
-| Refusal | When |
-|---|---|
-| `task <task> enhances no task` | The named task carries no `enhances`. |
-| `the enhancement of task <target> is not in review` | The plan task is not done, or the target's enhancement is not `needed`: already `planned` or `skipped`, or never set. |
-| `at <autonomy> autonomy the operator decides the enhancement of task <target>: relay it to the operator, who approves it by setting its enhancement to planned` | Autonomy is `manual` or `assist`. |
-| `only the swarm master reviews an enhancement at <autonomy> autonomy` | The caller is not in the master lane. |
-
-Approve sets the target's enhancement to `planned` and prints
-`{"task": "enhance-t-login", "target": "t-login", "state": "approved"}`. Send back reopens the plan task: its state
-turns `open`, its claimant is cleared and its description gains a blank line and `Sent back: <note>`. It prints the
-same shape with `"state": "sent_back"`. The target stays `needed`, so it stays held. The next planner to claim the
-plan task reads the note at the end of its description and closes with `swarm done` again, which runs the close and
-the release anew. A send back on a task counts no review round and never escalates, unlike a phase send back.
-
-##### The enhancement field
-
-| Value | Meaning |
-|---|---|
-| empty | No enhancement is asked for. |
-| `needed` | The task waits for its enhancement; it is not held from claims. |
-| `planned` | A complete enhancement closed and was released. The thin check exempts the task. |
-| `skipped` | The master or the operator released the task without an enhancement. The thin check exempts the task. |
-
-Only the `task_enhancement` ledger operation (`scripts.swarm_ledger.ledger_enhancement`) writes the field. A
-`task_update`, and so `task set`, cannot write it. The operation takes an id, an author `by`, an item
-`tasks/<id>` and one of the four values; any other shape is refused with
-`task_enhancement takes an id, an author by, an item tasks/<id> and an enhancement, one of ('', 'needed', 'planned', 'skipped')`.
-The ledger then checks the author, in this order:
-
-| Write | Who may write it | Refusal for anyone else |
-|---|---|---|
-| Any value, on a task the ledger does not hold | Nobody | `task <task> is not on this ledger` |
-| `skipped` | The operator or a master | `<by> cannot skip the enhancement of task <task>: only the master or the operator skips it` |
-| Any value | Anyone outside the `eng` and `ci` lanes | `<by> works in the <lane> lane and cannot set the enhancement of task <task>` |
-| `planned` | The operator, a master, or the claimant of a done plan task that enhances the task | `<by> cannot mark the enhancement of task <task> planned: its closed enhancement plan task, the master or the operator does` |
-
-An accepted write stamps the field with its author and records an `enhancement set` event on the task, with the
-new value as its text.
-
-#### Limits and troubleshooting
-
-- The `task_add` ledger operation stores `enhances` and `task set` accepts it, so a plan task is pointed at its
-  target with `agentihooks api --slug <slug> --as <name> task set <plan task> enhances=<target>`. The `task add`
-  command has no option for the field: add the plan task, then set it.
-- The enhancement close grades which parts the section holds, not whether the plan is right; that is the review's
-  call. `done --slice <target>` checks that the target is on the ledger in the enhancement task's phase, is not a
-  plan task, and carries a `plan_url` and `plan_lines` that match its anchor.
-- No `agentihooks api` command and no ledger page control sends the `task_enhancement` operation. The swarm sends it
-  from `swarm done` at `full` autonomy with a clean slice check and from `plan approve --task`. Nothing on `dev` sets a task's enhancement to
-  `needed` or `skipped`, and the operator's approval that the relay ask names at `manual` and `assist` has no
-  command yet, so at those levels the target stays held until the field is written some other way.
-- `tests/swarm/test_enhance_close.py`, feature map entry `swarm-enhance-close`, covers the close, the release at each
-  autonomy level, the review refusals and every `task_enhancement` author rule.
-- A kind change (`task set <task> kind=<kind>`) rewrites `steering.md` without the ledger document, which drops the
-  Enhancement target and Plan evidence blocks until the next launch writes the file again. Read the target with
-  `agentihooks api --slug <slug> --as <planner> get tasks/<target>` meanwhile.
-- `tests/swarm/test_enhance_prompt.py`, feature map entry `planner-enhancement-prompt`, compares both prompts byte
-  for byte with `tests/swarm/phase_plan_prompt.golden` and `tests/swarm/enhancement_prompt.golden`, and checks the
-  steering block lines. A deliberate change to either set of steps fails the golden test until its golden file is
-  regenerated in the same pull request.
-
-| Symptom | Cause and action |
-|---|---|
-| `done --slice <target>` refused with `tasks/<task> has invalid slice task ids: <target>` | The target is not on the ledger, sits in a phase other than the enhancement task's, or is itself a plan task. Block the task with that evidence; the master moves or recreates the target. |
-| `done --slice <target>` refused with `tasks/<task> slice tasks carry no plan link: <target>.`, followed by a hint to publish the plan and link each task with `plan_url` | Step 5 did not set the target's `plan_url`. Run steps 4 and 5, then `done` again. |
-| `done --slice <target>` refused with `tasks/<task> slice tasks lack valid plan ranges or anchors: <target>` | The target's `plan_lines` no longer match its anchor in the phase's plan, for example after another plan was published into the phase. Run step 5 again against the plan the phase now links. |
-| Step 4 refused with `plan task sections need a slice marker above each heading` | The section's parts sit at the plan's task level. Add one title above the section, as in the example, and publish again. |
-| Step 5 refused with `slice anchor <anchor> is missing or repeated in its phase` | The anchor is not in the published plan, or appears twice. Fix the anchor line in `plan.md`, publish again, then repeat step 5. |
-| Step 5 refused with `plan slice <anchor> already belongs to open task <task>` | Another open task already holds that anchor. Give the target its own anchor in `plan.md`, publish again, then repeat step 5. |
-| `swarm done` refused with a message opening `plan task <task> enhances task <target>, but target <target> carries no plan slice` | The ledger does not hold the target, or the target has no `plan_lines` because step 5 did not land. Run steps 4 and 5, then `done` again. When the target is not on the ledger at all, block the task as its Enhancement target block says. |
-| `swarm done` refused with `the plan section of task <target> is incomplete:` and problem lines | Add each part the lines name to the section in `plan.md`, publish it again into the phase, run step 5 again so the target's `plan_lines` cover the new text, then `done` again. |
-| The plan task is done but the target is still held with `it waits for its enhancement plan task enhance-<target>` | The target's enhancement is still `needed`: the master inbox holds the review or relay ask, because autonomy is not `full` or the slice check found something, or the release write failed after the done write. The master runs `plan approve --task <plan task>` or `plan send-back --task <plan task> --note "<what to change>"`; at `manual` and `assist` the operator decides. |
-| `plan approve` or `plan send-back` refused with `name exactly one of a phase or --task <enhancement task id>` | The command named both a phase and `--task`, or neither. Name the phase for a phase slice, or `--task <plan task>` for an enhancement. |
-| `plan approve --task` refused with `the enhancement of task <target> is not in review` | The plan task is not done yet, or the target's enhancement is already `planned` or `skipped`, or was never `needed`. Read the target with `agentihooks api --slug <slug> --as <name> get tasks/<target>`. |
-| `plan approve --task` refused with `task <task> enhances no task` | `--task` named the target or another task without `enhances`. Name the enhancement plan task. |
-| `plan approve --task` refused with `only the swarm master reviews an enhancement at <autonomy> autonomy` | A seat outside the master lane ran it. Send the decision to the master seat by inbox. |
-| A `task_enhancement` write refused with `<by> works in the <lane> lane and cannot set the enhancement of task <task>` | An `eng` or `ci` worker never sets the field. Its plan task's close, the master or the operator does. |
 
 ### Split tasks across pull requests
 
@@ -9076,7 +8795,7 @@ judged again on the next tick against the task's current phase.
 **Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task while it has open work; any other focus only orders claims. A freeze no longer holds a claim ([Why a task cannot be claimed](#why-a-task-cannot-be-claimed)). Neither a freeze nor a focus stops work already claimed. Write them with `agentihooks swarm <id> freeze TARGET`, `focus TARGET` and `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them), or from the ledger page.
 
 - **Freeze** marks the target and everything under it on the ledger page and holds no claim. Freezing a focused target ends its focus.
-- **Focus** appends the target to the focus queue; `--top` puts it first and `--bottom` appends it. Focusing a target already in the queue with `--top` or `--bottom` moves it to that end; without either it keeps its place. `--only` drops every other focus, so the target and everything under it are the whole queue. A focus unfreezes its target and every node under it. A focus on a plan lane task is stored on the work it plans, the task it enhances or else its phase, so it keeps covering the tasks its planner adds once the plan task is done: masters focus the phase. `unfreeze` on the plan task still clears that focus and lifts no freeze on the node it was stored on.
+- **Focus** appends the target to the focus queue; `--top` puts it first and `--bottom` appends it. Focusing a target already in the queue with `--top` or `--bottom` moves it to that end; without either it keeps its place. `--only` drops every other focus, so the target and everything under it are the whole queue. A focus unfreezes its target and every node under it. A focus on a plan lane task is stored on its phase, so it keeps covering the tasks its planner adds once the plan task is done: masters focus the phase. `unfreeze` on the plan task still clears that focus and lifts no freeze on the node it was stored on.
 - A task's place in the focus queue is the position of the first focus record that covers it, by node address in its ancestry or by a `lane:` or `kind:` selector; a task no focus covers comes after every focused one. The hub reads these places on each readiness pass and offers focused tasks first, by rank band and then by place (see [Offer order](hives.md#offer-order) and [Focus ranks in offer order](../reference/tick-adapters.md#focus-ranks-in-offer-order)).
 - While any task under an ordered focus is open, claimed, blocked or in a pull request, every task outside the focus waits, whatever its rank: `urgent` orders tasks within their state and never passes the focus queue. The tasks a focused task depends on or is parked on, and the open tasks of every phase its phase waits on, join the focus, so the queue never waits on held work. A focus whose tasks are all done holds nothing.
 - A Doctor swarm's fix phase is exempt from focus, its own and the one on the ledger it watches.
@@ -9174,8 +8893,8 @@ nothing; a focus stays the hold for "only this runs".
   out of the orders read by itself.
 - **What it changes.** Among the tasks a lane may claim, the hub offers urgent and focused work first, then the
   tasks under an order, oldest order first, then the rest (see [Offer order](hives.md#offer-order)). A task's order
-  time is the earlier of its own mark and its phase's; the work it waits on, the plan task that enhances it and the
-  lead it is merged into carry the same time. The claim gate is not touched: an order never holds, releases or
+  time is the earlier of its own mark and its phase's; the work it waits on and the lead it is merged into carry the
+  same time. The claim gate is not touched: an order never holds, releases or
   preempts a task, and while a focus has open work an ordered task outside it waits like every other.
 - **Reading it.** The orders read above lists every open order with the verdict on each unfinished task under it.
 - **Across a master seat change.** A master's handoff envelope lists one line per open order and the successor's
@@ -9202,8 +8921,7 @@ is given, and the file overlap only orders claims. Three more stay because a lat
 | the restriction on new features | Item 13 of his doc: new features in swarm, tick, hive, gates and ledger wait for the week's merge count |
 | `its phase <title> is out of scope` | Scope, not a hold: an out of scope phase keeps its tasks unclaimed |
 
-A freeze, a focus without his words, the order of phases, a missing plan or plan review, a thin text, a settled
-enhancement target, a lab wait and a post merge proof time no longer stop a claim, neither in this answer, nor in
+A freeze, a focus without his words, the order of phases, a missing plan or plan review, a thin text, a lab wait and a post merge proof time no longer stop a claim, neither in this answer, nor in
 the ledger's claim write, nor in a hub admission. A focus without his words still admits its own work beside an
 ordered one. The tick's ready work asks only whether a hold exists; the reason text is built where it is shown: the
 `urgent hold` step's finding, a withdrawn claim offer and the refusal to rank a held task `urgent`.

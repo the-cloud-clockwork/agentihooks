@@ -73,7 +73,6 @@ def test_a_claim_the_ledger_refused_is_left_alone_for_ten_minutes_and_named_to_e
         "awaiting",
         "depends_on",
         "parked_on",
-        "enhancement",
     ],
 )
 def test_a_refused_claim_is_forgotten_once_a_field_it_is_judged_by_changed(

@@ -59,7 +59,6 @@ CLAIM_FIELDS = (
     "awaiting",
     "depends_on",
     "parked_on",
-    "enhancement",
 )
 NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate

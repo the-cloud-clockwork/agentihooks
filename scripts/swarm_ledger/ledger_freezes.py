@@ -1,6 +1,5 @@
 """Freeze and focus records on plan nodes and on lane and kind selectors."""
 
-import copy
 import re
 import time
 from dataclasses import dataclass, field
@@ -8,7 +7,7 @@ from functools import cached_property
 from typing import Any
 
 from scripts import ttl
-from scripts.swarm_ledger import ledger_enhancement, ports
+from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
@@ -255,8 +254,8 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
 
 
 def _planned(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
-    """The op with a focus sent on a plan lane task moved onto the work that task plans: the task it enhances, else its
-    phase. Focus coverage follows ancestry, where the tasks a planner adds hang under the phase and never under its plan
+    """The op with a focus sent on a plan lane task moved onto the work that task plans, its phase.
+    Focus coverage follows ancestry, where the tasks a planner adds hang under the phase and never under its plan
     task, so the focus keeps covering them once the plan task is done. Only a plan lane task pays for the projection."""
     if op["verb"] != "focus":
         return op
@@ -264,11 +263,8 @@ def _planned(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     task: dict[str, Any] = next((row for row in doc.get("tasks", []) if row["id"] == task_id), {})
     if task.get("lane") != "plan":
         return op
-    graph = project(doc)[0]
-    nodes = [
-        f"{kind}/{name}" for kind, name in (("tasks", task.get("enhances")), ("phases", task.get("phase"))) if name
-    ]
-    return {**op, "target": next((node for node in nodes if node in graph), op["target"])}
+    phase = f"phases/{task.get('phase')}"
+    return {**op, "target": phase} if phase in project(doc)[0] else op
 
 
 def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, Any]:
@@ -429,38 +425,9 @@ def _writer(op: dict[str, Any], ctx: OpContext) -> tuple[str, str] | None:
 WRITES = {"freeze_set": _set, "freeze_clear": _clear, "freeze_expire": _expire}
 
 
-@dataclass
-class _Undo:
-    """The ledger as the write found it: the freeze write only rebinds its freezes, so a shallow copy holds it until
-    the reconcile is about to change rows in place, and save then copies it deeply once."""
-
-    doc: dict[str, Any]
-    copied: bool = False
-
-    def save(self) -> None:
-        if not self.copied:
-            self.doc = copy.deepcopy(self.doc)
-            self.copied = True
-
-
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
-    from scripts.swarm_ledger.repository import mutation
-
     found = _writer(op, ctx)
-    if found is None:
-        return False
-    by, words = found
-    index = ledger_enhancement.freeze_index(doc)
-    undo = _Undo(dict(doc))
-    held = (dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
-    refusals = len(ctx.refused)
-    applied = WRITES[op["op"]](doc, op, ctx, by, words)
-    if applied:
-        ledger_enhancement.reconcile(doc, index, ctx, undo.save)
-    if len(ctx.refused) > refusals:
-        mutation.roll_back(doc, ctx, (undo.doc, *held), [op], [])  # pyright: ignore[reportUnknownMemberType]
-        return False
-    return applied
+    return found is not None and WRITES[op["op"]](doc, op, ctx, *found)
 
 
 def lines(doc: dict) -> list[str]:

@@ -8,15 +8,11 @@ restriction on new features, both item 13 of that doc. A phase out of scope keep
 
 from typing import Any
 
-from scripts.swarm import change_class, freeze, fresh_proof, thin_task
+from scripts.swarm import change_class, freeze, fresh_proof
 from scripts.swarm_ledger import task_dependencies
 
 FOCUS = "a focus elsewhere holds it"
 SCOPE = "its phase {} is out of scope"
-LANE = "eng"
-THIN_LANES = ("eng", "ci")
-THIN = "it waits for its enhancement plan task {}"
-SETTLED = "its enhancement target {} is done"
 
 
 def hold(
@@ -56,37 +52,6 @@ def scoped(task: dict[str, Any], doc: dict[str, Any]) -> str:
 
 def focused(task: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str) -> str:
     return FOCUS if freeze.claim_gate(task, doc, graph, fix) else ""
-
-
-def thin(task: dict[str, Any]) -> str:
-    """Why the thin check holds an eng or ci task back: it needs enhancement until its plan task closes and marks it
-    planned, even once the planner has given it a plan slice, unless it carries a pull request link of earlier work."""
-    if task.get("enhancement") != "needed" or task.get("pr_url") or task.get("lane", LANE) not in THIN_LANES:
-        return ""
-    return THIN.format(thin_task.ENHANCE.format(task["id"]))
-
-
-def grading(task: dict[str, Any]) -> list[str]:
-    eligible = task.get("lane", LANE) in THIN_LANES and not task.get("out_of_scope") and not task.get("done")
-    if not eligible or task.get("state", "open") != "open" or task.get("branch") or task.get("pr_url"):
-        return []
-    return thin_task.thin({"description": "", **task})  # pragma: no mutate
-
-
-def settled(task: dict[str, Any], rows: dict[str, Any]) -> str:
-    target = task.get("enhances")
-    if not target:
-        return ""
-    row = rows.get(target, {})
-    if not (
-        task.get("out_of_scope")
-        or row.get("out_of_scope")
-        or row.get("done")
-        or row.get("state") == "done"
-        or row.get("enhancement") in ("planned", "skipped")
-    ):
-        return ""
-    return SETTLED.format(target)
 
 
 def urgent(

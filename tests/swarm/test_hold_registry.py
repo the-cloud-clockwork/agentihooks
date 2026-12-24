@@ -132,8 +132,6 @@ PATHS_PREDATE_RULE = {
             "_dispatcher_done",
             "done_gate.require_local",
             "review.require_done",
-            "enhance_review.close",
-            "enhance_review.close 2",
             "idle.declare_wait",
             "waits.on",
             "cmd_ready",

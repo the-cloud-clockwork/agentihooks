@@ -21,9 +21,7 @@ MASTER = "master@f2e3d4-0001"
 
 def baseline(tmp_path: Path) -> tuple[str, ModuleType]:
     revision = subprocess.check_output(["git", "merge-base", "HEAD", "origin/dev"], text=True).strip()
-    module = base_module(revision, "ledger_freezes", tmp_path)
-    setattr(module, "ledger_enhancement", base_module(revision, "ledger_enhancement", tmp_path))
-    return revision, module
+    return revision, base_module(revision, "ledger_freezes", tmp_path)
 
 
 def base_module(revision: str, name: str, tmp_path: Path) -> ModuleType:
@@ -249,7 +247,7 @@ class CopyCount(dict[str, Any]):
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")
-def test_a_write_with_nothing_to_reconcile_never_copies_the_ledger() -> None:
+def test_a_freeze_write_never_copies_the_ledger() -> None:
     doc = ledger(8)
     probe = CopyCount(doc["tasks"][7])
     doc["tasks"][7] = probe
@@ -257,59 +255,6 @@ def test_a_write_with_nothing_to_reconcile_never_copies_the_ledger() -> None:
     assert ctx.refused == []
     assert len(ctx.events) == 1
     assert probe.copies == 0
-
-
-@pytest.mark.feature("ledger-focus-release-write-cost")
-def test_a_refused_thaw_undoes_planning_that_changed_rows_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ledger_core, "apply_op", refused_planner)
-    state = thawing()
-    before = deepcopy(state)
-    assert thaw(state).refused == ["planner refused"]
-    assert state == before
-
-
-@pytest.mark.feature("ledger-focus-release-write-cost")
-def test_a_reconcile_changing_rows_twice_copies_the_ledger_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ledger_core, "apply_op", refused_planner)
-    probe = CopyCount({"id": "t3", "lane": "eng", "state": "open", "description": "Thin."})
-    planner = {"id": "enhance-t3", "lane": "plan", "kind": "plan", "state": "claimed", "enhances": "t3"}
-    state = thawing(probe, planner)
-    before = deepcopy(state)
-    probe.copies = 0
-    assert thaw(state).refused == ["planner refused"]
-    assert state == before
-    assert probe.copies == 1
-
-
-def refused_planner(doc: dict[str, Any], operation: dict[str, Any], ctx: Any) -> bool:
-    if operation["op"] != "task_add":
-        doc["tasks"][0]["phase"] = "moved"
-        doc["phases"].append({"id": "moved"})
-        return True
-    ctx.refused.append("planner refused")
-    return False
-
-
-def thawing(*frozen: dict[str, Any]) -> dict[str, Any]:
-    tasks = [{"id": "t1", "lane": "eng", "state": "open", "description": "Thin."}, *frozen]
-    return {
-        "tasks": tasks,
-        "freezes": [
-            {"id": f"f-{task['id']}", "verb": "freeze", "target": f"tasks/{task['id']}", "by": "operator", "at": 1}
-            for task in tasks
-            if not task.get("enhances")
-        ],
-        "phases": [],
-        "plans": [],
-        "slices": [],
-        "alerts": [],
-    }
-
-
-def thaw(state: dict[str, Any]) -> ledger_core.Context:
-    ctx = ledger_core.Context({"rev": 1, "stamps": {}}, int(time.time() * 1000), "focus-release-cost")
-    assert ledger_freezes.apply(state, {"op": "freeze_clear", "id": "thaw", "target": "tasks/t1"}, ctx) is False
-    return ctx
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")

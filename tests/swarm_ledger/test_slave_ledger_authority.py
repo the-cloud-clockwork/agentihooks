@@ -57,17 +57,3 @@ def test_the_ledger_owner_is_the_master_when_master_and_slave_are_both_orchestra
     members = {SLAVE: {"role": "orchestrator"}, "master@a1b2c3-0001": {"role": "orchestrator"}}
     assert ledger_gate.orchestrator(members) == "master@a1b2c3-0001"
     assert ledger_gate.orchestrator({SLAVE: {"role": "orchestrator"}}) == SLAVE
-
-
-@pytest.mark.feature("slave-master-authority")
-def test_the_slave_grades_a_task() -> None:
-    from unittest.mock import Mock
-
-    from scripts.swarm_ledger import ledger_enhancement
-
-    target = {"id": "t1", "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
-    doc = {"tasks": [target], "phases": [], "plans": [], "slices": [], "freezes": []}
-    ctx = Mock()
-    ctx.refused = []
-    grading = {"op": "task_grade", "id": "g1", "by": SLAVE, "item": "tasks/t1"}
-    assert ledger_enhancement.apply(doc, grading, ctx) is True

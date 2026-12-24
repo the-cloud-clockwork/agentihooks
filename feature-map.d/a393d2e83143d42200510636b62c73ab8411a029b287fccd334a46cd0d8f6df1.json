@@ -1,0 +1,10 @@
+{
+  "id": "phase-plan-prompt-golden",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "The spawn prompt of a phase plan task reads byte for byte as its golden file.",
+  "seam": "scripts.swarm.prompt.build for a plan kind task",
+  "tests": [
+    "tests/swarm/test_phase_plan_prompt.py::test_phase_plan_prompt_matches_its_golden_byte_for_byte"
+  ]
+}
