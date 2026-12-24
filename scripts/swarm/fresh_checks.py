@@ -923,8 +923,9 @@ def live_agents_sampled() -> bool:
 
 def promotion_red_quoting_outage() -> bool:
     """Whether a red shard whose annotations quote an outage files its two failed tests, and a lost one the outage."""
-    from scripts.swarm import github_reads
-    from scripts.swarm import promotion_watch as watch
+    from scripts.swarm import github_reads, promotion_watch
+
+    watch = cast(Any, promotion_watch)
 
     shard, role = "unit (3.12, 9)", "tests/test_package_role_skills.py::test_every_role_skill_command_parses"
     quoted = "The runner has lost communication with the server.\\nAssertionError: wrong] "
