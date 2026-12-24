@@ -204,10 +204,11 @@ generation in the root. An exclusive root lock protects ownership. A container r
 the same Pod retains healthy cache data. A replacement Pod starts a fresh generation, moves the
 git mirrors (`store/*.git`) of each earlier healthy generation into it without the `*.lock` files
 a killed git left, and removes the rest of every earlier generation marked as owned. An invalid
-generation and a symlinked store or mirror are never adopted. Foreign directories and symlink
+generation, a symlinked store or mirror, and a mirror in which git cannot read the object of every
+ref, as after a pack was cut short, are never adopted. Foreign directories and symlink
 targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
-A start that ends on a failed git call, a refusal by GitHub included, marks its generation
-invalid, so a damaged mirror never outlives the restart.
+A start that ends on a failed local git call marks its generation invalid, so the next one begins
+with an empty mirror; a failed `git fetch` or `git ls-remote`, as in a GitHub outage, keeps it.
 
 Allocated blocks are scanned every ten seconds plus scan time, without following symlinks
 or counting hardlinks twice. This is an asynchronous threshold, so usage can overshoot the

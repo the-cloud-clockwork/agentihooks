@@ -20,6 +20,7 @@ LIMIT = "CI_LAB_CACHE_LIMIT_BYTES"
 POD_UID = "CI_LAB_CACHE_POD_UID"
 SCAN_SECONDS = 10.0
 MARKER = "ci-lab-cache-v1\n"
+REMOTE_CALLS = frozenset({"fetch", "ls-remote"})
 _pid = os.getpid
 _uid = os.getuid
 _terminate = os._exit
@@ -96,14 +97,20 @@ def _folder(path: Path) -> bool:
     return path.is_dir() and not path.is_symlink()
 
 
+def _readable(mirror: Path) -> bool:
+    """Return whether git reads the object of every ref, which opens each pack a fetch wrote and finds a cut one."""
+    command = ["git", "-C", str(mirror), "for-each-ref", "--format=%(objecttype)"]
+    return subprocess.run(command, stdout=subprocess.DEVNULL).returncode == 0
+
+
 def _adopt(previous: Path, generation: Path) -> None:
-    """Move the git mirrors of an earlier Pod's healthy generation into this Pod's, without the lock files a killed
-    git left, which refuse every later fetch; the root lock shows that no git still runs in them."""
+    """Move the readable git mirrors of an earlier Pod's healthy generation into this Pod's, without the lock files a
+    killed git left, which refuse every later fetch; the root lock shows that no git still runs in them."""
     if _invalid(previous) or not _folder(previous / "store"):
         return
     for mirror in sorted((previous / "store").glob("*.git")):
         target = generation / "store" / mirror.name
-        if _folder(mirror) and not target.exists():
+        if _folder(mirror) and not target.exists() and _readable(mirror):
             for stale in list(mirror.rglob("*.lock")):
                 stale.unlink()
             mirror.rename(target)
@@ -214,7 +221,8 @@ def run(
     required: bool = False,
 ) -> int:
     """Return what start answers over this Pod's cache generation, or over environ without a policy. A failed git call
-    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged."""
+    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged; one
+    that asks a remote does not, since an outage says nothing about the mirror."""
     configuration = _configuration(environ, required)
     if configuration is None:
         return start(environ)
@@ -228,8 +236,9 @@ def run(
         watcher.start()
         try:
             return start(resolved)
-        except subprocess.CalledProcessError:
-            (generation / ".invalid").touch()
+        except subprocess.CalledProcessError as error:
+            if REMOTE_CALLS.isdisjoint(error.cmd):
+                (generation / ".invalid").touch()
             raise
         finally:
             try:

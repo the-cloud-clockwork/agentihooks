@@ -236,6 +236,11 @@ def test_replacement_pod_gets_a_fresh_cache_and_reclaims_the_old_owned_generatio
     cache.run(new, policy | {cache.POD_UID: SECOND_POD})
 
 
+def bare(mirror: Path, description: str) -> None:
+    subprocess.run(["git", "init", "--quiet", "--bare", str(mirror)], check=True)
+    (mirror / "description").write_text(description)
+
+
 def replaced(policy: dict[str, str], prepare: Callable[[Path], None]) -> tuple[Path, list[str]]:
     """Run one Pod whose generation prepare changes at its end, then a replacement Pod, and return the replacement's
     store with the names it held when its service started."""
@@ -243,9 +248,7 @@ def replaced(policy: dict[str, str], prepare: Callable[[Path], None]) -> tuple[P
 
     def old(found: Mapping[str, str]) -> int:
         generation = Path(found["CI_LAB_MIRROR_STORE"]).parent
-        mirror = generation / "store" / "repo.git"
-        mirror.mkdir()
-        (mirror / "HEAD").write_text("kept")
+        bare(generation / "store" / "repo.git", "kept")
         prepare(generation)
         return 0
 
@@ -298,7 +301,7 @@ def test_a_replacement_pod_adopts_the_mirror_without_stale_locks_or_leftover_che
 
     store, names = replaced(policy, leave)
     assert names == ["repo.git"]
-    assert (store / "repo.git/HEAD").read_text() == "kept"
+    assert (store / "repo.git/description").read_text() == "kept"
     assert (store / "repo.git/refs/lab").is_dir()
     assert list(store.rglob("*.lock")) == []
 
@@ -326,7 +329,7 @@ def test_a_replacement_pod_never_adopts_an_invalid_or_linked_mirror(
     _, names = replaced(policy, spoil)
     assert names == []
     if kind in {"store-link", "mirror-link"}:
-        assert next(outside.rglob("HEAD")).read_text() == "kept"
+        assert next(outside.rglob("description")).read_text() == "kept"
 
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
@@ -338,11 +341,10 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
         (root / pod / "store").mkdir(parents=True, exist_ok=True)
         (root / pod / ".owner").write_text(cache.MARKER)
         for name in names:
-            (root / pod / "store" / name).mkdir()
-            (root / pod / "store" / name / "HEAD").write_text(pod)
+            bare(root / pod / "store" / name, pod)
     cache.run(lambda _found: 0, policy | {cache.POD_UID: SECOND_POD})
     store = root / SECOND_POD / "store"
-    assert {path.name: (path / "HEAD").read_text() for path in store.iterdir()} == {
+    assert {path.name: (path / "description").read_text() for path in store.iterdir()} == {
         "done.git": SECOND_POD,
         "left.git": FIRST_POD,
     }
@@ -350,23 +352,64 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
 
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
-def test_a_start_ended_by_a_failed_git_call_leaves_no_mirror_to_the_next_start(policy: dict[str, str]) -> None:
-    failure = subprocess.CalledProcessError(128, ["git", "fetch"])
-    seen: list[list[Path]] = []
+def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
+    policy: dict[str, str], origin: tuple[Path, str, str]
+) -> None:
+    repo, _base, head = origin
+    fetched: list[bool] = []
+
+    def fetch(found: Mapping[str, str]) -> Path:
+        store = Path(found["CI_LAB_MIRROR_STORE"]) / "repo.git"
+        fetched.append(Mirror(Path(found[contract.GIT_MIRROR]), store, f"file://{repo}").fetch(head))
+        return store
+
+    def old(found: Mapping[str, str]) -> int:
+        store = fetch(found)
+        subprocess.run(["git", "-C", str(store), "repack", "-adq"], check=True)
+        (pack,) = store.glob("objects/pack/*.pack")
+        pack.chmod(0o600)
+        pack.write_bytes(pack.read_bytes()[:-30])
+        return 0
+
+    def new(found: Mapping[str, str]) -> int:
+        fetch(found)
+        return 0
+
+    roomy = policy | {cache.LIMIT: str(64 * 1024 * 1024)}
+    cache.run(old, roomy)
+    cache.run(new, roomy | {cache.POD_UID: SECOND_POD})
+    assert fetched == [True, True]
+
+
+@pytest.mark.feature("lab-scheduler-mirror-adoption")
+@pytest.mark.parametrize(
+    ("command", "kept"),
+    [
+        (["git", "-C", "store", "show", "dev:file"], []),
+        (["git", "-C", "store", "fetch", "remote"], ["repo.git"]),
+        (["git", "ls-remote", "remote"], ["repo.git"]),
+    ],
+    ids=["local", "fetch", "listing"],
+)
+def test_only_a_failed_local_git_call_at_the_start_leaves_the_next_start_an_empty_mirror(
+    policy: dict[str, str], command: list[str], kept: list[str]
+) -> None:
+    failure = subprocess.CalledProcessError(128, command)
+    seen: list[str] = []
 
     def fail(found: Mapping[str, str]) -> int:
-        (Path(found["CI_LAB_MIRROR_STORE"]) / "repo.git").mkdir()
+        bare(Path(found["CI_LAB_MIRROR_STORE"]) / "repo.git", "kept")
         raise failure
 
     def restart(found: Mapping[str, str]) -> int:
-        seen.append(list(Path(found["CI_LAB_MIRROR_STORE"]).iterdir()))
+        seen.extend(path.name for path in Path(found["CI_LAB_MIRROR_STORE"]).iterdir())
         return 0
 
     with pytest.raises(subprocess.CalledProcessError) as raised:
         cache.run(fail, policy)
     assert raised.value is failure
     cache.run(restart, policy)
-    assert seen == [[]]
+    assert seen == kept
 
 
 @pytest.mark.feature("lab-scheduler-cache-policy")
