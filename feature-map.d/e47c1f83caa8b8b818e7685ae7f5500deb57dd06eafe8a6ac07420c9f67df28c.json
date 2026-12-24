@@ -9,6 +9,7 @@
     "tests/handoff/test_transfers.py::test_a_change_is_made_on_the_row_as_the_write_between_left_it",
     "tests/handoff/test_transfers.py::test_a_transfer_write_that_always_conflicts_is_refused_after_the_last_try",
     "tests/handoff/test_transfers.py::test_a_change_that_refuses_the_row_is_not_tried_again",
-    "tests/handoff/test_transfers.py::test_a_row_another_successor_took_between_is_not_written_over"
+    "tests/handoff/test_transfers.py::test_a_row_another_successor_took_between_is_not_written_over",
+    "tests/swarm/test_fresh_checks.py::test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_write"
   ]
 }

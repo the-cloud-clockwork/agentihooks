@@ -226,3 +226,13 @@ def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt
         assert not check()
     with patch.object(queue_steps, "tally", return_value=1):
         assert not check()
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_the_transfer_write_check_fails_once_the_first_conflict_refuses_the_write() -> None:
+    from scripts.handoff import transfers
+
+    check = fresh_proof.CHECKS["transfer-write-retries"]
+    assert check()
+    with patch.object(transfers, "TRIES", 1):
+        assert not check()
