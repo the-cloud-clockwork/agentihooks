@@ -1644,7 +1644,9 @@ they have not sent. They are registered through `host.resumed` inside
 `host.held`: a `TimeoutError` raised once the step deadline has expired is not
 stored. The step logs `left <step> unfinished`, the pass stays successful and
 the next pass sends the rest. Any other exception, a `TimeoutError` with time
-left included, is stored and fails the pass.
+left included, is stored and fails the pass. A timeout inside the send of the
+master loop logs `could not send the master loop duties` instead; the pass
+stays successful there too and the window stays open for the next one.
 
 ## Adding a step
 
