@@ -123,7 +123,7 @@ def test_the_start_waits_out_a_fetch_that_times_out_and_reads_again(
     start: Start, waits: list[float], capsys: pytest.CaptureFixture[str], unanswered: tuple[int, ...]
 ) -> None:
     built, fetches = start({number: subprocess.TimeoutExpired(["git", "fetch"], 60.0) for number in unanswered})
-    assert built.settings.trusted == frozenset(ACTORS["actors"])
+    assert built.settings.trusted == frozenset({*ACTORS["actors"], ACTORS["queue_actor"]})
     assert built.settings.retries == Policy(lost=2)
     assert fetches == 3 + len(unanswered)
     assert waits == [2.0] * len(unanswered)
