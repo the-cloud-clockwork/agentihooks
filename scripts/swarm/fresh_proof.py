@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.swarm import fresh_checks, hash_pages, lab_start_check
+from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
@@ -720,6 +720,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "mutation-kept-results": fresh_checks.mutation_kept_results,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
+    "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
