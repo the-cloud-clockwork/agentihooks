@@ -248,6 +248,72 @@ def test_a_spawn_the_hive_never_began_is_judged_from_admission(rig: SimpleNamesp
     assert rig.rows["t1"]["state"] == "open"
 
 
+def unchecked(rig: SimpleNamespace) -> dict[str, Any]:
+    """An admission that recorded its agent and ended before it wrote the agent's launch check."""
+    admitted = rig.admitter.admit(SLUG, ask())
+    launch_check.forget(rig.store, SLUG, admitted["name"])
+    return admitted
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+def test_an_admitted_session_left_without_a_check_is_ended_past_the_launch_limit(
+    rig: SimpleNamespace, bus: Any
+) -> None:
+    admitted = unchecked(rig)
+    rig.store.release(SLUG, "t1", admitted["name"])
+    checks = checker(rig, bus)
+
+    assert checks.check(SLUG, 7_000 + HUNG_MS - 1) == []
+    assert [agent.name for agent in rig.store.agents(SLUG)] == [admitted["name"]]
+
+    [action] = checks.check(SLUG, 7_000 + HUNG_MS)
+
+    assert action == (
+        f"freed {admitted['name']} and reopened t1 because its launch check failed on launched and no hive started it"
+    )
+    assert rig.store.agents(SLUG) == []
+    assert rig.store.execution_occupants(SLUG) == {}
+    assert (rig.rows["t1"]["state"], rig.rows["t1"]["claimed_by"]) == ("open", "")
+    assert launch_check.pending(rig.store, SLUG) == {}
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+def test_an_unchecked_session_its_hive_is_preparing_keeps_a_full_window(rig: SimpleNamespace, bus: Any) -> None:
+    admitted = unchecked(rig)
+    execution_events.prepare(bus, SLUG, admitted["name"], admitted["task"]["execution_generation"])
+    checks = checker(rig, bus)
+    seen = 7_000 + HUNG_MS
+
+    assert checks.check(SLUG, seen) == []
+    assert checks.check(SLUG, seen + HUNG_MS - 1) == []
+    assert [agent.name for agent in rig.store.agents(SLUG)] == [admitted["name"]]
+    assert rig.rows["t1"]["state"] == "claimed"
+
+    [action] = checks.check(SLUG, seen + HUNG_MS)
+
+    assert action.startswith(f"freed {admitted['name']} ")
+
+
+@pytest.mark.feature("events-launch-check-hung-spawn")
+@pytest.mark.parametrize("running", ["started", "listed", "counted"])
+def test_an_unchecked_session_that_runs_is_never_taken_on(rig: SimpleNamespace, bus: Any, running: str) -> None:
+    admitted = unchecked(rig)
+    if running == "started":
+        spawned(bus, admitted)
+    elif running == "listed":
+        report = {"names": [admitted["name"]], "observed_at": 10_000}
+        rig.store.redis.set(reports.key("hive-a"), json.dumps(report))
+    else:
+        rig.store.cancel_pending_life(SLUG, "t1")
+
+    assert checker(rig, bus).check(SLUG, 7_000 + 3 * HUNG_MS) == []
+
+    assert launch_check.pending(rig.store, SLUG) == {}
+    assert [agent.name for agent in rig.store.agents(SLUG)] == [admitted["name"]]
+    assert rig.rows["t1"]["state"] == "claimed"
+    assert stops(bus) == []
+
+
 @pytest.mark.feature("events-launch-check-hung-spawn")
 def test_a_late_launch_report_after_the_verdict_revives_nothing(rig: SimpleNamespace, bus: Any) -> None:
     rig.admitter.admit(SLUG, ask())
