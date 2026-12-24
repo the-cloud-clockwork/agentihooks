@@ -540,23 +540,27 @@ def _log_failure(status: object, reason: str) -> None:
 
 
 def _save_progress(session_id: str, state: dict) -> None:
+    """Replace the progress file at once; a killed process keeps it, a power cut only after _sync_progress."""
     import tempfile
 
     path = _cursor_path(session_id)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         temporary = Path(handle.name)
         json.dump(state, handle, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
     try:
         temporary.replace(path)
-        descriptor = os.open(path.parent, os.O_RDONLY)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _sync_progress(session_id: str) -> None:
+    path = _cursor_path(session_id)
+    for target in (path, path.parent):
+        descriptor = os.open(target, os.O_RDONLY)
         try:
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def _progress(session_id: str) -> dict:
@@ -881,12 +885,14 @@ def _send_pending(session_id: str, state: dict, exporter) -> None:
         state["pending"] = state["pending"][len(batch) :]
         state["accepted_at"] = datetime.now(timezone.utc).isoformat()
         _accept_source(state)
+        if not state["pending"]:
+            _page_accepted(session_id, state)
         _save_progress(session_id, state)
         _collector_outcomes(session_id, new, "accepted", _truncated_fields(new))
         updated = [spec for spec in batch if spec not in new]
         if updated:
             _collector_outcomes(session_id, updated, "updated", _truncated_fields(updated))
-    if not state["pending"] and state["accepted"]:
+    if not specs and state["accepted"]:
         _page_accepted(session_id, state)
         _save_progress(session_id, state)
 
@@ -1055,7 +1061,10 @@ def export_session(session_id: str, transcript_path: str, identity: Identity | N
                 _prepare_pending(session_id, state, identity or identity_from_env(session_id))
             _accept_source(state)
             _save_progress(session_id, state)
-            _send_pending(session_id, state, exporter)
+            try:
+                _send_pending(session_id, state, exporter)
+            finally:
+                _sync_progress(session_id)
     except Exception as error:  # noqa: BLE001
         _log_failure(None, f"{type(error).__name__}: {error}")
     finally:
