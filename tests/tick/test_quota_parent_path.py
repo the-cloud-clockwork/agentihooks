@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 from contextlib import nullcontext
 from dataclasses import replace
@@ -431,6 +432,22 @@ def test_quota_authority_reads_sorted_reservation_and_placement_keys(monkeypatch
         "heads": "placement generation",
         "reservations": [["first", "second"], [1000, "eng", 2000, "ci"]],
     }
+
+
+@pytest.mark.feature("swarm-tick-store-calls")
+def test_a_quota_snapshot_times_its_prepared_half_apart_from_its_accounts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    redis = SimpleNamespace(smembers=Mock(return_value=set()), get=Mock(return_value=None))
+    store = SimpleNamespace(redis=redis, key=lambda *parts: ":".join(parts))
+    runtime = SimpleNamespace(quota_snapshot=Mock(return_value=({}, {})))
+    monkeypatch.setattr(capacity, "prepare", Mock(return_value={"agents": [], "demand": {}, "requirements": {}}))
+
+    with timing.tick("quota"):
+        quota_path.gather("quota", "config", store, object(), runtime, 1000)
+
+    rows = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    assert [row["step"] for row in rows if row["phase"] == "finished"] == ["quota prepare", "quota accounts"]
 
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
