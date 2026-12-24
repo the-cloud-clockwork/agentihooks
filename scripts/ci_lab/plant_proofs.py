@@ -40,6 +40,11 @@ def _git(root: Path, *arguments: str, data: str | None = None, environ: Mapping[
     ).stdout
 
 
+def _addable(root: Path, revision: str, path: str) -> bool:
+    module = re.fullmatch(r"tests/ci_lab/test_[a-z0-9_]+\.py", path) is not None
+    return module and not _git(root, "ls-tree", revision, "--", path)
+
+
 def prepare(root: Path, name: str, base: str) -> Pair:
     if re.fullmatch(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*", name) is None:
         raise ValueError("a plant name contains lowercase words and hyphens")
@@ -49,8 +54,12 @@ def prepare(root: Path, name: str, base: str) -> Pair:
     modes: dict[str, str] = {}
     for edit in fixture["edits"]:
         path = edit["path"]
+        if not edit["before"] and (path in sources or not _addable(root, revision, path)):
+            raise ValueError(f"{name}: {path} has an edit with an empty old text")
         if path not in sources:
             entry = _git(root, "ls-tree", revision, "--", path).split()
+            if not entry and edit["before"]:
+                raise ValueError(f"{name}: {path} is missing in the base")
             modes[path] = entry[0] if entry else "100644"
             sources[path] = _git(root, "show", f"{revision}:{path}") if entry else ""
         if sources[path].count(edit["before"]) != 1:
