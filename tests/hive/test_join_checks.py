@@ -138,12 +138,12 @@ def test_the_status_probe_reads_the_last_tick_activity_and_the_verdict_probe_onl
 
     redis = StoreDouble()
     store = RedisStore(redis)
-    activity, findings = store.key("sw", "last-tick-activity"), store.key("sw", "findings")
-    claim = store.key("sw", "claim")
+    names = ("last-tick-activity", "published", "agents", "findings")
+    activity, published, agents, findings = (store.key("sw", name) for name in names)
     touched: list[tuple[object, ...]] = []
 
     def recorded(*command: object) -> None:
-        if len(command) > 1 and str(command[1]).startswith(store.key("sw", "")) and claim not in str(command[1]):
+        if len(command) > 1 and command[1] in (activity, published, agents, findings):
             touched.append(command[:3])
 
     redis.server.on_command = recorded
