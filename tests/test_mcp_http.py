@@ -84,8 +84,10 @@ async def _call(url: str, tool: str, arguments: dict[str, Any], headers: dict[st
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
 
+    from scripts import mcp_client
+
     async with Client(StreamableHttpTransport(url, headers=headers or {})) as client:
-        return json.loads((await client.call_tool(tool, arguments)).content[0].text)
+        return json.loads(mcp_client.texts(await client.call_tool_mcp(tool, arguments))[0])
 
 
 def _schema(schema: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:

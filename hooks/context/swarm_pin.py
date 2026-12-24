@@ -1,7 +1,7 @@
 """A swarm identity belongs to the session its launcher started; a session nested inside another agent drops it."""
 
 import os
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 from hooks.context.account_sessions import _PROC, _comm, _ppid
@@ -17,7 +17,7 @@ IDENTITY = (
 AGENTS = frozenset({"claude", "codex", "copilot"})
 
 
-def nested(environ, start: int | None = None, proc: Path = _PROC) -> bool:
+def nested(environ: Mapping[str, str], start: int | None = None, proc: Path = _PROC) -> bool:
     launcher = str(environ.get(LAUNCHER))
     if not launcher.isdigit():
         return False
