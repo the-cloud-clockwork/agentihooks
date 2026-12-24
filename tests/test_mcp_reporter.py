@@ -1,6 +1,7 @@
 """Tests for scripts.mcp_reporter."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -91,6 +92,15 @@ class TestMcpReporterTargets:
 
         result = load_all_mcp_configs(str(tmp_path))
         assert list(result) == ["copilot-only"]
+
+    def test_a_copilot_home_without_a_server_file_lists_no_servers(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from scripts.mcp_reporter import load_all_mcp_configs
+
+        monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "copilot")
+        assert load_all_mcp_configs(str(tmp_path)) == {}
 
     def test_off_target_ignores_project_mcp_json(self, tmp_path, monkeypatch):
         from scripts.mcp_reporter import load_all_mcp_configs

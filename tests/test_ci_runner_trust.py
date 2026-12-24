@@ -111,6 +111,13 @@ def test_allowlist_must_come_from_protected_reusable_workflow(change):
     assert ci_runner_trust.check({"build.yml": candidate}, ACTORS)
 
 
+def test_a_called_reference_that_names_no_workflow_path_is_red() -> None:
+    called = {"on": {"push": {}}, "jobs": {"call": {"uses": "someone/shared@main"}}}
+    assert ci_runner_trust.check({"release.yml": called}, ACTORS) == [
+        "release.yml/call: runner trust requires protected actors, triggering actor, same repository and no target event"
+    ]
+
+
 def test_target_workflow_cannot_ever_allocate_a_private_runner():
     candidate = workflow()
     candidate["on"] = {"pull_request_target": {}}

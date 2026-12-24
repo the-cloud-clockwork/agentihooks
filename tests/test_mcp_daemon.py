@@ -280,6 +280,16 @@ class TestStatusDivergence:
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
         assert mcp_daemon.status().exit_code() == 1
 
+    def test_a_transport_the_server_does_not_speak_is_the_one_divergence_named(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._pidfile_backend(monkeypatch)
+        monkeypatch.setenv("MCP_TRANSPORT", "websocket")
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        assert mcp_daemon.status().divergences == [
+            "transport 'websocket' is not one the server speaks: sse, streamable-http"
+        ]
+
     def test_a_stored_stdio_reads_as_the_default_and_matches_its_daemon(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

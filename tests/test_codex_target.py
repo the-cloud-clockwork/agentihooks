@@ -1051,6 +1051,13 @@ class TestMcp:
         adapter.register_mcp({"local": {"command": "/py", "env": {"UPSTREAM_KEY": "${MY_TOKEN}"}}})
         assert "${MY_TOKEN}" in (codex_home() / "config.toml").read_text()
 
+    def test_a_plain_env_value_is_kept_with_no_shell_around_the_server(self, adapter: CodexAdapter) -> None:
+        import tomllib
+
+        adapter.register_mcp({"loc": {"command": "/py", "env": {"MODE": "prod"}}})
+        entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
+        assert entry == {"command": "/py", "env": {"MODE": "prod"}}
+
     def test_env_reference_resolved_by_bash_wrapper(self, adapter):
         import tomllib
 

@@ -267,8 +267,6 @@ class Fence:
     def _seats(self, doc):
         from scripts.swarm.store import RedisStore, SwarmError
 
-        if self._redis is None:
-            self._redis = self.connect()
         store = RedisStore(self._redis)
         try:
             store.config(self.slug)

@@ -196,8 +196,6 @@ def _probe(
         item = inbox.send("swarm", agent.name, TEXT, ref=f"automated-activity:{now_ms}", task=agent.task)
         record.update(request=item.id, last_probe=now_ms, delivered=False)
         _save(store, slug, agent, record)
-    if record.get("delivered"):
-        return []
     if _deliver(inbox, runtime, agent, record):
         record["delivered"] = True
         _save(store, slug, agent, record)

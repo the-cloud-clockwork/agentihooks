@@ -279,18 +279,6 @@ def _served(env, slug: str, file_id: str) -> bytes:
         raise ValueError(f"no stored artifact {file_id}") from None
 
 
-def fetched(slug: str, env: Mapping[str, str]) -> tuple[dict[str, Any] | None, Callable[[str, str], bytes] | None]:
-    from scripts.swarm_ledger import ledger_link
-    from scripts.swarm_ledger.storage import read_ledger
-
-    hosted = ledger_link.remote(env)
-    keys = ("tasks", "phases", "artifacts")
-    doc: dict[str, Any] | None = (
-        _hosted(slug, keys) if hosted else read_ledger(_ledger("ledger_core").LEDGER_DIR, slug, *keys)
-    )
-    return doc, functools.partial(_served, env) if hosted else None
-
-
 def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(prog="agentihooks plan", description=__doc__)

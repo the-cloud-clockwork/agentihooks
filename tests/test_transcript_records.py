@@ -19,6 +19,11 @@ class TestDetection:
     def test_missing_file_yields_nothing(self, tmp_path):
         assert list(iter_transcript_records(tmp_path / "nope.jsonl")) == []
 
+    def test_a_transcript_with_no_text_yet_yields_nothing(self, tmp_path: Path) -> None:
+        path = tmp_path / "started.jsonl"
+        path.write_text("\n")
+        assert list(iter_transcript_records(path)) == []
+
     def test_corrupt_first_line_still_detects_codex(self, tmp_path):
         # A rollout read mid-write can have a truncated/corrupt first line.
         # detection must look past it instead of misdetecting as claude.

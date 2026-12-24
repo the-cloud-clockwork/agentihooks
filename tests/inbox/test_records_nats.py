@@ -65,6 +65,11 @@ def test_a_step_stores_all_its_records_or_none(records: Records) -> None:
     assert values(records, "item", "pool", "new") == [b"pending", b"2", None]
 
 
+def test_the_clock_of_a_store_the_server_does_not_hold_raises_the_servers_error(bus: Any) -> None:
+    with pytest.raises(NotFoundError, match="stream not found"):
+        Records(bus, "inbox-absent").now_ms()
+
+
 def test_a_record_a_step_only_read_must_not_have_changed(records: Records) -> None:
     put(records, item=b"pending", owner=b"nobody")
     step = Step(records)

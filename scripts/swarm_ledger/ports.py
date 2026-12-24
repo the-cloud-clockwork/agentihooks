@@ -11,7 +11,6 @@ class Swarm(Protocol):
     lifecycle: Any
     freeze: Any
     effort_range: Any
-    claim_hold: Any
     focus_check: Any
     order_check: Any
     dependency_branches: Any

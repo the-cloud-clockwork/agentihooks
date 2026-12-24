@@ -80,6 +80,21 @@ def test_moving_a_verbatim_entry_to_a_fragment_passes(tmp_path: Path) -> None:
     assert feature_map.validate(root, path, base) == 1
 
 
+def test_the_released_check_passes_an_addition_and_refuses_a_dropped_entry_without_reading_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept, added = json.dumps(_entry("kept"), indent=2), json.dumps(_entry("added"))
+    released = _write(tmp_path / "released", [kept], True).parent
+    head, dropped = _write(tmp_path / "head", [kept, added], True).parent, _write(tmp_path / "dropped", [added], True)
+    (head / "tests" / "test_commands.py").unlink()
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(head), "--released", str(released)])
+    feature_map.main()
+    assert capsys.readouterr().out == "Released feature map: 2 features keep what the release holds\n"
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(dropped.parent), "--released", str(released)])
+    with pytest.raises(ValueError, match="removed feature needs a retired record"):
+        feature_map.main()
+
+
 @pytest.mark.feature("feature-map-churn-rule")
 @pytest.mark.parametrize("fragments", [False, True])
 @pytest.mark.parametrize("churn", ["indent", "keys", "escape", "newline"])

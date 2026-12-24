@@ -155,6 +155,30 @@ def test_a_refused_hub_claim_raises_its_alert_for_delivery(live: dict, monkeypat
     assert row(live, "t1")["state"] == "open"
 
 
+def test_a_hub_claim_the_narrow_write_declines_is_written_by_the_whole_write(
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_ledger import ledger_server as server
+
+    add_task(live, "t1")
+    document = server.repository.export_document(SLUG)
+    document["_meta"].pop("priorities_dismissed", None)
+    server.repository.import_document(SLUG, document, token=server.repository.token(SLUG), replace=True)
+    narrow, answers = server.repository.apply_task_update, list[Any]()
+
+    def noted(*args: Any) -> Any:
+        answers.append(narrow(*args))
+        return answers[-1]
+
+    monkeypatch.setattr(server.repository, "apply_task_update", noted)
+    status, reply = hub_claim(live, "t1")
+    assert status == 200, reply
+    assert answers == [None]
+    assert reply["applied"] and reply["rejected"] == []
+    claimed = row(live, "t1")
+    assert (claimed["state"], claimed["claimed_by"], claimed["claim_generation"]) == ("claimed", CLAIMANT, 1)
+
+
 @pytest.mark.feature("ledger-task-update-narrow-write")
 def test_a_hub_claim_reply_carries_the_projected_row_and_the_new_revision(live: dict) -> None:
     add_task(live, "t1")

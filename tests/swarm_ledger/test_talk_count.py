@@ -250,6 +250,20 @@ def test_publishing_the_write_gate_counts_the_talk_it_admitted(redis: Any, monke
     assert talked(redis) == 1
 
 
+def test_the_write_gate_counts_talk_in_the_swarm_store_it_connects_to_itself(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import store
+    from scripts.swarm_ledger import api_service
+
+    started(redis)
+    monkeypatch.setattr(store, "redis_client", lambda environ=None: redis)
+    gate = api_service.write_gate(SLUG)
+    _, rejected = core.sync(SLUG, ops=[COMMENT], gate=gate)
+    gate.publish(rejected)
+    assert (rejected, talked(redis)) == ([], 1)
+
+
 @pytest.mark.feature("talk-count-outside-the-ledger-lock")
 def test_a_warm_writer_answers_before_the_talk_count_and_counts_before_it_ends(redis: Any) -> None:
     from scripts.swarm_ledger import warm_writer

@@ -70,6 +70,19 @@ def test_an_unreadable_verdict_fails_closed_and_is_cached() -> None:
     assert change_class.recovered(verdict(400), now=float(change_class.VERDICT_TTL_S)) is True
 
 
+@pytest.mark.parametrize(("landed", "recovered"), [(300, False), (301, True)])
+def test_the_verdict_is_read_from_the_swarm_store_when_no_reader_is_given(
+    monkeypatch: pytest.MonkeyPatch, landed: int, recovered: bool
+) -> None:
+    from scripts.swarm import store as stores
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    delivery_week.save(redis, {"week": "2026-12-07", "landings": landed, "complete": True})
+    monkeypatch.setattr(stores, "connect", lambda: stores.RedisStore(redis))
+    assert change_class.recovered(now=0.0) is recovered
+
+
 @pytest.mark.feature("swarm-feature-freeze-throughput")
 def test_a_held_feature_names_the_restriction_as_its_claim_hold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
