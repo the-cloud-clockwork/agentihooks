@@ -12,6 +12,7 @@
     "tests/hive/test_code_names.py::test_a_hive_that_carries_a_pod_like_name_gets_its_own_code",
     "tests/hive/test_code_names.py::test_the_pod_terminals_of_a_hive_no_store_knows_share_one_code",
     "tests/hive/test_code_names.py::test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_sync_whose_machines_all_carry_a_hive_name_reads_no_member_record"
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_sync_whose_machines_all_carry_a_hive_name_reads_no_member_record",
+    "tests/swarm/test_fresh_checks.py::test_the_pod_terminal_check_fails_once_a_pod_is_missed_or_another_hive_is_reached"
   ]
 }

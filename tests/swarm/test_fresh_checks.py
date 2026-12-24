@@ -2024,3 +2024,17 @@ def test_the_hive_request_check_fails_once_a_pod_is_never_or_always_named(
     if sent is not None:
         monkeypatch.setattr(pod_identity, "own", lambda environ: sent)
     assert fresh_proof._observe("hive-request-names-pod") is (sent is None)
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+@pytest.mark.parametrize("fault", ["", "exact name only", "own name ignored"])
+def test_the_pod_terminal_check_fails_once_a_pod_is_missed_or_another_hive_is_reached(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.hive import machine
+
+    if fault == "exact name only":
+        monkeypatch.setattr(machine, "terminal_hive", lambda label, own: label)
+    elif fault == "own name ignored":
+        monkeypatch.setattr(machine, "terminal_hive", lambda label, own: machine.pod_hive(label) or label)
+    assert fresh_proof._observe("hive-pod-terminals") is not bool(fault)
