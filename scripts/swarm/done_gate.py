@@ -17,7 +17,8 @@ from scripts.swarm_ledger import ledger_kinds
 
 GATED = ("code", "ci")
 COMMITTED = (*GATED, "ops")
-DIRECT = (*COMMITTED, "troubleshoot")
+BESIDE_PULL = ("ops", "troubleshoot")
+DIRECT = (*GATED, *BESIDE_PULL)
 DONE = MappingProxyType({"state": "done", "awaiting": ""})
 WORKERS = ("eng", "ci")
 MERGED = "MERGED"
@@ -140,7 +141,7 @@ def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, comm
     records: a pull request beside the commit given, or the commit itself when no link is given and its proof files no
     fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the fix."""
     recorded = str(task.get("pr_url") or "")
-    linked = ledger_kinds.kind(task) in DIRECT and ledger_kinds.kind(task) not in GATED
+    linked = ledger_kinds.kind(task) in BESIDE_PULL
     direct = bool(COMMIT_LINK.fullmatch(recorded))
     if commit:
         return (recorded if linked and not direct else ""), commit
