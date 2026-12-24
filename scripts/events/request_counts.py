@@ -63,10 +63,10 @@ def about(subject: str, data: bytes) -> str:
         body: Any = json.loads(data or b"{}")
         config: dict[str, Any] = body.get("config") or {}
         several: list[str] = body.get("multi_last") or config.get("filter_subjects") or [""]
-        named: str = body.get("last_by_subj") or body.get("subjects_filter") or several[0]
-    except (ValueError, AttributeError):
+        named = shape(body.get("last_by_subj") or body.get("subjects_filter") or several[0])
+    except (ValueError, AttributeError, TypeError, LookupError):
         named = ""
-    return f"{api[1]} {shape(named)}".rstrip()
+    return f"{api[1]} {named}".rstrip()
 
 
 def size(data: bytes, headers: Mapping[str, str] | None) -> int:

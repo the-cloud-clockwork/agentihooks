@@ -98,6 +98,9 @@ def test_a_line_names_its_process_and_starts_the_next_interval(
         ("rig.JS.STREAM.INFO.KV_b", None, "STREAM.INFO.KV_b"),
         ("$JS.API.CONSUMER.CREATE.S", {"config": {"filter_subjects": ["a.b"]}}, "CONSUMER.CREATE.S a.b"),
         ("slots.rig.root", {"any": 1}, "slots.rig.root"),
+        ("$JS.API.STREAM.MSG.GET.S", {"last_by_subj": 7}, "STREAM.MSG.GET.S"),
+        ("$JS.API.CONSUMER.CREATE.S", {"multi_last": 5}, "CONSUMER.CREATE.S"),
+        ("$JS.API.STREAM.INFO.S", [1], "STREAM.INFO.S"),
     ],
 )
 def test_a_request_is_named_by_its_call_and_its_first_subject(subject: str, body: Any, expected: str) -> None:

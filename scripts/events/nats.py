@@ -216,6 +216,7 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        request_counts.called()
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
     def close(self) -> None:
