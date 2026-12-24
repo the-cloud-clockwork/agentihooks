@@ -648,10 +648,10 @@ class StalledLeases:
     """The lease store, holding the first ``call`` on ``key`` made after it is armed until it is opened."""
 
     def __init__(self, store: StateStore, key: str) -> None:
+        self.store = store
         self.key = key
         self.call = ""
         self.entered, self.opened = threading.Event(), threading.Event()
-        self._store = store
 
     def _stall(self, call: str, key: str) -> None:
         if (call, key) == (self.call, self.key) and not self.entered.is_set():
@@ -660,14 +660,14 @@ class StalledLeases:
 
     def get(self, key: str) -> StateEntry | None:
         self._stall("get", key)
-        return self._store.get(key)
+        return self.store.get(key)
 
     def create(self, key: str, value: bytes) -> int:
-        return self._store.create(key, value)
+        return self.store.create(key, value)
 
     def update(self, key: str, value: bytes, revision: int) -> int:
         self._stall("update", key)
-        return self._store.update(key, value, revision)
+        return self.store.update(key, value, revision)
 
 
 def _stalled_leases(bus: Bus, monkeypatch: pytest.MonkeyPatch, name: str) -> StalledLeases:
@@ -727,11 +727,11 @@ def test_a_stalled_guard_never_holds_the_renewal_of_another_lease(bus: Bus, monk
         assert leases.entered.wait(10)
         clock.now += 50
         assert _ended(_started(hosted.renew))
-        assert lease.read(leases, "reactor.timers") == lease.LeaseState("a", clock.now + 100)
+        assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", clock.now + 100)
     finally:
         leases.opened.set()
         hosted.stop()
-    assert lease.read(leases, "reactor.timers") == lease.LeaseState("a", 0)
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
 
 
 @pytest.mark.feature("hub-lease-lock-bookkeeping")
@@ -775,7 +775,7 @@ def test_stop_during_a_renewal_leaves_the_lease_released(
     finally:
         leases.opened.set()
     assert _ended(renewing) and _ended(stopping)
-    assert lease.read(leases, "reactor.timers") == lease.LeaseState("a", 0)
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
     assert capsys.readouterr().out == "timers: lease taken by a\n"
 
 
@@ -951,7 +951,7 @@ def test_sigterm_ends_the_hub_with_143_and_releases_its_leases(monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         runner.main(["run"])
     assert stopped.value.code == 143
-    assert lease.read(leases, "reactor.timers") == lease.LeaseState("hub-1", 0)
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("hub-1", 0)
 
 
 class Stop(BaseException):
@@ -991,7 +991,7 @@ def test_sigint_during_a_pass_ends_the_hub_with_0_and_releases_its_leases(
     finally:
         signal.signal(signal.SIGINT, previous)
     assert code == 0
-    assert lease.read(leases, "reactor.timers") == lease.LeaseState("hub-1", 0)
+    assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("hub-1", 0)
     assert "Traceback" not in capsys.readouterr().err
     assert interrupted is signal.default_int_handler
     assert signal.getsignal(signal.SIGTERM) is terminate

@@ -15,9 +15,8 @@ class Stalling:
                 self._hold(name)
 
     def renew_one(self, name):
-        with self._lock:
-            # ruleid: feature-hub-lease-lock-bookkeeping
-            self._acquire(name)
+        # ruleid: feature-hub-lease-lock-bookkeeping
+        self._acquire(name)
 
     def stop(self):
         with self._lock:
@@ -28,6 +27,19 @@ class Stalling:
 
 
 class Bookkeeping:
+    def _guard(self, name):
+        with self._turns[name]:
+            # ok: feature-hub-lease-lock-bookkeeping
+            return self._acquire(name)
+
+    def renew(self, name):
+        if self._turns[name].acquire(blocking=False):
+            try:
+                # ok: feature-hub-lease-lock-bookkeeping
+                self._acquire(name)
+            finally:
+                self._turns[name].release()
+
     def _hold(self, name):
         with self._turns[name]:
             # ok: feature-hub-lease-lock-bookkeeping
