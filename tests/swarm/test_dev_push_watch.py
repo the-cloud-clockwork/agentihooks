@@ -168,10 +168,11 @@ def test_only_the_lander_of_the_module_a_failure_names_hears_of_it(swarm: Swarm,
 
 @pytest.mark.wall_clock
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
-def test_a_long_test_name_and_a_heading_full_of_brackets_are_read_in_linear_time(swarm: Swarm) -> None:
+def test_a_long_test_name_and_an_unclosed_heading_are_read_in_linear_time(swarm: Swarm) -> None:
     mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
     swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
-    swarm.github.round(900, {7: _pytest_log(**{f"test_it{'[a' * 20_000}": "scripts/one.py:3: in find"})})
+    unclosed = f"2026-12-24T12:00:00Z _ {'[a' * 20_000}\n"
+    swarm.github.round(900, {7: unclosed + _pytest_log(test_it="scripts/one.py:3: in find")})
     started = time.perf_counter()
     swarm.refresh()
     assert watch.FILE.findall(f"tests/test_two.py::{'a' * 40_000}") == ["tests/test_two.py"]
