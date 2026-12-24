@@ -1,0 +1,13 @@
+{
+  "id": "plan-shared-slice-own-document",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-check-reads-own-plan",
+  "behaviour": "Two open tasks of one phase whose own published plans have slices on the same lines are both accepted. Tasks on the same slice of the same plan are still refused, whether they name the plan by its issue link, its stored artifact or only through their phase, and a task a republish moved to a newer phase plan holds its slice in that plan and none in its old one.",
+  "seam": "scripts.swarm_ledger.plan_read sharers, called by the shared slice refusal on ledger task add and task set, by plan read and by the intent check",
+  "tests": [
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_two_tasks_with_their_own_plans_of_equal_length_in_one_phase_are_both_added",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_one_slice_of_an_own_plan_is_refused_whichever_link_of_the_plan_names_it",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_a_task_moved_to_a_newer_phase_plan_holds_its_slice_there_and_not_in_its_old_plan",
+    "tests/swarm_ledger/test_shared_plan_slice.py::TestRefusal::test_a_phase_known_only_by_its_stored_plan_is_the_plan_a_task_link_names"
+  ]
+}
