@@ -9,7 +9,6 @@ import pytest
 
 from scripts.ci_lab import leases, queue, worker
 from scripts.ci_lab.units import Unit
-from tests.store_double import StoreDouble
 
 GIB = 1024**3
 LENT = 7 * GIB // 2
@@ -22,6 +21,8 @@ def lab(jobs: queue.Queue) -> leases.Leases:
 
 
 def queued(members: Sequence[str]) -> queue.Queue:
+    from tests.store_double import StoreDouble
+
     jobs = queue.Queue(StoreDouble())
     units = [Unit("static", member, (member,)) for member in members]
     jobs.enqueue(units, "head", queue.charged(units))
@@ -65,6 +66,8 @@ def test_a_worker_offers_the_free_slots_its_memory_can_fill(
 
 @pytest.mark.feature("lab-lint-memory-reserve")
 def test_a_job_stored_with_no_charge_reads_the_charge_of_its_job() -> None:
+    from tests.store_double import StoreDouble
+
     client = StoreDouble()
     jobs = queue.Queue(client)
     units = [Unit("static", member, (member,)) for member in (LINT[0], TYPES)]
