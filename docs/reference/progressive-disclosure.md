@@ -18,8 +18,9 @@ disclosure:
 ```
 
 The renderer combines both lists across the chain and removes duplicates. It refuses unknown keys, invalid lists
-and unrecognized document IDs. A skill nobody ships is handled in [Missing skills](#missing-skills). Use `disclosure: {}` in a scratch bundle to discover the IDs before
-choosing a start set. Remove the key throughout the chain to return to the inline layout.
+and unrecognized document IDs. For a skill nobody ships, see [Missing skills](#missing-skills). Use `disclosure: {}`
+in a scratch bundle to discover the IDs before choosing a start set. Remove the key throughout the chain to return to
+the inline layout.
 
 ## Missing skills
 
