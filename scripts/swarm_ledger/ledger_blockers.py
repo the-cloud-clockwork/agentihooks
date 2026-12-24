@@ -8,7 +8,7 @@ comment listing every attempt, the critic resolution and the blocker reason.
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from scripts.swarm_ledger import ledger_freezes, ports
@@ -225,7 +225,7 @@ class Gate:
             return False
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
 
-    def publish(self, rejected: list[str]) -> None:
+    def publish(self, rejected: Collection[str]) -> None:
         """Pass the committed write to the inner gate."""
         if self.inner:
             self.inner.publish(rejected)
