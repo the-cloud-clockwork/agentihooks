@@ -535,6 +535,22 @@ def test_the_lost_plant_check_fails_once_plants_are_not_read_or_an_old_push_coun
         assert not check()
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_the_kept_results_check_fails_once_a_kept_file_is_planned_again() -> None:
+    from scripts.ci_mutation import kept
+
+    check = fresh_proof.CHECKS["mutation-kept-results"]
+    assert check()
+    taken = kept.take
+
+    def again(root: Path, changes: dict[str, set[int]], shard: int, stats: Any) -> Any:
+        (root / kept.PLAN).unlink()
+        return taken(root, changes, shard, stats)
+
+    with patch.object(kept, "take", again):
+        assert not check()
+
+
 @pytest.mark.feature("lab-stale-test-names")
 def test_the_stale_test_name_check_fails_once_a_changed_module_is_not_run_whole() -> None:
     from scripts.ci_lab import expand_tests

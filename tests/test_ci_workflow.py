@@ -2314,6 +2314,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     assert step["env"] == {
         "BASE": "${{ inputs.base || 'origin/dev' }}",
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "MUTATION_KEPT": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}",
         "MUTATION_SHARD_CPU_QUOTA": "3",
         "PYTHONUNBUFFERED": "1",
     }

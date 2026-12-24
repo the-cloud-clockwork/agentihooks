@@ -1,0 +1,552 @@
+"""The release gate keeps the results of every file it graded and the next one grades only the rest."""
+
+import io
+import json
+import platform
+import subprocess
+import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from scripts import ci_test_plan
+from scripts.ci_mutation import kept, merge, plan, runner
+from scripts.ci_mutation.regrade import regrade
+from scripts.ci_mutation.stats import SharedStats
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-gate-keeps-results")]
+
+ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = "owner/repo"
+CHANGES = {"scripts/a.py": {2}, "scripts/b.py": {2}, "scripts/c.py": {2}}
+FILES = {
+    "pyproject.toml": '[tool.mutmut]\nsource_paths = ["scripts/"]\n',
+    "uv.lock": "uv one\n",
+    ".github/test-requirements.lock": "lock one\n",
+    ".github/test-excludes.txt": "excluded one\n",
+    ".github/test-constraints.txt": "constraint one\n",
+    "scripts/ci_mutation/runner.py": "from scripts import base\n\n\ndef run():\n    from scripts import late\n",
+    "scripts/ci_mutation/selection.py": "try:\n    import scripts.fallback\nexcept ImportError:\n    pass\n",
+    "scripts/ci_mutation/report.py": "REPORT = 1\n",
+    "scripts/ci_mutation/identity.py": "IDENTITY = 1\n",
+    "scripts/base.py": "BASE = 1\n",
+    "scripts/fallback.py": "FALLBACK = 1\n",
+    "scripts/late.py": "LATE = 1\n",
+    **{f"scripts/{name}.py": "def f(value):\n    return value + 1\n" for name in "abc"},
+    "tests/conftest.py": "from tests import shared\n",
+    "tests/shared.py": "SHARED = 1\n",
+    "tests/helper.py": "def load():\n    from tests import deeper\n    return deeper\n",
+    "tests/deeper.py": "DEEPER = 1\n",
+    "tests/unrelated.py": "UNRELATED = 1\n",
+    "tests/test_a.py": "from scripts.a import f\nfrom tests.helper import load\n\n\ndef test_a():\n    pass\n",
+    "tests/test_b.py": "from scripts.b import f\n\n\ndef test_b():\n    pass\n",
+    "tests/test_b_more.py": "from scripts.b import f\n\n\ndef test_more():\n    pass\n",
+    "tests/test_c.py": "from scripts.c import f\n\n\ndef test_c():\n    pass\n",
+    "tests/test_c_more.py": "from scripts.c import f\n\n\ndef test_more():\n    pass\n",
+    "tests/test_c_most.py": "from scripts.c import f\n\n\ndef test_most():\n    pass\n",
+}
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+def packed(entries: object) -> bytes:
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("kept.json", json.dumps(entries))
+    return data.getvalue()
+
+
+def row(name: str, status: str = "killed", lines: list[int] | None = None) -> dict[str, Any]:
+    return {"name": name, "status": status, "lines": lines or [], "fingerprint": "", "diff": ""}
+
+
+def run(number: int, **changed: Any) -> dict[str, Any]:
+    return {
+        "id": number,
+        "event": "workflow_dispatch",
+        "head_branch": "dev",
+        "status": "completed",
+        "conclusion": "failure",
+        "path": ".github/workflows/test.yml",
+        "repository": {"full_name": REPOSITORY},
+        **changed,
+    }
+
+
+class Store:
+    """GitHub's artifacts and runs as the loader asks for them."""
+
+    def __init__(self) -> None:
+        self.runs: dict[int, dict[str, Any]] = {}
+        self.data: dict[int, bytes] = {}
+        self.expired: set[int] = set()
+        self.asked: list[str] = []
+
+    def add(self, data: bytes, **changed: Any) -> int:
+        number = len(self.runs) + 1
+        self.runs[number], self.data[number] = run(number, **changed), data
+        return number
+
+    def api(self, endpoint: str, timeout: int = 60) -> bytes:
+        self.asked.append(endpoint)
+        actions = f"repos/{REPOSITORY}/actions/"
+        assert endpoint.startswith(actions)
+        kind, _, rest = endpoint.removeprefix(actions).partition("/")
+        if kind == "runs":
+            return json.dumps(self.runs[int(rest)]).encode()
+        if rest:
+            return self.data[int(rest.removesuffix("/zip"))]
+        assert kind == "artifacts?name=mutation-kept&per_page=100"
+        listed = [
+            {
+                "id": number,
+                "created_at": f"2026-12-24T{number:02}:00:00Z",
+                "expired": number in self.expired,
+                "workflow_run": {"id": number},
+            }
+            for number in self.data
+        ]
+        return json.dumps({"artifacts": listed}).encode()
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> Store:
+    made = Store()
+    monkeypatch.setattr(ci_test_plan, "_api", made.api)
+    return made
+
+
+class Gate:
+    """One checkout on which release gates run one after another, each reading what the earlier ones stored."""
+
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, store: Store) -> None:
+        self.root, self.patch, self.store = root, monkeypatch, store
+        self.status: dict[str, str] = {}
+        self.graded: list[str] = []
+        self.count = 0
+        write(root, FILES)
+        monkeypatch.chdir(root)
+        monkeypatch.setenv("MUTATION_KEPT", "true")
+        monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "1")
+        monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+        monkeypatch.setattr("mutmut.configuration._config", None)
+        monkeypatch.setattr("sys.argv", ["plan", "--repository", REPOSITORY])
+        monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
+        monkeypatch.setattr(plan, "discover_changes", lambda *args: CHANGES)
+        monkeypatch.setattr(plan, "touches_code", lambda *args: True)
+        monkeypatch.setattr(plan, "read_record", lambda *args: (None, ""))
+        monkeypatch.setattr(runner, "mutate_files", self.mutate)
+
+    def names(self, path: str) -> list[str]:
+        return [f"{kept.module(path)}.x_f__mutmut_{index}" for index in (1, 2)]
+
+    def mutate(
+        self, root: Path, work: Path, selected: dict[str, Any], deadline: float, shard: tuple[int, int], *rest: object
+    ) -> tuple[dict[str, list[dict[str, Any]]], str]:
+        self.graded += [path for path in selected if path not in self.graded]
+        owned = set(sorted(name for path in selected for name in self.names(path))[shard[0] :: shard[1]])
+        meta = work / "mutants/all.py.meta"
+        meta.parent.mkdir(parents=True)
+        meta.write_text(json.dumps({"exit_code_by_key": {n: 1 for path in selected for n in self.names(path)}}))
+        return {
+            path: [row(name, self.status.get(name, "killed"), [2]) for name in self.names(path) if name in owned]
+            for path in selected
+        }, ""
+
+    def run(self, shards: int = 2, lost: int | None = None) -> dict[str, Any]:
+        self.count += 1
+        self.graded = []
+        assert plan.main() == 0
+        folder, gate = self.root / f"shards-{self.count}", self.root / f"gate-{self.count}"
+        stats = SharedStats(self.root / "stats", "head")
+        self.reports = [
+            runner.run_gate(self.root, CHANGES, folder / f"mutation-report-{index}", 1080, (index, shards), stats)
+            for index in range(shards)
+            if index != lost
+        ]
+        self.code = merge.main([str(folder), "--shards", str(shards), "--output", str(gate)])
+        self.store.add(packed(json.loads((gate / "kept.json").read_text())))
+        return json.loads((gate / "report.json").read_text())
+
+
+@pytest.fixture
+def gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: Store) -> Gate:
+    return Gate(tmp_path, monkeypatch, store)
+
+
+@pytest.fixture
+def one_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Price every mutant so high that a gate has room for one file."""
+    monkeypatch.setattr(plan, "MUTANT_SECONDS", 1e6)
+
+
+@pytest.mark.usefixtures("one_file")
+def test_a_second_gate_grades_only_the_files_the_first_one_left(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
+    for kept_files, graded, left in ((0, "a", 2), (1, "b", 1), (2, "c", 0), (3, "", 0)):
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        said = (
+            f"Mutation files kept from earlier gates: {kept_files}; graded by this gate: {len(graded)};"
+            f" left for the next gate: {left}"
+        )
+        assert capsys.readouterr().out.splitlines().count(said) == 2
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
+        assert {entry["reason"] for entry in report["not_mutated"]} == ({"left for the next gate"} if left else set())
+        assert sum(sum(entry["counts"].values()) for entry in report["files"]) == 2 * (kept_files + len(graded))
+        assert gate.code == int(left > 0)
+        assert report["failed"] is (left > 0)
+        for shard in gate.reports:
+            assert regrade(shard, {}, CHANGES)["failed"] is (left > 0)
+
+
+def test_the_files_with_the_fewest_selected_tests_go_first_until_the_room_is_used() -> None:
+    selection = {"wide": ["1", "2", "3"], "narrow": ["1"], "costly": ["1", "4"], "last": ["1", "5"]}
+    seconds = {"1": 5.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 9.0}
+    costs = {"wide": 2.0, "narrow": 3.0, "costly": 50.0, "last": 1.0}
+    assert kept.fill(costs, selection, seconds, 100.0, 100.0) == ["narrow", "costly", "last", "wide"]
+    assert kept.fill(costs, selection, seconds, 5.0, 100.0) == ["narrow", "last"]
+    assert kept.fill(costs, selection, seconds, 100.0, 7.0) == ["narrow", "costly"]
+    assert kept.fill(costs, selection, seconds, 100.0, 8.0) == ["narrow", "costly", "wide"]
+    assert kept.fill(costs, selection, seconds, 1.0, 1.0) == ["narrow"]
+    assert kept.fill({}, selection, seconds, 1.0, 1.0) == []
+
+
+def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:
+    def change(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        (root / name).write_text((root / name).read_text() + "\n# changed\n")
+
+    return change
+
+
+def version(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(kept, "version", lambda name: f"{name} 9.9.9")
+
+
+def python(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platform, "python_version", lambda: "3.99.1")
+
+
+SELECTED = {"scripts/a.py": ["tests/test_a.py"]}
+LINES = {"scripts/a.py": {2}}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        *(
+            pytest.param(rewrite(name), id=label)
+            for label, name in {
+                "the file": "scripts/a.py",
+                "a selected test": "tests/test_a.py",
+                "a helper the test imports": "tests/helper.py",
+                "a helper of the helper": "tests/deeper.py",
+                "a conftest": "tests/conftest.py",
+                "a helper of the conftest": "tests/shared.py",
+                "the runner": "scripts/ci_mutation/runner.py",
+                "the selection": "scripts/ci_mutation/selection.py",
+                "the report": "scripts/ci_mutation/report.py",
+                "the identity plugin": "scripts/ci_mutation/identity.py",
+                "a module the runner loads": "scripts/base.py",
+                "a module loaded in a try block": "scripts/fallback.py",
+                "the project file": "pyproject.toml",
+                "the uv lock": "uv.lock",
+                "the test lock": ".github/test-requirements.lock",
+                "the test excludes": ".github/test-excludes.txt",
+                "the test constraints": ".github/test-constraints.txt",
+            }.items()
+        ),
+        pytest.param(version, id="the mutmut version"),
+        pytest.param(python, id="the Python version"),
+    ],
+)
+def test_a_change_in_any_part_of_the_key_grades_the_file_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: Callable[[Path, pytest.MonkeyPatch], None]
+) -> None:
+    write(tmp_path, FILES)
+    before = kept.keys(tmp_path, LINES, SELECTED)
+    assert kept.keys(tmp_path, LINES, SELECTED) == before
+    change(tmp_path, monkeypatch)
+    assert kept.keys(tmp_path, LINES, SELECTED) != before
+
+
+def test_other_changed_lines_or_other_selected_tests_grade_the_file_again(tmp_path: Path) -> None:
+    write(tmp_path, FILES)
+    before = kept.keys(tmp_path, LINES, SELECTED)
+    assert kept.keys(tmp_path, {"scripts/a.py": {1, 2}}, SELECTED) != before
+    assert kept.keys(tmp_path, LINES, {"scripts/a.py": ["tests/test_a.py::test_a"]}) != before
+    twice = {"scripts/a.py": ["tests/test_a.py", "tests/test_b.py"]}
+    assert kept.keys(tmp_path, LINES, twice) == kept.keys(
+        tmp_path, LINES, {"scripts/a.py": twice["scripts/a.py"][::-1]}
+    )
+
+
+def test_a_new_conftest_or_a_removed_helper_grades_the_file_again(tmp_path: Path) -> None:
+    write(tmp_path, FILES)
+    before = kept.keys(tmp_path, LINES, SELECTED)
+    write(tmp_path, {"conftest.py": "ROOT = 1\n"})
+    added = kept.keys(tmp_path, LINES, SELECTED)
+    (tmp_path / "tests/deeper.py").unlink()
+    assert (
+        len({before["scripts/a.py"], added["scripts/a.py"], kept.keys(tmp_path, LINES, SELECTED)["scripts/a.py"]}) == 3
+    )
+
+
+@pytest.mark.parametrize("name", ["scripts/b.py", "scripts/late.py", "tests/unrelated.py", "tests/test_b.py"])
+def test_code_outside_the_key_keeps_the_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    write(tmp_path, FILES)
+    before = kept.keys(tmp_path, LINES, SELECTED)
+    rewrite(name)(tmp_path, monkeypatch)
+    assert kept.keys(tmp_path, LINES, SELECTED) == before
+
+
+def test_two_files_with_one_text_and_one_selection_have_two_keys(tmp_path: Path) -> None:
+    write(tmp_path, FILES)
+    found = kept.keys(tmp_path, CHANGES, dict.fromkeys(CHANGES, ["tests/test_a.py"]))
+    assert len(set(found.values())) == 3
+
+
+ENTRY = {"key": {"path": "scripts/a.py", "rows": [row("a1"), row("a2", "survived", [2]), row("a3", "no tests")]}}
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_a_red_gate_on_dev_hands_its_rows_on(store: Store, event: str) -> None:
+    store.add(packed(ENTRY), event=event)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key", "scripts/b.py": "other"}) == {
+        "scripts/a.py": ENTRY["key"]["rows"]
+    }
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"event": "pull_request"},
+        {"event": "pull_request_target"},
+        {"head_branch": "feature"},
+        {"status": "in_progress"},
+        {"path": ".github/workflows/proofs.yml"},
+        {"repository": {"full_name": "fork/repo"}},
+    ],
+)
+def test_a_pull_request_a_fork_or_an_unfinished_run_is_never_read(store: Store, changed: dict[str, Any]) -> None:
+    number = store.add(packed(ENTRY), **changed)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
+    assert not [asked for asked in store.asked if asked.endswith(f"artifacts/{number}/zip")]
+
+
+def test_a_store_that_cannot_be_reached_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(endpoint: str, timeout: int = 60) -> bytes:
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=b"HTTP 502")
+
+    monkeypatch.setattr(ci_test_plan, "_api", refuse)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
+    assert (
+        "::warning title=Kept mutation results::The store cannot be read: CalledProcessError" in capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"no archive",
+        packed([]),
+        packed({"key": {"path": "scripts/a.py"}}),
+        packed({**ENTRY, "bad": {"path": "scripts/b.py", "rows": [row("b1", "timeout")]}}),
+        packed({**ENTRY, "bad": {"path": "scripts/b.py", "rows": [{**row("b1"), "lines": ["2"]}]}}),
+        packed({**ENTRY, "bad": {"path": "scripts/b.py", "rows": [{**row("b1"), "name": 1}]}}),
+        packed({**ENTRY, "bad": {"path": "scripts/b.py", "rows": [{**row("b1"), "fingerprint": None}]}}),
+    ],
+    ids=["archive", "list", "no rows", "unsettled", "lines", "name", "fingerprint"],
+)
+def test_a_record_that_cannot_be_read_keeps_nothing_and_an_older_one_still_counts(
+    store: Store, capsys: pytest.CaptureFixture[str], data: bytes
+) -> None:
+    store.add(data)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
+    assert "::warning title=Kept mutation results::One record cannot be read: " in capsys.readouterr().out
+    store.data = {2: data, 1: packed(ENTRY)}
+    store.runs[2] = run(2)
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {"scripts/a.py": ENTRY["key"]["rows"]}
+
+
+def test_the_newest_five_records_are_read_and_the_newest_wins(store: Store) -> None:
+    for number in range(1, 8):
+        store.add(
+            packed({f"only-{number}": {"path": "p", "rows": []}, "same": {"path": "p", "rows": [row(str(number))]}})
+        )
+    store.add(packed({"only-8": {"path": "p", "rows": []}}))
+    store.expired = {8}
+    wanted = {name: name for name in ("same", *(f"only-{number}" for number in range(1, 9)))}
+    found = kept.load(REPOSITORY, wanted)
+    assert sorted(found) == [*(f"only-{number}" for number in range(3, 8)), "same"]
+    assert found["same"] == [row("7")]
+
+
+def test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    survivor = gate.names("scripts/a.py")[0]
+    gate.status[survivor] = "survived"
+    assert gate.run()["failed"] is True
+    second = gate.run()
+    assert (gate.graded, gate.code) == ([], 1)
+    [found] = [entry for entry in second["files"] if entry["path"] == "scripts/a.py"]
+    assert [failure["name"] for failure in found["failures"]] == [survivor]
+    assert found["counts"] == {"survived": 1, "killed": 1}
+    ruling = {f"scripts/a.py:{survivor}:": {"reader": "Standards", "reason": "No observable effect"}}
+    monkeypatch.setattr(runner, "load_clearances", lambda root: ruling)
+    third = gate.run()
+    assert (gate.graded, gate.code, third["failed"]) == ([], 0, False)
+
+
+@pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious"])
+def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str) -> None:
+    gate.status[gate.names("scripts/b.py")[1]] = status
+    gate.run()
+    assert gate.code == 1
+    gate.status = {}
+    gate.run()
+    assert (gate.graded, gate.code) == (["scripts/b.py"], 0)
+
+
+def test_a_gate_that_lost_a_shard_is_red_and_keeps_nothing_it_cannot_count(gate: Gate) -> None:
+    gate.run(lost=1)
+    assert gate.code == 1
+    gate.run()
+    assert (gate.graded, gate.code) == (sorted(CHANGES), 0)
+
+
+def owed(names: dict[str, int | list[int]]) -> dict[str, Any]:
+    return {"shards": 2, "assignments": names, "costs": dict.fromkeys(names, 1.0)}
+
+
+def test_a_measured_plan_tells_which_files_a_lost_shard_left_short() -> None:
+    report: dict[str, Any] = {"keys": {"scripts/a.py": "1", "scripts/b/__init__.py": "2", "scripts/c.py": "3"}}
+    report["planned"] = {"scripts/c.py": 7}
+    names: dict[str, int | list[int]] = {"scripts.a.x_f__mutmut_1": 0, "scripts.a.x_f__mutmut_2": [0, 1]}
+    counted = kept.planned(report, owed({**names, "scripts.b.x_g__mutmut_1": 0, "scripts.z.x_g__mutmut_1": 0}))
+    assert counted == {"planned": {"scripts/a.py": 3, "scripts/b/__init__.py": 1, "scripts/c.py": 7}}
+    assert kept.planned(report, None) == {}
+    assert kept.planned({}, owed(names)) == {}
+
+
+def shard_report(rows: dict[str, list[dict[str, Any]]], **extra: Any) -> dict[str, Any]:
+    graded = [{"path": path, "lines": [2], "rows": found} for path, found in rows.items()]
+    return {"files": [], "not_mutated": [], "failed": False, "graded": graded, **extra}
+
+
+def test_whole_files_need_every_planned_row_and_combine_the_slices_of_one_mutant() -> None:
+    planned = {"scripts/a.py": 3, "scripts/b.py": 2}
+    first = shard_report({"scripts/a.py": [row("a1")], "scripts/b.py": [row("b1")]}, planned=planned)
+    first["units"] = [{"path": "scripts/a.py", "lines": [2], "rows": [row("a2", "survived")]}]
+    second = shard_report({}, planned=planned)
+    second["units"] = [{"path": "scripts/a.py", "lines": [2], "rows": [row("a2")]}]
+    assert merge.whole_files([first, second], missing=True) == {"scripts/a.py": [row("a1"), row("a2")]}
+    assert merge.whole_files([first], missing=True) == {}
+
+
+def test_without_a_measured_plan_a_file_needs_every_shard_and_no_refusal() -> None:
+    first = shard_report({"scripts/a.py": [row("a1")], "scripts/b.py": []})
+    refusal = {"path": "scripts/a.py", "reason": "over budget"}
+    assert merge.whole_files([first], missing=False) == {"scripts/a.py": [row("a1")], "scripts/b.py": []}
+    assert merge.whole_files([first], missing=True) == {}
+    assert merge.whole_files([first, {**shard_report({}), "not_mutated": [refusal]}], missing=False) == {
+        "scripts/b.py": []
+    }
+
+
+def test_kept_rows_stay_out_of_the_shard_measurement(gate: Gate) -> None:
+    gate.run()
+    write(gate.root, {"tests/test_b.py": FILES["tests/test_b.py"] + "# changed\n"})
+    gate.run()
+    assert gate.graded == ["scripts/b.py"]
+    assert [(report["shard"]["expected"], report["shard"]["graded"]) for report in gate.reports] == [(1, 1), (1, 1)]
+    assert [report["kept"] for report in gate.reports] == [["scripts/a.py", "scripts/c.py"]] * 2
+    held = [
+        {entry["path"]: len(entry["rows"]) for entry in report["graded"] if entry["path"] != "scripts/b.py"}
+        for report in gate.reports
+    ]
+    assert held == [{"scripts/a.py": 2, "scripts/c.py": 2}, {"scripts/a.py": 0, "scripts/c.py": 0}]
+
+
+@pytest.mark.usefixtures("one_file")
+def test_a_statistics_part_sees_neither_a_kept_nor_a_left_file(gate: Gate) -> None:
+    gate.status[gate.names("scripts/a.py")[0]] = "survived"
+    gate.run()
+    assert plan.main() == 0
+    part = SharedStats(gate.root / "stats", "head", (0, 1))
+    report = runner.run_gate(gate.root, CHANGES, gate.root / "part", 1080, stats=part)
+    assert report["failed"] is False
+    assert [entry["path"] for entry in report["files"]] == ["scripts/b.py"]
+    assert report["not_mutated"] == []
+
+
+def test_a_kept_or_left_file_has_an_empty_saved_selection(gate: Gate, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan, "MUTANT_SECONDS", 1e6)
+    gate.run()
+    assert plan.main() == 0
+    assert json.loads((gate.root / ".mutation-selection.json").read_text()) == {
+        "scripts/a.py": [],
+        "scripts/b.py": ["tests/test_b.py", "tests/test_b_more.py"],
+        "scripts/c.py": [],
+    }
+
+
+def test_a_run_without_the_switch_keeps_nothing_and_plans_every_file(
+    gate: Gate, store: Store, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    gate.run()
+    (gate.root / ".mutation-kept.json").unlink()
+    store.asked.clear()
+    monkeypatch.setenv("MUTATION_KEPT", "false")
+    assert plan.main() == 0
+    assert store.asked == []
+    assert not (gate.root / ".mutation-kept.json").exists()
+    assert all(json.loads((gate.root / ".mutation-selection.json").read_text()).values())
+    stats = SharedStats(gate.root / "stats", "head")
+    report = runner.run_gate(gate.root, CHANGES, tmp_path / "plain/mutation-report-0", 1080, stats=stats)
+    assert not {"keys", "kept", "planned"} & report.keys()
+    assert merge.main([str(tmp_path / "plain"), "--shards", "1", "--output", str(tmp_path / "merged")]) == 0
+    assert not (tmp_path / "merged/kept.json").exists()
+
+
+def jobs() -> dict[str, Any]:
+    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+
+
+DEV_GATE = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+
+
+def test_only_the_gate_on_dev_plans_with_kept_results() -> None:
+    steps = {step.get("name"): step for step in jobs()["mutation-plan"]["steps"]}
+    assert steps["Size mutation shards from stored timings"]["env"]["MUTATION_KEPT"] == f"${{{{ {DEV_GATE} }}}}"
+    assert ".mutation-kept.json" in steps["Upload planned mutation test selection"]["with"]["path"].split()
+
+
+@pytest.mark.parametrize(
+    "job, before, path",
+    [
+        ("mutation-plan", "Keep the files the only shard graded for the next gate", ".mutation-merged/kept.json"),
+        ("mutation", "Merge the shard reports", ".mutation-gate/kept.json"),
+    ],
+)
+def test_a_red_gate_uploads_the_kept_files(job: str, before: str, path: str) -> None:
+    steps = {step.get("name"): step for step in jobs()[job]["steps"]}
+    upload = steps["Upload the graded files for the next gate"]
+    names = list(steps)
+    assert names.index(before) < names.index(upload["name"])
+    assert upload["if"].startswith("always() && ")
+    assert DEV_GATE in upload["if"]
+    assert upload["with"]["name"] == kept.ARTIFACT
+    assert upload["with"]["path"] == path
+    assert upload["with"]["if-no-files-found"] == "ignore"
+    folder = path.partition("/")[0]
+    assert f"--output {folder}" in steps[before]["run"]
