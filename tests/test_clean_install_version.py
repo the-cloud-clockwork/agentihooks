@@ -152,7 +152,7 @@ def test_the_server_of_a_clean_wheel_install_answers_over_http(tmp_path: Path) -
         server.terminate()
         server.wait(timeout=15)
     assert Path(module).is_relative_to(tmp_path / "venv")
-    assert int(count) == 37
+    assert int(count) == 41
 
 
 @pytest.mark.network

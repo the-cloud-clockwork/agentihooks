@@ -1,0 +1,431 @@
+"""What a caller of the shared MCP server reads of its own profile home: documents, templates, skills and prompts."""
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hooks.mcp import _session
+from tests.mcp_homes import caller, reply, skill, write_home
+from tests.profiles.doctrine_world import disclose
+from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.test_profile_render import _write
+from tests.test_profile_render import world as world
+
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+
+TEMPLATE = "doctrine://docs/{id*}{?offset,limit,etag}"
+HANDOFF = {"skill/handoff": {"templates/handoff.md": "# Handoff template\n"}}
+SECTION = "ANTON-CORE-CI-MANIFESTO#2.1"
+LAYER = """version: 1
+instructions: {who} speaks.
+sections:
+  {section}:
+    digest: {who} digest.
+    assets: [templates/change.md]
+"""
+
+
+@pytest.fixture(autouse=True)
+def network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _server() -> Any:
+    from hooks.mcp import build_server
+
+    return build_server(["doctrine", "disclosure"])
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    docs = {
+        "rule/one": "0123456789" * 3,
+        "MANIFESTO#1": "## 1. First\n",
+        "MANIFESTO#2": "## 2. Second\n",
+        "skill/handoff": skill("handoff", "Six headings."),
+    }
+    root = write_home(tmp_path / "engineer", docs, role="engineer", instructions="Greeting one.", assets=HANDOFF)
+    references = root / "doctrine" / "skills" / "handoff" / "references"
+    references.mkdir()
+    (references / "deep.md").write_text("DEEP")
+    return root
+
+
+@pytest.fixture
+def other(tmp_path: Path) -> Path:
+    docs = {"rule/one": "the master's own", "rule/delivery-tiers": "Land on dev.", "skill/boss": skill("boss")}
+    return write_home(tmp_path / "master", docs, role="master", instructions="Greeting two.")
+
+
+async def _read(client: Any, uri: str) -> Any:
+    return (await client.read_resource(uri))[0]
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_document_is_listed_with_its_etag_and_read_in_parts(home: Path) -> None:
+    async with caller(_server(), home) as client:
+        listed = {str(found.uri): found.meta or {} for found in await client.list_resources()}
+        whole = await _read(client, "doctrine://docs/rule/one")
+        part = await _read(client, "doctrine://docs/rule/one?offset=10&limit=5")
+        same = await _read(client, f"doctrine://docs/rule/one?etag={whole.meta['agentihooks/etag']}")
+        stale = await _read(client, "doctrine://docs/rule/one?etag=sha256:old")
+        group = await _read(client, "doctrine://docs/MANIFESTO")
+        section = await _read(client, "doctrine://docs/MANIFESTO%232")
+
+    meta = listed["doctrine://docs/rule/one"]
+    digest = "sha256:" + hashlib.sha256(whole.text.encode()).hexdigest()
+    assert whole.text == "0123456789" * 3
+    assert (meta["agentihooks/etag"], meta["agentihooks/size"], meta["agentihooks/place"]) == (digest, 30, "demand")
+    assert whole.meta == {"agentihooks/etag": digest, "agentihooks/size": 30}
+    assert part.text == "01234\n\n[cut at character 15 of 30: read on with offset=15]"
+    assert part.meta["agentihooks/next-offset"] == 15
+    assert (same.text, same.meta["agentihooks/not-modified"]) == ("", True)
+    assert stale.text == whole.text
+    assert group.text == "## 1. First\n## 2. Second\n"
+    assert section.text == "## 2. Second\n"
+    assert listed["doctrine://docs/skill/handoff"]["agentihooks/digest"] == "digest of skill/handoff"
+    assert listed["doctrine://docs/skill/handoff"]["agentihooks/triggers"] == ["edit"]
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_document_ids_are_completed_from_the_callers_home(home: Path) -> None:
+    from mcp.types import PromptReference, ResourceTemplateReference
+
+    ref = ResourceTemplateReference(uri=TEMPLATE)
+    sections = ["MANIFESTO", "MANIFESTO#1", "MANIFESTO#2"]
+    async with caller(_server(), home) as client:
+        assert (await client.complete(ref, {"name": "id", "value": "manif"})).values == sections
+        assert (await client.complete(ref, {"name": "id", "value": "o"})).values == [
+            *sections,
+            "rule/one",
+            "skill/handoff",
+        ]
+        assert (await client.complete(ref, {"name": "id", "value": "R"})).values == ["rule/one"]
+        assert (await client.complete(ref, {"name": "offset", "value": "1"})).values == []
+        assert (await client.complete(PromptReference(name="handoff"), {"name": "id", "value": ""})).values == []
+    async with caller(_server(), None) as client:
+        assert (await client.complete(ref, {"name": "id", "value": ""})).values == []
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_skill_is_served_with_its_supporting_files_and_digests(home: Path) -> None:
+    async with caller(_server(), home) as client:
+        listed = {str(found.uri) for found in await client.list_resources()}
+        deep = await _read(client, "skill://handoff/references/deep.md")
+        manifest = json.loads((await _read(client, "skill://handoff/_manifest")).text)
+        asset = await _read(client, "doctrine://assets/skill/handoff/templates/handoff.md")
+
+    assert {"skill://handoff/SKILL.md", "skill://handoff/references/deep.md"} <= listed
+    assert deep.text == "DEEP"
+    digests = {row["path"]: row["hash"] for row in manifest["files"]}
+    assert digests["references/deep.md"] == "sha256:" + hashlib.sha256(b"DEEP").hexdigest()
+    assert asset.text == "# Handoff template\n"
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay(home: Path) -> None:
+    broken = {"skill/good": skill("good"), "skill/nameless": "no front matter", "skill/alias": skill("another")}
+    write_home(home, broken)
+    async with caller(_server(), home) as client:
+        listed = {str(found.uri) for found in await client.list_resources() if str(found.uri).startswith("skill://")}
+    assert listed == {"skill://good/SKILL.md", "skill://good/_manifest"}
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_more_than_fifty_resources_come_in_pages_of_fifty(tmp_path: Path) -> None:
+    home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(120)})
+    async with caller(_server(), home) as client:
+        first = await client.list_resources_mcp()
+        assert len(first.resources) == 50 and first.next_cursor
+        assert len(await client.list_resources()) == 120
+        last = await reply(client, "resource_list", prefix="doctrine://docs/rule/", page=3)
+    assert (last["total"], last["pages"], last["page"], len(last["resources"])) == (120, 3, 3, 20)
+    assert last["resources"][-1] == {"uri": "doctrine://docs/rule/r119", "description": "about rule/r119"}
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_bundle_layer_overrides_what_the_package_serves(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import render
+
+    for who, layer in (("Package", doctrine_world["package"]), ("Bundle", doctrine_world["bundle"])):
+        _write(layer / "doctrine.yaml", LAYER.format(who=who, section=SECTION))
+        _write(layer / "templates" / "change.md", f"{who} template\n")
+    disclose(doctrine_world["profiles"])
+    home = render.render_claude("engineer")
+    assert home is not None
+
+    async with caller(_server(), home) as client:
+        listed = {str(found.uri): found.meta or {} for found in await client.list_resources()}
+        asset = await _read(client, "doctrine://assets/ANTON-CORE-CI-MANIFESTO%232.1/templates/change.md")
+        rule = await _read(client, "doctrine://docs/rule/pkg-rule")
+        greeting = client.instructions
+
+    assert listed["doctrine://docs/ANTON-CORE-CI-MANIFESTO%232.1"]["agentihooks/digest"] == "Bundle digest."
+    assert "skill://pkg-skill/scripts/run.sh" in listed
+    assert "skill://swarm-engineer/SKILL.md" in listed
+    assert asset.text == "Bundle template\n"
+    assert "PACKAGE RULE MARKER" in rule.text
+    assert greeting == "Bundle speaks."
+
+
+@pytest.mark.feature("mcp-disclosure-prompts")
+async def test_a_prompt_carries_its_document_and_the_template_links(home: Path) -> None:
+    async with caller(_server(), home) as client:
+        prompts = [found.name for found in await client.list_prompts()]
+        got = await client.get_prompt("handoff", {"request": "the MCP work"})
+        by_tool = await reply(client, "prompt_get", name="handoff", arguments={"request": "the MCP work"})
+        listed = await reply(client, "prompt_get")
+        unknown = await reply(client, "prompt_get", name="release")
+
+    text = got.messages[0].content.text
+    assert prompts == ["handoff"]
+    assert "Asked for: the MCP work" in text and "Six headings." in text
+    assert "- doctrine://assets/skill/handoff/templates/handoff.md" in text
+    assert by_tool == {"success": True, "text": text}
+    assert [row["name"] for row in listed["prompts"]] == ["handoff"]
+    assert unknown["success"] is False and "release" in unknown["error"]
+
+
+@pytest.mark.feature("mcp-disclosure-prompts")
+async def test_the_four_prompts_name_the_related_documents_the_home_holds(tmp_path: Path) -> None:
+    docs = {
+        "rule/delivery-tiers": "Tiers.",
+        "CI-MANIFESTO#3": "Branches.",
+        "DEVELOPMENT-MANIFESTO#6": "Gates.",
+        "skill/handoff": skill("handoff"),
+        "skill/swarm-ledger": skill("swarm-ledger"),
+    }
+    async with caller(_server(), write_home(tmp_path / "all", docs)) as client:
+        names = [found.name for found in await client.list_prompts()]
+        release = (await client.get_prompt("release")).messages[0].content.text
+    assert names == ["release", "audit", "handoff", "swarm"]
+    assert "- CI-MANIFESTO#3: about CI-MANIFESTO#3 (doctrine://docs/CI-MANIFESTO%233)" in release
+    assert "Asked for" not in release
+    assert "CI-MANIFESTO#12" not in release and "Templates to fill in" not in release
+
+
+@pytest.mark.feature("mcp-disclosure-tools")
+async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home: Path) -> None:
+    heard: list[tuple[float, float | None]] = []
+
+    async def hear(progress: float, total: float | None, _message: str | None) -> None:
+        heard.append((progress, total))
+
+    async with caller(_server(), home) as client:
+        tools = {tool.name: tool.meta or {} for tool in await client.list_tools()}
+        answer: Any = await client.call_tool("doctrine_lookup", {"words": "second", "limit": 1}, progress_handler=hear)
+        nothing = await reply(client, "doctrine_lookup", words="zebra")
+
+    assert json.loads(answer.content[0].text)["matches"] == [{"id": "MANIFESTO#2", "description": "about MANIFESTO#2"}]
+    assert heard == [(0, 1), (1, 1)]
+    assert nothing["success"] is True and nothing["matches"] == []
+    assert tools["doctrine_lookup"]["anthropic/alwaysLoad"] is True
+    assert tools["doctrine_read"]["anthropic/alwaysLoad"] is True
+    assert tools["doctrine_read"]["anthropic/maxResultSizeChars"] == 8_000
+    assert set(tools) == {
+        "doctrine_index",
+        "doctrine_read",
+        "doctrine_lookup",
+        "resource_list",
+        "resource_read",
+        "prompt_get",
+    }
+
+
+@pytest.mark.feature("mcp-disclosure-tools")
+async def test_the_read_tool_returns_pieces_and_says_what_it_cannot_return(home: Path) -> None:
+    write_home(home, {"rule/long": "x" * 50_000, "skill/pic": skill("pic")})
+    (home / "doctrine" / "skills" / "pic" / "a.png").write_bytes(b"\x89PNG\x00")
+    async with caller(_server(), home) as client:
+        first = await reply(client, "resource_read", uri="doctrine://docs/rule/long")
+        rest = await reply(client, "resource_read", uri="doctrine://docs/rule/long", offset=first["next_offset"])
+        picture = await reply(client, "resource_read", uri="skill://pic/a.png")
+        unknown = await reply(client, "resource_read", uri="doctrine://docs/rule/lon")
+    assert (len(first["text"]), first["next_offset"], len(rest["text"])) == (40_000, 40_000, 10_000)
+    assert "next_offset" not in rest
+    assert "is binary, 5 bytes" in picture["error"]
+    assert "nearest: rule/long" in unknown["error"]
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
+async def test_two_callers_at_once_see_their_own_content_on_every_operation(home: Path, other: Path) -> None:
+    server = _server()
+
+    async def everything(root: Path) -> dict[str, Any]:
+        async with caller(server, root) as client:
+            return {
+                "resources": {str(found.uri) for found in await client.list_resources()},
+                "read": (await _read(client, "doctrine://docs/rule/one")).text,
+                "call": (await reply(client, "doctrine_read", id="rule/one"))["text"],
+                "tool": (await reply(client, "resource_read", uri="doctrine://docs/rule/one"))["text"],
+                "prompts": [found.name for found in await client.list_prompts()],
+                "greeting": client.instructions,
+            }
+
+    first, second = await asyncio.gather(everything(home), everything(other))
+    assert first["read"] == first["call"] == first["tool"] == "0123456789" * 3
+    assert second["read"] == second["call"] == second["tool"] == "the master's own"
+    assert (first["prompts"], second["prompts"]) == (["handoff"], ["release"])
+    assert (first["greeting"], second["greeting"]) == ("Greeting one.", "Greeting two.")
+    assert "skill://handoff/SKILL.md" in first["resources"] - second["resources"]
+    assert "skill://boss/SKILL.md" in second["resources"] - first["resources"]
+    async with caller(server, other) as client:
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource("skill://handoff/SKILL.md")
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.get_prompt("handoff")
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
+async def test_a_caller_that_names_no_home_sees_no_content(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    async with caller(_server(), None) as client:
+        assert await client.list_resources() == []
+        assert await client.list_prompts() == []
+        assert (await reply(client, "doctrine_lookup", words="one"))["success"] is False
+        refused = await reply(client, "resource_read", uri="doctrine://docs/rule/one")
+    assert "names no profile home" in refused["error"]
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "doctrine://docs/..%2F..%2Findex.json",
+        "doctrine://docs/%2Fetc%2Fpasswd",
+        "doctrine://assets/..%2Findex.json",
+        "doctrine://assets/skill/handoff/..%2F..%2Findex.json",
+        "skill://handoff/..%2F..%2Findex.json",
+    ],
+)
+async def test_an_address_that_leaves_the_home_is_refused(home: Path, uri: str) -> None:
+    async with caller(_server(), home) as client:
+        assert (await reply(client, "resource_read", uri=uri))["success"] is False
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource(uri)
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
+async def test_a_tampered_record_serves_no_file_outside_the_assets(home: Path) -> None:
+    index = home / "doctrine" / "index.json"
+    record = json.loads(index.read_text())
+    record["sidecar"]["sections"]["skill/handoff"]["assets"]["templates/handoff.md"] = "doctrine/index.json"
+    index.write_text(json.dumps(record))
+    async with caller(_server(), home) as client:
+        assert await client.list_resources() == []
+        refused = await reply(client, "doctrine_index")
+    assert refused == {"success": False, "error": "invalid doctrine asset for skill/handoff"}
+
+
+@pytest.mark.feature("mcp-disclosure-reload")
+async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp._watch import refresh
+
+    server = _server()
+    told: list[str] = []
+    for kind in ("tools", "prompts", "resources"):
+
+        async def tell(kind: str = kind) -> None:
+            told.append(kind)
+
+        monkeypatch.setattr(server, f"notify_{kind}_changed", tell)
+    async with caller(server, home) as client:
+        before = await reply(client, "doctrine_read", id="rule/one")
+        assert await refresh(server) is False
+        write_home(home, {"rule/one": "new text", "rule/two": "added"}, instructions="Greeting three.")
+        listed = [str(found.uri) for found in await client.list_resources()]
+        assert await refresh(server) is True
+        assert await refresh(server) is False
+        after = await reply(client, "doctrine_read", id="rule/one")
+    assert "notice" not in before
+    assert listed == ["doctrine://docs/rule/one", "doctrine://docs/rule/two"]
+    assert after["text"] == "new text"
+    assert "changed on disk at" in after["notice"]
+    assert sorted(told) == ["prompts", "resources", "tools"]
+
+
+@pytest.mark.feature("mcp-disclosure-reload")
+async def test_a_skill_file_changed_since_its_listing_is_refused_once_and_then_served_new(home: Path) -> None:
+    file = home / "doctrine" / "skills" / "handoff" / "references" / "deep.md"
+    async with caller(_server(), home) as client:
+        await client.list_resources()
+        file.write_text("DEEPER")
+        stale = await reply(client, "resource_read", uri="skill://handoff/references/deep.md")
+        fresh = await reply(client, "resource_read", uri="skill://handoff/references/deep.md")
+    assert "changed on disk while it was read" in stale["error"]
+    assert fresh["text"] == "DEEPER"
+
+
+def _watchers() -> int:
+    return sum(" _watch " in repr(task.get_coro()) for task in asyncio.all_tasks())
+
+
+@pytest.mark.feature("mcp-disclosure-reload")
+async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only_built(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp import _watch
+
+    monkeypatch.setattr(_watch, "SECONDS", 0.01)
+    server = _server()
+    heard = asyncio.Event()
+
+    async def tell() -> None:
+        heard.set()
+
+    monkeypatch.setattr(server, "notify_resources_changed", tell)
+    assert _watchers() == 0
+    async with caller(server, home) as first, caller(server, home):
+        assert _watchers() == 1
+        await first.list_resources()
+        (home / "doctrine" / "docs" / "000.md").write_text("changed under the watcher")
+        await asyncio.wait_for(heard.wait(), timeout=10)
+        assert (await reply(first, "doctrine_read", id="rule/one"))["text"] == "changed under the watcher"
+    assert _watchers() == 0
+
+
+@pytest.mark.feature("mcp-disclosure-reload")
+def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_path: Path) -> None:
+    from hooks.mcp._library import Library
+
+    roots = [write_home(tmp_path / name, {"rule/one": name}) for name in ("a", "b", "c")]
+    library = Library(kept=2)
+    first = library.home(roots[0])
+    assert library.home(roots[0]) is first
+    kept = library.home(roots[1])
+    library.home(roots[2])
+    assert library.home(roots[1]) is kept
+    assert library.home(roots[0]) is not first
+    os.replace(roots[0] / "doctrine" / "index.json", tmp_path / "gone.json")
+    assert library.refresh() is True
+    assert library.refresh() is False
+    assert library.home(roots[1]) is kept
+
+
+@pytest.mark.feature("mcp-server-instructions")
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+async def test_the_greeting_is_the_callers_own_else_the_packages_on_either_protocol(home: Path, mode: str) -> None:
+    from hooks.mcp import build_server
+    from scripts.profiles import doctrine_check
+
+    async with caller(_server(), home, mode=mode) as client:
+        assert client.instructions == "Greeting one."
+    async with caller(_server(), None, mode=mode) as client:
+        greeting = client.instructions or ""
+    assert "doctrine_read" in greeting.split("\n\n")[0]
+    assert len(greeting.split("\n\n")[0]) <= doctrine_check.BUDGETS["opening"] == 512
+    assert len(greeting) <= 2_000
+    write_home(home, {"rule/one": "x"}, instructions="y" * 3_000)
+    async with caller(_server(), home, mode=mode) as client:
+        assert client.instructions == "y" * 2_000
+    async with caller(build_server(["channels"]), None, mode=mode) as client:
+        assert not client.instructions

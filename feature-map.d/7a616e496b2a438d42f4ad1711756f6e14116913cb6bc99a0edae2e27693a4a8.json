@@ -1,0 +1,13 @@
+{
+  "id": "mcp-disclosure-caller-isolation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "Two callers of one server at the same time list, read, call and prompt only the content of their own homes; a caller without a home gets none, and no address or tampered record reaches a file outside the home.",
+  "seam": "an MCP client over HTTP to hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_two_callers_at_once_see_their_own_content_on_every_operation",
+    "tests/test_mcp_disclosure.py::test_a_caller_that_names_no_home_sees_no_content",
+    "tests/test_mcp_disclosure.py::test_an_address_that_leaves_the_home_is_refused",
+    "tests/test_mcp_disclosure.py::test_a_tampered_record_serves_no_file_outside_the_assets"
+  ]
+}

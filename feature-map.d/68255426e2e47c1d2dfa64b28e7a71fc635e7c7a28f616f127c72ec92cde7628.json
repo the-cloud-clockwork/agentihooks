@@ -1,0 +1,13 @@
+{
+  "id": "mcp-doctrine-brief",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "doctrine_brief is absent unless a sampler is configured, answers from the three closest documents in at most 400 characters, never returns the gateway credential and borrows the caller's model only where the client lends it.",
+  "seam": "an MCP client to doctrine_brief and hooks.mcp._sampler",
+  "tests": [
+    "tests/test_mcp_sampler.py::test_the_brief_is_hidden_and_refused_unless_a_sampler_is_configured",
+    "tests/test_mcp_sampler.py::test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_characters",
+    "tests/test_mcp_sampler.py::test_no_answer_of_the_server_holds_what_opens_the_gateway",
+    "tests/test_mcp_sampler.py::test_the_callers_model_is_borrowed_only_where_the_client_lends_it"
+  ]
+}

@@ -56,6 +56,7 @@ class TestMCPRegistry:
             "agents",
             "plans",
             "doctrine",
+            "disclosure",
             "workflows",
         }
 

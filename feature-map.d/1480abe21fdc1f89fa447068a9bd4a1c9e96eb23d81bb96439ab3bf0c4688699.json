@@ -2,7 +2,7 @@
   "id": "mcp-http-tool-parity",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
-  "behaviour": "The shared agentihooks MCP server serves every tool category with the names, parameters, defaults and required arguments of the inventory frozen from the stdio server, the culture and seat resource templates and the swarm_culture prompt.",
+  "behaviour": "The shared agentihooks MCP server serves every tool category with the names, parameters, defaults and required arguments of the inventory frozen from the stdio server, the culture, seat and document resource templates and the swarm_culture prompt.",
   "seam": "hooks.mcp.build_server",
   "tests": [
     "tests/test_mcp_http.py::test_the_server_keeps_every_tool_template_and_prompt_of_the_frozen_inventory"

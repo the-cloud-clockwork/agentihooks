@@ -7,6 +7,10 @@
   ]
  },
  "resource_templates": {
+  "doctrine://docs/{id*}{?offset,limit,etag}": {
+   "mime_type": "text/markdown",
+   "name": "doctrine_document"
+  },
   "swarm://{slug}/culture": {
    "mime_type": "text/markdown",
    "name": "swarm_culture"
@@ -222,6 +226,80 @@
    }
   },
   "culture": {},
+  "disclosure": {
+   "doctrine_lookup": {
+    "properties": {
+     "home": {
+      "default": "",
+      "type": "string"
+     },
+     "limit": {
+      "default": 5,
+      "type": "integer"
+     },
+     "words": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "words"
+    ],
+    "summary": "Find the documents of a profile home closest to some words; read one with doctrine_read."
+   },
+   "prompt_get": {
+    "properties": {
+     "arguments": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "name": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Return one prompt of this server filled in, for a client with no prompt menu; with no name, list the prompts."
+   },
+   "resource_list": {
+    "properties": {
+     "page": {
+      "default": 1,
+      "type": "integer"
+     },
+     "prefix": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "List the resources this server serves you, for a client that cannot browse them: documents, templates, skills."
+   },
+   "resource_read": {
+    "properties": {
+     "offset": {
+      "default": 0,
+      "type": "integer"
+     },
+     "uri": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "uri"
+    ],
+    "summary": "Read one resource by address, for a client that cannot read resources itself."
+   }
+  },
   "doctrine": {
    "doctrine_index": {
     "properties": {
