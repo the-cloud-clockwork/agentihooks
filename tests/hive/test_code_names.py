@@ -195,6 +195,67 @@ def test_a_joined_host_only_brings_its_own_herdr_entries_to_the_stored_codes(
     assert [registry.hives(redis), auth.members(redis)] == stored
 
 
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number(redis: Any, fleet: dict[str, str]) -> None:
+    herdr = Herdr("swarm-hive-003-0", "swarm-hive-003-1", "swarm-hive-004", "swarm-hive-0030")
+    herdr.down = True
+    with pytest.raises(auth.HiveError, match="herdr is away"):
+        code_names.assign(redis, herdr)
+    herdr.down = False
+
+    code_names.assign(redis, herdr)
+
+    code, labels = shown(redis, fleet["pod"])["name"], herdr.labels()
+    assert (labels["id-swarm-hive-003-0"], labels["id-swarm-hive-003-1"]) == (f"{code}-0", f"{code}-1")
+    assert labels["id-swarm-hive-004"] == shown(redis, fleet["vm"])["name"]
+    assert names.valid(labels["id-swarm-hive-0030"]) and labels["id-swarm-hive-0030"] != code
+    assert code_names.assign(redis, herdr) == [code_names.DONE]
+    assert herdr.labels() == labels
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_hive_that_carries_a_pod_like_name_gets_its_own_code(redis: Any, fleet: dict[str, str]) -> None:
+    own = auth.mint(redis, "swarm-hive-003-1", PUBLIC)["id"]
+    herdr = Herdr("swarm-hive-003", "swarm-hive-003-1")
+
+    code_names.assign(redis, herdr)
+
+    assert herdr.labels() == {
+        "id-swarm-hive-003": shown(redis, fleet["pod"])["name"],
+        "id-swarm-hive-003-1": member(redis, own)["name"],
+    }
+    assert names.valid(member(redis, own)["name"])
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_the_pod_terminals_of_a_hive_no_store_knows_share_one_code(redis: Any) -> None:
+    herdr = Herdr("swarm-hive-009-0", "swarm-hive-009-1")
+
+    code_names.assign(redis, herdr)
+
+    first, second = herdr.labels().values()
+    assert names.valid(first.removesuffix("-0"))
+    assert second == f"{first.removesuffix('-0')}-1"
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod(
+    redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_names.assign(redis, Herdr())
+    registry.beat(redis, "late", {"name": "swarm-hive-003-1"})
+    monkeypatch.setattr(code_names.scope, "member", lambda: fleet["vm"])
+    monkeypatch.setattr(auth, "members", lambda client: pytest.fail("a joined hive reads no member records"))
+    herdr = Herdr("swarm-hive-003-0", "swarm-hive-003-1")
+
+    code_names.assign(redis, herdr)
+
+    assert herdr.labels() == {
+        "id-swarm-hive-003-0": f"{shown(redis, fleet['pod'])['name']}-0",
+        "id-swarm-hive-003-1": "swarm-hive-003-1",
+    }
+
+
 @pytest.mark.feature("hive-code-names")
 def test_the_command_prints_each_change(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
