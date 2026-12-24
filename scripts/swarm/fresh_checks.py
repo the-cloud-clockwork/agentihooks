@@ -170,6 +170,32 @@ def login_quota_account() -> bool:
     return found == [True, True, False]
 
 
+def quota_refreshed_notice() -> bool:
+    """Whether a session that worked through a spent week hears once that it was refreshed with its reset date
+    unchanged, and a repaint of an idle status line counts for nothing."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from hooks import config, hook_manager
+    from hooks.context import quota_usage
+
+    blocks = cast(Any, hook_manager)._quota_refresh_blocks
+
+    def told(used: float, api_ms: float) -> str:
+        limits: dict[str, Any] = {"seven_day": {"used_percentage": used, "resets_at": 4_000_000_000}}
+        quota_usage.record_rate_limits("probe", limits, {}, api_ms)
+        return " ".join(text for _, text in blocks("probe"))
+
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(quota_usage, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(config, "QUOTA_POLICY_ENABLED", True),
+        patch.dict("os.environ", {"AGENTIHOOKS_TARGET": "claude"}),
+    ):
+        heard = [told(97, 1), told(6, 2), told(6, 2), told(97, 2), told(7, 3)]
+    return "QUOTA REFRESHED" in heard[1] and heard[:1] + heard[2:] == [""] * 4
+
+
 def hook_caches_without_redis() -> bool:
     """Whether a read stays refused until a compaction and a signal ends its life, all in files with no Redis asked."""
     import os

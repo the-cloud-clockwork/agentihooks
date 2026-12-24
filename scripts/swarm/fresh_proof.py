@@ -392,6 +392,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
+    "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,

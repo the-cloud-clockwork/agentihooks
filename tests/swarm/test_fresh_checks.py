@@ -146,6 +146,22 @@ def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_
         assert not check()
 
 
+@pytest.mark.feature("quota-refreshed-notice")
+def test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts() -> None:
+    from hooks.context import quota_refresh, quota_usage
+
+    def repainted(session: str, limits: dict[str, Any], environ: Mapping[str, str], api_ms: float) -> None:
+        stored(session, limits, environ)
+
+    check = fresh_proof.CHECKS["quota-refreshed-notice"]
+    stored = quota_usage.record_rate_limits
+    assert check()
+    with patch.object(quota_refresh, "notice", return_value=None):
+        assert not check()
+    with patch.object(quota_usage, "record_rate_limits", side_effect=repainted):
+        assert not check()
+
+
 @pytest.mark.feature("hook-state-without-redis")
 def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_are_gone() -> None:
     from hooks import _redis, state_file

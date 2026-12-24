@@ -21,6 +21,7 @@
     "tests/context/test_quota_refresh.py::test_the_policy_switch_silences_it_and_an_unwritable_folder_is_logged",
     "tests/context/test_quota_refresh.py::test_a_codex_session_hears_it_and_its_early_warning_is_armed_again",
     "tests/context/test_quota_refresh.py::test_a_later_probe_with_room_lifts_the_fable_block",
-    "tests/context/test_quota_refresh.py::test_the_fable_block_lets_one_prompt_measure_again_after_a_quarter_hour"
+    "tests/context/test_quota_refresh.py::test_the_fable_block_lets_one_prompt_measure_again_after_a_quarter_hour",
+    "tests/swarm/test_fresh_checks.py::test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts"
   ]
 }
