@@ -20,7 +20,6 @@ from tests.ci_lab.test_scheduler import HEAD_A, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
-FEATURE = "lab-check-lists-failed-units"
 LINK = re.compile(r"\]\((http[^)]+)\)")
 
 
@@ -56,7 +55,7 @@ def answered(url: str) -> str:
         return reply.read().decode()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 def test_a_red_check_counts_its_units_and_links_each_failed_or_lost_one_to_a_stored_report(
     lab: Callable[..., Run],
 ) -> None:
@@ -86,7 +85,7 @@ def test_a_red_check_counts_its_units_and_links_each_failed_or_lost_one_to_a_sto
             assert (record["key"], record["outcome"], record["worker"]) == (lost.key, outcomes.CRASH, "worker")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 def test_a_unit_whose_job_vanished_or_uploaded_nothing_links_a_record_of_it(lab: Callable[..., Run]) -> None:
     silent, vanished = unit(1), unit(2)
     run = opened(lab, silent, vanished)
@@ -102,7 +101,7 @@ def test_a_unit_whose_job_vanished_or_uploaded_nothing_links_a_record_of_it(lab:
     assert (second["outcome"], second["reason"]) == (outcomes.DROPPED, unit_reports.GONE)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 def test_a_green_check_counts_its_units_and_lists_none(lab: Callable[..., Run]) -> None:
     item = unit(1)
     run = opened(lab, item)
@@ -113,7 +112,7 @@ def test_a_green_check_counts_its_units_and_lists_none(lab: Callable[..., Run]) 
     assert item.key not in shown
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 @pytest.mark.parametrize("budget", [checks.CHECK_RUN_BUDGET, checks.DISPATCH_BUDGET])
 def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_unit(
     lab: Callable[..., Run], budget: checks.Budget
@@ -133,7 +132,7 @@ def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_un
     assert "Units: 1000 failed, 0 lost, 0 passed\n" in page
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 def test_only_unit_reports_logs_and_records_are_served_and_their_secrets_are_redacted(lab: Callable[..., Run]) -> None:
     item = unit(1)
     run = opened(lab, item)
@@ -153,7 +152,7 @@ def test_only_unit_reports_logs_and_records_are_served_and_their_secrets_are_red
             assert error.value.code == 404
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-check-lists-failed-units")
 @pytest.mark.parametrize(
     ("lab_url", "base"),
     [("http://lab:8800", "http://lab:9108"), ("https://lab.example/", "https://lab.example:9108"), ("", "")],
