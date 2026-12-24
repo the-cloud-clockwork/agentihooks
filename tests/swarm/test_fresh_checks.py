@@ -1,6 +1,7 @@
 import json
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,8 @@ from scripts.swarm import (
     quota_refresh,
     seat_fence,
 )
+from scripts.swarm import store as stores
+from scripts.swarm.store import PREFIX, RedisStore
 
 pytestmark = pytest.mark.feature("swarm-fix-fresh-session-proof")
 
@@ -825,3 +828,37 @@ def test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content()
     for wrong in (shown, unchecked):
         with patch.object(openbao_kv, "header_token", wrong):
             assert not check()
+
+
+def starvation_store(calls: list[int], ago_s: int = 0) -> RedisStore:
+    """A store whose one swarm made a step starvation round of each count, one a minute, the last ``ago_s`` ago."""
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store.redis.sadd(f"{PREFIX}:index", "probe")
+    now = int(time.time() * 1000) - ago_s * 1000
+    for left, count in zip(reversed(range(len(calls))), calls):
+        end = now - left * 60_000
+        ran = {"step": "step starvation", "pass_id": str(left), "outcome": "success", "store_calls": count}
+        for stream, row, at in (("steps", ran, end - 5000), ("passes", {"pass_id": str(left), "end_ms": end}, end)):
+            store.redis.xadd(store.key("probe", f"tick:{stream}"), {"record": json.dumps(row)}, id=f"{at}-0")
+    return store
+
+
+@pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize(
+    ("calls", "ago_s", "expected"),
+    [
+        ([900, 201, 23, 200, 23], 0, True),
+        ([23, 23, 201, 23, 23], 0, False),
+        ([23, 23, 23, 23, 201], 0, False),
+        ([23, 23, 23, 23], 0, False),
+        ([23, 23, 23, 23, 23], 3700, False),
+        ([], 0, False),
+    ],
+)
+def test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds(
+    calls: list[int], ago_s: int, expected: bool
+) -> None:
+    with patch.object(stores, "connect", return_value=starvation_store(calls, ago_s)):
+        assert fresh_proof.CHECKS["step-starvation-rounds"]() is expected

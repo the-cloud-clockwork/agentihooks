@@ -11808,7 +11808,8 @@
         "tests/tick/steps/test_step_starvation.py::test_a_configured_cadence_floors_every_windows_lane_not_only_the_slow_one",
         "tests/tick/steps/test_step_starvation.py::test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests",
         "tests/tick/steps/test_step_starvation.py::test_a_step_that_completes_and_starves_again_is_alarmed_again",
-        "tests/tick/steps/test_step_starvation.py::test_a_failed_send_is_tried_again_and_the_steps_sent_before_it_stay_alarmed"
+        "tests/tick/steps/test_step_starvation.py::test_a_failed_send_is_tried_again_and_the_steps_sent_before_it_stay_alarmed",
+        "tests/swarm/test_fresh_checks.py::test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds"
       ]
     },
     {

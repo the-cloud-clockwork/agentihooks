@@ -1,5 +1,6 @@
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
@@ -1547,3 +1548,30 @@ def openbao_header_refusal() -> bool:
     texts = [gws_credentials.install(environ, Path("/nonexistent")), said.getvalue()]
     named = all(openbao_kv.TOKEN_ENV in text and "madeup" not in text for text in texts)
     return named and openbao_kv.header_token("fixture") == "fixture"
+
+
+def _starvation_rounds(store: Any, slug: str) -> list[int]:
+    """The store calls of each finished step starvation round in the swarm's newest passes of the last hour, newest
+    first. Reads only the rows journaled in the 30 seconds before each pass ended, where that closing step lies."""
+    now = int(time.time() * 1000)
+    newest = store.redis.xrevrange(store.key(slug, "tick:passes"), min=str(now - 3_600_000), count=8)
+    ended = {row["pass_id"]: row["end_ms"] for _, fields in newest for row in [json.loads(fields["record"])]}
+    pipe = store.redis.pipeline(transaction=False)
+    for end in ended.values():
+        pipe.xrevrange(store.key(slug, "tick:steps"), max=str(end + 1000), min=str(end - 30_000), count=32)
+    found: dict[str, int] = {}
+    for rows in pipe.execute() if ended else []:
+        for row in (json.loads(fields["record"]) for _, fields in rows):
+            if row["step"] == "step starvation" and row.get("outcome") == "success" and row.get("pass_id") in ended:
+                found[row["pass_id"]] = row.get("store_calls", 0)
+    return [found[name] for name in ended if name in found]
+
+
+def step_starvation_rounds() -> bool:
+    """Whether every swarm's last step starvation rounds after the first two read, at least three of them, made at most
+    200 store calls each. A swarm with no such round in the last hour is not judged; one swarm must be."""
+    from scripts.swarm import store as stores
+
+    store: Any = cast(Any, stores).connect()
+    judged = [rounds[:-2] for slug in store.slugs() if (rounds := _starvation_rounds(store, slug))]
+    return bool(judged) and all(len(rounds) >= 3 and max(rounds) <= 200 for rounds in judged)
