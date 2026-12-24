@@ -98,12 +98,12 @@ pod before the new one subscribes and leave the swarm with no slots responder.
 
 1. At start it deletes the file, so a file left by an earlier run never reads as serving.
 2. It issues its service credential when the ledger is remote, opens the bus and creates the hive buckets.
-3. On the `nats` backend it reads the ledger of every `events` swarm once, so it holds its own copies before it
-   answers a claim. A ledger it cannot read leaves one `hub: ledger copy swarm=<slug> not read:` line, and the hub
+3. On the `nats` backend it reads the ledger, the seat notes and the ended agents of every `events` swarm once, so
+   it holds its own copies before it answers a claim. A ledger it cannot read leaves one `hub: ledger copy swarm=<slug> not read:` line, and the hub
    goes on.
 4. It subscribes its `slots.*.*` responder (queue group `hub-slots`) and its `exits.*.*` responder (queue group
    `hub-exits`).
-5. It creates the file, then starts its reactors and reads those ledgers again every 30 seconds.
+5. It creates the file, then starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,

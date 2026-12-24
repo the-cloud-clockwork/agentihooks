@@ -123,8 +123,9 @@ class Admission:
         return self._store
 
     def copy(self) -> None:
-        """Reads every events swarm's ledger as an admission does, so no admission on this pod is the first to load
-        one. A read that fails leaves one line and never raises: an admission then loads that ledger itself."""
+        """Reads every events swarm's ledger, seat notes and ended agents as an admission does, so no admission on this
+        pod is the first to load them. A read that fails leaves one line and never raises: an admission then loads
+        them itself."""
         try:
             for slug in self.source.slugs():
                 self._copied(slug)
@@ -134,6 +135,8 @@ class Admission:
     def _copied(self, slug: str) -> None:
         try:
             self.view.copy(slug)
+            self.store.memory.scoped(slug, "")
+            self.store.earlier_lives(slug, "")
         except (Exception, SystemExit) as exc:
             print(f"hub: ledger copy swarm={slug} not read: {type(exc).__name__}: {exc}", file=sys.stderr)
 

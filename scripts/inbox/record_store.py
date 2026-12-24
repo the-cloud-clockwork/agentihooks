@@ -4,10 +4,12 @@ import fnmatch
 import random
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from functools import partial
-from typing import Any, Protocol
+from threading import Lock
+from typing import Any, Protocol, cast
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoPermissionError, ResponseError, WatchError
@@ -16,7 +18,7 @@ from redis.exceptions import TimeoutError as RedisTimeout
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, Items, Parts, Table, View, head_of
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 
 TRIES = 64
@@ -24,6 +26,7 @@ PAUSE_S = 0.002
 LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
+COPIES_BYTES = 32 * 1024 * 1024
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
@@ -123,11 +126,46 @@ def keys_of(calls: Iterable[Call]) -> list[str]:
     ]
 
 
+class Copies:
+    """The split lists this process read whole, each good while its head keeps the revision it was read at. The one used
+    longest ago goes first once they hold more than COPIES_BYTES."""
+
+    def __init__(self) -> None:
+        self._held: OrderedDict[str, tuple[int, int, dict[str, str]]] = OrderedDict()
+        self._size = 0
+        self._lock = Lock()
+
+    def lend(self, body: Items, revision: int) -> bool:
+        """Give body its elements when they were read at revision; whether they were."""
+        parts = cast(Parts, body.parts)
+        with self._lock:
+            held_at, _, elements = self._held.get(parts.root, (-1, 0, {}))
+            if held_at != revision:
+                return False
+            self._held.move_to_end(parts.root)
+        parts.held, parts.whole = {**elements}, True
+        return True
+
+    def keep(self, body: Items, revision: int) -> None:
+        """Keep the elements of body when it read them all."""
+        parts = cast(Parts, body.parts)
+        elements = {name: parts.held.get(name) for name in map(str, range(body.first, body.after))}
+        if not all(isinstance(value, str) for value in elements.values()):
+            return
+        size = sum(len(value.encode()) for value in elements.values())
+        with self._lock:
+            self._size += size - self._held.pop(parts.root, (0, 0, {}))[1]
+            self._held[parts.root] = (revision, size, elements)
+            while self._size > COPIES_BYTES:
+                self._size -= self._held.popitem(last=False)[1][1]
+
+
 class RecordStore:
     """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
 
     def __init__(self, records: RecordReader, bucket: str = "") -> None:
         self.records, self.bucket = records, bucket
+        self._copies = Copies()
 
     def step(self) -> Step:
         return Step(self.records)
@@ -159,6 +197,19 @@ class RecordStore:
             for name, args, kwargs in calls
         ]
 
+    def _unlent(self, step: Step, view: View, calls: list[Call]) -> list[tuple[Items, int]]:
+        """The split lists calls read that no copy answers, each with the revision of its head."""
+        unlent: list[tuple[Items, int]] = []
+        for name, args, kwargs in calls:
+            if name != "lrange":
+                continue
+            body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
+            if isinstance(body, Items) and body.parts is not None:
+                revision = step.read[body.parts.head].revision
+                if not self._copies.lend(body, revision):
+                    unlent.append((body, revision))
+        return unlent
+
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
@@ -171,12 +222,16 @@ class RecordStore:
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
                 step.moments = watched.moments
             try:
-                answers = self._apply(self._view(step, calls), calls)
+                view = self._view(step, calls)
+                unlent = self._unlent(step, view, calls) if watched is None else []
+                answers = self._apply(view, calls)
             except Exception:
                 if not self._torn(step):
                     raise
             else:
                 if not step.split and not (together and step.moments > 1) or not self._torn(step):
+                    for body, revision in unlent:
+                        self._copies.keep(body, revision)
                     return answers
             self._still(watched)
             _pause(attempt)

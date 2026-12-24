@@ -349,11 +349,7 @@ class SeatMemory:
         calls it, so it scans no keyspace."""
         cap = _learned_cap()
         addresses = sorted(self.redis.smembers(self.learned_index(slug)))
-        with self.redis.pipeline(transaction=False) as pipe:
-            for address in addresses:
-                pipe.lrange(self.key(address, "learned"), 0, -1)
-            lists: list[list[str]] = pipe.execute()
-        due = [address for address, raws in zip(addresses, lists) if _due([_entry(raw) for raw in raws], at, cap)]
+        due = [address for address, notes in self._learned_lists(addresses) if _due(notes, at, cap)]
         return {address: self._write_learned(address, at, cap, ended=True) for address in due}
 
     def _write_learned(
@@ -410,6 +406,14 @@ class SeatMemory:
     def learned(self, address: str) -> list[dict[str, Any]]:
         return [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
 
+    def _learned_lists(self, addresses: list[str]) -> list[tuple[str, list[dict[str, Any]]]]:
+        """Each address with its notes, all read in one round trip."""
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in addresses:
+                pipe.lrange(self.key(address, "learned"), 0, -1)
+            lists: list[list[str]] = pipe.execute()
+        return [(address, [_entry(raw) for raw in raws]) for address, raws in zip(addresses, lists)]
+
     def reindex(self, slug: str, embedder: Embedder | None = None) -> dict[str, tuple[Outcome, ...]]:
         from scripts.instruction_register.swarm import reindex_notes
 
@@ -424,8 +428,8 @@ class SeatMemory:
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
         keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
         seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
-        for seat in sorted(seats):
-            for number, note in enumerate(self.learned(seat), 1):
+        for seat, notes in self._learned_lists(sorted(seats)):
+            for number, note in enumerate(notes, 1):
                 shared = all_seats or seat == address or note["maturity"] in (CANON, "insight")
                 if ("retired" in note) == retired and shared:
                     selected.append({**note, "seat": seat, "number": number})

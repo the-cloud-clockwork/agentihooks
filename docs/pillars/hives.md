@@ -2342,6 +2342,11 @@ own. Before that, a claim answered by the other pod loaded the copies itself: on
 and took 18.9 seconds, with `rows` at 4.4 and `turn` at 10.5. A `hub: ledger copy swarm=<slug> not read:` line names a
 ledger the pod could not read; its next claim loads that ledger whole.
 
+The same fill reads the notes of every seat and the swarm's ended agents, the lists behind `primed` and
+`continuation`. With the swarm's keys in NATS records each element of a long list is a record of its own, so on
+24 December one claim read 12,097 notes again, 6 to 10 seconds, and up to 2,000 ended agents, 2 to 4 seconds. A process
+now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
+
 #### Narrow read guards
 
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
