@@ -1,5 +1,4 @@
-"""The operator's gws sign in from OpenBao: written to the gws config folder and checked there, or opened in memory for
-the holder of a master session."""
+"""The operator's gws sign in from OpenBao, delivered as files and checked, or opened in memory for a master session."""
 
 import argparse
 import base64

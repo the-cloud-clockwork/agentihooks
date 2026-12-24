@@ -22,6 +22,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -197,6 +198,10 @@ class Holder:
             threading.Thread(target=self.answer, args=(conn, session), daemon=True).start()
 
 
+def _outlive(number: int, frame: FrameType | None) -> None:
+    """The session gets a signal to the group itself; the holder waits for its end to revoke the token."""
+
+
 def session(command: list[str]) -> int:
     """Run the session's command beside its holder and return its exit status as a shell reports it."""
     holder = Holder()
@@ -204,7 +209,7 @@ def session(command: list[str]) -> int:
     if holder.reason:
         print(f"agentihooks: this master has no Google sign in: {holder.reason}", file=sys.stderr, flush=True)
     for number in GROUP_SIGNALS:
-        signal.signal(number, lambda *_: None)
+        signal.signal(number, _outlive)
     name = f"agentihooks-master-google-{secrets.token_hex(8)}"
     renewal = process_interval.Interval(holder.renew, every=RENEW_S)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -229,7 +234,7 @@ def gws(args: list[str]) -> int:
             asked = json.dumps({"args": args, "cwd": os.getcwd()}).encode()
             conn.sendall(asked[socket.send_fds(conn, [asked[:CHUNK]], [0, 1, 2]) :])
             conn.shutdown(socket.SHUT_WR)
-            answer = json.loads(b"".join(iter(lambda: conn.recv(CHUNK), b"")))
+            answer: dict[str, Any] = json.loads(b"".join(iter(lambda: conn.recv(CHUNK), b"")))
         except (OSError, ValueError) as exc:
             answer = {"reason": f"the holder did not answer: {_reason(exc)}"}
     if "status" in answer:
