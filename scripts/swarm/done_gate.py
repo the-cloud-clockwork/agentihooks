@@ -1,5 +1,5 @@
 """Done on a code or ci task needs its commit on dev or its pull request merged; on any other kind, its recorded pull
-request merged unless the proof files the fix instead.
+request merged, or on an ops task its recorded commit on dev, unless the proof files the fix instead.
 
 `swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
 the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged; a done from the
@@ -11,10 +11,12 @@ from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any
 
+from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.naming import is_worktree, lane_of
 from scripts.swarm_ledger import ledger_kinds
 
 GATED = ("code", "ci")
+COMMITTED = (*GATED, "ops")
 DONE = MappingProxyType({"state": "done", "awaiting": ""})
 WORKERS = ("eng", "ci")
 MERGED = "MERGED"
@@ -113,8 +115,8 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     """Why a direct landing's commit link is no proof for this task, or '' when dev contains the commit and its message
     names the task or the task's issue. ``landed`` returns the message, '' off dev and None without an answer."""
     kind = ledger_kinds.kind(task)
-    if kind not in GATED or task.get("split"):
-        return "--commit closes only a code or ci task that is not split; give the proof its kind needs"
+    if kind not in COMMITTED or task.get("split"):
+        return "--commit closes only a code, ci or ops task that is not split; give the proof its kind needs"
     message = landed(commit)
     if message is None:
         return f"could not read commit {commit} from GitHub; run swarm done again when it answers"
@@ -130,16 +132,31 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     return ""
 
 
+def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
+    """The pull request and the commit a close is judged by. An ops task is also judged by the link it records: a pull
+    request beside the commit given, or the commit itself when no link is given and its proof files no fix."""
+    recorded = str(task.get("pr_url") or "")
+    ops = ledger_kinds.kind(task) == "ops"
+    direct = bool(COMMIT_LINK.fullmatch(recorded))
+    if commit:
+        return (recorded if ops and not direct else ""), commit
+    if ops and direct and not pull and gated(proven):
+        return "", recorded
+    return pull or recorded, ""
+
+
 def refuse(
     task: dict[str, Any],
     proven: dict[str, Any],
-    url: str | None,
+    url: str,
     commit: str,
     pull_reader: Callable[[str], Any],
     landed: Callable[[str], str | None],
 ) -> str:
-    """Why `swarm done` must refuse: `off_dev` for a direct landing's commit, else `refusal` for its pull request."""
-    return off_dev(task, commit, landed) if commit else refusal(proven, url, pull_reader)
+    """Why `swarm done` must refuse: `off_dev` for a direct landing's commit, then `refusal` for its pull request."""
+    if commit and (refused := off_dev(task, commit, landed)):
+        return refused
+    return refusal(proven, url, pull_reader) if url or not commit else ""
 
 
 def gated(task):

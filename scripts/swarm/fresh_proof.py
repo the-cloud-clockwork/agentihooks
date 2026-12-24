@@ -407,6 +407,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slave-placement-refusal": _slave_placement_refusal,
     "load-shard-median-ratio": _load_shard_median_ratio,
     "reap-batched-reads": fresh_checks.reap_batched_reads,
+    "ops-commit-close": fresh_checks.ops_commit_close,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "storage-own-errors": fresh_checks.storage_own_errors,

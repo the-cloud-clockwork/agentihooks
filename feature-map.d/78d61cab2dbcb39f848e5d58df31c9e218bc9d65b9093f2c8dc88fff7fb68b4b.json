@@ -11,6 +11,7 @@
     "tests/swarm/test_done_ops_commit.py::test_a_commit_never_closes_an_operations_task_past_its_open_pull_request",
     "tests/swarm/test_done_ops_commit.py::test_a_code_task_closes_on_its_commit_whatever_pull_request_it_records",
     "tests/swarm/test_done_ops_commit.py::test_an_operations_task_that_files_its_fix_reads_no_recorded_commit",
-    "tests/swarm/test_done_ops_commit.py::test_an_operations_task_closes_on_the_command_and_output_it_already_carries"
+    "tests/swarm/test_done_ops_commit.py::test_an_operations_task_closes_on_the_command_and_output_it_already_carries",
+    "tests/swarm/test_fresh_checks.py::test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before"
   ]
 }

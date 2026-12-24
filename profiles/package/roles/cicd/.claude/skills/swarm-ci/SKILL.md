@@ -106,7 +106,7 @@ direct merge there. Once it merges, remove the worktree, then
 | Kind | Close |
 |---|---|
 | ci, code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
-| ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"` |
+| ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`, with `--commit <commit-url>` when the work landed by a commit on dev |
 | tune | `agentihooks swarm <slug> done --command "<measuring command>" --output "<before and after>"` |
 
 The ledger refuses `done` without the proof its kind needs. Stop after `done`.

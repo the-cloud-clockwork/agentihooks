@@ -542,3 +542,22 @@ def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_
     for broken in (phase_alone, raw_link):
         with patch.object(plan_read, "_document", broken):
             assert not check()
+
+
+@pytest.mark.feature("ops-landing-closes-its-task")
+def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
+    from scripts.swarm import done_gate
+
+    def recorded_as_pull(
+        task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None
+    ) -> tuple[str, str]:
+        return ("", commit) if commit else (pull or task["pr_url"], "")
+
+    check = fresh_proof.CHECKS["ops-commit-close"]
+    assert check()
+    with patch.object(done_gate, "landing", recorded_as_pull):
+        assert not check()
+    with patch.object(done_gate, "COMMITTED", done_gate.GATED):
+        assert not check()
+    with patch.object(done_gate, "off_dev", return_value=""):
+        assert not check()

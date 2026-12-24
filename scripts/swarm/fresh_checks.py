@@ -896,3 +896,21 @@ def plan_own_document() -> bool:
     doc: dict[str, Any] = {"plans": plans, "tasks": tasks}
     shared = [plan_read.sharers(doc, task) for task in tasks]
     return shared == [["second"], ["first"], []]
+
+
+def ops_commit_close() -> bool:
+    """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
+    recorded pull request still waits for that pull request."""
+    from scripts.swarm import done_gate
+
+    pull = "https://github.com/o/r/pull/9"
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    proof = {"command": "probe", "output": "ok"}
+
+    def refused(recorded: str, given: str, message: str) -> str:
+        task = {"id": "probe", "kind": "ops", "pr_url": recorded, "proof": proof}
+        url, landed = done_gate.landing(task, task, None, given)
+        return done_gate.refuse(task, task, url, landed, lambda _: SimpleNamespace(state="OPEN"), lambda _: message)
+
+    closes = not refused(commit, "", "task probe") and not refused("", commit, "task probe")
+    return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")
