@@ -231,6 +231,16 @@ def test_room_notice_only_resets_the_stamp_when_the_count_is_strictly_lower(tmp_
     assert told.read_text() == "3.0"
 
 
+def test_a_line_posted_after_the_seat_read_the_room_is_told_in_its_pane(tmp_path: Path) -> None:
+    paths.create(tmp_path, ["master"])
+    seat = registry.Seat(1, "master", "w1:p1", "claude", "n")
+    room.post(tmp_path, "time-limits", "master", "half the time", 1)
+    assert tick.tell(tmp_path, seat, FakeHerdr()) == "room"
+    assert len(room.unread(tmp_path, "master")) == 1
+    room.post(tmp_path, "time-limits", "master", "the limit has passed", 2)
+    assert tick.tell(tmp_path, seat, FakeHerdr()) == "room"
+
+
 def test_tell_reports_idle_when_nothing_is_waiting(tmp_path: Path) -> None:
     paths.create(tmp_path, ["master"])
     seat = registry.Seat(1, "master", "w1:p1", "claude", "n")
