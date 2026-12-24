@@ -5786,10 +5786,10 @@ Delivered in [pull request 8620](https://github.com/the-cloud-clockwork/agentiho
 
 ##### Logged reads of a waited run
 
-An eng or ci agent that reads the status of an Actions run its own declared wait covers, with `gh run view <id> --json ...` or `gh api .../actions/runs/<id>`, is not refused. The guard writes one row to the swarm's gate log, `~/.agentihooks/swarm/<swarm>/gates/log.jsonl`, with gate `waited-run-read`, kind `observe`, the agent, its task and the run. A log read, a read of another run and a read with no run wait leave no row. Count the rows per agent with:
+An eng or ci agent that reads the status of an Actions run its own declared wait covers, with `gh run view <id> --json ...` or `gh api .../actions/runs/<id>`, is not refused. The guard writes one row to the swarm's gate log, `~/.agentihooks/swarm/<swarm>/gates/log.jsonl`, with gate `waited-run-read`, kind `observe`, the agent, its task and the run. A run named through the variable of a `for` loop, as in `for r in 123 456; do gh run view $r --json status; done`, counts like one named directly. A log read, a read of another run and a read with no run wait leave no row. When the agent's own wait cannot be read, because the store does not answer, the guard cannot tell whether the wait covers the run: each run read then leaves one row of kind `fail-open` that names the error. Count the rows per agent with:
 
 ```bash
-jq -r 'select(.gate == "waited-run-read") | .agent' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+jq -r 'select(.gate? == "waited-run-read") | [.agent, .kind] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
 ```
 
 Every GitHub request the machine is charged for is one row of `~/.agentihooks/github-reads/charged.jsonl` naming its reader (`caller`) and its machine (`host`). `python -m scripts.swarm.github_sampler --minutes <n>` samples the login's quota for that window and prints `machines`, the requests per machine and reader. The log is local to a machine, so run it on each machine to compare them.
