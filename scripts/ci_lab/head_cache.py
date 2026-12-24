@@ -1,4 +1,4 @@
-"""The node cache warmer's loads for refused heads: python -m scripts.ci_lab warm-heads UV_CACHE.
+"""The node cache warmer's loads for refused heads: python -m scripts.ci_lab.head_cache UV_CACHE.
 
 It asks the scheduler which loads its node has not answered and fills one uv cache folder per lock, beside dev's own
 files and marker, which stay as they are. What it takes from a head is text: pinned names, excluded names and dependency
@@ -159,3 +159,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         print(f"the loads of refused heads were not read: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:], os.environ))

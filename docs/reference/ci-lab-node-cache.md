@@ -171,7 +171,7 @@ Python version option and does not validate every cached artifact on a marker hi
 
 ## Loads for refused heads
 
-After each refresh the warm loop runs `python -m scripts.ci_lab warm-heads /cache/uv`, which loads the packages of
+After each refresh the warm loop runs `python -m scripts.ci_lab.head_cache /cache/uv`, which loads the packages of
 heads the lab [refused](ci-lab.md#a-head-whose-packages-the-cache-lacks) because this cache lacks them. It needs
 `CI_LAB_SCHEDULER_URL` and `CI_LAB_NODE_NAME`, and does nothing until `warmed-lock` exists.
 

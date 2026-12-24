@@ -2,9 +2,8 @@
 shadow report --since REVISION, shadow report --gate GATE [--heads N] [--event merge_group], scheduler
 [--interval S] [--passes N] to run the scheduler service, worker to run the worker service,
 scheduler|worker --self-test, compact to move the test batch manifests older lab Redis records carry to the object
-store, verdict-expiry [--apply | --clear] to count, expire or keep the verdicts stored before their kinds expired,
-verdict-buckets to create the bus buckets of the verdict index, or warm-heads UV_CACHE to load the packages refused
-heads asked the node cache for."""
+store, verdict-expiry [--apply | --clear] to count, expire or keep the verdicts stored before their kinds expired, or
+verdict-buckets to create the bus buckets of the verdict index."""
 
 import os
 import sys
@@ -51,10 +50,6 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         from scripts.ci_lab import verdict_bus
 
         return verdict_bus.main(argv[1:], environ)
-    if argv and argv[0] == "warm-heads":
-        from scripts.ci_lab import head_cache
-
-        return head_cache.main(argv[1:], environ)
     if argv and argv[0] == "shadow" and shadow_report.claims(argv[1:]):
         return shadow_report.main(argv[2:], environ)
     if argv and argv[0] == "shadow":

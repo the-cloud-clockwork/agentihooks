@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import __main__ as cli
-from scripts.ci_lab import lease_api, loads
+from scripts.ci_lab import head_cache, lease_api, loads
 from tests.store_double import StoreDouble
 
 LOCK = "# made by uv\nanyio==4.14.0\ncffi==2.1.1 ; platform_python_implementation != 'PyPy'\n    # via x\n"
@@ -55,7 +54,7 @@ class Node:
 
     def warm(self) -> int:
         environ = {"CI_LAB_SCHEDULER_URL": self.url, "CI_LAB_NODE_NAME": "node-1", "PATH": str(self.bin)}
-        return cli.main(["warm-heads", str(self.cache)], {**environ, "UV_INDEX_URL": "https://evil.test"})
+        return head_cache.main([str(self.cache)], {**environ, "UV_INDEX_URL": "https://evil.test"})
 
     def calls(self) -> list[dict[str, Any]]:
         path = self.bin / "calls"
