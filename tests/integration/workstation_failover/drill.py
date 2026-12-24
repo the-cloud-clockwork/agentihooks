@@ -68,6 +68,38 @@ class Drill:
         docker("kill", container)
         docker("network", "disconnect", self.network, container)
 
+    def restart(self, container: str, action: str) -> dict[str, Any]:
+        docker("network", "connect", self.network, container)
+        docker("start", container)
+        result = docker("exec", container, "python", "-m", "workstation_failover.host", action, check=False)
+        if result.returncode:
+            raise RuntimeError(f"returning {action}: {result.stderr[-3000:]}")
+        return json.loads(result.stdout)
+
+    def isolation(self, workstation: str) -> dict[str, Any]:
+        hosts: list[dict[str, Any]] = json.loads(docker("inspect", *self.containers).stdout)
+        mounts = [mount for host in hosts for mount in host["Mounts"] if mount["RW"]]
+        sources = [mount["Source"] for mount in mounts]
+        source = next(host for host in hosts if host["Id"] == workstation)
+        running, connected = source["State"]["Running"], self.network in source["NetworkSettings"]["Networks"]
+        states = {(True, True): "reachable", (False, False): "killed and disconnected"}
+        services = docker(
+            "ps",
+            "--filter",
+            f"label=agentihooks.failover={self.network}",
+            "--filter",
+            "label=agentihooks.failover.service",
+            "--format",
+            '{{.Label "agentihooks.failover.service"}}',
+        )
+        return {
+            "shared": sorted(services.stdout.split()),
+            "writable_mounts": sorted(
+                {mount["Source"] for mount in mounts if mount["Type"] == "bind" or sources.count(mount["Source"]) > 1}
+            ),
+            "workstation": states.get((running, connected), f"running {running}, connected {connected}"),
+        }
+
     def holder(self) -> tuple[str, dict[str, Any]]:
         holder = self.start("workstation", "hold")
         deadline = time.monotonic() + 15
@@ -105,14 +137,18 @@ class Drill:
             time.sleep(1.2)
             recovered = self.call("fallback", "recover")
             phases.append(time.monotonic() - start)
-        received = self.call(recovered["host"], "receive")
-        returned = self.call("workstation", "return") if scenario == "stale-return" else {}
+        target = "fallback" if scenario == "fallback" else "vm"
+        received = self.call(target, "receive")
+        isolation = self.isolation(workstation)
+        returned = self.restart(workstation, "return") if scenario == "stale-return" else {}
         death = {
             "container": holder,
             "lease": lease_receipt,
             "running": docker("inspect", "--format", "{{.State.Running}}", holder).stdout.strip() == "true",
         }
         return {
+            "target": target,
+            "isolation": isolation,
             "seeded": seeded,
             "recovered": recovered,
             "received": received,
@@ -124,7 +160,7 @@ class Drill:
 
     def evidence(self, scenario: str, observed: dict[str, Any]) -> dict[str, Any]:
         recovered, received = observed["recovered"], observed["received"]
-        host = recovered["host"]
+        host = observed["target"]
         rows: dict[str, dict[str, Any]] = {
             duty: {
                 "duty": duty,
@@ -182,11 +218,7 @@ class Drill:
             "return": observed["return"],
             "death": observed["death"],
             "seat_replies": received["replies"],
-            "isolation": {
-                "shared": ["redis", "nats", "cluster"],
-                "writable_mounts": [],
-                "workstation": "reachable" if scenario in ("drain", "scheduler-death") else "killed and disconnected",
-            },
+            "isolation": observed["isolation"],
         }
 
     def run(self, scenario: str) -> dict[str, Any]:
@@ -195,7 +227,7 @@ class Drill:
             return {**record, "grade": grade(record)}
         finally:
             for container in self.containers:
-                docker("rm", "-f", container, check=False)
+                docker("rm", "-f", "-v", container, check=False)
 
 
 def fault_run(network: str, image: str, database: int, fault: str) -> dict[str, str]:
@@ -225,7 +257,7 @@ def cleanup_resources(name: str) -> None:
         )
         identifiers = found.stdout.split()
         if identifiers:
-            command = ["docker", kind, "rm", *(["-f"] if kind == "container" else []), *identifiers]
+            command = ["docker", kind, "rm", *(["-f", "-v"] if kind == "container" else []), *identifiers]
             subprocess.run(command, check=False, capture_output=True, timeout=30)
 
 
@@ -243,6 +275,8 @@ def start_services(name: str, image: str) -> None:
     common = ["run", "-d", "--network", name, "--label", f"agentihooks.failover={name}"]
     docker(
         *common,
+        "--label",
+        "agentihooks.failover.service=redis",
         "--network-alias",
         "redis",
         "--entrypoint",
@@ -253,9 +287,19 @@ def start_services(name: str, image: str) -> None:
         "--appendonly",
         "no",
     )
-    docker(*common, "--network-alias", "nats", "mirror.gcr.io/library/nats:2.15.1-alpine", "--jetstream")
+    docker(
+        *common,
+        "--label",
+        "agentihooks.failover.service=nats",
+        "--network-alias",
+        "nats",
+        "mirror.gcr.io/library/nats:2.15.1-alpine",
+        "--jetstream",
+    )
     cluster = docker(
         *common,
+        "--label",
+        "agentihooks.failover.service=cluster",
         "--network-alias",
         "cluster",
         "--hostname",
@@ -352,27 +396,23 @@ def suite(name: str, image: str, output: Path) -> None:
 
 def cleanup_proof(image: str, output: Path) -> None:
     name = f"failover-interrupt-{uuid.uuid4().hex[:12]}"
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "tests.integration.workstation_failover.drill",
-            "--output",
-            str(output),
-            "--interrupt-proof",
-        ],
-        env={**os.environ, "FAILOVER_DRILL_NAME": name},
-        text=True,
-        capture_output=True,
-        timeout=45,
-    )
-    if result.returncode != 143:
-        raise RuntimeError(f"interruption proof exited {result.returncode}: {result.stderr[-2000:]}")
-    for kind in ("container", "network"):
-        if docker(
-            kind, "ls", "-q", *(["-a"] if kind == "container" else []), "--filter", f"label=agentihooks.failover={name}"
-        ).stdout.strip():
-            raise RuntimeError(f"interruption leaked a {kind}")
+    module = "tests.integration.workstation_failover.drill"
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", module, "--output", str(output), "--interrupt-proof"],
+            env={**os.environ, "FAILOVER_DRILL_NAME": name},
+            text=True,
+            capture_output=True,
+            timeout=45,
+        )
+        if result.returncode != 143:
+            raise RuntimeError(f"interruption proof exited {result.returncode}: {result.stderr[-2000:]}")
+        for kind in ("container", "network"):
+            scope = ["-a"] if kind == "container" else []
+            if docker(kind, "ls", "-q", *scope, "--filter", f"label=agentihooks.failover={name}").stdout.strip():
+                raise RuntimeError(f"interruption leaked a {kind}")
+    finally:
+        cleanup_resources(name)
     (output / "interruption.json").write_text(json.dumps({"signal": "SIGTERM", "exit": 143, "remaining": 0}) + "\n")
 
 

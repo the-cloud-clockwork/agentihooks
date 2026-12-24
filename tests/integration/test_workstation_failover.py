@@ -131,7 +131,7 @@ def observed_contract() -> dict[str, Any]:
         details={"holder": "vm", "dispatch_token": "current", "current_token": "current"},
     )
     record["isolation"] = {
-        "shared": ["redis", "nats", "cluster"],
+        "shared": ["cluster", "nats", "redis"],
         "writable_mounts": [],
         "workstation": "killed and disconnected",
     }
@@ -140,8 +140,18 @@ def observed_contract() -> dict[str, Any]:
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-@pytest.mark.parametrize("fault", ["mount", "reachability", "seat", "drain", "death", "return"])
-def test_scenario_evidence_cannot_be_omitted_or_contradicted(fault: str) -> None:
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("mount", "writable mount"),
+        ("reachability", "contradictory workstation reachability"),
+        ("seat", "missing both seat replies"),
+        ("drain", "drain: source must remain reachable"),
+        ("death", "scheduler death: missing killed holder receipt"),
+        ("return", "stale return: missing fence and lease refusal"),
+    ],
+)
+def test_scenario_evidence_cannot_be_omitted_or_contradicted(fault: str, reason: str) -> None:
     record = observed_contract()
     if fault == "mount":
         record["isolation"]["writable_mounts"] = ["/workstation"]
@@ -153,7 +163,7 @@ def test_scenario_evidence_cannot_be_omitted_or_contradicted(fault: str) -> None
         record["scenario"] = {"drain": "drain", "death": "scheduler-death", "return": "stale-return"}[fault]
         if fault != "return":
             record["isolation"]["workstation"] = "reachable"
-    with pytest.raises(EvidenceError):
+    with pytest.raises(EvidenceError, match=reason):
         grade(record)
 
 
@@ -287,6 +297,16 @@ def test_row_refusals_name_the_duty(change: dict[str, Any], reason: str) -> None
     record = proven("silence")
     row(record, "payloads").update(change)
     assert refusal(record) == f"payloads: {reason}"
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("path", ["/opt/fixture/workstation_failover/host.py", "/opt/workstation-tools/run"])
+def test_a_path_that_only_starts_like_the_workstation_is_accepted(path: str) -> None:
+    record = proven("silence")
+    row(record, "payloads")["details"]["path"] = path
+    assert grade(record, live=True)["accepted"] is True
+    row(record, "payloads")["details"]["path"] = "/workstation"
+    assert refusal(record) == "payloads: workstation dependency"
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

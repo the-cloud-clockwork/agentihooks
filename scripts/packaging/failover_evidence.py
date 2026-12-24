@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, TypeGuard
 
@@ -18,6 +19,7 @@ CRONS = (
 SERVICES = ("ledger", "inbox", "bus", "brain", "herdr", "serena")
 LIVE = {"master:master", "master:master-2", "login", "remote-control", "merge", "service:brain", "service:serena"}
 SCENARIOS = ("silence", "drain", "scheduler-death", "fallback", "stale-return")
+WORKSTATION = re.compile(r"/workstation(?![\w-])")
 
 
 class EvidenceError(ValueError):
@@ -84,7 +86,7 @@ def validate_row(row: dict[str, Any], *, live: bool) -> None:
         raise EvidenceError(f"{duty}: missing details")
     if row["status"] == "unproven":
         return
-    if row["host"] == "workstation" or "/workstation" in json.dumps(details):
+    if row["host"] == "workstation" or WORKSTATION.search(json.dumps(details)):
         raise EvidenceError(f"{duty}: workstation dependency")
     if (duty in LIVE or live) and row["source"] != "live":
         raise EvidenceError(f"{duty}: fixture cannot prove live behavior")
@@ -94,7 +96,7 @@ def validate_row(row: dict[str, Any], *, live: bool) -> None:
 def validate_isolation(record: dict[str, Any]) -> None:
     isolation = record.get("isolation", {})
     shared = isolation.get("shared")
-    if isolation.get("writable_mounts") != [] or shared != ["redis", "nats", "cluster"]:
+    if isolation.get("writable_mounts") != [] or shared != ["cluster", "nats", "redis"]:
         raise EvidenceError("isolation: undeclared shared dependency or writable mount")
     expected = "reachable" if record["scenario"] in ("drain", "scheduler-death") else "killed and disconnected"
     if isolation.get("workstation") != expected:

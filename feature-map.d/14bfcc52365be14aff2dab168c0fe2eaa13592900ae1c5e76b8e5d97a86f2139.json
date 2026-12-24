@@ -22,6 +22,7 @@
     "tests/integration/test_workstation_failover.py::test_unusable_durations_are_refused",
     "tests/integration/test_workstation_failover.py::test_record_shape_refusals_name_their_cause",
     "tests/integration/test_workstation_failover.py::test_row_refusals_name_the_duty",
+    "tests/integration/test_workstation_failover.py::test_a_path_that_only_starts_like_the_workstation_is_accepted",
     "tests/integration/test_workstation_failover.py::test_row_timestamp_must_be_a_time",
     "tests/integration/test_workstation_failover.py::test_observed_rows_pass_only_outside_the_live_grade",
     "tests/integration/test_workstation_failover.py::test_each_missing_receipt_field_is_refused",

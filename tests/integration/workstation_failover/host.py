@@ -232,10 +232,12 @@ def returning(client: Any, store: RedisStore, scheduler: Scheduler, config: Swar
     if not all(master_move.superseded(store, config.slug, row["name"]) for row in predecessors):
         raise RuntimeError("returning predecessor was not fenced")
     old = json.loads(client.get("proof:old-lease"))
-    try:
-        lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
-    except lease.LostLock:
-        return {"fenced": predecessors, "stale_lease": "refused"}
+    with lease.held(scheduler.state, scheduler.name("entries"), lease.LEASE_SECONDS + 5) as successor:
+        lease.verify_lease(scheduler.state, successor)
+        try:
+            lease.verify_lease(scheduler.state, lease.Lease(old["name"], old["token"]))
+        except lease.LostLock:
+            return {"fenced": predecessors, "stale_lease": "refused"}
     raise RuntimeError("stale lease was accepted")
 
 
