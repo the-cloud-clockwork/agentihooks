@@ -1807,3 +1807,45 @@ def login_folder_current() -> bool:
     from scripts.routing import login_folder_check
 
     return not login_folder_check.differences(os.environ)
+
+
+def monitor_stored_reading() -> bool:
+    """Whether the resource monitor answers its stored rows with their age while the next store read hangs, and starts
+    that one read only."""
+    from contextlib import redirect_stderr
+    from io import StringIO
+    from threading import Event, Thread
+
+    from scripts.swarm_ledger.api import monitor
+
+    clock, released = Mock(), Event()
+    reads: list[Thread] = []
+
+    def started(**options: Any) -> Thread:
+        reads.append(Thread(**options))
+        return reads[-1]
+
+    def view(*_: object) -> dict[str, int]:
+        if len(reads) > 1:
+            released.wait(3)
+        return {"rows": len(reads)}
+
+    def stored(age_ms: int) -> bool:
+        clock.return_value = age_ms / 1000
+        body = monitor.route(Mock())
+        return (body["data"], body["age_ms"]) == ({"rows": 1}, age_ms)
+
+    due = int(monitor.EVERY_S * 1000)
+    with (
+        patch.object(monitor, "Thread", started),
+        patch.object(monitor, "view", view),
+        patch.object(monitor, "READINGS", monitor.Readings(clock)),
+        redirect_stderr(StringIO()),
+    ):
+        try:
+            kept = all(stored(age_ms) for age_ms in (0, due, due + 1000))
+        finally:
+            released.set()
+            for read in reads:
+                read.join(5)
+    return kept and len(reads) == 2

@@ -403,6 +403,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "master-seat-words": fresh_checks.master_seat_words,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "message-step-expiry": fresh_checks.message_step_expiry,
+    "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
