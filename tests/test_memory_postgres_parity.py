@@ -87,7 +87,7 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     assert isinstance(bank.corpus.catalog.db, postgres.Connection)
     assert tools_script(bank) == on_sqlite
     assert on_sqlite[0][1]["total"] == 3 and on_sqlite[2] >= 1
-    foreign, own = on_sqlite[0][7:9]
+    foreign, own = on_sqlite[0][-3:-1]
     assert foreign["error"]["class"] == "evidence_unavailable" and own["state"] == "committed"
 
 
