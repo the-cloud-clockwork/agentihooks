@@ -561,3 +561,20 @@ def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is
         assert not check()
     with patch.object(done_gate, "off_dev", return_value=""):
         assert not check()
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_the_host_copy_check_fails_once_a_save_builds_the_whole_text_or_loses_a_part() -> None:
+    from scripts.swarm_ledger.repository.entry import Entry
+
+    def whole(self: Entry) -> list[str]:
+        return [self.text]
+
+    def lost(self: Entry) -> list[str]:
+        return ['{"tasks":[]}']
+
+    check = fresh_proof.CHECKS["host-copy-in-pieces"]
+    assert check()
+    for broken in (whole, lost):
+        with patch.object(Entry, "pieces", property(broken)):
+            assert not check()

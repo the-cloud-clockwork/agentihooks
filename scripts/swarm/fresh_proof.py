@@ -381,6 +381,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "hold-expiry-verdict": _hold_expiry,
+    "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
     "intent-own-text": fresh_checks.intent_own_text,
