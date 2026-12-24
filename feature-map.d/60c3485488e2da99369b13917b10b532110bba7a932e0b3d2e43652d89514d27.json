@@ -1,0 +1,12 @@
+{
+  "id": "master-count-three-lanes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slaves-not-counted-for-masters",
+  "behaviour": "The count that sizes a swarm's master seats takes only its unfinished engineer, CI and planner agents, under the masters step and both master-per rules. Masters, their slaves, reviewers, experts and the dispatcher never raise it, so a swarm that falls below a step asks its extra master to hand off after the ten minute wait even when every master has a slave.",
+  "seam": "scripts.swarm_v2.master_scale.run, scripts.swarm_v2.master_scale.stepped, scripts.swarm_v2.master_scale.wanted",
+  "tests": [
+    "tests/test_swarm_v2_master_step.py::test_masters_with_their_slaves_shrink_at_the_edge_of_a_step_after_the_cool_off",
+    "tests/test_swarm_v2_master_step.py::test_an_agent_outside_the_engineer_ci_and_planner_lanes_never_raises_the_wanted_masters",
+    "tests/test_swarm_v2_master_step.py::test_twelve_engineer_ci_and_planner_agents_launch_master_two"
+  ]
+}

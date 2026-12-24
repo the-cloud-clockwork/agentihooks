@@ -1,12 +1,13 @@
 import json
+from typing import Any
 
 import pytest
 
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service
-from scripts.swarm_v2 import master_scale, masters
+from scripts.swarm_v2 import master_scale, masters, slave_seats
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 pytestmark = pytest.mark.unit
@@ -106,7 +107,8 @@ def test_a_swarm_under_one_step_keeps_its_single_master(swarm):
     assert count(store) == 1 and runtime.masters == []
 
 
-def test_twelve_engineer_ci_and_planner_agents_launch_master_two(swarm):
+@pytest.mark.feature("master-count-three-lanes")
+def test_twelve_engineer_ci_and_planner_agents_launch_master_two(swarm: Any) -> None:
     store, runtime = swarm
     staffed(store, 12, lanes=("eng", "ci", "plan"))
 
@@ -141,6 +143,36 @@ def test_no_downscale_inside_the_cool_off(swarm):
     assert count(store) == 3 and asks(store, SECOND) == asks(store, THIRD) == []
     assert run(store, runtime, NOW + MINUTE + COOL_OFF) != []
     assert len(asks(store, THIRD)) == 1
+
+
+@pytest.mark.feature("master-count-three-lanes")
+def test_masters_with_their_slaves_shrink_at_the_edge_of_a_step_after_the_cool_off(swarm: Any) -> None:
+    store, runtime = swarm
+    staffed(store, 12)
+    run(store, runtime)
+    assert count(store) == 2
+    staffed(store, 11)
+    for index, master in enumerate((LEAD, SECOND), 1):
+        slave = slave_seats.slave_seat_address(SLUG, master)
+        store.put_agent(SLUG, AgentRecord(f"{SLUG}-slave-{index}", SLAVE, slave.partition("@")[0], seat=slave))
+
+    assert run(store, runtime, NOW + MINUTE) == []
+    assert run(store, runtime, NOW + MINUTE + COOL_OFF - 1) == []
+    assert asks(store, SECOND) == []
+
+    run(store, runtime, NOW + MINUTE + COOL_OFF)
+    assert len(asks(store, SECOND)) == 1
+
+
+@pytest.mark.feature("master-count-three-lanes")
+@pytest.mark.parametrize("lane", [SLAVE, "review", "expert", "dispatch"])
+def test_an_agent_outside_the_engineer_ci_and_planner_lanes_never_raises_the_wanted_masters(lane: str) -> None:
+    engineers = [AgentRecord(f"e{i}", "eng", f"t{i}", hive="a") for i in range(11)]
+    other = AgentRecord("other", lane, lane, hive="b")
+
+    assert master_scale.stepped(12, [*engineers, other]) == 1
+    assert master_scale.wanted("11", [*engineers, other]) == 1
+    assert master_scale.wanted(master_scale.PER_HIVE, [*engineers, other]) == 1
 
 
 def test_a_rise_while_still_below_resets_the_cool_off(swarm):
