@@ -110,7 +110,7 @@ def test_queue_duration_history_runs_from_the_group_head_after_collection() -> N
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["split"]["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
-    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.event.inputs.head || github.sha }}"
     plan = next(step for step in steps if step.get("id") == "queue-size")
     command = next(line for line in plan["run"].splitlines() if "tests.dev_durations" in line)
     assert '--history "$history"' in command
