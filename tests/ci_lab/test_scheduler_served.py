@@ -83,12 +83,17 @@ def _no_pulls(self: open_pulls.OpenPulls, repo: str) -> list[Mapping[str, object
     return []
 
 
+def _no_plants(self: open_pulls.OpenPulls, repo: str) -> dict[str, str]:
+    return {}
+
+
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., scheduler.Scheduler]:
     monkeypatch.setattr(scheduler.MirrorExpander, "trusted", _trusted)
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", _retries)
     monkeypatch.setattr(scheduler, "worker_pods", _pods)
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", _no_pulls)
+    monkeypatch.setattr(open_pulls.OpenPulls, "plants", _no_plants, raising=False)
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),

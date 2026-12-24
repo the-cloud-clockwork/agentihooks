@@ -1,0 +1,22 @@
+{
+  "id": "lab-reconciles-plant-heads-it-never-received",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lost-push-delivery",
+  "behaviour": "A plant branch head whose push event never reached the lab is graded: every due reconciliation lists the plant branches of each served repository and takes in, newest push first and at most four a pass beside the pull requests, each head pushed within the last day that the lab neither holds, graded nor reconciled. The push's time and actor come from the branch activity, since a plant commit is dated 2000 and a ref names no actor, so an untrusted push is refused. A head already graded is not graded again, a late delivery included. A pass reads at most twenty pushes it has not read, stops at the first that fails and reads the failed ones last, and a head whose dev merge base cannot be resolved is tried again.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a fake reader, scripts.ci_lab.reconciliation.Reconciliation.run, scripts.ci_lab.open_pulls.OpenPulls.plants, scripts.ci_lab.open_pulls.OpenPulls.pushed",
+  "tests": [
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_plant_push_whose_delivery_never_arrived_is_graded_once",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_waiting_plant_is_left_alone_and_its_late_delivery_keeps_the_one_entry",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_an_untrusted_plant_push_is_refused_and_one_older_than_a_day_is_left_alone",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_pass_reads_a_bounded_number_of_pushes_and_the_next_pass_reads_the_rest",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_push_read_that_fails_ends_the_reads_of_its_pass_and_is_read_last_next",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_plant_listing_that_fails_is_named_and_keeps_the_pushes_already_read",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_plants_are_taken_in_newest_first_beside_a_full_set_of_pull_requests",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_plant_head_a_pull_request_carries_is_taken_in_once",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_plant_whose_base_cannot_be_resolved_is_tried_again",
+    "tests/ci_lab/test_open_pulls.py::test_the_plant_branches_are_listed_with_their_heads",
+    "tests/ci_lab/test_open_pulls.py::test_a_push_is_the_newest_activity_that_left_the_head_on_the_branch",
+    "tests/ci_lab/test_open_pulls.py::test_a_push_that_cannot_be_read_raises_an_os_error",
+    "tests/ci_lab/test_open_pulls.py::test_a_plant_listing_that_cannot_be_read_raises_an_os_error"
+  ]
+}

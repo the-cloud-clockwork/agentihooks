@@ -204,3 +204,61 @@ def test_a_next_link_that_leaves_the_api_raises_an_os_error_naming_the_repositor
     with pytest.raises(OSError, match=f"the open pull requests of {SLUG} cannot be read"):
         open_pulls.OpenPulls(Token)(REPO)
     assert asked == [(PULLS, BEARER)]
+
+
+PLANT_REF = "refs/heads/diffcheck/lab-plant-lint-1"
+PLANTS = f"{API}/repos/{SLUG}/git/matching-refs/heads/diffcheck/lab-plant-?per_page=100"
+ACTIVITY = f"{API}/repos/{SLUG}/activity?ref=refs%2Fheads%2Fdiffcheck%2Flab-plant-lint-1&per_page=100"
+
+
+def _push(after: str, at: str, login: str = "tcc-main-ci[bot]") -> dict[str, Any]:
+    return {"after": after, "timestamp": at, "activity_type": "push", "actor": {"login": login}}
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_the_plant_branches_are_listed_with_their_heads(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Asked] = []
+    rows = [{"ref": PLANT_REF, "object": {"sha": HEAD_A}}]
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, rows), asked))
+    assert open_pulls.OpenPulls(Token).plants(REPO) == {PLANT_REF: HEAD_A}
+    assert asked == [(PLANTS, BEARER)]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_push_is_the_newest_activity_that_left_the_head_on_the_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Asked] = []
+    rows = [
+        _push("b" * 40, "2026-12-24T09:00:00Z"),
+        _push(HEAD_A, "2026-12-24T07:27:41Z"),
+        _push(HEAD_A, "2026-12-24T06:00:00Z", "someone"),
+    ]
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, rows), asked))
+    at, actor = open_pulls.OpenPulls(Token).pushed(REPO, PLANT_REF, HEAD_A)
+    assert (at, actor) == (datetime(2026, 12, 24, 7, 27, 41, tzinfo=timezone.utc), "tcc-main-ci[bot]")
+    assert asked == [(ACTIVITY, BEARER)]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ([], 500),
+        ([], 200),
+        ([_push("b" * 40, "2026-12-24T09:00:00Z")], 200),
+        ([{**_push(HEAD_A, "2026-12-24T09:00:00Z"), "actor": None}], 200),
+        ([_push(HEAD_A, "yesterday")], 200),
+    ],
+)
+def test_a_push_that_cannot_be_read_raises_an_os_error(
+    monkeypatch: pytest.MonkeyPatch, body: list[dict[str, Any]], status: int
+) -> None:
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, body, status=status), []))
+    with pytest.raises(OSError, match=f"the activity of {PLANT_REF} in {SLUG} cannot be read"):
+        open_pulls.OpenPulls(Token).pushed(REPO, PLANT_REF, HEAD_A)
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_plant_listing_that_cannot_be_read_raises_an_os_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, {"message": "Bad credentials"}), []))
+    with pytest.raises(OSError, match=f"the plant branches of {SLUG} cannot be read"):
+        open_pulls.OpenPulls(Token).plants(REPO)
