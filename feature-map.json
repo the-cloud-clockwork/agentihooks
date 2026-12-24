@@ -18091,8 +18091,8 @@
       "id": "swarm-preempt-seat-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-seat-reserve",
-      "behaviour": "Once preemption asks a victim to hand off for a waiting urgent or focused task, the asked lane keeps its seat: the autoscaler's opportunistic one-seat non-urgent fill goes to no other lane, and the plan floor takes no seat and grants none, until the waiting task is claimed or the ten minute ask window expires.",
-      "seam": "scripts.swarm.preempt.step, scripts.swarm.preempt.attempted and scripts.swarm.preempt.reserved_lanes; scripts.swarm.autoscale._ceilings and calculate; scripts.swarm.plan_cap_floor.ceilings and manual; scripts.swarm.capacity.ScaleInputs, live_inputs and autoscaled; scripts.swarm.runtime.HerdrRuntime.quota_capacity",
+      "behaviour": "Once preemption asks a victim to hand off for a waiting urgent or focused task, the asked lane keeps its seat: the autoscaler's opportunistic one-seat non-urgent fill goes to no other lane, and the plan floor takes no seat and grants none, until the waiting task is claimed or the ten minute ask window expires. The live tick, the autoscale preview, the stall check and the master launch read that reservation through one path, so the tick places against the same reserved lanes the preview shows.",
+      "seam": "scripts.swarm.preempt.step, scripts.swarm.preempt.attempted and scripts.swarm.preempt.reserved_lanes; scripts.swarm.autoscale._ceilings and calculate; scripts.swarm.plan_cap_floor.ceilings and manual; scripts.swarm.capacity.ScaleInputs, live_inputs, feed_spent and autoscaled; scripts.swarm.runtime.HerdrRuntime.quota_reserved and quota_snapshot",
       "tests": [
         "tests/swarm/test_preempt.py::test_step_remembers_the_lane_it_asked_for",
         "tests/swarm/test_preempt.py::test_reserved_lanes_returns_the_lane_of_a_pending_ask",
@@ -18110,7 +18110,9 @@
         "tests/swarm/test_preempt.py::test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key",
         "tests/swarm/test_capacity_reserved.py::test_live_inputs_reads_a_reserved_lane_from_preempt_at_the_given_time",
         "tests/swarm/test_capacity_reserved.py::test_quota_capacity_reads_the_reservation_into_the_ceilings",
-        "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room"
+        "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_takes_two_requests_however_many_tasks_wait",
+        "tests/swarm/test_capacity_reserved.py::test_the_live_tick_holds_the_free_seat_of_a_refused_urgent_task_as_the_preview_does"
       ]
     },
     {
