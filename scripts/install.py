@@ -18,6 +18,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from importlib import import_module, metadata
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
