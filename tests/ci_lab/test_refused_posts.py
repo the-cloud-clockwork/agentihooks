@@ -77,6 +77,8 @@ def test_a_finished_check_a_server_error_refuses_keeps_the_grade_live_until_gith
         assert run.lab.client.smembers(scheduler.LIVE) == {grade.run}
         assert grade.refused_checks == {}
     github.refusal = answer(201)
-    assert f"completed {grade.run} success" in run.tick(1000 + 2 * HOLD_MS)
+    actions = run.tick(1000 + 2 * HOLD_MS)
+    closed = run.grade(HEAD_A)
+    assert f"completed {closed.run} success" in actions
     assert [status for name, status in github.sent if name == LINT] == ["completed"] * 3
-    assert "refused_checks" not in scheduler.summary(run.grade(HEAD_A))
+    assert "refused_checks" not in scheduler.summary(closed)
