@@ -123,7 +123,7 @@ refresh starts is the work duration plus this sleep. A failed script prints
 | `/cache/git/agentihooks.git/fetched-at` | Epoch seconds of the last successful fetch |
 | `/cache/git/.warm.lock` | Exclusive lock held during a refresh pass |
 | `/cache/uv` | uv cache; the script sets `UV_CACHE_DIR` to this directory |
-| `/cache/uv/warmed-lock` | Blob IDs of dev's requirements lock, excludes file and constraints file, in that order and separated by spaces, whose uv installation last succeeded; `none` stands for an absent excludes or constraints file |
+| `/cache/uv/warmed-lock` | Blob IDs of dev's requirements lock, excludes file and constraints file, in that order and separated by spaces, then the version of the uv that installed them, for the last uv installation that succeeded; `none` stands for an absent excludes or constraints file |
 | `/cache/uv/heads/<digest>` | The uv cache of one refused head's lock, with its own `warmed-lock`; see [Loads for refused heads](#loads-for-refused-heads) |
 | `/tmp/warm-uv` | Disposable venv and requirements used for warming; removed after a successful install |
 
@@ -148,7 +148,9 @@ fetch exits the script before uv warming and leaves the last successful stamp un
 The timestamp measures git freshness, independently of whether uv warming succeeds.
 
 The script reads the blob IDs of `.github/test-requirements.lock`, `.github/test-excludes.txt`
-and `.github/test-constraints.txt` from `refs/heads/dev`; together they are the warm key.
+and `.github/test-constraints.txt` from `refs/heads/dev`; together with `uv --version` they are the warm key. The warmer runs the
+uv of the image's `/opt/agentihooks-venv`, the one a worker reads the cache with: another uv version may keep its
+cache in other folders, and a worker then finds no package in it.
 When the lock exists and the key differs from `uv/warmed-lock`, it extracts the lock and dev's
 `pyproject.toml`, creates a venv with `uv venv`, and runs `uv pip install` of the project's `dev`
 and `all` extras constrained by the lock, the install a
@@ -165,7 +167,7 @@ key to `warmed-lock`.
 
 A change of the lock, the excludes file or the constraints file on dev triggers another
 install. The install itself reads the lock and the excludes; the constraints reach it through
-the lock. A worker image change with the three files unchanged does not trigger one. The worker image must
+the lock. A worker image with another uv version triggers one, any other image change does not. The worker image must
 provide git, flock, uv and a Python version compatible with the dev lock; the script sets no
 Python version option and does not validate every cached artifact on a marker hit.
 
@@ -234,7 +236,7 @@ kubectl -n ci-lab exec "$cache_pod" -c warm -- sh -ec '
 ```
 
 Expect `true`, a recent epoch fetch stamp, three lines and then one line with the same three
-values. A missing `warmed-lock` fails the command; a different value means the current dev files
+values and the uv version. A missing `warmed-lock` fails the command; a different value means the current dev files
 have not finished warming. If dev intentionally has no lockfile, verify the explicit skip log instead.
 Keep the node counts and per-node checks as delivery evidence. These checks establish
 cache preparation, not a worker cache hit or a scheduler metric sample.
