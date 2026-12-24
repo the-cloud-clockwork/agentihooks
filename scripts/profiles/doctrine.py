@@ -545,22 +545,34 @@ def aliases_of(found: Mapping[str, Any]) -> dict[str, list[str]]:
     return {alias: [stems] if isinstance(stems, str) else stems for alias, stems in aliases.items()}
 
 
+def _member(home: Path, position: int, row: Mapping[str, str]) -> str:
+    """A row's text; refuses a row that names any file but the one written for it."""
+    path = home / _file(position)
+    kept = path.resolve().parent == (home / DIR).resolve() / "docs" and not path.is_symlink()
+    if row["file"] != _file(position) or not kept:
+        raise DoctrineError(f"invalid doctrine file for {row['id']}")
+    return path.read_bytes().decode()
+
+
+def texts(home: Path) -> dict[str, str]:
+    """Every doc's whole text by id."""
+    rows = cast(list[dict[str, str]], record(home)["docs"])
+    return {row["id"]: _member(home, position, row) for position, row in enumerate(rows)}
+
+
+def skill_folder(home: Path, name: str) -> Path:
+    """The folder that holds a skill whole: the copy kept on demand, else the front door skill of the home."""
+    kept = home / DIR / "skills" / name
+    return kept if kept.is_dir() else home / "skills" / name
+
+
 def read(home: Path, doc_id: str) -> str:
     """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte."""
     found = record(home)
     rows = cast(list[dict[str, str]], found["docs"])
     wanted = resolve(doc_id, _known((row["id"], row["group"]) for row in rows), aliases_of(found))
     field = "id" if any(row["id"] == wanted for row in rows) else "group"
-    root = (home / DIR).resolve()
-    members: list[str] = []
-    for position, row in enumerate(rows):
-        if row[field] != wanted:
-            continue
-        path = home / _file(position)
-        if row["file"] != _file(position) or path.resolve().parent != root / "docs" or path.is_symlink():
-            raise DoctrineError(f"invalid doctrine file for {row['id']}")
-        members.append(path.read_bytes().decode())
-    return "".join(members)
+    return "".join(_member(home, position, row) for position, row in enumerate(rows) if row[field] == wanted)
 
 
 def index(home: Path) -> str:

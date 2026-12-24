@@ -26,6 +26,7 @@ DEFAULT_TRANSPORT = "streamable-http"
 RETIRED_TRANSPORT = "stdio"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
+ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
 
 
 def _stateless() -> bool:
@@ -68,8 +69,17 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     """
     from fastmcp import FastMCP
 
-    mcp: FastMCP[Any] = FastMCP(name)
+    from hooks.mcp import _limits, _visibility, _watch
+
     requested = _resolve_categories() if categories is None else categories
+    mcp: FastMCP[Any] = FastMCP(
+        name,
+        instructions=_watch.package_instructions() if "doctrine" in requested else None,
+        lifespan=_watch.content_lifespan,
+        middleware=[*_limits.limits(), _watch.CallerInstructions()],
+        list_page_size=_limits.PAGE,
+        mask_error_details=True,
+    )
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
     for category in requested:
         if category in unknown:
@@ -77,6 +87,8 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
     _apply_allowed_tools_filter(mcp)
+    mcp.add_transform(_visibility.GuardedTools(ask=os.getenv(ASK_VARIABLE, "").strip().lower() in ("1", "true", "yes")))
+    mcp.add_transform(_visibility.CallerVisibility())
     if unknown:
         print(
             f"[agentihooks] WARNING: ignoring unknown MCP categories {unknown}; "

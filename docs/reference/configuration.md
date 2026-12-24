@@ -40,7 +40,7 @@ These variables control how `agentihooks init` installs and configures Claude Co
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_HOME` | `~/.agentihooks` | Root directory for all runtime data: logs, memory, state. Set to a shared mount for Kubernetes deployments. |
-| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. Valid values: `channels,enforcement` (see `hooks/mcp/_registry.py`). |
+| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. The values are listed under [Filtering categories](../mcp-tools/index.md#filtering-categories). |
 | `ALLOWED_TOOLS` | -- | Legacy: comma-separated list of specific tool names. Takes precedence over category filtering after categories are loaded. |
 | `ENABLE_TOOL_SEARCH` | `true` | Set in the `env` block of `settings.json`. Makes all MCP tools lazy-loaded on demand -- shown as "(loaded on-demand)" in `/context`. Eliminates approximately 79K token upfront cost from MCP tool schemas. |
 
@@ -61,6 +61,11 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `MCP_SSE_PATH` | `/sse` | Event-stream path under `sse`. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | Endpoint path under `streamable-http`. |
 | `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
+| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | `false` | Mark `condition_set` and `condition_clear` as needing the user. Claude Code then asks on every call, also with permissions skipped, and refuses the call in a run with nobody to answer. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the answer of `doctrine_brief`: `gateway`, or `borrow_caller_model` for the calling client's own model. Unset, the tool is not served. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_KEY_VARIABLE` | -- | Name of the variable that holds the gateway key, never the key itself. |
 | `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). One process serves every session, so its environment cannot identify the caller. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Read by `agentihooks init` only, overriding `MCP_TRANSPORT` for that run. Use for a one-off install without editing `~/.agentihooks/.env`. |
 

@@ -1,0 +1,215 @@
+"""What a caller's profile home serves over MCP, read once per version of the home and kept for the homes last asked for.
+
+Only digests and paths are kept, never the contents of a skill file or a template.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import threading
+from collections import OrderedDict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from hooks.common import log
+from hooks.context import profile_chain
+from hooks.mcp._session import caller_value
+from scripts.profiles import doctrine
+from scripts.profiles.sidecar import DoctrineError
+
+if TYPE_CHECKING:
+    from fastmcp.skills import SkillManifest
+
+HOMES_KEPT = 16
+SKILL = "skill/"
+Stamp = frozenset[tuple[str, int, int]]
+
+
+@dataclass(frozen=True)
+class Document:
+    id: str
+    group: str
+    description: str
+    place: str
+    etag: str
+    size: int
+    digest: str
+    triggers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Skill:
+    folder: Path
+    manifest: SkillManifest
+
+
+@dataclass(frozen=True)
+class Home:
+    root: Path
+    index: Stamp
+    files: Stamp
+    watched: tuple[Path, ...]
+    instructions: str
+    documents: Mapping[str, Document]
+    assets: Mapping[str, Path]
+    skills: Mapping[str, Skill]
+    role: str
+    connectors: frozenset[str]
+    reloaded: str
+
+
+def etag(content: str | bytes) -> str:
+    data = content.encode() if isinstance(content, str) else content
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _stamp(paths: Iterable[Path]) -> Stamp:
+    found = ((path, path.stat()) for path in paths)
+    return frozenset((str(path), stat.st_mtime_ns, stat.st_size) for path, stat in found)
+
+
+def _index(root: Path) -> Stamp:
+    path = root / doctrine.DIR / doctrine.INDEX
+    return _stamp([path] if path.is_file() else [])
+
+
+def _files(folders: Sequence[Path]) -> Stamp:
+    return _stamp(path for folder in folders for path in folder.rglob("*") if path.is_file())
+
+
+def _role(root: Path) -> str:
+    names = (name.removeprefix(profile_chain.PACKAGE_PREFIX) for name in profile_chain.rendered_chain(root))
+    return next((name for name in names if (profile_chain.PACKAGE_ROLES / name / "profile.yml").is_file()), "")
+
+
+def _assets(root: Path, sections: Mapping[str, Mapping[str, Any]]) -> dict[str, Path]:
+    kept = (root / doctrine.DIR / "assets").resolve()
+    found: dict[str, Path] = {}
+    for doc_id, section in sections.items():
+        for name, file in cast(dict[str, str], section["assets"]).items():
+            path = (root / file).resolve()
+            if not path.is_relative_to(kept):
+                raise DoctrineError(f"invalid doctrine asset for {doc_id}")
+            found[f"{doc_id}/{name}"] = path
+    return found
+
+
+def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
+    from fastmcp.skills import Skill as Source
+
+    for name, folder in folders.items():
+        try:
+            manifest = Source.from_directory(folder).manifest
+            if manifest.frontmatter.name != name:
+                raise ValueError(f"names itself {manifest.frontmatter.name}")
+        except (OSError, ValueError) as exc:
+            log("MCP skill not served", {"skill": name, "reason": type(exc).__name__})
+            continue
+        yield name, Skill(folder, manifest)
+
+
+def _load(root: Path, reloaded: str) -> Home:
+    index = _index(root)
+    record = doctrine.record(root)
+    texts = doctrine.texts(root)
+    sidecar = cast(dict[str, Any], record.get("sidecar") or {})
+    sections = cast(dict[str, dict[str, Any]], sidecar.get("sections") or {})
+    documents: dict[str, Document] = {}
+    for row in cast(list[dict[str, str]], record["docs"]):
+        key, text, section = row["id"], texts[row["id"]], sections.get(row["id"], {})
+        documents[key] = Document(
+            key,
+            row["group"],
+            row["description"],
+            row["place"],
+            etag(text),
+            len(text),
+            section.get("digest", ""),
+            tuple(section.get("triggers", ())),
+        )
+    names = [key.removeprefix(SKILL) for key in documents if key.startswith(SKILL)]
+    folders = {name: doctrine.skill_folder(root, name).resolve() for name in names}
+    watched = (root / doctrine.DIR / "docs", root / doctrine.DIR / "assets", *folders.values())
+    return Home(
+        root=root,
+        index=index,
+        files=_files(watched),
+        watched=watched,
+        instructions=str(sidecar.get("instructions", "")),
+        documents=documents,
+        assets=_assets(root, sections),
+        skills=dict(_skills(folders)),
+        role=_role(root),
+        connectors=frozenset(cast(list[str], record.get("connectors") or [])),
+        reloaded=reloaded,
+    )
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _current(held: Home) -> bool:
+    try:
+        return held.index == _index(held.root) and held.files == _files(held.watched)
+    except OSError:
+        return False
+
+
+class Library:
+    """The homes last asked for, safe to ask from any thread."""
+
+    def __init__(self, kept: int = HOMES_KEPT) -> None:
+        self._kept = kept
+        self._homes: OrderedDict[Path, Home] = OrderedDict()
+        self._lock = threading.Lock()
+        self._changed = False
+
+    def home(self, root: Path) -> Home:
+        """The home as its index stands now."""
+        with self._lock:
+            held = self._homes.get(root)
+            if held is None:
+                held = _load(root, "")
+            elif held.index != _index(root):
+                held, self._changed = _load(root, _now()), True
+            self._homes[root] = held
+            self._homes.move_to_end(root)
+            while len(self._homes) > self._kept:
+                self._homes.popitem(last=False)
+            return held
+
+    def refresh(self) -> bool:
+        """Reload each kept home whose files changed; whether any kept home changed since the last call."""
+        with self._lock:
+            for root in [root for root, held in self._homes.items() if not _current(held)]:
+                self._changed = True
+                try:
+                    self._homes[root] = _load(root, _now())
+                except (DoctrineError, OSError) as exc:
+                    log("MCP home dropped", {"home": str(root), "reason": type(exc).__name__})
+                    del self._homes[root]
+            changed, self._changed = self._changed, False
+            return changed
+
+    def notice(self, root: Path) -> dict[str, str]:
+        """What an answer adds once the home changed under this server, for a client that hears no notification."""
+        when = self.home(root).reloaded
+        return {"notice": f"this home changed on disk at {when}: read again what you read before"} if when else {}
+
+
+LIBRARY = Library()
+
+
+def caller_root() -> Path | None:
+    """The profile home the caller names, None when it names none that keeps doctrine."""
+    return doctrine.session_home({name: caller_value(name) for name in doctrine.HOMES})
+
+
+async def caller_home() -> Home | None:
+    root = caller_root()
+    return None if root is None else await asyncio.to_thread(LIBRARY.home, root)

@@ -113,7 +113,12 @@ def swarm_culture_resource(slug: str) -> str:
 
 def swarm_seat_resource(slug: str, seat: str) -> str:
     """A seat's latest recap and learned notes, canon first, data counted and not shown."""
-    return seat_text(_store(), slug, seat)
+    from fastmcp.exceptions import ResourceError
+
+    try:
+        return seat_text(_store(), slug, seat)
+    except ValueError as exc:
+        raise ResourceError(str(exc)) from exc
 
 
 def swarm_culture(engine: str = "", swarm: str = "", seat: str = "") -> str:
@@ -124,4 +129,9 @@ def swarm_culture(engine: str = "", swarm: str = "", seat: str = "") -> str:
         swarm: the swarm slug; empty means the calling session's swarm.
         seat: a seat label or address; empty means the calling session's registered seat.
     """
-    return priming(_store(), engine, swarm, seat)
+    from fastmcp.exceptions import PromptError
+
+    try:
+        return priming(_store(), engine, swarm, seat)
+    except ValueError as exc:
+        raise PromptError(str(exc)) from exc

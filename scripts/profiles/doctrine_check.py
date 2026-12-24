@@ -159,11 +159,6 @@ def _sidecar_faults(home: Path, found: Mapping[str, Any], registry: Collection[s
                 yield f"{key} names the missing asset {asset}"
 
 
-def _skill_folder(home: Path, name: str) -> Path:
-    kept = home / doctrine.DIR / "skills" / name
-    return kept if kept.is_dir() else home / "skills" / name
-
-
 def _documents(home: Path, found: Mapping[str, Any] | None) -> dict[str, str]:
     if found is not None:
         texts = {row["id"]: (home / row["file"]).read_text() for row in _rows(found)}
@@ -194,7 +189,7 @@ def faults(home: Path) -> list[str]:
         if found is not None:
             problems += _citation_faults(name, prose, found, held)
         if name.startswith("skill/"):
-            problems += _link_faults(name, prose, _skill_folder(home, name.removeprefix("skill/")))
+            problems += _link_faults(name, prose, doctrine.skill_folder(home, name.removeprefix("skill/")))
     return problems + list(_sidecar_faults(home, found, registry) if found else ())
 
 
@@ -225,16 +220,18 @@ def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
 
 
+def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
+    """The id and description of each document closest to the words, best first and at least one place wide."""
+    described = {row["id"]: row["description"] for row in _rows(doctrine.record(home))}
+    weighted = {key: f"{key} {described[key]} " * TITLE_WEIGHT + text for key, text in doctrine.texts(home).items()}
+    return [(key, described[key] or key) for key, _ in rank(weighted, query)[: max(limit, 1)]]
+
+
 def lookup(home: Path, query: str, limit: int) -> int:
-    rows = {row["id"]: row for row in _rows(doctrine.record(home))}
-    texts = {
-        key: f"{key} {row['description']} " * TITLE_WEIGHT + (home / row["file"]).read_text()
-        for key, row in rows.items()
-    }
-    found = rank(texts, query)[: max(limit, 1)]
+    found = search(home, query, limit)
     if not found:
         print(f"no document matches {query}", file=sys.stderr)
         return 1
-    for key, _ in found:
-        print(f"{key} — {rows[key]['description'] or key}")
+    for key, description in found:
+        print(f"{key} — {description}")
     return 0

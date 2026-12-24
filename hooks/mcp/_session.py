@@ -77,6 +77,16 @@ def caller_environ() -> Mapping[str, str]:
     }
 
 
+def caller_value(name: str) -> str:
+    """One caller variable as the request states it, "" when it names none. A claim: it may choose what a read shows."""
+    if _ENV_FALLBACK_ALLOWED:
+        return os.environ.get(name, "")
+    from fastmcp.server.dependencies import get_http_headers
+
+    value = get_http_headers().get(header(name), "")
+    return "" if value.startswith("${") else value
+
+
 def caller_folder() -> str:
     """The folder the caller works in."""
     folder = os.getcwd() if _ENV_FALLBACK_ALLOWED else caller_environ().get("PWD", "")
