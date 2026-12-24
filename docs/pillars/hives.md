@@ -6019,7 +6019,7 @@ With `enabled: true` and at least one worker hive, the chart adds:
 |---|---|
 | PreSync Job `<fullname>-rollout-acquire` | Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
 | PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`; a value outside 0 to 1200 fails the render with `workers.rollout.startProbeSeconds must be between 0 and 1200`, so the Job's 5500 seconds hold its retries): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Before any of those reads, the release writes a sticky `checking` mark on `agentihooks.io/release-failed`, each of its writes retrying itself alone on a Conflict. Once the hive passes, the Job frees the Lease, records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off, and clears the mark. A turn that replaced no worker pod leaves the earlier time in place; an outcome write that exhausts its own retries raises the original failure and leaves the Lease held and still marked `checking`, never the rewritten outcome. Any other failure before the Lease frees rewrites the mark instead of clearing it, so the lease keeps `agentihooks.io/release-failed` and stays held. A pod replaced, restarted or no longer started at a later reading of the start probe rewrites it `start-probe`, and a release that finds either that or `checking` already on the Lease raises at once with no read and no write, so only `clear` frees it; the Job's own retries included. A not serving failure, a first reading of the start probe with a pod not started or no current pod, or a refused API read rewrites it `1`, and a later retry that finds the hive serving and passes the probe still frees the Lease. |
-| SyncFail Job `<fullname>-rollout-abandon` | Frees a Lease owned by this release after a failure before PostSync health confirmation. A failed PostSync release marks the Lease and retains ownership; abandon preserves that marker and owner until manual recovery. |
+| SyncFail Job `<fullname>-rollout-abandon` | Frees a Lease owned by this release after a failure before PostSync health confirmation. A failed PostSync release marks the Lease and retains ownership; abandon preserves that marker and owner until manual recovery. When the acquire Job found the hive serving and a worker Deployment no longer serves, for example because its new image never becomes healthy, abandon writes the marker `1` and keeps the Lease, so later hives halt; a later sync of the same hive that serves frees it. |
 | Readiness probe | `python3 -m scripts.hive.rollout ready` every 5 seconds: ready while the marker `HIVE_READY_FILE` (`/tmp/hive-ready`) was touched in the last 60 seconds. The start script removes the marker, and `hive run` touches it after each successful heartbeat, so a pod is ready from its first beat and turns unready after 60 seconds without one. |
 | Bounded drain | The preStop drain waits `workers.rollout.drainSeconds` instead of `workers.drainSeconds`, and the grace period is that value plus 30 seconds. A value outside 0 to 1500 fails the render with `workers.rollout.drainSeconds must be between 0 and 1500`. |
 | Sync waves | Each worker hive Deployment of the release gets its own sync wave: wave 1 for the first worker hive, then one wave per further `workers.hives` entry, so ArgoCD rolls them in order inside one sync. |
@@ -6073,6 +6073,17 @@ window does not prove a failed PostSync release: inspect the ArgoCD operation be
 Each hook Job has 5500 seconds in total, its retries included, which holds the 5400 second acquire wait. The hook Jobs
 run the hive worker image at the chart's `appVersion` tag. A chart whose `appVersion` is neither a
 release version such as `2.17.467` nor `dev` fails the render; at `dev` the hooks use `workers.image.tag`.
+
+#### Hives on dev
+
+The Swarm dev images workflow publishes a hive chart `0.2.0-dev.BATCHTIME` at most once in three hours. It takes the
+newest dev commit with a green short set and a hive image, and carries that image's digest in `workers.devImage`, so
+chart and image are one version. A hive follows it with the chart range `>=0.2.0-0 <0.2.0` and returns to the release
+with `*`. The worker and the hook Jobs run `workers.devImage` instead of `workers.image.tag`. Never set it in an
+overlay: a release chart that is given one fails the render with `workers.devImage belongs to a dev hive chart`.
+
+The dev hive image reports the next patch as a development version, such as `2.17.1582.dev77`. A hub admits it until
+the hub itself runs a newer release than that.
 
 A hive whose Application syncs inside an Argo CD sync window mirrors that window in `workers.rollout.syncWindow`.
 Without `overrun`, a sync the window closes on stops where it is, so a PreSync acquire that took the Lease just before
@@ -6154,8 +6165,8 @@ The roll on release v2.17.472, across the three hives antoncore ran then and sam
 from down to serving again in 53 seconds to 6 minutes 42 seconds, and no sample showed more than one hive pod in a
 state other than Running or Terminating. 17 of its 104 samples showed two hives not ready. In those samples one
 replacement pod failed readiness on Redis socket timeouts. A replacement pod that cannot reach Redis stays unready,
-because its readiness marker ages past 60 seconds. If its release Job then fails, the abandon Job frees the Lease and
-the next hive can take its turn while that hive is still down.
+because its readiness marker ages past 60 seconds. The Lease then stays with that hive, and no other hive takes its
+turn while it is down.
 
 Watch a roll:
 

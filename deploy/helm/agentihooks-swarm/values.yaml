@@ -424,6 +424,9 @@ workers:
     repository: ghcr.io/the-cloud-clockwork/agentihooks-hive-worker
     tag: dev
     pullPolicy: Always
+  # The dev image a hive chart 0.2.0-dev.BATCHTIME carries, dev@sha256:...; it wins over image.tag. Only the Swarm dev
+  # images workflow sets it, never an overlay, and a release chart that is given one does not render.
+  devImage: ""
   repositories: []
   credentialSecret:
     name: ""

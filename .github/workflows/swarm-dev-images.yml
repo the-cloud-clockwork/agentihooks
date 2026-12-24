@@ -37,3 +37,10 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images publish
+      - name: Publish the newest green hive image as one hive dev chart
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python -m scripts.swarm_dev_images publish-hive

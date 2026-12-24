@@ -417,6 +417,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "landing-tries-again": fresh_checks.landing_tries_again,
     "login-quota-account": fresh_checks.login_quota_account,
+    "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "plan-own-document": fresh_checks.plan_own_document,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
     "prepush-line-limit": fresh_checks.prepush_line_limit,

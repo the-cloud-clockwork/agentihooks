@@ -82,7 +82,7 @@ if [[ -n ${HIVE_LAYER_CACHE:-} ]]; then
   fi
 fi
 docker buildx build -f deploy/worker/Dockerfile --build-arg WORKER_IMAGE="$worker_image" --build-arg AGENTIHOOKS_REF="${AGENTIHOOKS_REF:-dev}" \
-  --build-arg AGENTIHOOKS_SOURCE=local "${hive_layers[@]}" --output "type=image,name=$image,push=true,unpack=false" .
+  --build-arg AGENTIHOOKS_SOURCE=local --build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}" "${hive_layers[@]}" --output "type=image,name=$image,push=true,unpack=false" .
 docker buildx imagetools inspect "$image" > "$out/image.txt"
 printf 'worker_hive_image_build_seconds=%s\nworker_base=%s\n' "$((SECONDS - build_started))" "$worker_base" | tee "$out/build.txt"
 if [[ -n ${HIVE_LAYER_CACHE:-} && -d $HIVE_LAYER_CACHE.next ]]; then

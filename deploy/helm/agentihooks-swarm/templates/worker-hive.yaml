@@ -135,7 +135,7 @@ spec:
       terminationGracePeriodSeconds: {{ add $drain 30 }}
       containers:
         - name: worker-hive
-          image: {{ include "swarm.image" (dict "Values" (dict "image" $workers.image)) }}
+          image: {{ include "swarm.hiveImage" (dict "root" $root "image" $workers.image) }}
           imagePullPolicy: {{ $workers.image.pullPolicy }}
           {{- if $root.Values.workers.rollout.enabled }}
           readinessProbe:
