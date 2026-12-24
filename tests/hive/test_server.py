@@ -109,7 +109,7 @@ def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound(
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
-    admin = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    admin: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     admin.set_retry(Retry(NoBackoff(), 3))
     early = admin.connection_pool.get_connection()
     admin.connection_pool.release(early)
